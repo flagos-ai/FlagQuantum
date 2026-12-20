@@ -75,12 +75,25 @@ from .nodeops import (
     get_nodeops,
 )
 from .partition import PartitionTreeBuilder
+from .path_basic import (
+    PathOptimizer,
+    edge_path_to_linear,
+    edge_path_to_ssa,
+    linear_to_ssa,
+    optimize_simplify,
+    ssa_to_linear,
+)
 from .path_compressed_greedy import GreedyCompressed, GreedySpan
 from .path_edgesort import EdgeSortOptimizer
 from .path_igraph import igraph_subgraph_find_membership
 from .path_kahypar import kahypar_subgraph_find_membership
 from .path_random import RandomOptimizer
-from .path_solvers import FlowCutterOptimizer, QuickBBOptimizer
+from .path_solvers import (
+    FlowCutterOptimizer,
+    QuickBBOptimizer,
+    optimize_flowcutter,
+    optimize_quickbb,
+)
 from .planner import ContractionPlan, SlicingConfig, plan_greedy
 from .reconfigure import (
     AutoHQOptimizer,
@@ -89,8 +102,11 @@ from .reconfigure import (
     auto_optimize,
     estimate_optimal_hardness,
     find_path,
+    greedy_optimize,
     hyper_compressed_optimize,
     hyper_optimize,
+    optimal_optimize,
+    optimal_outer_optimize,
     preset_to_optimizer,
     random_greedy_optimize,
     register_preset,
@@ -112,6 +128,7 @@ from .tree import (
     TreeStats,
     get_slice_strides,
 )
+from .utils import get_symbol, get_symbol_map
 
 __all__ = [
     "AutoOptimizer",
@@ -174,6 +191,19 @@ __all__ = [
     "dict_affine_renorm",
     "estimate_optimal_hardness",
     "find_path",
+    "edge_path_to_linear",
+    "edge_path_to_ssa",
+    "linear_to_ssa",
+    "ssa_to_linear",
+    "PathOptimizer",
+    "optimize_simplify",
+    "get_symbol",
+    "get_symbol_map",
+    "greedy_optimize",
+    "optimal_optimize",
+    "optimal_outer_optimize",
+    "optimize_flowcutter",
+    "optimize_quickbb",
     "UniformOptimizer",
     "hyper_optimize",
     "hyper_compressed_optimize",

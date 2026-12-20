@@ -15,7 +15,7 @@ import heapq
 import itertools
 import math
 import random
-from collections.abc import Hashable, Mapping, Sequence
+from collections.abc import Hashable, Iterator, Mapping, Sequence
 from typing import Any
 
 from .cost import (
@@ -36,12 +36,12 @@ class PathOptimizer:
 
 
 def compute_con_cost_flops(
-    temp_legs,
-    appearances,
-    sizes,
-    iscore,
-    jscore,
-):
+    temp_legs: Any,
+    appearances: Any,
+    sizes: Any,
+    iscore: Any,
+    jscore: Any,
+) -> Any:
     cost = 1
     for i in range(len(temp_legs) - 1, -1, -1):
         ix, ix_count = temp_legs[i]
@@ -54,12 +54,12 @@ def compute_con_cost_flops(
 
 
 def compute_con_cost_max(
-    temp_legs,
-    appearances,
-    sizes,
-    iscore,
-    jscore,
-):
+    temp_legs: Any,
+    appearances: Any,
+    sizes: Any,
+    iscore: Any,
+    jscore: Any,
+) -> Any:
     cost = 1
     for i in range(len(temp_legs) - 1, -1, -1):
         ix, ix_count = temp_legs[i]
@@ -72,12 +72,12 @@ def compute_con_cost_max(
 
 
 def compute_con_cost_size(
-    temp_legs,
-    appearances,
-    sizes,
-    iscore,
-    jscore,
-):
+    temp_legs: Any,
+    appearances: Any,
+    sizes: Any,
+    iscore: Any,
+    jscore: Any,
+) -> Any:
     size = 1
     for i in range(len(temp_legs) - 1, -1, -1):
         ix, ix_count = temp_legs[i]
@@ -90,12 +90,12 @@ def compute_con_cost_size(
 
 
 def compute_con_cost_write(
-    temp_legs,
-    appearances,
-    sizes,
-    iscore,
-    jscore,
-):
+    temp_legs: Any,
+    appearances: Any,
+    sizes: Any,
+    iscore: Any,
+    jscore: Any,
+) -> Any:
     size = 1
     for i in range(len(temp_legs) - 1, -1, -1):
         ix, ix_count = temp_legs[i]
@@ -108,13 +108,13 @@ def compute_con_cost_write(
 
 
 def compute_con_cost_combo(
-    temp_legs,
-    appearances,
-    sizes,
-    iscore,
-    jscore,
-    factor,
-):
+    temp_legs: Any,
+    appearances: Any,
+    sizes: Any,
+    iscore: Any,
+    jscore: Any,
+    factor: Any,
+) -> Any:
     cost = 1
     size = 1
     for i in range(len(temp_legs) - 1, -1, -1):
@@ -130,13 +130,13 @@ def compute_con_cost_combo(
 
 
 def compute_con_cost_limit(
-    temp_legs,
-    appearances,
-    sizes,
-    iscore,
-    jscore,
-    factor,
-):
+    temp_legs: Any,
+    appearances: Any,
+    sizes: Any,
+    iscore: Any,
+    jscore: Any,
+    factor: Any,
+) -> Any:
     cost = 1
     size = 1
     for i in range(len(temp_legs) - 1, -1, -1):
@@ -153,7 +153,7 @@ def compute_con_cost_limit(
 
 
 @functools.lru_cache(128)
-def parse_minimize_for_optimal(minimize):
+def parse_minimize_for_optimal(minimize: Any) -> Any:
     """Parse a cotengra optimal cost objective into its cost function."""
     if minimize == "flops":
         return compute_con_cost_flops
@@ -167,7 +167,7 @@ def parse_minimize_for_optimal(minimize):
     minimize, *maybe_factor = minimize.split("-")
 
     if not maybe_factor:
-        factor = 64
+        factor: float = 64
     else:
         (fstr,) = maybe_factor
         if fstr.isdigit():
@@ -186,14 +186,7 @@ class GumbelBatchedGenerator:
     """Standard-library Gumbel generator matching cotengra's RNG stream."""
 
     def __init__(self, seed: int | random.Random | None = None) -> None:
-        if seed is None:
-            self.rng: Any = get_rng()
-        elif seed is random:
-            self.rng = random
-        elif isinstance(seed, random.Random):
-            self.rng = seed
-        else:
-            self.rng = random.Random(seed)
+        self.rng: Any = get_rng(seed)
 
     def __call__(self) -> float:
         return -math.log(-math.log(self.rng.random()))
@@ -219,18 +212,18 @@ class ContractionProcessor:
         self,
         inputs: Sequence[Sequence[Hashable]],
         output: Sequence[Hashable],
-        size_dict: Mapping[Hashable, int],
+        size_dict: Mapping[Hashable, float],
         track_flops: bool = False,
         flops_limit: float = float("inf"),
     ) -> None:
         self.nodes: dict[
             int,
-            tuple[tuple[int, int], ...] | list[tuple[int, int]],
+            Sequence[tuple[int, int]],
         ] = {}
         self.edges: dict[int, dict[int, None]] = {}
         self.indmap: dict[Hashable, int] = {}
         self.appearances: list[int] = []
-        self.sizes: list[int] = []
+        self.sizes: list[Any] = []
         index_counter = 0
 
         for node_index, term in enumerate(inputs):
@@ -282,7 +275,7 @@ class ContractionProcessor:
         new.flops_limit = self.flops_limit
         return new
 
-    def neighbors(self, node_index: int):
+    def neighbors(self, node_index: int) -> Iterator[int]:
         """Yield each neighboring node incident to ``node_index``."""
         for index, _ in self.nodes[node_index]:
             for neighbor in self.edges[index]:
@@ -293,7 +286,7 @@ class ContractionProcessor:
         self,
         node_index: int,
         max_neighbors: int,
-    ):
+    ) -> Iterator[int]:
         for index, _ in self.nodes[node_index]:
             connected = self.edges[index]
             if max_neighbors and len(connected) > max_neighbors:
@@ -315,7 +308,7 @@ class ContractionProcessor:
                 if other != index
             )
 
-    def pop_node(self, node_index: int) -> tuple[tuple[int, int], ...]:
+    def pop_node(self, node_index: int) -> Sequence[tuple[int, int]]:
         legs = self.nodes.pop(node_index)
         for index, _ in legs:
             try:
@@ -391,7 +384,7 @@ class ContractionProcessor:
             ndim = len(legs)
             if ndim == 0:
                 scalars.append(node_index)
-            elif smallest is None or ndim < smallest_ndim:
+            elif smallest_ndim is None or ndim < smallest_ndim:
                 smallest = node_index
                 smallest_ndim = ndim
 
@@ -430,7 +423,7 @@ class ContractionProcessor:
             self.simplify_hadamard()
             should_run = ssa_before != self.ssa
 
-    def subgraphs(self):
+    def subgraphs(self) -> Any:
         remaining = set(self.nodes)
         groups = []
         while remaining:
@@ -508,11 +501,11 @@ class ContractionProcessor:
 
         while queue:
             _, contraction_id = heapq.heappop(queue)
-            left, right, parent_size, parent_legs = contractions.pop(contraction_id)
+            left, right, parent_size, queued_legs = contractions.pop(contraction_id)
             if left not in self.nodes or right not in self.nodes:
                 continue
 
-            parent = self.contract_nodes(left, right, new_legs=parent_legs)
+            parent = self.contract_nodes(left, right, new_legs=queued_legs)
             if self.track_flops and self.flops >= self.flops_limit:
                 return False
 
@@ -520,7 +513,7 @@ class ContractionProcessor:
             for neighbor in self.neighbors_limit(parent, max_neighbors):
                 neighbor_size = node_sizes[neighbor]
                 merged_legs = compute_contracted(
-                    parent_legs,
+                    queued_legs,
                     self.nodes[neighbor],
                     self.appearances,
                 )
@@ -550,15 +543,15 @@ class ContractionProcessor:
 
     def optimize_optimal_connected(
         self,
-        where,
-        minimize="flops",
-        cost_cap=2,
-        search_outer=False,
-    ):
+        where: Any,
+        minimize: Any = "flops",
+        cost_cap: Any = 2,
+        search_outer: Any = False,
+    ) -> Any:
         compute_con_cost = parse_minimize_for_optimal(minimize)
 
         nterms = len(where)
-        contractions = [{} for _ in range(nterms + 1)]
+        contractions: list[dict[int, Any]] = [{} for _ in range(nterms + 1)]
         termmap = {}
 
         for i, node in enumerate(where):
@@ -573,6 +566,7 @@ class ContractionProcessor:
             for m in range(2, nterms + 1):
                 contractions_m = contractions[m]
                 for k in range(1, m // 2 + 1):
+                    pairs: Any
                     if k != m - k:
                         pairs = itertools.product(
                             contractions[k].items(),
@@ -651,9 +645,9 @@ class ContractionProcessor:
 
     def optimize_optimal(
         self,
-        minimize="flops",
-        cost_cap=2,
-        search_outer=False,
+        minimize: str = "flops",
+        cost_cap: float = 2,
+        search_outer: bool = False,
     ) -> None:
         for where in self.subgraphs():
             self.optimize_optimal_connected(
@@ -667,7 +661,8 @@ class ContractionProcessor:
         if len(self.nodes) == 1:
             return
         if len(self.nodes) == 2:
-            self.contract_nodes(*self.nodes)
+            left, right = self.nodes
+            self.contract_nodes(left, right)
             return
 
         node_sizes = [
@@ -730,7 +725,7 @@ def edge_path_to_ssa(
 ) -> tuple[tuple[int, ...], ...]:
     """Convert an edge elimination ordering to an SSA contraction path."""
     n_inputs = len(inputs)
-    ind_to_ssas = {}
+    ind_to_ssas: dict[Hashable, set[int]] = {}
     ssa_to_inds = {}
     for i, term in enumerate(inputs):
         for ix in term:
@@ -769,7 +764,7 @@ def edge_path_to_linear(
     return ssa_to_linear(ssa_path, len(inputs))
 
 
-def is_ssa_path(path, nterms):
+def is_ssa_path(path: Any, nterms: Any) -> Any:
     """Check if an explicit path appears to use static single assignment."""
     seen = set()
     for con in reversed(path):
@@ -784,7 +779,7 @@ def is_ssa_path(path, nterms):
 def optimize_greedy(
     inputs: Sequence[Sequence[Hashable]],
     output: Sequence[Hashable],
-    size_dict: Mapping[Hashable, int],
+    size_dict: Mapping[Hashable, float],
     costmod: float = 1.0,
     temperature: float = 0.0,
     max_neighbors: int = DEFAULT_MAX_NEIGHBORS,
@@ -828,7 +823,7 @@ def optimize_optimal(
     search_outer: bool = False,
     simplify: bool = True,
     use_ssa: bool = False,
-):
+) -> Any:
     """Find an optimal path with cotengra-compatible dynamic programming."""
     processor = ContractionProcessor(inputs, output, size_dict)
     if simplify:
@@ -845,7 +840,7 @@ def optimize_optimal(
 
 
 @functools.lru_cache()
-def get_optimize_greedy(accel="auto"):
+def get_optimize_greedy(accel: Any = "auto") -> Any:
     """Resolve native greedy search, respecting explicit Python-only requests."""
     if accel == "auto":
         return optimize_greedy
@@ -875,19 +870,19 @@ class GreedyOptimizer(PathOptimizer):
 
     def __init__(
         self,
-        costmod=1.0,
-        temperature=0.0,
-        max_neighbors=DEFAULT_MAX_NEIGHBORS,
-        simplify=True,
-        accel="auto",
-    ):
+        costmod: float = 1.0,
+        temperature: float = 0.0,
+        max_neighbors: int = DEFAULT_MAX_NEIGHBORS,
+        simplify: bool = True,
+        accel: bool | str = "auto",
+    ) -> None:
         self.costmod = costmod
         self.temperature = temperature
         self.max_neighbors = max_neighbors
         self.simplify = simplify
         self._optimize_fn = get_optimize_greedy(accel)
 
-    def maybe_update_defaults(self, **kwargs):
+    def maybe_update_defaults(self, **kwargs: Any) -> Any:
         opts = {
             "costmod": self.costmod,
             "temperature": self.temperature,
@@ -897,7 +892,7 @@ class GreedyOptimizer(PathOptimizer):
         opts.update(kwargs)
         return opts
 
-    def ssa_path(self, inputs, output, size_dict, **kwargs):
+    def ssa_path(self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
         return self._optimize_fn(
             inputs,
             output,
@@ -906,7 +901,7 @@ class GreedyOptimizer(PathOptimizer):
             **self.maybe_update_defaults(**kwargs),
         )
 
-    def search(self, inputs, output, size_dict, **kwargs):
+    def search(self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
         from .tree import ContractionTree
 
         ssa_path = self.ssa_path(inputs, output, size_dict, **kwargs)
@@ -917,7 +912,7 @@ class GreedyOptimizer(PathOptimizer):
             ssa_path=ssa_path,
         )
 
-    def __call__(self, inputs, output, size_dict, **kwargs):
+    def __call__(self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
         return self._optimize_fn(
             inputs,
             output,
@@ -928,7 +923,7 @@ class GreedyOptimizer(PathOptimizer):
 
 
 @functools.lru_cache()
-def get_optimize_optimal(accel="auto"):
+def get_optimize_optimal(accel: Any = "auto") -> Any:
     """Resolve an optimal optimizer with pure-Python-only native semantics."""
     if accel == "auto":
         accel = False
@@ -958,19 +953,19 @@ class OptimalOptimizer(PathOptimizer):
 
     def __init__(
         self,
-        minimize="flops",
-        cost_cap=2,
-        search_outer=False,
-        simplify=True,
-        accel="auto",
-    ):
+        minimize: str = "flops",
+        cost_cap: float = 2,
+        search_outer: bool = False,
+        simplify: bool = True,
+        accel: bool | str = "auto",
+    ) -> None:
         self.minimize = minimize
         self.cost_cap = cost_cap
         self.search_outer = search_outer
         self.simplify = simplify
         self._optimize_fn = get_optimize_optimal(accel)
 
-    def maybe_update_defaults(self, **kwargs):
+    def maybe_update_defaults(self, **kwargs: Any) -> Any:
         opts = {
             "minimize": self.minimize,
             "cost_cap": self.cost_cap,
@@ -980,7 +975,7 @@ class OptimalOptimizer(PathOptimizer):
         opts.update(kwargs)
         return opts
 
-    def ssa_path(self, inputs, output, size_dict, **kwargs):
+    def ssa_path(self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
         return self._optimize_fn(
             inputs,
             output,
@@ -989,7 +984,7 @@ class OptimalOptimizer(PathOptimizer):
             **self.maybe_update_defaults(**kwargs),
         )
 
-    def search(self, inputs, output, size_dict, **kwargs):
+    def search(self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
         from .tree import ContractionTree
 
         ssa_path = self.ssa_path(inputs, output, size_dict, **kwargs)
@@ -1000,7 +995,7 @@ class OptimalOptimizer(PathOptimizer):
             ssa_path=ssa_path,
         )
 
-    def __call__(self, inputs, output, size_dict, **kwargs):
+    def __call__(self, inputs: Any, output: Any, size_dict: Any, **kwargs: Any) -> Any:
         return self._optimize_fn(
             inputs,
             output,

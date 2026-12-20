@@ -204,3 +204,27 @@ for name, trial in (("flowcutter", trial_flowcutter), ("quickbb", trial_quickbb)
     register_hyper_function(
         name, trial, {"max_time": {"type": "FLOAT_EXP", "min": 2.0, "max": 60.0}}
     )
+
+
+def optimize_quickbb(
+    inputs: Any,
+    output: Any,
+    size_dict: Any,
+    memory_limit: Any = None,
+    max_time: Any = 60,
+    seed: Any = None,
+) -> Any:
+    opt = QuickBBOptimizer(max_time=max_time, seed=seed)
+    return opt(inputs, output, size_dict)
+
+
+def optimize_flowcutter(
+    inputs: Any,
+    output: Any,
+    size_dict: Any,
+    memory_limit: Any = None,
+    max_time: Any = 10,
+    seed: Any = None,
+) -> Any:
+    opt = FlowCutterOptimizer(max_time=max_time, seed=seed)
+    return opt(inputs, output, size_dict)

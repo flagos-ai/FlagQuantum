@@ -305,3 +305,10 @@ Each proposed path is rebuilt with the selected multi-objective before
 scoring. The default estimate assumes independent uniform draws.
 `ReusableHyperMultiOptimizer` stores paths and variable indices, without
 persisting arrays. Additional slicing during multi search is unsupported.
+
+Use `optimize_simplify` for preprocessing alone. It may return an incomplete
+path, including unary reductions. Pass the original input count to
+`linear_to_ssa` and `ssa_to_linear` when converting partial paths.
+The `greedy_optimize`, `optimal_optimize` and `optimal_outer_optimize`
+presets are callable. The QuickBB and FlowCutter functions require their
+respective external solver executables.

@@ -36,7 +36,7 @@ def optimize_random_greedy_track_flops(
     max_neighbors: int = DEFAULT_MAX_NEIGHBORS,
     simplify: bool = True,
     use_ssa: bool = False,
-):
+) -> tuple[Any, float]:
     """Run random greedy trials and return the best path and ``log10(flops)``.
 
     Random draws, early flop-limit stopping, and tie breaking match
@@ -44,7 +44,7 @@ def optimize_random_greedy_track_flops(
     """
 
     rng = _get_rng(seed)
-    best_path = None
+    best_path: Any = None
     best_flops = float("inf")
 
     cp0 = ContractionProcessor(
@@ -64,7 +64,7 @@ def optimize_random_greedy_track_flops(
     else:
 
         def next_costmod() -> float:
-            return rng.uniform(*costmod)
+            return float(rng.uniform(*costmod))
 
     if isinstance(temperature, float):
 
@@ -103,6 +103,12 @@ def optimize_random_greedy_track_flops(
     return best_path, best_flops
 
 
+def get_optimize_random_greedy_track_flops(accel: bool | str = "auto") -> Any:
+    if accel is False or accel == "auto":
+        return optimize_random_greedy_track_flops
+    raise ValueError(f"Unrecognized value for `accel`: {accel}.")
+
+
 class RandomGreedyOptimizer:
     """Stateful random-greedy optimizer matching cotengra 0.8.3 serial results.
 
@@ -125,6 +131,8 @@ class RandomGreedyOptimizer:
     ) -> None:
         self.max_repeats = max_repeats
 
+        self.costmod: tuple[float, ...]
+        self.temperature: tuple[float, ...]
         if isinstance(costmod, float):
             self.costmod = (costmod, costmod)
         else:
@@ -141,10 +149,8 @@ class RandomGreedyOptimizer:
         self.best_ssa_path = None
         self.best_flops = float("inf")
         self.tree: ContractionTree | None = None
-        self._optimize_fn = optimize_random_greedy_track_flops
+        self._optimize_fn = get_optimize_random_greedy_track_flops(accel)
 
-        if not (accel is False or accel == "auto"):
-            raise ValueError(f"Unrecognized value for `accel`: {accel}.")
         if isinstance(parallel, int) and type(parallel) is not bool and parallel < 1:
             raise ValueError("Worker count must be positive")
         self._pool = parse_parallel_arg(parallel)
@@ -166,7 +172,7 @@ class RandomGreedyOptimizer:
         output: Sequence[Hashable],
         size_dict: Mapping[Hashable, int],
         **kwargs: Any,
-    ):
+    ) -> Any:
         if self._pool is None:
             ssa_path, flops = self._optimize_fn(
                 inputs,
@@ -234,7 +240,7 @@ class RandomGreedyOptimizer:
         output: Sequence[Hashable],
         size_dict: Mapping[Hashable, int],
         **kwargs: Any,
-    ):
+    ) -> Any:
         ssa_path = self.ssa_path(
             inputs,
             output,

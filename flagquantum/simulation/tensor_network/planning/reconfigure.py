@@ -289,6 +289,11 @@ def hyper_compressed_optimize(
     raise ValueError(f"Unknown get option {get}")
 
 
+greedy_optimize = GreedyOptimizer()
+optimal_optimize = OptimalOptimizer()
+optimal_outer_optimize = OptimalOptimizer(search_outer=True)
+
+
 def _defaults() -> None:
     hyper_presets: dict[str, dict[str, Any]] = {
         "hyper": {},
@@ -311,9 +316,9 @@ def _defaults() -> None:
     )
 
     for names, opt in (
-        (("optimal", "dp", "dynamic-programming"), OptimalOptimizer()),
-        ("optimal-outer", OptimalOptimizer(search_outer=True)),
-        (("greedy", "eager", "opportunistic"), GreedyOptimizer()),
+        (("optimal", "dp", "dynamic-programming"), optimal_optimize),
+        ("optimal-outer", optimal_outer_optimize),
+        (("greedy", "eager", "opportunistic"), greedy_optimize),
         (("edgesort", "ncon"), EdgeSortOptimizer()),
     ):
         register_preset(names, opt, opt.search, False)
