@@ -8,11 +8,15 @@ See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 
 from __future__ import annotations
 
+import collections
 import heapq
 import itertools
+import math
 from collections.abc import Callable
+from time import sleep
 from typing import Any
 
+from .compressed_cost import CompressedPeakObjective
 from .compressed_tree import ContractionTreeCompressed
 from .cost import get_score_fn
 from .greedy import ssa_to_linear
@@ -380,3 +384,133 @@ class CompressedExhaustive:
         """Run and return the best ``path``."""
         self.run(inputs, output, size_dict)
         return self.path
+
+
+def do_reconfigure(tree: Any, time: Any, chi: Any) -> Any:
+    objective = CompressedPeakObjective(
+        chi=chi, compress_late=tree.get_default_compress_late()
+    )
+    candidate = tree.copy()
+    candidate.compressed_reconfigure_(
+        objective, progbar=False, max_time=time, order_only=True
+    )
+    candidate.compressed_reconfigure_(
+        objective, progbar=False, max_time=time, order_only=False
+    )
+    best = min((tree, candidate), key=lambda t: t.peak_size_compressed(chi))
+    return best, math.log2(best.peak_size_compressed(chi))
+
+
+class CompressedTreeRefiner:
+    """Refine highest-peak paths first and publish improvements to a reusable optimizer."""
+
+    def __init__(
+        self,
+        trees: Any,
+        copt: Any,
+        chi: Any,
+        max_refine_time: Any = 8,
+        executor: Any = None,
+        pre_dispatch: Any = 8,
+        progbar: Any = False,
+        plot: Any = False,
+    ) -> None:
+        if pre_dispatch < 1:
+            raise ValueError("pre_dispatch must be positive")
+        self.copt = copt
+        self.chi = chi
+        self.scores: list[tuple[float, int, Any]] = []
+        self._serial = itertools.count()
+        self.trees = trees
+        self.times: dict[Any, int] = collections.defaultdict(lambda: 2)
+        self.max_refine_time = max_refine_time
+        self.finished_scores: list[float] = []
+        self.futures: list[Any] = []
+        self.executor = executor
+        self.pre_dispatch = pre_dispatch
+        self.plot = plot
+        self.progbar = progbar
+        for key, tree in trees.items():
+            self._check_score(key, tree)
+
+    def _check_score(self, key: Any, tree: Any, score: Any = None) -> None:
+        if score is None:
+            score = math.log2(tree.peak_size_compressed(self.chi))
+        self.trees[key] = tree
+        if self.times[key] <= self.max_refine_time:
+            heapq.heappush(self.scores, (-score, next(self._serial), key))
+
+        else:
+            self.finished_scores.append(score)
+
+    def _get_next_tree(self) -> Any:
+        score, _, key = heapq.heappop(self.scores)
+        tree = self.trees[key]
+        time = self.times[key]
+        return tree, key, time, abs(score)
+
+    def _get_next_result_seq(self) -> Any:
+        tree, key, time, old = self._get_next_tree()
+        tree, new = do_reconfigure(tree, time, self.chi)
+        return tree, key, time, old, new
+
+    def _get_next_result_par(self, max_futures: Any) -> Any:
+        while self.scores and (len(self.futures) < min(self.pre_dispatch, max_futures)):
+            tree, key, time, old = self._get_next_tree()
+            f = self.executor.submit(do_reconfigure, tree, time, self.chi)
+            self.futures.append((f, key, time, old))
+
+        while self.futures:
+            for i in range(len(self.futures)):
+                f, key, time, old = self.futures[i]
+                if f.done():
+                    del self.futures[i]
+                    tree, new = f.result()
+                    return tree, key, time, old, new
+            sleep(1e-3)
+
+    def _process_result(
+        self, tree: Any, key: Any, time: Any, old: Any, new: Any
+    ) -> None:
+        if old <= new:
+            self.times[key] *= 2
+        else:
+            self.copt.update_from_tree(tree)
+            self.times[key] = max(2, self.times[key] // 2)
+        self._check_score(key, tree, new)
+
+    def refine(self, num_its: Any = None, bins: Any = 30) -> None:
+        if num_its is None:
+            num_its = len(self.trees)
+
+        old_scores = [-x[0] for x in self.scores]
+
+        its: Any
+        if self.progbar:
+            import tqdm
+
+            its = tqdm.trange(num_its, desc="Refining...")
+        else:
+            its = range(num_its)
+
+        for i in its:
+            if not (self.scores or self.futures):
+                # everything finished
+                break
+
+            if self.executor is None:
+                tree, key, time, old, new = self._get_next_result_seq()
+            else:
+                tree, key, time, old, new = self._get_next_result_par(num_its - i)
+
+            self._process_result(tree, key, time, old, new)
+            if self.progbar and self.scores:
+                its.set_description(f"worst: {self.scores[0]}", refresh=False)
+
+        if self.plot:
+            import matplotlib.pyplot as plt
+
+            new_scores = [-x[0] for x in self.scores]
+            _, bins, _ = plt.hist(old_scores, bins=bins, alpha=0.8)
+            plt.hist(new_scores, bins=bins, color="orange", alpha=0.8)
+            plt.hist(self.finished_scores, bins=bins, color="red", alpha=0.8)

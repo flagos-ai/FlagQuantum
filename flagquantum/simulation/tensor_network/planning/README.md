@@ -341,3 +341,16 @@ The upstream 0.8.3 experimental modules refer to sibling modules in the
 wrong package. Native drivers use the planning sampler registry and shared
 parameter conversion functions. Evolutionary drivers release unused trial
 tokens at generation boundaries.
+
+## Experimental compressed path search
+
+`path_compressed_mcts.MCTS(chi, max_rollouts=...)` scores aggregate peak
+elements with late compression. It supports stochastic and optimizer-guided
+rollouts. Without a limit it explores until the frontier is exhausted or
+pruned. Small graphs can be enumerated with `prune=False`. The native
+implementation initializes the running mean at zero, handles exhaustion
+of the root and includes compressed dimensions in the state key.
+`branchbound.CompressedTreeRefiner` prioritizes the highest peaks in a
+collection and updates the reusable optimizer only on improvement. It
+preserves the compression schedule and uses a peak objective for both
+the order-only and unrestricted passes.
