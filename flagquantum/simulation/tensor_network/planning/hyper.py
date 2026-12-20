@@ -21,8 +21,10 @@ import time
 import warnings
 from collections.abc import Hashable, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
+from importlib.util import find_spec
 from typing import Any
 
+from .compressed_tree import ContractionTreeCompressed
 from .cost import Objective, get_score_fn
 from .greedy import optimize_greedy
 from .partition import jitter, jitter_dict
@@ -417,12 +419,19 @@ def base_trial_fn(
 class TrialSetObjective:
     """Attach the requested default objective to every generated tree."""
 
-    def __init__(self, trial_fn: Any, objective: Any) -> None:
+    def __init__(self, trial_fn: Any, objective: Any, compressed: bool = False) -> None:
+        self.compressed = compressed
         self.trial_fn = trial_fn
         self.objective = objective
 
     def __call__(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
         trial = self.trial_fn(*args, **kwargs)
+        tree = trial["tree"]
+        if self.compressed and not isinstance(tree, ContractionTreeCompressed):
+            tree.__class__ = ContractionTreeCompressed
+        elif not self.compressed and isinstance(tree, ContractionTreeCompressed):
+            # Exact plans may borrow an ordering but must budget unsqueezed tensors.
+            trial["tree"].__class__ = ContractionTree
         trial["tree"].set_default_objective(self.objective)
         return trial
 
@@ -768,7 +777,9 @@ class HyperOptimizer:
         output: Sequence[Hashable],
         size_dict: Mapping[Hashable, int],
     ) -> tuple[ComputeScore, tuple[Any, Any, Any]]:
-        trial_fn: Any = TrialSetObjective(base_trial_fn, self.objective)
+        trial_fn: Any = TrialSetObjective(
+            base_trial_fn, self.objective, self.compressed
+        )
         if self.slicing_opts:
             trial_fn = _RefinedTrial(trial_fn, "slice", self.slicing_opts)
         if self.slicing_reconf_opts:
@@ -1022,11 +1033,43 @@ class HyperOptimizer:
             )
 
 
+class HyperCompressedOptimizer(HyperOptimizer):
+    """Minimize a compression-aware objective over surface-ordered trees."""
+
+    compressed = True
+
+    def __init__(
+        self,
+        chi: int | None = None,
+        methods: Any = None,
+        minimize: Any = "peak-compressed",
+        **kwargs: Any,
+    ) -> None:
+        if chi is not None and not callable(minimize):
+            minimize += f"-{chi}"
+        if methods is None:
+            methods = ["greedy-compressed", "greedy-span"]
+            if find_spec("kahypar"):
+                methods.append("kahypar-agglom")
+        for k in ("slicing_opts", "slicing_reconf_opts"):
+            if kwargs.pop(k, None) not in (None, "auto"):
+                raise ValueError(f"Cannot use {k} with compressed contraction.")
+            kwargs[k] = None
+        for k in ("simulated_annealing_opts", "reconf_opts"):
+            if kwargs.get(k, "auto") == "auto":
+                kwargs[k] = None
+            if kwargs[k] is not None:
+                raise ValueError(f"Compressed search does not yet support {k}")
+        kwargs.setdefault("optlib", "random")
+        super().__init__(methods=methods, minimize=minimize, **kwargs)
+
+
 __all__ = [
     "BadTrial",
     "ComputeScore",
     "HyperOptLib",
     "HyperOptimizer",
+    "HyperCompressedOptimizer",
     "LHSRandomSpace",
     "RandomOptLib",
     "RandomSampler",

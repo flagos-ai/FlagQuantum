@@ -731,7 +731,11 @@ _EXACT_SCORE_RE = re.compile(r"(flops|size|write|combo|limit)([-:](\d*\.?\d*))?"
 
 
 @functools.lru_cache(maxsize=128)
-def _get_score_fn_str_cached(minimize: str) -> ExactObjective:
+def _get_score_fn_str_cached(minimize: str) -> Objective:
+    if "-compressed" in minimize:
+        from .compressed_cost import compressed_objective
+
+        return compressed_objective(minimize)
     match = _EXACT_SCORE_RE.fullmatch(minimize)
     if match is None:
         raise ValueError(f"No score function '{minimize}' found.")
@@ -760,11 +764,7 @@ def _get_score_fn_str_cached(minimize: str) -> ExactObjective:
 
 
 def get_score_fn(minimize: str | Any) -> Any:
-    """Resolve cotengra-compatible exact trial objective functions.
-
-    Compressed-contraction objectives are intentionally outside the native
-    planning surface.
-    """
+    """Resolve cotengra-compatible exact and compressed trial objectives."""
 
     if isinstance(minimize, str):
         return _get_score_fn_str_cached(minimize)

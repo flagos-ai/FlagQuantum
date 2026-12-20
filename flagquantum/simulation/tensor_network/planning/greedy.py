@@ -18,7 +18,6 @@ import random
 from collections.abc import Hashable, Mapping, Sequence
 from typing import Any
 
-from . import _accelerate
 from .cost import (
     compute_contracted,
     compute_flops,
@@ -801,6 +800,8 @@ def optimize_greedy(
         processor.simplify()
     suffix = None
     if _use_rust and simplify and costmod == 1.0 and temperature == 0.0:
+        from . import _accelerate
+
         suffix = _accelerate.greedy_path(processor, max_neighbors)
     if suffix is None:
         processor.optimize_greedy(

@@ -2,7 +2,7 @@
 
 Derived from ``cotengra/core.py`` in cotengra 0.8.3, Copyright
 (c) 2018-2025 Johnnie Gray and contributors, licensed under Apache-2.0.
-Modifications: execution, plotting, parallel and compressed contraction code
+Modifications: execution, plotting and parallel code
 has been removed; the pure-Python planning, slicing, and subtree
 reconfiguration surface has been retained and adapted to FlagQuantum.
 See ``docs/reference/UPSTREAM_SOFTWARE.md``.
@@ -17,6 +17,7 @@ import math
 import warnings
 from dataclasses import dataclass
 
+from .compressed import CompressionStats
 from .cost import DEFAULT_COMBO_FACTOR, get_score_fn
 from .nodeops import get_nodeops
 from .utils import (
@@ -104,7 +105,7 @@ def get_slice_strides(sliced_inds):
     return strides
 
 
-class ContractionTree:
+class ContractionTree(CompressionStats):
     """Binary tree representing a tensor network contraction.
 
     Parameters

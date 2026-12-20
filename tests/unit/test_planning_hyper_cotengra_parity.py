@@ -1238,7 +1238,7 @@ class HyperCotengraParityTests(unittest.TestCase):
             return 1.0
 
         self.assertIs(get_score_fn(custom), custom)
-        for invalid in ("bad", "flops-compressed", "", None, 1):
+        for invalid in ("bad", "invalid-compressed", "", None, 1):
             with self.subTest(invalid=invalid):
                 native_error = capture_exception(
                     lambda invalid=invalid: get_score_fn(invalid)
@@ -1430,8 +1430,8 @@ class HyperCotengraParityTests(unittest.TestCase):
             ("reconf-refinement", {"reconf_opts": {}}),
             ("auto-refinement", {"reconf_opts": "auto"}),
             (
-                "compressed-objective",
-                {"minimize": "flops-compressed"},
+                "invalid-compressed-objective",
+                {"minimize": "invalid-compressed"},
             ),
         ]
         for label, overrides in invalid_arguments:

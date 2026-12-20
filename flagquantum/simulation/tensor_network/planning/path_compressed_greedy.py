@@ -8,16 +8,19 @@ See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 
 from __future__ import annotations
 
+import collections
 import heapq
 import itertools
 import math
 from collections.abc import Callable
 from typing import Any
 
-from .greedy import ssa_to_linear
+from .compressed_tree import ContractionTreeCompressed
+from .greedy import optimize_greedy, ssa_to_linear
 from .hyper import BadTrial
 from .hypergraph import get_hypergraph
-from .utils import GumbelBatchedGenerator
+from .registry import register_hyper_function
+from .utils import GumbelBatchedGenerator, get_rng, oset
 
 
 def _binary_combine(func: str, x: float, y: float) -> float:
@@ -207,6 +210,16 @@ class GreedyCompressed:
 
         return self.ssapath
 
+    def search(
+        self, inputs: Any, output: Any, size_dict: Any
+    ) -> ContractionTreeCompressed:
+        return ContractionTreeCompressed.from_path(
+            inputs,
+            output,
+            size_dict,
+            ssa_path=self.get_ssa_path(inputs, output, size_dict),
+        )
+
     def __call__(
         self, inputs: Any, output: Any, size_dict: Any, memory_limit: Any = None
     ) -> list[list[int]]:
@@ -221,3 +234,286 @@ def greedy_compressed(
     except KeyError:
         chi = max(size_dict.values()) ** 2
     return GreedyCompressed(chi, **kwargs)(inputs, output, size_dict)
+
+
+def trial_greedy_compressed(
+    inputs: Any, output: Any, size_dict: Any, **kwargs: Any
+) -> ContractionTreeCompressed:
+    try:
+        chi = kwargs.pop("chi")
+    except KeyError:
+        chi = max(size_dict.values()) ** 2
+    return GreedyCompressed(chi, **kwargs).search(inputs, output, size_dict)
+
+
+register_hyper_function(
+    name="greedy-compressed",
+    ssa_func=trial_greedy_compressed,
+    space={
+        "coeff_size_compressed": {"type": "FLOAT", "min": 0.5, "max": 2.0},
+        "coeff_size": {"type": "FLOAT", "min": 0.0, "max": 1.0},
+        "coeff_size_inputs": {"type": "FLOAT", "min": -1.0, "max": 1.0},
+        "score_size_inputs": {
+            "type": "STRING",
+            "options": ["min", "max", "mean", "sum", "diff"],
+        },
+        "coeff_subgraph": {"type": "FLOAT", "min": -1.0, "max": 1.0},
+        "score_subgraph": {
+            "type": "STRING",
+            "options": ["min", "max", "mean", "sum", "diff"],
+        },
+        "coeff_centrality": {"type": "FLOAT", "min": -10.0, "max": 10.0},
+        "centrality_combine": {
+            "type": "STRING",
+            "options": ["min", "max", "mean"],
+        },
+        "score_centrality": {
+            "type": "STRING",
+            "options": ["min", "max", "mean", "diff"],
+        },
+        "temperature": {"type": "FLOAT", "min": -0.1, "max": 1.0},
+        "chi": {"type": "INT", "min": 2, "max": 128},
+    },
+    constants={
+        "early_terminate_size": 2**100,
+    },
+)
+
+
+# --------------------------------------------------------------------------- #
+
+
+class GreedySpan:
+    """A contraction path optimizer that greedily generates spanning trees out
+    of particular nodes, suitable for e.g. compressed contraction paths.
+
+    Parameters
+    ----------
+    start : {'max', 'min'}, optional
+        Whether to start the span from the maximum or minimum centrality point.
+    coeff_connectivity : float, optional
+        When considering adding nodes to the span, how to weight the nodes
+        connectivity to the current span.
+    coeff_ndim : float, optional
+        When considering adding nodes to the span, how to weight the nodes
+        total rank.
+    coeff_distance : float, optional
+        When considering adding nodes to the span, how to weight the nodes
+        distance to the starting point.
+    coeff_next_centrality : float, optional
+        When considering adding nodes to the span, how to weight the nodes
+        centrality.
+    weight_bonds
+    temperature : float, optional
+        A noise level to apply to the scores when choosing nodes to expand to.
+    score_perm
+    distance_p
+    distance_steal
+    """
+
+    def __init__(
+        self,
+        start: Any = "max",
+        coeff_connectivity: Any = 1.0,
+        coeff_ndim: Any = 1.0,
+        coeff_distance: Any = -1.0,
+        coeff_next_centrality: Any = 0.0,
+        weight_bonds: bool = True,
+        temperature: float = 0.0,
+        score_perm: str = "CNDLTI",
+        distance_p: Any = 1,
+        distance_steal: str = "abs",
+        seed: Any = None,
+    ) -> None:
+        self.start = start
+        self.coeff_connectivity = coeff_connectivity
+        self.coeff_ndim = coeff_ndim
+        self.coeff_distance = coeff_distance
+        self.coeff_next_centrality = coeff_next_centrality
+        self.weight_bonds = weight_bonds
+        self.temperature = temperature
+        self.score_perm = score_perm
+        self.distance_p = distance_p
+        self.distance_steal = distance_steal
+        self.rng = get_rng(seed)
+        gumbel: Callable[..., Any] = GumbelBatchedGenerator
+        self.gumbel = gumbel(self.rng)
+
+    def get_ssa_path(
+        self, inputs: Any, output: Any, size_dict: Any
+    ) -> list[tuple[int, int]]:
+        factory: Callable[..., Any] = get_hypergraph
+        self.hg = factory(inputs, output, size_dict, accel="auto")
+        self.cents = self.hg.simple_centrality()
+
+        def region_choose_sorter(node: Any) -> Any:
+            return self.cents[node] + 1e-6 * self.rng.random()
+
+        ordered: Callable[..., Any] = oset
+        if output:
+            region = ordered(self.hg.output_nodes())
+        elif self.start == "max":
+            region = ordered([max(self.cents.keys(), key=region_choose_sorter)])
+        elif self.start == "min":
+            region = ordered([min(self.cents.keys(), key=region_choose_sorter)])
+        else:
+            region = ordered(self.start)
+
+        candidates: list[int] = []
+        merges: dict[int, int] = {}
+        distances = self.hg.simple_distance(list(region), p=self.distance_p)
+        connectivity: dict[int, float] = collections.defaultdict(float)
+
+        seq: list[tuple[int, ...]]
+        if len(region) == 1:
+            seq = []
+        elif len(region) == 2:
+            seq = [tuple(region)]
+        else:
+            # span will have multiple starting points, contract these
+            o_nodes = list(region)
+            o_inputs = [inputs[i] for i in o_nodes]
+            o_ssa_path = optimize_greedy(o_inputs, output, size_dict, use_ssa=True)
+            seq = []
+            for pi, pj in o_ssa_path:
+                merges[o_nodes[pi]] = o_nodes[pj]
+                seq.append((o_nodes[pi], o_nodes[pj]))
+                o_nodes.append(o_nodes[pj])
+            seq.reverse()
+
+        def _check_candidate(i_surface: Any, i_neighbor: Any) -> None:
+            if i_neighbor in region:
+                return
+
+            if i_neighbor in merges:
+                i_current = merges[i_neighbor]
+
+                if self.distance_steal == "abs":
+                    if distances[i_surface] < distances[i_current]:
+                        merges[i_neighbor] = i_surface
+
+                elif self.distance_steal == "rel":
+                    old_diff = abs(distances[i_current] - distances[i_neighbor])
+                    new_diff = abs(distances[i_surface] - distances[i_neighbor])
+                    if new_diff > old_diff:
+                        merges[i_neighbor] = i_surface
+            else:
+                merges[i_neighbor] = i_surface
+                candidates.append(i_neighbor)
+
+            if self.weight_bonds:
+                connectivity[i_neighbor] += math.log2(
+                    self.hg.bond_size(i_surface, i_neighbor)
+                )
+            else:
+                connectivity[i_neighbor] += 1
+
+        def _sorter(i: Any) -> Any:
+            scores = {
+                "C": self.coeff_connectivity * connectivity[i],
+                "N": self.coeff_ndim * len(inputs[i]),
+                "D": self.coeff_distance * distances[i],
+                "L": self.coeff_next_centrality * self.cents[i],
+                "T": max(0.0, self.temperature) * self.gumbel(),
+                "I": -i,
+            }
+            if self.score_perm == "":
+                return sum(scores[o] for o in "CNDLT")
+            c = tuple(scores[o] for o in self.score_perm)
+            return c
+
+        for i in region:
+            for j in self.hg.neighbors(i):
+                _check_candidate(i, j)
+
+        while candidates:
+            candidates.sort(key=_sorter)
+            i_surface = candidates.pop()
+            region.add(i_surface)
+            for i_next in self.hg.neighbors(i_surface):
+                _check_candidate(i_surface, i_next)
+            seq.append((i_surface, merges[i_surface]))
+        seq.reverse()
+
+        ssapath = []
+        ssa = self.hg.get_num_nodes()
+        node2ssa = {i: i for i in range(ssa)}
+        for i, j in seq:
+            ssapath.append((node2ssa[i], node2ssa[j]))
+            node2ssa[j] = ssa
+            ssa += 1
+
+        # A disconnected component cannot be reached from the initial region.
+        # Join the remaining roots so direct path calls are also complete.
+        absorbed = {a for a, b in seq}
+        roots = [node2ssa[i] for i in node2ssa if i not in absorbed]
+        while len(roots) > 1:
+            ssapath.append((roots.pop(), roots.pop()))
+            roots.append(ssa)
+            ssa += 1
+        return ssapath
+
+    def search(
+        self, inputs: Any, output: Any, size_dict: Any
+    ) -> ContractionTreeCompressed:
+        return ContractionTreeCompressed.from_path(
+            inputs,
+            output,
+            size_dict,
+            ssa_path=self.get_ssa_path(inputs, output, size_dict),
+        )
+
+    def __call__(
+        self, inputs: Any, output: Any, size_dict: Any, memory_limit: Any = None
+    ) -> list[list[int]]:
+        return ssa_to_linear(self.get_ssa_path(inputs, output, size_dict), len(inputs))
+
+
+def greedy_span(
+    inputs: Any, output: Any, size_dict: Any, memory_limit: Any = None, **kwargs: Any
+) -> list[list[int]]:
+    return GreedySpan(**kwargs)(inputs, output, size_dict)
+
+
+def trial_greedy_span(
+    inputs: Any, output: Any, size_dict: Any, **kwargs: Any
+) -> ContractionTreeCompressed:
+    return GreedySpan(**kwargs).search(inputs, output, size_dict)
+
+
+_allowed_perms = tuple("C" + "".join(p) + "T" for p in itertools.permutations("NDLI"))
+
+
+register_hyper_function(
+    name="greedy-span",
+    ssa_func=trial_greedy_span,
+    space={
+        "start": {"type": "STRING", "options": ["min", "max"]},
+        "score_perm": {"type": "STRING", "options": _allowed_perms},
+        "coeff_connectivity": {"type": "INT", "min": 0, "max": 1},
+        "coeff_ndim": {"type": "INT", "min": -1, "max": 1},
+        "coeff_distance": {"type": "INT", "min": -1, "max": 1},
+        "coeff_next_centrality": {"type": "FLOAT", "min": -1, "max": 1},
+        "weight_bonds": {"type": "BOOL"},
+        "temperature": {"type": "FLOAT", "min": -1.0, "max": 1.0},
+        "distance_p": {"type": "FLOAT", "min": -5.0, "max": 5.0},
+        "distance_steal": {"type": "STRING", "options": ["", "abs", "rel"]},
+    },
+)
+
+register_hyper_function(
+    name="greedy-span-max",
+    ssa_func=trial_greedy_span,
+    space={
+        "score_perm": {"type": "STRING", "options": _allowed_perms},
+        "coeff_connectivity": {"type": "INT", "min": 0, "max": 1},
+        "coeff_ndim": {"type": "INT", "min": -1, "max": 1},
+        "coeff_distance": {"type": "INT", "min": -1, "max": 1},
+        "coeff_next_centrality": {"type": "FLOAT", "min": -1, "max": 1},
+        "weight_bonds": {"type": "BOOL"},
+        "temperature": {"type": "FLOAT", "min": -1.0, "max": 1.0},
+        "distance_p": {"type": "FLOAT", "min": -5.0, "max": 5.0},
+        "distance_steal": {"type": "STRING", "options": ["", "abs", "rel"]},
+    },
+    constants={"start": "max"},
+)

@@ -3,9 +3,10 @@
 Phases 1, 2A, 2B, and 3 mirror cotengra 0.8.3 for pure-Python greedy,
 random-greedy, serial greedy hyper-optimization, optimal dynamic programming,
 tree accounting, slicing, subtree reconfiguration, and slice-and-reconfigure.
-Compressed contraction remains outside this native planning surface.
+Compressed trees model costs and path ordering without allocating tensors.
 """
 
+from .compressed_tree import ContractionTreeCompressed
 from .cost import (
     ComboObjective,
     ContractionCosts,
@@ -31,6 +32,7 @@ from .greedy import (
 from .hyper import (
     BadTrial,
     ComputeScore,
+    HyperCompressedOptimizer,
     HyperOptimizer,
     LHSRandomSpace,
     RandomOptLib,
@@ -60,6 +62,7 @@ from .nodeops import (
     get_nodeops,
 )
 from .partition import PartitionTreeBuilder
+from .path_compressed_greedy import GreedyCompressed, GreedySpan
 from .path_edgesort import EdgeSortOptimizer
 from .path_igraph import igraph_subgraph_find_membership
 from .path_kahypar import kahypar_subgraph_find_membership
@@ -106,6 +109,10 @@ __all__ = [
     "GreedyOptimizer",
     "HyperGraph",
     "HyperOptimizer",
+    "HyperCompressedOptimizer",
+    "ContractionTreeCompressed",
+    "GreedyCompressed",
+    "GreedySpan",
     "ReusableHyperOptimizer",
     "LHSRandomSpace",
     "LineGraph",

@@ -401,18 +401,21 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                 "native:planning",
             )
 
-            auto_reference = self.run_plan(
-                nodes,
-                output,
-                backend="auto",
-                params={
-                    "target_peak_elements": 512,
-                    "max_repeats": 4,
-                    "methods": ("greedy-compressed",),
-                    "parallel": False,
-                    "seed": 3,
-                },
-            )
+            with mock.patch.object(
+                self.planner_backend, "list_hyper_functions", return_value=[]
+            ):
+                auto_reference = self.run_plan(
+                    nodes,
+                    output,
+                    backend="auto",
+                    params={
+                        "target_peak_elements": 512,
+                        "max_repeats": 4,
+                        "methods": ("greedy-compressed",),
+                        "parallel": False,
+                        "seed": 3,
+                    },
+                )
             self.assertEqual(
                 auto_reference.contraction_path_source,
                 "cotengra:0.8.3",
@@ -912,12 +915,12 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
         self.assert_exception_message(
             ValueError,
             "FlagQuantum's native HyperOptimizer does not support methods "
-            f"['greedy-compressed']; supported methods are {pb.list_hyper_functions()!r}.",
+            f"['unknown']; supported methods are {pb.list_hyper_functions()!r}.",
             lambda: pb.search_contraction_plan(
                 nodes,
                 output,
                 target_peak_elements=512,
-                methods=("greedy-compressed",),
+                methods=("unknown",),
                 parallel=False,
                 planner_backend="native",
             ),
@@ -939,15 +942,16 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                     ),
                 )
 
-        unsupported_auto = pb.search_contraction_plan(
-            nodes,
-            output,
-            target_peak_elements=512,
-            max_repeats=4,
-            methods=("greedy-compressed",),
-            parallel=False,
-            planner_backend="auto",
-        )
+        with mock.patch.object(pb, "list_hyper_functions", return_value=[]):
+            unsupported_auto = pb.search_contraction_plan(
+                nodes,
+                output,
+                target_peak_elements=512,
+                max_repeats=4,
+                methods=("greedy-compressed",),
+                parallel=False,
+                planner_backend="auto",
+            )
         self.assertEqual(unsupported_auto.planner_backend, "reference")
         self.assertEqual(
             unsupported_auto.contraction_path_source,

@@ -44,7 +44,14 @@ Pass `slicing_reconf_opts={"target_size": 256}` to refine each trial before
 scoring. Explicit `slicing_opts` and `reconf_opts` configure standalone
 slicing and subtree stages. Pass `None` for unused stages.
 
-Progress bars, annealing, forested refinement and compressed contraction are outside this surface. Unsupported requests fail explicitly rather
+`HyperCompressedOptimizer(chi=4)` searches surface orderings with
+`greedy-compressed`, `greedy-span`, and optionally `kahypar-agglom`.
+`greedy-span-max` fixes the starting point at maximum centrality.
+Compressed trees estimate FLOPs, writes, maximum tensor size and peak
+memory for both early and late compression. The corresponding `*_exact`
+methods retain exact path costs. These estimates do not execute an SVD.
+
+Progress bars, annealing and forested refinement are outside this surface. Unsupported requests fail explicitly rather
 than silently changing the algorithm.
 
 ## Module Layout
@@ -55,7 +62,8 @@ than silently changing the algorithm.
 | `cost.py` | Leg arithmetic, contraction costs, and slicing objectives |
 | `greedy.py` | Greedy and optimal search, processor, and path conversion |
 | `path_kahypar.py`, `kahypar_profiles.py` | Sparse hypergraph partitioning and SEA20 configuration |
-| `path_compressed_greedy.py` | Compression-aware greedy subpaths |
+| `path_compressed_greedy.py` | Compressed greedy and spanning paths |
+| `compressed.py`, `compressed_cost.py`, `compressed_tree.py` | Compression simulation, scoring and traversal |
 | `partition.py`, `path_labels.py` | Recursive and agglomerative label partitioning |
 | `path_edgesort.py`, `path_random.py` | Edge elimination and random pairs |
 | `search.py` | Random-greedy multi-start search and optimizer state |

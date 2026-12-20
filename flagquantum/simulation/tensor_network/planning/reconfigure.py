@@ -203,6 +203,10 @@ def _find_path_preset(inputs, output, size_dict, optimize, **kwargs):
         from .path_random import RandomOptimizer
 
         return RandomOptimizer(**kwargs)(inputs, output, size_dict)
+    if optimize == "greedy-span":
+        from .path_compressed_greedy import greedy_span
+
+        return greedy_span(inputs, output, size_dict, **kwargs)
     if optimize == "greedy-compressed":
         from .path_compressed_greedy import greedy_compressed
 
