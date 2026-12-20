@@ -65,3 +65,63 @@ def _try_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] | No
         return None
     with torch.profiler.record_function("flagquantum::mps::triton_qr"):
         return _qr_launcher()(matrix)
+
+
+_GateQR = Callable[
+    [torch.Tensor, torch.Tensor, torch.Tensor], tuple[torch.Tensor, torch.Tensor] | None
+]
+
+
+@lru_cache(maxsize=1)
+def _gate_qr_launcher() -> _GateQR:
+    request = KernelRequest(
+        semantic_id="mps.contract.two_site_gate_qr.local",
+        device="cuda",
+        dtype="complex64",
+        layout="mps_two_site",
+        direction="forward",
+        addressing=("local",),
+        providers=("triton",),
+    )
+    implementation = _require_cataloged_kernel(
+        match_kernel_implementations(request),
+        implementation_id="FQKI-TRITON-MPS-010-A",
+        description="MPS two-site gate QR",
+    )
+    return cast(_GateQR, _load_cataloged_kernel(implementation))
+
+
+def _try_gate_qr(
+    left: torch.Tensor,
+    gate: torch.Tensor,
+    right: torch.Tensor,
+    config: MPSConfig,
+    wires: int,
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    """Limit the fused path to small, untruncated forward contractions."""
+    if (
+        not left.is_cuda
+        or not _opt_in_environment_flag("FQ_TRITON_MPS_GATE_QR")
+        or not _opt_in_environment_flag("FQ_TRITON_MPS_TWO_SITE")
+        or not _allow_pair_qr(config, wires)
+        or left.ndim != 4
+    ):
+        return None
+    batch, outer, physical, bond = left.shape
+    if (
+        physical != 2
+        or outer not in (1, 2, 4, 8, 16)
+        or not 1 <= bond <= 32
+        or not 0 < batch <= 65535
+        or right.shape != (batch, bond, 2, outer)
+        or gate.shape not in ((4, 4), (batch, 4, 4))
+        or (config.max_bond is not None and 2 * outer > config.max_bond)
+        or any(
+            x.device != left.device or x.dtype != torch.complex64 or x.requires_grad
+            for x in (left, gate, right)
+        )
+        or torch.cuda.is_current_stream_capturing()
+    ):
+        return None
+    with torch.profiler.record_function("flagquantum::mps::gate_qr"):
+        return _gate_qr_launcher()(left, gate, right)

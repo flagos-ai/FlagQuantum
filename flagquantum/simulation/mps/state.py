@@ -27,7 +27,7 @@ from .factorization import (
 from .models import MPSConfig, MPSTruncationRecord
 from .one_site_dispatch import _apply_mps_one_site, _mps_two_site_rollout_enabled
 from .planning import MPSPlanningMixin
-from .qr_dispatch import _allow_pair_qr
+from .qr_dispatch import _allow_pair_qr, _try_gate_qr
 from .two_site_dispatch import (
     _apply_cataloged_mps_two_site,
     _mps_two_site_implementation,
@@ -1038,6 +1038,20 @@ class MPSState(MPSPlanningMixin):
                 )
             )
             return
+        if (
+            not reverse
+            and (
+                pair := _try_gate_qr(
+                    left, matrix, right, self.config, len(self.tensors)
+                )
+            )
+            is not None
+        ):
+            self.tensors[left_qubit], self.tensors[left_qubit + 1] = pair
+            self.orthogonality_center = left_qubit + 1
+            self._canonical_center_valid = canonical_split
+            self.triton_two_site_regions += 1
+            return
         contraction_volume = (
             self.bsz * int(left.shape[1]) * int(left.shape[3]) * int(right.shape[3])
         )
@@ -1112,6 +1126,19 @@ class MPSState(MPSPlanningMixin):
             flat_left = left.reshape(bond_count * batch, left_dim, 2, middle_dim)
             flat_right = right.reshape(bond_count * batch, middle_dim, 2, right_dim)
             flat_gates = gates.reshape(bond_count * batch, 4, 4)
+            pair = _try_gate_qr(
+                flat_left, flat_gates, flat_right, self.config, len(self.tensors)
+            )
+            if pair is not None:
+                q, r = pair
+                for index, qubit in enumerate(qubits):
+                    start = index * batch
+                    self.tensors[qubit] = q[start : start + batch]
+                    self.tensors[qubit + 1] = r[start : start + batch]
+                self.orthogonality_center = qubits[-1] + 1
+                self._canonical_center_valid = False
+                self.triton_two_site_regions += bond_count
+                continue
             volume = bond_count * batch * left_dim * middle_dim * right_dim
             if (
                 _mps_two_site_rollout_enabled()

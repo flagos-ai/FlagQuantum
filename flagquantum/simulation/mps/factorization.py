@@ -10,6 +10,7 @@ from torch.profiler import record_function
 from ...errors import CapabilityError
 from .models import MPSConfig, MpsSplitInfo
 from .qr_dispatch import _try_pair_qr
+from .svd_dispatch import _svd_validator
 
 _TRUNCATED_GRADIENT_REFUSAL = (
     "a truncated MPS bond split cannot supply an exact gradient: the split keeps "
@@ -101,20 +102,21 @@ def _cuda_svd(
     matrix: torch.Tensor,
     *,
     driver: str | None,
+    validate: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Run the requested CUDA SVD driver with a correctness-preserving fallback."""
     is_cuda = _is_cuda_tensor(matrix)
     requested = driver if is_cuda else None
 
     try:
-        return _checked_svd(matrix, driver=requested)
+        return _checked_svd(matrix, driver=requested, validate=validate)
     except RuntimeError as requested_error:
         _SVD_FALLBACK_STATS["requested_driver_failures"] += 1
         if not is_cuda:
             raise
         if requested not in (None, "gesvd"):
             try:
-                result = _checked_svd(matrix, driver="gesvd")
+                result = _checked_svd(matrix, driver="gesvd", validate=validate)
                 _SVD_FALLBACK_STATS["gesvd_driver_fallbacks"] += 1
                 return result
             except RuntimeError:
@@ -147,10 +149,13 @@ def _checked_svd(
     matrix: torch.Tensor,
     *,
     driver: str | None,
+    validate: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     u, singular, vh = torch.linalg.svd(matrix, full_matrices=False, driver=driver)
     result = (u, singular, vh)
-    if matrix.is_cuda:
+    if validate is not None:
+        finite = validate(u, singular, vh)
+    elif matrix.is_cuda:
         # Queue the checks together and read one flag instead of three.
         finite = bool(
             torch.isfinite(u).all()
@@ -266,23 +271,21 @@ def _split_pair_matrix(
                 },
             )
 
+    statistics: list[tuple[int, float | None, float]] = []
     with record_function("flagquantum::mps::svd"):
-        batched_u, batched_s, batched_vh = _cuda_svd(matrix, driver=config.svd_driver)
-    # The batch shares the largest required rank. Reduce diagnostics on device
-    # instead of synchronizing the host for each singular spectrum.
+        batched_u, batched_s, batched_vh = _cuda_svd(
+            matrix,
+            driver=config.svd_driver,
+            validate=_svd_validator(matrix, config, statistics),
+        )
     original_rank = int(batched_s.shape[-1])
-    rank = original_rank
-    if config.cutoff > 0:
-        rank = max(1, int((batched_s > config.cutoff).sum(dim=-1).amax().item()))
-    if config.max_bond is not None:
-        rank = min(rank, int(config.max_bond))
-    singular_value_gap = None
-    step_error = 0.0
-    if rank < original_rank:
-        spectra = batched_s.detach()
-        gap = (spectra[:, rank - 1] - spectra[:, rank]).abs().amin()
-        discarded = spectra[:, rank:].square().sum(dim=-1).amax()
-        singular_value_gap, step_error = torch.stack((gap, discarded)).tolist()
+    if statistics:
+        rank, singular_value_gap, step_error = statistics[0]
+    else:
+        ranks, gaps, errors = _bucket_truncation(
+            batched_s.detach().unsqueeze(0), config
+        )
+        rank, singular_value_gap, step_error = ranks[0], gaps[0], errors[0]
     retained = batched_u[:, :, :rank]
     if matrix.requires_grad:
         # Freeze the phase-dependent singular vectors under the existing policy.
@@ -406,16 +409,18 @@ def _split_pair_matrix_bucket(
             for index in range(int(matrices.shape[0]))
         )
 
+    statistics: list[tuple[int, float | None, float]] = []
     with record_function("flagquantum::mps::batched_svd"):
         u, s, vh = _cuda_svd(
             matrices,
             driver=(svd_driver or config.svd_driver),
+            validate=_svd_validator(matrices, config, statistics),
         )
-    ranks, gaps, errors = _bucket_truncation(s.detach(), config)
+    if not statistics:
+        ranks, gaps, errors = _bucket_truncation(s.detach(), config)
+        statistics = list(zip(ranks, gaps, errors, strict=True))
     outputs: list[tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]] = []
-    for item, rank in enumerate(ranks):
-        singular_value_gap = gaps[item]
-        step_error = errors[item]
+    for item, (rank, singular_value_gap, step_error) in enumerate(statistics):
         retained_u = u[item, :, :, :rank]
         if matrices.requires_grad:
             retained_u = retained_u.detach()

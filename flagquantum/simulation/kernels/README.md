@@ -117,6 +117,8 @@ entry points; no planned kernel appears as an empty machine record.
 | FQK-MPS-007 | `mps.measurement.wire_probabilities.local` | `fused_mps_qubit_probabilities` |
 | FQK-MPS-008 | `mps.sampling.collapse_wire.local` | `fused_mps_sampling_collapse` |
 | FQK-MPS-009 | `mps.factorization.reduced_qr.local` | `reduced_pair_qr` |
+| FQK-MPS-010 | `mps.contract.two_site_gate_qr.local` | `fused_gate_qr` |
+| FQK-MPS-011 | `mps.factorization.svd_statistics.local` | `svd_bond_statistics` |
 | FQK-MEAS-001 | `measurement.probabilities.statevector` | `statevector_probabilities` |
 | FQK-MEAS-002 | `measurement.expectation.pauli_product.statevector` | `statevector_pauli_expectation` |
 | FQK-MEAS-003 | `measurement.probabilities.marginal.statevector` | `statevector_marginal_probabilities` |
@@ -1502,3 +1504,23 @@ on local, untruncated MPS circuits. The maximum matrix size is 64 by 64.
 A positive cutoff or a bond cap below the maximum possible Schmidt rank
 keeps the original solver, since a different basis can change later truncation.
 Run `python -m pytest tests/unit/test_mps_pair_qr.py` to check this route.
+
+### Experimental local MPS forward execution
+
+These additional switches default to off. They target complex64 CUDA states.
+
+- `FQ_MPS_PACK_ROTATIONS=1` constructs independent scalar RY followed by RZ
+  pairs in a batch. It handles single-sample Python floats and non-trainable
+  CUDA float32 scalars. Each run reads current values. Other inputs use the
+  existing instruction path.
+- `FQ_TRITON_MPS_GATE_QR=1` together with `FQ_TRITON_MPS_TWO_SITE=1` and
+  `FQ_TRITON_MPS_QR=1` combines forward contraction, gate application and
+  reduced QR for eligible untruncated pairs. The external bond dimensions
+  must match and be 1, 2, 4, 8 or 16. The shared bond is at most 32.
+- `FQ_MPS_SVD_STATS=1` combines factor checks and truncation diagnostics
+  for one sample per bond and factorization inputs up to 64 by 64.
+  The configured SVD driver and retry policy remain in force. The FP32
+  tail reduction can differ from PyTorch by rounding.
+
+Run `python -m pytest tests/unit/test_mps_gate_qr.py` to exercise the
+dispatch conditions, rank selection, nonfinite checks and dense comparisons.

@@ -382,6 +382,20 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         layouts=("mps_pair_matrix",),
     ),
     _triton(
+        "FQKI-TRITON-MPS-010-A",
+        "mps.contract.two_site_gate_qr.local",
+        "mps.gate_qr",
+        "fused_gate_qr",
+        layouts=("mps_two_site",),
+    ),
+    _triton(
+        "FQKI-TRITON-MPS-011-A",
+        "mps.factorization.svd_statistics.local",
+        "mps.svd_stats",
+        "svd_bond_statistics",
+        layouts=("mps_svd_factors",),
+    ),
+    _triton(
         "FQKI-TRITON-MEAS-001-A",
         "measurement.probabilities.statevector",
         "statevector.measurement",

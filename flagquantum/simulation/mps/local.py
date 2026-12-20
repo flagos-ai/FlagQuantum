@@ -10,6 +10,8 @@ import torch
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ..gate_matrix import gate_matrix
+from ..kernels.dispatch import _opt_in_environment_flag
+from ..matrices import ry_mat, rz_mat
 from .models import CompiledMPSProgram
 from .state import MPSState
 
@@ -57,6 +59,65 @@ def _apply_x_with_basis_controls(mps: MPSState, instruction: Instruction) -> boo
     return True
 
 
+def _packed_rotations(
+    instructions: tuple[Instruction, ...],
+    program: CompiledMPSProgram,
+    mps: MPSState,
+) -> dict[int, torch.Tensor]:
+    """Build scalar RY/RZ pairs in one batch, without retaining device tensors."""
+    if (
+        mps.device.type != "cuda"
+        or mps.bsz != 1
+        or mps.dtype != torch.complex64
+        or not _opt_in_environment_flag("FQ_MPS_PACK_ROTATIONS")
+        or torch.cuda.is_current_stream_capturing()
+    ):
+        return {}
+    indices = []
+    angles: list[tuple[float, float]] = []
+    scalars: list[torch.Tensor] = []
+    for op in program.operations:
+        if op.kind != "fused_one" or len(op.instruction_indices) != 2:
+            continue
+        first, second = op.instruction_indices
+        y, z = instructions[first], instructions[second]
+        if y.name != "ry" or z.name != "rz":
+            continue
+        if any(
+            gate.matrix is not None
+            or gate.metadata
+            or getattr(gate, "parameter_slots", ())
+            or len(gate.params) != 1
+            or "theta" not in gate.params
+            for gate in (y, z)
+        ):
+            continue
+        a, b = y.params["theta"], z.params["theta"]
+        if not scalars and type(a) is float and type(b) is float:
+            angles.append((a, b))
+        elif not angles and all(
+            isinstance(value, torch.Tensor)
+            and value.ndim == 0
+            and value.device == mps.device
+            and value.dtype == torch.float32
+            and not value.requires_grad
+            for value in (a, b)
+        ):
+            scalars.extend((a, b))
+        else:
+            continue
+        indices.append(first)
+    if len(indices) < 2:
+        return {}
+    params = (
+        torch.stack(scalars).view(-1, 2)
+        if scalars
+        else torch.tensor(angles, device=mps.device, dtype=torch.float32)
+    )
+    combined = torch.bmm(rz_mat(params[:, 1:]), ry_mat(params[:, :1]))
+    return dict(zip(indices, combined.unbind(), strict=True))
+
+
 def run_local_mps(
     ir: CircuitIR,
     mps: MPSState,
@@ -95,10 +156,14 @@ def run_local_mps(
         if program_cache is not None:
             program_cache[program_key] = program
 
+    packed = _packed_rotations(instructions, program, mps)
     warned_dense_fallback = False
     for operation in program.operations:
         group = operation.instruction_indices
         instruction = instructions[group[0]]
+        if group[0] in packed:
+            mps.apply_one(packed[group[0]], int(instruction.wires[0]))
+            continue
         if operation.kind == "dense_fallback":
             if _apply_x_with_basis_controls(mps, instruction):
                 continue

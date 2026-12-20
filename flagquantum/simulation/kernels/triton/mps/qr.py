@@ -27,8 +27,9 @@ def _reflect(
 
 
 @jit
-def _pair_qr_kernel(
-    data: tl.tensor,
+def _factor_and_store(
+    ar: tl.tensor,
+    ai: tl.tensor,
     q: tl.tensor,
     r: tl.tensor,
     invalid: tl.tensor,
@@ -41,10 +42,6 @@ def _pair_qr_kernel(
     i = tl.arange(0, size)
     row = i[:, None]
     col = i[None, :]
-    offset = 2 * ((batch * rows + row) * cols + col)
-    valid = (row < rows) & (col < cols)
-    ar = tl.load(data + offset, valid, 0.0)
-    ai = tl.load(data + offset + 1, valid, 0.0)
     # Accumulate Q^H alongside R. The complex phase keeps the reflector
     # Hermitian, including when the pivot is zero.
     hr = (row == col).to(tl.float32)
@@ -84,6 +81,28 @@ def _pair_qr_kernel(
     rmask = (row < rank) & (col < cols)
     tl.store(r + roff, tl.where(row <= col, ar, 0.0), rmask)
     tl.store(r + roff + 1, tl.where(row <= col, ai, 0.0), rmask)
+
+
+@jit
+def _pair_qr_kernel(
+    data: tl.tensor,
+    q: tl.tensor,
+    r: tl.tensor,
+    invalid: tl.tensor,
+    rows: tl.constexpr,
+    cols: tl.constexpr,
+    rank: tl.constexpr,
+    size: tl.constexpr,
+) -> None:
+    batch = tl.program_id(0)
+    i = tl.arange(0, size)
+    row = i[:, None]
+    col = i[None, :]
+    offset = 2 * ((batch * rows + row) * cols + col)
+    valid = (row < rows) & (col < cols)
+    ar = tl.load(data + offset, valid, 0.0)
+    ai = tl.load(data + offset + 1, valid, 0.0)
+    _factor_and_store(ar, ai, q, r, invalid, rows, cols, rank, size)
 
 
 def reduced_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] | None:

@@ -282,6 +282,20 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "circuit_simulation",
     ),
     _semantic(
+        "FQK-MPS-010",
+        "mps.contract.two_site_gate_qr.local",
+        "mps",
+        "Contract two square MPS sites, apply a gate and return exact QR factors.",
+        "circuit_simulation",
+    ),
+    _semantic(
+        "FQK-MPS-011",
+        "mps.factorization.svd_statistics.local",
+        "mps",
+        "Check small MPS SVD factors and reduce truncation diagnostics.",
+        "circuit_simulation",
+    ),
+    _semantic(
         "FQK-MEAS-001",
         "measurement.probabilities.statevector",
         "measurement",
