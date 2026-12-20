@@ -102,6 +102,16 @@ def test_regression_gate() -> None:
     current = deepcopy(baseline)
     current["results"][0]["samples_ms"]["fq"] = [105] * 5
     assert regression(current, baseline)["passed"]
+    assert not regression(current, baseline)["same_device_verified"]
+    current["device_token"] = "f" * 64
+    assert not regression(current, baseline)["same_device_verified"]
+    for invalid in ("", "unknown", 1, "g" * 64):
+        with pytest.raises(ValueError, match="device token"):
+            regression(current, dict(baseline, device_token=invalid))
+    with pytest.raises(ValueError, match="physical device"):
+        regression(current, dict(baseline, device_token="a" * 64))
+    baseline["device_token"] = current["device_token"]
+    assert regression(current, baseline)["same_device_verified"]
     current["results"][0]["samples_ms"]["fq"] = [106] * 5
     assert regression(current, baseline)["failed"] == [SUITE[0].name]
     current["device"] = "different"

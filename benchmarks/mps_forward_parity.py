@@ -7,9 +7,11 @@ No gradients, sampling, Hamiltonian evaluation or gate creation in timing.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
+import re
 import statistics
 import time
 from dataclasses import asdict, dataclass
@@ -378,6 +380,18 @@ def regression(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, An
     ):
         if report[key] != baseline[key]:
             raise ValueError(f"Baseline mismatch: {key}")
+    # Older snapshots have only the model name. Keep those comparisons
+    # available while distinguishing them from same-device evidence.
+    current = report.get("device_token")
+    previous = baseline.get("device_token")
+    for token in (current, previous):
+        if token is not None and (
+            not isinstance(token, str) or not re.fullmatch("[a-f0-9]{64}", token)
+        ):
+            raise ValueError("Invalid device token")
+    identified = current is not None and previous is not None
+    if identified and current != previous:
+        raise ValueError("Baseline mismatch: physical device")
     suite = STRESS if report.get("suite") == "stress" else SUITE
     if report.get("suite", "core") != baseline.get("suite", "core"):
         raise ValueError("Baseline suite mismatch")
@@ -398,7 +412,12 @@ def regression(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, An
             new["samples_ms"]["fq"]
         ) / statistics.median(old["samples_ms"]["fq"])
     failed = [name for name, ratio in ratios.items() if ratio > 1.05]
-    return dict(latency_ratio=ratios, failed=failed, passed=not failed)
+    return dict(
+        latency_ratio=ratios,
+        failed=failed,
+        passed=not failed,
+        same_device_verified=identified,
+    )
 
 
 @torch.no_grad()
@@ -456,7 +475,9 @@ def main() -> None:
     if args.triton_controlled:
         os.environ["FQ_TRITON_MPS_CONTROLLED"] = "1"
     results: list[dict[str, Any]] = []
+    uuid = getattr(torch.cuda.get_device_properties(0), "uuid", None)
     report = dict(
+        device_token=hashlib.sha256(str(uuid).encode()).hexdigest() if uuid else None,
         schema="mps-forward-parity-v1",
         suite=args.suite,
         device=torch.cuda.get_device_name(),
