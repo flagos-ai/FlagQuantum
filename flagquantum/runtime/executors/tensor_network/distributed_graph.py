@@ -9,7 +9,10 @@ from typing import cast
 import torch
 import torch.distributed as dist
 
-from flagquantum.simulation.tensor_network.auto_slice import plan_rank_slices
+from flagquantum.simulation.tensor_network.auto_slice import (
+    plan_rank_slices,
+    plan_reconfigured_slices,
+)
 from flagquantum.simulation.tensor_network.contraction import (
     _build_slicing_plan,
     _slice_nodes,
@@ -68,6 +71,7 @@ def capture_distributed_training(
     sliced_labels: Sequence[int] | None = None,
     local_world_size: int,
     max_slices: int = 4096,
+    reconfigure: bool = False,
 ) -> DistributedTrainingGraph:
     """Capture one representative path per rank using the default process group."""
     if not dist.is_initialized():
@@ -76,10 +80,13 @@ def capture_distributed_training(
     layout = _Layout.from_nodes(nodes, training=True)
     if sliced_labels is None:
         base = _contract_nodes_quality_multistart(nodes, output_labels, repeats=1)
-        slicing = plan_rank_slices(
+        planner = plan_reconfigured_slices if reconfigure else plan_rank_slices
+        slicing = planner(
             nodes, output_labels, base, world_size=world, max_slices=max_slices
         )
     else:
+        if reconfigure:
+            raise ValueError("subtree reconfiguration requires automatic slicing")
         slicing = _build_slicing_plan(
             nodes,
             output_labels,

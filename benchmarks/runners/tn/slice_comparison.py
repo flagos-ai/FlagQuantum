@@ -14,7 +14,10 @@ from benchmarks.runners.tn.vqe_graph_training import _circuit
 from flagquantum.runtime.executors.tensor_network.sliced_tasks import (
     plan_distributed_tn_slice_tasks,
 )
-from flagquantum.simulation.tensor_network.auto_slice import plan_rank_slices
+from flagquantum.simulation.tensor_network.auto_slice import (
+    plan_rank_slices,
+    plan_reconfigured_slices,
+)
 from flagquantum.simulation.tensor_network.contraction import (
     _dynamic_path_from_pair_steps,
     _slice_nodes,
@@ -94,7 +97,7 @@ def measure_slices(
         ).contiguous()
         torch.cuda.synchronize(device)
         cases = {}
-        for mode in ("unsliced", "manual", "auto", "cotengra"):
+        for mode in ("unsliced", "manual", "auto", "subtree", "cotengra"):
             if mode == "cotengra" and reference != "0.8.3":
                 continue
             if mode == "unsliced" and distributed:
@@ -109,14 +112,19 @@ def measure_slices(
                 cuts = _reference_cut(plan)
             elif mode == "unsliced":
                 cuts = ()
-            slicing = plan_rank_slices(
-                plan.nodes,
-                plan.output_labels,
-                steps,
-                world_size=1 if mode == "unsliced" else 2,
-                sliced_labels=cuts,
-                max_slices=2,
-            )
+            if mode == "subtree":
+                slicing = plan_reconfigured_slices(
+                    plan.nodes, plan.output_labels, steps, world_size=2, max_slices=2
+                )
+            else:
+                slicing = plan_rank_slices(
+                    plan.nodes,
+                    plan.output_labels,
+                    steps,
+                    world_size=1 if mode == "unsliced" else 2,
+                    sliced_labels=cuts,
+                    max_slices=2,
+                )
             selection_ms = 1000 * (time.perf_counter() - start)
             tasks = plan_distributed_tn_slice_tasks(
                 slicing, world_size=world, local_world_size=world
@@ -164,6 +172,7 @@ def measure_slices(
                 peak = max(peak, int(memory))
             cases[mode] = dict(
                 labels=slicing.sliced_labels,
+                source=slicing.contraction_path_source,
                 total_cost=slicing.total_estimated_cost,
                 peak_elements=slicing.peak_size,
                 selection_ms=selection_ms,

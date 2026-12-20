@@ -158,10 +158,32 @@ retain the previous behavior of planning after slicing.
 Run `python -m benchmarks.runners.tn.benchmark_path_scores --cuda --slices-only`
 for serial comparisons with optional cotengra 0.8.3. The two-rank command
 above reports manual and automatic cuts under tn_slices. Both benchmarks
-use the same greedy pair order for all methods. They measure full-state
+start from the same greedy pair order. They measure full-state
 forward contraction on 20, 24 and 28 qubits with one warmup and five timed
 calls. Each result is checked against unsliced execution. Timings include
 local slicing and output reduction. Peak allocated bytes measure additional
 PyTorch allocations including the output, excluding the resident oracle
 and external NCCL allocations. The dual-device measurements take the
 maximum over ranks. Full-state output storage scales as 2^n on every rank.
+
+### Joint subtree and slice optimization
+
+Pass `reconfigure=True` to `capture_distributed_training` with automatic
+cuts to enable the optional planning pass. The default remains fixed-order
+selection. Use `plan_reconfigured_slices` in the simulation layer for
+forward contractions. The pass starts with a representative slice, runs up
+to 12 local subtree iterations with six leaves per subtree and maps the
+resulting pair order back to the original inputs. It then compares keeping
+the original cuts against selecting new ones.
+
+The planner retains the initial plan unless a candidate improves at least
+one estimate without increasing any of the following measures.
+
+- Work and intermediate writes on the busiest rank
+- Total contraction work
+- Largest intermediate in elements
+
+These estimates exclude layout copies and collective overhead. Reuse the
+plan when possible to amortize search. Compare the `auto` and `subtree`
+cases in the slice benchmark above. The report includes planning time
+separately and the selected plan source, including any fallback.

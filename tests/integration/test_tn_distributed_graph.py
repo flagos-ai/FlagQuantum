@@ -38,6 +38,10 @@ def _worker(rank: int, url: str) -> None:
             dg.capture_distributed_training(
                 nodes, (0, 2), sliced_labels=(0,), local_world_size=2
             )
+        with pytest.raises(ValueError, match="automatic slicing"):
+            dg.capture_distributed_training(
+                nodes, (0, 2), local_world_size=2, sliced_labels=(1,), reconfigure=True
+            )
         with patch.object(dg, "capture_training_pair_steps") as capture:
             graph = dg.capture_distributed_training(nodes, (0, 2), local_world_size=2)
             _, labels, steps = capture.call_args.args

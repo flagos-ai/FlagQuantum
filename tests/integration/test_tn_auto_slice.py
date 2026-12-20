@@ -6,7 +6,10 @@ import pytest
 import torch
 
 from benchmarks.runners.tn.slice_comparison import _reference_cut, _workload
-from flagquantum.simulation.tensor_network.auto_slice import plan_rank_slices
+from flagquantum.simulation.tensor_network.auto_slice import (
+    plan_rank_slices,
+    plan_reconfigured_slices,
+)
 from flagquantum.simulation.tensor_network.contraction import _slice_nodes
 from flagquantum.simulation.tensor_network.models import (
     TensorNetworkContractionPlan,
@@ -18,12 +21,11 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.mark.parametrize("ranks", [2, 4])
-def test_auto_slice_execution(ranks: int) -> None:
+@pytest.mark.parametrize("planner", [plan_rank_slices, plan_reconfigured_slices])
+def test_auto_slice_execution(ranks: int, planner) -> None:
     p = _workload(8, torch.device("cpu"))
     steps = p.quality_greedy_path()
-    s = plan_rank_slices(
-        p.nodes, p.output_labels, steps, world_size=ranks, max_slices=ranks
-    )
+    s = planner(p.nodes, p.output_labels, steps, world_size=ranks, max_slices=ranks)
     assert s.n_slices == ranks
     assert not set(s.sliced_labels).intersection(p.output_labels)
     values = []
@@ -68,3 +70,38 @@ def test_rank_cost_against_cotengra(n: int) -> None:
         < manual.total_estimated_cost
     )
     assert auto.peak_size == 1 << n
+
+
+@pytest.mark.parametrize("n", [20, 24, 28])
+def test_refinement_lowers_cost_without_raising_peak(n: int) -> None:
+    p = _workload(n, torch.device("cpu"))
+    args = (p.nodes, p.output_labels, p.quality_greedy_path())
+    initial = plan_rank_slices(*args, world_size=2)
+    refined = plan_reconfigured_slices(*args, world_size=2)
+    assert refined.contraction_path_source == "rank_slice_subtree"
+    assert refined.n_slices == initial.n_slices == 2
+    assert refined.peak_bytes <= initial.peak_bytes
+    assert refined.total_estimated_cost < initial.total_estimated_cost
+    assert refined.baseline_estimated_cost == initial.baseline_estimated_cost
+    assert refined.recomputation_factor == pytest.approx(
+        refined.total_estimated_cost / initial.baseline_estimated_cost
+    )
+
+
+def test_reconfiguration_can_change_cuts_and_reject_regression() -> None:
+    from unittest.mock import patch
+
+    p = _workload(8, torch.device("cpu"))
+    args = (p.nodes, p.output_labels, p.quality_greedy_path())
+    initial = plan_rank_slices(*args, world_size=4)
+    refined = plan_reconfigured_slices(*args, world_size=4)
+    assert refined.sliced_labels != initial.sliced_labels
+    assert refined == plan_reconfigured_slices(*args, world_size=4)
+    with pytest.raises(ValueError, match="iterations"):
+        plan_reconfigured_slices(*args, world_size=4, iterations=0)
+    poor_path = ((0, 1),) * (len(p.nodes) - 1)
+    with patch(
+        "flagquantum.simulation.tensor_network.auto_slice._refine_path",
+        return_value=poor_path,
+    ):
+        assert plan_reconfigured_slices(*args, world_size=4) == initial

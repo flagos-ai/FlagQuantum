@@ -29,7 +29,7 @@ def measure_distributed_training(device: torch.device) -> dict[str, Any]:
     )
     h = _ising(n, device)
     distributed = capture_distributed_training(
-        plan.nodes, plan.output_labels, local_world_size=2
+        plan.nodes, plan.output_labels, local_world_size=2, reconfigure=True
     )
     single = (
         capture_training_pair_steps(
