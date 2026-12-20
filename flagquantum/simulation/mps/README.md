@@ -76,6 +76,21 @@ draw used by the published Runtime result method. It receives retained states
 and the caller generator, preserves per-batch RNG order and never reconstructs
 a dense state. Lifecycle and result evidence remain Runtime.
 
+## Product-state permutations
+
+With `FQ_MPS_STRUCTURAL_RANK=1`, local forward execution can exchange
+site tensors directly when every initial bond has width one and every
+two-site instruction is an exact SWAP. Single-site operators preserve
+the product structure. This also works for nonadjacent endpoints and
+batched states. The exchange creates no routing swaps or split records.
+
+The proof requires zero cutoff and disabled gradients. It checks native
+SWAP and carried `prebuilt` or `swap` matrices for exact equality on
+each execution, even when the instruction schedule is cached. This check
+synchronizes CUDA and is disabled during graph capture. A different
+pair operator, an unsupported instruction or a failed equality check
+keeps the whole circuit on the usual execution path.
+
 ## Guarded wide forward splits
 
 Balanced CUDA forwards can use a double-precision Hermitian eigensolve

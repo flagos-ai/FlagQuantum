@@ -62,6 +62,70 @@ def _apply_x_with_basis_controls(mps: MPSState, instruction: Instruction) -> boo
     return True
 
 
+def _product_swaps(instructions: tuple[Instruction, ...], mps: MPSState) -> bool:
+    """Prove every pair merely permutes two independent site factors."""
+    if (
+        torch.is_grad_enabled()
+        or not _opt_in_environment_flag("FQ_MPS_STRUCTURAL_RANK")
+        or mps.config.cutoff != 0
+        or mps.device.type not in ("cpu", "cuda")
+        or mps.dtype not in (torch.complex64, torch.complex128)
+        or any(width != 1 for width in mps.bond_dims)
+    ):
+        return False
+
+    matrices: list[torch.Tensor] = []
+    native = False
+    for gate in instructions:
+        if len(gate.wires) == 1 and not gate.metadata.get("is_channel"):
+            continue
+        if (
+            len(gate.wires) != 2
+            or gate.wires[0] == gate.wires[1]
+            or gate.metadata
+            or gate.params
+            or getattr(gate, "parameter_slots", ())
+        ):
+            return False
+        if gate.name == "swap" and gate.matrix is None:
+            native = True
+        elif (
+            gate.name in ("prebuilt", "swap")
+            and type(gate.matrix) is torch.Tensor
+            and gate.matrix.shape == (4, 4)
+            and gate.matrix.layout == torch.strided
+            and gate.matrix.dtype == mps.dtype
+            and gate.matrix.device == mps.device
+        ):
+            matrices.append(gate.matrix)
+        else:
+            return False
+    if not native and not matrices:
+        return False
+    if mps.device.type == "cuda":
+        with torch.cuda.device(mps.device):
+            if torch.cuda.is_current_stream_capturing():
+                return False
+    # Recheck carried values on every invocation, including cached programs.
+    # The fixed gate registry can also be overridden by the caller.
+    if native:
+        fixed = mps._fixed_gate_matrix("swap")
+        if fixed.shape != (4, 4) or fixed.layout != torch.strided:
+            return False
+        matrices.append(fixed)
+    expected = (
+        torch.eye(4, dtype=mps.dtype, device=mps.device)
+        .view(2, 2, 4)
+        .transpose(0, 1)
+        .reshape(4, 4)
+    )
+    for start in range(0, len(matrices), 1024):
+        block = torch.stack(matrices[start : start + 1024])
+        if not torch.equal(block, expected.expand_as(block)):
+            return False
+    return True
+
+
 def _packed_rotations(
     instructions: tuple[Instruction, ...],
     program: CompiledMPSProgram,
@@ -144,6 +208,7 @@ def run_local_mps(
         and all(width == 1 for width in mps.bond_dims)
         and controlled_fits(instructions, mps.config.max_bond, local=True)
     )
+    product_swaps = not expand_controls and _product_swaps(instructions, mps)
     # Narrow basis programs can also carry a rank-one storage proof.
     # Leave ordinary narrow rotation and entangling workloads unchanged.
     basis_controls = mps.device.type == "cpu" and (
@@ -203,6 +268,16 @@ def run_local_mps(
                 )
                 warned_dense_fallback = True
             mps.apply_instruction(instruction, parameter_bindings)
+            continue
+        if product_swaps and len(instruction.wires) == 2:
+            for index in group:
+                a, b = instructions[index].wires
+                mps._validate_qubit(a)
+                mps._validate_qubit(b)
+                mps.tensors[a], mps.tensors[b] = mps.tensors[b], mps.tensors[a]
+            mps.eager_two_site_regions += len(group)
+            mps._canonical_center_valid = False
+            mps.orthogonality_center = None
             continue
         if expand_controls and len(instruction.wires) == 2:
             for index in group:
