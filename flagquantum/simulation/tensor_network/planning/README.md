@@ -51,7 +51,13 @@ Compressed trees estimate FLOPs, writes, maximum tensor size and peak
 memory for both early and late compression. The corresponding `*_exact`
 methods retain exact path costs. These estimates do not execute an SVD.
 
-Progress bars, annealing and forested refinement are outside this surface. Unsupported requests fail explicitly rather
+Compressed paths support `windowed_reconfigure()`, `compressed_reconfigure()`
+and `simulated_anneal()`. Use `order_only=True` on either reconfiguration
+method to restrict the search to the current tree topology. Window sizes
+are clamped to the path length. A bounded branch-and-bound run that finds
+no feasible candidate retains the input tree.
+
+Hyper search progress bars, exact-tree annealing and forested refinement are outside this surface. Unsupported requests fail explicitly rather
 than silently changing the algorithm.
 
 ## Module Layout

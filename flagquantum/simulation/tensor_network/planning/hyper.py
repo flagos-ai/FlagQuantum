@@ -520,7 +520,11 @@ class _RefinedTrial:
         tree = trial["tree"]
         for key, value in _stats_dict(tree.contract_stats()).items():
             trial.setdefault("original_" + key, value)
-        if self.stage == "slice":
+        if self.stage == "anneal":
+            tree.simulated_anneal_(**self.options)
+        elif self.stage == "window":
+            tree.windowed_reconfigure_(**self.options)
+        elif self.stage == "slice":
             tree.slice_(**self.options)
         else:
             tree.subtree_reconfigure_(**self.options)
@@ -645,7 +649,9 @@ class HyperOptimizer:
                 "FlagQuantum's native HyperOptimizer does not support "
                 "`progbar=True`."
             )
-        if simulated_annealing_opts is not None:
+        if simulated_annealing_opts is not None and not (
+            self.compressed and isinstance(simulated_annealing_opts, Mapping)
+        ):
             raise ValueError("simulated_annealing_opts must be None")
         if slicing_opts is not None and (
             not isinstance(slicing_opts, Mapping)
@@ -679,7 +685,11 @@ class HyperOptimizer:
         self.costs_write: list[int | float] = []
         self.costs_size: list[int | float] = []
 
-        self.simulated_annealing_opts = None
+        self.simulated_annealing_opts = (
+            dict(simulated_annealing_opts)
+            if isinstance(simulated_annealing_opts, Mapping)
+            else None
+        )
         self.slicing_opts = dict(slicing_opts or {}) or None
         if slicing_reconf_opts is not None:
             if not isinstance(slicing_reconf_opts, Mapping):
@@ -780,12 +790,16 @@ class HyperOptimizer:
         trial_fn: Any = TrialSetObjective(
             base_trial_fn, self.objective, self.compressed
         )
+        if self.simulated_annealing_opts is not None:
+            trial_fn = _RefinedTrial(trial_fn, "anneal", self.simulated_annealing_opts)
         if self.slicing_opts:
             trial_fn = _RefinedTrial(trial_fn, "slice", self.slicing_opts)
         if self.slicing_reconf_opts:
             trial_fn = _SlicedReconfTrialFn(trial_fn, **self.slicing_reconf_opts)
         if self.reconf_opts:
-            trial_fn = _RefinedTrial(trial_fn, "subtree", self.reconf_opts)
+            trial_fn = _RefinedTrial(
+                trial_fn, "window" if self.compressed else "subtree", self.reconf_opts
+            )
         trial_fn = ComputeScore(
             trial_fn,
             score_fn=self.objective,
@@ -1058,8 +1072,7 @@ class HyperCompressedOptimizer(HyperOptimizer):
         for k in ("simulated_annealing_opts", "reconf_opts"):
             if kwargs.get(k, "auto") == "auto":
                 kwargs[k] = None
-            if kwargs[k] is not None:
-                raise ValueError(f"Compressed search does not yet support {k}")
+
         kwargs.setdefault("optlib", "random")
         super().__init__(methods=methods, minimize=minimize, **kwargs)
 

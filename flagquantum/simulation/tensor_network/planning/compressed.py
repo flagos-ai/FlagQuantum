@@ -8,6 +8,7 @@ See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 
 from __future__ import annotations
 
+import functools
 import math
 from typing import Any
 
@@ -203,3 +204,179 @@ class CompressionStats:
         ``order``.
         """
         return self.max_size_compressed(chi, order, compress_late, log=log)
+
+    def compressed_reconfigure(
+        self,
+        minimize: Any = None,
+        order_only: Any = False,
+        max_nodes: Any = "auto",
+        max_time: Any = None,
+        local_score: Any = None,
+        exploration_power: Any = 0,
+        best_score: Any = None,
+        progbar: Any = False,
+        inplace: Any = False,
+    ) -> Any:
+        """Reconfigure this tree according to ``peak_size_compressed``.
+
+        Parameters
+        ----------
+        chi : int
+            The maximum bond dimension to consider.
+        order_only : bool, optional
+            Whether to only consider the ordering of the current tree
+            contractions, or all possible contractions, starting with the
+            current.
+        max_nodes : int, optional
+            Set the maximum number of contraction steps to consider.
+        max_time : float, optional
+            Set the maximum time to spend on the search.
+        local_score : callable, optional
+            A function that assigns a score to a potential contraction, with a
+            lower score giving more priority to explore that contraction
+            earlier. It should have signature::
+
+                local_score(step, new_score, dsize, new_size)
+
+            where ``step`` is the number of steps so far, ``new_score`` is the
+            score of the contraction so far, ``dsize`` is the change in memory
+            by the current step, and ``new_size`` is the new memory size after
+            contraction.
+        exploration_power : float, optional
+            If not ``0.0``, the inverse power to which the step is raised in
+            the default local score function. Higher values favor exploring
+            more promising branches early on - at the cost of increased memory.
+            Ignored if ``local_score`` is supplied.
+        best_score : float, optional
+            Manually specify an upper bound for best score found so far.
+        progbar : bool, optional
+            If ``True``, display a progress bar.
+        inplace : bool, optional
+            Whether to perform the reconfiguration inplace on this tree.
+
+        Returns
+        -------
+        ContractionTree
+        """
+        from .branchbound import (
+            CompressedExhaustive,
+        )
+
+        tree: Any = self
+        if minimize is None:
+            minimize = tree.get_default_objective()
+        elif isinstance(minimize, str):
+            from .cost import get_score_fn
+
+            minimize = get_score_fn(
+                minimize if "-compressed" in minimize else minimize + "-compressed"
+            )
+
+        if max_nodes == "auto":
+            if max_time is None:
+                max_nodes = max(10_000, tree.N**2)
+            else:
+                max_nodes = float("inf")
+
+        opt = CompressedExhaustive(
+            minimize=minimize,
+            local_score=local_score,
+            max_nodes=max_nodes,
+            max_time=max_time,
+            exploration_power=exploration_power,
+            best_score=best_score,
+            progbar=progbar,
+        )
+        opt.setup(tree.inputs, tree.output, tree.size_dict)
+        opt.explore_path(tree.get_path_surface(), restrict=order_only)
+
+        opt.run(tree.inputs, tree.output, tree.size_dict)
+        ssa_path = opt.ssa_path
+        if ssa_path is None:
+            # A bounded search may finish before a complete candidate survives.
+            return tree if inplace else tree.copy()
+        rtree = tree.__class__.from_path(
+            tree.inputs,
+            tree.output,
+            tree.size_dict,
+            ssa_path=ssa_path,
+            objective=minimize,
+        )
+        if inplace:
+            tree.set_state_from(rtree)
+            rtree = tree
+
+        rtree.reset_contraction_indices()
+        return rtree
+
+    compressed_reconfigure_ = functools.partialmethod(
+        compressed_reconfigure, inplace=True
+    )
+
+    def windowed_reconfigure(
+        self,
+        minimize: Any = None,
+        order_only: Any = False,
+        window_size: Any = 20,
+        max_iterations: Any = 100,
+        max_window_tries: Any = 1000,
+        score_temperature: Any = 0.0,
+        queue_temperature: Any = 1.0,
+        scorer: Any = None,
+        queue_scorer: Any = None,
+        seed: Any = None,
+        inplace: Any = False,
+        progbar: Any = False,
+        **kwargs: Any,
+    ) -> Any:
+        from .windowed import WindowedOptimizer
+
+        tree: Any = self
+        if minimize is None:
+            minimize = tree.get_default_objective()
+        elif isinstance(minimize, str):
+            from .cost import get_score_fn
+
+            minimize = get_score_fn(
+                minimize if "-compressed" in minimize else minimize + "-compressed"
+            )
+
+        wo = WindowedOptimizer(
+            tree.inputs,
+            tree.output,
+            tree.size_dict,
+            minimize=minimize,
+            ssa_path=tree.get_ssa_path(),
+            seed=seed,
+        )
+
+        wo.refine(
+            window_size=window_size,
+            max_iterations=max_iterations,
+            order_only=order_only,
+            max_window_tries=max_window_tries,
+            score_temperature=score_temperature,
+            queue_temperature=queue_temperature,
+            scorer=scorer,
+            queue_scorer=queue_scorer,
+            progbar=progbar,
+            **kwargs,
+        )
+        ssa_path = wo.get_ssa_path()
+
+        rtree = tree.__class__.from_path(
+            tree.inputs,
+            tree.output,
+            tree.size_dict,
+            ssa_path=ssa_path,
+            objective=minimize,
+        )
+
+        if inplace:
+            tree.set_state_from(rtree)
+            rtree = tree
+
+        rtree.reset_contraction_indices()
+        return rtree
+
+    windowed_reconfigure_ = functools.partialmethod(windowed_reconfigure, inplace=True)

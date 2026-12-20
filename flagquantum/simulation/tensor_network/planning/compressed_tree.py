@@ -8,6 +8,7 @@ See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 
 from __future__ import annotations
 
+import functools
 import warnings
 from collections.abc import Callable
 from typing import Any
@@ -107,3 +108,66 @@ class ContractionTreeCompressed(ContractionTree):
     total_cost_exact = ContractionTree.total_cost
     max_size_exact = ContractionTree.max_size
     peak_size_exact = ContractionTree.peak_size
+
+    def simulated_anneal(
+        self,
+        minimize: Any = None,
+        tfinal: Any = 0.0001,
+        tstart: Any = 0.01,
+        tsteps: Any = 50,
+        numiter: Any = 50,
+        seed: Any = None,
+        inplace: Any = False,
+        progbar: Any = False,
+        **kwargs: Any,
+    ) -> Any:
+        """Perform simulated annealing refinement of this *compressed*
+        contraction tree.
+        """
+        from .windowed import WindowedOptimizer
+
+        tree: Any = self
+        if minimize is None:
+            minimize = tree.get_default_objective()
+        elif isinstance(minimize, str):
+            from .cost import get_score_fn
+
+            minimize = get_score_fn(
+                minimize if "-compressed" in minimize else minimize + "-compressed"
+            )
+
+        wo = WindowedOptimizer(
+            tree.inputs,
+            tree.output,
+            tree.size_dict,
+            minimize=minimize,
+            ssa_path=tree.get_ssa_path(),
+            seed=seed,
+        )
+
+        wo.simulated_anneal(
+            tfinal=tfinal,
+            tstart=tstart,
+            tsteps=tsteps,
+            numiter=numiter,
+            progbar=progbar,
+            **kwargs,
+        )
+        ssa_path = wo.get_ssa_path()
+
+        rtree = tree.__class__.from_path(
+            tree.inputs,
+            tree.output,
+            tree.size_dict,
+            ssa_path=ssa_path,
+            objective=minimize,
+        )
+
+        if inplace:
+            tree.set_state_from(rtree)
+            rtree = tree
+
+        rtree.reset_contraction_indices()
+        return rtree
+
+    simulated_anneal_ = functools.partialmethod(simulated_anneal, inplace=True)
