@@ -319,6 +319,22 @@ ratio wins, with ties resolved toward the lower floor. Compile on the
 same platform that generated the gates. Even a one-bit change in a gate
 invalidates replay. Distribute identical plan bytes to every node.
 
+For checkerboard circuits, replace `--sweep-placement` with
+`--sweep-edges` and enable `--stagger-cuts` for calibration and replay.
+This optional version 2 sweep adds three placements after the four
+weighted candidates, then runs all seven in reverse. Each added candidate
+reserves 3, 5 or 7 sites on **each** end. It distributes the remaining
+sites among interior ranks in odd widths so adjacent cuts fall in
+opposite layers. The recorded floor stays at 0.35 for these candidates
+and does not control their widths. Ties favor the earlier candidate.
+
+Use at least four ranks. All three widths must fit, with at least one
+site per interior rank and an even number of extra interior sites.
+Exclude incompatible circuits from calibration. They can still run
+with the default placement during replay. Use `replay_placements` to
+read either plan version. The legacy `replay_floors` rejects version 2
+to avoid silently dropping the end widths.
+
 Omit `--compare-placement` for a single planned run. Uncalibrated cases
 use 0.35 and record `placement_calibrated=false`. Comparison stores four
 reports per case in `paired` in baseline, planned, planned, baseline order.

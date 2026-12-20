@@ -314,3 +314,10 @@ def test_shard_svd_counts_respect_pair_budget() -> None:
     ):
         with pytest.raises(ValueError, match="fused SVD"):
             scaling._check_svd_counts(rows, enabled, 3)
+
+
+@pytest.mark.parametrize("edge", [False, -1, 3, 0.0])
+def test_scaling_rejects_invalid_or_changed_end_width(edge):
+    row = dict(_single(), edge_sites=edge)
+    with pytest.raises(ValueError, match="end shard width"):
+        scaling._check(row, scaling.CASES[0], 1, _single())

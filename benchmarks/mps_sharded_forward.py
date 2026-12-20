@@ -46,6 +46,7 @@ from flagquantum.runtime.executors.mps.metadata_transport import all_gather_json
 from flagquantum.runtime.executors.mps.state import (
     gate_aligned_cost_aware_mps_ownership,
     initial_mps_ownership,
+    staggered_edge_ownership,
 )
 from flagquantum.runtime.executors.mps.transport import (
     _p2p_timeout,
@@ -164,6 +165,7 @@ def plan_sites(
     *,
     cost_floor: float = 0.0,
     stagger_cuts: bool = False,
+    edge_sites: int = 0,
 ) -> tuple[tuple[int, ...], ...]:
     """Estimate final bond shapes without inspecting numerical tensor values."""
     previous = None
@@ -180,6 +182,12 @@ def plan_sites(
             checkerboard = True
         previous = left
         widths[right] = min(case.cap, 2 * widths[left], 2 * widths[right + 1])
+    if type(edge_sites) is not int or edge_sites < 0:
+        raise ValueError("Invalid end shard width")
+    if edge_sites:
+        if not checkerboard:
+            raise ValueError("End shards require staggered checkerboard cuts")
+        return staggered_edge_ownership(case.wires, world_size, edge_sites)
     return gate_aligned_cost_aware_mps_ownership(
         widths,
         world_size,
@@ -348,6 +356,7 @@ def measure(
     check_cuquantum: bool = False,
     cost_floor: float = 0.0,
     stagger_cuts: bool = False,
+    edge_sites: int = 0,
 ) -> dict[str, Any] | None:
     if stagger_cuts and not weighted:
         raise ValueError("stagger_cuts requires weighted placement")
@@ -367,6 +376,7 @@ def measure(
             dist.get_world_size(),
             cost_floor=cost_floor,
             stagger_cuts=stagger_cuts,
+            edge_sites=edge_sites,
         )
         if weighted
         else None
@@ -536,6 +546,7 @@ def measure(
             boundary_waves=waves,
             cost_floor=cost_floor,
             stagger_cuts=stagger_cuts,
+            edge_sites=edge_sites,
             inward_canonicalization=inward,
             stream_ordered=stream_ordered,
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
@@ -623,7 +634,13 @@ def main() -> None:
     )
     parser.add_argument("--placement-plan", type=Path)
     parser.add_argument("--compare-placement", action="store_true")
-    parser.add_argument("--sweep-placement", action="store_true")
+    sweep = parser.add_mutually_exclusive_group()
+    sweep.add_argument("--sweep-placement", action="store_true")
+    sweep.add_argument(
+        "--sweep-edges",
+        action="store_true",
+        help="Include fixed end widths in checkerboard placement calibration.",
+    )
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--check-cuquantum", action="store_true")
     parser.add_argument("--boundary-buckets", action="store_true")
@@ -664,7 +681,10 @@ def main() -> None:
         parser.error("Use --cost-floor in [0,1] with --weighted")
     if args.compare_placement and not args.placement_plan:
         parser.error("--compare-placement requires --placement-plan")
-    if args.placement_plan or args.sweep_placement:
+    calibrating = args.sweep_placement or args.sweep_edges
+    if args.sweep_edges and not args.stagger_cuts:
+        parser.error("--sweep-edges requires --stagger-cuts")
+    if args.placement_plan or calibrating:
         if not (
             args.cases
             and args.check_cuquantum
@@ -674,9 +694,9 @@ def main() -> None:
             parser.error(
                 "Placement requires --cases --check-cuquantum --weighted --cost-floor 0.35"
             )
-        if args.sweep_placement and args.placement_plan:
+        if calibrating and args.placement_plan:
             parser.error("Separate placement calibration from replay")
-        if (args.sweep_placement or args.compare_placement) and args.repeats < 5:
+        if (calibrating or args.compare_placement) and args.repeats < 5:
             parser.error("Placement timings require >= 5 repetitions")
     plan_path = args.route_plan or args.placement_plan
     if plan_path:
@@ -741,7 +761,7 @@ def main() -> None:
         dist.init_process_group("gloo")
     try:
         rows = []
-        floors = {}
+        placements = {}
         if plan_path:
             from benchmarks.mps_forward_routing import replay_names
 
@@ -769,9 +789,11 @@ def main() -> None:
                 content = plan_path.read_bytes()
                 digest = hashlib.sha256(content).hexdigest()
                 if args.placement_plan:
-                    from benchmarks.mps_shard_placement import replay_floors
+                    from benchmarks.mps_shard_placement import replay_placements
 
-                    floors = replay_floors(json.loads(content), list(identities), modes)
+                    placements = replay_placements(
+                        json.loads(content), list(identities), modes
+                    )
                 else:
                     args.cases = replay_names(
                         json.loads(content),
@@ -787,16 +809,17 @@ def main() -> None:
             else tuple(CASES[name] for name in args.cases)
         )
         for case in selected:
-            chosen = floors.get(case.name, args.cost_floor)
+            default = (args.cost_floor, 0)
+            chosen = placements.get(case.name, default)
             levels = (chosen,)
-            if args.sweep_placement:
-                from benchmarks.mps_shard_placement import SWEEP
+            if calibrating:
+                from benchmarks.mps_shard_placement import placement_sweep
 
-                levels = SWEEP
+                levels = placement_sweep(args.sweep_edges)
             elif args.compare_placement:
-                levels = (args.cost_floor, chosen, chosen, args.cost_floor)
+                levels = (default, chosen, chosen, default)
             blocks = []
-            for floor in levels:
+            for floor, edge in levels:
                 row = measure(
                     case,
                     device,
@@ -809,6 +832,7 @@ def main() -> None:
                     check_cuquantum=args.check_cuquantum,
                     cost_floor=floor,
                     stagger_cuts=args.stagger_cuts,
+                    edge_sites=edge,
                 )
                 if len(levels) > 1:
                     with _validation_phase():
@@ -824,7 +848,7 @@ def main() -> None:
                 if row is not None:
                     if args.route_plan:
                         row["route_plan_sha256"] = digest
-                    if args.sweep_placement:
+                    if calibrating:
                         row = dict(blocks[-1], series=blocks)
                     if args.compare_placement:
                         row = dict(blocks[1], paired=blocks)
@@ -832,7 +856,7 @@ def main() -> None:
                         row.update(
                             placement_plan_sha256=digest,
                             requested_cost_floor=args.cost_floor,
-                            placement_calibrated=case.name in floors,
+                            placement_calibrated=case.name in placements,
                         )
                     rows.append(row)
                     args.output.write_text(

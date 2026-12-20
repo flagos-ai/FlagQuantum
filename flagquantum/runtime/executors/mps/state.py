@@ -273,6 +273,31 @@ def _staggered_boundaries(prefix: Sequence[int], original: list[int]) -> list[in
     return best if 4 * score(best)[0] <= 5 * score(original)[0] else original
 
 
+def staggered_edge_ownership(
+    sites: int, world_size: int, edge_sites: int
+) -> tuple[tuple[int, ...], ...]:
+    """Reserve equal end shards and distribute odd interior widths evenly.
+
+    Each odd interior width puts its two cuts in opposite checkerboard
+    layers. Give each interior rank one site, then distribute the remaining
+    pairs by rounding cumulative shares to the nearest pair.
+    """
+    interior = world_size - 2
+    spare = sites - 2 * edge_sites - interior
+    if world_size < 4 or edge_sites < 1 or spare < 0 or spare % 2:
+        raise ValueError("Infeasible staggered end shards")
+    cuts = [0]
+    for i in range(interior + 1):
+        pairs = (i * spare + interior) // (2 * interior)
+        cuts.append(edge_sites + i + 2 * pairs)
+    cuts.append(sites)
+    return validate_mps_ownership(
+        tuple(tuple(range(a, b)) for a, b in zip(cuts[:-1], cuts[1:], strict=True)),
+        sites,
+        world_size,
+    )
+
+
 def gate_aligned_cost_aware_mps_ownership(
     bond_dimensions: Sequence[int],
     world_size: int,
@@ -596,6 +621,7 @@ __all__ = (
     "initialize_reverse_mps_state",
     "mps_factorization_site_costs",
     "normalize_rank_owned_initial_tensors",
+    "staggered_edge_ownership",
     "topology_aware_mps_ownership",
     "validate_mps_ownership",
 )

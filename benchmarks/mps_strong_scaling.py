@@ -268,6 +268,9 @@ def _check(
     stagger = row.get("stagger_cuts", False)
     if type(stagger) is not bool or stagger is not baseline.get("stagger_cuts", False):
         raise ValueError("Mismatched stagger_cuts")
+    edge = row.get("edge_sites", 0)
+    if type(edge) is not int or edge < 0 or edge != baseline.get("edge_sites", 0):
+        raise ValueError("Mismatched end shard width")
     structural = row.get("structural_rank", False)
     if type(structural) is not bool or structural is not baseline.get(
         "structural_rank", False
@@ -315,7 +318,12 @@ def _check(
     if stats or any("fused_svd_checks" in r for r in ranks):
         _check_svd_counts(ranks, stats, sum(len(w) == 2 for w, _ in gates))
     plan = plan_sites(
-        case, gates, world, cost_floor=row["cost_floor"], stagger_cuts=stagger
+        case,
+        gates,
+        world,
+        cost_floor=row["cost_floor"],
+        stagger_cuts=stagger,
+        edge_sites=edge,
     )
     if (
         len(ranks) != world
