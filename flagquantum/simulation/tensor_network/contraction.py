@@ -15,7 +15,6 @@ from .models import (
     TensorNetworkNode,
     TensorNetworkSlicingPlan,
 )
-from .planner_backend import search_contraction_plan
 from .path_search import (
     _QUALITY_MULTISTART_PATH_CACHE,
     _contract_nodes_beam,
@@ -35,6 +34,7 @@ from .path_search import (
     _SearchNode,
     _tree_from_steps,
 )
+from .planner_backend import search_contraction_plan
 from .stages import execute_pair_steps as _execute_pair_steps
 
 _CONTRACTION_PROFILE_CACHE: dict[tuple[Any, ...], TensorNetworkContractionProfile] = {}

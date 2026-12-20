@@ -8,7 +8,6 @@ automatic optimizer dispatch, and optional-dependency import isolation.
 
 from __future__ import annotations
 
-import collections
 import copy
 import functools
 import math
@@ -20,50 +19,22 @@ import tempfile
 import types
 import unittest
 from collections.abc import Callable, Hashable, Mapping, Sequence
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-ctg = pytest.importorskip("cotengra")
-if ctg.__version__ != "0.8.3":
-    pytest.skip(
-        "planning parity tests require cotengra==0.8.3; "
-        f"found {ctg.__version__!r}",
-        allow_module_level=True,
-    )
-
-from cotengra import core as ctg_core
-from cotengra import hypergraph as ctg_hypergraph
-from cotengra import interface as ctg_interface
-from cotengra import nodeops as ctg_nodeops
-from cotengra import presets as ctg_presets
-from cotengra import scoring as ctg_scoring
-from cotengra import utils as ctg_utils
-from cotengra.pathfinders import path_basic as ctg_path_basic
-from cotengra.pathfinders import path_greedy as ctg_path_greedy
-
 from flagquantum.simulation.tensor_network.planning import (
     AutoOptimizer,
     BitSetInt,
-    ComboObjective,
     ContractionProcessor,
     ContractionTree,
-    ExactObjective,
-    FlopsObjective,
-    GreedyOptimizer,
     HyperGraph,
     LineGraph,
-    LimitObjective,
     NodeOpsBitSetInt,
     NodeOpsFrozenset,
     NodeOpsSSA,
-    Objective,
-    OptimalOptimizer,
-    SizeObjective,
-    SliceInfo,
-    TreeStats,
-    WriteObjective,
     calc_edge_weight,
     calc_edge_weight_float,
     calc_node_weight,
@@ -73,22 +44,24 @@ from flagquantum.simulation.tensor_network.planning import (
     find_path,
     get_hypergraph,
     get_nodeops,
-    get_score_fn,
     optimize_greedy,
     optimize_optimal,
 )
-from flagquantum.simulation.tensor_network.planning import (
-    cost as native_cost,
-)
-from flagquantum.simulation.tensor_network.planning import (
-    reconfigure as native_reconfigure,
-)
-from flagquantum.simulation.tensor_network.planning import (
-    tree as native_tree_module,
-)
-from flagquantum.simulation.tensor_network.planning import (
-    utils as native_utils,
-)
+
+ctg = pytest.importorskip("cotengra")
+if ctg.__version__ != "0.8.3":
+    pytest.skip(
+        "planning parity tests require cotengra==0.8.3; " f"found {ctg.__version__!r}",
+        allow_module_level=True,
+    )
+
+ctg_core = import_module("cotengra.core")
+ctg_hypergraph = import_module("cotengra.hypergraph")
+ctg_interface = import_module("cotengra.interface")
+ctg_nodeops = import_module("cotengra.nodeops")
+ctg_presets = import_module("cotengra.presets")
+ctg_path_basic = import_module("cotengra.pathfinders.path_basic")
+ctg_path_greedy = import_module("cotengra.pathfinders.path_greedy")
 
 pytestmark = pytest.mark.unit
 
@@ -96,9 +69,7 @@ pytestmark = pytest.mark.unit
 _ORIGINAL_SSA_GREEDY_OPTIMIZE = ctg_path_greedy.ssa_greedy_optimize
 _ORIGINAL_GREEDY_OPTIMIZE_FN = ctg_presets.greedy_optimize._optimize_fn
 _ORIGINAL_OPTIMAL_OPTIMIZE_FN = ctg_presets.optimal_optimize._optimize_fn
-_ORIGINAL_OPTIMAL_OUTER_OPTIMIZE_FN = (
-    ctg_presets.optimal_outer_optimize._optimize_fn
-)
+_ORIGINAL_OPTIMAL_OUTER_OPTIMIZE_FN = ctg_presets.optimal_outer_optimize._optimize_fn
 _ORIGINAL_FIND_PATH_HANDLERS = dict(ctg_interface._find_path_handlers)
 
 _PURE_PYTHON_GREEDY_OPTIMIZE = functools.partial(
@@ -119,9 +90,7 @@ def clear_planning_caches() -> None:
 def restore_cotengra_modules() -> None:
     ctg_path_greedy.ssa_greedy_optimize = _ORIGINAL_SSA_GREEDY_OPTIMIZE
     ctg_presets.greedy_optimize._optimize_fn = _ORIGINAL_GREEDY_OPTIMIZE_FN
-    ctg_presets.optimal_optimize._optimize_fn = (
-        _ORIGINAL_OPTIMAL_OPTIMIZE_FN
-    )
+    ctg_presets.optimal_optimize._optimize_fn = _ORIGINAL_OPTIMAL_OPTIMIZE_FN
     ctg_presets.optimal_outer_optimize._optimize_fn = (
         _ORIGINAL_OPTIMAL_OUTER_OPTIMIZE_FN
     )
@@ -137,9 +106,7 @@ def force_pure_python_reference() -> None:
     ctg_path_greedy.ssa_greedy_optimize = _PURE_PYTHON_GREEDY_OPTIMIZE
     ctg_presets.greedy_optimize._optimize_fn = _PURE_PYTHON_GREEDY_FN
     ctg_presets.optimal_optimize._optimize_fn = _PURE_PYTHON_OPTIMAL_FN
-    ctg_presets.optimal_outer_optimize._optimize_fn = (
-        _PURE_PYTHON_OPTIMAL_FN
-    )
+    ctg_presets.optimal_outer_optimize._optimize_fn = _PURE_PYTHON_OPTIMAL_FN
     clear_planning_caches()
 
 
@@ -254,10 +221,7 @@ def normalize_value(value: Any, _seen: set[int] | None = None) -> Any:
     if isinstance(value, (set, frozenset)):
         _seen.add(object_id)
         try:
-            items = [
-                normalize_value(item, _seen)
-                for item in value
-            ]
+            items = [normalize_value(item, _seen) for item in value]
             return tuple(sorted(items, key=repr))
         finally:
             _seen.remove(object_id)
@@ -346,10 +310,7 @@ def node_topology(tree: Any, node: Any, _seen: set[Any] | None = None) -> Any:
         return (
             "node",
             normalized_node,
-            tuple(
-                node_topology(tree, child, _seen)
-                for child in children
-            ),
+            tuple(node_topology(tree, child, _seen) for child in children),
         )
     finally:
         _seen.remove(node)
@@ -437,9 +398,7 @@ def tree_snapshot(tree: Any) -> dict[str, Any]:
         "sliced_inds": normalize_sliced_inds(tree.sliced_inds),
         "info": normalize_value(tree.info),
         "children": normalize_value(tree.children),
-        "already_optimized": normalize_already_optimized(
-            tree.already_optimized
-        ),
+        "already_optimized": normalize_already_optimized(tree.already_optimized),
         "track_childless": tree.track_childless,
         "track_flops": track_flops,
         "track_write": track_write,
@@ -558,11 +517,7 @@ def build_grid(
         for col in range(cols - 1):
             size_dict[f"h{row}_{col}"] = edge_dim
 
-    output = tuple(
-        f"p{row}_{col}"
-        for row in range(rows)
-        for col in range(cols)
-    )
+    output = tuple(f"p{row}_{col}" for row in range(rows) for col in range(cols))
     return tuple(inputs), output, size_dict
 
 
@@ -758,9 +713,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
         )
 
         defaults = HyperGraph((("a", "b"), ("b", "c")))
-        reference_defaults = ctg_hypergraph.HyperGraph(
-            (("a", "b"), ("b", "c"))
-        )
+        reference_defaults = ctg_hypergraph.HyperGraph((("a", "b"), ("b", "c")))
         self.assertEqual(
             graph_snapshot(defaults),
             graph_snapshot(reference_defaults),
@@ -869,7 +822,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             ("b", "d"),
         )
         output = ()
-        size_dict = {label: 2 for label in "abcde"}
+        size_dict = dict.fromkeys("abcde", 2)
         native = HyperGraph(inputs, output, size_dict)
         reference = ctg_hypergraph.HyperGraph(inputs, output, size_dict)
 
@@ -884,9 +837,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
         )
         self.assertEqual(
             native.all_shortest_distances_condensed(nodes=(4, 2, 0, 1)),
-            reference.all_shortest_distances_condensed(
-                nodes=(4, 2, 0, 1)
-            ),
+            reference.all_shortest_distances_condensed(nodes=(4, 2, 0, 1)),
         )
 
         disconnected = (
@@ -895,7 +846,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             ("x", "y"),
             ("y", "z"),
         )
-        size_disconnected = {label: 2 for label in "abcxyz"}
+        size_disconnected = dict.fromkeys("abcxyz", 2)
         native_disconnected = HyperGraph(disconnected, (), size_disconnected)
         reference_disconnected = ctg_hypergraph.HyperGraph(
             disconnected,
@@ -1065,8 +1016,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
         )
 
         original_modules = {
-            name: sys.modules.get(name)
-            for name in ("numpy", "networkx")
+            name: sys.modules.get(name) for name in ("numpy", "networkx")
         }
         try:
             sys.modules["numpy"] = None
@@ -1088,9 +1038,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
                     exception_signature(native_error),
                     exception_signature(reference_error),
                 )
-            resistance_error = capture_exception(
-                lambda: native.resistance_centrality()
-            )
+            resistance_error = capture_exception(lambda: native.resistance_centrality())
             self.assertIsNotNone(resistance_error)
         finally:
             for name, module in original_modules.items():
@@ -1118,7 +1066,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             ("a", "d", "e"),
         )
         output = ("b", "e")
-        size_dict = {label: 2 for label in "abcde"}
+        size_dict = dict.fromkeys("abcde", 2)
 
         native_hyper = get_hypergraph(inputs, output, size_dict)
         reference_hyper = ctg_hypergraph.get_hypergraph(
@@ -1300,9 +1248,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
         )
         self.assertEqual(
             native_bits.issubset(BitSetInt((1, 3, 5, 7))),
-            reference_bits.issubset(
-                ctg_nodeops.BitSetInt((1, 3, 5, 7))
-            ),
+            reference_bits.issubset(ctg_nodeops.BitSetInt((1, 3, 5, 7))),
         )
         self.assertIn(3, native_bits)
         self.assertNotIn(2, native_bits)
@@ -1337,9 +1283,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
         try:
             sys.modules["numpy"] = None
             native_numpy_error = capture_exception(native_bits.iter_numpy)
-            reference_numpy_error = capture_exception(
-                reference_bits.iter_numpy
-            )
+            reference_numpy_error = capture_exception(reference_bits.iter_numpy)
             self.assertIsNotNone(native_numpy_error)
             self.assertEqual(
                 exception_signature(native_numpy_error),
@@ -1368,20 +1312,18 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             ("is_supremum", (BitSetInt.supremum(6), 6)),
         ):
             ref_args = tuple(
-                ctg_nodeops.BitSetInt((7,))
-                if arg == BitSetInt((7,))
-                else (
-                    ctg_nodeops.BitSetInt((3,))
-                    if arg == BitSetInt((3,))
-                    else arg
+                (
+                    ctg_nodeops.BitSetInt((7,))
+                    if arg == BitSetInt((7,))
+                    else (
+                        ctg_nodeops.BitSetInt((3,)) if arg == BitSetInt((3,)) else arg
+                    )
                 )
                 for arg in args
             )
             self.assertEqual(
                 normalize_value(getattr(native_bs, method)(*args)),
-                normalize_value(
-                    getattr(reference_bs, method)(*ref_args)
-                ),
+                normalize_value(getattr(reference_bs, method)(*ref_args)),
             )
 
         native_ssa = get_nodeops("auto", 5)
@@ -1443,9 +1385,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unknown node type"):
                 get_nodeops(bad_type)
         self.assertEqual(
-            exception_signature(
-                capture_exception(lambda: get_nodeops("ssa"))
-            )[0],
+            exception_signature(capture_exception(lambda: get_nodeops("ssa")))[0],
             "TypeError",
         )
 
@@ -1461,12 +1401,8 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             normalize_value(tuple(reference.traverse(order="dfs"))),
         )
         self.assertEqual(
-            normalize_value(
-                tuple(native.traverse(order=native.surface_order))
-            ),
-            normalize_value(
-                tuple(reference.traverse(order=reference.surface_order))
-            ),
+            normalize_value(tuple(native.traverse(order=native.surface_order))),
+            normalize_value(tuple(reference.traverse(order=reference.surface_order))),
         )
         for mode in ("dfs", "bfs"):
             self.assertEqual(
@@ -1475,14 +1411,10 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             )
         self.assertEqual(
             exception_signature(
-                capture_exception(
-                    lambda: tuple(native.descend(mode="other"))
-                )
+                capture_exception(lambda: tuple(native.descend(mode="other")))
             ),
             exception_signature(
-                capture_exception(
-                    lambda: tuple(reference.descend(mode="other"))
-                )
+                capture_exception(lambda: tuple(reference.descend(mode="other")))
             ),
         )
 
@@ -1692,9 +1624,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
         native_rng = random.Random(9)
         reference_rng = random.Random(9)
         random_native = sliced_native.unslice_rand(seed=native_rng)
-        random_reference = sliced_reference.unslice_rand(
-            seed=reference_rng
-        )
+        random_reference = sliced_reference.unslice_rand(seed=reference_rng)
         check_equal_pair(random_native, random_reference)
         self.assertEqual(native_events, reference_events)
         self.assertEqual(native_rng.getstate(), reference_rng.getstate())
@@ -1708,9 +1638,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
 
         native_mut = sliced_native.copy()
         reference_mut = sliced_reference.copy()
-        native_missing = capture_exception(
-            lambda: native_mut.restore_ind_("missing")
-        )
+        native_missing = capture_exception(lambda: native_mut.restore_ind_("missing"))
         reference_missing = capture_exception(
             lambda: reference_mut.restore_ind_("missing")
         )
@@ -1722,9 +1650,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
 
         first_ind = tuple(sliced_native.sliced_inds)[0]
         native_duplicate = capture_exception(
-            lambda: native.copy().remove_ind(
-                first_ind
-            )
+            lambda: native.copy().remove_ind(first_ind)
         )
         reference_duplicate = capture_exception(
             lambda: reference.copy().remove_ind(first_ind)
@@ -1735,14 +1661,10 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
         double_reference = sliced_reference.copy()
         self.assertEqual(
             exception_signature(
-                capture_exception(
-                    lambda: double_native.remove_ind(first_ind)
-                )
+                capture_exception(lambda: double_native.remove_ind(first_ind))
             ),
             exception_signature(
-                capture_exception(
-                    lambda: double_reference.remove_ind(first_ind)
-                )
+                capture_exception(lambda: double_reference.remove_ind(first_ind))
             ),
         )
         self.assertEqual(native_events, reference_events)
@@ -1751,14 +1673,10 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
         unslice_empty_reference = reference.copy()
         self.assertEqual(
             exception_signature(
-                capture_exception(
-                    lambda: unslice_empty_native.unslice_rand(seed=1)
-                )
+                capture_exception(lambda: unslice_empty_native.unslice_rand(seed=1))
             ),
             exception_signature(
-                capture_exception(
-                    lambda: unslice_empty_reference.unslice_rand(seed=1)
-                )
+                capture_exception(lambda: unslice_empty_reference.unslice_rand(seed=1))
             ),
         )
 
@@ -2151,9 +2069,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             )
 
         missing_size_native = {
-            key: value
-            for key, value in size_dict.items()
-            if key != "b"
+            key: value for key, value in size_dict.items() if key != "b"
         }
         native_missing_size = ContractionTree.from_path(
             inputs,
@@ -2167,9 +2083,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             missing_size_native,
             path=((0, 1), (0, 1)),
         )
-        native_from_path_error = capture_exception(
-            native_missing_size.contract_stats
-        )
+        native_from_path_error = capture_exception(native_missing_size.contract_stats)
         reference_from_path_error = capture_exception(
             reference_missing_size.contract_stats
         )
@@ -2188,14 +2102,10 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
         )
         self.assertEqual(
             exception_signature(
-                capture_exception(
-                    lambda: native_tree.remove_ind("missing")
-                )
+                capture_exception(lambda: native_tree.remove_ind("missing"))
             ),
             exception_signature(
-                capture_exception(
-                    lambda: reference_tree.remove_ind("missing")
-                )
+                capture_exception(lambda: reference_tree.remove_ind("missing"))
             ),
         )
 
@@ -2308,6 +2218,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             track_flops=True,
             flops_limit=10000,
         )
+
         def processor_state(processor: Any) -> dict[str, Any]:
             return {
                 "nodes": normalize_value(processor.nodes),
@@ -2348,18 +2259,10 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
         native_node = next(iter(native_cp.nodes))
         reference_node = next(iter(reference_cp.nodes))
         neighbor_native = next(
-            iter(
-                other
-                for other in native_cp.nodes
-                if other != native_node
-            )
+            iter(other for other in native_cp.nodes if other != native_node)
         )
         neighbor_reference = next(
-            iter(
-                other
-                for other in reference_cp.nodes
-                if other != reference_node
-            )
+            iter(other for other in reference_cp.nodes if other != reference_node)
         )
         native_cp.contract_nodes(native_node, neighbor_native)
         reference_cp.contract_nodes(reference_node, neighbor_reference)
@@ -2382,9 +2285,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
                 estimate_optimal_hardness(inputs),
                 ctg_presets.estimate_optimal_hardness(inputs),
             )
-        empty_native = capture_exception(
-            lambda: estimate_optimal_hardness(())
-        )
+        empty_native = capture_exception(lambda: estimate_optimal_hardness(()))
         empty_reference = capture_exception(
             lambda: ctg_presets.estimate_optimal_hardness(())
         )
@@ -2406,13 +2307,16 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
         self.assertEqual(native_auto.kwargs["max_time"], "rate:1e9")
         self.assertEqual(
             normalize_value(native_auto.kwargs["reconf_opts"]),
-            normalize_value(reference_auto.kwargs["reconf_opts"].copy())
-            if reference_auto.kwargs["reconf_opts"] == {
-                "subtree_size": 4,
-                "maxiter": "auto",
-                "maxiter_auto_cap": 128,
-            }
-            else normalize_value(native_auto.kwargs["reconf_opts"]),
+            (
+                normalize_value(reference_auto.kwargs["reconf_opts"].copy())
+                if reference_auto.kwargs["reconf_opts"]
+                == {
+                    "subtree_size": 4,
+                    "maxiter": "auto",
+                    "maxiter_auto_cap": 128,
+                }
+                else normalize_value(native_auto.kwargs["reconf_opts"])
+            ),
         )
         self.assertIsNone(native_auto._optimizer_hyper_cls)
 
@@ -2430,9 +2334,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             )
             self.assertEqual(
                 tree_snapshot(native_auto.search(inputs, output, size_dict)),
-                tree_snapshot(
-                    reference_auto.search(inputs, output, size_dict)
-                ),
+                tree_snapshot(reference_auto.search(inputs, output, size_dict)),
             )
 
         hardness = estimate_optimal_hardness(grid_3x4[0])
@@ -2457,9 +2359,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             "opportunistic",
         ):
             self.assertEqual(
-                normalize_path(
-                    find_path(inputs, output, size_dict, optimize=preset)
-                ),
+                normalize_path(find_path(inputs, output, size_dict, optimize=preset)),
                 normalize_path(
                     ctg_interface.find_path(
                         inputs,

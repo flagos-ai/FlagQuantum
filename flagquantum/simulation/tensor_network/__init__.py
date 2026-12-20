@@ -7,14 +7,22 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from .entrypoints import (
-        run_tensor_network,
-        tensor_network_amplitude,
-        tensor_network_amplitudes,
-        tensor_network_expectations,
+        run_tensor_network as run_tensor_network,
+    )
+    from .entrypoints import (
+        tensor_network_amplitude as tensor_network_amplitude,
+    )
+    from .entrypoints import (
+        tensor_network_amplitudes as tensor_network_amplitudes,
+    )
+    from .entrypoints import (
+        tensor_network_expectations as tensor_network_expectations,
     )
     from .local import (
-        build_shape_only_tensor_network,
-        tensor_network_contraction_peak_bytes,
+        build_shape_only_tensor_network as build_shape_only_tensor_network,
+    )
+    from .local import (
+        tensor_network_contraction_peak_bytes as tensor_network_contraction_peak_bytes,
     )
 
 _EXPORT_MODULES = {
@@ -39,6 +47,4 @@ def __getattr__(name: str) -> Any:
 
 
 def __dir__() -> list[str]:
-    return sorted(
-        {name for name in globals() if name.startswith("_")} | set(__all__)
-    )
+    return sorted({name for name in globals() if name.startswith("_")} | set(__all__))

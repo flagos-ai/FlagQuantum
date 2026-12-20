@@ -93,13 +93,12 @@ class AutoOptimizer(PathOptimizer):
                 size_dict,
                 ssa_path=ssa_path,
             )
-        else:
-            return self._get_optimizer_hyper_threadsafe().search(
-                inputs,
-                output,
-                size_dict,
-                **kwargs,
-            )
+        return self._get_optimizer_hyper_threadsafe().search(
+            inputs,
+            output,
+            size_dict,
+            **kwargs,
+        )
 
     def __call__(self, inputs, output, size_dict, **kwargs):
         if estimate_optimal_hardness(inputs) < self.optimal_cutoff:
@@ -111,13 +110,12 @@ class AutoOptimizer(PathOptimizer):
                 minimize=self.minimize,
                 **kwargs,
             )
-        else:
-            return self._get_optimizer_hyper_threadsafe()(
-                inputs,
-                output,
-                size_dict,
-                **kwargs,
-            )
+        return self._get_optimizer_hyper_threadsafe()(
+            inputs,
+            output,
+            size_dict,
+            **kwargs,
+        )
 
 
 def _find_path_explicit_path(inputs, output, size_dict, optimize):

@@ -9,20 +9,11 @@ from __future__ import annotations
 import math
 import random
 import unittest
-from collections.abc import Callable, Hashable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Sequence
+from importlib import import_module
 from typing import Any
 
 import pytest
-
-ctg = pytest.importorskip("cotengra")
-if ctg.__version__ != "0.8.3":
-    pytest.skip(
-        "planning parity tests require cotengra==0.8.3; "
-        f"found {ctg.__version__!r}",
-        allow_module_level=True,
-    )
-
-from cotengra.pathfinders import path_basic as ctg_path_basic
 
 from flagquantum.simulation.tensor_network.planning import (
     ContractionProcessor,
@@ -30,6 +21,15 @@ from flagquantum.simulation.tensor_network.planning import (
     RandomGreedyOptimizer,
     optimize_random_greedy_track_flops,
 )
+
+ctg = pytest.importorskip("cotengra")
+if ctg.__version__ != "0.8.3":
+    pytest.skip(
+        "planning parity tests require cotengra==0.8.3; " f"found {ctg.__version__!r}",
+        allow_module_level=True,
+    )
+
+ctg_path_basic = import_module("cotengra.pathfinders.path_basic")
 
 pytestmark = pytest.mark.unit
 
@@ -89,17 +89,19 @@ def make_reference_optimizer(**kwargs: Any) -> ctg.RandomGreedyOptimizer:
 class RandomGreedyCotengraParityTests(unittest.TestCase):
     """Exact-value parity checks for cotengra's random-greedy optimizer."""
 
-    def assertResultParity(self, native: Any, reference: Any) -> None:
+    def assert_result_parity(self, native: Any, reference: Any) -> None:
         self.assertIs(type(native), type(reference))
         self.assertEqual(native, reference)
 
         if isinstance(native, tuple) and native and native[0] is not None:
             self.assertIsInstance(native[0], (list, tuple))
             self.assertIs(type(native[0]), type(reference[0]))
-            for native_step, reference_step in zip(native[0], reference[0]):
+            for native_step, reference_step in zip(
+                native[0], reference[0], strict=False
+            ):
                 self.assertIs(type(native_step), type(reference_step))
 
-    def assertOptimizerStateParity(
+    def assert_optimizer_state_parity(
         self,
         native: RandomGreedyOptimizer,
         reference: ctg.RandomGreedyOptimizer,
@@ -125,7 +127,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
                 normalize_path(reference.tree.get_ssa_path()),
             )
 
-    def assertTreeParity(
+    def assert_tree_parity(
         self,
         native: ContractionTree,
         reference: ctg.ContractionTree,
@@ -164,16 +166,10 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
         self.assertIsNone(native._pool)
         self.assertEqual(native._nworkers, reference._nworkers)
 
-        self.assertIsNotNone(
-            RandomGreedyOptimizer(accel="auto", parallel="auto")
-        )
-        accel_error = capture_exception(
-            lambda: RandomGreedyOptimizer(accel=True)
-        )
+        self.assertIsNotNone(RandomGreedyOptimizer(accel="auto", parallel="auto"))
+        accel_error = capture_exception(lambda: RandomGreedyOptimizer(accel=True))
         self.assertIsInstance(accel_error, ValueError)
-        parallel_error = capture_exception(
-            lambda: RandomGreedyOptimizer(parallel=True)
-        )
+        parallel_error = capture_exception(lambda: RandomGreedyOptimizer(parallel=True))
         self.assertIsInstance(parallel_error, ValueError)
 
         inputs = (("a", "x"), ("b", "x"))
@@ -325,17 +321,15 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
                             use_ssa=use_ssa,
                             **config,
                         )
-                        reference = (
-                            ctg_path_basic.optimize_random_greedy_track_flops(
-                                inputs,
-                                output,
-                                size_dict,
-                                seed=reference_rng,
-                                use_ssa=use_ssa,
-                                **config,
-                            )
+                        reference = ctg_path_basic.optimize_random_greedy_track_flops(
+                            inputs,
+                            output,
+                            size_dict,
+                            seed=reference_rng,
+                            use_ssa=use_ssa,
+                            **config,
                         )
-                        self.assertResultParity(native, reference)
+                        self.assert_result_parity(native, reference)
                         self.assertEqual(
                             native_rng.getstate(),
                             reference_rng.getstate(),
@@ -364,7 +358,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
             seed=817,
             **kwargs,
         )
-        self.assertResultParity(native_integer, reference_integer)
+        self.assert_result_parity(native_integer, reference_integer)
 
         previous_global_state = random.getstate()
         try:
@@ -390,7 +384,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
         finally:
             random.setstate(previous_global_state)
 
-        self.assertResultParity(native_global, reference_global)
+        self.assert_result_parity(native_global, reference_global)
         self.assertEqual(native_global_state, reference_global_state)
 
     def test_direct_random_greedy_boundaries_and_errors(self) -> None:
@@ -430,7 +424,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
                     seed=0,
                     **kwargs,
                 )
-                self.assertResultParity(native, reference)
+                self.assert_result_parity(native, reference)
                 self.assertEqual(native, (None, math.inf))
 
         error_cases = (
@@ -499,7 +493,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
                     **kwargs,
                 }
                 native_error = capture_exception(
-                    lambda: optimize_random_greedy_track_flops(
+                    lambda case_inputs=case_inputs, case_output=case_output, kwargs=kwargs, sizes=sizes: optimize_random_greedy_track_flops(
                         case_inputs,
                         case_output,
                         sizes,
@@ -508,7 +502,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
                     )
                 )
                 reference_error = capture_exception(
-                    lambda: ctg_path_basic.optimize_random_greedy_track_flops(
+                    lambda case_inputs=case_inputs, case_output=case_output, kwargs=kwargs, sizes=sizes: ctg_path_basic.optimize_random_greedy_track_flops(
                         case_inputs,
                         case_output,
                         sizes,
@@ -569,7 +563,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
                         seed=seed,
                         **config,
                     )
-                    self.assertOptimizerStateParity(native, reference)
+                    self.assert_optimizer_state_parity(native, reference)
 
                     native_path = native.ssa_path(inputs, output, size_dict)
                     reference_path = reference.ssa_path(
@@ -579,7 +573,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
                     )
                     self.assertEqual(native_path, reference_path)
                     self.assertIs(type(native_path), type(reference_path))
-                    self.assertOptimizerStateParity(native, reference)
+                    self.assert_optimizer_state_parity(native, reference)
 
                     native_path = native.ssa_path(
                         inputs,
@@ -596,7 +590,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
                         simplify=False,
                     )
                     self.assertEqual(native_path, reference_path)
-                    self.assertOptimizerStateParity(native, reference)
+                    self.assert_optimizer_state_parity(native, reference)
 
                     native_linear = native(
                         inputs,
@@ -612,8 +606,8 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
                         costmod=0.75,
                         temperature=0.0,
                     )
-                    self.assertResultParity(native_linear, reference_linear)
-                    self.assertOptimizerStateParity(native, reference)
+                    self.assert_result_parity(native_linear, reference_linear)
+                    self.assert_optimizer_state_parity(native, reference)
 
                     native_tree = native.search(
                         inputs,
@@ -635,8 +629,8 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
                     )
                     self.assertIs(native.tree, native_tree)
                     self.assertIs(reference.tree, reference_tree)
-                    self.assertTreeParity(native_tree, reference_tree)
-                    self.assertOptimizerStateParity(native, reference)
+                    self.assert_tree_parity(native_tree, reference_tree)
+                    self.assert_optimizer_state_parity(native, reference)
 
     def test_optimizer_normalization_and_error_parity(self) -> None:
         inputs = (("a", "x"), ("b", "x"))
@@ -659,12 +653,12 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
         )
         self.assertEqual(native.costmod, (1.0, 1.0))
         self.assertEqual(native.temperature, (0.2, 0.2))
-        self.assertOptimizerStateParity(native, reference)
+        self.assert_optimizer_state_parity(native, reference)
 
         native_path = native.ssa_path(inputs, output, size_dict)
         reference_path = reference.ssa_path(inputs, output, size_dict)
         self.assertEqual(native_path, reference_path)
-        self.assertOptimizerStateParity(native, reference)
+        self.assert_optimizer_state_parity(native, reference)
 
         construction_errors = (
             (
@@ -711,7 +705,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
             seed=41,
         )
         self.assertEqual(native_zero.temperature, (0.0, 0.0))
-        self.assertOptimizerStateParity(native_zero, reference_zero)
+        self.assert_optimizer_state_parity(native_zero, reference_zero)
 
         native_error = capture_exception(
             lambda: native_zero.ssa_path(inputs, output, size_dict)
@@ -722,7 +716,7 @@ class RandomGreedyCotengraParityTests(unittest.TestCase):
         self.assertIs(type(native_error), type(reference_error))
         self.assertEqual(native_error.args, reference_error.args)
         self.assertEqual(str(native_error), str(reference_error))
-        self.assertOptimizerStateParity(native_zero, reference_zero)
+        self.assert_optimizer_state_parity(native_zero, reference_zero)
 
 
 if __name__ == "__main__":

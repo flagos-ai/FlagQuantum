@@ -102,10 +102,7 @@ def plan_greedy(
         ssa_path,
     )
     stats = tree.contract_stats()
-    path = tuple(
-        tuple(step)
-        for step in ssa_to_linear(ssa_path, problem.n_inputs)
-    )
+    path = tuple(tuple(step) for step in ssa_to_linear(ssa_path, problem.n_inputs))
 
     if slicing is None:
         return ContractionPlan(
@@ -128,9 +125,7 @@ def plan_greedy(
         seed=slicing.seed,
     )
     selected, costs = finder.search(max_repeats=slicing.max_repeats)
-    ordered = _ordered_sliced_indices(
-        selected, problem.output, dict(problem.size_dict)
-    )
+    ordered = _ordered_sliced_indices(selected, problem.output, dict(problem.size_dict))
     return ContractionPlan(
         ssa_path=ssa_path,
         path=path,
