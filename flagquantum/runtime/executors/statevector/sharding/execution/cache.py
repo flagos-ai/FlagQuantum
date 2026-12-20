@@ -16,6 +16,8 @@ from flagquantum.compute.local.pytorch import (
 )
 from flagquantum.core.runtime_config import get_runtime_config
 
+from ...environment import get_bool
+
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
 
@@ -87,6 +89,11 @@ def preparation_key(
     program = static_program_key(ir)
     if program is None:
         return None
+    from ..communication.hierarchical import (
+        configured_dynamic_int8,
+        configured_dynamic_int8_block_size,
+    )
+
     # Only stream-local reads of the matrices are allowed. Replay storage is private
     # to this stream and never doubles as a returned shard.
     return (
@@ -98,4 +105,27 @@ def preparation_key(
         torch.is_inference_mode_enabled(),
         torch.get_default_dtype(),
         cuda_current_stream(device),
+        get_bool("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", True),
+        get_bool("FQ_STATEVECTOR_HIERARCHICAL_PIPELINE", True),
+        get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False),
+        get_bool("FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True),
+        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
+        .strip()
+        .lower(),
+        os.getenv(
+            "FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE",
+            "1.0"
+            if os.getenv(
+                "FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64"
+            )
+            .strip()
+            .lower()
+            == "complex64"
+            else "1024.0",
+        ).strip(),
+        configured_dynamic_int8(),
+        str(configured_dynamic_int8_block_size()),
+        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8")
+        .strip()
+        .lower(),
     )

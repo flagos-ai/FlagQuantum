@@ -68,6 +68,7 @@ from .layout import (
 from .local_gate_dispatch import (
     _flat_local_address_supported,
     _prefer_separate_local_gates,
+    _shard_fusion_shard,
     _streaming_shard,
     _triton_local_1q_decision,
     _triton_local_cx_decision,
@@ -91,6 +92,7 @@ if TYPE_CHECKING:
 
     from .models import StatevectorShardState
     from .sharding.communication.exchange import Exchange
+    from .sharding.communication.hierarchical import HierarchicalExchange
     from .sharding.communication.joint import JointExchange
 
 
@@ -103,7 +105,10 @@ class _ShardedForwardSweep:
     layout_send_buffer: torch.Tensor | None
     layout_receive_buffer: torch.Tensor | None
     layout_slots: torch.Tensor | None
-    last_exchange: Exchange | JointExchange | None
+    hierarchical_send_buffer: torch.Tensor | None
+    hierarchical_receive_buffer: torch.Tensor | None
+    hierarchical_quant_buffers: tuple[torch.Tensor, ...] | None
+    last_exchange: Exchange | HierarchicalExchange | JointExchange | None
 
     def __init__(
         self,
@@ -178,12 +183,18 @@ class _ShardedForwardSweep:
             raise ValueError("FlagOS execution requires a flagos device")
         self.auto_layout = (
             persistent_wire_layout is None
-            and self.world_size == self.local_world_size in (2, 4, 8)
+            and (
+                (
+                    self.world_size == self.local_world_size
+                    and self.world_size in (2, 4, 8)
+                )
+                or (self.world_size, self.local_world_size) == (16, 8)
+            )
             and self.backend == "nccl"
             and self.dtype == torch.complex64
             and self.wire_layout == "canonical"
             and not self.preferred_local_wires
-            and 21 <= self.ir.n_wires - (self.world_size.bit_length() - 1) <= 30
+            and 20 <= self.ir.n_wires - (self.world_size.bit_length() - 1) <= 30
             and self.ir.n_wires <= 32
             and not torch.is_grad_enabled()
             and self.fuse_cross_shard_gates
@@ -258,7 +269,9 @@ class _ShardedForwardSweep:
             self.fuse_cross_shard_gates = False
         self.exchange_workspace = (
             StatevectorExchangeWorkspace(
-                local_world_size=self.local_world_size, rank=self.rank
+                local_world_size=self.local_world_size,
+                rank=self.rank,
+                node_count=self.plan.node_count,
             )
             if not any(matrix.requires_grad for matrix in self.matrices)
             else None
@@ -290,7 +303,7 @@ class _ShardedForwardSweep:
             and self.local_output_in_place
             and state.device.type == "cuda"
             and state.dtype == torch.complex64
-            and _streaming_shard(tuple(state.shape))
+            and _shard_fusion_shard(tuple(state.shape))
             and get_bool("FQ_STATEVECTOR_SHARD_FUSION", True)
         )
         self.layer_options = layer_options(self)
@@ -346,7 +359,10 @@ class _ShardedForwardSweep:
         if self.auto_layout:
             self.ir, self.logical_to_physical, self.persistent_plan = (
                 select_forward_layout(
-                    self.ir, merge=self.merge_layout, world_size=self.world_size
+                    self.ir,
+                    merge=self.merge_layout,
+                    world_size=self.world_size,
+                    local_world_size=self.local_world_size,
                 )
             )
         self.plan = plan_distributed_statevector(
@@ -420,10 +436,17 @@ class _ShardedForwardSweep:
             ),
         )
         self.last_exchange = None
+        if self.persistent_plan is not None and len(instruction_swaps) == 4:
+            from .sharding.communication.hierarchical import bind_hierarchical
+
+            self.last_exchange = bind_hierarchical(self, tuple(instruction_swaps))
+            if self.last_exchange is not None:
+                self.last_exchange.submit(self)
+                return self.last_exchange.consumed
         if (
-            self.auto_layout
+            self.persistent_plan is not None
             and len(instruction_swaps) > 1
-            and self.world_size in (4, 8)
+            and self.world_size in (4, 8, 16)
             and _ket_checkpoint_mode() != "all"
         ):
             from .sharding.communication.joint import bind_joint
@@ -433,7 +456,13 @@ class _ShardedForwardSweep:
             bits = self.plan.rank_address_bits
             if (
                 joint_boundary(
-                    ShardCost(self.ir.n_wires - bits), bits, instruction_swaps
+                    ShardCost.for_topology(
+                        self.ir.n_wires - bits,
+                        world_size=self.world_size,
+                        local_world_size=self.local_world_size,
+                    ),
+                    bits,
+                    instruction_swaps,
                 )
                 is not None
             ):
@@ -443,7 +472,7 @@ class _ShardedForwardSweep:
             if self.last_exchange is not None:
                 self.last_exchange.submit(self)
                 return self.last_exchange.consumed
-        if self.auto_layout and len(instruction_swaps) == 1:
+        if self.persistent_plan is not None and len(instruction_swaps) == 1:
             from .sharding.communication.exchange import bind
 
             self.last_exchange = bind(self, instruction_swaps[0], transpose_decision)
@@ -494,6 +523,16 @@ class _ShardedForwardSweep:
             self.shard_state = replace(self.shard_state, amplitudes=swapped)
             self.communication_count += count
             self.communication_bytes += byte_count
+            record = getattr(
+                self.exchange_workspace, "record_peer_exchange", None
+            )
+            if callable(record) and count > 0:
+                peer = self.rank ^ (1 << rank_bit_position)
+                if self.process_group is not None:
+                    peer = dist.get_global_rank(self.process_group, peer)
+                sent_per_message = byte_count // count
+                for _ in range(count):
+                    record(peer, sent_per_message)
             if count > 1 and self.exchange_workspace is not None:
                 self.exchange_workspace.pipeline_prefetch_count += count - 1
                 self.exchange_workspace.pipelined_gate_count += 1
@@ -994,8 +1033,11 @@ class _ShardedForwardSweep:
                 )
                 self.local_count += diagonal_count
                 self.local_diagonal_count += diagonal_count
-                self.distributed_count += non_diagonal_count
-                self.executed_distributed_segments += 1
+                if count > 0:
+                    self.distributed_count += non_diagonal_count
+                    self.executed_distributed_segments += 1
+                else:
+                    self.local_count += non_diagonal_count
                 self.communication_count += count
                 self.communication_bytes += byte_count
                 self.fused_cross_shard_regions += 1
@@ -1015,8 +1057,11 @@ class _ShardedForwardSweep:
                 )
                 self.local_count += diagonal_count
                 self.local_diagonal_count += diagonal_count
-                self.distributed_count += non_diagonal_count
-                self.executed_distributed_segments += 1
+                if count > 0:
+                    self.distributed_count += non_diagonal_count
+                    self.executed_distributed_segments += 1
+                else:
+                    self.local_count += non_diagonal_count
                 self.communication_count += count
                 self.communication_bytes += byte_count
                 self.fused_cross_shard_regions += 1
@@ -1147,8 +1192,11 @@ class _ShardedForwardSweep:
                     output=local_output,
                 )
             )
-        self.distributed_count += 1
-        self.executed_distributed_segments += 1
+        if count > 0:
+            self.distributed_count += 1
+            self.executed_distributed_segments += 1
+        else:
+            self.local_count += 1
         self.communication_count += count
         self.communication_bytes += byte_count
         self.peak_scratch = max(self.peak_scratch, scratch)

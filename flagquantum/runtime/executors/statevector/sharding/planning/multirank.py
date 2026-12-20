@@ -1,4 +1,4 @@
-"""Bounded dependency search for two or three rank-address bits."""
+"""Bounded dependency search for two to four rank-address bits."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from functools import cached_property
 from heapq import nsmallest
 from itertools import combinations, groupby
 from threading import local as thread_local
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 
@@ -47,6 +47,8 @@ _WIDTH = 8
 @dataclass(frozen=True)
 class _Dependencies:
     uses: list[int]
+    blocking_uses: list[int]
+    cross_node: bool
     cones: list[int]
     serial: list[_State]
     grouped: list[_State]
@@ -57,30 +59,48 @@ class _Dependencies:
     def backward(self) -> _Dependencies:
         """Share reverse cones only for the lifetime of this placement search."""
         return _dependencies(
-            replace(self.ir, instructions=self.ir.instructions[::-1]), self.bits
+            replace(self.ir, instructions=self.ir.instructions[::-1]),
+            self.bits,
+            cross_node=self.cross_node,
         )
 
     def blocked(self, w: int, remaining: int) -> int:
-        pending = remaining & self.uses[w]
+        pending = remaining & self.blocking_uses[w]
         return self.cones[(pending & -pending).bit_length() - 1] if pending else 0
 
 
-def _dependencies(ir: CircuitIR, bits: int) -> _Dependencies:
+def _dependencies(
+    ir: CircuitIR, bits: int, *, cross_node: bool = False
+) -> _Dependencies:
     """Share the dependency DAG and one traversal of all initial rank sets."""
     n = ir.n_wires
     count = len(ir.instructions)
     uses = [0] * n
+    blocking_uses = [0] * n if cross_node else uses
     cones = [0] * count
     for i in reversed(range(count)):
+        instruction = ir.instructions[i]
         cone = 1 << i
-        for w in ir.instructions[i].wires:
+        for w in instruction.wires:
             later = uses[w]
             if later:
                 cone |= cones[(later & -later).bit_length() - 1]
             uses[w] |= 1 << i
+        # Diagonal gates and a sharded control with a local target can run
+        # without moving the rank bit. Keep their dependency edges above,
+        # but do not let those operands block a layout interval.
+        if cross_node and not _is_diagonal_instruction(instruction):
+            for position, w in enumerate(instruction.wires):
+                if instruction.name == "cx" and position == 0:
+                    continue
+                blocking_uses[w] |= 1 << i
         cones[i] = cone
 
-    roots = [cones[(use & -use).bit_length() - 1] if use else 0 for use in uses]
+    if not cross_node:
+        blocking_uses = list(uses)
+    roots = [
+        cones[(use & -use).bit_length() - 1] if use else 0 for use in blocking_uses
+    ]
     # Qubits outside the union of touched suffixes are already finished.
     touched = [
         sum(1 << w for w, use in enumerate(uses) if use & root) for root in roots
@@ -109,6 +129,8 @@ def _dependencies(ir: CircuitIR, bits: int) -> _Dependencies:
                 grouped.pop()
     return _Dependencies(
         uses,
+        blocking_uses,
+        cross_node,
         cones,
         [_State(r, m) for _, _, _, r, m in serial],
         [_State(r, m) for _, _, r, m in grouped],
@@ -272,7 +294,7 @@ def _search(
 
 
 def _rotate_controls(
-    ir: CircuitIR, bits: int, limit: int
+    ir: CircuitIR, bits: int, limit: int, model: ShardCost
 ) -> tuple[CircuitIR, list[_State]] | None:
     """Cycle several rank bits through the same contiguous local position."""
     from .residency import commuting_runs
@@ -287,11 +309,7 @@ def _rotate_controls(
     ranks = pool[:bits]
     joint = (
         len(pool) >= 2 * bits
-        and ir.n_wires - bits >= 25
-        and joint_cost(
-            ShardCost(ir.n_wires - bits), bits, tuple(range(bits)), direct=True
-        )
-        is not None
+        and joint_cost(model, bits, tuple(range(bits)), direct=True) is not None
     )
     spares = pool[bits : 2 * bits] if joint else [pool[bits]]
     gates: list[Instruction] = []
@@ -331,21 +349,57 @@ def _traffic(
     plan: PersistentStatevectorLayoutPlan, model: ShardCost
 ) -> tuple[int, float]:
     """Outbound bytes and exchange time using the runtime boundary policy."""
-    from ..communication.topology import joint_boundary
+    measured = _transport(plan, model)
+    return measured.sent_bytes, measured.cost
 
+
+class _Transport(NamedTuple):
+    inter_node_bytes: int
+    cross_boundaries: int
+    cross_messages: int
+    sent_bytes: int
+    cost: float
+
+    @property
+    def key(self) -> tuple[int, int, int, int, float]:
+        return (
+            self.inter_node_bytes,
+            self.cost,
+            self.cross_boundaries,
+            self.sent_bytes,
+            self.cross_messages,
+        )
+
+
+def _transport(
+    plan: PersistentStatevectorLayoutPlan, model: ShardCost
+) -> _Transport:
+    """Return the complete exchange key used by multi-node placement."""
+    from ..communication.topology import boundary_transport, link_times
+
+    inter_node_bytes = 0
+    cross_boundaries = 0
+    cross_messages = 0
     sent = 0
     cost = 0.0
+    links = link_times(model, plan.rank_bits)
     for _, group in groupby(plan.swaps, key=lambda swap: swap.before_instruction):
-        boundary = tuple(group)
-        size = len(boundary)
-        joint = joint_boundary(model, plan.rank_bits, boundary) if size > 1 else None
-        if joint is None:
-            sent += size * (model.shard_bytes // 2)
-            cost += model.exchange(size)
-        else:
-            sent += model.shard_bytes - (model.shard_bytes >> size)
-            cost += joint
-    return sent, cost
+        measured = boundary_transport(
+            model, plan.rank_bits, tuple(group), links=links
+        )
+        inter_node_bytes += measured.inter_node_bytes
+        if measured.inter_node_bytes:
+            cross_boundaries += 1
+            cross_messages += measured.messages
+        sent += measured.sent_bytes
+        cost += measured.cost
+    return _Transport(
+        inter_node_bytes,
+        cross_boundaries,
+        cross_messages,
+        sent,
+        cost,
+    )
 
 
 _placements = thread_local()
@@ -360,39 +414,80 @@ def _slot_policy(bits: int) -> tuple[bool, bool]:
     )
 
 
-def _placement_key(ir: CircuitIR, bits: int) -> tuple[object, ...] | None:
+def _placement_key(
+    ir: CircuitIR, bits: int, *, local_world_size: int | None = None
+) -> tuple[object, ...] | None:
     """Cache only dependency schedules. Never retain parameters or states."""
+    from ..communication.hierarchical import (
+        configured_dynamic_int8,
+        configured_dynamic_int8_block_size,
+    )
     from ..communication.topology import joint_mode
     from .cuts import _enabled, choose, reduce_traffic, retime
 
+    model = ShardCost.for_topology(
+        ir.n_wires - bits,
+        world_size=1 << bits,
+        local_world_size=local_world_size,
+    )
     if (
         "FQ_STATEVECTOR_RANK_COSTS" in os.environ
         or not get_bool("FQ_STATEVECTOR_SHARD_COST", True)
-        or not _enabled(ShardCost(ir.n_wires - bits), len(ir.instructions))
+        or not _enabled(model, len(ir.instructions))
     ):
         return None
     return (
         ir.n_wires,
         bits,
+        local_world_size if local_world_size is not None else 1 << bits,
+        model.cross_node_rank_bits,
+        model.cross_node_scale,
         choose,
         retime,
         reduce_traffic,
         _slot_policy(bits),
         joint_mode(),
         get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True),
+        get_bool("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", True),
+        get_bool("FQ_STATEVECTOR_HIERARCHICAL_PIPELINE", True),
+        get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False),
+        get_bool("FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True),
+        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
+        .strip()
+        .lower(),
+        os.getenv(
+            "FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE",
+            "1.0"
+            if os.getenv(
+                "FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64"
+            )
+            .strip()
+            .lower()
+            == "complex64"
+            else "1024.0",
+        ).strip(),
+        configured_dynamic_int8(),
+        str(configured_dynamic_int8_block_size()),
+        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8")
+        .strip()
+        .lower(),
         tuple((g.name, tuple(g.wires)) for g in ir.instructions),
     )
 
 
 def multi_layout(
-    ir: CircuitIR, world_size: int, *, merge: bool
+    ir: CircuitIR,
+    world_size: int,
+    *,
+    merge: bool,
+    local_world_size: int | None = None,
 ) -> tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan | None]:
     """Retain a fixed-order candidate as an upper bound on half-shard traffic."""
     bits = world_size.bit_length() - 1
     n = ir.n_wires
     identity = tuple(range(n))
     if (
-        world_size not in (4, 8)
+        world_size not in (4, 8, 16)
         or n <= bits + 1
         or ir.measurements
         or ir.observables
@@ -413,49 +508,87 @@ def multi_layout(
         for g in ir.instructions
     ):
         return ir, identity, None
-    key = _placement_key(ir, bits) if merge else None
+    model = ShardCost.for_topology(
+        local, world_size=world_size, local_world_size=local_world_size
+    )
+    topology_enabled = get_bool("FQ_STATEVECTOR_SHARD_COST", True) and (
+        "FQ_STATEVECTOR_RANK_COSTS" in os.environ
+        or bool(model.cross_node_rank_bits)
+    )
+    if topology_enabled:
+        from ..communication.topology import link_times, place
+
+        links = link_times(model, bits)
+
+        def finish(candidate: Candidate) -> Candidate:
+            return place(candidate, model, links)[1]
+
+    else:
+        links = None
+
+        def finish(candidate: Candidate) -> Candidate:
+            return candidate
+
+    key = (
+        _placement_key(ir, bits, local_world_size=local_world_size) if merge else None
+    )
     if key is not None:
         if not hasattr(_placements, "cache"):
             _placements.cache = OrderedDict()
         cache = _placements.cache
         if key in cache:
             cache.move_to_end(key)
-            cached, geometry = cache[key]
-            if cached is None:
-                return ir, identity, geometry[1]
-            return _emit(ir, cached, geometry)
+            cached, geometry, rotation = cache[key]
+            if rotation is not None:
+                rotated = _rotate_controls(ir, bits, rotation, model)
+                if rotated is not None:
+                    return finish(_emit(rotated[0], cached, geometry))
+            elif cached is None:
+                return finish((ir, identity, geometry[1]))
+            else:
+                return finish(_emit(ir, cached, geometry))
+            # A policy change can make a stored rotation inapplicable.
+            cache.pop(key, None)
 
-    def remember(route: list[_State] | None, geometry: Geometry) -> None:
+    def remember(
+        route: list[_State] | None,
+        geometry: Geometry,
+        *,
+        rotation: int | None = None,
+    ) -> None:
         if key is not None:
-            cache[key] = (route, geometry)
+            cache[key] = (route, geometry, rotation)
             if len(cache) > 32:
                 cache.popitem(last=False)
 
     original = plan_persistent_statevector_layout(ir, world_size=world_size)
     if not merge:
         return ir, identity, original
-    graph = _dependencies(ir, bits)
+    graph = _dependencies(
+        ir, bits, cross_node=bool(model.cross_node_rank_bits)
+    )
     best = _search(ir, graph)
     if best is None:
         remember(None, (identity, original))
-        return ir, identity, original
+        return finish((ir, identity, original))
     path = _path(best)
-    rotated = _rotate_controls(ir, bits, min(len(path) - 1, len(original.swaps)))
+    rotation_limit = min(len(path) - 1, len(original.swaps))
+    rotated = _rotate_controls(
+        ir, bits, rotation_limit, model
+    )
     # Wider gates can participate in dependency search, but the tile cost
     # model and link profiles only score one- and two-qubit factors.
     pairwise = all(len(g.wires) <= 2 for g in ir.instructions)
-    enabled = "FQ_STATEVECTOR_RANK_COSTS" in os.environ and get_bool(
-        "FQ_STATEVECTOR_SHARD_COST", True
-    )
-    if not enabled or not pairwise:
+    if not topology_enabled or not pairwise:
         if rotated is not None:
-            return _materialize(*rotated, bits)
+            candidate = _materialize(*rotated, bits, model)
+            remember(rotated[1], candidate[1:], rotation=rotation_limit)
+            return finish(candidate)
         if len(path) - 1 >= len(original.swaps):
             remember(None, (identity, original))
-            return ir, identity, original
-        _combine(graph.uses, path)
-        prior = _geometry(ir, path, bits)
-        model = ShardCost(local)
+            return finish((ir, identity, original))
+        _combine(graph.blocking_uses, path)
+        prior = _geometry(ir, path, bits, model)
         if (
             not pairwise
             or "FQ_STATEVECTOR_RANK_COSTS" in os.environ
@@ -465,10 +598,10 @@ def multi_layout(
             or (len(path) - 1 == bits and path[0].remaining == path[bits - 1].remaining)
         ):
             remember(path, prior)
-            return _emit(ir, path, prior)
+            return finish(_emit(ir, path, prior))
         route = _path(_search(ir, graph, swap_budget=len(path) - 1))
         if route and len(route) <= len(path):
-            candidate = _geometry(ir, route, bits)
+            candidate = _geometry(ir, route, bits, model)
             old_bytes, old_cost = _traffic(prior[1], model)
             new_bytes, new_cost = _traffic(candidate[1], model)
             if new_bytes < old_bytes and new_cost + model.launch < old_cost:
@@ -507,39 +640,123 @@ def multi_layout(
                 ):
                     prior = wider
         remember(path, prior)
-        return _emit(ir, path, prior)
+        return finish(_emit(ir, path, prior))
 
-    from ..communication.topology import link_times, place
+    assert links is not None
 
-    model = ShardCost(local)
-    links = link_times(model, bits)
     if rotated is not None:
         # Preserve the specialized fused receive + CX schedule.
-        return place(_materialize(*rotated, bits), model, links)[1]
+        candidate = _materialize(*rotated, bits, model)
+        remember(
+            rotated[1],
+            (candidate[1], candidate[2]),
+            rotation=rotation_limit,
+        )
+        return place(candidate, model, links)[1]
 
-    # Keep the original dependency beam unless a new cut saves at least
-    # one local streaming pass. Pack savings alone can be within model error.
+    # Compare every route with its placed topology key. A route that moves
+    # fewer bytes across nodes wins even when its total byte count is higher.
     baseline_candidate = (ir, identity, original)
+    baseline_route: list[_State] | None = None
     if len(path) - 1 < len(original.swaps):
         combined = path.copy()
-        _combine(graph.uses, combined)
-        baseline_candidate = _materialize(ir, combined, bits)
-    baseline, baseline_placement = place(baseline_candidate, model, links)
-    candidates = [(ir, identity, original)]
-    alternate = _search(ir, graph, reuse=True) if len(path) > 2 else None
-    for route in (path, _path(alternate)):
+        _combine(graph.blocking_uses, combined)
+        baseline_candidate = _materialize(ir, combined, bits, model)
+        baseline_route = combined
+    baseline_key, baseline_placement = place(baseline_candidate, model, links)
+
+    candidates: list[tuple[list[_State] | None, Candidate]] = []
+    seen: set[tuple[tuple[tuple[int, ...], int], ...]] = set()
+
+    def add_route(route: list[_State] | None) -> None:
         if not route or len(route) - 1 > len(original.swaps):
-            continue
-        candidates.append(_materialize(ir, route, bits))
+            return
+        signature = tuple((stage.ranks, stage.remaining) for stage in route)
+        if signature in seen:
+            return
+        seen.add(signature)
+        candidates.append((route.copy(), _materialize(ir, route, bits, model)))
         before = tuple(stage.remaining for stage in route)
-        _combine(graph.uses, route)
+        _combine(graph.blocking_uses, route)
         if tuple(stage.remaining for stage in route) != before:
-            candidates.append(_materialize(ir, route, bits))
-    score, chosen = min(
-        (place(c, model, links) for c in candidates), key=lambda x: x[0]
-    )
+            combined_signature = tuple(
+                (stage.ranks, stage.remaining) for stage in route
+            )
+            if combined_signature not in seen:
+                seen.add(combined_signature)
+                candidates.append(
+                    (route.copy(), _materialize(ir, route, bits, model))
+                )
+
+    add_route(path)
+    alternate = _search(ir, graph, reuse=True) if len(path) > 2 else None
+    add_route(_path(alternate))
+
+    # Grouped swaps can reduce the number of boundaries. Try each affordable
+    # budget because the first complete route is not necessarily widest.
+    for budget in range(bits, min(len(path) - 1, 8 * bits) + 1):
+        grouped = _search(ir, graph, swap_budget=budget)
+        add_route(_path(grouped))
+
+    if pairwise:
+        from .cuts import (
+            _reverse_routes,
+            _routes,
+            choose,
+            reduce_traffic,
+            retime,
+        )
+
+        budget = min(len(original.swaps), 8 * bits)
+        for state in _routes(graph, budget, path):
+            add_route(_path(state))
+        for state in _routes(graph, budget, path, by_traffic=True):
+            add_route(_path(state))
+        for route in _reverse_routes(graph, min(budget, len(path) - 1)):
+            add_route(route)
+        for route in _reverse_routes(graph, budget, by_traffic=True):
+            add_route(route)
+
+        prior = _geometry(ir, path, bits, model)
+        chosen, chosen_prior = choose(ir, graph, path.copy(), prior, model)
+        add_route(chosen)
+        delayed, _ = retime(ir, chosen.copy(), chosen_prior, model)
+        add_route(delayed)
+        reduced, _ = reduce_traffic(
+            ir, graph, chosen.copy(), chosen_prior, model, len(original.swaps)
+        )
+        add_route(reduced)
+
+    best_route = None
+    best_candidate: Candidate = baseline_candidate
+    best_key = baseline_key
+    best_placement = baseline_placement
     margin = model.launch + 2 * model.shard_bytes / model.memory
-    return chosen if score + margin < baseline else baseline_placement
+
+    for route, candidate in candidates:
+        placed_key, placed = place(candidate, model, links)
+        better = placed_key[0] < best_key[0] or (
+            placed_key[0] == best_key[0]
+            and (
+                placed_key[1] + margin < best_key[1]
+                or (
+                    abs(placed_key[1] - best_key[1]) <= margin
+                    and placed_key[2:] < best_key[2:]
+                )
+            )
+        )
+        if better:
+            best_route = route
+            best_candidate = candidate
+            best_key = placed_key
+            best_placement = placed
+
+    selected = baseline_route if best_route is None else best_route
+    remember(
+        None if selected is None else list(selected),
+        (best_candidate[1], best_candidate[2]),
+    )
+    return best_placement
 
 
 def _path(best: _State | None) -> list[_State]:
@@ -551,12 +768,17 @@ def _path(best: _State | None) -> list[_State]:
     return path
 
 
-def _materialize(ir: CircuitIR, path: list[_State], bits: int) -> Candidate:
-    return _emit(ir, path, _geometry(ir, path, bits))
+def _materialize(
+    ir: CircuitIR, path: list[_State], bits: int, model: ShardCost
+) -> Candidate:
+    return _emit(ir, path, _geometry(ir, path, bits, model))
 
 
 def _geometry(
-    ir: CircuitIR, path: list[_State], bits: int
+    ir: CircuitIR,
+    path: list[_State],
+    bits: int,
+    model: ShardCost,
 ) -> tuple[tuple[int, ...], PersistentStatevectorLayoutPlan]:
     """Price a candidate using only its masks, swaps and physical slots."""
     n = ir.n_wires
@@ -567,9 +789,7 @@ def _geometry(
         len(path) > bits
         and path[0].remaining == path[bits - 1].remaining
         and not set(ranks).intersection(path[bits].ranks)
-        and joint_cost(
-            ShardCost(ir.n_wires - bits), bits, tuple(range(bits)), direct=True
-        )
+        and joint_cost(model, bits, tuple(range(bits)), direct=True)
         is not None
     ):
         # Make the first joint boundary contiguous. Repeated alternating

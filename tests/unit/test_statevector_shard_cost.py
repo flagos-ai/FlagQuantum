@@ -16,6 +16,106 @@ def test_exchange_and_memory_priors():
     assert ShardCost(26, link=90000).exchange(1) > model.exchange(1)
 
 
+@pytest.mark.parametrize(
+    ("world_size", "local_world_size", "expected"),
+    [
+        (8, 8, frozenset()),
+        (16, 8, frozenset({3})),
+        (16, 16, frozenset()),
+        (32, 8, frozenset({3, 4})),
+    ],
+)
+def test_topology_cost_marks_rank_bits_that_cross_nodes(
+    world_size, local_world_size, expected
+):
+    model = ShardCost.for_topology(
+        24,
+        world_size=world_size,
+        local_world_size=local_world_size,
+    )
+    assert model.cross_node_rank_bits == expected
+    assert model.cross_node_scale > 1.0
+
+
+@pytest.mark.parametrize(
+    ("world_size", "local_world_size"),
+    [(0, 1), (8, 0), (12, 4), (16, 6), (8, 16)],
+)
+def test_topology_cost_rejects_invalid_rank_grids(world_size, local_world_size):
+    with pytest.raises(ValueError, match="powers of two"):
+        ShardCost.for_topology(
+            24,
+            world_size=world_size,
+            local_world_size=local_world_size,
+        )
+
+
+@pytest.mark.parametrize(
+    ("axes", "intra_targets", "cross_targets"),
+    [
+        ((2, 3), 1, 2),
+        ((1, 2, 3), 3, 4),
+        ((0, 1, 2, 3), 7, 8),
+    ],
+)
+def test_cross_node_joint_cost_prices_each_destination_sector(
+    monkeypatch, axes, intra_targets, cross_targets
+):
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        joint_cost,
+    )
+
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "1")
+    model = ShardCost.for_topology(
+        24, world_size=16, local_world_size=8
+    )
+    direct = joint_cost(model, 4, axes, direct=True)
+    assert direct is not None
+
+    width = len(axes)
+    sectors = 1 << width
+    small = ShardCost.for_topology(
+        24 - width + 1, world_size=16, local_world_size=8
+    )
+    per_target = small.shard_bytes / (2 * small.link)
+    intra_link = small.launch + per_target
+    cross_link = small.launch + per_target * small.cross_node_scale
+    memory = (
+        2
+        * (1 - 1 / sectors)
+        * model.shard_bytes
+        / model.memory
+    )
+    assert direct == pytest.approx(
+        intra_targets * intra_link + cross_targets * cross_link + memory
+    )
+    assert direct < (sectors - 1) * cross_link + memory
+
+
+def test_single_node_joint_cost_keeps_legacy_pricing(monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        joint_cost,
+    )
+
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "1")
+    model = ShardCost(26)
+    for width in (2, 3, 4):
+        assert joint_cost(
+            model, 4, tuple(range(width)), direct=True
+        ) == pytest.approx(
+            ((1 << width) - 1)
+            * (
+                model.launch
+                + (8 << (model.local_bits - width + 1))
+                / (2 * model.link)
+            )
+            + 2
+            * (1 - 1 / (1 << width))
+            * model.shard_bytes
+            / model.memory
+        )
+
+
 def test_cold_cost_once_per_variant():
     model = ShardCost(21)
     bits = ((3, 4), (5, 6), (7, 8), (9, 10), (4, 5), (8, 9))

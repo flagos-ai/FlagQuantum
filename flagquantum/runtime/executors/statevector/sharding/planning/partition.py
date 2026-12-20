@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import torch
 
 from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
+from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 
 from ...environment import get_bool
 from .cost import ShardCost
@@ -39,6 +40,43 @@ def partition_width(sweep: _ShardedForwardSweep) -> int:
     ):
         return 0
     return 8 if get_bool("FQ_STATEVECTOR_SHARD_TILES", True) else 4
+
+
+def local_gate_axes(
+    instruction, mapping: tuple[int, ...], local_bits: int
+) -> tuple[int, ...] | None:
+    """Return rank-local axes, or None for a communication-free rank gate."""
+    axes = tuple(local_bits - 1 - mapping[int(w)] for w in instruction.wires)
+    if all(axis >= 0 for axis in axes):
+        return axes
+    if _is_diagonal_instruction(instruction):
+        return None
+    if (
+        instruction.name == "cx"
+        and len(axes) == 2
+        and axes[0] < 0
+        and axes[1] >= 0
+    ):
+        return None
+    raise ValueError(
+        f"nonlocal {instruction.name} in a fixed-layout segment: "
+        f"mapping={mapping}, local_bits={local_bits}"
+    )
+
+
+def free_gate_cost(
+    model: ShardCost, instruction, mapping: tuple[int, ...]
+) -> float:
+    """Price a rank-spanning diagonal or sharded-control CX memory pass."""
+    axes = tuple(
+        model.local_bits - 1 - mapping[int(w)] for w in instruction.wires
+    )
+    if _is_diagonal_instruction(instruction):
+        local = tuple(axis for axis in axes if axis >= 0)
+        tile = local if local else (0,)
+    else:
+        tile = (axes[-1],)
+    return model.tile(tile)
 
 
 def schedule(bits: Groups, width: int, *, bridges: bool = False) -> Groups:

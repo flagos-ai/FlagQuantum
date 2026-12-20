@@ -689,8 +689,10 @@ def test_short_matrix_aot_requires_unfused_schedule(
     ("model", "major", "expected"),
     [
         ("NVIDIA A100-SXM4-40GB", 8, 80),
+        ("NVIDIA A800-SXM4-80GB", 8, 80),
         ("NVIDIA H800", 9, 90),
         ("NVIDIA H100 80GB HBM3", 9, 90),
+        ("NVIDIA A800-SXM4-80GB", 9, None),
         ("NVIDIA H800", 8, None),
         ("unknown", 9, None),
     ],

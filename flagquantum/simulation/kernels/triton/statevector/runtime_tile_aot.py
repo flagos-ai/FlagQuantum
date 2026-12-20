@@ -122,7 +122,10 @@ def _device_arch(device: torch.device) -> int | None:
         return None
     properties = torch.get_device_module(device).get_device_properties(device)
     capability = (properties.major, properties.minor)
-    if capability == (8, 0) and properties.name == "NVIDIA A100-SXM4-40GB":
+    if capability == (8, 0) and properties.name in {
+        "NVIDIA A100-SXM4-40GB",
+        "NVIDIA A800-SXM4-80GB",
+    }:
         return 80
     if capability == (9, 0) and properties.name in {
         "NVIDIA H800",

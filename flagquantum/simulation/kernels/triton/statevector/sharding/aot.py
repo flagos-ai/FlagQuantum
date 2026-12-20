@@ -7,6 +7,8 @@ import os
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
+import torch
+
 from .. import runtime_tile_aot as aot
 from ..aot import catalog, validation
 from ..aot import launch as cuda_launch
@@ -16,11 +18,17 @@ from .batch import recording
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import torch
-
 
 # Private to a single synchronous forward sweep on one device and stream.
 Functions = dict[str, ctypes.c_void_p | None]
+_CODEC_BLOCK = 256
+_CODEC_KINDS: tuple[catalog.ArtifactKind, ...] = (
+    "shard-codec-int8-encode",
+    "shard-codec-int8-decode",
+    "shard-codec-int8-to-fp16",
+    "shard-codec-fp16-encode",
+    "shard-codec-fp16-decode",
+)
 
 
 def _enabled() -> bool:
@@ -111,12 +119,420 @@ def launch(
     if counts != (len(tensors), len(scalars)):
         raise ValueError("shard kernel argument count does not match ABI")
     if batch is not None:
-        batch.append(fn, kind, tensors, scalars, grid)
+        batch.append(
+            fn,
+            kind,
+            tensors,
+            scalars,
+            grid,
+        )
     _launch(
         fn,
         tensors,
         scalars,
         grid,
+        catalog.THREADS,
+        shared_bytes=catalog._FACTOR_SHARED[kind],
+    )
+    return True
+
+
+def pack_codec_labels(
+    labels: tuple[int, ...],
+    local_bits: int,
+) -> tuple[int, int, int, int, int]:
+    """Pack up to thirty five-bit qubit labels into five runtime scalars."""
+    if (
+        local_bits <= 0
+        or len(labels) > 30
+        or len(set(labels)) != len(labels)
+        or any(
+            isinstance(label, bool)
+            or not isinstance(label, int)
+            or label < 0
+            or label >= local_bits
+            for label in labels
+        )
+    ):
+        raise ValueError("invalid shard codec labels")
+    words = []
+    for word_index in range(5):
+        word = 0
+        for slot in range(6):
+            index = 6 * word_index + slot
+            if index < len(labels):
+                word |= labels[index] << (5 * slot)
+        words.append(word)
+    return tuple(words)  # type: ignore[return-value]
+def payload_index_to_state_index(
+    index: int,
+    *,
+    labels: tuple[int, ...],
+    local_bits: int,
+    cross_flat_bit: int,
+    cross_value: int,
+) -> int:
+    """Map one half-shard payload element back into the full shard."""
+    pack_codec_labels(labels, local_bits)
+    if (
+        len(labels) != local_bits - 1
+        or cross_value not in (0, 1)
+        or not 0 <= cross_flat_bit < local_bits
+        or not 0 <= index < 1 << len(labels)
+    ):
+        raise ValueError("invalid shard codec mapping")
+    target_bits = tuple(local_bits - 1 - label for label in labels)
+    if set(target_bits) != set(range(local_bits)) - {cross_flat_bit}:
+        raise ValueError("invalid shard codec mapping")
+    half_bits = len(labels)
+    state_index = cross_value << cross_flat_bit
+    for slot, target_bit in enumerate(target_bits):
+        state_index |= ((index >> (half_bits - 1 - slot)) & 1) << target_bit
+    return state_index
+
+
+def _codec_scalars(
+    labels: tuple[int, ...],
+    local_bits: int,
+    cross_flat_bit: int,
+    cross_value: int,
+) -> tuple[int, int, int, int, int, int, int, int, int] | None:
+    try:
+        words = pack_codec_labels(labels, local_bits)
+        payload_index_to_state_index(
+            0,
+            labels=labels,
+            local_bits=local_bits,
+            cross_flat_bit=cross_flat_bit,
+            cross_value=cross_value,
+        )
+    except ValueError:
+        return None
+    return (
+        *words,
+        len(labels),
+        local_bits,
+        cross_flat_bit,
+        cross_value,
+    )
+
+
+def _codec_tensors_valid(
+    state: torch.Tensor,
+    tensors: tuple[torch.Tensor, ...],
+    *,
+    local_bits: int,
+) -> bool:
+    if (
+        state.device.type != "cuda"
+        or state.ndim != 2
+        or state.shape[0] != 1
+        or state.dtype != torch.complex64
+        or not state.is_contiguous()
+        or state.numel() <= 0
+        or state.numel().bit_count() != 1
+        or state.numel().bit_length() - 1 != local_bits
+        or state.data_ptr() % 16
+    ):
+        return False
+    return all(
+        tensor.device == state.device
+        and tensor.is_contiguous()
+        and tensor.data_ptr() % 16 == 0
+        for tensor in (state, *tensors)
+    )
+
+
+def codec_available(
+    device: torch.device,
+    cache: Functions | None = None,
+) -> bool:
+    """Verify every bundled AOT codec before the exchange mutates shard data."""
+    if device.type != "cuda" or not _enabled():
+        return False
+    return all(function(device, kind, cache) is not None for kind in _CODEC_KINDS)
+
+
+def _codec_target(
+    device: torch.device,
+    base: catalog.ArtifactKind,
+    *,
+    labels: tuple[int, ...],
+    local_bits: int,
+    cache: Functions | None,
+) -> tuple[catalog.ArtifactKind, ctypes.c_void_p | None]:
+    if local_bits == 24 and len(labels) == 23:
+        specialized = catalog.artifact_kind(f"{base}-24-23")
+        fn = function(device, specialized, cache)
+        if fn is not None:
+            return specialized, fn
+    return base, function(device, base, cache)
+
+
+def codec_int8_encode(
+    state: torch.Tensor,
+    q: torch.Tensor,
+    scales: torch.Tensor,
+    *,
+    labels: tuple[int, ...],
+    local_bits: int,
+    cross_flat_bit: int,
+    cross_value: int,
+    cache: Functions | None = None,
+) -> bool:
+    half_elements = state.numel() // 2
+    scalars = _codec_scalars(
+        labels, local_bits, cross_flat_bit, cross_value
+    )
+    if (
+        scalars is None
+        or q.dtype != torch.int8
+        or scales.dtype != torch.float32
+        or q.numel() != 2 * half_elements
+        or half_elements % _CODEC_BLOCK
+        or scales.numel() != half_elements // _CODEC_BLOCK
+        or not _codec_tensors_valid(state, (q, scales), local_bits=local_bits)
+    ):
+        return False
+    base: catalog.ArtifactKind = "shard-codec-int8-encode"
+    kind, fn = _codec_target(
+        state.device,
+        base,
+        labels=labels,
+        local_bits=local_bits,
+        cache=cache,
+    )
+    if fn is None:
+        return False
+    _launch(
+        fn,
+        (state, q, scales),
+        scalars,
+        half_elements // _CODEC_BLOCK,
+        catalog.THREADS,
+        shared_bytes=catalog._FACTOR_SHARED[kind],
+    )
+    return True
+
+
+def codec_fused_encode(
+    state: torch.Tensor,
+    q: torch.Tensor,
+    scales: torch.Tensor,
+    fp16: torch.Tensor,
+    *,
+    labels: tuple[int, ...],
+    local_bits: int,
+    cross_flat_bit: int,
+    cross_value: int,
+    cache: Functions | None = None,
+) -> bool:
+    half_elements = state.numel() // 2
+    scalars = _codec_scalars(
+        labels, local_bits, cross_flat_bit, cross_value
+    )
+    if (
+        scalars is None
+        or q.dtype != torch.int8
+        or scales.dtype != torch.float32
+        or fp16.dtype != torch.float16
+        or q.numel() != 2 * half_elements
+        or fp16.numel() != 2 * half_elements
+        or half_elements % _CODEC_BLOCK
+        or scales.numel() != half_elements // _CODEC_BLOCK
+        or not _codec_tensors_valid(
+            state, (q, scales, fp16), local_bits=local_bits
+        )
+    ):
+        return False
+    base: catalog.ArtifactKind = "shard-codec-fused-encode"
+    kind, fn = _codec_target(
+        state.device,
+        base,
+        labels=labels,
+        local_bits=local_bits,
+        cache=cache,
+    )
+    if fn is None:
+        return False
+    _launch(
+        fn,
+        (state, q, scales, fp16),
+        scalars,
+        half_elements // _CODEC_BLOCK,
+        catalog.THREADS,
+        shared_bytes=catalog._FACTOR_SHARED[kind],
+    )
+    return True
+
+
+def codec_int8_to_fp16(
+    q: torch.Tensor,
+    scales: torch.Tensor,
+    fp16: torch.Tensor,
+    *,
+    cache: Functions | None = None,
+) -> bool:
+    half_elements = q.numel() // 2
+    if (
+        q.device.type != "cuda"
+        or q.dtype != torch.int8
+        or scales.dtype != torch.float32
+        or fp16.dtype != torch.float16
+        or q.numel() <= 0
+        or q.numel() % 2
+        or half_elements % _CODEC_BLOCK
+        or scales.numel() != half_elements // _CODEC_BLOCK
+        or fp16.numel() != q.numel()
+        or any(
+            tensor.device != q.device
+            or not tensor.is_contiguous()
+            or tensor.data_ptr() % 16
+            for tensor in (q, scales, fp16)
+        )
+    ):
+        return False
+    kind: catalog.ArtifactKind = "shard-codec-int8-to-fp16"
+    fn = function(q.device, kind, cache)
+    if fn is None:
+        return False
+    _launch(
+        fn,
+        (q, scales, fp16),
+        (),
+        half_elements // _CODEC_BLOCK,
+        catalog.THREADS,
+        shared_bytes=catalog._FACTOR_SHARED[kind],
+    )
+    return True
+
+
+def codec_int8_decode(
+    q: torch.Tensor,
+    scales: torch.Tensor,
+    state: torch.Tensor,
+    *,
+    labels: tuple[int, ...],
+    local_bits: int,
+    cross_flat_bit: int,
+    cross_value: int,
+    cache: Functions | None = None,
+) -> bool:
+    half_elements = state.numel() // 2
+    scalars = _codec_scalars(
+        labels, local_bits, cross_flat_bit, cross_value
+    )
+    if (
+        scalars is None
+        or q.dtype != torch.int8
+        or scales.dtype != torch.float32
+        or q.numel() != 2 * half_elements
+        or half_elements % _CODEC_BLOCK
+        or scales.numel() != half_elements // _CODEC_BLOCK
+        or not _codec_tensors_valid(state, (q, scales), local_bits=local_bits)
+    ):
+        return False
+    base: catalog.ArtifactKind = "shard-codec-int8-decode"
+    kind, fn = _codec_target(
+        state.device,
+        base,
+        labels=labels,
+        local_bits=local_bits,
+        cache=cache,
+    )
+    if fn is None:
+        return False
+    _launch(
+        fn,
+        (q, scales, state),
+        scalars,
+        half_elements // _CODEC_BLOCK,
+        catalog.THREADS,
+        shared_bytes=catalog._FACTOR_SHARED[kind],
+    )
+    return True
+
+
+def codec_fp16_encode(
+    state: torch.Tensor,
+    fp16: torch.Tensor,
+    *,
+    labels: tuple[int, ...],
+    local_bits: int,
+    cross_flat_bit: int,
+    cross_value: int,
+    cache: Functions | None = None,
+) -> bool:
+    half_elements = state.numel() // 2
+    scalars = _codec_scalars(
+        labels, local_bits, cross_flat_bit, cross_value
+    )
+    if (
+        scalars is None
+        or fp16.dtype != torch.float16
+        or fp16.numel() != 2 * half_elements
+        or half_elements % _CODEC_BLOCK
+        or not _codec_tensors_valid(state, (fp16,), local_bits=local_bits)
+    ):
+        return False
+    base: catalog.ArtifactKind = "shard-codec-fp16-encode"
+    kind, fn = _codec_target(
+        state.device,
+        base,
+        labels=labels,
+        local_bits=local_bits,
+        cache=cache,
+    )
+    if fn is None:
+        return False
+    _launch(
+        fn,
+        (state, fp16),
+        scalars,
+        half_elements // _CODEC_BLOCK,
+        catalog.THREADS,
+        shared_bytes=catalog._FACTOR_SHARED[kind],
+    )
+    return True
+
+
+def codec_fp16_decode(
+    fp16: torch.Tensor,
+    state: torch.Tensor,
+    *,
+    labels: tuple[int, ...],
+    local_bits: int,
+    cross_flat_bit: int,
+    cross_value: int,
+    cache: Functions | None = None,
+) -> bool:
+    half_elements = state.numel() // 2
+    scalars = _codec_scalars(
+        labels, local_bits, cross_flat_bit, cross_value
+    )
+    if (
+        scalars is None
+        or fp16.dtype != torch.float16
+        or fp16.numel() != 2 * half_elements
+        or half_elements % _CODEC_BLOCK
+        or not _codec_tensors_valid(state, (fp16,), local_bits=local_bits)
+    ):
+        return False
+    base: catalog.ArtifactKind = "shard-codec-fp16-decode"
+    kind, fn = _codec_target(
+        state.device,
+        base,
+        labels=labels,
+        local_bits=local_bits,
+        cache=cache,
+    )
+    if fn is None:
+        return False
+    _launch(
+        fn,
+        (fp16, state),
+        scalars,
+        half_elements // _CODEC_BLOCK,
         catalog.THREADS,
         shared_bytes=catalog._FACTOR_SHARED[kind],
     )

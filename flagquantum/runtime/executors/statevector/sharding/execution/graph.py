@@ -13,6 +13,7 @@ import torch.distributed as dist
 
 from flagquantum.compute.local.pytorch import capture_cuda_graph, cuda_current_stream
 
+from ...environment import get_bool
 from ...forward import _ket_checkpoint_mode
 
 if TYPE_CHECKING:
@@ -37,8 +38,14 @@ class ShardGraph:
     scratch: int
     prefetch: int
     pipelined: int
+    intra_messages: int
+    intra_bytes: int
+    inter_messages: int
+    inter_bytes: int
     transport: tuple[torch.Tensor, torch.Tensor] | None
     operands: tuple[torch.Tensor, ...]
+    hierarchical_transport: tuple[torch.Tensor, torch.Tensor] | None = None
+    hierarchical_quant_buffers: tuple[torch.Tensor, ...] | None = None
 
 
 @dataclass
@@ -137,12 +144,100 @@ def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None
             sweep.plan, sweep.rank, graph.buffers[0], compact
         )
     sweep.layout_send_buffer = sweep.layout_receive_buffer = sweep.layout_slots = None
+    sweep.hierarchical_send_buffer = sweep.hierarchical_receive_buffer = None
+    sweep.hierarchical_quant_buffers = None
+    hierarchical_storage = graph is None and _needs_hierarchical_storage(sweep)
     if isinstance(graph, ShardGraph) and graph.transport is not None:
         sweep.layout_send_buffer, sweep.layout_receive_buffer = graph.transport
+    elif hierarchical_storage:
+        from ..communication.hierarchical import (
+            allocate_hierarchical_quant_buffers,
+            allocate_hierarchical_transport,
+            hierarchical_cross_dtype,
+            hierarchical_dynamic_int8,
+        )
+
+        state = sweep.shard_state.amplitudes
+        (
+            sweep.layout_send_buffer,
+            sweep.layout_receive_buffer,
+            sweep.hierarchical_send_buffer,
+            sweep.hierarchical_receive_buffer,
+        ) = allocate_hierarchical_transport(
+            state, hierarchical_cross_dtype(sweep)
+        )
+        if hierarchical_dynamic_int8(sweep):
+            from ..communication.hierarchical import (
+                configured_dynamic_int8_block_size,
+            )
+
+            sweep.hierarchical_quant_buffers = (
+                allocate_hierarchical_quant_buffers(
+                    state,
+                    configured_dynamic_int8_block_size(),
+                    full=get_bool(
+                        "FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False
+                    ),
+                )
+            )
     elif sweep.persistent_plan is not None and sweep.persistent_plan.swaps:
         sweep.layout_send_buffer, sweep.layout_receive_buffer, sweep.layout_slots = (
             exchange_buffers(sweep, graph.slots if graph else None)
         )
+    if isinstance(graph, ShardGraph):
+        if graph.hierarchical_transport is not None:
+            (
+                sweep.hierarchical_send_buffer,
+                sweep.hierarchical_receive_buffer,
+            ) = graph.hierarchical_transport
+        if graph.hierarchical_quant_buffers is not None:
+            sweep.hierarchical_quant_buffers = (
+                graph.hierarchical_quant_buffers
+            )
+
+
+def _needs_hierarchical_storage(sweep: _ShardedForwardSweep) -> bool:
+    """Allocate persistent full-shard buffers only for a bindable 2x8 path."""
+    if (
+        not get_bool("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", True)
+        or (sweep.world_size, sweep.local_world_size) != (16, 8)
+        or sweep.process_group is not None
+        or sweep.backend != "nccl"
+        or not getattr(sweep, "local_output_in_place", False)
+        or getattr(sweep, "persistent_plan", None) is None
+        or _ket_checkpoint_mode() == "all"
+    ):
+        return False
+    state = sweep.shard_state.amplitudes
+    rank_bits = sweep.plan.rank_address_bits
+    n_qubits = sweep.ir.n_wires
+    local_bits = n_qubits - rank_bits
+    if (
+        state.ndim != 2
+        or state.shape[0] != 1
+        or not state.is_contiguous()
+        or not state.is_cuda
+        or state.dtype != torch.complex64
+        or rank_bits != 4
+        or local_bits < 4
+        or state.shape[1] != 1 << local_bits
+    ):
+        return False
+    for boundary in sweep.swaps_before.values():
+        if len(boundary) != 4:
+            continue
+        if len({swap.local_physical_qubit for swap in boundary}) != 4:
+            continue
+        if any(
+            not 0 <= swap.local_physical_qubit < local_bits
+            or not local_bits <= swap.sharded_physical_qubit < n_qubits
+            for swap in boundary
+        ):
+            continue
+        bits = {n_qubits - 1 - swap.sharded_physical_qubit for swap in boundary}
+        if bits == {0, 1, 2, 3}:
+            return True
+    return False
 
 
 def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
@@ -161,18 +256,39 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
     ):
         scope.release()
     state = sweep.shard_state.amplitudes
+    hierarchical = plan is not None and any(
+        exchange.__class__.__name__ == "HierarchicalExchange"
+        for exchange in plan.exchanges.values()
+    )
+    needs_node_groups = plan is not None and any(
+        exchange.__class__.__name__ == "HierarchicalExchange"
+        and not getattr(exchange, "direct", False)
+        for exchange in plan.exchanges.values()
+    )
+    if hierarchical and plan is not None:
+        from ..communication.hierarchical import hierarchical_transport_valid
+    else:
+        hierarchical_transport_valid = None
     eligible = (
         plan is not None
         and plan.complete
+        and plan.graph_eligible
         and bool(plan.steps)
         and (
             not sweep.swaps_before
             or sweep.layout_slots is not None
             or (
-                sweep.world_size in (4, 8)
+                sweep.world_size in (4, 8, 16)
                 and sweep.layout_send_buffer is not None
                 and sweep.layout_receive_buffer is not None
                 and plan.exchanges.keys() == sweep.swaps_before.keys()
+            )
+        )
+        and (
+            not hierarchical
+            or (
+                hierarchical_transport_valid is not None
+                and hierarchical_transport_valid(sweep, state)
             )
         )
         and _ket_checkpoint_mode() != "all"
@@ -200,6 +316,14 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
         return False
     assert plan is not None
     if choice == 1:
+        if (
+            needs_node_groups
+            and (sweep.world_size, sweep.local_world_size) == (16, 8)
+            and sweep.process_group is None
+        ):
+            from ..communication.hierarchical import prepare_node_groups
+
+            prepare_node_groups()
         graph = _capture(sweep, plan, group)
         plan.graph = graph
         scope.owner = plan
@@ -224,8 +348,13 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
     sweep.communication_bytes = graph.sent
     sweep.peak_scratch = graph.scratch
     if sweep.exchange_workspace is not None:
-        sweep.exchange_workspace.pipeline_prefetch_count = graph.prefetch
-        sweep.exchange_workspace.pipelined_gate_count = graph.pipelined
+        workspace = sweep.exchange_workspace
+        workspace.pipeline_prefetch_count = graph.prefetch
+        workspace.pipelined_gate_count = graph.pipelined
+        workspace.intra_node_message_count = graph.intra_messages
+        workspace.intra_node_bytes = graph.intra_bytes
+        workspace.inter_node_message_count = graph.inter_messages
+        workspace.inter_node_bytes = graph.inter_bytes
     sweep.index = sweep.local_count = len(sweep.ir.instructions)
     plan.graph_replays += 1
     return True
@@ -265,12 +394,40 @@ def _capture(
             and sweep.layout_receive_buffer is not None
         )
         transport = (sweep.layout_send_buffer, sweep.layout_receive_buffer)
+    hierarchical_transport = None
+    if (
+        sweep.hierarchical_send_buffer is not None
+        or sweep.hierarchical_receive_buffer is not None
+    ):
+        assert (
+            sweep.hierarchical_send_buffer is not None
+            and sweep.hierarchical_receive_buffer is not None
+        )
+        hierarchical_transport = (
+            sweep.hierarchical_send_buffer,
+            sweep.hierarchical_receive_buffer,
+        )
+    hierarchical_quant_buffers = getattr(
+        sweep, "hierarchical_quant_buffers", None
+    )
+    if hierarchical_quant_buffers is not None:
+        hierarchical_quant_buffers = tuple(hierarchical_quant_buffers)
     operands = (*sweep.matrices, *constants)
     runner = capture_cuda_graph(
-        state.device, (*buffers, *(transport or ()), *operands), execute, warmed=True
+        state.device,
+        (
+            *buffers,
+            *(transport or ()),
+            *(hierarchical_transport or ()),
+            *(hierarchical_quant_buffers or ()),
+            *operands,
+        ),
+        execute,
+        warmed=True,
     )
     if runner is None:
         raise RuntimeError("shard graph attempted a pageable transfer during capture")
+    workspace = sweep.exchange_workspace
     return ShardGraph(
         runner,
         group,
@@ -282,15 +439,17 @@ def _capture(
         sweep.communication_bytes,
         sweep.peak_scratch,
         (
-            sweep.exchange_workspace.pipeline_prefetch_count
-            if sweep.exchange_workspace
-            else 0
+            workspace.pipeline_prefetch_count if workspace is not None else 0
         ),
         (
-            sweep.exchange_workspace.pipelined_gate_count
-            if sweep.exchange_workspace
-            else 0
+            workspace.pipelined_gate_count if workspace is not None else 0
         ),
+        workspace.intra_node_message_count if workspace is not None else 0,
+        workspace.intra_node_bytes if workspace is not None else 0,
+        workspace.inter_node_message_count if workspace is not None else 0,
+        workspace.inter_node_bytes if workspace is not None else 0,
         transport,
         operands,
+        hierarchical_transport,
+        hierarchical_quant_buffers,
     )

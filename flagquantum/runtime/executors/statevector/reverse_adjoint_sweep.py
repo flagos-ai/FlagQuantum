@@ -272,7 +272,9 @@ class _ReversibleAdjointSweep:
         )
         self.exchange_workspace = (
             StatevectorExchangeWorkspace(
-                local_world_size=self.local_world_size, rank=self.rank
+                local_world_size=self.local_world_size,
+                rank=self.rank,
+                node_count=self.plan.node_count,
             )
             if _reverse_exchange_workspace_enabled()
             else None

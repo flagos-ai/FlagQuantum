@@ -17,12 +17,20 @@ from flagquantum.runtime.executors.statevector.sharding.planning.cost import Sha
 from flagquantum.runtime.executors.statevector.sharding.planning.policy import (
     select_forward_layout,
 )
+from flagquantum.runtime.executors.statevector.sharding.planning.partition import (
+    local_gate_axes,
+)
 
 pytestmark = pytest.mark.unit
 
 
-def _check(ir, size, *, commuting=False):
-    out, order, plan = select_forward_layout(ir, merge=True, world_size=size)
+def _check(ir, size, *, commuting=False, local_world_size=None):
+    out, order, plan = select_forward_layout(
+        ir,
+        merge=True,
+        world_size=size,
+        local_world_size=local_world_size,
+    )
     assert plan is not None
     assert plan.rank_bits == size.bit_length() - 1
     assert (
@@ -59,14 +67,14 @@ def _check(ir, size, *, commuting=False):
             mapping[a], mapping[b] = mapping[b], mapping[a]
         assert tuple(mapping) == segment.logical_to_physical
         for gate in out.instructions[stop : segment.stop_instruction]:
-            assert all(mapping[w] < local for w in gate.wires)
+            local_gate_axes(gate, mapping, local)
         stop = segment.stop_instruction
     assert stop == len(ir.instructions)
     assert tuple(mapping) == plan.final_logical_to_physical
     return plan
 
 
-@pytest.mark.parametrize("size", [4, 8])
+@pytest.mark.parametrize("size", [4, 8, 16])
 @pytest.mark.parametrize("seed", range(16))
 def test_dependencies(size, seed):
     rng = Random(seed)
@@ -76,6 +84,22 @@ def test_dependencies(size, seed):
     for _ in range(70):
         c.cx(*rng.sample(range(12), 2))
     _check(c.to_ir(), size)
+
+
+def test_two_node_sixteen_rank_layout_uses_four_rank_bits():
+    rng = Random(1616)
+    c = fq.Circuit(28)
+    for _ in range(24):
+        wires = rng.sample(range(28), 28)
+        for wire in wires:
+            c.ry(wire, rng.random())
+        for a, b in zip(wires[::2], wires[1::2], strict=True):
+            c.cx(a, b)
+
+    plan = _check(c.to_ir(), 16, local_world_size=8)
+
+    assert plan.rank_bits == 4
+    assert len(plan.swaps) > 0
 
 
 @pytest.mark.parametrize("size", [4, 8])
@@ -92,6 +116,47 @@ def test_alternating_rank_controls(size):
         range(24 - plan.rank_bits, 24)
     )
     assert all(s.local_physical_qubit == 0 for s in plan.swaps)
+
+
+def test_cached_rotated_layout_replays_current_parameters(monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.planning import (
+        multirank,
+    )
+
+    def circuit(offset):
+        c = fq.Circuit(24)
+        for j in range(4):
+            for w in range(24):
+                c.rx(w, offset + (1 + w + j) * 0.03)
+            for w in range(23):
+                c.cx(w, 23)
+        return c.to_ir()
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    cache = getattr(multirank._placements, "cache", None)
+    if cache is not None:
+        cache.clear()
+    original = circuit(0.0)
+    first = select_forward_layout(
+        original, merge=True, world_size=16, local_world_size=8
+    )
+    cached = select_forward_layout(
+        original, merge=True, world_size=16, local_world_size=8
+    )
+    assert cached == first
+
+    changed = circuit(0.5)
+    warm = select_forward_layout(
+        changed, merge=True, world_size=16, local_world_size=8
+    )
+    multirank._placements.cache.clear()
+    cold = select_forward_layout(
+        changed, merge=True, world_size=16, local_world_size=8
+    )
+    assert warm == cold
+    assert [
+        g.params for g in warm[0].instructions if g.name == "rx"
+    ] != [g.params for g in first[0].instructions if g.name == "rx"]
 
 
 @pytest.mark.parametrize("size", [4, 8])
@@ -370,6 +435,7 @@ def test_variable_width_sparse_cuts(bits, monkeypatch):
         lambda ir, graph, path, prior, model, swap_limit: (path, prior),
     )
     model = ShardCost(28 - bits)
+
     changed = False
     for seed in range(8):
         rng = Random(9300 + seed)
@@ -436,7 +502,7 @@ def test_reverse_and_delayed_routes(seed, monkeypatch):
             for stage in route:
                 assert stage.remaining & prev == stage.remaining
                 ready = prev ^ stage.remaining
-                assert all(not ready & graph.uses[w] for w in stage.ranks)
+                assert all(not ready & graph.blocking_uses[w] for w in stage.ranks)
                 while ready:
                     bit = ready & -ready
                     emitted.append(bit.bit_length() - 1)

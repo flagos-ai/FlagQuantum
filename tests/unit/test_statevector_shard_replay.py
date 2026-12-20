@@ -190,6 +190,83 @@ def test_partial_launch_and_exchange_are_not_recorded():
     assert recording.get() is None
 
 
+@pytest.mark.parametrize(("rank", "complete"), [(0, True), (1, False)])
+def test_sharded_control_cx_zero_command_branch(rank, complete):
+    from flagquantum.runtime.executors.statevector.kernel_dispatch import (
+        KernelDecision,
+        KernelDispatchEvidence,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
+        Replay,
+        _record,
+    )
+
+    evidence = KernelDispatchEvidence()
+    ir = fq.Circuit(4).cx(2, 0).to_ir()
+    sweep = SimpleNamespace(
+        ir=ir,
+        index=0,
+        rank=rank,
+        local_count=0,
+        communication_count=0,
+        swaps_before={},
+        persistent_mapping=[0, 1, 2, 3],
+        plan=SimpleNamespace(sharded_qubits=(2,)),
+        kernel_dispatch_evidence=evidence,
+    )
+
+    def step(index):
+        sweep.local_count += 1
+        return index + 1
+
+    sweep.step = step
+    plan = Replay(())
+    _record(sweep, plan)
+    assert plan.complete is complete
+    assert list(plan.steps) == ([0] if complete else [])
+    if complete:
+        assert not plan.steps[0].batch.commands
+        assert not plan.incomplete
+    else:
+        assert "commands=0" in plan.incomplete[0][1]
+
+
+def test_sharded_control_cx_uses_instruction_index_beyond_qubit_count():
+    from flagquantum.runtime.executors.statevector.kernel_dispatch import (
+        KernelDispatchEvidence,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
+        Replay,
+        _is_sharded_control_cx_noop,
+        _record,
+    )
+
+    instructions = (fq.Circuit(4).cx(2, 0).to_ir().instructions[0],) * 9
+    sweep = SimpleNamespace(
+        ir=SimpleNamespace(instructions=instructions),
+        persistent_mapping=[0, 1, 2, 3],
+        plan=SimpleNamespace(sharded_qubits=(2,)),
+        rank=0,
+        index=8,
+        local_count=0,
+        communication_count=0,
+        swaps_before={},
+        kernel_dispatch_evidence=KernelDispatchEvidence(),
+    )
+
+    def step(index):
+        sweep.local_count += 1
+        return index + 1
+
+    sweep.step = step
+    assert _is_sharded_control_cx_noop(sweep, 8)
+    plan = Replay(())
+    _record(sweep, plan)
+    assert plan.complete
+    assert list(plan.steps) == [8]
+    assert not plan.incomplete
+
+
 def test_record_scope_resets_on_exception():
     from flagquantum.runtime.executors.statevector.kernel_dispatch import (
         KernelDispatchEvidence,

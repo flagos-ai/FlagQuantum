@@ -64,6 +64,327 @@ def test_next_sweep_rechecks_policy(monkeypatch):
     assert shard_aot.missing_variants(device) == frozenset(range(1, 10))
 
 
+def test_pack_codec_labels_round_trips_six_labels_per_word():
+    labels = (0, 2, 4, 1, 3, 5, 7, 6)
+    words = shard_aot.pack_codec_labels(labels, 8)
+    assert len(words) == 5
+    for slot, label in enumerate(labels):
+        assert ((words[slot // 6] >> (5 * (slot % 6))) & 31) == label
+    assert words[2:] == (0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    "labels,local_bits",
+    [
+        ((0, 0), 4),
+        ((0, 4), 4),
+        ((0, -1), 4),
+        ((0, True), 4),
+        (tuple(range(31)), 32),
+        ((), 0),
+    ],
+)
+def test_pack_codec_labels_rejects_invalid_inputs(labels, local_bits):
+    with pytest.raises(ValueError, match="invalid shard codec labels"):
+        shard_aot.pack_codec_labels(labels, local_bits)
+
+
+def test_payload_index_maps_to_the_cross_value_slice():
+    labels = (2, 4, 0, 3)
+    local_bits = 5
+    cross_flat_bit = 3
+    target_bits = (2, 0, 4, 1)
+    for cross_value in (0, 1):
+        mapped = {
+            shard_aot.payload_index_to_state_index(
+                index,
+                labels=labels,
+                local_bits=local_bits,
+                cross_flat_bit=cross_flat_bit,
+                cross_value=cross_value,
+            )
+            for index in range(16)
+        }
+        assert len(mapped) == 16
+        expected = set()
+        for index in range(16):
+            state_index = cross_value << cross_flat_bit
+            for slot, target_bit in enumerate(target_bits):
+                state_index |= (
+                    (index >> (len(labels) - 1 - slot)) & 1
+                ) << target_bit
+            expected.add(state_index)
+        assert mapped == expected
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {
+            "index": -1,
+            "labels": (2, 4, 0, 3),
+            "local_bits": 5,
+            "cross_flat_bit": 3,
+            "cross_value": 0,
+        },
+        {
+            "index": 16,
+            "labels": (2, 4, 0, 3),
+            "local_bits": 5,
+            "cross_flat_bit": 3,
+            "cross_value": 0,
+        },
+        {
+            "index": 0,
+            "labels": (2, 4, 0),
+            "local_bits": 5,
+            "cross_flat_bit": 3,
+            "cross_value": 0,
+        },
+        {
+            "index": 0,
+            "labels": (2, 4, 1, 3),
+            "local_bits": 5,
+            "cross_flat_bit": 3,
+            "cross_value": 0,
+        },
+        {
+            "index": 0,
+            "labels": (2, 4, 0, 3),
+            "local_bits": 5,
+            "cross_flat_bit": 5,
+            "cross_value": 0,
+        },
+        {
+            "index": 0,
+            "labels": (2, 4, 0, 3),
+            "local_bits": 5,
+            "cross_flat_bit": 3,
+            "cross_value": 2,
+        },
+    ],
+)
+def test_payload_index_rejects_invalid_mapping(kwargs):
+    with pytest.raises(ValueError):
+        shard_aot.payload_index_to_state_index(**kwargs)
+
+
+def test_codec_wrappers_reject_cpu_and_invalid_geometry():
+    local_bits = 12
+    labels = tuple(range(local_bits - 1))
+    cross_flat_bit = 0
+    state = torch.zeros((1, 1 << local_bits), dtype=torch.complex64)
+    q = torch.empty((1, 1 << (local_bits - 1), 2), dtype=torch.int8)
+    scales = torch.empty(
+        (1 << (local_bits - 1)) // 256, dtype=torch.float32
+    )
+    fp16 = torch.empty(
+        (1, 1 << (local_bits - 1), 2), dtype=torch.float16
+    )
+    assert shard_aot.codec_available(torch.device("cpu")) is False
+    assert (
+        shard_aot.codec_int8_encode(
+            state,
+            q,
+            scales,
+            labels=labels,
+            local_bits=local_bits,
+            cross_flat_bit=cross_flat_bit,
+            cross_value=0,
+        )
+        is False
+    )
+    assert (
+        shard_aot.codec_int8_to_fp16(q, scales, fp16) is False
+    )
+    assert (
+        shard_aot.codec_fused_encode(
+            state,
+            q,
+            scales,
+            fp16,
+            labels=labels,
+            local_bits=local_bits,
+            cross_flat_bit=cross_flat_bit,
+            cross_value=0,
+        )
+        is False
+    )
+    assert (
+        shard_aot.codec_int8_decode(
+            q,
+            scales,
+            state,
+            labels=labels,
+            local_bits=local_bits,
+            cross_flat_bit=cross_flat_bit,
+            cross_value=0,
+        )
+        is False
+    )
+    assert (
+        shard_aot.codec_fp16_encode(
+            state,
+            fp16,
+            labels=labels,
+            local_bits=local_bits,
+            cross_flat_bit=cross_flat_bit,
+            cross_value=0,
+        )
+        is False
+    )
+    assert (
+        shard_aot.codec_fp16_decode(
+            fp16,
+            state,
+            labels=labels,
+            local_bits=local_bits,
+            cross_flat_bit=cross_flat_bit,
+            cross_value=0,
+        )
+        is False
+    )
+    assert (
+        shard_aot.codec_fp16_encode(
+            state,
+            fp16,
+            labels=labels[:-1],
+            local_bits=local_bits,
+            cross_flat_bit=cross_flat_bit,
+            cross_value=0,
+        )
+        is False
+    )
+    assert (
+        shard_aot.codec_int8_to_fp16(q[:, :, :1], scales, fp16) is False
+    )
+
+
+def test_codec_24_23_selects_specialized_kind_and_falls_back(monkeypatch):
+    state = torch.zeros((1, 4096), dtype=torch.complex64)
+    q = torch.empty((1, 2048, 2), dtype=torch.int8)
+    scales = torch.empty(8, dtype=torch.float32)
+    fp16 = torch.empty((1, 2048, 2), dtype=torch.float16)
+    labels = tuple(range(23))
+    selected = []
+
+    monkeypatch.setattr(shard_aot, "_codec_tensors_valid", lambda *a, **k: True)
+    monkeypatch.setattr(shard_aot, "_launch", lambda *a, **k: None)
+
+    def present(device, kind, cache=None):
+        selected.append(kind)
+        return 1
+
+    monkeypatch.setattr(shard_aot, "function", present)
+    common = {
+        "labels": labels,
+        "local_bits": 24,
+        "cross_flat_bit": 0,
+        "cross_value": 0,
+    }
+    assert shard_aot.codec_int8_encode(state, q, scales, **common)
+    assert shard_aot.codec_fused_encode(
+        state, q, scales, fp16, **common
+    )
+    assert shard_aot.codec_int8_decode(q, scales, state, **common)
+    assert shard_aot.codec_fp16_encode(state, fp16, **common)
+    assert shard_aot.codec_fp16_decode(fp16, state, **common)
+
+    class CudaTensor:
+        def __init__(self, dtype, numel):
+            self.dtype = dtype
+            self._numel = numel
+            self.device = torch.device("cuda")
+
+        def numel(self):
+            return self._numel
+
+        def is_contiguous(self):
+            return True
+
+        def data_ptr(self):
+            return 16
+
+    assert shard_aot.codec_int8_to_fp16(
+        CudaTensor(torch.int8, 4096),
+        CudaTensor(torch.float32, 8),
+        CudaTensor(torch.float16, 4096),
+    )
+    assert selected == [
+        "shard-codec-int8-encode-24-23",
+        "shard-codec-fused-encode-24-23",
+        "shard-codec-int8-decode-24-23",
+        "shard-codec-fp16-encode-24-23",
+        "shard-codec-fp16-decode-24-23",
+        "shard-codec-int8-to-fp16",
+    ]
+
+    selected.clear()
+
+    def generic_only(device, kind, cache=None):
+        selected.append(kind)
+        return None if kind.endswith("-24-23") else 1
+
+    monkeypatch.setattr(shard_aot, "function", generic_only)
+    assert shard_aot.codec_int8_encode(state, q, scales, **common)
+    assert shard_aot.codec_fused_encode(
+        state, q, scales, fp16, **common
+    )
+    assert shard_aot.codec_int8_decode(q, scales, state, **common)
+    assert shard_aot.codec_fp16_encode(state, fp16, **common)
+    assert shard_aot.codec_fp16_decode(fp16, state, **common)
+    assert selected == [
+        "shard-codec-int8-encode-24-23",
+        "shard-codec-int8-encode",
+        "shard-codec-fused-encode-24-23",
+        "shard-codec-fused-encode",
+        "shard-codec-int8-decode-24-23",
+        "shard-codec-int8-decode",
+        "shard-codec-fp16-encode-24-23",
+        "shard-codec-fp16-encode",
+        "shard-codec-fp16-decode-24-23",
+        "shard-codec-fp16-decode",
+    ]
+
+
+def test_codec_non_24_23_geometry_keeps_generic_kind(monkeypatch):
+    state = torch.zeros((1, 4096), dtype=torch.complex64)
+    q = torch.empty((1, 2048, 2), dtype=torch.int8)
+    scales = torch.empty(8, dtype=torch.float32)
+    selected = []
+
+    monkeypatch.setattr(shard_aot, "_codec_tensors_valid", lambda *a, **k: True)
+    monkeypatch.setattr(shard_aot, "_launch", lambda *a, **k: None)
+
+    def present(device, kind, cache=None):
+        selected.append(kind)
+        return 1
+
+    monkeypatch.setattr(shard_aot, "function", present)
+    assert shard_aot.codec_int8_encode(
+        state,
+        q,
+        scales,
+        labels=tuple(range(24)),
+        local_bits=25,
+        cross_flat_bit=0,
+        cross_value=0,
+    )
+    assert selected == ["shard-codec-int8-encode"]
+
+
+def test_codec_available_only_checks_generic_bundle(monkeypatch):
+    selected = []
+
+    def present(device, kind, cache=None):
+        selected.append(kind)
+        return 1
+
+    monkeypatch.setattr(shard_aot, "function", present)
+    assert shard_aot.codec_available(torch.device("cuda"))
+    assert selected == list(shard_aot._CODEC_KINDS)
+
+
 @pytest.mark.gpu
 @pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")

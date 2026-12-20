@@ -338,12 +338,42 @@ torchrun --standalone --nproc-per-node=4 tests/distributed/statevector_shard_mul
 torchrun --standalone --nproc-per-node=8 tests/distributed/statevector_shard_multirank.py
 ```
 
+### Multi-node 2x8 exchange
+
+On two nodes with eight visible GPUs each (`world_size=16`,
+`local_world_size=8`, NCCL), eligible four-wire rank boundaries use the
+hierarchical exchange by default. Node-local traffic stays on the node and only
+cross-node payloads use the inter-node link. The exchange paths and message
+sizes must match on every rank. Set
+`FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE=0` on all workers to disable the
+hierarchical path. The `FQ_STATEVECTOR_HIERARCHICAL_PIPELINE` and
+`FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST` switches default to enabled.
+
+Cross-node payloads are `complex64` by default. Setting
+`FQ_STATEVECTOR_HIERARCHICAL_DYNAMIC_INT8=1` opts into block-scaled dynamic
+int8 cross-node transport with int8 or float16 node-local transport
+(`FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE`,
+`FQ_STATEVECTOR_HIERARCHICAL_INT8_BLOCK_SIZE`). This path is lossy and is not
+bit-exact with `complex64`; validate fidelity and conversion accuracy for the
+target circuit. It applies only when every boundary is an eligible
+four-wire hierarchical boundary and the half-shard element count is a multiple
+of `8 * FQ_STATEVECTOR_HIERARCHICAL_INT8_BLOCK_SIZE`. Run the same settings
+on every worker. The multi-rank regression test also covers the 16-rank
+hierarchical correctness path:
+
+```bash
+torchrun --nnodes=2 --nproc-per-node=8 --node_rank=<0|1> \
+  --master_addr=<node0-host> --master_port=<port> \
+  tests/distributed/statevector_shard_multirank.py
+```
+
 ### Offline shard kernels and cost model
 
 Supported CUDA wheels built with the existing Triton 3.7.1 builder
 (`--kind all --include-sm90`) include the sharded kernels. No circuit-specific
 build step is needed. The loader uses the existing exact device allowlist
-(A100-SXM4-40GB, H800 and H100 80GB HBM3). These kernels handle a single
+(A100-SXM4-40GB and A800-SXM4-80GB for SM80; H800 and H100 80GB HBM3 for
+SM90). These kernels handle a single
 contiguous complex64 shard with at most 2^30 amplitudes. They take wire
 positions, rotation parameters as matrices, and CX network indices at run
 time. Short mixed words use a 16 by 16 product padded with spectator wires

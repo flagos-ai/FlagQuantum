@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from ...layout import StatevectorLayoutSwap
 
 
-_MIN_PIPELINE_ELEMENTS = 1 << 25
+_MIN_PIPELINE_ELEMENTS = 1 << 24
 
 
 @dataclass(frozen=True)
@@ -144,6 +144,27 @@ class JointExchange:
     def parts(self) -> int:
         return len(self.sectors)
 
+    def _submit_half(
+        self,
+        sweep: _ShardedForwardSweep,
+        batch: Batch,
+        half: int,
+        stream: int,
+    ) -> None:
+        destination = None
+        if getattr(batch, "out_of_place", False):
+            scratch = getattr(sweep, "cx_segment_scratch", None)
+            if scratch is None:
+                raise RuntimeError(
+                    "pipelined out-of-place CX requires scratch storage"
+                )
+            destination = scratch.chunk(2, dim=1)[half]
+        batch.submit_half(
+            sweep.shard_state.amplitudes.chunk(2, dim=1)[half],
+            stream,
+            destination,
+        )
+
     def submit(
         self,
         sweep: _ShardedForwardSweep,
@@ -221,8 +242,7 @@ class JointExchange:
             works = dist.batch_isend_irecv(ops)
             if start and batch is not None:
                 assert self.first_half is not None
-                halves = state.chunk(2, dim=1)
-                batch.submit_half(halves[self.first_half], stream)
+                self._submit_half(sweep, batch, self.first_half, stream)
             if fusion:
                 # Only the unsent sector needs a copy, independent of NCCL.
                 keep = fusion.order[0]
@@ -264,7 +284,7 @@ class JointExchange:
                         view.copy_(incoming.view_as(view))
         if batch is not None:
             assert self.first_half is not None
-            batch.submit_half(halves[1 - self.first_half], stream)
+            self._submit_half(sweep, batch, 1 - self.first_half, stream)
             if sweep.exchange_workspace is not None:
                 sweep.exchange_workspace.pipeline_prefetch_count += 1
                 sweep.exchange_workspace.pipelined_gate_count += 1
@@ -274,6 +294,14 @@ class JointExchange:
             mapping[a], mapping[b] = mapping[b], mapping[a]
         sweep.communication_count += self.parts
         sweep.communication_bytes += self.sent
+        workspace = getattr(sweep, "exchange_workspace", None)
+        record = getattr(workspace, "record_peer_exchange", None)
+        if callable(record) and self.parts > 0:
+            sent_per_message = self.sent // self.parts
+            for peer, _ in self.sectors:
+                if group is not None:
+                    peer = dist.get_global_rank(group, peer)
+                record(peer, sent_per_message)
         sweep.peak_scratch = max(
             sweep.peak_scratch, 2 * state.numel() * state.element_size()
         )
@@ -344,16 +372,25 @@ def bind_joint(
                 for part in (slice(0, middle), slice(middle, None))
                 for peer, selector in sectors
             ]
-    position_bits = tuple(local - 1 - wire for wire, _ in axes)
-    rank_position_bits = tuple(bit for _, bit in axes)
-    sector_patterns = sum(
-        sum(
-            ((peer >> position) & 1) << i
-            for i, position in enumerate(rank_position_bits)
-        )
-        << (3 * i)
-        for i, (peer, _) in enumerate(sectors)
+    # The sector kernels encode one selected rank position per slot in
+    # three bits, so only width-two and width-three joint exchanges can
+    # use the packed copy path. Wider exchanges retain disjoint views and
+    # use ordinary tensor copies.
+    pack_sectors = width <= 3 and get_bool("FQ_STATEVECTOR_SECTOR_COPY", True)
+    position_bits = (
+        tuple(local - 1 - wire for wire, _ in axes) if pack_sectors else ()
     )
+    sector_patterns = 0
+    if position_bits:
+        rank_position_bits = tuple(bit for _, bit in axes)
+        sector_patterns = sum(
+            sum(
+                ((peer >> position) & 1) << i
+                for i, position in enumerate(rank_position_bits)
+            )
+            << (3 * i)
+            for i, (peer, _) in enumerate(sectors)
+        )
     return JointExchange(
         swaps,
         shape,
@@ -363,5 +400,5 @@ def bind_joint(
         fusion,
         first_half,
         sector_patterns,
-        position_bits if get_bool("FQ_STATEVECTOR_SECTOR_COPY", True) else (),
+        position_bits,
     )
