@@ -272,3 +272,39 @@ per implementation, and reports the ratio of median slowest-rank times.
 It exits unsuccessfully if any fixed workload exceeds 105% of its baseline.
 This is a local diagnostic. The harness must still preserve the run order
 and record which revisions were actually loaded.
+
+### Calibrating a forward placement
+
+Use a separate calibration and replay for each rank group. For example,
+with the same distributed launcher, device order and environment throughout,
+run these commands from the checkout on a single eight-GPU host.
+
+```sh
+run_sharded_forward() {
+    torchrun --standalone --nproc-per-node=8 -m benchmarks.mps_sharded_forward \
+        --device cuda --structural-rank --planned-exchange --weighted --waves \
+        --overlap --inward --cost-floor 0.35 --triton --buckets --streams \
+        --check-cuquantum --repeats 5 --stream-ordered --shard-svd-stats \
+        --boundary-buckets --stagger-cuts "$@"
+}
+run_sharded_forward --cases brickwork-32-14-32-302 brickwork-64-16-64-302 \
+    --sweep-placement --output sweep.json
+python -m benchmarks.mps_shard_placement sweep.json --output placement.json
+run_sharded_forward --cases ghz-64-1-2-302 brickwork-32-14-32-302 brickwork-64-16-64-302 \
+    --placement-plan placement.json --compare-placement --output comparison.json
+```
+
+The sweep tests floors 0.35, 0.5, 0.7 and 0.8 in both orders. Every
+block must pass forward validation. A changed ownership map must reduce
+median latency by at least 5% in each direction. The smallest worst
+ratio wins, with ties resolved toward the lower floor. Compile on the
+same platform that generated the gates. Even a one-bit change in a gate
+invalidates replay. Distribute identical plan bytes to every node.
+
+Omit `--compare-placement` for a single planned run. Uncalibrated cases
+use 0.35 and record `placement_calibrated=false`. Comparison stores four
+reports per case in `paired` in baseline, planned, planned, baseline order.
+Pool the two sets of slowest-rank samples for each arm before comparing
+medians. The top-level time is only the first planned block. Calibration
+and compilation are offline costs. These results measure repeated forward
+execution and do not qualify as a fixed-placement scaling series.

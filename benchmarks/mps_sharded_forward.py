@@ -621,6 +621,9 @@ def main() -> None:
         type=Path,
         help="Run only the fixed cases assigned to this process group by mps_forward_routing.",
     )
+    parser.add_argument("--placement-plan", type=Path)
+    parser.add_argument("--compare-placement", action="store_true")
+    parser.add_argument("--sweep-placement", action="store_true")
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--check-cuquantum", action="store_true")
     parser.add_argument("--boundary-buckets", action="store_true")
@@ -659,8 +662,25 @@ def main() -> None:
         parser.error("--stagger-cuts requires --weighted")
     if not 0 <= args.cost_floor <= 1 or (args.cost_floor and not args.weighted):
         parser.error("Use --cost-floor in [0,1] with --weighted")
-    if args.route_plan:
-        if args.route_plan.resolve() == args.output.resolve():
+    if args.compare_placement and not args.placement_plan:
+        parser.error("--compare-placement requires --placement-plan")
+    if args.placement_plan or args.sweep_placement:
+        if not (
+            args.cases
+            and args.check_cuquantum
+            and args.weighted
+            and args.cost_floor == 0.35
+        ):
+            parser.error(
+                "Placement requires --cases --check-cuquantum --weighted --cost-floor 0.35"
+            )
+        if args.sweep_placement and args.placement_plan:
+            parser.error("Separate placement calibration from replay")
+        if (args.sweep_placement or args.compare_placement) and args.repeats < 5:
+            parser.error("Placement timings require >= 5 repetitions")
+    plan_path = args.route_plan or args.placement_plan
+    if plan_path:
+        if plan_path.resolve() == args.output.resolve():
             parser.error("Use separate plan and output files")
         if args.device == "cuda" and not args.check_cuquantum:
             parser.error("CUDA route replay requires --check-cuquantum")
@@ -721,7 +741,8 @@ def main() -> None:
         dist.init_process_group("gloo")
     try:
         rows = []
-        if args.route_plan:
+        floors = {}
+        if plan_path:
             from benchmarks.mps_forward_routing import replay_names
 
             identities = all_gather_json(_rank_identity(device))
@@ -745,14 +766,19 @@ def main() -> None:
                     modes["shard_svd_stats"] = True
                 if args.stream_ordered:
                     modes["stream_ordered"] = True
-                content = args.route_plan.read_bytes()
+                content = plan_path.read_bytes()
                 digest = hashlib.sha256(content).hexdigest()
-                args.cases = replay_names(
-                    json.loads(content),
-                    list(identities),
-                    modes,
-                    cpu=device.type == "cpu",
-                )
+                if args.placement_plan:
+                    from benchmarks.mps_shard_placement import replay_floors
+
+                    floors = replay_floors(json.loads(content), list(identities), modes)
+                else:
+                    args.cases = replay_names(
+                        json.loads(content),
+                        list(identities),
+                        modes,
+                        cpu=device.type == "cpu",
+                    )
             if len(set(all_gather_json(digest))) != 1:
                 raise ValueError("Mismatched plans across ranks")
         selected = (
@@ -761,25 +787,53 @@ def main() -> None:
             else tuple(CASES[name] for name in args.cases)
         )
         for case in selected:
-            row = measure(
-                case,
-                device,
-                args.repeats,
-                weighted=args.weighted,
-                waves=args.waves,
-                overlap=args.overlap,
-                inward=args.inward,
-                stream_ordered=args.stream_ordered,
-                check_cuquantum=args.check_cuquantum,
-                cost_floor=args.cost_floor,
-                stagger_cuts=args.stagger_cuts,
-            )
+            chosen = floors.get(case.name, args.cost_floor)
+            levels = (chosen,)
+            if args.sweep_placement:
+                from benchmarks.mps_shard_placement import SWEEP
+
+                levels = SWEEP
+            elif args.compare_placement:
+                levels = (args.cost_floor, chosen, chosen, args.cost_floor)
+            blocks = []
+            for floor in levels:
+                row = measure(
+                    case,
+                    device,
+                    args.repeats,
+                    weighted=args.weighted,
+                    waves=args.waves,
+                    overlap=args.overlap,
+                    inward=args.inward,
+                    stream_ordered=args.stream_ordered,
+                    check_cuquantum=args.check_cuquantum,
+                    cost_floor=floor,
+                    stagger_cuts=args.stagger_cuts,
+                )
+                if len(levels) > 1:
+                    with _validation_phase():
+                        if row is not None:
+                            if not row["passed"]:
+                                raise ValueError(
+                                    f"Failed placement validation for {case.name} at {floor}"
+                                )
+                            blocks.append(row)
             # Rank zero may fail to write or format a report. Propagate that
             # failure before peers enter the next circuit's timed barriers.
             with _validation_phase():
                 if row is not None:
                     if args.route_plan:
                         row["route_plan_sha256"] = digest
+                    if args.sweep_placement:
+                        row = dict(blocks[-1], series=blocks)
+                    if args.compare_placement:
+                        row = dict(blocks[1], paired=blocks)
+                    if args.placement_plan:
+                        row.update(
+                            placement_plan_sha256=digest,
+                            requested_cost_floor=args.cost_floor,
+                            placement_calibrated=case.name in floors,
+                        )
                     rows.append(row)
                     args.output.write_text(
                         json.dumps(rows, indent=2, allow_nan=False) + "\n",
