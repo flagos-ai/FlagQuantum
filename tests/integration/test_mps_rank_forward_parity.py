@@ -302,6 +302,50 @@ def _controlled_worker(rank: int, rendezvous: str) -> None:
                         state.to_statevector(), native.state(), atol=1e-11, rtol=1e-11
                     )
                 dist.barrier()
+            # Alternate the orientation of the last cut and interleave
+            # local splits so rank-major error records must be restored.
+            mixed = fq.Circuit(6, dtype=torch.complex128)
+            for layer in range(5):
+                for q in range(6):
+                    mixed.ry(q, 0.23 * (q + 1) + layer * 0.17)
+                mixed.cx(0, 1).cx(2, 3).cx(4, 5).cx(1, 2)
+                if layer % 2:
+                    mixed.cx(4, 3)
+                else:
+                    mixed.cx(3, 4)
+            for cap in (2, 8):
+                serial, shifted = [
+                    forward.execute_torch_distributed_mps_forward(
+                        mixed,
+                        device="cpu",
+                        dtype=torch.complex128,
+                        max_bond=cap,
+                        rebalance_threshold=float("inf"),
+                        overlap_boundary_work=True,
+                        inward_canonicalization=True,
+                        solve_last_on_right=side,
+                    )
+                    for side in (False, True)
+                ]
+                assert shifted.truncation_records == serial.truncation_records
+                assert shifted.bond_dimensions == serial.bond_dimensions
+                assert shifted.boundary_messages == serial.boundary_messages
+                for wire, tensor in serial.shard_state.local_tensors.items():
+                    torch.testing.assert_close(
+                        shifted.shard_state.local_tensors[wire], tensor, rtol=0, atol=0
+                    )
+                if cap == 2:
+                    assert any(
+                        r["discarded_weight"] > 0 for r in serial.truncation_records
+                    )
+            with pytest.raises(ValueError, match="requires fixed planned"):
+                forward.execute_torch_distributed_mps_forward(
+                    native,
+                    device="cpu",
+                    cutoff=1e-7,
+                    rebalance_threshold=float("inf"),
+                    solve_last_on_right=True,
+                )
             reset_mps_p2p_stats()
             forward.execute_torch_distributed_mps_forward(
                 native,

@@ -329,6 +329,7 @@ def gate_aligned_cost_aware_mps_ownership(
     cost_floor: float = 0.0,
     stagger_cuts: bool = False,
     saturated_cuts: bool = False,
+    outward_splits: bool = False,
 ) -> tuple[tuple[int, ...], ...]:
     """Balance factorization work while keeping shard cuts gate-layer aligned."""
     n_qubits = len(tuple(bond_dimensions)) - 1
@@ -340,9 +341,15 @@ def gate_aligned_cost_aware_mps_ownership(
         raise ValueError("stagger_cuts requires alignment=1")
     if alignment < 1:
         raise ValueError("alignment must be positive")
+    if outward_splits and not saturated_cuts:
+        raise ValueError("outward_splits requires saturated_cuts")
     if saturated_cuts and not stagger_cuts:
         raise ValueError("saturated_cuts requires stagger_cuts")
     if saturated_cuts and (edge := _saturated_edge_width(bond_dimensions, world_size)):
+        # Move both rectangular factors to the end ranks, leaving at
+        # least three sites per interior rank to stagger adjacent cuts.
+        if outward_splits and n_qubits - 2 * (edge + 1) >= 3 * (world_size - 2):
+            edge += 1
         return staggered_edge_ownership(n_qubits, world_size, edge)
     if world_size == 1:
         return (tuple(range(n_qubits)),)

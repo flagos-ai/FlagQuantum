@@ -48,6 +48,7 @@ def _expected_sends(
     *,
     structural_rank: bool = False,
     expanded_cx: bool = False,
+    solve_last_on_right: bool = False,
 ) -> tuple[list[dict[str, list[int]]], int]:
     """Replay zero-cutoff shapes, independently of measured traffic counters."""
     owners = {q: r for r, sites in enumerate(plan) for q in sites}
@@ -55,7 +56,7 @@ def _expected_sends(
     sends: list[dict[str, list[int]]] = [{} for _ in plan]
 
     # Fixed single-sample complex64 reports. Boundary gates send the
-    # right site to the left owner, then return the updated right site.
+    # remote site to the solver, then return the updated tensor.
     def send(source: int, target: int, elements: int) -> int:
         if source == target:
             return 0
@@ -73,11 +74,16 @@ def _expected_sends(
             widths[right] *= 2
             continue
         outer = 2 * widths[right + 1]
-        boundary += send(owners[right], owners[left], widths[right] * outer)
+        peer, solver = owners[right], owners[left]
+        side = outer
+        if solve_last_on_right and right == plan[-1][0]:
+            peer, solver = solver, peer
+            side = 2 * widths[left]
+        boundary += send(peer, solver, widths[right] * side)
         # Only opt in for proven adjacent native controls on balanced SVD.
         cap = min(case.cap, 2 * widths[right]) if structural_rank else case.cap
         widths[right] = min(cap, 2 * widths[left], outer)
-        boundary += send(owners[left], owners[right], widths[right] * outer)
+        boundary += send(solver, peer, widths[right] * side)
     # Each inward QR sends its reduced triangular transfer across the cut.
     for wire in range(center):
         kept = min(2 * widths[wire], widths[wire + 1])
@@ -354,6 +360,13 @@ def _check(
     edge = row.get("edge_sites", 0)
     if type(edge) is not int or edge < 0 or edge != baseline.get("edge_sites", 0):
         raise ValueError("Mismatched end shard width")
+    outward = row.get("outward_splits", False)
+    if (
+        type(outward) is not bool
+        or outward is not baseline.get("outward_splits", False)
+        or (outward and not (planned and (saturated or edge)))
+    ):
+        raise ValueError("Mismatched outward_splits")
     structural = row.get("structural_rank", False)
     if type(structural) is not bool or structural is not baseline.get(
         "structural_rank", False
@@ -424,8 +437,27 @@ def _check(
         cost_floor=row["cost_floor"],
         stagger_cuts=stagger,
         saturated_cuts=saturated,
+        outward_splits=outward,
         edge_sites=edge,
     )
+    solve_right = (
+        outward
+        and not expand
+        and (
+            bool(edge)
+            or plan
+            != plan_sites(
+                case,
+                gates,
+                world,
+                cost_floor=row["cost_floor"],
+                stagger_cuts=stagger,
+                saturated_cuts=saturated,
+            )
+        )
+    )
+    if row.get("solve_last_on_right", None if outward else False) is not solve_right:
+        raise ValueError("Invalid final boundary solver")
     if (
         len(ranks) != world
         or tuple(tuple(r["sites"]) for r in ranks) != plan
@@ -472,7 +504,13 @@ def _check(
     if row.get("structural_rank_active", False) is not active:
         raise ValueError("Invalid structural rank selection")
     expected, boundary_bytes = _expected_sends(
-        case, gates, plan, center, structural_rank=active, expanded_cx=expand
+        case,
+        gates,
+        plan,
+        center,
+        structural_rank=active,
+        expanded_cx=expand,
+        solve_last_on_right=solve_right,
     )
     comm = row["communication"]
     if (
@@ -548,6 +586,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "shard_svd_stats",
         "stagger_cuts",
         "saturated_cuts",
+        "outward_splits",
         "projection_graphs",
         "chain_graphs",
     ):

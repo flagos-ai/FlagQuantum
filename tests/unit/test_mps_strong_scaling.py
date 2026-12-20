@@ -370,3 +370,26 @@ def test_saturated_cut_policy_must_match_baseline():
         scaling._check(row, case, 1, base)
     with pytest.raises(ValueError, match="saturated_cuts"):
         scaling._check(dict(row, saturated_cuts=1), case, 1, row)
+
+
+def test_right_solve_predicts_the_other_site_in_each_direction():
+    case = scaling.CASES[0]
+    # The first gate grows the left outer width. A right-owner solve
+    # sends the four-element left site and returns eight elements.
+    gates = gates_for(case)[:3]
+    plan = ((0, 1), tuple(range(2, case.wires)))
+    sends, boundary = scaling._expected_sends(
+        case, gates, plan, case.wires // 2, solve_last_on_right=True
+    )
+    assert boundary == 96
+    assert sends == [{"1": [2, 64]}, {"0": [1, 64]}]
+    _, left_bytes = scaling._expected_sends(case, gates, plan, case.wires // 2)
+    assert left_bytes == 48
+
+
+def test_right_solve_rejects_silent_switch():
+    row = _single()
+    with pytest.raises(ValueError, match="final boundary solver"):
+        scaling._check(dict(row, solve_last_on_right=True), scaling.CASES[0], 1, row)
+    with pytest.raises(ValueError, match="outward_splits"):
+        scaling._check(dict(row, outward_splits=True), scaling.CASES[0], 1, row)

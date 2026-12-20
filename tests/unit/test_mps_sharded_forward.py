@@ -404,3 +404,21 @@ def test_saturated_placement_falls_back_on_unsupported_profiles(world, n, cap, d
     )
     with pytest.raises(ValueError, match="requires stagger_cuts"):
         plan(widths, world, saturated_cuts=True)
+
+
+@pytest.mark.parametrize(
+    "world,n,expected", [(8, 64, 6), (16, 64, 6), (16, 52, 5), (16, 56, 6), (8, 68, 6)]
+)
+def test_outward_splits_keep_at_least_three_interior_sites(world, n, expected):
+    from benchmarks.mps_sharded_forward import plan_sites
+
+    c = Case("brickwork", n, 16, 64, 302)
+    gates = gates_for(c)
+    plan = plan_sites(
+        c, gates, world, stagger_cuts=True, saturated_cuts=True, outward_splits=True
+    )
+    assert len(plan[0]) == len(plan[-1]) == expected
+    assert all(len(p) >= 3 and len(p) % 2 for p in plan[1:-1])
+    assert [q for p in plan for q in p] == list(range(n))
+    with pytest.raises(ValueError, match="Outward splits"):
+        plan_sites(c, gates, world, stagger_cuts=True, outward_splits=True)

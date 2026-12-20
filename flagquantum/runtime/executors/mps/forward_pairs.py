@@ -265,9 +265,11 @@ def independent_pair_work(
     balanced: bool,
     *,
     buckets: bool = False,
+    solve_right: bool = False,
 ) -> Callable[[], None] | None:
     """Prepare independent local work for an eager forward step."""
-    if cache or max(instructions[index].wires) not in state.local_tensors:
+    peer_wire = (min if solve_right else max)(instructions[index].wires)
+    if cache or peer_wire not in state.local_tensors:
         return None
     layer = collect_compiled_mps_layer(instructions, index)
     candidate = next(

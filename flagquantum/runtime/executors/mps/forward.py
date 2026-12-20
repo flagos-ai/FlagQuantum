@@ -69,6 +69,19 @@ from .state import (
 _prepare_compiled_layer = prepare_compiled_mps_layer
 
 
+def _restore_boundary_records(
+    left: list[dict[str, Any]], right: list[dict[str, Any]], cut: int
+) -> None:
+    """Undo the solver relocation in the already gathered error-budget records."""
+    slots = [i for i, r in enumerate(left) if not r]
+    remote = [r for r in right if r["bond"] == cut - 1]
+    if len(slots) != len(remote):
+        raise MPSForwardLifetimeError("Inconsistent right boundary split records")
+    for i, record in zip(slots, remote, strict=True):
+        left[i] = record
+    right[:] = [r for r in right if r["bond"] != cut - 1]
+
+
 def execute_torch_distributed_mps_forward(
     circuit_or_ir: Any,
     *,
@@ -85,6 +98,7 @@ def execute_torch_distributed_mps_forward(
     truncation_gradient_policy: str = "unsupported",
     compile_site_kernels: bool = False,
     overlap_boundary_work: bool = False,
+    solve_last_on_right: bool = False,
     controlled_expansion: bool = False,
     phase_observer: Callable[[str], None] | None = None,
     layer_lifecycle_callback: Callable[[dict[str, Any]], None] | None = None,
@@ -97,8 +111,8 @@ def execute_torch_distributed_mps_forward(
     factorized CX/CZ/RZZ update for fixed, capped, no-gradient programs. Other
     circuits retain the original split policy for the entire execution.
     Set FQ_MPS_PLANNED_EXCHANGE consistently across all ranks to omit shape
-    descriptors for fixed, eager, zero-cutoff forward. All ranks must agree
-    on the IR, split policy, ownership, batch size and canonical center.
+    descriptors for fixed, eager, zero-cutoff forward. With that mode,
+    solve_last_on_right moves the final cut solve to the last rank.
     """
 
     if not dist.is_initialized():
@@ -259,6 +273,11 @@ def execute_torch_distributed_mps_forward(
     )
     if inward_canonicalization and canonical_center is None:
         canonical_center = state.n_qubits // 2
+    right_cut = (
+        ownership[-1][0]
+        if solve_last_on_right and world_size > 1 and not expand_controls
+        else None
+    )
     exchange = None
     if (
         fixed_owners is not None
@@ -275,7 +294,10 @@ def execute_torch_distributed_mps_forward(
             expand=expand_controls,
             center=state.n_qubits - 1 if canonical_center is None else canonical_center,
             inward=inward_canonicalization,
+            right_solve_cut=right_cut,
         )
+    if right_cut is not None and exchange is None:
+        raise ValueError("Right boundary solve requires fixed planned forward exchange")
     factorization_workspace_policy = (
         factorization_workspace_policy or FactorizationWorkspacePolicy()
     )
@@ -457,11 +479,13 @@ def execute_torch_distributed_mps_forward(
                 device=resolved_device,
                 dtype=resolved_dtype,
             )
+            solve_right = right_cut is not None and max(wires) == right_cut
             event_messages, event_bytes, record = apply_rank_boundary_gate(
                 state,
                 instruction,
                 matrix,
                 balanced=balanced,
+                solve_right=solve_right,
                 shapes=exchange.gates[instruction_index]
                 if exchange is not None
                 else None,
@@ -472,7 +496,8 @@ def execute_torch_distributed_mps_forward(
                     state,
                     precomputed,
                 )
-                if combine_boundary and min(wires) in state.local_tensors
+                if combine_boundary
+                and (max if solve_right else min)(wires) in state.local_tensors
                 else None,
                 overlap_work=independent_pair_work(
                     ir.instructions,
@@ -481,6 +506,7 @@ def execute_torch_distributed_mps_forward(
                     precomputed,
                     balanced,
                     buckets=buckets,
+                    solve_right=solve_right,
                 )
                 if overlap_boundary_work
                 else None,
@@ -491,6 +517,9 @@ def execute_torch_distributed_mps_forward(
             byte_count += event_bytes
             if record is not None:
                 local_truncation_records.append(record)
+            elif solve_right:
+                # Reserve the original left-owner position in the rank-major report.
+                local_truncation_records.append({})
         if len(wires) == 2 and fixed_owners is None and not singleton:
             rebalanced, event_messages, event_bytes = rebalance_mps_if_needed(
                 state, rebalance_threshold
@@ -569,6 +598,8 @@ def execute_torch_distributed_mps_forward(
     )
     bond_dimensions = tuple(width for dims, _, _ in reports for width in dims)
     rank_tensor_bytes = tuple(size for _, size, _ in reports)
+    if right_cut is not None:
+        _restore_boundary_records(reports[-2][2], reports[-1][2], right_cut)
     truncation_records = tuple(
         record for _, _, records in reports for record in records
     )

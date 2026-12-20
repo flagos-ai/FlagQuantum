@@ -89,6 +89,7 @@ def _select_placement(
             edge_sites=edge,
             stagger_cuts=modes.get("stagger_cuts", False),
             saturated_cuts=modes.get("saturated_cuts", False),
+            outward_splits=modes.get("outward_splits", False),
         )
         for floor, edge in levels
     ]

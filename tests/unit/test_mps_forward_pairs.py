@@ -212,3 +212,15 @@ def test_overlap_reuses_layer_and_respects_remote_conflict(
     work()
     assert scans == [[0, 1, 2]]
     assert set(cache) == {1}
+
+
+def test_restored_boundary_keeps_original_error_budget_order():
+    a, b, c, d = (
+        dict(bond=q, discarded_weight=i * 0.01) for i, q in enumerate((2, 1, 2, 4))
+    )
+    left = [{}, b, {}]
+    right = [a, d, c]
+    forward._restore_boundary_records(left, right, 3)
+    assert left == [a, b, c] and right == [d]
+    with pytest.raises(forward.MPSForwardLifetimeError, match="Inconsistent"):
+        forward._restore_boundary_records([{}], right, 3)

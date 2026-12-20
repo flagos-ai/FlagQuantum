@@ -30,12 +30,13 @@ def plan_exchange(
     expand: bool,
     center: int,
     inward: bool,
+    right_solve_cut: int | None = None,
 ) -> ForwardExchange:
     """Replay reduced factor sizes from product input, including rectangular QR.
 
     The caller validates adjacency. Only the middle width changes at each
-    gate. The right tensor travels to the left owner and returns with its
-    new left width. Independent gate lookahead preserves this recurrence.
+    gate. The remote site travels to the solver and returns with its
+    updated middle width. Independent gate lookahead preserves this recurrence.
     """
     plan = ForwardExchange()
     n = len(owners)
@@ -64,7 +65,11 @@ def plan_exchange(
             kept = min(kept, 2 * old)
         widths[q] = kept
         if q in cuts:
-            plan.gates[index] = ((batch, old, 2, outer), (batch, kept, 2, outer))
+            if q == right_solve_cut:
+                rows = widths[q - 1]
+                plan.gates[index] = ((batch, rows, 2, old), (batch, rows, 2, kept))
+            else:
+                plan.gates[index] = ((batch, old, 2, outer), (batch, kept, 2, outer))
     for q in range(1, (target if inward else n - 1) + 1):
         old = widths[q]
         widths[q] = min(old, 2 * widths[q - 1])

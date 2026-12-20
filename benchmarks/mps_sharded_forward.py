@@ -193,6 +193,7 @@ def plan_sites(
     cost_floor: float = 0.0,
     stagger_cuts: bool = False,
     saturated_cuts: bool = False,
+    outward_splits: bool = False,
     edge_sites: int = 0,
 ) -> tuple[tuple[int, ...], ...]:
     """Estimate final bond shapes without inspecting numerical tensor values."""
@@ -210,6 +211,8 @@ def plan_sites(
             checkerboard = True
         previous = left
         widths[right] = min(case.cap, 2 * widths[left], 2 * widths[right + 1])
+    if outward_splits and not (saturated_cuts or edge_sites):
+        raise ValueError("Outward splits require saturated cuts or explicit end widths")
     if saturated_cuts and (not stagger_cuts or edge_sites):
         raise ValueError(
             "Automatic saturated cuts require staggered cuts and no explicit edge"
@@ -227,6 +230,7 @@ def plan_sites(
         cost_floor=cost_floor,
         stagger_cuts=checkerboard,
         saturated_cuts=checkerboard and saturated_cuts,
+        outward_splits=checkerboard and outward_splits,
     )
 
 
@@ -392,6 +396,7 @@ def measure(
     cost_floor: float = 0.0,
     stagger_cuts: bool = False,
     saturated_cuts: bool = False,
+    outward_splits: bool = False,
     edge_sites: int = 0,
 ) -> dict[str, Any] | None:
     if balanced_reference and case.family != "brickwork":
@@ -417,10 +422,29 @@ def measure(
             cost_floor=cost_floor,
             stagger_cuts=stagger_cuts,
             saturated_cuts=saturated_cuts,
+            outward_splits=outward_splits,
             edge_sites=edge_sites,
         )
         if weighted
         else None
+    )
+    if outward_splits and not (
+        weighted and _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
+    ):
+        raise ValueError("Outward splits require planned weighted exchange")
+    # Compare with the unmodified placement, so a coincidental six-site
+    # end shard on an unsupported profile never changes the solver.
+    solve_right = outward_splits and (
+        bool(edge_sites)
+        or ownership
+        != plan_sites(
+            case,
+            gates,
+            dist.get_world_size(),
+            cost_floor=cost_floor,
+            stagger_cuts=stagger_cuts,
+            saturated_cuts=saturated_cuts,
+        )
     )
     if waves:
         gates = boundary_waves(
@@ -428,6 +452,7 @@ def measure(
         )
     structural_rank = _opt_in_environment_flag("FQ_MPS_STRUCTURAL_RANK")
     expand = exact_controls and bool(exact_cx_widths(gates, case.cap))
+    solve_right = solve_right and not expand
     native = not expand and structural_rank and centered and case.family == "brickwork"
     ir = make_circuit(case, gates, device, native_cx=native or expand).to_ir()
     samples = []
@@ -461,6 +486,7 @@ def measure(
                 site_ownership=ownership,
                 overlap_boundary_work=overlap,
                 controlled_expansion=expand,
+                solve_last_on_right=solve_right,
                 inward_canonicalization=inward,
                 phase_observer=mark,
             )
@@ -602,7 +628,9 @@ def measure(
             cost_floor=cost_floor,
             stagger_cuts=stagger_cuts,
             saturated_cuts=saturated_cuts,
+            outward_splits=outward_splits,
             edge_sites=edge_sites,
+            solve_last_on_right=solve_right,
             inward_canonicalization=inward,
             stream_ordered=stream_ordered,
             wide_projection_allowed=state.config.allow_wide_projection,
@@ -765,9 +793,16 @@ def main() -> None:
         action="store_true",
         help="Keep full-width interiors off the end ranks for short saturated shards",
     )
+    parser.add_argument(
+        "--outward-splits",
+        action="store_true",
+        help="Move both end cuts one site inward and solve the final cut on the right rank when eligible",
+    )
     parser.add_argument("--weighted", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.outward_splits and not (args.saturated_cuts and args.planned_exchange):
+        parser.error("--outward-splits requires --saturated-cuts --planned-exchange")
     if args.saturated_cuts and (not args.stagger_cuts or args.sweep_edges):
         parser.error(
             "--saturated-cuts requires --stagger-cuts and excludes --sweep-edges"
@@ -895,6 +930,8 @@ def main() -> None:
                 )
                 if args.exact_controls:
                     modes["exact_controls"] = True
+                if args.outward_splits:
+                    modes["outward_splits"] = True
                 if args.saturated_cuts:
                     modes["saturated_cuts"] = True
                 if args.stagger_cuts:
@@ -956,6 +993,7 @@ def main() -> None:
                     cost_floor=floor,
                     stagger_cuts=args.stagger_cuts,
                     saturated_cuts=args.saturated_cuts,
+                    outward_splits=args.outward_splits,
                     edge_sites=edge,
                 )
                 if len(levels) > 1:

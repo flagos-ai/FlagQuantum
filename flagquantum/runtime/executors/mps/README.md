@@ -302,6 +302,25 @@ also requires a checkerboard pattern before requesting that placement.
 Keep the policy fixed when replaying plans or comparing rank counts.
 Explicit end widths and `--sweep-edges` are separate placement choices.
 
+### Outward boundary solves
+
+Add `--outward-splits` to a weighted, staggered, saturated benchmark
+with `--planned-exchange`. For an eligible checkerboard with five sites
+at each end, the planner tries six sites at both ends while retaining
+odd interior shards of at least three sites. Before timing, the benchmark
+compares the resulting ownership with the regular saturated plan. If
+ownership is unchanged the solver stays on the left. Exact controlled
+expansion also keeps the left solver.
+
+The fixed-ownership forward executor accepts `solve_last_on_right=True`
+for planned, zero-cutoff execution without gradients. Only the last cut
+changes direction. Its left rank sends its site and receives the updated
+left site back. The right rank keeps physical site order and applies the
+original gate orientation. Forward reports restore the split record to
+its original position on the left rank before aggregating error budgets.
+This placement can increase payload bytes. Compare latency and fidelity
+on the target topology before enabling it.
+
 ### Rank-major forward metadata
 
 For planned CUDA exchanges with NCCL, each equal-width collective writes

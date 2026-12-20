@@ -77,3 +77,21 @@ def test_cpu_overlap_drains_receive_on_error(monkeypatch):
     with pytest.raises(ValueError, match="local failure"):
         transport._wait_batched_p2p([], diagnostic="test", overlap_work=fail)
     assert events == ["post", "work", "wait"]
+
+
+def test_right_owner_receives_left_site_with_middle_width_last():
+    ir = fq.Circuit(5).cx(1, 2).cx(3, 2).cx(3, 4).cx(2, 3).to_ir()
+    for rank in (0, 1):
+        args = dict(
+            batch=2, cap=3, structural=True, expand=False, center=2, inward=True
+        )
+        owners = {0: 0, 1: 0, 2: 0, 3: 1, 4: 1}
+        plan = plan_exchange(ir.instructions, owners, rank, right_solve_cut=3, **args)
+        baseline = plan_exchange(ir.instructions, owners, rank, **args)
+        assert plan.gates == {
+            1: ((2, 2, 2, 1), (2, 2, 2, 2)),
+            3: ((2, 2, 2, 2), (2, 2, 2, 3)),
+        }
+        assert plan.right_sweep == baseline.right_sweep
+        assert plan.left_sweep == baseline.left_sweep
+        assert plan.gates != baseline.gates
