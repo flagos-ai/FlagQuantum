@@ -218,3 +218,16 @@ The final measured iteration reports accepted spectra per rank under
 one dimension greater than 64. Zero is expected for circuits that never
 reach an eligible solver. Keep these runs separate from calibration
 without this option. The counters assume one forward per launcher process.
+
+### Experimental staggered placement
+
+With `--weighted --stagger-cuts`, the sharded forward benchmark looks for
+consecutive adjacent pairs whose left endpoints differ by two. When present,
+the planner tries both starting parities for alternating cuts. Odd interior
+shard widths keep the two boundaries of a rank in opposite layers of a
+checkerboard circuit. The planner minimizes peak estimated work across
+the two candidates, breaking ties by summed squared load. It keeps the
+original placement if the peak estimate would rise by more than 25%.
+This heuristic changes only site ownership. It does not ensure that
+general circuits have disjoint boundary work or lower latency. Calibrate
+and replay with matching placement flags.

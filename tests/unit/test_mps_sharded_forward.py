@@ -247,3 +247,36 @@ def test_forward_timing_marks_preserve_rank_duration() -> None:
         _phase_durations(2.0, marks)
     with pytest.raises(ValueError, match="interval"):
         _phase_durations(float("nan"), marks)
+
+
+def test_staggered_checkerboard_cuts_and_load_guard() -> None:
+    from benchmarks.mps_sharded_forward import plan_sites
+
+    for case, changed in (
+        (Case("brickwork", 64, 16, 64), True),
+        (Case("brickwork", 32, 14, 32), False),
+        (Case("ghz", 64, 1, 2), False),
+    ):
+        gates = gates_for(case)
+        original = plan_sites(case, gates, 16, cost_floor=0.35)
+        plan = plan_sites(case, gates, 16, cost_floor=0.35, stagger_cuts=True)
+        assert (plan != original) is changed
+        if changed:
+            assert any(len(part) % 2 == 0 for part in original[1:-1])
+            assert all(len(part) % 2 for part in plan[1:-1])
+
+
+def test_staggered_coverage_for_small_chains() -> None:
+    from flagquantum.runtime.executors.mps.state import (
+        gate_aligned_cost_aware_mps_ownership as plan,
+    )
+
+    with pytest.raises(ValueError, match="alignment=1"):
+        plan([1, 2, 2, 1], 2, stagger_cuts=True)
+    for n in range(1, 26):
+        bonds = [1] + [2 ** (q % 5) for q in range(1, n)] + [1]
+        for world in range(1, n + 1):
+            parts = plan(bonds, world, alignment=1, stagger_cuts=True)
+            assert len(parts) == world and all(parts)
+            assert [q for part in parts for q in part] == list(range(n))
+            assert parts == plan(bonds, world, alignment=1, stagger_cuts=True)

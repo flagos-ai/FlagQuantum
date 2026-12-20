@@ -158,19 +158,34 @@ def make_circuit(
 
 
 def plan_sites(
-    case: Case, gates: list[Gate], world_size: int, *, cost_floor: float = 0.0
+    case: Case,
+    gates: list[Gate],
+    world_size: int,
+    *,
+    cost_floor: float = 0.0,
+    stagger_cuts: bool = False,
 ) -> tuple[tuple[int, ...], ...]:
     """Estimate final bond shapes without inspecting numerical tensor values."""
+    previous = None
+    checkerboard = False
     widths = [1] * (case.wires + 1)
     for pair, _ in gates:
         if len(pair) == 1:
+            previous = None
             continue
         left, right = sorted(pair)
         if right != left + 1:
             raise ValueError("Site planning requires adjacent gates")
+        if stagger_cuts and previous is not None and abs(previous - left) == 2:
+            checkerboard = True
+        previous = left
         widths[right] = min(case.cap, 2 * widths[left], 2 * widths[right + 1])
     return gate_aligned_cost_aware_mps_ownership(
-        widths, world_size, alignment=1, cost_floor=cost_floor
+        widths,
+        world_size,
+        alignment=1,
+        cost_floor=cost_floor,
+        stagger_cuts=checkerboard,
     )
 
 
@@ -332,7 +347,10 @@ def measure(
     stream_ordered: bool = False,
     check_cuquantum: bool = False,
     cost_floor: float = 0.0,
+    stagger_cuts: bool = False,
 ) -> dict[str, Any] | None:
+    if stagger_cuts and not weighted:
+        raise ValueError("stagger_cuts requires weighted placement")
     if cost_floor and not weighted:
         raise ValueError("cost_floor requires weighted placement")
     # Establish both directions on every cut before ranks diverge into
@@ -343,7 +361,13 @@ def measure(
     centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
     gates = routed(original, centered=centered)
     ownership = (
-        plan_sites(case, gates, dist.get_world_size(), cost_floor=cost_floor)
+        plan_sites(
+            case,
+            gates,
+            dist.get_world_size(),
+            cost_floor=cost_floor,
+            stagger_cuts=stagger_cuts,
+        )
         if weighted
         else None
     )
@@ -511,6 +535,7 @@ def measure(
             case=asdict(case),
             boundary_waves=waves,
             cost_floor=cost_floor,
+            stagger_cuts=stagger_cuts,
             inward_canonicalization=inward,
             stream_ordered=stream_ordered,
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
@@ -626,9 +651,12 @@ def main() -> None:
     parser.add_argument("--cost-floor", type=float, default=0.0)
     parser.add_argument("--overlap", action="store_true")
     parser.add_argument("--waves", action="store_true")
+    parser.add_argument("--stagger-cuts", action="store_true")
     parser.add_argument("--weighted", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.stagger_cuts and not args.weighted:
+        parser.error("--stagger-cuts requires --weighted")
     if not 0 <= args.cost_floor <= 1 or (args.cost_floor and not args.weighted):
         parser.error("Use --cost-floor in [0,1] with --weighted")
     if args.route_plan:
@@ -711,6 +739,8 @@ def main() -> None:
                     shard_streams=args.streams,
                     boundary_buckets=args.boundary_buckets,
                 )
+                if args.stagger_cuts:
+                    modes["stagger_cuts"] = True
                 if args.shard_svd_stats:
                     modes["shard_svd_stats"] = True
                 if args.stream_ordered:
@@ -742,6 +772,7 @@ def main() -> None:
                 stream_ordered=args.stream_ordered,
                 check_cuquantum=args.check_cuquantum,
                 cost_floor=args.cost_floor,
+                stagger_cuts=args.stagger_cuts,
             )
             if row is not None:
                 if args.route_plan:

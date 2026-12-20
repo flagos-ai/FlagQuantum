@@ -165,7 +165,12 @@ def test_series_requires_all_controls_and_reports_misses(
     for report in reports:
         for row in report:
             row["rank_ownership"] = [{"host_token": "test"}]
-    for key in ("structural_rank", "planned_exchange", "stream_ordered"):
+    for key in (
+        "structural_rank",
+        "planned_exchange",
+        "stream_ordered",
+        "stagger_cuts",
+    ):
         reports[0][1][key] = True
         with pytest.raises(ValueError, match="across workloads"):
             scaling.strong_series(reports)

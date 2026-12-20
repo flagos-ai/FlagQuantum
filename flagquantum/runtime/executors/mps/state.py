@@ -240,12 +240,46 @@ def cost_aware_mps_ownership(
     )
 
 
+def _staggered_boundaries(prefix: Sequence[int], original: list[int]) -> list[int]:
+    """Alternate cut parity to avoid two simultaneous checkerboard cuts per rank."""
+    world = len(original) - 1
+    if all((b - a) % 2 for a, b in zip(original[1:-2], original[2:-1], strict=True)):
+        return original
+
+    def score(cuts: list[int]) -> tuple[int, int]:
+        loads = [prefix[b] - prefix[a] for a, b in zip(cuts, cuts[1:], strict=False)]
+        return max(loads), sum(load * load for load in loads)
+
+    n = original[-1]
+    candidates = []
+    for first in (1, 2):
+        cuts = [0]
+        for rank in range(1, world):
+            cut = first if rank == 1 else cuts[-1] + 1
+            limit = n - world + rank
+            if cut > limit:
+                break
+            target = prefix[-1] * rank
+            while (
+                cut + 2 <= limit
+                and (prefix[cut] + prefix[cut + 2]) * world < 2 * target
+            ):
+                cut += 2
+            cuts.append(cut)
+        else:
+            candidates.append([*cuts, n])
+    best = min(candidates, key=score)
+    # Limit the peak estimated work increase to 25%.
+    return best if 4 * score(best)[0] <= 5 * score(original)[0] else original
+
+
 def gate_aligned_cost_aware_mps_ownership(
     bond_dimensions: Sequence[int],
     world_size: int,
     *,
     alignment: int = 2,
     cost_floor: float = 0.0,
+    stagger_cuts: bool = False,
 ) -> tuple[tuple[int, ...], ...]:
     """Balance factorization work while keeping shard cuts gate-layer aligned."""
     n_qubits = len(tuple(bond_dimensions)) - 1
@@ -253,6 +287,8 @@ def gate_aligned_cost_aware_mps_ownership(
         raise ValueError("gate-aligned ownership requires 1 <= world_size <= n_qubits")
     if not 0.0 <= cost_floor <= 1.0:
         raise ValueError("cost_floor must be between zero and one")
+    if stagger_cuts and alignment != 1:
+        raise ValueError("stagger_cuts requires alignment=1")
     if alignment < 1:
         raise ValueError("alignment must be positive")
     if world_size == 1:
@@ -279,6 +315,8 @@ def gate_aligned_cost_aware_mps_ownership(
         boundaries.append(cut)
         first_candidate = candidates.index(cut) + 1
     boundaries.append(n_qubits)
+    if stagger_cuts:
+        boundaries = _staggered_boundaries(prefix, boundaries)
     ownership = tuple(
         tuple(range(boundaries[rank], boundaries[rank + 1]))
         for rank in range(world_size)

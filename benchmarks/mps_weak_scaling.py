@@ -143,6 +143,7 @@ def weak_series(
                     world_size=world,
                     node_count=row["node_count"],
                     backend=row["backend"],
+                    stagger_cuts=row.get("stagger_cuts", False),
                     shard_svd_stats=row.get("shard_svd_stats", False),
                     stream_ordered=row.get("stream_ordered", False),
                     planned_exchange=row.get("planned_exchange", False),

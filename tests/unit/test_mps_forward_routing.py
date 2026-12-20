@@ -67,6 +67,7 @@ def reports(monkeypatch):
         {"planned_exchange": True},
         {"stream_ordered": True},
         {"shard_svd_stats": True},
+        {"stagger_cuts": True},
         {"samples_ms": [1.0]},
     ],
 )
