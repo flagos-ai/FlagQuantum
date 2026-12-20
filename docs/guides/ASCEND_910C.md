@@ -3,12 +3,11 @@
 FlagQuantum supports native PyTorch quantum workflows on Huawei Ascend through
 Torch-FL's `flagos` device. The recorded hardware measurements below were
 collected on Ascend 910C and remain historical evidence for that model; they do
-not certify Ascend 910B. The automated single-device Triton-TLE statevector gate
-targets the Ascend family and uses the exact Torch-FL, FlagTree, FlagGems,
-container and runtime configuration in
-[`ascend_reference.lock.json`](../../tools/ci/ascend_reference.lock.json).
-Distributed communication and restart acceptance retains the separately pinned
-patched FlagCX configuration below.
+not certify Ascend 910B. Local single-device testing can exercise the Triton-TLE
+statevector path on eligible Ascend targets using the Torch-FL, FlagTree,
+FlagGems, container and runtime configuration below. Distributed communication
+and restart acceptance retains the separately pinned patched FlagCX
+configuration below.
 
 This is development hardware support. It does not promote the recorded
 workloads to production readiness, scalability, peak performance or hardware
@@ -38,11 +37,11 @@ four physical cards. The two-host tests use one logical NPU on each host.
 These small correctness workloads do not establish a maximum qubit count,
 capacity expansion or speedup.
 
-## Current single-device regression lock
+## Current single-device local test environment
 
 | Component | Qualified configuration |
 | --- | --- |
-| Hardware | Huawei Ascend family, Linux aarch64; provisioner reports the actual model |
+| Hardware | Huawei Ascend family, Linux aarch64 |
 | Container image | `tk-flagos-train-env:cann901-flagtree-20261010` |
 | Immutable image ID | `sha256:b27809be3dfba2dc79141ebc1912bff8c7c41c600cbf80c30445f4361333ad59` |
 | Python / PyTorch | 3.11.17 / 2.10.0+cpu |
@@ -56,16 +55,16 @@ tested container. The official Torch-FL source is
 [`flagos-ai/Torch-FL`](https://github.com/flagos-ai/Torch-FL). Its qualified
 wheel SHA-256 is
 `c9277a535ae540e6a2c09029af58167bb44a733482d44b8c05f67220fc3b137e`.
-The runner verifies the installed wheel digest from `direct_url.json`, the
-Python version and all four locked package versions. A rebuild on another
-toolchain requires fresh validation.
+Verify the installed wheel digest from `direct_url.json`, the Python version and
+the package versions above. A rebuild on another toolchain requires fresh
+validation.
 
-The single-device regression imports `torch_fl` before `torch`, keeps
-`ASCEND_RT_VISIBLE_DEVICES=0`, selects `GEMS_VENDOR=ascend` and
-`FQ_SV_RUNTIME_MODE=portable`, and records `FLAGOS_LOG=dispatch,fallback`.
-Every run receives a new `TRITON_CACHE_DIR` under its output directory.
-Reusing a host or image Triton cache can load an `npu_utils` extension built
-for `torch_npu`, which conflicts with the pure Torch-FL stack.
+Local regression runs should import `torch_fl` before `torch`, keep
+`ASCEND_RT_VISIBLE_DEVICES=0`, select `GEMS_VENDOR=ascend` and
+`FQ_SV_RUNTIME_MODE=portable`, and enable `FLAGOS_LOG=dispatch,fallback`.
+Use a fresh `TRITON_CACHE_DIR` for each run. Reusing a host or image Triton cache
+can load an `npu_utils` extension built for `torch_npu`, which conflicts with
+the pure Torch-FL stack.
 
 ## Historical distributed acceptance baseline
 
@@ -350,30 +349,26 @@ other host-side utilities remain host operations.
 
 ## Repeatable native regression
 
-The **FlagOS Hardware Regression** workflow has an explicit `ascend`
+The **FlagOS Hardware Regression** workflow has an explicit `ascend-910c`
 selection. Its default remains the existing CUDA reference lane. A maintainer
 can dispatch the Ascend selection on the revision being reviewed; it uses the
-`flagquantum-ascend` Scale Set runner label and the same-named concurrency
-group. The workflow is also scheduled weekly. The dispatch default remains the
-CUDA reference lane.
+dedicated `flagquantum-ascend-910c` runner and concurrency group. The workflow is
+manual so shared NPU resources are used only for an explicitly requested run.
 
-For the single-device lane, the provisioned Linux ARM64 environment must expose
-one logical NPU device, install the locked Torch-FL wheel in its active Python
-environment, and report an Ascend model from the active runtime. The runner
-queries the Ascend Triton driver first, then `torch.flagos`; an explicit
-`FLAGQUANTUM_ACCELERATOR_MODEL` overrides automatic detection. Each run records
-the observed model in `environment.log`; 910C evidence does not qualify 910B
-until the generic lane completes on a 910B host. FlagCX is neither installed
-nor required by this entry point. The distributed ladder above keeps its
-separate FlagCX requirement and source compatibility pin.
+The provisioned Linux ARM64 environment must expose two logical NPU devices,
+declare `FLAGQUANTUM_ACCELERATOR_MODEL=Ascend910C`, and install Torch-FL and
+FlagCX wheels in its active Python environment. The initial lane uses the
+qualified candidate builds from [Torch-FL #690](https://github.com/flagos-ai/Torch-FL/pull/690)
+and [FlagCX #686](https://github.com/flagos-ai/FlagCX/pull/686). Official wheel
+qualification follows their upstream merge and publication; the immutable
+source pins above continue to identify the original acceptance.
 
 `docker/ascend/Dockerfile.ci` builds the runner environment from a qualified
 ARM64 CANN/PyTorch base. Supply a dedicated build directory containing
-`runner.tar.gz` (the official ARM64 runner), the qualified Torch-FL wheel (and
-FlagCX only for distributed acceptance) under `wheels/`, and their checked
-`wheels.sha256` manifest. The Dockerfile checks the runner archive and wheel
-digests, installs the providers in an independent virtual environment, and
-runs as UID/GID 1000. Register the runner after image
+`runner.tar.gz` (the official ARM64 runner), the two qualified wheels under
+`wheels/`, and their checked `wheels.sha256` manifest. The Dockerfile checks
+the runner archive and wheel digests, installs the providers in an independent
+virtual environment, and runs as UID/GID 1000. Register the runner after image
 construction; registration credentials belong to the running container rather
 than the image. The provisioner exposes only the reserved logical devices and
 mounts the host driver and firmware read-only.
@@ -383,21 +378,19 @@ checkout in that environment:
 
 ```bash
 python -m pip install --no-deps --no-build-isolation -e .
-  python tools/ci/run_ascend.py \
-  --expected-devices 1 --output-dir /tmp/ascend-native-regression
+FLAGQUANTUM_ACCELERATOR_MODEL=Ascend910C \
+  python tools/ci/run_ascend_910c.py \
+  --expected-devices 2 --output-dir /tmp/ascend-native-regression
 ```
 
-Use a new output directory for each run. The entry point verifies source
-identity, Python and package versions, Torch-FL wheel provenance, module
-locations, the pure Torch-FL runtime, fresh Triton cache isolation and native
-complex128 gradient execution. It launches pytest through a launcher that
-imports `torch_fl` before collection, then runs the Triton-TLE 2-16 qubit
-statevector regression plus the existing circuit, dynamics and training
-regressions under the watchdog. Every selected test must run successfully: an
-empty report, skipped case, failure, CPU fallback, missing Ascend
-`view_as_real` dispatch or any non-`ascend` dispatch target fails the lane. Raw
-environment logs, source revision, per-case JUnit results, isolated Triton
-cache and watchdog diagnostics are retained as CI artifacts.
+Use a new output directory for each run. The entry point verifies the source
+identity, Python package locations, pure Torch-FL runtime and native complex128
+gradient execution. It runs the checked-in circuit, noise, QEC, dynamics,
+training and cold-process replay regressions under the existing watchdog.
+Every selected test must run successfully: an empty report, skipped case,
+failure or observed numerical CPU fallback fails the lane. Raw environment
+logs, the source revision, per-case JUnit results and watchdog diagnostics are
+retained as CI artifacts.
 
 This lane covers the single-device native workflows. The separate two-host
 acceptance and owner-sharded training ladder above cover distributed semantics;

@@ -1,5 +1,4 @@
-# The operator supplies the ARM64 CANN/PyTorch image and qualified wheels:
-# Torch-FL for the single-device lane, plus FlagCX for distributed acceptance.
+# The operator supplies the qualified ARM64 CANN/PyTorch image and wheel files.
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 
@@ -24,8 +23,6 @@ RUN echo "${RUNNER_SHA256}  /tmp/runner.tar.gz" | sha256sum -c - \
     && rm -rf /tmp/ascend-wheels /tmp/runner.tar.gz /tmp/wheels.sha256 \
     && rm -f /tmp/debug_kernel_input.mlir
 
-# FlagCX is retained for distributed acceptance, not the single-device lane.
-# The runner auto-detects the Ascend model; FLAGQUANTUM_ACCELERATOR_MODEL overrides it.
 ENV PATH=/opt/ascend-ci-env/bin:${PATH} \
     LD_LIBRARY_PATH=/opt/ascend-ci-env/lib/python3.11/site-packages/torch_fl/lib:${LD_LIBRARY_PATH} \
     PYTHONPATH="" \
@@ -36,6 +33,7 @@ ENV PATH=/opt/ascend-ci-env/bin:${PATH} \
     TORCH_DEVICE_BACKEND_AUTOLOAD=0 \
     FLAGCX_TORCH_BACKEND=flagos \
     FLAGOS_DIST_STAGED_GLOO=0 \
+    FLAGQUANTUM_ACCELERATOR_MODEL=Ascend910C \
     ACTIONS_RUNNER_ACTION_ARCHIVE_CACHE=/opt/action-cache
 
 WORKDIR /opt/actions-runner

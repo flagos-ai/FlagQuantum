@@ -17,7 +17,10 @@ def test_ascend_flagtree_batched_gates_on_nondefault_stream(
     wires: tuple[int, int],
     enable_capability: bool,
 ) -> None:
-    if os.environ.get("FLAGQUANTUM_TEST_ASCEND") != "1":
+    if (
+        os.environ.get("FLAGQUANTUM_TEST_ASCEND") != "1"
+        and os.environ.get("FLAGQUANTUM_TEST_ASCEND_910C") != "1"
+    ):
         pytest.skip("requires the documented Ascend stack")
     pytest.importorskip("torch_fl")
     import torch
@@ -45,12 +48,12 @@ def test_ascend_flagtree_batched_gates_on_nondefault_stream(
     expected = fq.run(
         circuit,
         options=fq.ExecutionOptions(
-            mode="statevector", backend="pytorch", device="cpu"
+            method="statevector", backend="pytorch", device="cpu"
         ),
     ).state
     assert expected is not None
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="pytorch",
         device="flagos:0",
         precision="complex64",

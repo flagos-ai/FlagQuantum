@@ -113,7 +113,8 @@ def test_simulation_double_single_pauli_reduction_uses_split_tensors() -> None:
                 pytest.mark.gpu,
                 pytest.mark.distributed_accel,
                 pytest.mark.skipif(
-                    os.environ.get("FLAGQUANTUM_TEST_ASCEND") != "1",
+                    os.environ.get("FLAGQUANTUM_TEST_ASCEND") != "1"
+                    and os.environ.get("FLAGQUANTUM_TEST_ASCEND_910C") != "1",
                     reason="requires the documented Ascend Torch-FL stack",
                 ),
             ],

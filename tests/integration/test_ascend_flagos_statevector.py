@@ -18,7 +18,10 @@ REPLAY_TOLERANCE = 1e-6
 
 @pytest.fixture(scope="module")
 def runtime() -> tuple[Any, Any]:
-    if os.environ.get("FLAGQUANTUM_TEST_ASCEND") != "1":
+    if (
+        os.environ.get("FLAGQUANTUM_TEST_ASCEND") != "1"
+        and os.environ.get("FLAGQUANTUM_TEST_ASCEND_910C") != "1"
+    ):
         pytest.skip("requires the documented Ascend Torch-FL stack")
     pytest.importorskip("torch_fl")
     import torch
