@@ -58,3 +58,38 @@ Run the focused checks with:
 ```bash
 pytest tests/unit/test_tensor_stages.py tests/integration/test_cpu_vertical_slice.py
 ```
+
+## Replaying a local inference path
+
+For repeated execution on CUDA, capture a validated pair path once. Given a
+local tensor network plan with gradient-free complex CUDA tensors, use
+
+```python
+from flagquantum.runtime.executors.tensor_network.graph_replay import capture_pair_steps
+
+steps = plan.quality_greedy_path()
+graph = capture_pair_steps(plan.nodes, plan.output_labels, steps)
+result = graph.run(plan.nodes)
+packed = graph.pack(plan.nodes)
+again = graph.replay(packed)
+```
+
+The output axes follow the plan's output labels. Flatten a full state with
+`result.reshape(plan.bsz, -1)`. Every call returns independent storage.
+Use `run` with new node values in the same order, with identical names,
+labels, shapes, device and dtype. Use `replay` only with a snapshot packed
+for this layout. A snapshot does not reflect subsequent input edits.
+
+This opt-in inference path reuses the existing pair executor and the Compute
+graph adapter. It retains a private input buffer and graph storage until the
+handle is released. Use ordinary pair execution for training, changing
+topology, unsupported captures or single-use workloads. Keep capture and
+replay outside another CUDA capture.
+
+Run `PYTHONPATH=. python -m benchmarks.runners.tn.benchmark_path_scores --circuits-only --cuda`
+to measure the same path eagerly, with fresh packing, and with an existing
+snapshot. Replay includes the input copy and output clone. Capture time
+includes warmup. Per-call peak allocations exclude graph storage and the
+prepacked snapshot. The report separately records setup peak, retained
+allocations and the CUDA allocator's reservation change, which can include
+unused cached blocks.

@@ -214,3 +214,42 @@ def test_fused_circuit_execution(name: str, amplitude: bool) -> None:
     assert result.trials == 1057
     actual = _execute(plan, result)
     torch.testing.assert_close(actual, expected, atol=2e-6, rtol=2e-5)
+
+
+@pytest.mark.parametrize(
+    "name,amplitude", [("qaoa", False), ("qaoa", True), ("butterfly", False)]
+)
+def test_graph_replay_updates_inputs_and_keeps_prior_output(
+    name: str, amplitude: bool
+) -> None:
+    from dataclasses import replace
+
+    from benchmarks.runners.tn.circuit_path_execution import _workload
+    from flagquantum.runtime.executors.tensor_network.graph_replay import (
+        capture_pair_steps,
+    )
+    from flagquantum.simulation.tensor_network.stages import execute_pair_steps
+
+    device = torch.device("cuda")
+    plan, expected = _workload(name, amplitude, device)
+    steps = plan.device_multistart_path(device=device, repeats=32)
+    graph = capture_pair_steps(plan.nodes, plan.output_labels, steps)
+    snapshot = graph.pack(plan.nodes)
+    original = graph.replay(snapshot)
+    changed = list(plan.nodes)
+    changed[0] = replace(changed[0], tensor=changed[0].tensor.flip(-1))
+    reference = execute_pair_steps(changed, plan.output_labels, steps)
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        updated = graph.run(changed)
+        stream.synchronize()
+    torch.testing.assert_close(updated, reference, atol=2e-6, rtol=2e-5)
+    torch.testing.assert_close(original.reshape(-1), expected, atol=2e-6, rtol=2e-5)
+    assert updated.data_ptr() != original.data_ptr()
+    assert not torch.equal(original, updated)
+    torch.testing.assert_close(graph.replay(snapshot), original)
+    with pytest.raises(ValueError, match="packed"):
+        graph.replay(snapshot[:-1])
+    with pytest.raises(ValueError, match="packed"):
+        graph.replay(snapshot.requires_grad_())

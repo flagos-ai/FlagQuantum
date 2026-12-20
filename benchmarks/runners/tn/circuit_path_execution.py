@@ -95,6 +95,73 @@ def _execute(
     return execute_pair_steps(plan.nodes, plan.output_labels, result.steps).reshape(-1)
 
 
+def _measure_replay(
+    plan: TensorNetworkContractionPlan,
+    path: DeviceSearchResult,
+    oracle: torch.Tensor,
+    samples: int,
+) -> dict[str, Any]:
+    """Compare repeated execution of exactly the same steps with rotating order."""
+    from flagquantum.runtime.executors.tensor_network.graph_replay import (
+        capture_pair_steps,
+    )
+
+    torch.cuda.synchronize()
+    torch.cuda.reset_peak_memory_stats()
+    before = torch.cuda.memory_allocated()
+    reserved = torch.cuda.memory_reserved()
+    start = time.perf_counter_ns()
+    graph = capture_pair_steps(plan.nodes, plan.output_labels, path.steps)
+    torch.cuda.synchronize()
+    setup_ms = (time.perf_counter_ns() - start) / 1e6
+    setup_peak = torch.cuda.max_memory_allocated() - before
+    retained = torch.cuda.memory_allocated() - before
+    reserved_delta = torch.cuda.memory_reserved() - reserved
+    packed = graph.pack(plan.nodes)
+    torch.cuda.synchronize()
+    with_snapshot = torch.cuda.memory_allocated() - before
+
+    def run(mode: str) -> torch.Tensor:
+        if mode == "eager":
+            return _execute(plan, path)
+        if mode == "repack":
+            return graph.run(plan.nodes).reshape(-1)
+        return graph.replay(packed).reshape(-1)
+
+    modes = ("eager", "repack", "packed")
+    times: dict[str, list[float]] = {name: [] for name in modes}
+    peaks = dict.fromkeys(modes, 0)
+    errors = {}
+    for mode in modes:
+        output = run(mode)
+        torch.testing.assert_close(output, oracle, atol=2e-6, rtol=2e-5)
+        errors[mode] = (output - oracle).abs().max().item()
+        del output
+    for iteration in range(samples):
+        offset = iteration % len(modes)
+        for mode in modes[offset:] + modes[:offset]:
+            torch.cuda.synchronize()
+            torch.cuda.reset_peak_memory_stats()
+            initial = torch.cuda.memory_allocated()
+            start = time.perf_counter_ns()
+            output = run(mode)
+            torch.cuda.synchronize()
+            times[mode].append((time.perf_counter_ns() - start) / 1e6)
+            peaks[mode] = max(peaks[mode], torch.cuda.max_memory_allocated() - initial)
+            del output
+    return dict(
+        capture_ms=setup_ms,
+        capture_peak_bytes=setup_peak,
+        retained_bytes=retained,
+        allocator_reserved_delta_bytes=reserved_delta,
+        retained_with_snapshot_bytes=with_snapshot,
+        incremental_peak_bytes=peaks,
+        max_abs_error=errors,
+        median_ms={name: statistics.median(values) for name, values in times.items()},
+        raw_ms=times,
+    )
+
+
 @torch.no_grad()
 def measure_circuits(samples: int = 12) -> list[dict[str, Any]]:
     """Measure warmed path reuse, excluding statevector validation and planning."""
@@ -158,6 +225,9 @@ def measure_circuits(samples: int = 12) -> list[dict[str, Any]]:
                 output="amplitude_0x529a" if amplitude else "state",
                 samples=samples,
                 methods=rows,
+                fused_200ms_replay=_measure_replay(
+                    plan, paths["fused_200ms"], oracle, samples
+                ),
             )
         )
     return reports
