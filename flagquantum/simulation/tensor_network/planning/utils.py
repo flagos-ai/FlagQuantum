@@ -603,7 +603,8 @@ def parse_einsum_input(
         if constants is not None:
             # need to resolve constants arrays to their shape
             _shapes = tuple(
-                s.shape if i in constants else s for i, s in enumerate(arrays)
+                getattr(s, "shape", ()) if i in constants else s
+                for i, s in enumerate(arrays)
             )
         else:
             _shapes = arrays
@@ -618,7 +619,7 @@ def parse_einsum_input(
             # otherwise just need to convert list to tuple
             _shapes = tuple(_shapes)
     else:
-        _shapes = tuple(a.shape for a in arrays)
+        _shapes = tuple(getattr(a, "shape", ()) for a in arrays)
 
     # handle ellipsis expansions and compute output
     inputs, output = parse_equation_ellipses(eq, _shapes, tuples=tuples)

@@ -578,3 +578,11 @@ dynamic ranges, `strip_exponent=True, check_zero=True` returns a mantissa
 and base-10 exponent. The implementation names `native` and `cotengra`
 both select the local batch-matmul code. Compressed trees only estimate
 costs and order, matching the reference restriction on numerical execution.
+
+For direct evaluation import `einsum`, `einsum_expression`, `array_contract`,
+`array_contract_expression` or `ncon` from `array_interface`. The expression
+builders accept shapes or constant operands and reuse up to 4096 expressions
+for hashable paths and presets. Pass `cache=False` to rebuild an expression.
+Constant operands are bound outside that cache. Lazy constant folding uses
+autoray. Exponent-stripped expressions bind constants at execution time so
+that zero checks and the separate exponent remain available.
