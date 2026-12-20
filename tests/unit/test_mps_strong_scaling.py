@@ -1,0 +1,134 @@
+"""Check strong-scaling arithmetic and reject incomparable rank reports."""
+
+from dataclasses import asdict
+from typing import Any
+
+import pytest
+
+from benchmarks import mps_strong_scaling as scaling
+from benchmarks.mps_forward_parity import gates_for
+
+pytestmark = [pytest.mark.unit, pytest.mark.benchmark_contract]
+
+
+def _single() -> dict[str, Any]:
+    case = scaling.CASES[0]
+    count = len(gates_for(case))
+    return dict(
+        case=asdict(case),
+        world_size=1,
+        local_world_size=1,
+        node_count=1,
+        device_model="test",
+        torch_version="test",
+        backend="nccl",
+        placement="factorization",
+        cost_floor=0.25,
+        boundary_waves=True,
+        overlap_boundary_work=True,
+        inward_canonicalization=True,
+        distribution_semantics="single_device_fast_path",
+        validation_full_gathers=1,
+        scalability_claim_allowed=False,
+        release_gate_allowed=False,
+        samples_ms=[1.0, 2.0, 3.0, 4.0, 5.0],
+        median_ms=3.0,
+        original_gate_count=count,
+        routed_gate_count=count,
+        rank_ownership=[
+            dict(
+                rank=0,
+                local_rank=0,
+                node_rank=0,
+                sites=list(range(case.wires)),
+                bytes=1024,
+                peak_allocated_bytes=2048,
+                local_gates=count,
+                boundary_gates=0,
+                boundary_messages=0,
+                boundary_bytes=0,
+                sends_by_peer={},
+                p2p=dict(logical_tensor_count=0, logical_payload_bytes=0),
+            )
+        ],
+        memory=dict(
+            tensor_bytes_by_rank=[1024], torch_peak_allocated_bytes_by_rank=[2048]
+        ),
+        communication=dict(
+            p2p_by_scope={
+                key: dict(sends=0, payload_bytes=0)
+                for key in ("intra_node", "inter_node")
+            },
+            boundary_tensor_transfers=0,
+            boundary_payload_bytes=0,
+            p2p_sends_including_canonicalization=0,
+            p2p_payload_bytes_including_canonicalization=0,
+        ),
+        passed=True,
+        ownership_ok=True,
+        canonical_ok=True,
+        transport_ok=True,
+        canonical_center=case.wires // 2,
+        canonical_residual=0.0,
+        center_norm2=1.0,
+        norm2=1.0,
+        norm2_delta=0.0,
+        fidelity_vs_untruncated=1.0,
+        fidelity_vs_local=1.0,
+    )
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["sample", "memory", "count", "replica", "norm", "center", "schedule", "device"],
+)
+def test_scaling_rejects_unverified_records(bad: str) -> None:
+    row, base = _single(), _single()
+    case = scaling.CASES[0]
+    scaling._check(row, case, 1, base)
+    if bad == "sample":
+        row["samples_ms"][0] = float("nan")
+    elif bad == "memory":
+        row["memory"]["torch_peak_allocated_bytes_by_rank"] = [0]
+    elif bad == "count":
+        row["communication"]["boundary_tensor_transfers"] = 1
+    elif bad == "replica":
+        row["rank_ownership"][0]["sites"].append(0)
+    elif bad == "norm":
+        row["norm2_delta"] = 1e-2
+    elif bad == "center":
+        row["canonical_center"] = 0
+    elif bad == "schedule":
+        row["overlap_boundary_work"] = False
+    else:
+        row["device_model"] = "another"
+    with pytest.raises(ValueError):
+        scaling._check(row, case, 1, base)
+
+
+def test_series_requires_all_controls_and_reports_misses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reports = [[dict(median_ms=t) for _ in scaling.CASES] for t in (80, 45, 25, 15, 8)]
+    with pytest.raises(ValueError, match="three workloads"):
+        scaling.strong_series(reports[:3])
+    with pytest.raises(ValueError, match="three workloads"):
+        scaling.strong_series([r[1:] for r in reports])
+    monkeypatch.setattr(scaling, "_check", lambda *args: None)
+    rows = scaling.strong_series(reports)
+    assert rows[0]["target_met"] is None
+    assert rows[-4]["efficiency"] == pytest.approx(2 / 3)
+    assert rows[-4]["target_met"] is False
+    assert rows[-1]["efficiency"] == pytest.approx(0.625)
+    assert rows[-1]["target_met"] is True
+
+
+def test_gate_and_qr_traffic_follow_opposite_owners() -> None:
+    case = scaling.Case("ghz", 4, 1, 2)
+    gates = gates_for(case)
+    plan = ((0,), (1, 2), (3,))
+    expected, boundary = scaling._expected_sends(case, gates, plan, center=2)
+    # At each cut the initial site is two complex values and the returned
+    # site has four. Each end then sends a two-by-two QR factor to rank 1.
+    assert boundary == 2 * (16 + 32)
+    assert expected == [{"1": [2, 64]}, {"0": [1, 16], "2": [1, 32]}, {"1": [2, 48]}]

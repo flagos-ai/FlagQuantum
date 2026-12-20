@@ -1,0 +1,217 @@
+"""Audit fixed MPS forward series and compute per-circuit scaling diagnostics."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import statistics
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from benchmarks.mps_forward_parity import (
+    FIDELITY_TOL,
+    NORM_TOL,
+    SUITE,
+    Case,
+    Gate,
+    gates_for,
+)
+from benchmarks.mps_sharded_forward import ownership_check, peer_totals, plan_sites
+
+# Keep both low-parallelism controls alongside the deeper target circuit.
+CASES = (SUITE[0], SUITE[-2], SUITE[-1])
+_THRESHOLDS = {8: 0.70, 16: 0.60}
+Row = dict[str, Any]
+
+
+def _expected_sends(
+    case: Case, gates: list[Gate], plan: tuple[tuple[int, ...], ...], center: int
+) -> tuple[list[dict[str, list[int]]], int]:
+    """Replay zero-cutoff shapes, independently of measured traffic counters."""
+    owners = {q: r for r, sites in enumerate(plan) for q in sites}
+    widths = [1] * (case.wires + 1)
+    sends: list[dict[str, list[int]]] = [{} for _ in plan]
+
+    # Fixed single-sample complex64 reports. Boundary gates send the
+    # right site to the left owner, then return the updated right site.
+    def send(source: int, target: int, elements: int) -> int:
+        if source == target:
+            return 0
+        counts = sends[source].setdefault(str(target), [0, 0])
+        counts[0] += 1
+        counts[1] += 8 * elements
+        return 8 * elements
+
+    boundary = 0
+    for wires, _ in gates:
+        if len(wires) == 1:
+            continue
+        left, right = sorted(wires)
+        outer = 2 * widths[right + 1]
+        boundary += send(owners[right], owners[left], widths[right] * outer)
+        widths[right] = min(case.cap, 2 * widths[left], outer)
+        boundary += send(owners[left], owners[right], widths[right] * outer)
+    # Each inward QR sends its reduced triangular transfer across the cut.
+    for wire in range(center):
+        kept = min(2 * widths[wire], widths[wire + 1])
+        send(owners[wire], owners[wire + 1], kept * widths[wire + 1])
+        widths[wire + 1] = kept
+    for wire in range(case.wires - 1, center, -1):
+        kept = min(widths[wire], 2 * widths[wire + 1])
+        send(owners[wire], owners[wire - 1], kept * widths[wire])
+        widths[wire] = kept
+    return sends, boundary
+
+
+def _check(row: Row, case: Case, world: int, baseline: Row) -> None:
+    if row["case"] != asdict(case) or row["world_size"] != world:
+        raise ValueError("Mismatched workload or world size")
+    for key in (
+        "device_model",
+        "torch_version",
+        "placement",
+        "cost_floor",
+        "boundary_waves",
+        "overlap_boundary_work",
+        "inward_canonicalization",
+    ):
+        if row[key] != baseline[key]:
+            raise ValueError(f"Mismatched {key}")
+    local = row["local_world_size"]
+    if (
+        row["backend"] != "nccl"
+        or local < 1
+        or local * row["node_count"] != world
+        or row["distribution_semantics"]
+        != ("single_device_fast_path" if world == 1 else "sharded_across_ranks")
+        or row["placement"] != "factorization"
+        or row["validation_full_gathers"] != 1
+        or row["scalability_claim_allowed"]
+        or row["release_gate_allowed"]
+    ):
+        raise ValueError("Invalid topology or evidence class")
+    samples = row["samples_ms"]
+    if (
+        len(samples) < 5
+        or len(samples) != len(baseline["samples_ms"])
+        or any(not math.isfinite(v) or v <= 0 for v in samples)
+        or statistics.median(samples) != row["median_ms"]
+    ):
+        raise ValueError("Invalid timing samples")
+    gates = gates_for(case)
+    ranks = row["rank_ownership"]
+    plan = plan_sites(case, gates, world, cost_floor=row["cost_floor"])
+    if (
+        len(ranks) != world
+        or tuple(tuple(r["sites"]) for r in ranks) != plan
+        or row["original_gate_count"] != len(gates)
+        or row["routed_gate_count"] != len(gates)
+        or not ownership_check(ranks, case.wires, gates)
+    ):
+        raise ValueError("Invalid site ownership or gate counts")
+    sizes = row["memory"]["tensor_bytes_by_rank"]
+    peaks = row["memory"]["torch_peak_allocated_bytes_by_rank"]
+    if (
+        sizes != [r["bytes"] for r in ranks]
+        or peaks != [r["peak_allocated_bytes"] for r in ranks]
+        or any(
+            peak is None or peak < size for peak, size in zip(peaks, sizes, strict=True)
+        )
+    ):
+        raise ValueError("Invalid allocation counters")
+    if any(
+        (r["node_rank"], r["local_rank"]) != divmod(i, local)
+        for i, r in enumerate(ranks)
+    ):
+        raise ValueError("Rank placement does not match launcher topology")
+    center = case.wires // 2 if row["inward_canonicalization"] else case.wires - 1
+    expected, boundary_bytes = _expected_sends(case, gates, plan, center)
+    comm = row["communication"]
+    if (
+        expected != [r["sends_by_peer"] for r in ranks]
+        or boundary_bytes != comm["boundary_payload_bytes"]
+    ):
+        raise ValueError("Unexpected peer destinations or tensor sizes")
+    scopes = peer_totals(ranks)
+    transfers = sum(r["boundary_messages"] for r in ranks) // 2
+    if (
+        scopes != comm["p2p_by_scope"]
+        or transfers != comm["boundary_tensor_transfers"]
+        or sum(r["boundary_bytes"] for r in ranks) != 2 * comm["boundary_payload_bytes"]
+        or sum(s["sends"] for s in scopes.values()) != transfers + world - 1
+        or comm["p2p_sends_including_canonicalization"] != transfers + world - 1
+        or sum(s["payload_bytes"] for s in scopes.values())
+        != comm["p2p_payload_bytes_including_canonicalization"]
+        or (row["node_count"] > 1 and scopes["inter_node"]["sends"] == 0)
+    ):
+        raise ValueError("Invalid communication counters")
+    score = row["fidelity_vs_untruncated"]
+    if not (
+        all(
+            row[k] is True
+            for k in ("passed", "ownership_ok", "transport_ok", "canonical_ok")
+        )
+        and row["canonical_center"] == center
+        and 0 <= row["canonical_residual"] <= FIDELITY_TOL
+        and 0 <= row["norm2_delta"] <= NORM_TOL
+        and row["norm2"] > 0
+        and abs(row["center_norm2"] - row["norm2"]) <= NORM_TOL
+        and abs(row["norm2"] - baseline["norm2"]) <= NORM_TOL
+        and abs(row["fidelity_vs_local"] - 1) <= FIDELITY_TOL
+        and 0 <= score <= 1 + FIDELITY_TOL
+        and abs(score - baseline["fidelity_vs_untruncated"]) <= FIDELITY_TOL
+        and (
+            case.family != "ghz"
+            or (abs(score - 1) <= FIDELITY_TOL and abs(row["norm2"] - 1) <= NORM_TOL)
+        )
+    ):
+        raise ValueError("Invalid forward accuracy or canonicalization")
+
+
+def strong_series(reports: list[list[Row]]) -> list[Row]:
+    """Retain each source row and add ratios relative to the one-rank executor."""
+    if len(reports) not in (4, 5) or any(
+        len(report) != len(CASES) for report in reports
+    ):
+        raise ValueError(
+            "Expected 1, 2, 4, 8 and optionally 16 ranks with all three workloads"
+        )
+    output = []
+    for index, report in enumerate(reports):
+        world = 2**index
+        for case, row, base in zip(CASES, report, reports[0], strict=True):
+            _check(row, case, world, base)
+            speedup = base["median_ms"] / row["median_ms"]
+            efficiency = speedup / world
+            threshold = _THRESHOLDS.get(world)
+            output.append(
+                dict(
+                    row,
+                    scaling="strong",
+                    baseline_ms=base["median_ms"],
+                    speedup=speedup,
+                    efficiency=efficiency,
+                    efficiency_target=threshold,
+                    target_met=None if threshold is None else efficiency >= threshold,
+                    blockers=[
+                        "Forward timing series only. Capacity and weak scaling remain unverified."
+                    ],
+                )
+            )
+    return output
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reports", type=Path, nargs="+")
+    args = parser.parse_args()
+    rows = strong_series(
+        [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
+    )
+    print(json.dumps(rows, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

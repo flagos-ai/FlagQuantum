@@ -229,12 +229,18 @@ def cost_aware_mps_ownership(
 
 
 def gate_aligned_cost_aware_mps_ownership(
-    bond_dimensions: Sequence[int], world_size: int, *, alignment: int = 2
+    bond_dimensions: Sequence[int],
+    world_size: int,
+    *,
+    alignment: int = 2,
+    cost_floor: float = 0.0,
 ) -> tuple[tuple[int, ...], ...]:
     """Balance factorization work while keeping shard cuts gate-layer aligned."""
     n_qubits = len(tuple(bond_dimensions)) - 1
     if not 1 <= world_size <= n_qubits:
         raise ValueError("gate-aligned ownership requires 1 <= world_size <= n_qubits")
+    if not 0.0 <= cost_floor <= 1.0:
+        raise ValueError("cost_floor must be between zero and one")
     if alignment < 1:
         raise ValueError("alignment must be positive")
     if world_size == 1:
@@ -243,6 +249,10 @@ def gate_aligned_cost_aware_mps_ownership(
     if len(candidates) < world_size - 1:
         raise ValueError("not enough aligned cuts for the requested world size")
     weights = mps_factorization_site_costs(bond_dimensions)
+    # Small factorizations still incur launch and gate dispatch costs.
+    if cost_floor:
+        minimum = round(max(weights) * cost_floor)
+        weights = tuple(max(minimum, weight) for weight in weights)
     prefix = [0]
     for weight in weights:
         prefix.append(prefix[-1] + int(weight))

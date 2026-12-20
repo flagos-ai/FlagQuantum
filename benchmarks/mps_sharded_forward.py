@@ -39,6 +39,7 @@ from flagquantum.runtime.executors.mps.state import (
     initial_mps_ownership,
 )
 from flagquantum.runtime.executors.mps.transport import (
+    forward_sends_by_peer,
     mps_p2p_stats,
     reset_mps_p2p_stats,
 )
@@ -104,7 +105,7 @@ def make_circuit(case: Case, gates: list[Gate], device: torch.device) -> fq.Circ
 
 
 def plan_sites(
-    case: Case, gates: list[Gate], world_size: int
+    case: Case, gates: list[Gate], world_size: int, *, cost_floor: float = 0.0
 ) -> tuple[tuple[int, ...], ...]:
     """Estimate final bond shapes without inspecting numerical tensor values."""
     widths = [1] * (case.wires + 1)
@@ -115,7 +116,9 @@ def plan_sites(
         if right != left + 1:
             raise ValueError("Site planning requires adjacent gates")
         widths[right] = min(case.cap, 2 * widths[left], 2 * widths[right + 1])
-    return gate_aligned_cost_aware_mps_ownership(widths, world_size, alignment=1)
+    return gate_aligned_cost_aware_mps_ownership(
+        widths, world_size, alignment=1, cost_floor=cost_floor
+    )
 
 
 def boundary_waves(
@@ -148,6 +151,39 @@ def boundary_waves(
     return ordered
 
 
+def peer_totals(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
+    """Classify each P2P send once, using the launcher placement."""
+    totals = {
+        scope: dict(sends=0, payload_bytes=0) for scope in ("intra_node", "inter_node")
+    }
+    for row in rows:
+        sends = size = 0
+        for key, (count, payload) in row["sends_by_peer"].items():
+            peer = int(key)
+            if (
+                not 0 <= peer < len(rows)
+                or peer == row["rank"]
+                or count <= 0
+                or payload <= 0
+            ):
+                raise ValueError("Invalid MPS peer or payload")
+            scope = (
+                "intra_node"
+                if row["node_rank"] == rows[peer]["node_rank"]
+                else "inter_node"
+            )
+            totals[scope]["sends"] += count
+            totals[scope]["payload_bytes"] += payload
+            sends += count
+            size += payload
+        if (
+            sends != row["p2p"]["logical_tensor_count"]
+            or size != row["p2p"]["logical_payload_bytes"]
+        ):
+            raise ValueError("Per-peer send totals disagree with transport counters")
+    return totals
+
+
 @torch.no_grad()
 def measure(
     case: Case,
@@ -157,21 +193,31 @@ def measure(
     weighted: bool = False,
     waves: bool = False,
     overlap: bool = False,
+    inward: bool = False,
+    cost_floor: float = 0.0,
 ) -> dict[str, Any] | None:
+    if cost_floor and not weighted:
+        raise ValueError("cost_floor requires weighted placement")
     original = gates_for(case)
     source = make_circuit(case, original, device)
     centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
     gates = routed(original, centered=centered)
-    ownership = plan_sites(case, gates, dist.get_world_size()) if weighted else None
+    ownership = (
+        plan_sites(case, gates, dist.get_world_size(), cost_floor=cost_floor)
+        if weighted
+        else None
+    )
     if waves:
         gates = boundary_waves(
             gates, ownership or initial_mps_ownership(case.wires, dist.get_world_size())
         )
     ir = make_circuit(case, gates, device).to_ir()
     samples = []
+    peaks: list[int] = []
     for iteration in range(repeats + 1):
         if device.type == "cuda":
             torch.cuda.synchronize(device)
+            torch.cuda.reset_peak_memory_stats(device)
         reset_mps_p2p_stats()
         dist.barrier()
         start = time.perf_counter()
@@ -183,12 +229,14 @@ def measure(
             rebalance_threshold=float("inf"),
             site_ownership=ownership,
             overlap_boundary_work=overlap,
+            inward_canonicalization=inward,
         )
         if device.type == "cuda":
             torch.cuda.synchronize(device)
-        duration = torch.tensor(
-            (time.perf_counter() - start) * 1000, device=device, dtype=torch.float64
-        )
+        elapsed = (time.perf_counter() - start) * 1000
+        if iteration and device.type == "cuda":
+            peaks.append(torch.cuda.max_memory_allocated(device))
+        duration = torch.tensor(elapsed, device=device, dtype=torch.float64)
         dist.all_reduce(duration, op=dist.ReduceOp.MAX)
         if iteration:
             samples.append(duration.item())
@@ -199,6 +247,14 @@ def measure(
         all_gather_json(
             dict(
                 rank=state.rank,
+                local_rank=int(
+                    os.environ.get("LOCAL_RANK", state.rank % result.local_world_size)
+                ),
+                node_rank=int(
+                    os.environ.get("GROUP_RANK", state.rank // result.local_world_size)
+                ),
+                peak_allocated_bytes=max(peaks, default=None),
+                sends_by_peer=forward_sends_by_peer(),
                 sites=sorted(state.local_tensors),
                 bytes=sum(
                     x.numel() * x.element_size() for x in state.local_tensors.values()
@@ -234,10 +290,19 @@ def measure(
     else:
         score = fidelity(actual, expanded(case.wires, original, device))
     ownership_ok = ownership_check(rows, case.wires, gates)
+    center = case.wires // 2 if inward else case.wires - 1
+    canonical = result.canonicalization
+    canonical_ok = (
+        canonical.center == center
+        and canonical.residual <= FIDELITY_TOL
+        and len(canonical.state_norms) == 1
+        and abs(canonical.state_norms[0] - norm) <= NORM_TOL
+    )
     # Both participants report the two boundary payloads. The transport
     # counts each send once, plus one QR transfer per cut in the final sweep.
     transfers = sum(r["boundary_messages"] for r in rows) // 2
     sends = sum(r["p2p"]["logical_tensor_count"] for r in rows)
+    by_scope = peer_totals(rows)
     transport_ok = sends == transfers + state.world_size - 1
     exact = (
         case.family == "ghz"
@@ -247,6 +312,7 @@ def measure(
     passed = (
         ownership_ok
         and transport_ok
+        and canonical_ok
         and abs(overlap_score - 1) <= FIDELITY_TOL
         and norm_delta <= NORM_TOL
         and (
@@ -257,6 +323,12 @@ def measure(
     return dict(
         case=asdict(case),
         boundary_waves=waves,
+        cost_floor=cost_floor,
+        inward_canonicalization=inward,
+        canonical_ok=canonical_ok,
+        canonical_center=canonical.center,
+        canonical_residual=canonical.residual,
+        center_norm2=canonical.state_norms[0],
         overlap_boundary_work=overlap,
         placement="factorization" if weighted else "uniform",
         device=str(device),
@@ -272,8 +344,14 @@ def measure(
         rank_ownership=rows,
         ownership_ok=ownership_ok,
         transport_ok=transport_ok,
-        memory=dict(tensor_bytes_by_rank=result.rank_tensor_bytes),
+        memory=dict(
+            tensor_bytes_by_rank=result.rank_tensor_bytes,
+            torch_peak_allocated_bytes_by_rank=[
+                r["peak_allocated_bytes"] for r in rows
+            ],
+        ),
         communication=dict(
+            p2p_by_scope=by_scope,
             boundary_payload_bytes=sum(r["boundary_bytes"] for r in rows) // 2,
             boundary_tensor_transfers=transfers,
             p2p_sends_including_canonicalization=sends,
@@ -306,11 +384,15 @@ def main() -> None:
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--cases", nargs="+", choices=list(CASES), required=True)
     parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--inward", action="store_true")
+    parser.add_argument("--cost-floor", type=float, default=0.0)
     parser.add_argument("--overlap", action="store_true")
     parser.add_argument("--waves", action="store_true")
     parser.add_argument("--weighted", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if not 0 <= args.cost_floor <= 1 or (args.cost_floor and not args.weighted):
+        parser.error("Use --cost-floor in [0,1] with --weighted")
     if args.repeats < 1:
         parser.error("Positive repetitions required")
     for key in list(os.environ):
@@ -334,6 +416,8 @@ def main() -> None:
                 weighted=args.weighted,
                 waves=args.waves,
                 overlap=args.overlap,
+                inward=args.inward,
+                cost_floor=args.cost_floor,
             )
             if row is not None:
                 rows.append(row)

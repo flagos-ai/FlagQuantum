@@ -161,3 +161,21 @@ def test_canonicalization_reports_each_counter_in_its_own_column(
     assert len(metrics.state_norms) == state.bsz
     assert all(value > 0.0 for value in metrics.state_norms)
     assert metrics.residual >= 0.0
+
+
+@pytest.mark.parametrize("center", range(N_WIRES))
+@torch.no_grad()
+def test_inward_sweep_preserves_state(process_group: None, center: int) -> None:
+    state = _owned_state()
+    vector = MPSState(list(state.local_tensors.values())).to_statevector()
+    metrics = canonicalize_rank_owned_mps(state, center=center, inward=True)
+    assert metrics.center == center
+    assert metrics.residual < 1e-12
+    assert metrics.state_norms == pytest.approx((1.0,))
+    assert metrics.messages_by_rank == (ACCOUNTING_MESSAGES,)
+    torch.testing.assert_close(
+        MPSState(list(state.local_tensors.values())).to_statevector(),
+        vector,
+        atol=1e-12,
+        rtol=1e-12,
+    )

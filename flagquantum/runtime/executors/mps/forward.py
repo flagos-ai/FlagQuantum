@@ -68,6 +68,7 @@ def execute_torch_distributed_mps_forward(
     rebalance_threshold: float = 1.5,
     site_ownership: Sequence[Sequence[int]] | None = None,
     canonical_center: int | None = None,
+    inward_canonicalization: bool = False,
     global_error_budget: float | None = None,
     error_budget_policy: str = "enforce",
     truncation_gradient_policy: str = "unsupported",
@@ -92,6 +93,12 @@ def execute_torch_distributed_mps_forward(
         )
     if compile_site_kernels and rebalance_threshold != float("inf"):
         raise ValueError("compiled site buckets require rebalance_threshold=inf")
+    if inward_canonicalization and (
+        torch.is_grad_enabled() or truncation_gradient_policy != "unsupported"
+    ):
+        raise ValueError(
+            "Inward canonicalization requires no-gradient forward execution"
+        )
     if overlap_boundary_work and (
         compile_site_kernels
         or torch.is_grad_enabled()
@@ -345,7 +352,11 @@ def execute_torch_distributed_mps_forward(
         layer_start=len(ir.instructions),
         layer_end=len(ir.instructions),
     )
-    canonicalization = canonicalize_rank_owned_mps(state, center=canonical_center)
+    if inward_canonicalization and canonical_center is None:
+        canonical_center = state.n_qubits // 2
+    canonicalization = canonicalize_rank_owned_mps(
+        state, center=canonical_center, inward=inward_canonicalization
+    )
     bond_dimensions = global_mps_bond_dimensions(state)
     gathered_records = all_gather_json(local_truncation_records)
     truncation_records = tuple(

@@ -16,12 +16,12 @@ from benchmarks.mps_sharded_forward import measure
 pytestmark = pytest.mark.integration
 
 
-def _worker(rank: int, rendezvous: str) -> None:
+def _worker(rank: int, rendezvous: str, world: int) -> None:
     torch.set_num_threads(1)
     dist.init_process_group(
         "gloo",
         rank=rank,
-        world_size=2,
+        world_size=world,
         init_method=rendezvous,
         timeout=timedelta(seconds=45),
     )
@@ -31,19 +31,51 @@ def _worker(rank: int, rendezvous: str) -> None:
             Case("brickwork", 10, 8, 4),
             Case("random", 8, 6, 4, 777),
         ):
-            result = measure(
-                case, torch.device("cpu"), 1, weighted=True, waves=True, overlap=True
-            )
-            if rank:
-                assert result is None
-                continue
-            assert result is not None and result["passed"]
-            assert result["distribution_semantics"] == "sharded_across_ranks"
-            assert result["communication"]["boundary_payload_bytes"] > 0
-            assert not result["scalability_claim_allowed"]
-            if case.family == "brickwork":
-                assert result["fidelity_vs_untruncated"] < 0.999
-                assert result["rank_ownership"][1]["p2p"]["overlap_work_seconds"] > 0
+            for inward in (False, True):
+                result = measure(
+                    case,
+                    torch.device("cpu"),
+                    1,
+                    weighted=True,
+                    waves=True,
+                    overlap=True,
+                    inward=inward,
+                    cost_floor=0.25 if inward else 0.0,
+                )
+                if rank:
+                    assert result is None
+                    continue
+                assert result is not None and result["passed"]
+                assert result["canonical_ok"]
+                assert result["canonical_center"] == (
+                    case.wires // 2 if inward else case.wires - 1
+                )
+                assert result["canonical_residual"] <= 1e-5
+                assert result["center_norm2"] == pytest.approx(
+                    result["norm2"], abs=1e-4
+                )
+                assert result["distribution_semantics"] == "sharded_across_ranks"
+                assert result["communication"]["boundary_payload_bytes"] > 0
+                assert (
+                    result["memory"]["torch_peak_allocated_bytes_by_rank"]
+                    == [None] * world
+                )
+                comm = result["communication"]
+                assert comm["p2p_by_scope"]["inter_node"] == dict(
+                    sends=0, payload_bytes=0
+                )
+                assert (
+                    comm["p2p_by_scope"]["intra_node"]["payload_bytes"]
+                    == comm["p2p_payload_bytes_including_canonicalization"]
+                )
+                assert not result["scalability_claim_allowed"]
+                if case.family == "brickwork":
+                    assert result["fidelity_vs_untruncated"] < 0.999
+                    if world == 2:
+                        assert (
+                            result["rank_ownership"][1]["p2p"]["overlap_work_seconds"]
+                            > 0
+                        )
     finally:
         dist.destroy_process_group()
 
@@ -51,10 +83,16 @@ def _worker(rank: int, rendezvous: str) -> None:
 @pytest.mark.skipif(
     not dist.is_available() or not dist.is_gloo_available(), reason="Gloo required"
 )
+@pytest.mark.parametrize("world", [2, 3])
 def test_sharded_forward_parity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, world: int
 ) -> None:
     monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "auto")
     monkeypatch.delenv("FQ_MPS_FIXED_RANK_QR", raising=False)
-    monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")
-    mp.spawn(_worker, args=((tmp_path / "rendezvous").as_uri(),), nprocs=2, join=True)
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", str(world))
+    mp.spawn(
+        _worker,
+        args=((tmp_path / "rendezvous").as_uri(), world),
+        nprocs=world,
+        join=True,
+    )

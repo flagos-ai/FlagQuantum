@@ -54,6 +54,7 @@ _MPS_P2P_BUFFER_POOL: dict[tuple[str, int | None, torch.dtype, int], torch.Tenso
 _MPS_STATIC_DESCRIPTOR_CACHE: dict[
     tuple[int, int, int], tuple[int, tuple[int, ...], torch.dtype]
 ] = {}
+_FORWARD_SENDS: dict[int, tuple[int, int]] = {}
 _MPS_P2P_STATS: dict[str, float | int] = {
     "physical_message_count": 0,
     "logical_tensor_count": 0,
@@ -72,8 +73,14 @@ _MPS_P2P_STATS: dict[str, float | int] = {
 
 
 def reset_mps_p2p_stats() -> None:
+    _FORWARD_SENDS.clear()
     for key in tuple(_MPS_P2P_STATS):
         _MPS_P2P_STATS[key] = 0.0 if "seconds" in key else 0
+
+
+def forward_sends_by_peer() -> dict[int, tuple[int, int]]:
+    """Return dynamic tensor sends and payload bytes by destination."""
+    return _FORWARD_SENDS.copy()
 
 
 def mps_p2p_stats() -> dict[str, float | int]:
@@ -207,6 +214,8 @@ def _send_tensor_p2p(
     tensor: torch.Tensor, *, dst: int, sequence: int | None = None
 ) -> None:
     tensor = tensor.contiguous()
+    count, size = _FORWARD_SENDS.get(dst, (0, 0))
+    _FORWARD_SENDS[dst] = (count + 1, size + tensor.numel() * tensor.element_size())
     _MPS_P2P_STATS["logical_tensor_count"] += 1
     _MPS_P2P_STATS["logical_payload_bytes"] += tensor.numel() * tensor.element_size()
     descriptor = torch.tensor(
@@ -538,6 +547,7 @@ def _recv_tensor_async_p2p(*, src: int, reference: torch.Tensor) -> torch.Tensor
 
 __all__ = (
     "clear_mps_static_descriptor_cache",
+    "forward_sends_by_peer",
     "mps_p2p_stats",
     "mps_static_descriptor_cache_entries",
     "reset_mps_p2p_stats",

@@ -104,7 +104,7 @@ def _local_mixed_residual(state: RankOwnedMPSState, center: int) -> float:
 
 
 def canonicalize_rank_owned_mps(
-    state: Any, *, center: int | None = None
+    state: Any, *, center: int | None = None, inward: bool = False
 ) -> MPSCanonicalizationMetrics:
     """Move a sharded MPS center using local QR and boundary transfer matrices."""
 
@@ -112,7 +112,11 @@ def canonicalize_rank_owned_mps(
     if not 0 <= target < state.n_qubits:
         raise ValueError(f"canonical center must be in [0, {state.n_qubits - 1}]")
     local_messages = local_bytes = local_temporary = 0
-    for wire in range(state.n_qubits - 1):
+    # An inward sweep never touches the far side of the center. Ranks
+    # there can immediately start the opposite sweep. Only the center
+    # consumes both transfers, in deterministic left-then-right order.
+    left_stop = target if inward else state.n_qubits - 1
+    for wire in range(left_stop):
         messages, byte_count, temporary = _left_step(state, wire)
         local_messages += messages
         local_bytes += byte_count

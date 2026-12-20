@@ -98,3 +98,44 @@ def test_wave_order_respects_dependencies() -> None:
         boundary_waves([((0, 3), torch.eye(4))], ownership)
     with pytest.raises(ValueError, match="adjacent"):
         plan_sites(case, [((0, 3), torch.eye(4))], 4)
+
+
+def test_cost_floor_preserves_coverage_and_limits_edge_load() -> None:
+    from benchmarks.mps_sharded_forward import plan_sites
+
+    case = Case("brickwork", 64, 16, 64)
+    gates = gates_for(case)
+    default = plan_sites(case, gates, 8)
+    assert default == plan_sites(case, gates, 8, cost_floor=0.0)
+    adjusted = plan_sites(case, gates, 8, cost_floor=0.25)
+    assert len(adjusted) == 8 and all(adjusted)
+    assert [q for part in adjusted for q in part] == list(range(case.wires))
+    assert max(map(len, adjusted)) < max(map(len, default))
+    assert all(len(part) == 8 for part in plan_sites(case, gates, 8, cost_floor=1.0))
+    for bad in (float("nan"), -0.1, 1.1):
+        with pytest.raises(ValueError, match="cost_floor"):
+            plan_sites(case, gates, 8, cost_floor=bad)
+
+
+def test_topology_uses_send_direction_and_checks_payloads() -> None:
+    from benchmarks.mps_sharded_forward import peer_totals
+
+    rows = [
+        dict(
+            rank=rank,
+            node_rank=rank // 2,
+            sends_by_peer={str((rank + 1) % 4): [1, 24]},
+            p2p=dict(logical_tensor_count=1, logical_payload_bytes=24),
+        )
+        for rank in range(4)
+    ]
+    totals = peer_totals(rows)
+    assert (
+        totals["inter_node"] == totals["intra_node"] == dict(sends=2, payload_bytes=48)
+    )
+    rows[0]["sends_by_peer"] = {"1": [1, 20]}
+    with pytest.raises(ValueError, match="transport counters"):
+        peer_totals(rows)
+    rows[0]["sends_by_peer"] = {"0": [1, 24]}
+    with pytest.raises(ValueError, match="Invalid MPS peer"):
+        peer_totals(rows)

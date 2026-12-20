@@ -104,3 +104,54 @@ work. Gloo performs the same preparation serially for correctness testing.
 The timer `overlap_work_seconds` measures time spent preparing the pair,
 not time saved. A local preparation failure is propagated after draining
 the peer's payload.
+
+### Inward canonicalization and placement
+
+For eager forward measurements, `--weighted --cost-floor 0.25` charges
+every site at least a quarter of the largest site cost before placing
+contiguous cuts. This models the launch cost of small factorizations.
+The default floor is zero. The option requires weighted placement.
+
+`--inward` selects an opt-in no-gradient sweep. Each end sends QR
+transfers toward the center at wire `n_qubits // 2`. Ranks on the right
+skip the left sweep and can start immediately. The center receives the
+left transfer first. Every cut carries one transfer. An explicit
+`canonical_center` in the internal executor overrides the midpoint.
+Without this option the executor retains its original full left sweep.
+The gauge can differ, so the benchmark checks state overlap, squared
+norm, canonical residual and the norm represented by the center.
+
+For a fixed forward strong-scaling series, repeat the following with
+1, 2, 4 and 8 ranks and separate outputs. Use the slowest rank per
+iteration and the median of five measured iterations. Compare against
+both the same executor on one rank and the optimized local path.
+
+```bash
+torchrun --standalone --nproc-per-node=8 -m benchmarks.mps_sharded_forward \
+  --device cuda --weighted --cost-floor 0.25 --waves --overlap --inward \
+  --cases ghz-64-1-2-302 brickwork-32-14-32-302 brickwork-64-16-64-302 \
+  --repeats 5 --output ranks8.json
+```
+
+Per-rank CUDA peak allocation covers PyTorch allocations during measured
+forward iterations, including live inputs. It excludes validation gathers,
+warmup and allocations outside the PyTorch allocator. CPU peaks are null.
+Point-to-point payloads include final canonicalization and count each
+sender once, split by launcher node rank. Descriptors, collectives and
+wire-level protocol overhead are excluded. These are forward diagnostics
+only. They do not establish capacity, training or release qualification.
+
+Run the offline strong-scaling check on raw JSON files in rank order.
+An optional fifth file supplies the 16-rank run.
+
+```bash
+python -m benchmarks.mps_strong_scaling ranks1.json ranks2.json ranks4.json ranks8.json
+```
+
+The checker requires the same three circuits and scheduling options across
+the series. It reconstructs bond sizes, traffic by destination and transfer
+counts for single-sample complex64 execution, then checks timing medians,
+memory, placement and accuracy. Invalid inputs fail validation. A valid
+series can still miss the efficiency targets. See `target_met` on each
+8-rank and 16-rank row. This tool reports diagnostics without promoting
+release or scalability claims.
