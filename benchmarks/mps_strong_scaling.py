@@ -376,6 +376,13 @@ def _check(
         or (narrow_jacobi and (cpu_diagnostic or not row.get("shard_streams")))
     ):
         raise ValueError("Mismatched or unsupported narrow_jacobi")
+    controlled_projection = row.get("controlled_projection", False)
+    if (
+        type(controlled_projection) is not bool
+        or controlled_projection is not baseline.get("controlled_projection", False)
+        or (controlled_projection and (cpu_diagnostic or not row.get("shard_streams")))
+    ):
+        raise ValueError("Mismatched or unsupported controlled_projection")
     gram_graphs = row.get("gram_graphs", False)
     if (
         type(gram_graphs) is not bool
@@ -642,6 +649,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "fused_report",
         "refine_projection",
         "narrow_jacobi",
+        "controlled_projection",
         "gram_graphs",
         "full_balance",
         "chain_graphs",

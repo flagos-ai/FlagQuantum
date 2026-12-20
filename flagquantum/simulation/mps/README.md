@@ -175,6 +175,41 @@ ordering, convergence, energy and truncation guards use the same
 thresholds as the square implementation. Rejected groups retain the
 existing fallback.
 
+### Reduced solve for control-diagonal gates
+
+With sharded streams active, `FQ_MPS_CONTROLLED_PROJECTION=1` enables an
+experimental balanced split for a pair with outer dimensions 64 and
+incoming bond 32 at cap 64. It is off by default. This requires a
+complex64 CUDA forward with gradients disabled, zero cutoff, GESVD policy,
+full projection eligibility and a default stream. The group may contain
+one to five independent pairs. The first site is the control. The device
+checks both off-diagonal 2 by 2 blocks of the actual operator on each
+call, including boundary overrides. A repeated shape does not imply a
+repeated operator.
+
+Group the rows of the 128 by 128 pair A by control bit. Up to this row
+permutation, A equals diag(X0, X1) Z, where Xj is the corresponding
+64 by 32 slice of the left site and Z stacks both transformed right sites.
+The rank is at most 64. Compute upper Cholesky factors Rj of Xjᴴ Xj and
+form B = diag(R0, R1) Z. Since Aᴴ A = Bᴴ B, diagonalizing the 64 by 64
+matrix B Bᴴ recovers the nonzero right singular directions. Recover the
+left factor from A and the balanced right factor. All 64 singular
+directions must be separated from zero. The other 64 vanish by the rank
+bound, so the reported discarded weight is zero and the gap equals the
+last retained singular value.
+
+The calculation uses complex128 until final storage. It checks Cholesky
+status, energy, eigenpair residual, ordering, both factor Grams and
+reconstruction before and after rounding. If any member fails, retry the
+original contraction and split for the entire group. Each thread caches
+at most six graph pairs keyed by device, group size and number of gate
+matrices. Full caches keep the existing path for unseen signatures.
+Outputs have independent storage across calls.
+
+Use `--controlled-projection` with `--streams` or replace case selection
+with `--compare-controlled-projection` for the fixed four-round test.
+The reported policy does not imply the circuit had eligible pairs.
+
 ### Narrow edge splits on sharded forwards
 
 With shard streams enabled, `FQ_MPS_NARROW_JACOBI=1` tries a four-warp

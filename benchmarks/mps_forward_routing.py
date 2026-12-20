@@ -42,6 +42,7 @@ _OPTIONAL_MODES = (
     "fused_report",
     "refine_projection",
     "narrow_jacobi",
+    "controlled_projection",
     "gram_graphs",
     "full_balance",
     "chain_graphs",

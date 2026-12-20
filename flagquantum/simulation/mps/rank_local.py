@@ -12,6 +12,7 @@ from flagquantum.core.ir.circuit import Instruction
 
 from ..gate_matrix import gate_matrix
 from ..kernels.dispatch import _opt_in_environment_flag
+from .controlled_projection import try_controlled_projection
 from .factorization import _split_pair_matrix, _split_pair_matrix_bucket
 from .models import MPSConfig, MpsSplitInfo
 from .two_site_dispatch import (
@@ -106,6 +107,10 @@ def _apply_rank_bucket(
     right = torch.cat([pair[1] for pair in sites])
     count, rows, _, bond = left.shape
     cols = right.shape[-1]
+    if (rows, bond, cols) == (64, 32, 64):
+        compact = try_controlled_projection(left, right, gates, config)
+        if compact is not None:
+            return compact
     if (
         min(rows, bond, cols) >= 16
         and (impl := _mps_two_site_implementation(left, gates, right)) is not None
@@ -187,6 +192,10 @@ def apply_two_mps_tensors_with_info(
             and matrix.shape in ((4, 4), (1, 4, 4))
             and max(left.shape[1], left.shape[3], right.shape[3]) <= 64
         ):
+            if left.shape[1:] == (64, 2, 32) and right.shape[3] == 64:
+                compact = try_controlled_projection(left, right, matrix, config)
+                if compact is not None:
+                    return compact[0]
             if (
                 min(left.shape[1], left.shape[3], right.shape[3]) >= 16
                 and (impl := _mps_two_site_implementation(left, matrix, right))

@@ -140,10 +140,10 @@ def test_partial_projection_preserves_shard_order(
     project = wide_projection._project
 
     def record(
-        matrix: torch.Tensor, cap: int, *, replay: bool = False
+        matrix: torch.Tensor, cap: int, **options: bool
     ) -> wide_projection._WideSplit | None:
         calls.append(len(matrix))
-        return project(matrix, cap, replay=replay)
+        return project(matrix, cap, **options)
 
     monkeypatch.setattr(wide_projection, "_project", record)
     instructions = [Instruction("cx", (2 * i, 2 * i + 1)) for i in range(count)]
@@ -192,3 +192,49 @@ def test_shared_cx_requires_native_operators_and_preserves_override() -> None:
     torch.testing.assert_close(
         _shard_gate_matrices(gates, left, None), torch.stack([cx, identity])
     )
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@torch.no_grad()
+def test_controlled_projection_rechecks_boundary_override(monkeypatch):
+    from flagquantum.simulation.mps import rank_local
+
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_PROJECTION", "1")
+    calls = []
+    original = rank_local.try_controlled_projection
+
+    def record(*args):
+        result = original(*args)
+        calls.append(result is not None)
+        return result
+
+    monkeypatch.setattr(rank_local, "try_controlled_projection", record)
+    gates = [Instruction("cx", (0, 1)), Instruction("cx", (2, 3))]
+    gen = torch.Generator().manual_seed(561)
+    sites = [
+        tuple(
+            (torch.randn(1, *shape, generator=gen, dtype=torch.complex64) / 8).cuda()
+            for shape in ((64, 2, 32), (32, 2, 64))
+        )
+        for _ in gates
+    ]
+    cfg = MPSConfig(max_bond=64)
+    cx = torch.eye(4, dtype=torch.complex64, device="cuda")[[0, 1, 3, 2]]
+    swap = torch.eye(4, dtype=torch.complex64, device="cuda")[[0, 2, 1, 3]]
+    for override in (cx, swap, cx):
+        results = rank_local._apply_rank_bucket(
+            gates, sites, cfg, first_matrix=override
+        )
+        for (a, b, info), (left, right), op in zip(
+            results, sites, (override, cx), strict=True
+        ):
+            m = left.flatten(1, 2).cdouble() @ right.flatten(2).cdouble()
+            m = (op.cdouble() @ m.reshape(64, 4, 64)).reshape(128, 128)
+            u, s, vh = torch.linalg.svd(m, full_matrices=False, driver="gesvd")
+            expected = (u[:, :64] * s[:64]) @ vh[:64]
+            actual = a.reshape(128, 64).cdouble() @ b.reshape(64, 128).cdouble()
+            assert info["rank"] == 64
+            assert (actual - expected).norm() / m.norm() < 1e-4
+    assert calls == [True, False, True]

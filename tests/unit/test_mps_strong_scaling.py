@@ -415,7 +415,14 @@ def test_fused_reports_require_shared_planned_exchange(mode):
 
 @pytest.mark.parametrize("mode", [1, None, True])
 @pytest.mark.parametrize(
-    "key", ["full_balance", "narrow_jacobi", "gram_graphs", "refine_projection"]
+    "key",
+    [
+        "full_balance",
+        "narrow_jacobi",
+        "controlled_projection",
+        "gram_graphs",
+        "refine_projection",
+    ],
 )
 def test_projection_modes_require_matching_cuda_streams(mode, key):
     row = {**_single(), key: mode}

@@ -641,6 +641,9 @@ def measure(
             fused_report=_opt_in_environment_flag("FQ_MPS_FUSED_REPORT"),
             refine_projection=_opt_in_environment_flag("FQ_MPS_REFINE_PROJECTION"),
             narrow_jacobi=_opt_in_environment_flag("FQ_MPS_NARROW_JACOBI"),
+            controlled_projection=_opt_in_environment_flag(
+                "FQ_MPS_CONTROLLED_PROJECTION"
+            ),
             gram_graphs=_opt_in_environment_flag("FQ_MPS_GRAM_GRAPHS"),
             full_balance=_opt_in_environment_flag("FQ_MPS_FULL_BALANCE"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
@@ -743,6 +746,16 @@ def main() -> None:
         "--narrow-jacobi",
         action="store_true",
         help="Try Triton Jacobi on narrow full-rank shard splits.",
+    )
+    selection.add_argument(
+        "--compare-controlled-projection",
+        action="store_true",
+        help="Compare full and rank-reduced splits on the fixed suite.",
+    )
+    parser.add_argument(
+        "--controlled-projection",
+        action="store_true",
+        help="Try smaller solves on control-diagonal gates at bond 32.",
     )
     selection.add_argument(
         "--compare-gram-graphs",
@@ -888,6 +901,12 @@ def main() -> None:
     for requested, key, off, on in (
         (args.compare_refine_projection, "refine_projection", "double", "refined"),
         (args.compare_narrow_jacobi, "narrow_jacobi", "standard", "narrow"),
+        (
+            args.compare_controlled_projection,
+            "controlled_projection",
+            "full",
+            "compact",
+        ),
         (args.compare_gram_graphs, "gram_graphs", "eager", "captured"),
         (args.compare_full_balance, "full_balance", "gap", "balance"),
         (args.compare_fused_report, "fused_report", "separate", "fused"),
@@ -988,6 +1007,10 @@ def main() -> None:
         if not args.streams:
             parser.error("--narrow-jacobi requires --streams")
         os.environ["FQ_MPS_NARROW_JACOBI"] = "1"
+    if args.controlled_projection:
+        if not args.streams:
+            parser.error("--controlled-projection requires --streams")
+        os.environ["FQ_MPS_CONTROLLED_PROJECTION"] = "1"
     if args.gram_graphs:
         if not args.streams:
             parser.error("--gram-graphs requires --streams")
@@ -1071,6 +1094,8 @@ def main() -> None:
                     modes["refine_projection"] = True
                 if args.narrow_jacobi:
                     modes["narrow_jacobi"] = True
+                if args.controlled_projection:
+                    modes["controlled_projection"] = True
                 if args.gram_graphs:
                     modes["gram_graphs"] = True
                 if args.full_balance:
