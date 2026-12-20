@@ -35,6 +35,7 @@ from .hyper import (
     ComputeScore,
     HyperCompressedOptimizer,
     HyperOptimizer,
+    HyperOptLib,
     LHSRandomSpace,
     RandomOptLib,
     RandomSampler,
@@ -43,6 +44,7 @@ from .hyper import (
     get_hyper_space,
     list_hyper_functions,
     register_hyper_function,
+    register_hyper_optlib,
     trial_greedy,
 )
 from .hypergraph import (
@@ -135,6 +137,8 @@ __all__ = [
     "Objective",
     "OptimalOptimizer",
     "RandomOptLib",
+    "HyperOptLib",
+    "register_hyper_optlib",
     "RandomGreedyOptimizer",
     "RandomSampler",
     "RandomSpace",

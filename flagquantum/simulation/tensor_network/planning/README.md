@@ -19,7 +19,9 @@ must not import `torch`, `triton`, or `cotengra`. Optional NumPy, NetworkX and i
 
 - Greedy, optimal, and stateful random-greedy path planning.
 - Pure-Python `HyperOptimizer` for `greedy`, `random-greedy`, `random`, `labels`, and `labels-agglom` with
-  the `random` and `random-uniform` optlibs.
+  the `random` and `random-uniform` baselines or the adaptive `sses`,
+  `neldermead`, `neldermead-adapt` and `sbplx` samplers. Adaptive samplers
+  use trial scores to tune search parameters. No tensor weights are trained.
 - Optional KaHyPar search supports `kahypar`, `kahypar-balanced` and
   `kahypar-agglom`. AutoHQ pairs greedy with KaHyPar when installed and
   labels otherwise. The agglomerative driver can select `greedy-compressed`

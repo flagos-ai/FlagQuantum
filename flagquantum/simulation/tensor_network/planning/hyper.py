@@ -4,8 +4,8 @@ Derived from ``cotengra/hyperoptimizers/hyper.py``,
 ``cotengra/hyperoptimizers/hyper_random.py``, and
 ``cotengra/pathfinders/path_greedy.py`` in cotengra 0.8.3,
 Copyright (c) 2018-2025 Johnnie Gray and contributors, licensed under
-Apache-2.0. Modifications: reduced to the CPU-only, pure-Python
-``greedy``/``random-greedy`` hyper-optimizer surface, adapted to
+Apache-2.0. Modifications: native CPU-only, pure-Python
+hyper-optimizer surface, adapted to
 FlagQuantum's package layout and type annotations, and given explicit
 unsupported-option errors. See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 """
@@ -27,6 +27,10 @@ from typing import Any
 from .compressed_tree import ContractionTreeCompressed
 from .cost import Objective, get_score_fn
 from .greedy import optimize_greedy
+from .hyper_es import ESOptLib as ESOptLib
+from .hyper_neldermead import NelderMeadOptLib as NelderMeadOptLib
+from .hyper_sbplx import SbplxOptLib as SbplxOptLib
+from .optlib import _OPTLIB_DEFAULTS, _OPTLIB_FNS, HyperOptLib, register_hyper_optlib
 from .partition import jitter, jitter_dict
 from .path_labels import LABELS_AGGLOM_SPACE, LABELS_SPACE, labels_to_tree
 from .path_random import trial_random
@@ -246,33 +250,6 @@ class RandomSampler:
         return method, params
 
 
-class HyperOptLib:
-    """Base interface for native hyper-optimization drivers."""
-
-    def setup(
-        self,
-        methods: Sequence[str],
-        space: Mapping[str, Any],
-        optimizer: HyperOptimizer | None = None,
-        **kwargs: Any,
-    ) -> None:
-        raise NotImplementedError
-
-    def get_setting(self) -> dict[str, Any]:
-        raise NotImplementedError
-
-    def report_result(
-        self,
-        setting: Mapping[str, Any],
-        trial: Mapping[str, Any],
-        score: float,
-    ) -> None:
-        raise NotImplementedError
-
-    def cleanup(self) -> None:
-        pass
-
-
 class RandomOptLib(HyperOptLib):
     """Cotengra-compatible random/Latin-hypercube optlib."""
 
@@ -377,15 +354,8 @@ register_hyper_function(
 )
 register_hyper_function("random", trial_random, {}, {})
 
-_OPTLIB_DEFAULTS: dict[str, dict[str, Any]] = {
-    "random": {"lhs": True},
-    "random-uniform": {"lhs": False},
-}
-
-_OPTLIB_FNS = {
-    "random": RandomOptLib,
-    "random-uniform": RandomOptLib,
-}
+register_hyper_optlib("random", RandomOptLib, {"lhs": True})
+register_hyper_optlib("random-uniform", RandomOptLib, {"lhs": False})
 
 
 def base_trial_fn(
@@ -584,7 +554,7 @@ def _run_trial(
 class HyperOptimizer:
     """Pure-Python hyper-optimizer for native path drivers.
 
-    Search uses ``random`` or ``random-uniform`` optlibs. Progress
+    Search uses registered parameter samplers. Progress
     bars are disabled. Use HyperCompressedOptimizer for compressed trees.
     """
 
@@ -634,17 +604,9 @@ class HyperOptimizer:
                 f"{list_hyper_functions()!r}."
             )
 
-        if optlib is None:
+        if optlib is None or optlib not in _OPTLIB_FNS:
             raise ValueError(
-                "FlagQuantum's native HyperOptimizer requires an explicit "
-                "`optlib`; supported values are 'random' and "
-                "'random-uniform'."
-            )
-        if optlib not in _OPTLIB_FNS:
-            raise ValueError(
-                "FlagQuantum's native HyperOptimizer does not support "
-                f"optlib {optlib!r}; supported values are 'random' and "
-                "'random-uniform'."
+                f"Choose an explicit optlib from {sorted(_OPTLIB_FNS)}, got {optlib!r}"
             )
         if progbar:
             raise ValueError(
@@ -1083,6 +1045,7 @@ __all__ = [
     "BadTrial",
     "ComputeScore",
     "HyperOptLib",
+    "register_hyper_optlib",
     "HyperOptimizer",
     "HyperCompressedOptimizer",
     "LHSRandomSpace",

@@ -1412,7 +1412,7 @@ class HyperCotengraParityTests(unittest.TestCase):
                 {"methods": ("greedy", "not-registered")},
             ),
             ("optlib-none", {"optlib": None}),
-            ("optlib-unsupported", {"optlib": "sses"}),
+            ("optlib-unsupported", {"optlib": "unregistered"}),
             ("parallel-true", {"parallel": True}),
             ("parallel-zero", {"parallel": 0}),
             ("parallel-negative", {"parallel": -1}),
