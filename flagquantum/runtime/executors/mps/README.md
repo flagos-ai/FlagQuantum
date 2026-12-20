@@ -308,3 +308,20 @@ Pool the two sets of slowest-rank samples for each arm before comparing
 medians. The top-level time is only the first planned block. Calibration
 and compilation are offline costs. These results measure repeated forward
 execution and do not qualify as a fixed-placement scaling series.
+
+### Mixed-shape forward work
+
+With shard buckets and shard streams enabled, a full-width 128 by 128
+CX bucket can overlap one independent rectangular pair on the same rank.
+The other split must be 128 by 32 or 128 by 64 in either orientation.
+Both pairs must belong to the same disjoint layer. Reversed, nonlocal,
+already prepared, ambiguous and dependent pairs are excluded. Only the
+square bucket can include a received boundary tensor.
+
+The rectangular solve uses its own structural rank bound, the same
+balanced forward operation and a dedicated worker. Its CUDA stream waits
+for the producer. The caller drains the worker on success or failure,
+records both output tensors on the consuming stream and only then
+publishes the cache entry. The extra concurrent workspace can increase
+peak allocated memory. The optimization runs only in the existing
+opt-in CUDA complex64, batch-one, no-gradient path outside graph capture.

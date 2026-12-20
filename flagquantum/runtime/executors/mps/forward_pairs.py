@@ -3,18 +3,136 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 
 import torch
 
 from flagquantum.core.ir.circuit import Instruction
 
-from ....simulation.mps.models import MpsSplitInfo
+from ....simulation.kernels.dispatch import _opt_in_environment_flag
+from ....simulation.mps.models import MPSConfig, MpsSplitInfo
 from ....simulation.mps.rank_local import (
     _apply_rank_bucket,
     apply_rank_local_mps_instruction,
 )
 from .compiled_layers import _PreparedMPSOutput, collect_compiled_mps_layer
 from .state import RankOwnedMPSState
+
+
+@lru_cache(maxsize=1)
+def _edge_worker() -> ThreadPoolExecutor:
+    # The square bucket can already occupy all of the SVD workers.
+    return ThreadPoolExecutor(max_workers=1, thread_name_prefix="mps-edge")
+
+
+def _edge_pair(
+    instructions: Sequence[Instruction],
+    index: int,
+    state: RankOwnedMPSState,
+    cache: dict[int, _PreparedMPSOutput],
+) -> int | None:
+    """Only a single unmatched rectangular CX from the same disjoint layer."""
+    found = None
+    for position, _, wires in collect_compiled_mps_layer(instructions, index):
+        if position in cache or len(wires) != 2 or wires[1] != wires[0] + 1:
+            continue
+        left, right = (state.local_tensors.get(w) for w in wires)
+        if left is None or right is None:
+            continue
+        if (left.shape[1], right.shape[3]) not in (
+            (16, 64),
+            (32, 64),
+            (64, 16),
+            (64, 32),
+        ):
+            continue
+        if found is not None or left.requires_grad or right.requires_grad:
+            return None
+        found = position
+    return found
+
+
+def _solve_edge(
+    stream: torch.cuda.Stream,
+    gate: Instruction,
+    pair: tuple[torch.Tensor, torch.Tensor],
+    config: MPSConfig,
+) -> tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]:
+    device = pair[0].device
+    with torch.no_grad(), torch.cuda.device(device), torch.cuda.stream(stream):
+        try:
+            tensors, info = apply_rank_local_mps_instruction(
+                gate,
+                pair,
+                config,
+                bsz=1,
+                device=device,
+                dtype=pair[0].dtype,
+                balanced=True,
+            )
+            assert info is not None
+            return tensors[0], tensors[1], info
+        finally:
+            stream.synchronize()
+
+
+def _layer_bucket(
+    instructions: Sequence[Instruction],
+    index: int,
+    state: RankOwnedMPSState,
+    cache: dict[int, _PreparedMPSOutput],
+    gates: Sequence[Instruction],
+    sites: Sequence[tuple[torch.Tensor, ...]],
+    *,
+    first_matrix: torch.Tensor | None = None,
+) -> tuple[_PreparedMPSOutput, ...]:
+    """Overlap a rectangular split with an independent full-width bucket."""
+    config = state.split_config(*sites[0])
+
+    def run() -> tuple[_PreparedMPSOutput, ...]:
+        return _apply_rank_bucket(gates, sites, config, first_matrix=first_matrix)
+
+    if (
+        len(sites[0]) != 2
+        or sites[0][0].shape[1] != 64
+        or sites[0][1].shape[3] != 64
+        or instructions[index].name != "cx"
+        or state.bsz != 1
+        or config.cutoff != 0
+        or config.svd_driver != "gesvd"
+        or not sites[0][0].is_cuda
+        or sites[0][0].dtype != torch.complex64
+        or torch.is_grad_enabled()
+        or torch.is_inference_mode_enabled()
+        or not _opt_in_environment_flag("FQ_MPS_SHARD_STREAMS")
+    ):
+        return run()
+    position = _edge_pair(instructions, index, state, cache)
+    if position is None:
+        return run()
+    gate = instructions[position]
+    a, b = gate.wires
+    pair = state.local_tensors[a], state.local_tensors[b]
+    with torch.cuda.device(pair[0].device):
+        if torch.cuda.is_current_stream_capturing():
+            return run()
+        caller = torch.cuda.current_stream()
+        stream = torch.cuda.Stream()
+        stream.wait_stream(caller)
+        task = _edge_worker().submit(
+            _solve_edge, stream, gate, pair, state.split_config(*pair)
+        )
+        try:
+            result = run()
+        finally:
+            # Drain on either error without masking a failure in the square bucket.
+            task.exception()
+        edge = task.result()
+        edge[0].record_stream(caller)
+        edge[1].record_stream(caller)
+        cache[position] = edge
+        return result
 
 
 def prepare_local_buckets(
@@ -48,7 +166,7 @@ def prepare_local_buckets(
             cache.update(
                 zip(
                     chunk,
-                    _apply_rank_bucket(gates, sites, state.split_config(*sites[0])),
+                    _layer_bucket(instructions, index, state, cache, gates, sites),
                     strict=True,
                 )
             )
@@ -87,8 +205,8 @@ def boundary_bucket(
     if not positions:
         return None
     gates = [instructions[index], *(instructions[p] for p in positions)]
-    first, *others = _apply_rank_bucket(
-        gates, sites, state.split_config(*sites[0]), first_matrix=matrix
+    first, *others = _layer_bucket(
+        instructions, index, state, cache, gates, sites, first_matrix=matrix
     )
     assert len(first) == 3
     cache.update(zip(positions, others, strict=True))
