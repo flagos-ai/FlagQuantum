@@ -156,6 +156,7 @@ def measure(
     *,
     weighted: bool = False,
     waves: bool = False,
+    overlap: bool = False,
 ) -> dict[str, Any] | None:
     original = gates_for(case)
     source = make_circuit(case, original, device)
@@ -181,6 +182,7 @@ def measure(
             max_bond=case.cap,
             rebalance_threshold=float("inf"),
             site_ownership=ownership,
+            overlap_boundary_work=overlap,
         )
         if device.type == "cuda":
             torch.cuda.synchronize(device)
@@ -220,7 +222,7 @@ def measure(
     actual = [t[0] for t in gathered.tensors]
     local = run_mps(source, device=device, max_bond=case.cap)
     baseline = [t[0] for t in local.tensors]
-    overlap = fidelity(actual, baseline)
+    overlap_score = fidelity(actual, baseline)
     norm = inner(actual, actual).real
     norm_delta = abs(norm - inner(baseline, baseline).real)
     if case.wires <= 12:
@@ -245,7 +247,7 @@ def measure(
     passed = (
         ownership_ok
         and transport_ok
-        and abs(overlap - 1) <= FIDELITY_TOL
+        and abs(overlap_score - 1) <= FIDELITY_TOL
         and norm_delta <= NORM_TOL
         and (
             not exact or (abs(score - 1) <= FIDELITY_TOL and abs(norm - 1) <= NORM_TOL)
@@ -255,6 +257,7 @@ def measure(
     return dict(
         case=asdict(case),
         boundary_waves=waves,
+        overlap_boundary_work=overlap,
         placement="factorization" if weighted else "uniform",
         device=str(device),
         device_model=torch.cuda.get_device_name(device)
@@ -284,7 +287,7 @@ def measure(
         routed_gate_count=len(gates),
         samples_ms=samples,
         median_ms=statistics.median(samples),
-        fidelity_vs_local=overlap,
+        fidelity_vs_local=overlap_score,
         norm2=norm,
         norm2_delta=norm_delta,
         fidelity_vs_untruncated=score,
@@ -303,6 +306,7 @@ def main() -> None:
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--cases", nargs="+", choices=list(CASES), required=True)
     parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--overlap", action="store_true")
     parser.add_argument("--waves", action="store_true")
     parser.add_argument("--weighted", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
@@ -329,6 +333,7 @@ def main() -> None:
                 args.repeats,
                 weighted=args.weighted,
                 waves=args.waves,
+                overlap=args.overlap,
             )
             if row is not None:
                 rows.append(row)

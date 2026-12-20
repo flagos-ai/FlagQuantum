@@ -31,7 +31,9 @@ def _worker(rank: int, rendezvous: str) -> None:
             Case("brickwork", 10, 8, 4),
             Case("random", 8, 6, 4, 777),
         ):
-            result = measure(case, torch.device("cpu"), 1, weighted=True)
+            result = measure(
+                case, torch.device("cpu"), 1, weighted=True, waves=True, overlap=True
+            )
             if rank:
                 assert result is None
                 continue
@@ -41,6 +43,7 @@ def _worker(rank: int, rendezvous: str) -> None:
             assert not result["scalability_claim_allowed"]
             if case.family == "brickwork":
                 assert result["fidelity_vs_untruncated"] < 0.999
+                assert result["rank_ownership"][1]["p2p"]["overlap_work_seconds"] > 0
     finally:
         dist.destroy_process_group()
 

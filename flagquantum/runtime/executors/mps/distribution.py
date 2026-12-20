@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import torch
@@ -28,6 +29,7 @@ def apply_rank_boundary_gate(
     matrix: torch.Tensor,
     *,
     balanced: bool = False,
+    overlap_work: Callable[[], object] | None = None,
 ) -> tuple[int, int, dict[str, Any] | None]:
     """Execute one adjacent two-site gate whose tensors have different owners."""
     first, second = (int(wire) for wire in instruction.wires)
@@ -41,7 +43,9 @@ def apply_rank_boundary_gate(
         right = state.local_tensors[right_wire]
         sent_bytes += _tensor_nbytes(right)
         _send_tensor_p2p(right, dst=left_rank)
-        updated = _recv_tensor_p2p(src=left_rank, reference=right)
+        updated = _recv_tensor_p2p(
+            src=left_rank, reference=right, overlap_work=overlap_work
+        )
         state.local_tensors[right_wire] = updated
         sent_bytes += _tensor_nbytes(updated)
     elif state.rank == left_rank:

@@ -229,19 +229,36 @@ def _send_tensor_p2p(
 
 
 def _recv_tensor_p2p(
-    *, src: int, reference: torch.Tensor, sequence: int | None = None
+    *,
+    src: int,
+    reference: torch.Tensor,
+    sequence: int | None = None,
+    overlap_work: Callable[[], object] | None = None,
 ) -> torch.Tensor:
     descriptor = torch.empty(
         (reference.ndim + 1,), dtype=torch.int64, device=reference.device
     )
-    _run_batched_p2p(
-        [dist.P2POp(dist.irecv, descriptor, src)],
-        reference.device,
-        diagnostic=(
-            f"direction=receive_descriptor,peer={src},sequence={sequence},"
-            f"tensor_shape={tuple(reference.shape)}"
-        ),
+    operations = [dist.P2POp(dist.irecv, descriptor, src)]
+    diagnostic = (
+        f"direction=receive_descriptor,peer={src},sequence={sequence},"
+        f"tensor_shape={tuple(reference.shape)}"
     )
+    work_error: Exception | None = None
+    if overlap_work is None:
+        _run_batched_p2p(operations, reference.device, diagnostic=diagnostic)
+    else:
+
+        def prepare() -> None:
+            nonlocal work_error
+            try:
+                overlap_work()
+            except Exception as exc:
+                # Drain the outstanding peer payload before propagating local failure.
+                work_error = exc
+
+        _run_batched_p2p_with_overlap(
+            operations, reference.device, diagnostic=diagnostic, overlap_work=prepare
+        )
     values = descriptor.detach().cpu().tolist()
     actual_sequence = int(values[0])
     sequence_mismatch = sequence is not None and actual_sequence != int(sequence)
@@ -259,6 +276,8 @@ def _recv_tensor_p2p(
             f"actual_sequence={actual_sequence},tensor_shape={shape_tuple}"
         ),
     )
+    if work_error is not None:
+        raise work_error
     if sequence_mismatch:
         raise RuntimeError(
             f"MPS P2P sequence mismatch from peer {src}: expected {sequence}, "

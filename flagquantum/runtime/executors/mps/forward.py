@@ -44,6 +44,7 @@ from .factorization import (
     MemoryProvider,
     cuda_factorization_memory_snapshot,
 )
+from .forward_pairs import independent_pair_work
 from .metadata_transport import all_gather_json
 from .records import TorchDistributedMPSForwardResult
 from .state import (
@@ -71,6 +72,7 @@ def execute_torch_distributed_mps_forward(
     error_budget_policy: str = "enforce",
     truncation_gradient_policy: str = "unsupported",
     compile_site_kernels: bool = False,
+    overlap_boundary_work: bool = False,
     layer_lifecycle_callback: Callable[[dict[str, Any]], None] | None = None,
     factorization_workspace_policy: FactorizationWorkspacePolicy | None = None,
     factorization_memory_provider: MemoryProvider = cuda_factorization_memory_snapshot,
@@ -90,6 +92,15 @@ def execute_torch_distributed_mps_forward(
         )
     if compile_site_kernels and rebalance_threshold != float("inf"):
         raise ValueError("compiled site buckets require rebalance_threshold=inf")
+    if overlap_boundary_work and (
+        compile_site_kernels
+        or torch.is_grad_enabled()
+        or rebalance_threshold != float("inf")
+        or truncation_gradient_policy != "unsupported"
+    ):
+        raise ValueError(
+            "Pair overlap requires eager no-grad forward with fixed ownership"
+        )
     world_size = dist.get_world_size()
     rank = dist.get_rank()
     backend = str(dist.get_backend())
@@ -276,7 +287,15 @@ def execute_torch_distributed_mps_forward(
                 dtype=resolved_dtype,
             )
             event_messages, event_bytes, record = apply_rank_boundary_gate(
-                state, instruction, matrix, balanced=balanced
+                state,
+                instruction,
+                matrix,
+                balanced=balanced,
+                overlap_work=independent_pair_work(
+                    ir.instructions, instruction_index, state, precomputed, balanced
+                )
+                if overlap_boundary_work
+                else None,
             )
             del matrix
             boundary_count += 1

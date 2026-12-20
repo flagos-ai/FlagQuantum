@@ -92,3 +92,15 @@ Validation reconstructs the MPS once outside timing, checks normalized
 overlap and squared norm against local execution, and reports independent
 untruncated fidelity. Agreement with local execution alone does not imply
 cuTensorNet parity. CPU results only validate development semantics.
+
+The optional `--overlap` benchmark flag sets `overlap_boundary_work=True`.
+It requires fixed ownership and the eager, no-gradient forward path.
+While the right owner receives the updated boundary descriptor, it can
+prepare one later pair from the same disjoint layer. The pair must be
+fully local and independent of every intervening operation. The executor
+consumes the cached output and truncation metadata in instruction order.
+CUDA posts the receive on a communication stream before starting local
+work. Gloo performs the same preparation serially for correctness testing.
+The timer `overlap_work_seconds` measures time spent preparing the pair,
+not time saved. A local preparation failure is propagated after draining
+the peer's payload.
