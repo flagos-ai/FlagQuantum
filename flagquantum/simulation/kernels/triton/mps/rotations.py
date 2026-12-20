@@ -8,6 +8,8 @@ import torch
 import triton
 import triton.language as tl
 
+from ....matrices import ry_mat, rz_mat
+
 if TYPE_CHECKING:
     from .._jit import jit
 else:
@@ -45,29 +47,32 @@ def _rotation_forward(
 
 @jit
 def _rotation_backward(
-    matrices: tl.tensor,
-    grad: tl.tensor,
+    angles: tl.tensor,
+    ry_grad: tl.tensor,
+    rz_grad: tl.tensor,
     output: tl.tensor,
     count: tl.tensor,
     block: tl.constexpr,
 ) -> None:
     i = tl.program_id(0) * block + tl.arange(0, block)
     valid = i < count
-    dy = tl.full((block,), 0.0, tl.float32)
-    dz = tl.full((block,), 0.0, tl.float32)
-    for k in tl.static_range(4):
-        offset = 8 * i + 2 * k
-        # d/dy swaps columns with opposite signs. d/dz multiplies the
-        # upper and lower rows by -i/2 and i/2, respectively.
-        adjacent = 8 * i + 2 * (k ^ 1)
-        gr = tl.load(grad + offset, valid, 0.0)
-        gi = tl.load(grad + offset + 1, valid, 0.0)
-        yr = tl.load(matrices + adjacent, valid, 0.0)
-        yi = tl.load(matrices + adjacent + 1, valid, 0.0)
-        mr = tl.load(matrices + offset, valid, 0.0)
-        mi = tl.load(matrices + offset + 1, valid, 0.0)
-        dy += (1 - 2 * (k % 2)) * (gr * yr + gi * yi)
-        dz += (1 - 2 * (k // 2)) * (gr * mi - gi * mr)
+    # Follow the primitive VJP order. Combining the two phase rows before
+    # differentiating can turn cancellation error into a large Adam update.
+    y = tl.load(angles + 2 * i, valid, 0.0) * 0.5
+    z = tl.load(angles + 2 * i + 1, valid, 0.0) * 0.5
+    offset = 8 * i
+    dc = tl.load(ry_grad + offset, valid, 0.0) + tl.load(
+        ry_grad + offset + 6, valid, 0.0
+    )
+    ds = tl.load(ry_grad + offset + 4, valid, 0.0) - tl.load(
+        ry_grad + offset + 2, valid, 0.0
+    )
+    dy = ds * tl.cos(y) - dc * tl.sin(y)
+    neg = tl.load(rz_grad + offset + 1, valid, 0.0) * tl.cos(-z)
+    neg -= tl.load(rz_grad + offset, valid, 0.0) * tl.sin(-z)
+    pos = tl.load(rz_grad + offset + 7, valid, 0.0) * tl.cos(z)
+    pos -= tl.load(rz_grad + offset + 6, valid, 0.0) * tl.sin(z)
+    dz = pos - neg
     tl.store(output + 2 * i, dy * 0.5, valid)
     tl.store(output + 2 * i + 1, dz * 0.5, valid)
 
@@ -84,31 +89,34 @@ class _Rotations(torch.autograd.Function):
                 count,
                 128,
             )
-        ctx.save_for_backward(result)
+        ctx.save_for_backward(angles)
         return result
 
     @staticmethod
     def backward(ctx: _RotationContext, grad: torch.Tensor) -> torch.Tensor:
-        (matrix,) = ctx.saved_tensors
+        (angles,) = ctx.saved_tensors
+        rows = angles.reshape(-1, 2)
+        ry = ry_mat(rows[:, :1])
+        rz = rz_mat(rows[:, 1:])
+        upstream = grad.reshape(-1, 2, 2)
         if torch.is_grad_enabled():
-            # Keep higher-order derivatives connected to the saved output.
-            dy = torch.stack((matrix[..., 1], -matrix[..., 0]), dim=-1)
-            dz = torch.stack((-1j * matrix[..., 0, :], 1j * matrix[..., 1, :]), dim=-2)
-            return (
-                torch.stack(
-                    [(grad.conj() * d).real.sum((-2, -1)) for d in (dy, dz)], -1
-                )
-                * 0.5
-            )
-        count = matrix.numel() // 4
-        result = matrix.new_empty((*matrix.shape[:-2], 2), dtype=torch.float32)
-        with torch.cuda.device(matrix.device):
+            return torch.autograd.grad(
+                torch.bmm(rz, ry), angles, upstream, create_graph=True
+            )[0]
+        # Match the two complex matrix products used by bmm backward.
+        ry_grad = torch.bmm(rz.mH, upstream)
+        rz_grad = torch.bmm(upstream, ry.mH)
+        count = rows.shape[0]
+        result = torch.empty_like(angles, memory_format=torch.contiguous_format)
+        with torch.cuda.device(angles.device):
             _rotation_backward[(triton.cdiv(count, 128),)](
-                torch.view_as_real(matrix),
-                torch.view_as_real(grad.resolve_conj().resolve_neg().contiguous()),
+                angles.resolve_neg().contiguous(),
+                torch.view_as_real(ry_grad),
+                torch.view_as_real(rz_grad),
                 result,
                 count,
                 128,
+                enable_fp_fusion=False,
             )
         return result
 

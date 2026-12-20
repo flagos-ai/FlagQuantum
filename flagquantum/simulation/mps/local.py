@@ -162,7 +162,9 @@ def run_local_mps(
     if mps.device.type == "cuda" and (
         mode := os.getenv("FQ_MPS_TRAINING_ROTATIONS")
     ) in ("torch", "triton"):
-        packed.update(_training_rotations(instructions, program, mps, mode))
+        packed.update(
+            _training_rotations(instructions, program, mps, mode, parameter_bindings)
+        )
     warned_dense_fallback = False
     for operation in program.operations:
         group = operation.instruction_indices

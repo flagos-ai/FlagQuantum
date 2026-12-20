@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -471,9 +472,26 @@ class MPSState(MPSPlanningMixin):
             and all(type(c) in (float, int) for c in zz_coefficients.values())
             and max(self.bond_dims, default=1) <= 128
         ):
-            from .observables import _training_z_zz_chain
+            if os.getenv("FQ_MPS_TRAINING_Z_ZZ") == "fast":
+                from .observables import _training_z_zz_chain
 
-            return _training_z_zz_chain(self.tensors, z_coefficients, zz_coefficients)
+                return _training_z_zz_chain(
+                    self.tensors, z_coefficients, zz_coefficients
+                )
+            # Batch the host-to-device copy, preserving the contraction and
+            # gradient accumulation order for sensitive Adam trajectories.
+            weights = torch.tensor(
+                [*z_coefficients.values(), *zz_coefficients.values()],
+                dtype=self.dtype,
+                device=self.device,
+            )
+            split = len(z_coefficients)
+            z_coefficients = dict(
+                zip(z_coefficients, weights[:split].unbind(), strict=True)
+            )
+            zz_coefficients = dict(
+                zip(zz_coefficients, weights[split:].unbind(), strict=True)
+            )
 
         env = torch.ones(self.bsz, 1, 1, dtype=self.dtype, device=self.device)
         pending_z = torch.zeros_like(env)

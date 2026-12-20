@@ -1531,19 +1531,30 @@ dispatch conditions, rank selection, nonfinite checks and dense comparisons.
 Both switches default to off and target complex64 CUDA states with gradients.
 
 - `FQ_MPS_TRAINING_ROTATIONS=torch` batches trainable RY then RZ pairs with
-  the original PyTorch primitives. Use this mode alone when comparing Adam
-  trajectories. Set the value to `triton` for fused gate construction and
-  first-order gradients. Higher-order gradients use PyTorch. Both modes
-  require float32 CUDA angles, zero cutoff and sufficient bond capacity
-  for exact evolution.
-- `FQ_MPS_TRAINING_Z_ZZ=1` batches the environment contractions in
-  `expectation_z_zz_chain` using PyTorch for Python real coefficients and
-  bond dimensions up to 128.
+  the original PyTorch primitives. Set the value to `triton` for fused
+  gate construction and a first-order pullback that preserves the two
+  complex matrix products of PyTorch backward. Higher derivatives use
+  PyTorch. Both modes require float32 CUDA angles, zero cutoff and
+  sufficient bond capacity for exact evolution.
+- `FQ_MPS_TRAINING_Z_ZZ=1` batches the coefficient upload while preserving
+  the contraction order for Python real weights and bonds up to 128.
+  The experimental `fast` value batches the contractions instead. This
+  changes accumulation order and can cause Adam to amplify roundoff
+  in near-zero gradients, especially for final RZ angles.
 
-The Triton and batched observable paths change floating-point operation
-order. Adam can amplify rounding errors in near-zero gradients, especially
-for final RZ angles before a computational-basis measurement. Compare
-multi-step parameter updates before enabling these paths in training.
+For exact local VQE, pass the following policy and a Z/ZZ Hamiltonian to
+`fq.Module`. Both `module()` and `module.execute()` use live parameter bindings.
+
+```python
+policy = fq.RuntimePolicy(
+    options=fq.ExecutionOptions(backend="pytorch", method="mps"),
+    observable="hamiltonian",
+)
+```
 
 Run `python -m pytest tests/unit/test_mps_training_rotations.py` for
-gradient and optimizer checks.
+gradient and optimizer checks. On CUDA, run
+`python benchmarks/mps_vqe_triton_runtime.py --json-output result.json`
+to compare synchronized Adam updates, including gradients and parameters,
+with eager MPS. The benchmark and sweep use exact evolution only. Check
+multi-step agreement on each target device before relying on this path.

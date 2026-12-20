@@ -104,7 +104,7 @@ def test_exact_training_step(monkeypatch: pytest.MonkeyPatch, mode: str) -> None
         for active, params, opt in zip((True, False), (p, ref), opts, strict=True):
             monkeypatch.setenv("FQ_MPS_TRAINING_ROTATIONS", mode if active else "off")
             monkeypatch.setenv(
-                "FQ_MPS_TRAINING_Z_ZZ", str(int(active and mode == "triton"))
+                "FQ_MPS_TRAINING_Z_ZZ", "fast" if active and mode == "triton" else "0"
             )
             opt.zero_grad(set_to_none=True)
             c = fq.Circuit(6, bsz=2, device="cuda")
@@ -160,3 +160,67 @@ def test_shared_angles_and_truncation_guard(monkeypatch: pytest.MonkeyPatch) -> 
     run_mps(c, device="cuda", max_bond=1)
     run_mps(c, device="cuda", cutoff=1e-6)
     assert training_rotations._training_launcher.cache_info() == before
+
+
+@pytest.mark.parametrize(
+    "device",
+    ["cpu", pytest.param("cuda", marks=[cuda, pytest.mark.gpu, pytest.mark.triton])],
+)
+def test_module_adam_live_bindings(
+    monkeypatch: pytest.MonkeyPatch, device: str
+) -> None:
+    from flagquantum.algorithms.many_body.spin import zz_chain_hamiltonian
+
+    def ansatz(p: torch.Tensor) -> fq.Circuit:
+        circuit = fq.Circuit(4, bsz=2, device=p.device)
+        for layer in range(2):
+            for wire in range(4):
+                circuit.ry(wire, theta=p[:, layer, wire, 0])
+                circuit.rz(wire, theta=p[:, layer, wire, 1])
+            circuit.cx(layer, layer + 1)
+        return circuit
+
+    torch.manual_seed(23)
+    initial = 0.3 * torch.randn(2, 2, 4, 2, device=device)
+    modules = [
+        fq.Module(
+            ansatz,
+            tuple(initial.shape),
+            init=initial.clone(),
+            device=initial.device,
+            hamiltonian=zz_chain_hamiltonian(4, coupling=-1.0, field=0.1),
+            policy=fq.RuntimePolicy(
+                options=fq.ExecutionOptions(backend="pytorch", method="mps"),
+                observable="hamiltonian",
+            ),
+        )
+        for _ in range(2)
+    ]
+    optimizers = [torch.optim.Adam(m.parameters(), lr=0.01) for m in modules]
+    before = training_rotations._training_launcher.cache_info()
+    for step in range(4):
+        losses = []
+        for index, (module, optimizer) in enumerate(
+            zip(modules, optimizers, strict=True)
+        ):
+            monkeypatch.setenv(
+                "FQ_MPS_TRAINING_ROTATIONS", "triton" if index else "off"
+            )
+            monkeypatch.setenv("FQ_MPS_TRAINING_Z_ZZ", str(index))
+            optimizer.zero_grad(set_to_none=True)
+            if step % 2:
+                value = module()
+            else:
+                result = module.execute()
+                assert result.runtime["executor"] == "pytorch_native_mps"
+                value = result.value
+            losses.append(value.detach())
+            value.mean().backward()
+            optimizer.step()
+        ref, actual = (next(m.parameters()) for m in modules)
+        torch.testing.assert_close(losses[1], losses[0], atol=1e-5, rtol=1e-5)
+        torch.testing.assert_close(actual.grad, ref.grad, atol=1e-5, rtol=1e-5)
+        torch.testing.assert_close(actual, ref, atol=1e-5, rtol=1e-5)
+    after = training_rotations._training_launcher.cache_info()
+    calls = after.hits + after.misses - before.hits - before.misses
+    assert calls == (4 if device == "cuda" else 0)

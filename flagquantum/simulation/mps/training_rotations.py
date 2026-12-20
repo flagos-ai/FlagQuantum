@@ -38,11 +38,23 @@ def _training_launcher() -> Callable[..., torch.Tensor]:
     return _load_cataloged_tensor_kernel(selected)
 
 
+def _bound_angle(
+    gate: Instruction, bindings: tuple[torch.Tensor, ...] | None
+) -> object:
+    slots = getattr(gate, "parameter_slots", ())
+    if bindings is not None and slots:
+        if slots[0] < 0:
+            return None
+        return bindings[slots[0]]
+    return gate.params.get("theta")
+
+
 def _training_rotations(
     instructions: tuple[Instruction, ...],
     program: CompiledMPSProgram,
     mps: MPSState,
     mode: str,
+    parameter_bindings: tuple[torch.Tensor, ...] | None = None,
 ) -> dict[int, torch.Tensor]:
     """Reuse each angle's autograd edge, including shared and broadcast angles."""
     config = mps.config
@@ -69,12 +81,13 @@ def _training_rotations(
         if (y.name, z.name) != ("ry", "rz") or any(
             g.matrix is not None
             or g.metadata
-            or getattr(g, "parameter_slots", ())
+            or len(getattr(g, "parameter_slots", ())) > 1
             or len(g.params) != 1
             for g in (y, z)
         ):
             continue
-        a, b = y.params.get("theta"), z.params.get("theta")
+        # Compiled Module instructions bind fresh tensors on each execution.
+        a, b = (_bound_angle(g, parameter_bindings) for g in (y, z))
         if not isinstance(a, torch.Tensor) or not isinstance(b, torch.Tensor):
             continue
         if not all(
