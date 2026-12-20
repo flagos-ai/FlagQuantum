@@ -13,6 +13,7 @@ import warnings
 from collections.abc import Callable, Iterator
 from typing import Any, TypeVar
 
+from ..tree_execution import TreeExecution
 from .compressed import CompressionStats
 from .cost import DEFAULT_COMBO_FACTOR, get_score_fn
 from .forest import ForestRefinement
@@ -52,7 +53,12 @@ _Tree = TypeVar("_Tree", bound="ContractionTree")
 
 
 class ContractionTree(
-    TreeNodes, TreeOrder, TreeRefinement, CompressionStats, ForestRefinement
+    TreeExecution,
+    TreeNodes,
+    TreeOrder,
+    TreeRefinement,
+    CompressionStats,
+    ForestRefinement,
 ):
     """Binary tree representing a tensor network contraction.
 
@@ -553,6 +559,9 @@ class ContractionTree(
         lhs, output = eq.split("->")
         inputs = lhs.split(",")
         return cls(inputs, output, size_dict, **kwargs)
+
+    def _slice_strides(self) -> list[int]:
+        return get_slice_strides(self.sliced_inds)
 
     def get_eq(self) -> str:
         """Get the einsum equation corresponding to this tree. Note that this

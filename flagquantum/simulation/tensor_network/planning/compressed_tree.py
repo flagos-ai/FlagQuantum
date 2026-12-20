@@ -23,6 +23,11 @@ class ContractionTreeCompressed(ContractionTree):
     difference is that this defaults to the 'surface' traversal ordering.
     """
 
+    def get_contractor(self, *args: Any, **kwargs: Any) -> Any:
+        raise NotImplementedError(
+            "Compressed trees estimate costs and order only. Use an exact tree for dense array contraction."
+        )
+
     def set_state_from(self, other: Any) -> None:
         copy_state: Callable[..., None] = super().set_state_from
         copy_state(other)
