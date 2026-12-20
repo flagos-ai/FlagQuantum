@@ -7,6 +7,7 @@ from functools import lru_cache
 
 import torch
 
+from ..kernels.dispatch import _opt_in_environment_flag
 from .training_policy import _training_mode
 
 _Factors = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
@@ -29,8 +30,19 @@ def _solve(
             stream.synchronize()
 
 
-def _streamed_svd(matrix: torch.Tensor, driver: str | None) -> _Factors | None:
+def _streamed_svd(
+    matrix: torch.Tensor, driver: str | None, *, shard_streams: bool = False
+) -> _Factors | None:
     """Keep the solver, factor order and column-major vector layout unchanged."""
+    # A sharded layer often has only two or three large local decompositions.
+    # The explicit shard policy never applies to local simulation or gradients.
+    small_group = (
+        shard_streams
+        and not torch.is_grad_enabled()
+        and matrix.ndim == 4
+        and matrix.shape[-1] in (64, 128)
+        and _opt_in_environment_flag("FQ_MPS_SHARD_STREAMS")
+    )
     if (
         driver != "gesvd"
         or matrix.requires_grad
@@ -38,14 +50,18 @@ def _streamed_svd(matrix: torch.Tensor, driver: str | None) -> _Factors | None:
         or not matrix.is_cuda
         or matrix.dtype != torch.complex64
         or matrix.ndim != 4
-        or matrix.shape[0] < 8
+        or matrix.shape[0]
+        < ((2 if matrix.shape[-1] == 128 else 3) if small_group else 8)
         or matrix.shape[1] != 1
         or matrix.shape[-2] != matrix.shape[-1]
         or matrix.shape[-1] not in (32, 64, 128, 256)
         or (
             matrix.shape[-1] == 32 and (torch.is_grad_enabled() or matrix.shape[0] < 12)
         )
-        or _training_mode("FQ_MPS_SVD_STREAMS", matrix.device) != "1"
+        or (
+            not small_group
+            and _training_mode("FQ_MPS_SVD_STREAMS", matrix.device) != "1"
+        )
     ):
         return None
     with torch.cuda.device(matrix.device):
@@ -60,6 +76,8 @@ def _streamed_svd(matrix: torch.Tensor, driver: str | None) -> _Factors | None:
             if not torch.is_grad_enabled()
             else min(8, matrix.shape[0] // 2)
         )
+        if small_group:
+            chunks = min(8, matrix.shape[0])
         u = torch.empty_like(matrix, memory_format=torch.contiguous_format).mT
         vh = torch.empty_like(u)
         singular = matrix.real.new_empty(matrix.shape[:-1])

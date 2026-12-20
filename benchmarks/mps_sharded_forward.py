@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import statistics
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -22,12 +25,15 @@ from benchmarks.mps_forward_parity import (
     SUITE,
     Case,
     Gate,
+    Sites,
     dense,
     expanded,
     fidelity,
     flatten,
     gates_for,
     inner,
+    qualifies,
+    run_cuquantum,
 )
 from flagquantum.runtime.executors.mps.forward import (
     execute_torch_distributed_mps_forward,
@@ -185,6 +191,68 @@ def peer_totals(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     return totals
 
 
+def _reference_score(sites: Sites, ref: Sites | torch.Tensor, norm: float) -> float:
+    if isinstance(ref, torch.Tensor):
+        return float(
+            torch.vdot(ref, flatten(sites)).abs().square()
+            / (norm * torch.vdot(ref, ref).real)
+        )
+    return fidelity(sites, ref)
+
+
+def _cuquantum_check(
+    case: Case,
+    gates: list[Gate],
+    actual: Sites,
+    ref: Sites | torch.Tensor,
+    norm: float,
+    score: float,
+) -> dict[str, Any]:
+    """Compare the gathered sharded state to strict cuTensorNet outside timing."""
+    try:
+        import cuquantum
+
+        operands = [
+            (list(w), g.to("cuda:0").contiguous().reshape([2] * (2 * len(w))))
+            for w, g in gates
+        ]
+        _, other = run_cuquantum(case, operands, "gesvd", True)
+        other_norm = inner(other, other).real
+        metrics = {
+            "gesvd": dict(
+                norm2=other_norm,
+                reference=_reference_score(other, ref, other_norm),
+                strict=1.0,
+            ),
+            "sharded": dict(
+                norm2=norm, reference=score, strict=fidelity(actual, other)
+            ),
+        }
+        if not all(math.isfinite(v) for m in metrics.values() for v in m.values()):
+            raise ValueError("Nonfinite comparison")
+        return dict(
+            version=cuquantum.__version__,
+            metrics=metrics,
+            passed=qualifies(metrics, "sharded", case),
+        )
+    except (ImportError, RuntimeError, ValueError) as exc:
+        return dict(passed=False, error=str(exc))
+
+
+@contextmanager
+def _validation_phase() -> Iterator[None]:
+    """Keep peers out of the next measurement if rank zero cannot validate."""
+    try:
+        yield
+    except Exception as exc:
+        all_gather_json(f"{type(exc).__name__}: {exc}")
+        raise
+    else:
+        for error in all_gather_json(None):
+            if error is not None:
+                raise RuntimeError(f"MPS validation failed on peer: {error}")
+
+
 @torch.no_grad()
 def measure(
     case: Case,
@@ -195,6 +263,7 @@ def measure(
     waves: bool = False,
     overlap: bool = False,
     inward: bool = False,
+    check_cuquantum: bool = False,
     cost_floor: float = 0.0,
 ) -> dict[str, Any] | None:
     if cost_floor and not weighted:
@@ -273,112 +342,121 @@ def measure(
     )
     # Validation deliberately reconstructs the state outside timed execution.
     gathered = gather_mps_for_validation(result)
-    if state.rank:
-        return None
-    assert gathered is not None
-    actual = [t[0] for t in gathered.tensors]
-    local = run_mps(source, device=device, max_bond=case.cap)
-    baseline = [t[0] for t in local.tensors]
-    overlap_score = fidelity(actual, baseline)
-    norm = inner(actual, actual).real
-    norm_delta = abs(norm - inner(baseline, baseline).real)
-    if case.wires <= 12:
-        ref = dense(case.wires, original).to(device)
-        score = float(
-            torch.vdot(ref, flatten(actual)).abs().square()
-            / (norm * torch.vdot(ref, ref).real)
+    with _validation_phase():
+        if state.rank:
+            return None
+        assert gathered is not None
+        actual = [t[0] for t in gathered.tensors]
+        local = run_mps(source, device=device, max_bond=case.cap)
+        baseline = [t[0] for t in local.tensors]
+        overlap_score = fidelity(actual, baseline)
+        norm = inner(actual, actual).real
+        norm_delta = abs(norm - inner(baseline, baseline).real)
+        ref = (
+            dense(case.wires, original).to(device)
+            if case.wires <= 12
+            else expanded(case.wires, original, device)
         )
-    else:
-        score = fidelity(actual, expanded(case.wires, original, device))
-    ownership_ok = ownership_check(rows, case.wires, gates)
-    center = case.wires // 2 if inward else case.wires - 1
-    canonical = result.canonicalization
-    canonical_ok = (
-        canonical.center == center
-        and canonical.residual <= FIDELITY_TOL
-        and len(canonical.state_norms) == 1
-        and abs(canonical.state_norms[0] - norm) <= NORM_TOL
-    )
-    # Both participants report the two boundary payloads. The transport
-    # counts each send once, plus one QR transfer per cut in the final sweep.
-    transfers = sum(r["boundary_messages"] for r in rows) // 2
-    sends = sum(r["p2p"]["logical_tensor_count"] for r in rows)
-    by_scope = peer_totals(rows)
-    transport_ok = sends == transfers + state.world_size - 1
-    exact = (
-        case.family == "ghz"
-        or case.cap >= 2 ** (case.wires // 2)
-        or (case.family == "brickwork" and case.cap >= 2**case.depth)
-    )
-    passed = (
-        ownership_ok
-        and transport_ok
-        and canonical_ok
-        and abs(overlap_score - 1) <= FIDELITY_TOL
-        and norm_delta <= NORM_TOL
-        and (
-            not exact or (abs(score - 1) <= FIDELITY_TOL and abs(norm - 1) <= NORM_TOL)
+        score = _reference_score(actual, ref, norm)
+        comparison = (
+            _cuquantum_check(case, original, actual, ref, norm, score)
+            if check_cuquantum
+            else None
         )
-    )
-    info = result.summary()
-    return dict(
-        case=asdict(case),
-        boundary_waves=waves,
-        cost_floor=cost_floor,
-        inward_canonicalization=inward,
-        sharded_triton=_opt_in_environment_flag("FQ_TRITON_MPS_SHARDED"),
-        canonical_ok=canonical_ok,
-        canonical_center=canonical.center,
-        canonical_residual=canonical.residual,
-        center_norm2=canonical.state_norms[0],
-        overlap_boundary_work=overlap,
-        placement="factorization" if weighted else "uniform",
-        device=str(device),
-        device_model=torch.cuda.get_device_name(device)
-        if device.type == "cuda"
-        else "cpu",
-        torch_version=torch.__version__,
-        backend=info["backend"],
-        world_size=state.world_size,
-        local_world_size=info["local_world_size"],
-        node_count=info["node_count"],
-        distribution_semantics=info["distribution_semantics"],
-        rank_ownership=rows,
-        ownership_ok=ownership_ok,
-        transport_ok=transport_ok,
-        memory=dict(
-            tensor_bytes_by_rank=result.rank_tensor_bytes,
-            torch_peak_allocated_bytes_by_rank=[
-                r["peak_allocated_bytes"] for r in rows
-            ],
-        ),
-        communication=dict(
-            p2p_by_scope=by_scope,
-            boundary_payload_bytes=sum(r["boundary_bytes"] for r in rows) // 2,
-            boundary_tensor_transfers=transfers,
-            p2p_sends_including_canonicalization=sends,
-            p2p_payload_bytes_including_canonicalization=sum(
-                r["p2p"]["logical_payload_bytes"] for r in rows
+        ownership_ok = ownership_check(rows, case.wires, gates)
+        center = case.wires // 2 if inward else case.wires - 1
+        canonical = result.canonicalization
+        canonical_ok = (
+            canonical.center == center
+            and canonical.residual <= FIDELITY_TOL
+            and len(canonical.state_norms) == 1
+            and abs(canonical.state_norms[0] - norm) <= NORM_TOL
+        )
+        # Both participants report the two boundary payloads. The transport
+        # counts each send once, plus one QR transfer per cut in the final sweep.
+        transfers = sum(r["boundary_messages"] for r in rows) // 2
+        sends = sum(r["p2p"]["logical_tensor_count"] for r in rows)
+        by_scope = peer_totals(rows)
+        transport_ok = sends == transfers + state.world_size - 1
+        exact = (
+            case.family == "ghz"
+            or case.cap >= 2 ** (case.wires // 2)
+            or (case.family == "brickwork" and case.cap >= 2**case.depth)
+        )
+        passed = (
+            (comparison is None or comparison["passed"])
+            and ownership_ok
+            and transport_ok
+            and canonical_ok
+            and abs(overlap_score - 1) <= FIDELITY_TOL
+            and norm_delta <= NORM_TOL
+            and (
+                not exact
+                or (abs(score - 1) <= FIDELITY_TOL and abs(norm - 1) <= NORM_TOL)
+            )
+        )
+        info = result.summary()
+        return dict(
+            case=asdict(case),
+            boundary_waves=waves,
+            cost_floor=cost_floor,
+            inward_canonicalization=inward,
+            shard_streams=_opt_in_environment_flag("FQ_MPS_SHARD_STREAMS"),
+            shard_buckets=_opt_in_environment_flag("FQ_MPS_SHARD_BUCKETS"),
+            sharded_triton=_opt_in_environment_flag("FQ_TRITON_MPS_SHARDED"),
+            canonical_ok=canonical_ok,
+            canonical_center=canonical.center,
+            canonical_residual=canonical.residual,
+            center_norm2=canonical.state_norms[0],
+            overlap_boundary_work=overlap,
+            placement="factorization" if weighted else "uniform",
+            device=str(device),
+            device_model=torch.cuda.get_device_name(device)
+            if device.type == "cuda"
+            else "cpu",
+            torch_version=torch.__version__,
+            backend=info["backend"],
+            world_size=state.world_size,
+            local_world_size=info["local_world_size"],
+            node_count=info["node_count"],
+            distribution_semantics=info["distribution_semantics"],
+            rank_ownership=rows,
+            ownership_ok=ownership_ok,
+            transport_ok=transport_ok,
+            memory=dict(
+                tensor_bytes_by_rank=result.rank_tensor_bytes,
+                torch_peak_allocated_bytes_by_rank=[
+                    r["peak_allocated_bytes"] for r in rows
+                ],
             ),
-            excludes_descriptors_and_collectives=True,
-        ),
-        validation_full_gathers=1,
-        original_gate_count=len(original),
-        routed_gate_count=len(gates),
-        samples_ms=samples,
-        median_ms=statistics.median(samples),
-        fidelity_vs_local=overlap_score,
-        norm2=norm,
-        norm2_delta=norm_delta,
-        fidelity_vs_untruncated=score,
-        passed=passed,
-        benchmark_evidence_class="local"
-        if device.type == "cpu"
-        else "accelerator_semantics",
-        scalability_claim_allowed=False,
-        release_gate_allowed=False,
-        blockers=["Single configuration without a verified scaling series"],
-    )
+            communication=dict(
+                p2p_by_scope=by_scope,
+                boundary_payload_bytes=sum(r["boundary_bytes"] for r in rows) // 2,
+                boundary_tensor_transfers=transfers,
+                p2p_sends_including_canonicalization=sends,
+                p2p_payload_bytes_including_canonicalization=sum(
+                    r["p2p"]["logical_payload_bytes"] for r in rows
+                ),
+                excludes_descriptors_and_collectives=True,
+            ),
+            validation_full_gathers=1,
+            original_gate_count=len(original),
+            routed_gate_count=len(gates),
+            samples_ms=samples,
+            median_ms=statistics.median(samples),
+            cuquantum_mps=comparison,
+            fidelity_vs_local=overlap_score,
+            norm2=norm,
+            norm2_delta=norm_delta,
+            fidelity_vs_untruncated=score,
+            passed=passed,
+            benchmark_evidence_class="local"
+            if device.type == "cpu"
+            else "accelerator_semantics",
+            scalability_claim_allowed=False,
+            release_gate_allowed=False,
+            blockers=["Single configuration without a verified scaling series"],
+        )
 
 
 def main() -> None:
@@ -386,6 +464,9 @@ def main() -> None:
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("--cases", nargs="+", choices=list(CASES), required=True)
     parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--check-cuquantum", action="store_true")
+    parser.add_argument("--streams", action="store_true")
+    parser.add_argument("--buckets", action="store_true")
     parser.add_argument("--triton", action="store_true")
     parser.add_argument("--inward", action="store_true")
     parser.add_argument("--cost-floor", type=float, default=0.0)
@@ -402,6 +483,16 @@ def main() -> None:
         if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[key]
     os.environ["FQ_MPS_BALANCED_SVD"] = "auto"
+    if args.check_cuquantum and args.device != "cuda":
+        parser.error("--check-cuquantum requires CUDA")
+    if args.streams:
+        if not args.buckets:
+            parser.error("--streams requires --buckets")
+        os.environ["FQ_MPS_SHARD_STREAMS"] = "1"
+    if args.buckets:
+        if not args.triton:
+            parser.error("--buckets requires --triton")
+        os.environ["FQ_MPS_SHARD_BUCKETS"] = "1"
     if args.triton:
         if args.device != "cuda":
             parser.error("--triton requires CUDA")
@@ -424,6 +515,7 @@ def main() -> None:
                 waves=args.waves,
                 overlap=args.overlap,
                 inward=args.inward,
+                check_cuquantum=args.check_cuquantum,
                 cost_floor=args.cost_floor,
             )
             if row is not None:

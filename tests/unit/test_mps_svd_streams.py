@@ -113,3 +113,33 @@ def test_forward_stream_buckets(
                 torch.testing.assert_close(actual, expected, atol=0, rtol=0)
             monkeypatch.setenv("FQ_MPS_SVD_STREAMS", "0")
             assert svd_streams._streamed_svd(x, "gesvd") is None
+
+
+@cuda
+@pytest.mark.gpu
+@torch.no_grad()
+@pytest.mark.parametrize("width,count", [(64, 3), (128, 2), (128, 5)])
+def test_sharded_stream_threshold(
+    monkeypatch: pytest.MonkeyPatch, width: int, count: int
+) -> None:
+    monkeypatch.setenv("FQ_MPS_SVD_STREAMS", "0")
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    x = torch.randn(count, 1, width, width, device="cuda", dtype=torch.complex64)
+    assert svd_streams._streamed_svd(x, "gesvd") is None
+    minimum = 3 if width == 64 else 2
+    assert (
+        svd_streams._streamed_svd(x[: minimum - 1], "gesvd", shard_streams=True) is None
+    )
+    assert svd_streams._streamed_svd(x, "gesvdj", shard_streams=True) is None
+    with torch.enable_grad():
+        assert svd_streams._streamed_svd(x, "gesvd", shard_streams=True) is None
+    with torch.cuda.stream(torch.cuda.Stream()):
+        # Use an input produced on the caller stream.
+        y = torch.randn_like(x)
+        actual = svd_streams._streamed_svd(y, "gesvd", shard_streams=True)
+        assert actual is not None
+        ref = torch.linalg.svd(y, full_matrices=False, driver="gesvd")
+        for left, right in zip(actual, ref, strict=True):
+            torch.testing.assert_close(left, right, atol=0, rtol=0)
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "0")
+    assert svd_streams._streamed_svd(x, "gesvd", shard_streams=True) is None

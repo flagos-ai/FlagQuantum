@@ -17,9 +17,10 @@ def deterministic_mps_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tens
 
     q, r = torch.linalg.qr(matrix, mode="reduced")
     diagonal = torch.diagonal(r, dim1=-2, dim2=-1)
-    magnitude = diagonal.abs()
-    phase = torch.where(magnitude > 0, diagonal / magnitude, torch.ones_like(diagonal))
-    return q * phase.unsqueeze(-2), phase.conj().unsqueeze(-1) * r
+    # Reduced QR returns a real diagonal even for complex input. A complex
+    # reciprocal can overflow on a nonzero subnormal pivot before cancellation.
+    phase = torch.where(torch.signbit(diagonal.real), -1.0, 1.0)
+    return q * phase.unsqueeze(-2), phase.unsqueeze(-1) * r
 
 
 def factor_left_canonical_site(

@@ -110,6 +110,7 @@ def _cuda_svd(
     driver: str | None,
     validate: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None = None,
     promote: bool = False,
+    shard_streams: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Run the requested CUDA SVD driver with a correctness-preserving fallback."""
     is_cuda = _is_cuda_tensor(matrix)
@@ -117,7 +118,11 @@ def _cuda_svd(
 
     try:
         return _checked_svd(
-            matrix, driver=requested, validate=validate, promote=promote
+            matrix,
+            driver=requested,
+            validate=validate,
+            promote=promote,
+            shard_streams=shard_streams,
         )
     except RuntimeError as requested_error:
         _SVD_FALLBACK_STATS["requested_driver_failures"] += 1
@@ -162,11 +167,12 @@ def _checked_svd(
     driver: str | None,
     validate: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None = None,
     promote: bool = False,
+    shard_streams: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     # Promote only the small solve. Check the factors after conversion to
     # the storage dtype, including on isolated solver retries.
     source = matrix.to(torch.complex128) if promote else matrix
-    factors = _streamed_svd(source, driver)
+    factors = _streamed_svd(source, driver, shard_streams=shard_streams)
     if factors is None:
         factors = torch.linalg.svd(source, full_matrices=False, driver=driver)
     u, singular, vh = factors
@@ -428,6 +434,7 @@ def _split_pair_matrix_bucket(
     svd_driver: str | None = None,
     allow_triton_qr: bool = False,
     balanced: bool = False,
+    sharded: bool = False,
 ) -> tuple[tuple[torch.Tensor, torch.Tensor, MpsSplitInfo], ...]:
     """Split independent equal-shape pairs with one batched QR/SVD launch.
 
@@ -468,7 +475,7 @@ def _split_pair_matrix_bucket(
         balanced
         and (
             pair := _try_bucket_jacobi(
-                matrices, config, svd_driver or config.svd_driver
+                matrices, config, svd_driver or config.svd_driver, sharded=sharded
             )
         )
         is not None
@@ -520,6 +527,7 @@ def _split_pair_matrix_bucket(
             driver=(svd_driver or config.svd_driver),
             validate=_svd_validator(matrices, config, statistics),
             promote=_promote_balanced_svd(matrices, config, balanced),
+            shard_streams=sharded,
         )
     if not statistics:
         ranks, gaps, errors = _bucket_truncation(s.detach(), config)

@@ -11,7 +11,7 @@ from flagquantum.core.ir.circuit import Instruction
 
 from ..gate_matrix import gate_matrix
 from ..kernels.dispatch import _opt_in_environment_flag
-from .factorization import _split_pair_matrix
+from .factorization import _split_pair_matrix, _split_pair_matrix_bucket
 from .models import MPSConfig, MpsSplitInfo
 from .two_site_dispatch import (
     _apply_cataloged_mps_two_site,
@@ -36,6 +36,46 @@ def apply_one_mps_tensor(tensor: torch.Tensor, matrix: torch.Tensor) -> torch.Te
     if matrix.ndim == 2:
         return torch.einsum("pq,blqr->blpr", matrix, tensor)
     return torch.einsum("bpq,blqr->blpr", matrix, tensor)
+
+
+def _apply_rank_bucket(
+    instructions: Sequence[Instruction],
+    sites: Sequence[tuple[torch.Tensor, ...]],
+    config: MPSConfig,
+) -> tuple[tuple[torch.Tensor] | tuple[torch.Tensor, torch.Tensor, MpsSplitInfo], ...]:
+    """Apply disjoint equal-shape sites with one circuit sample per gate."""
+    left = torch.cat([pair[0] for pair in sites])
+    gates = torch.cat(
+        [
+            instruction_matrix_for_mps(
+                gate, bsz=1, device=left.device, dtype=left.dtype
+            ).reshape(1, 2 ** len(gate.wires), -1)
+            for gate in instructions
+        ]
+    )
+    if len(sites[0]) == 1:
+        return tuple((site,) for site in apply_one_mps_tensor(left, gates).split(1))
+    right = torch.cat([pair[1] for pair in sites])
+    count, rows, _, bond = left.shape
+    cols = right.shape[-1]
+    if (
+        min(rows, bond, cols) >= 16
+        and (impl := _mps_two_site_implementation(left, gates, right)) is not None
+    ):
+        matrix = _apply_cataloged_mps_two_site(left, gates, right, implementation=impl)
+    else:
+        theta = torch.einsum("blsm,bmtr->blstr", left, right).reshape(
+            count, rows, 4, cols
+        )
+        matrix = torch.einsum("bij,bljr->blir", gates, theta)
+    return _split_pair_matrix_bucket(
+        matrix.reshape(count, 1, 2 * rows, 2 * cols),
+        left_dim=rows,
+        right_dim=cols,
+        config=config,
+        balanced=True,
+        sharded=True,
+    )
 
 
 def apply_two_mps_tensors_with_info(

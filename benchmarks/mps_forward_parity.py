@@ -182,10 +182,43 @@ def stamp() -> float:
 
 
 @torch.no_grad()
-def evaluate(case: Case, gates: list[Gate], repeats: int) -> dict[str, Any]:
+def run_cuquantum(
+    case: Case, operands: list[tuple[list[int], torch.Tensor]], name: str, check: bool
+) -> tuple[float, Sites]:
+    """Compute NetworkState MPS on visible device zero from prebuilt gates."""
     from cuquantum.tensornet import ExecutionCUDA, NetworkOptions
     from cuquantum.tensornet.experimental import MPSConfig, NetworkState
 
+    network = NetworkState(
+        [2] * case.wires,
+        dtype="complex64",
+        config=MPSConfig(
+            max_extent=case.cap,
+            algorithm=name,
+            canonical_center=None,
+            abs_cutoff=None,
+            rel_cutoff=None,
+            discarded_weight_cutoff=None,
+        ),
+        execution=ExecutionCUDA(device_id=0),
+        options=NetworkOptions(blocking="auto"),
+    )
+    try:
+        for targets, matrix in operands:
+            network.apply_tensor_operator(targets, matrix, unitary=True, gradient=False)
+        start = stamp()
+        result = network.compute_output_state()
+        end = stamp()
+        return end - start, [
+            a.reshape(1 if i == 0 else a.shape[0], 2, -1).clone()
+            for i, a in enumerate(result)
+        ] if check else []
+    finally:
+        network.free()
+
+
+@torch.no_grad()
+def evaluate(case: Case, gates: list[Gate], repeats: int) -> dict[str, Any]:
     device = torch.device("cuda:0")
     circuit = fq.Circuit(case.wires, device=device, dtype=torch.complex64)
     operands = []
@@ -219,34 +252,7 @@ def evaluate(case: Case, gates: list[Gate], repeats: int) -> dict[str, Any]:
                     swaps=state.local_swap_count,
                 )
             return end - start, [a[0] for a in state.tensors] if check else []
-        network = NetworkState(
-            [2] * case.wires,
-            dtype="complex64",
-            config=MPSConfig(
-                max_extent=case.cap,
-                algorithm=name,
-                canonical_center=None,
-                abs_cutoff=None,
-                rel_cutoff=None,
-                discarded_weight_cutoff=None,
-            ),
-            execution=ExecutionCUDA(device_id=0),
-            options=NetworkOptions(blocking="auto"),
-        )
-        try:
-            for targets, matrix in operands:
-                network.apply_tensor_operator(
-                    targets, matrix, unitary=True, gradient=False
-                )
-            start = stamp()
-            result = network.compute_output_state()
-            end = stamp()
-            return end - start, [
-                a.reshape(1 if i == 0 else a.shape[0], 2, -1).clone()
-                for i, a in enumerate(result)
-            ] if check else []
-        finally:
-            network.free()
+        return run_cuquantum(case, operands, name, check)
 
     ref = (
         dense(case.wires, gates).to(device)

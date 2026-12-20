@@ -12,6 +12,7 @@ import torch.distributed as dist
 from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 
+from ....simulation.kernels.dispatch import _opt_in_environment_flag
 from ....simulation.mps.forward_plan import cap_may_bind
 from ....simulation.mps.models import MPSConfig
 from ....simulation.mps.rank_local import (
@@ -44,7 +45,7 @@ from .factorization import (
     MemoryProvider,
     cuda_factorization_memory_snapshot,
 )
-from .forward_pairs import independent_pair_work
+from .forward_pairs import independent_pair_work, prepare_local_buckets
 from .metadata_transport import all_gather_json
 from .records import TorchDistributedMPSForwardResult
 from .state import (
@@ -198,6 +199,19 @@ def execute_torch_distributed_mps_forward(
     layer_sequence = 0
     outputs: tuple[torch.Tensor, ...]
     split_info: Mapping[str, Any] | None
+    buckets = (
+        balanced
+        and not torch.is_grad_enabled()
+        and bsz == 1
+        and rebalance_threshold == float("inf")
+        and resolved_dtype == torch.complex64
+        and max_bond is not None
+        and 1 <= max_bond <= 64
+        and cutoff == 0
+        and _opt_in_environment_flag("FQ_TRITON_MPS_SHARDED")
+        and _opt_in_environment_flag("FQ_MPS_SHARD_BUCKETS")
+    )
+    bucket_end = -1
     for instruction_index, instruction in enumerate(ir.instructions):
         if (
             compile_site_kernels
@@ -233,6 +247,16 @@ def execute_torch_distributed_mps_forward(
             layer_sequence += 1
         wires = tuple(int(wire) for wire in instruction.wires)
         owners = {_owner(state.ownership, wire) for wire in wires}
+        if (
+            buckets
+            and rank in owners
+            and len(owners) == 1
+            and not precomputed
+            and instruction_index > bucket_end
+        ):
+            bucket_end = prepare_local_buckets(
+                ir.instructions, instruction_index, state, precomputed
+            )
         if len(wires) == 1:
             if rank in owners:
                 if instruction_index in precomputed:
@@ -299,7 +323,12 @@ def execute_torch_distributed_mps_forward(
                 matrix,
                 balanced=balanced,
                 overlap_work=independent_pair_work(
-                    ir.instructions, instruction_index, state, precomputed, balanced
+                    ir.instructions,
+                    instruction_index,
+                    state,
+                    precomputed,
+                    balanced,
+                    buckets=buckets,
                 )
                 if overlap_boundary_work
                 else None,

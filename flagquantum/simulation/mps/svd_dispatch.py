@@ -71,7 +71,11 @@ def _bucket_jacobi_launcher() -> _BucketJacobi:
 
 
 def _try_bucket_jacobi(
-    matrix: torch.Tensor, config: MPSConfig, driver: str | None
+    matrix: torch.Tensor,
+    config: MPSConfig,
+    driver: str | None,
+    *,
+    sharded: bool = False,
 ) -> _BucketSplit | None:
     if (
         not matrix.is_cuda
@@ -88,7 +92,9 @@ def _try_bucket_jacobi(
         or not 1 <= config.max_bond <= 64
         or max(matrix.shape[-2:]) > 64
         or (max(matrix.shape[-2:]) > 32 and matrix.shape[0] < 8)
-        or _training_mode("FQ_TRITON_MPS_JACOBI", matrix.device) != "1"
+        or (
+            not sharded and _training_mode("FQ_TRITON_MPS_JACOBI", matrix.device) != "1"
+        )
     ):
         return None
     with torch.profiler.record_function("flagquantum::mps::balanced_jacobi_bucket"):

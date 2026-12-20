@@ -89,3 +89,14 @@ def test_canonical_residual_and_center_norms_are_local_numerics():
     torch.testing.assert_close(
         mps_center_norms(center), torch.tensor([1.0, 4.0], dtype=torch.float64)
     )
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_qr_subnormal_diagonal_preserves_finite_gauge(dtype):
+    pivot = torch.finfo(dtype).tiny / 32
+    matrix = torch.diag(torch.tensor([1, -pivot, pivot, 0], dtype=dtype))
+    q, r = deterministic_mps_qr(matrix)
+    assert q.isfinite().all() and r.isfinite().all()
+    assert (r.diagonal().real >= 0).all()
+    torch.testing.assert_close(q.mH @ q, torch.eye(4, dtype=dtype))
+    torch.testing.assert_close(q @ r, matrix, atol=0, rtol=0)

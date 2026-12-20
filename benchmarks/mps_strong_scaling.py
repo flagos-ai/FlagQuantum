@@ -10,15 +10,26 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+import torch
+
 from benchmarks.mps_forward_parity import (
     FIDELITY_TOL,
     NORM_TOL,
+    STRESS,
     SUITE,
     Case,
     Gate,
     gates_for,
+    qualifies,
 )
-from benchmarks.mps_sharded_forward import ownership_check, peer_totals, plan_sites
+from benchmarks.mps_sharded_forward import (
+    make_circuit,
+    ownership_check,
+    peer_totals,
+    plan_sites,
+    routed,
+)
+from flagquantum.simulation.mps.forward_plan import cap_may_bind
 
 # Keep both low-parallelism controls alongside the deeper target circuit.
 CASES = (SUITE[0], SUITE[-2], SUITE[-1])
@@ -65,7 +76,33 @@ def _expected_sends(
     return sends, boundary
 
 
-def _check(row: Row, case: Case, world: int, baseline: Row) -> None:
+def _check_cuquantum(row: Row, case: Case, version: str) -> None:
+    report = row["cuquantum_mps"]
+    if (
+        not version
+        or report.get("version") != version
+        or report.get("passed") is not True
+        or "error" in report
+    ):
+        raise ValueError("Missing or failed cuQuantum comparison")
+    metrics = report["metrics"]
+    if (
+        set(metrics) != {"gesvd", "sharded"}
+        or metrics["sharded"]["norm2"] != row["norm2"]
+        or metrics["sharded"]["reference"] != row["fidelity_vs_untruncated"]
+        or metrics["gesvd"]["strict"] != 1
+        or any(
+            not (0 < m["norm2"] < math.inf and 0 <= m["reference"] <= 1 + FIDELITY_TOL)
+            for m in metrics.values()
+        )
+        or not qualifies(metrics, "sharded", case)
+    ):
+        raise ValueError("Invalid cuQuantum comparison")
+
+
+def _check(
+    row: Row, case: Case, world: int, baseline: Row, *, parity_only: bool = False
+) -> None:
     if row["case"] != asdict(case) or row["world_size"] != world:
         raise ValueError("Mismatched workload or world size")
     for key in (
@@ -79,10 +116,20 @@ def _check(row: Row, case: Case, world: int, baseline: Row) -> None:
     ):
         if row[key] != baseline[key]:
             raise ValueError(f"Mismatched {key}")
-    if type(row.get("sharded_triton", False)) is not bool or row.get(
-        "sharded_triton", False
-    ) is not baseline.get("sharded_triton", False):
-        raise ValueError("Mismatched sharded_triton")
+    enabled = True
+    for key in ("sharded_triton", "shard_buckets", "shard_streams"):
+        mode = row.get(key, False)
+        if (
+            type(mode) is not bool
+            or mode is not baseline.get(key, False)
+            or (mode and not enabled)
+        ):
+            raise ValueError(f"Mismatched {key}")
+        enabled = mode
+    if (row.get("cuquantum_mps") is None) != (baseline.get("cuquantum_mps") is None):
+        raise ValueError("Mismatched comparison")
+    if row.get("cuquantum_mps") is not None:
+        _check_cuquantum(row, case, baseline["cuquantum_mps"]["version"])
     local = row["local_world_size"]
     if (
         row["backend"] != "nccl"
@@ -98,19 +145,24 @@ def _check(row: Row, case: Case, world: int, baseline: Row) -> None:
         raise ValueError("Invalid topology or evidence class")
     samples = row["samples_ms"]
     if (
-        len(samples) < 5
+        len(samples) < (1 if parity_only else 5)
         or len(samples) != len(baseline["samples_ms"])
         or any(not math.isfinite(v) or v <= 0 for v in samples)
         or statistics.median(samples) != row["median_ms"]
     ):
         raise ValueError("Invalid timing samples")
-    gates = gates_for(case)
+    original = gates_for(case)
+    gates = original
+    if any(len(w) == 2 and abs(w[0] - w[1]) != 1 for w, _ in original):
+        source = make_circuit(case, original, torch.device("cpu"))
+        centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
+        gates = routed(original, centered=centered)
     ranks = row["rank_ownership"]
     plan = plan_sites(case, gates, world, cost_floor=row["cost_floor"])
     if (
         len(ranks) != world
         or tuple(tuple(r["sites"]) for r in ranks) != plan
-        or row["original_gate_count"] != len(gates)
+        or row["original_gate_count"] != len(original)
         or row["routed_gate_count"] != len(gates)
         or not ownership_check(ranks, case.wires, gates)
     ):
@@ -152,6 +204,11 @@ def _check(row: Row, case: Case, world: int, baseline: Row) -> None:
     ):
         raise ValueError("Invalid communication counters")
     score = row["fidelity_vs_untruncated"]
+    if not parity_only and not (
+        abs(row["norm2"] - baseline["norm2"]) <= NORM_TOL
+        and abs(score - baseline["fidelity_vs_untruncated"]) <= FIDELITY_TOL
+    ):
+        raise ValueError("Forward accuracy changed across ranks")
     if not (
         all(
             row[k] is True
@@ -162,10 +219,8 @@ def _check(row: Row, case: Case, world: int, baseline: Row) -> None:
         and 0 <= row["norm2_delta"] <= NORM_TOL
         and row["norm2"] > 0
         and abs(row["center_norm2"] - row["norm2"]) <= NORM_TOL
-        and abs(row["norm2"] - baseline["norm2"]) <= NORM_TOL
         and abs(row["fidelity_vs_local"] - 1) <= FIDELITY_TOL
         and 0 <= score <= 1 + FIDELITY_TOL
-        and abs(score - baseline["fidelity_vs_untruncated"]) <= FIDELITY_TOL
         and (
             case.family != "ghz"
             or (abs(score - 1) <= FIDELITY_TOL and abs(row["norm2"] - 1) <= NORM_TOL)
@@ -207,12 +262,45 @@ def strong_series(reports: list[list[Row]]) -> list[Row]:
     return output
 
 
+def direct_parity(rows: list[Row]) -> list[Row]:
+    """Validate the full accuracy set without making timing claims."""
+    cases = (*SUITE, *STRESS)
+    if len(rows) != len(cases) or rows[0]["world_size"] < 2:
+        raise ValueError("Expected complete distributed core and stress sets")
+    version = (rows[0].get("cuquantum_mps") or {}).get("version")
+    results = []
+    for case, row in zip(cases, rows, strict=True):
+        comparison = row.get("cuquantum_mps") or {}
+        if not version or comparison.get("version") != version:
+            raise ValueError("Missing or mismatched cuQuantum version")
+        _check(
+            row,
+            case,
+            rows[0]["world_size"],
+            rows[0],
+            parity_only=True,
+        )
+        results.append(
+            dict(
+                case=case.name,
+                world_size=row["world_size"],
+                version=version,
+                **comparison["metrics"],
+            )
+        )
+    return results
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--direct-parity", action="store_true")
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args()
-    rows = strong_series(
-        [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
+    reports = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
+    rows = (
+        [item for report in reports for item in direct_parity(report)]
+        if args.direct_parity
+        else strong_series(reports)
     )
     print(json.dumps(rows, indent=2, allow_nan=False))
 

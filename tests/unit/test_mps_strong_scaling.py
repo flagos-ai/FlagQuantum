@@ -89,6 +89,10 @@ def _single() -> dict[str, Any]:
         "center",
         "schedule",
         "triton",
+        "buckets",
+        "no_triton",
+        "streams",
+        "no_buckets",
         "device",
     ],
 )
@@ -108,6 +112,17 @@ def test_scaling_rejects_unverified_records(bad: str) -> None:
         row["norm2_delta"] = 1e-2
     elif bad == "center":
         row["canonical_center"] = 0
+    elif bad == "buckets":
+        row["sharded_triton"] = base["sharded_triton"] = True
+        row["shard_buckets"] = True
+    elif bad == "streams":
+        row["sharded_triton"] = base["sharded_triton"] = True
+        row["shard_buckets"] = base["shard_buckets"] = True
+        row["shard_streams"] = True
+    elif bad == "no_buckets":
+        row["shard_streams"] = base["shard_streams"] = True
+    elif bad == "no_triton":
+        row["shard_buckets"] = base["shard_buckets"] = True
     elif bad == "triton":
         row["sharded_triton"] = True
     elif bad == "schedule":
@@ -144,3 +159,34 @@ def test_gate_and_qr_traffic_follow_opposite_owners() -> None:
     # site has four. Each end then sends a two-by-two QR factor to rank 1.
     assert boundary == 2 * (16 + 32)
     assert expected == [{"1": [2, 64]}, {"0": [1, 16], "2": [1, 32]}, {"1": [2, 48]}]
+
+
+@pytest.mark.parametrize(
+    "bad", ["driver", "strict", "reference", "norm", "error", "version"]
+)
+def test_check_direct_comparison(bad: str) -> None:
+    row = _single()
+    metrics = {
+        name: dict(norm2=1.0, reference=1.0, strict=1.0)
+        for name in ("gesvd", "sharded")
+    }
+    comparison = dict(version="test", passed=True, metrics=metrics)
+    row["cuquantum_mps"] = comparison
+    case = scaling.CASES[0]
+    scaling._check(row, case, 1, row)
+    if bad == "driver":
+        metrics["gesvdj"] = metrics.pop("gesvd")
+    elif bad == "strict":
+        metrics["sharded"]["strict"] = 0.99
+    elif bad == "reference":
+        metrics["gesvd"]["reference"] = float("nan")
+    elif bad == "norm":
+        metrics["sharded"]["norm2"] = 0.99999
+    elif bad == "error":
+        comparison["error"] = "solver failure"
+    else:
+        comparison["version"] = ""
+    with pytest.raises(ValueError, match="cuQuantum"):
+        scaling._check(row, case, 1, row)
+    with pytest.raises(ValueError, match="complete"):
+        scaling.direct_parity([row])

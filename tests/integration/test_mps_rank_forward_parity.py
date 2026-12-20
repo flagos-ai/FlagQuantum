@@ -83,16 +83,75 @@ def _worker(rank: int, rendezvous: str, world: int) -> None:
 @pytest.mark.skipif(
     not dist.is_available() or not dist.is_gloo_available(), reason="Gloo required"
 )
-@pytest.mark.parametrize("world", [2, 3])
+@pytest.mark.parametrize(
+    "world,buckets", [(2, False), (3, False), (2, True), (3, True)]
+)
 def test_sharded_forward_parity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, world: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, world: int, buckets: bool
 ) -> None:
     monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "auto")
     monkeypatch.delenv("FQ_MPS_FIXED_RANK_QR", raising=False)
+    monkeypatch.setenv("FQ_TRITON_MPS_SHARDED", str(int(buckets)))
+    monkeypatch.setenv("FQ_MPS_SHARD_BUCKETS", str(int(buckets)))
     monkeypatch.setenv("LOCAL_WORLD_SIZE", str(world))
     mp.spawn(
         _worker,
         args=((tmp_path / "rendezvous").as_uri(), world),
         nprocs=world,
+        join=True,
+    )
+
+
+def _validation_worker(rank: int, rendezvous: str) -> None:
+    from benchmarks.mps_sharded_forward import _validation_phase
+
+    torch.set_num_threads(1)
+    dist.init_process_group(
+        "gloo",
+        rank=rank,
+        world_size=2,
+        init_method=rendezvous,
+        timeout=timedelta(seconds=30),
+    )
+    try:
+        with (
+            pytest.raises(
+                RuntimeError if rank else ValueError, match="test validation failure"
+            ),
+            _validation_phase(),
+        ):
+            if rank == 0:
+                raise ValueError("test validation failure")
+        row = measure(
+            Case("brickwork", 32, 5, 32),
+            torch.device("cpu"),
+            1,
+            weighted=True,
+            waves=True,
+            overlap=True,
+            inward=True,
+            cost_floor=0.25,
+        )
+        if rank == 0:
+            assert row is not None and row["passed"]
+            assert row["fidelity_vs_untruncated"] == pytest.approx(1.0, abs=1e-5)
+        else:
+            assert row is None
+    finally:
+        dist.destroy_process_group()
+
+
+@pytest.mark.skipif(
+    not dist.is_available() or not dist.is_gloo_available(), reason="Gloo required"
+)
+def test_validation_failure_then_exact_inward_sweep(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "auto")
+    mp.spawn(
+        _validation_worker,
+        args=((tmp_path / "validation").as_uri(),),
+        nprocs=2,
         join=True,
     )

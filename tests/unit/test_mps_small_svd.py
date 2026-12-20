@@ -333,3 +333,57 @@ def test_shard_pair_dispatch(monkeypatch: pytest.MonkeyPatch, reverse: bool) -> 
         apply(left, right, gate, config, balanced=True)
     assert fused.call_count == int(not reverse)
     solver.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "device",
+    ["cpu", pytest.param("cuda", marks=[cuda, pytest.mark.gpu, pytest.mark.triton])],
+)
+@torch.no_grad()
+def test_shard_bucket_distinct_gates(
+    device: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from benchmarks.mps_forward_parity import Case
+    from benchmarks.mps_sharded_forward import make_circuit
+    from flagquantum.simulation.mps import rank_local
+
+    rng = torch.Generator().manual_seed(319)
+    gates = [
+        ((2 * i, 2 * i + 1), torch.randn(4, 4, generator=rng, dtype=torch.complex64))
+        for i in range(3)
+    ]
+    ir = make_circuit(Case("brickwork", 6, 1, 16), gates, torch.device(device)).to_ir()
+    sites = [
+        tuple(
+            torch.randn(1, 16, 2, 16, generator=rng, dtype=torch.complex64).to(device)
+            for _ in range(2)
+        )
+        for _ in gates
+    ]
+    config = MPSConfig(max_bond=16)
+    if device == "cuda":
+        solve = Mock(wraps=svd_dispatch._bucket_jacobi_launcher())
+        monkeypatch.setattr(svd_dispatch, "_bucket_jacobi_launcher", lambda: solve)
+    outputs = rank_local._apply_rank_bucket(ir.instructions, sites, config)
+    if device == "cuda":
+        solve.assert_called_once()
+    assert len(outputs) == len(gates)
+    for result, (left, right), (_, gate) in zip(outputs, sites, gates, strict=True):
+        assert len(result) == 3
+        a, b, info = result
+        theta = torch.einsum(
+            "blsm,bmtr->blstr", left.cdouble(), right.cdouble()
+        ).reshape(1, 16, 4, 16)
+        x = torch.einsum("ij,bljr->blir", gate.to(device).cdouble(), theta).reshape(
+            1, 32, 32
+        )
+        u, s, v = torch.linalg.svd(x, full_matrices=False)
+        expected = (u[:, :, :16] * s[:, None, :16]) @ v[:, :16]
+        actual = a.cdouble().flatten(1, 2) @ b.cdouble().flatten(2)
+        assert torch.linalg.norm(actual - expected) < 5e-5 * torch.linalg.norm(expected)
+        assert info["rank"] == 16
+        assert info["discarded_weight"] == pytest.approx(
+            float(s[:, 16:].square().sum()), rel=1e-5
+        )
