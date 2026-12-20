@@ -353,9 +353,35 @@ already prepared, ambiguous and dependent pairs are excluded. Only the
 square bucket can include a received boundary tensor.
 
 The rectangular solve uses its own structural rank bound, the same
-balanced forward operation and a dedicated worker. Its CUDA stream waits
-for the producer. The caller drains the worker on success or failure,
-records both output tensors on the consuming stream and only then
-publishes the cache entry. The extra concurrent workspace can increase
+balanced forward operation and a dedicated worker. The caller reuses
+one edge stream per thread and device to bound retained BLAS workspace.
+That stream waits for the producer. The caller drains the worker on
+success or failure, records both output tensors on the consuming stream
+and only then publishes the cache entry. The extra concurrent workspace can increase
 peak allocated memory. The optimization runs only in the existing
 opt-in CUDA complex64, batch-one, no-gradient path outside graph capture.
+
+### Replaying projection checks on CUDA
+
+For repeated sharded forward runs, add `--projection-graphs` to the
+benchmark with `--streams --buckets --triton`. Set
+`FQ_MPS_PROJECTION_GRAPHS=1` to request the same option on the existing
+shard stream path. The setting is off by default. Calibrate and replay
+placement plans with the same setting. Reports record the request even
+when a circuit does not have any eligible splits.
+
+The eigensolver runs eagerly. Only the subsequent balanced factor
+construction, residuals, spectral gap, discarded weight and reconstruction
+checks are captured. Replay copies the current matrix, energy, Gram
+matrix and eigensystem into private storage, clones both factors and
+checks the new diagnostics on every call. A rejected split still
+uses the strict solver. The first eligible call includes capture cost.
+
+The cache holds up to eight graphs per thread, keyed by device, matrix
+shape, retained subspace and orientation. Its storage stays allocated
+for the lifetime of the thread. Extra shapes, groups of more than four
+matrices and non-default streams use eager checks. No projection graph
+runs during external capture, inference mode, gradient recording or
+local non-sharded execution. The option trades additional GPU memory
+for fewer launches from Python. Measure peak memory in a fresh process
+when comparing with an uncached configuration.

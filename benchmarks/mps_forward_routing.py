@@ -30,7 +30,12 @@ _MODES = (
     "shard_streams",
     "boundary_buckets",
 )
-_OPTIONAL_MODES = ("stream_ordered", "shard_svd_stats", "stagger_cuts")
+_OPTIONAL_MODES = (
+    "stream_ordered",
+    "shard_svd_stats",
+    "stagger_cuts",
+    "projection_graphs",
+)
 
 
 def _matching_modes(row: Row, modes: Row) -> bool:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
+from threading import local
 
 import torch
 
@@ -24,6 +25,27 @@ from .state import RankOwnedMPSState
 def _edge_worker() -> ThreadPoolExecutor:
     # The square bucket can already occupy all of the SVD workers.
     return ThreadPoolExecutor(max_workers=1, thread_name_prefix="mps-edge")
+
+
+class _EdgeStreams(local):
+    """Reuse solver workspace without sharing a stream across callers."""
+
+    def __init__(self) -> None:
+        self.streams: dict[torch.device, torch.cuda.Stream] = {}
+
+
+_edge_streams = _EdgeStreams()
+
+
+def _edge_stream(device: torch.device) -> torch.cuda.Stream:
+    # The worker drains on both success and failure before this thread
+    # may submit another pair. Rotating through the CUDA stream pool
+    # would retain a BLAS workspace for every stream used.
+    stream = _edge_streams.streams.get(device)
+    if stream is None:
+        stream = torch.cuda.Stream(device=device)
+        _edge_streams.streams[device] = stream
+    return stream
 
 
 def _edge_pair(
@@ -118,7 +140,7 @@ def _layer_bucket(
         if torch.cuda.is_current_stream_capturing():
             return run()
         caller = torch.cuda.current_stream()
-        stream = torch.cuda.Stream()
+        stream = _edge_stream(pair[0].device)
         stream.wait_stream(caller)
         task = _edge_worker().submit(
             _solve_edge, stream, gate, pair, state.split_config(*pair)

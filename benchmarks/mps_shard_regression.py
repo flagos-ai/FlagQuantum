@@ -25,6 +25,7 @@ _SETTINGS = (
     "planned_exchange",
     "stream_ordered",
     "shard_svd_stats",
+    "projection_graphs",
     "structural_rank",
     "stagger_cuts",
     "boundary_buckets",

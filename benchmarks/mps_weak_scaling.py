@@ -145,6 +145,7 @@ def weak_series(
                     backend=row["backend"],
                     stagger_cuts=row.get("stagger_cuts", False),
                     shard_svd_stats=row.get("shard_svd_stats", False),
+                    projection_graphs=row.get("projection_graphs", False),
                     stream_ordered=row.get("stream_ordered", False),
                     planned_exchange=row.get("planned_exchange", False),
                     structural_rank=row.get("structural_rank", False),

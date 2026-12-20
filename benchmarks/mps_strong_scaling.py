@@ -265,6 +265,13 @@ def _check(
         or (stats and (cpu_diagnostic or not row.get("sharded_triton")))
     ):
         raise ValueError("Mismatched or unsupported shard_svd_stats")
+    graphs = row.get("projection_graphs", False)
+    if (
+        type(graphs) is not bool
+        or graphs is not baseline.get("projection_graphs", False)
+        or (graphs and (cpu_diagnostic or not row.get("shard_streams")))
+    ):
+        raise ValueError("Mismatched or unsupported projection_graphs")
     stagger = row.get("stagger_cuts", False)
     if type(stagger) is not bool or stagger is not baseline.get("stagger_cuts", False):
         raise ValueError("Mismatched stagger_cuts")
@@ -444,6 +451,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "stream_ordered",
         "shard_svd_stats",
         "stagger_cuts",
+        "projection_graphs",
     ):
         if any(r.get(key, False) is not rows[0].get(key, False) for r in rows):
             raise ValueError(f"Inconsistent {key} across workloads")

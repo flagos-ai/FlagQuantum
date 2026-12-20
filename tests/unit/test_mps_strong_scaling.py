@@ -321,3 +321,12 @@ def test_scaling_rejects_invalid_or_changed_end_width(edge):
     row = dict(_single(), edge_sites=edge)
     with pytest.raises(ValueError, match="end shard width"):
         scaling._check(row, scaling.CASES[0], 1, _single())
+
+
+@pytest.mark.parametrize("mode", [1, None, True])
+def test_projection_graphs_require_matching_cuda_streams(mode):
+    row = dict(_single(), projection_graphs=mode)
+    with pytest.raises(ValueError, match="projection_graphs"):
+        scaling._check(row, scaling.CASES[0], 1, _single())
+    with pytest.raises(ValueError, match="projection_graphs"):
+        scaling._check(row, scaling.CASES[0], 1, row)

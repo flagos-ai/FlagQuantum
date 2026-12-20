@@ -130,3 +130,18 @@ def test_mixed_failure_drains_and_does_not_commit(monkeypatch, failure):
     with pytest.raises(RuntimeError, match=failure):
         pairs.prepare_local_buckets(gates, 0, state, cache)
     assert finished == [True] and cache == {}
+
+
+def test_edge_stream_reused_per_device_and_caller(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(pairs, "_edge_streams", pairs._EdgeStreams())
+    monkeypatch.setattr(torch.cuda, "Stream", lambda device: object())
+    device = torch.device("cuda:0")
+    first = pairs._edge_stream(device)
+    assert pairs._edge_stream(device) is first
+    assert pairs._edge_stream(torch.device("cuda:1")) is not first
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        other = worker.submit(pairs._edge_stream, device).result()
+        assert other is not first
+        assert worker.submit(pairs._edge_stream, device).result() is other

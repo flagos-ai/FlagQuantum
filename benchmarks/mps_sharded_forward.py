@@ -549,6 +549,7 @@ def measure(
             edge_sites=edge_sites,
             inward_canonicalization=inward,
             stream_ordered=stream_ordered,
+            projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
             planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),
             structural_rank=structural_rank,
@@ -649,6 +650,11 @@ def main() -> None:
         action="store_true",
         help="Fuse finite checks and truncation diagnostics in eligible CUDA shard splits.",
     )
+    parser.add_argument(
+        "--projection-graphs",
+        action="store_true",
+        help="Replay checked wide split postprocessing on CUDA.",
+    )
     parser.add_argument("--streams", action="store_true")
     parser.add_argument("--buckets", action="store_true")
     parser.add_argument("--triton", action="store_true")
@@ -737,6 +743,10 @@ def main() -> None:
         if not args.triton:
             parser.error("--shard-svd-stats requires --triton")
         os.environ["FQ_MPS_SHARD_SVD_STATS"] = "1"
+    if args.projection_graphs:
+        if not args.streams:
+            parser.error("--projection-graphs requires --streams")
+        os.environ["FQ_MPS_PROJECTION_GRAPHS"] = "1"
     if args.streams:
         if not args.buckets:
             parser.error("--streams requires --buckets")
@@ -786,6 +796,8 @@ def main() -> None:
                     modes["shard_svd_stats"] = True
                 if args.stream_ordered:
                     modes["stream_ordered"] = True
+                if args.projection_graphs:
+                    modes["projection_graphs"] = True
                 content = plan_path.read_bytes()
                 digest = hashlib.sha256(content).hexdigest()
                 if args.placement_plan:

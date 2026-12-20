@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from threading import local
+from typing import NamedTuple
+
 import torch
 
 from ..kernels.dispatch import _opt_in_environment_flag
@@ -25,23 +28,24 @@ def _bounded_eigh(gram: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     return torch.cat(values), torch.cat(vectors)
 
 
-def _project(matrix: torch.Tensor, cap: int = 64) -> _WideSplit | None:
-    """Form the smaller Gram matrix, retaining the original orientation on return."""
-    transpose = matrix.shape[-2] > matrix.shape[-1]
-    if transpose:
-        matrix = matrix.mH
-    start = max(0, matrix.shape[-2] - cap)
-    # The Gram matrix squares the conditioning. Form and diagonalize it
-    # in double precision. Never pass a nonfinite matrix to the eigensolver.
-    a = matrix.to(torch.complex128)
-    energy = _energy(a)
-    a = torch.where(torch.isfinite(energy)[..., None, None], a, 0.0)
-    gram = a @ a.mH
-    try:
-        values, vectors = _bounded_eigh(gram)
-    except torch.linalg.LinAlgError:
-        return None
+class _Inputs(NamedTuple):
+    matrix: torch.Tensor
+    energy: torch.Tensor
+    gram: torch.Tensor
+    values: torch.Tensor
+    vectors: torch.Tensor
 
+
+class _Factors(NamedTuple):
+    left: torch.Tensor
+    right: torch.Tensor
+    diagnostics: torch.Tensor
+
+
+def _finish(
+    inputs: _Inputs, start: int, transpose: bool, dtype: torch.dtype
+) -> _Factors:
+    a, energy, gram, values, vectors = inputs
     # Measure singular values and discarded weight in the original space.
     # In particular, do not take square roots of noisy null eigenvalues.
     coefficients = vectors.mH @ a
@@ -54,10 +58,8 @@ def _project(matrix: torch.Tensor, cap: int = 64) -> _WideSplit | None:
     tail = squared[..., :start].sum(-1)
     scale = squared[..., start:].sqrt().sqrt()
     # Reverse the retained columns to preserve descending order.
-    left = (vectors[..., start:] * scale.unsqueeze(-2)).flip(-1).to(matrix.dtype)
-    right = (
-        (coefficients[..., start:, :] / scale.unsqueeze(-1)).flip(-2).to(matrix.dtype)
-    )
+    left = (vectors[..., start:] * scale.unsqueeze(-2)).flip(-1).to(dtype)
+    right = (coefficients[..., start:, :] / scale.unsqueeze(-1)).flip(-2).to(dtype)
 
     del coefficients
     residual = _energy(gram @ vectors - vectors * values.unsqueeze(-2))
@@ -82,7 +84,97 @@ def _project(matrix: torch.Tensor, cap: int = 64) -> _WideSplit | None:
         )
     elif not start:
         left = left.contiguous()
-    report = torch.stack((valid, gap, tail), -1).reshape(-1, 3).tolist()
+    report = torch.stack((valid, gap, tail), -1).reshape(-1, 3)
+    return _Factors(left, right, report)
+
+
+class _Replay(NamedTuple):
+    inputs: _Inputs
+    graph: torch.cuda.CUDAGraph
+    outputs: _Factors
+
+
+class _ProjectionCache(local):
+    """Keep mutable CUDA storage private to the calling thread."""
+
+    def __init__(self) -> None:
+        self.entries: dict[tuple[torch.device, torch.Size, int, bool], _Replay] = {}
+        self.streams: dict[torch.device, torch.cuda.Stream] = {}
+
+
+_cache = _ProjectionCache()
+
+
+def _capture(inputs: _Inputs, start: int, transpose: bool) -> _Replay:
+    device = inputs.matrix.device
+    caller = torch.cuda.current_stream(device)
+    stream = _cache.streams.get(device)
+    if stream is None:
+        stream = torch.cuda.Stream(device=device)
+        _cache.streams[device] = stream
+    frozen = _Inputs(*(tensor.clone() for tensor in inputs))
+    stream.wait_stream(caller)
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.stream(stream):
+        for tensor in frozen:
+            tensor.record_stream(stream)
+        # Warm up BLAS on the capture stream. A device-wide synchronize
+        # here could wait for an outstanding neighbor exchange.
+        _finish(frozen, start, transpose, torch.complex64)
+        graph.capture_begin(capture_error_mode="thread_local")
+        try:
+            outputs = _finish(frozen, start, transpose, torch.complex64)
+        finally:
+            graph.capture_end()
+    caller.wait_stream(stream)
+    return _Replay(frozen, graph, outputs)
+
+
+def _replay(inputs: _Inputs, start: int, transpose: bool) -> _Factors:
+    matrix = inputs.matrix
+    key = (matrix.device, matrix.shape, start, transpose)
+    entry = _cache.entries.get(key)
+    if entry is None:
+        if len(_cache.entries) >= 8:
+            return _finish(inputs, start, transpose, torch.complex64)
+        entry = _capture(inputs, start, transpose)
+        _cache.entries[key] = entry
+    else:
+        for destination, source in zip(entry.inputs, inputs, strict=True):
+            destination.copy_(source)
+    entry.graph.replay()
+    left, right, report = entry.outputs
+    # Factors outlive the next invocation. The report is consumed
+    # synchronously before returning to the caller.
+    return _Factors(left.clone(), right.clone(), report)
+
+
+def _project(
+    matrix: torch.Tensor, cap: int = 64, *, replay: bool = False
+) -> _WideSplit | None:
+    """Form the smaller Gram matrix, retaining the original orientation on return."""
+    transpose = matrix.shape[-2] > matrix.shape[-1]
+    if transpose:
+        matrix = matrix.mH
+    start = max(0, matrix.shape[-2] - cap)
+    # The Gram matrix squares the conditioning. Form and diagonalize it
+    # in double precision. Never pass a nonfinite matrix to the eigensolver.
+    a = matrix.to(torch.complex128)
+    energy = _energy(a)
+    a = torch.where(torch.isfinite(energy)[..., None, None], a, 0.0)
+    gram = a @ a.mH
+    try:
+        values, vectors = _bounded_eigh(gram)
+    except torch.linalg.LinAlgError:
+        return None
+
+    inputs = _Inputs(a, energy, gram, values, vectors)
+    left, right, diagnostics = (
+        _replay(inputs, start, transpose)
+        if replay
+        else _finish(inputs, start, transpose, matrix.dtype)
+    )
+    report = diagnostics.tolist()
     if not all(ok for ok, _, _ in report):
         return None
     return left, right, [(g, t) for _, g, t in report]
@@ -139,4 +231,10 @@ def try_wide_projection(
                 return None
         elif not _auto_enabled(matrix.device):
             return None
-        return _project(matrix, cap)
+        replay = (
+            sharded
+            and matrix.shape[0] <= 4
+            and _opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS")
+            and torch.cuda.current_stream() == torch.cuda.default_stream()
+        )
+        return _project(matrix, cap, replay=replay)

@@ -252,3 +252,44 @@ def test_medium_square_projection(
     x[1].zero_()
     x[1, 0].diagonal()[: (33 if cap == 32 else 63)] = 1
     assert wide_projection._project(x, cap) is None
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize(
+    "rows,cols,cap", [(128, 128, 64), (64, 64, 32), (128, 32, 64), (32, 128, 64)]
+)
+@torch.no_grad()
+def test_projection_replay_storage_and_checks(monkeypatch, rows, cols, cap):
+    cache = wide_projection._ProjectionCache()
+    monkeypatch.setattr(wide_projection, "_cache", cache)
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    monkeypatch.setenv("FQ_MPS_PROJECTION_GRAPHS", "1")
+    monkeypatch.setenv("FQ_MPS_WIDE_PROJECTION", "1")
+    solve = partial(
+        wide_projection.try_wide_projection,
+        config=MPSConfig(max_bond=cap),
+        driver="gesvd",
+        sharded=True,
+    )
+    x = _random().cuda()[..., :rows, :cols]
+    stream = torch.cuda.Stream()
+    stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(stream):
+        assert solve(x.clone()) is not None
+    assert not cache.entries
+    first = solve(x)
+    assert first is not None and len(cache.entries) == 1
+    before = [v.clone() for v in first[:2]]
+    for other in (x.flip(-1), x * 0.5):
+        expected = wide_projection._project(other, cap)
+        actual = solve(other)
+        assert actual is not None and expected is not None
+        for a, b in zip(actual[:2], expected[:2], strict=True):
+            torch.testing.assert_close(a, b, atol=1e-6, rtol=1e-6)
+        for pair, ref in zip(actual[2], expected[2], strict=True):
+            assert pair == pytest.approx(ref, rel=1e-10, abs=1e-10)
+    for bad in (0.0, float("nan")):
+        assert solve(torch.full_like(x, bad)) is None
+    assert len(cache.entries) == 1
+    for a, b in zip(first[:2], before, strict=True):
+        torch.testing.assert_close(a, b, atol=0, rtol=0)
