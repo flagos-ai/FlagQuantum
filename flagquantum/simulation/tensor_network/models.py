@@ -231,12 +231,20 @@ class _TensorNetworkPathPlan:
         )
         return steps
 
-    def quality_multistart_path(self) -> tuple[PairContractionStep, ...]:
-        """Return the best deterministic connected-first multi-start path."""
+    def quality_multistart_path(
+        self, *, repeats: int = 4, triton_device: torch.device | None = None
+    ) -> tuple[PairContractionStep, ...]:
+        """Choose among a baseline and seeded greedy paths.
+
+        Pass a CUDA device to batch the final score reductions with Triton.
+        Candidate generation stays on the host. The default uses Python integers.
+        """
 
         from .path_search import _contract_nodes_quality_multistart
 
-        return _contract_nodes_quality_multistart(self.nodes, self.output_labels)
+        return _contract_nodes_quality_multistart(
+            self.nodes, self.output_labels, repeats=repeats, triton_device=triton_device
+        )
 
     def quality_reconfigured_path(self) -> tuple[PairContractionStep, ...]:
         """Return a multi-start path with bounded exact subtree replacement."""

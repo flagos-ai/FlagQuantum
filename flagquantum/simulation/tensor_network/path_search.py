@@ -534,6 +534,44 @@ def _contract_nodes_greedy(
     return _reorder_final_tensor(final, output_labels, dry_run=dry_run), tuple(steps)
 
 
+def _pack_path_metrics(
+    paths: Sequence[Sequence[PairContractionStep]],
+) -> torch.Tensor:
+    """Pack equal-length paths with a conservative bound on both int64 sums."""
+    width = len(paths[0]) if paths else 0
+    limit = ((1 << 63) - 1) // max(1, width)
+    rows = []
+    for path in paths:
+        if len(path) != width:
+            raise ValueError("candidate paths must have equal lengths")
+        sizes = []
+        costs = []
+        for step in path:
+            if not (
+                0 <= step.intermediate_size <= limit
+                and 0 <= step.estimated_cost <= limit
+            ):
+                raise OverflowError(
+                    "path metrics exceed safe int64 bounds, use Python scoring"
+                )
+            sizes.append(step.intermediate_size)
+            costs.append(step.estimated_cost)
+        rows.append((sizes, costs))
+    return torch.tensor(rows, dtype=torch.int64, device="cpu").reshape(
+        len(paths), 2, width
+    )
+
+
+def _triton_path_scores(
+    paths: Sequence[Sequence[PairContractionStep]], device: torch.device
+) -> list[list[int]]:
+    from flagquantum.simulation.kernels.triton.numerics.path_scores import reduce_paths
+
+    metrics = _pack_path_metrics(paths).to(device)
+    scores: list[list[int]] = reduce_paths(metrics).tolist()
+    return scores
+
+
 def _contract_nodes_quality_multistart(
     nodes: Sequence[TensorNetworkNode],
     output_labels: Sequence[int],
@@ -541,6 +579,7 @@ def _contract_nodes_quality_multistart(
     repeats: int = 4,
     seed: int = 0,
     random_pool_size: int = 4,
+    triton_device: torch.device | None = None,
 ) -> tuple[PairContractionStep, ...]:
     if type(repeats) is not int:
         raise ValueError("quality multistart repeats must be an integer")
@@ -557,28 +596,19 @@ def _contract_nodes_quality_multistart(
         seed=seed,
         random_pool_size=random_pool_size,
     )
-    cached = _QUALITY_MULTISTART_PATH_CACHE.get(cache_key)
-    if cached is not None:
-        return cached
-    candidates: list[tuple[tuple[int, int, int], tuple[PairContractionStep, ...]]] = []
+    if triton_device is None:
+        cached = _QUALITY_MULTISTART_PATH_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+    elif triton_device.type != "cuda":
+        raise ValueError("Triton path scoring requires a CUDA device")
     _, baseline = _contract_nodes_greedy(
         nodes,
         output_labels,
         dry_run=True,
         objective="treewidth" if len(nodes) >= 64 else "quality",
     )
-    baseline_cost = sum(step.estimated_cost for step in baseline)
-    baseline_peak = max((step.intermediate_size for step in baseline), default=0)
-    candidates.append(
-        (
-            (
-                baseline_peak,
-                baseline_cost,
-                sum(step.intermediate_size for step in baseline),
-            ),
-            baseline,
-        )
-    )
+    candidates = [baseline]
     for repeat in range(repeats):
         _, steps = _contract_nodes_greedy(
             nodes,
@@ -588,17 +618,11 @@ def _contract_nodes_quality_multistart(
             random_state=random.Random(int(seed) + repeat),
             random_pool_size=random_pool_size,
         )
-        candidates.append(
-            (
-                (
-                    max((step.intermediate_size for step in steps), default=0),
-                    sum(step.estimated_cost for step in steps),
-                    sum(step.intermediate_size for step in steps),
-                ),
-                steps,
-            )
-        )
-    best = min(candidates, key=lambda item: item[0])[1]
+        candidates.append(steps)
+    if triton_device is not None:
+        scores = _triton_path_scores(candidates, triton_device)
+        return candidates[min(range(len(candidates)), key=scores.__getitem__)]
+    best = min(candidates, key=_path_score)
     _QUALITY_MULTISTART_PATH_CACHE[cache_key] = best
     return best
 

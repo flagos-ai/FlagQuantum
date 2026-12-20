@@ -413,3 +413,35 @@ differentiate the same scalar loss on the replicated output. The executor
 sums input gradients before gate differentiation. Do not reduce them again.
 Ownership applies to the initial state contraction. The full output remains
 replicated, and refresh and observable methods use the local facade.
+
+## Experimental Triton scoring for multistart search
+
+Given a tensor-network contraction plan, opt in on a CUDA host with Triton
+installed by passing the device explicitly.
+
+```python
+import torch
+
+steps = plan.quality_multistart_path(repeats=512, triton_device=torch.device("cuda:0"))
+```
+
+The host generates one baseline and the seeded greedy candidates. Triton
+reduces each candidate to peak intermediate size, total estimated cost and
+total intermediate size. The host chooses the first lexicographic minimum.
+This call bypasses the Python result cache. Omit `triton_device` for cached
+Python scoring with unrestricted integer precision. The device route requires
+each cost and size to be nonnegative and at most `(2**63 - 1) // steps_per_path`
+for nonempty paths. It raises on unsafe input or unavailable dependencies.
+
+Run the parity tests and benchmark from the repository root.
+
+```bash
+python -m pytest -q tests/unit/test_tn_path_scores.py tests/gpu/test_tn_triton_path_scores.py
+PYTHONPATH=. python benchmarks/runners/tn/benchmark_path_scores.py --cuda
+```
+
+The benchmark uses synthetic step records. It excludes candidate generation
+and final selection. Compare Python with the transfer-inclusive Triton time
+for host paths. CUDA event timings compare reductions on resident tensors
+only. Omit `--cuda` to measure Python scoring and host packing alone.
+Packing alone can exceed Python scoring time. No automatic crossover is assumed.
