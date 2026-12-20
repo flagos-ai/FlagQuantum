@@ -344,6 +344,13 @@ def _check(
     stagger = row.get("stagger_cuts", False)
     if type(stagger) is not bool or stagger is not baseline.get("stagger_cuts", False):
         raise ValueError("Mismatched stagger_cuts")
+    saturated = row.get("saturated_cuts", False)
+    if (
+        type(saturated) is not bool
+        or saturated is not baseline.get("saturated_cuts", False)
+        or (saturated and not stagger)
+    ):
+        raise ValueError("Mismatched saturated_cuts")
     edge = row.get("edge_sites", 0)
     if type(edge) is not int or edge < 0 or edge != baseline.get("edge_sites", 0):
         raise ValueError("Mismatched end shard width")
@@ -416,6 +423,7 @@ def _check(
         world,
         cost_floor=row["cost_floor"],
         stagger_cuts=stagger,
+        saturated_cuts=saturated,
         edge_sites=edge,
     )
     if (
@@ -539,6 +547,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "stream_ordered",
         "shard_svd_stats",
         "stagger_cuts",
+        "saturated_cuts",
         "projection_graphs",
         "chain_graphs",
     ):

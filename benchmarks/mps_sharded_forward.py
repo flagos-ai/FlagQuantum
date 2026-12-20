@@ -192,6 +192,7 @@ def plan_sites(
     *,
     cost_floor: float = 0.0,
     stagger_cuts: bool = False,
+    saturated_cuts: bool = False,
     edge_sites: int = 0,
 ) -> tuple[tuple[int, ...], ...]:
     """Estimate final bond shapes without inspecting numerical tensor values."""
@@ -209,6 +210,10 @@ def plan_sites(
             checkerboard = True
         previous = left
         widths[right] = min(case.cap, 2 * widths[left], 2 * widths[right + 1])
+    if saturated_cuts and (not stagger_cuts or edge_sites):
+        raise ValueError(
+            "Automatic saturated cuts require staggered cuts and no explicit edge"
+        )
     if type(edge_sites) is not int or edge_sites < 0:
         raise ValueError("Invalid end shard width")
     if edge_sites:
@@ -221,6 +226,7 @@ def plan_sites(
         alignment=1,
         cost_floor=cost_floor,
         stagger_cuts=checkerboard,
+        saturated_cuts=checkerboard and saturated_cuts,
     )
 
 
@@ -385,10 +391,13 @@ def measure(
     exact_controls: bool = False,
     cost_floor: float = 0.0,
     stagger_cuts: bool = False,
+    saturated_cuts: bool = False,
     edge_sites: int = 0,
 ) -> dict[str, Any] | None:
     if balanced_reference and case.family != "brickwork":
         raise ValueError("Balanced reference requires brickwork")
+    if saturated_cuts and not stagger_cuts:
+        raise ValueError("saturated_cuts requires stagger_cuts")
     if stagger_cuts and not weighted:
         raise ValueError("stagger_cuts requires weighted placement")
     if cost_floor and not weighted:
@@ -407,6 +416,7 @@ def measure(
             dist.get_world_size(),
             cost_floor=cost_floor,
             stagger_cuts=stagger_cuts,
+            saturated_cuts=saturated_cuts,
             edge_sites=edge_sites,
         )
         if weighted
@@ -591,6 +601,7 @@ def measure(
             boundary_waves=waves,
             cost_floor=cost_floor,
             stagger_cuts=stagger_cuts,
+            saturated_cuts=saturated_cuts,
             edge_sites=edge_sites,
             inward_canonicalization=inward,
             stream_ordered=stream_ordered,
@@ -749,9 +760,18 @@ def main() -> None:
     parser.add_argument("--overlap", action="store_true")
     parser.add_argument("--waves", action="store_true")
     parser.add_argument("--stagger-cuts", action="store_true")
+    parser.add_argument(
+        "--saturated-cuts",
+        action="store_true",
+        help="Keep full-width interiors off the end ranks for short saturated shards",
+    )
     parser.add_argument("--weighted", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.saturated_cuts and (not args.stagger_cuts or args.sweep_edges):
+        parser.error(
+            "--saturated-cuts requires --stagger-cuts and excludes --sweep-edges"
+        )
     if args.stagger_cuts and not args.weighted:
         parser.error("--stagger-cuts requires --weighted")
     if not 0 <= args.cost_floor <= 1 or (args.cost_floor and not args.weighted):
@@ -875,6 +895,8 @@ def main() -> None:
                 )
                 if args.exact_controls:
                     modes["exact_controls"] = True
+                if args.saturated_cuts:
+                    modes["saturated_cuts"] = True
                 if args.stagger_cuts:
                     modes["stagger_cuts"] = True
                 if args.shard_svd_stats:
@@ -933,6 +955,7 @@ def main() -> None:
                     exact_controls=args.exact_controls,
                     cost_floor=floor,
                     stagger_cuts=args.stagger_cuts,
+                    saturated_cuts=args.saturated_cuts,
                     edge_sites=edge,
                 )
                 if len(levels) > 1:

@@ -360,3 +360,47 @@ def test_expanded_cuts_still_require_gate_ownership() -> None:
     for field in ("boundary_messages", "boundary_bytes", "boundary_gates"):
         bad = [rows[0], dict(rows[1], **{field: 2})]
         assert not ownership_check(bad, 2, gates, expanded_cx=True)
+
+
+@pytest.mark.parametrize("world,n", [(8, 56), (8, 64), (16, 68), (16, 64)])
+def test_saturated_placement_is_shape_driven(world, n):
+    from benchmarks.mps_sharded_forward import plan_sites
+
+    c = Case("brickwork", n, 16, 64, 777)
+    gates = gates_for(c)
+    opts = dict(cost_floor=0.35, stagger_cuts=True)
+    plan = plan_sites(c, gates, world, saturated_cuts=True, **opts)
+    assert plan == plan_sites(c, gates, world, edge_sites=5, **opts)
+    assert plan != plan_sites(c, gates, world, **opts)
+    assert [q for rank in plan for q in rank] == list(range(n))
+    assert all(len(part) >= 3 and len(part) % 2 == 1 for part in plan)
+    with pytest.raises(ValueError, match="Automatic saturated"):
+        plan_sites(c, gates, world, edge_sites=5, saturated_cuts=True, **opts)
+
+
+@pytest.mark.parametrize(
+    "world,n,cap,dip",
+    [
+        (1, 64, 64, False),
+        (4, 64, 64, False),
+        (8, 63, 64, False),
+        (16, 48, 64, False),
+        (8, 64, 32, False),
+        (8, 64, 64, True),
+        (16, 1024, 64, False),
+    ],
+)
+def test_saturated_placement_falls_back_on_unsupported_profiles(world, n, cap, dip):
+    from flagquantum.runtime.executors.mps.state import (
+        gate_aligned_cost_aware_mps_ownership as plan,
+    )
+
+    widths = [min(cap, 1 << min(i, n - i)) for i in range(n + 1)]
+    if dip:
+        widths[n // 2] = 32
+    opts = dict(alignment=1, stagger_cuts=True, cost_floor=0.35)
+    assert plan(widths, world, saturated_cuts=True, **opts) == plan(
+        widths, world, **opts
+    )
+    with pytest.raises(ValueError, match="requires stagger_cuts"):
+        plan(widths, world, saturated_cuts=True)

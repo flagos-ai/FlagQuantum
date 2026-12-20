@@ -359,3 +359,14 @@ def test_expansion_keeps_only_rectangular_sweep_messages() -> None:
     )
     assert boundary == 0
     assert sends == [{"1": [1, 2 * 8 * 8]}, {}]
+
+
+def test_saturated_cut_policy_must_match_baseline():
+    case = scaling.CASES[0]
+    base = dict(_single(), stagger_cuts=True)
+    row = dict(base, saturated_cuts=True)
+    scaling._check(row, case, 1, row)
+    with pytest.raises(ValueError, match="saturated_cuts"):
+        scaling._check(row, case, 1, base)
+    with pytest.raises(ValueError, match="saturated_cuts"):
+        scaling._check(dict(row, saturated_cuts=1), case, 1, row)

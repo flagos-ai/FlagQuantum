@@ -283,6 +283,25 @@ This heuristic changes only site ownership. It does not ensure that
 general circuits have disjoint boundary work or lower latency. Calibrate
 and replay with matching placement flags.
 
+With `--weighted --stagger-cuts --saturated-cuts`, the planner can choose
+the last narrow bond before a width-64 interior without a timing sweep.
+This opt-in placement applies when the estimated bonds double from one
+at each end until they reach 64 and stay at 64 in between. Both end
+ranks own five sites. The interior must admit odd shard widths with a
+mean between three and ten sites, inclusive, on at least two interior
+ranks. These bounds limit the number of cuts relative to local work
+and the amount of work shifted away from the ends. Other profiles
+keep the existing weighted placement. The estimates are shape bounds,
+not measured Schmidt ranks. No gate, solver tolerance or truncation
+cap is changed. The order of disjoint gates and spatial batches may
+change when cuts move, so validate accuracy again on each layout.
+
+The runtime entry point is `gate_aligned_cost_aware_mps_ownership` with
+`alignment=1, stagger_cuts=True, saturated_cuts=True`. The benchmark
+also requires a checkerboard pattern before requesting that placement.
+Keep the policy fixed when replaying plans or comparing rank counts.
+Explicit end widths and `--sweep-edges` are separate placement choices.
+
 ### Rank-major forward metadata
 
 For planned CUDA exchanges with NCCL, each equal-width collective writes

@@ -298,6 +298,29 @@ def staggered_edge_ownership(
     )
 
 
+def _saturated_edge_width(widths: Sequence[int], world_size: int) -> int:
+    """Find the final narrow cut before a uniform full-width interior.
+
+    At width 64 a rectangular split otherwise competes with the full-width
+    bucket on the end rank. Avoid thin interior shards and avoid moving
+    almost all work off the ends when there are many sites per rank.
+    """
+    n = len(widths) - 1
+    if world_size < 4 or (n - world_size) % 2:
+        return 0
+    peak = max(widths, default=0)
+    if peak != 64:
+        return 0
+    edge = peak.bit_length() - 2
+    interior = n - 2 * edge
+    if not 3 * (world_size - 2) <= interior <= 2 * edge * (world_size - 2):
+        return 0
+    for cut, width in enumerate(widths):
+        if width != 1 << min(cut, n - cut, edge + 1):
+            return 0
+    return edge
+
+
 def gate_aligned_cost_aware_mps_ownership(
     bond_dimensions: Sequence[int],
     world_size: int,
@@ -305,6 +328,7 @@ def gate_aligned_cost_aware_mps_ownership(
     alignment: int = 2,
     cost_floor: float = 0.0,
     stagger_cuts: bool = False,
+    saturated_cuts: bool = False,
 ) -> tuple[tuple[int, ...], ...]:
     """Balance factorization work while keeping shard cuts gate-layer aligned."""
     n_qubits = len(tuple(bond_dimensions)) - 1
@@ -316,6 +340,10 @@ def gate_aligned_cost_aware_mps_ownership(
         raise ValueError("stagger_cuts requires alignment=1")
     if alignment < 1:
         raise ValueError("alignment must be positive")
+    if saturated_cuts and not stagger_cuts:
+        raise ValueError("saturated_cuts requires stagger_cuts")
+    if saturated_cuts and (edge := _saturated_edge_width(bond_dimensions, world_size)):
+        return staggered_edge_ownership(n_qubits, world_size, edge)
     if world_size == 1:
         return (tuple(range(n_qubits)),)
     candidates = list(range(alignment, n_qubits, alignment))

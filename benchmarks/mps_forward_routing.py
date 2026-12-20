@@ -31,6 +31,7 @@ _MODES = (
     "boundary_buckets",
 )
 _OPTIONAL_MODES = (
+    "saturated_cuts",
     "exact_controls",
     "stream_ordered",
     "shard_svd_stats",

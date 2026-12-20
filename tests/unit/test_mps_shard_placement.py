@@ -142,3 +142,21 @@ def test_end_shard_replay(calibration):
     series[4]["edge_sites"] = 7
     with pytest.raises(ValueError):
         placement.compile_placement(groups)
+
+
+def test_saturated_policy_is_frozen_even_when_all_floors_match(calibration):
+    case = placement.CASES["brickwork-64-16-64-302"]
+    series = [
+        dict(row, case=asdict(case), saturated_cuts=True)
+        for row in calibration[0]["series"]
+    ]
+    plan = placement.compile_placement([dict(series[-1], series=series)])
+    ids, modes = plan["identities"], plan["modes"]
+    assert modes["saturated_cuts"] is True
+    assert placement.replay_floors(plan, ids, modes) == {case.name: 0.35}
+    with pytest.raises(ValueError, match="match"):
+        placement.replay_floors(plan, ids, dict(modes, saturated_cuts=False))
+    with pytest.raises(ValueError, match="match"):
+        placement.replay_floors(
+            plan, ids, {k: v for k, v in modes.items() if k != "saturated_cuts"}
+        )
