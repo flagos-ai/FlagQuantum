@@ -440,7 +440,12 @@ python -m pytest -q tests/unit/test_tn_path_scores.py tests/gpu/test_tn_triton_p
 PYTHONPATH=. python benchmarks/runners/tn/benchmark_path_scores.py --cuda
 ```
 
-The benchmark uses synthetic step records. It excludes candidate generation
+The host packs the batch into a shared CPU buffer. If every metric fits in
+a nonnegative signed 32-bit integer, transfers use four bytes per metric.
+Otherwise they use eight. Both routes widen to int64 before accumulation.
+
+The benchmark uses synthetic step records with 30-bit and 40-bit cost
+ranges. Use `--cost-bits 30` or `--cost-bits 40` to select one case. It excludes candidate generation
 and final selection. Compare Python with the transfer-inclusive Triton time
 for host paths. CUDA event timings compare reductions on resident tensors
 only. Omit `--cuda` to measure Python scoring and host packing alone.

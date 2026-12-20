@@ -42,3 +42,16 @@ def test_seeded_device_selection_matches_host() -> None:
         plan.quality_multistart_path(repeats=32, triton_device=torch.device("cuda"))
         == expected
     )
+
+
+@pytest.mark.parametrize("width", [0, 257])
+def test_compact_input_is_widened_before_accumulation(width: int) -> None:
+    from flagquantum.simulation.kernels.triton.numerics.path_scores import reduce_paths
+
+    value = 2**31 - 1
+    metrics = torch.full((3, 2, width), value, dtype=torch.int32, device="cuda")
+    scores = reduce_paths(metrics)
+    assert scores.dtype == torch.int64
+    assert (
+        scores.tolist() == [[value if width else 0, width * value, width * value]] * 3
+    )

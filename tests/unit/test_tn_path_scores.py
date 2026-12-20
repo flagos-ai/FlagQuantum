@@ -73,3 +73,26 @@ def test_selected_device_bypasses_host_cache_and_ties_keep_first(
     )
     assert result is seen[1]
     assert plan.quality_multistart_path(repeats=7) is expected
+
+
+@pytest.mark.parametrize(
+    "metric,dtype",
+    [(2**31 - 1, torch.int32), (2**31, torch.int64), (2**62 - 1, torch.int64)],
+)
+def test_storage_width_depends_on_the_largest_metric(
+    metric: int, dtype: torch.dtype
+) -> None:
+    small = _step(0, 1)
+    metrics = search._pack_path_metrics(
+        [(small, small), (_step(metric, 1), _step(1, metric))]
+    )
+    assert metrics.is_contiguous()
+    assert metrics.dtype == dtype
+    assert metrics.tolist() == [[[0, 0], [1, 1]], [[metric, 1], [1, metric]]]
+
+
+def test_negative_cost_in_wide_batch_and_empty_first_path() -> None:
+    with pytest.raises(OverflowError, match="int64"):
+        search._pack_path_metrics([(_step(2**32, -1),)])
+    with pytest.raises(ValueError, match="equal lengths"):
+        search._pack_path_metrics([(), (_step(1, 1),)])

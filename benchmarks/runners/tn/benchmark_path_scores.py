@@ -7,6 +7,7 @@ import json
 import statistics
 import time
 from collections.abc import Callable
+from typing import Any
 
 import torch
 
@@ -37,10 +38,16 @@ def main() -> None:
     parser.add_argument("--paths", type=int, default=512)
     parser.add_argument("--steps", type=int, default=257)
     parser.add_argument("--repeats", type=int, default=21)
+    parser.add_argument("--cost-bits", type=int, choices=(30, 40))
     parser.add_argument("--cuda", action="store_true")
     args = parser.parse_args()
     if min(args.paths, args.steps, args.repeats) < 1:
         parser.error("paths, steps and repeats must be positive")
+    widths = (args.cost_bits,) if args.cost_bits else (30, 40)
+    print(json.dumps([_benchmark(args, bits) for bits in widths], indent=2))
+
+
+def _benchmark(args: argparse.Namespace, bits: int) -> dict[str, Any]:
     paths = [
         tuple(
             PairContractionStep(
@@ -51,7 +58,7 @@ def main() -> None:
                 (),
                 (),
                 (),
-                1 << ((i + j) % 40),
+                1 << ((i + j) % bits),
                 1 << ((i * 3 + j) % 26),
             )
             for j in range(args.steps)
@@ -71,6 +78,9 @@ def main() -> None:
         "pack_only": _median_ms(lambda: _pack_path_metrics(paths), args.repeats),
     }
     report = dict(vars(args), torch_version=torch.__version__, median_ms=times)
+    report.update(
+        cost_bits=bits, packed_bytes=packed.nbytes, packed_dtype=str(packed.dtype)
+    )
     if args.cuda:
         import triton
 
@@ -106,7 +116,7 @@ def main() -> None:
                 end.synchronize()
                 samples.append(start.elapsed_time(end))
             times[name] = statistics.median(samples)
-    print(json.dumps(report, indent=2))
+    return report
 
 
 if __name__ == "__main__":

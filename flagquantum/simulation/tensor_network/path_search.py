@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import struct
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from math import prod
@@ -539,27 +540,37 @@ def _pack_path_metrics(
 ) -> torch.Tensor:
     """Pack equal-length paths with a conservative bound on both int64 sums."""
     width = len(paths[0]) if paths else 0
-    limit = ((1 << 63) - 1) // max(1, width)
-    rows = []
+    if not width:
+        if any(len(path) for path in paths):
+            raise ValueError("candidate paths must have equal lengths")
+        return torch.empty((len(paths), 2, 0), dtype=torch.int64, device="cpu")
+
+    rows: list[list[int]] = []
+    largest = 0
     for path in paths:
         if len(path) != width:
             raise ValueError("candidate paths must have equal lengths")
-        sizes = []
-        costs = []
-        for step in path:
-            if not (
-                0 <= step.intermediate_size <= limit
-                and 0 <= step.estimated_cost <= limit
-            ):
-                raise OverflowError(
-                    "path metrics exceed safe int64 bounds, use Python scoring"
-                )
-            sizes.append(step.intermediate_size)
-            costs.append(step.estimated_cost)
-        rows.append((sizes, costs))
-    return torch.tensor(rows, dtype=torch.int64, device="cpu").reshape(
-        len(paths), 2, width
-    )
+        sizes = [step.intermediate_size for step in path]
+        costs = [step.estimated_cost for step in path]
+        largest = max(largest, max(sizes), max(costs))
+        rows.extend((sizes, costs))
+
+    error = "path metrics exceed safe int64 bounds, use Python scoring"
+    if largest > ((1 << 63) - 1) // width:
+        raise OverflowError(error)
+
+    # Unsigned packing rejects negatives. The upper bound keeps the sign bit
+    # clear when Torch views the same storage as native signed integers.
+    compact = largest < (1 << 31)
+    row = struct.Struct(f"={width}{'I' if compact else 'Q'}")
+    storage = bytearray(row.size * len(rows))
+    try:
+        for i, values in enumerate(rows):
+            row.pack_into(storage, i * row.size, *values)
+    except struct.error as exc:
+        raise OverflowError(error) from exc
+    dtype = torch.int32 if compact else torch.int64
+    return torch.frombuffer(storage, dtype=dtype).view(len(paths), 2, width)
 
 
 def _triton_path_scores(
