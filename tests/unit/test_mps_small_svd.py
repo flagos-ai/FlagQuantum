@@ -106,3 +106,181 @@ def test_jacobi_bypasses_library(monkeypatch: pytest.MonkeyPatch) -> None:
         x, left_dim=2, right_dim=2, config=MPSConfig(max_bond=2), balanced=True
     )
     assert info["discarded_weight"] == pytest.approx(1.0)
+
+
+@torch.no_grad()
+def test_jacobi_bucket_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI", "1")
+    route = svd_dispatch._try_bucket_jacobi
+    x = torch.randn(8, 1, 4, 4, dtype=torch.complex64)
+    config = MPSConfig(max_bond=2)
+    assert route(x, config, "gesvd") is None
+    if torch.cuda.is_available():
+        x = x.cuda()
+        for invalid in (
+            x[:1],
+            x[:, 0],
+            x.expand(-1, 2, -1, -1),
+            x.cdouble(),
+            x.repeat(1, 1, 17, 1),
+            x[:7].repeat(1, 1, 16, 16),
+            x.detach().requires_grad_(),
+        ):
+            assert route(invalid, config, "gesvd") is None
+        for policy in (
+            MPSConfig(),
+            MPSConfig(max_bond=65),
+            MPSConfig(max_bond=2, cutoff=1e-6),
+        ):
+            assert route(x, policy, "gesvd") is None
+        assert route(x, config, "gesvdj") is None
+        with torch.enable_grad():
+            assert route(x, config, "gesvd") is None
+        monkeypatch.setenv("FQ_TRITON_MPS_JACOBI", "0")
+        assert route(x, config, "gesvd") is None
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@cuda
+@torch.no_grad()
+@pytest.mark.parametrize(
+    "bonds,rows,cols,rank",
+    [
+        (3, 2, 2, 2),
+        (5, 8, 16, 8),
+        (7, 26, 26, 13),
+        (12, 32, 32, 16),
+        (8, 64, 64, 32),
+        (9, 64, 32, 16),
+    ],
+)
+def test_jacobi_bucket(
+    monkeypatch: pytest.MonkeyPatch, bonds: int, rows: int, cols: int, rank: int
+) -> None:
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI", "1")
+    rng = torch.Generator().manual_seed(777)
+    x = (
+        torch.randn(bonds, 1, cols, rows, dtype=torch.complex64, generator=rng)
+        .cuda()
+        .mH
+    )
+    u, s, vh = torch.linalg.svd(x.cdouble(), full_matrices=False, driver="gesvd")
+    expected = (u[..., :rank] * s[..., :rank].unsqueeze(-2)) @ vh[..., :rank, :]
+
+    def unexpected(*args: object, **kwargs: object) -> None:
+        pytest.fail("a well-separated bucket should use the fused solver")
+
+    monkeypatch.setattr(factorization, "_cuda_svd", unexpected)
+    parts = factorization._split_pair_matrix_bucket(
+        x,
+        left_dim=rows // 2,
+        right_dim=cols // 2,
+        config=MPSConfig(max_bond=rank),
+        balanced=True,
+    )
+    assert len(parts) == bonds
+    for i, (left, right, info) in enumerate(parts):
+        assert left.shape == (1, rows // 2, 2, rank) and right.shape == (
+            1,
+            rank,
+            2,
+            cols // 2,
+        )
+        assert info["rank"] == rank and info["original_rank"] == min(rows, cols)
+        lmat = left.flatten(1, 2).cdouble()
+        rmat = right.flatten(2, 3).cdouble()
+        torch.testing.assert_close(lmat @ rmat, expected[i], atol=3e-6, rtol=3e-6)
+        diag = torch.diag_embed(s[i, :, :rank]).cdouble()
+        for gram in (lmat.mH @ lmat, rmat @ rmat.mH):
+            torch.testing.assert_close(gram, diag, atol=3e-6, rtol=3e-6)
+        assert info["discarded_weight"] == pytest.approx(
+            float(s[i, :, rank:].square().sum()), rel=1e-8
+        )
+        if rank < min(rows, cols):
+            assert info["singular_value_gap"] == pytest.approx(
+                float(s[i, 0, rank - 1] - s[i, 0, rank]), rel=1e-8
+            )
+        else:
+            assert "singular_value_gap" not in info
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@cuda
+@torch.no_grad()
+def test_jacobi_bucket_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI", "1")
+    x = torch.diag(torch.arange(4, device="cuda")).cfloat().repeat(3, 1, 1, 1)
+    solve = svd_dispatch._bucket_jacobi_launcher()
+    assert solve(x, 2) is not None
+    x[1] = torch.eye(4, device="cuda")
+    assert solve(x, 2) is None
+    parts = factorization._split_pair_matrix_bucket(
+        x, left_dim=2, right_dim=2, config=MPSConfig(max_bond=2), balanced=True
+    )
+    assert [info["discarded_weight"] for _, _, info in parts] == pytest.approx(
+        [1.0, 2.0, 1.0]
+    )
+    x[1] = 0
+    assert solve(x, 2) is not None
+    x[1, 0, 0, 0] = float("nan")
+    assert solve(x, 2) is None
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@cuda
+@torch.no_grad()
+def test_jacobi_small_separated_tail() -> None:
+    solve = svd_dispatch._bucket_jacobi_launcher()
+    spectrum = torch.zeros(32, dtype=torch.float32, device="cuda")
+    spectrum[0] = 1.0
+    spectrum[1] = 1e-8
+    spectrum[2] = 1e-11
+    x = torch.diag(spectrum).cfloat().repeat(3, 1, 1, 1)
+    result = solve(x, 2)
+    assert result is not None
+    left, right, values = result
+    for gap, tail in values:
+        assert gap == pytest.approx(1e-8 - 1e-11, abs=1e-14)
+        assert tail == pytest.approx(1e-22, abs=1e-28)
+    torch.testing.assert_close(
+        (left @ right)[0, 0, 1, 1].real, spectrum[1], atol=1e-14, rtol=1e-6
+    )
+    # Even a tiny discarded norm cannot justify splitting a tie.
+    x[0, 0, 1, 1] = 1e-11
+    assert solve(x, 2) is None
+    x[0, 0, 1, 1] = 1e-8
+    x[0, 0, 2, 2] = 2e-9
+    assert solve(x, 2) is None
+
+
+@torch.no_grad()
+@pytest.mark.parametrize(
+    "outer,auto,batch,expected",
+    [(8, True, 1, False), (8, False, 1, True), (16, True, 1, True), (8, True, 2, True)],
+)
+def test_narrow_pair_dispatch(
+    monkeypatch: pytest.MonkeyPatch, outer: int, auto: bool, batch: int, expected: bool
+) -> None:
+    from flagquantum.simulation.mps import state
+
+    calls = []
+
+    def lookup(*args: object) -> None:
+        calls.append(True)
+
+    monkeypatch.setattr(state, "_auto_enabled", lambda device: auto)
+    monkeypatch.setattr(state, "_mps_two_site_implementation", lookup)
+    monkeypatch.setenv("FQ_TRITON_MPS_TWO_SITE", "1")
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "1")
+    left = torch.randn(batch, outer, 2, 16, dtype=torch.complex64)
+    right = torch.randn(batch, 16, 2, 32, dtype=torch.complex64)
+    pair = state.MPSState([left, right], config=MPSConfig(max_bond=32))
+    pair.apply_two(torch.eye(4, dtype=left.dtype), 0)
+    assert bool(calls) == expected
+    actual = pair.tensors[0].flatten(1, 2) @ pair.tensors[1].flatten(2, 3)
+    torch.testing.assert_close(
+        actual, left.flatten(1, 2) @ right.flatten(2, 3), atol=3e-5, rtol=3e-5
+    )

@@ -317,6 +317,13 @@ SEMANTICS: tuple[KernelSemantic, ...] = (
         "circuit_simulation",
     ),
     _semantic(
+        "FQK-MPS-015",
+        "mps.factorization.balanced_jacobi_bucket.local",
+        "mps",
+        "Split independent spatial bonds with parallel balanced Jacobi SVD.",
+        "circuit_simulation",
+    ),
+    _semantic(
         "FQK-MEAS-001",
         "measurement.probabilities.statevector",
         "measurement",

@@ -10,7 +10,12 @@ from torch.profiler import record_function
 from ...errors import CapabilityError
 from .models import MPSConfig, MpsSplitInfo
 from .qr_dispatch import _try_pair_qr
-from .svd_dispatch import _bucket_projection, _svd_validator, _try_jacobi
+from .svd_dispatch import (
+    _bucket_projection,
+    _svd_validator,
+    _try_bucket_jacobi,
+    _try_jacobi,
+)
 from .svd_streams import _streamed_svd
 
 _TRUNCATED_GRADIENT_REFUSAL = (
@@ -458,6 +463,35 @@ def _split_pair_matrix_bucket(
         config.max_bond is None or int(config.max_bond) >= full_rank
     )
     balanced = balanced and not matrices.requires_grad and config.cutoff == 0
+    if (
+        balanced
+        and (
+            pair := _try_bucket_jacobi(
+                matrices, config, svd_driver or config.svd_driver
+            )
+        )
+        is not None
+    ):
+        lefts, rights, diagnostics = pair
+        kept = lefts.shape[-1]
+        solved = []
+        for lsite, rsite, (gap, weight) in zip(
+            lefts.reshape(-1, 1, left_dim, 2, kept),
+            rights.reshape(-1, 1, kept, 2, right_dim),
+            diagnostics,
+            strict=True,
+        ):
+            details: MpsSplitInfo = {
+                "method": "svd",
+                "rank": kept,
+                "original_rank": full_rank,
+                "discarded_weight": weight,
+                "gradient_method": "none",
+            }
+            if kept < full_rank:
+                details["singular_value_gap"] = gap
+            solved.append((lsite, rsite, details))
+        return tuple(solved)
     if exact_split and not balanced:
         with record_function("flagquantum::mps::batched_qr"):
             q, r = _pair_qr(matrices, allow_triton=allow_triton_qr)

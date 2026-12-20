@@ -420,6 +420,13 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         layouts=("mps_pair_matrix",),
     ),
     _triton(
+        "FQKI-TRITON-MPS-015-A",
+        "mps.factorization.balanced_jacobi_bucket.local",
+        "mps.jacobi",
+        "balanced_jacobi_bucket",
+        layouts=("mps_pair_bucket",),
+    ),
+    _triton(
         "FQKI-TRITON-MEAS-001-A",
         "measurement.probabilities.statevector",
         "statevector.measurement",

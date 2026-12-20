@@ -108,10 +108,15 @@ def _jacobi(
         & (peak <= energy * energy * 1e-24)
         & (tl.abs(recovered - energy) <= energy * 1e-11)
     )
+    # A tiny absolute gap can still separate the retained space cleanly.
+    # Bound the entire discarded norm by both 1e-9 of the input norm
+    # and 1/16 of the smallest retained singular value.
+    separated_tail = (tail <= 1e-18 * energy) & (256.0 * tail <= last * last)
     # A tie across the cut makes the retained subspace ambiguous.
     valid = valid & (
         (rank >= tl.minimum(rows, cols))
         | (last - first > 1e-7 * tl.sqrt(energy))
+        | ((size >= 32) & separated_tail)
         | (last <= 1e-12 * tl.sqrt(energy))
     )
     tl.store(report + 3 * bond, valid.to(tl.float64))
@@ -133,14 +138,48 @@ def balanced_jacobi(
         or max(x.shape[-2:]) > 16
     ):
         return None
-    _, rows, cols = x.shape
+
+    result = _launch(x, rank)
+    if result is None:
+        return None
+    left, right, diagnostics = result
+    gap, weight = diagnostics[0]
+    return left, right, gap, weight
+
+
+_Bucket = tuple[torch.Tensor, torch.Tensor, list[tuple[float, float]]]
+
+
+def balanced_jacobi_bucket(x: torch.Tensor, rank: int) -> _Bucket | None:
+    """Split independent bonds of one circuit, rejecting the entire bucket on failure."""
+    if (
+        not x.is_cuda
+        or x.dtype != torch.complex64
+        or x.requires_grad
+        or x.ndim != 4
+        or not 2 <= x.shape[0] <= 65535
+        or x.shape[1] != 1
+        or not 1 <= rank <= min(x.shape[-2:])
+        or max(x.shape[-2:]) > 64
+    ):
+        return None
+    return _launch(x, rank)
+
+
+def _launch(x: torch.Tensor, rank: int) -> _Bucket | None:
+    rows, cols = x.shape[-2:]
+    bonds = x.shape[0]
+    size = max(8, 1 << (max(rows, cols) - 1).bit_length())
+    # One program owns both factors. Use more warps for larger
+    # tiles to limit spills of the FP64 working set.
+    warps = {8: 1, 16: 1, 32: 4, 64: 8}[size]
     with torch.cuda.device(x.device):
         if torch.cuda.is_current_stream_capturing():
             return None
-        left = x.new_empty((1, rows, rank))
-        right = x.new_empty((1, rank, cols))
-        info = torch.empty(3, device=x.device, dtype=torch.float64)
-        _jacobi[(1,)](
+        left = x.new_empty((*x.shape[:-2], rows, rank))
+        right = x.new_empty((*x.shape[:-2], rank, cols))
+        info = torch.empty((bonds, 3), device=x.device, dtype=torch.float64)
+        _jacobi[(bonds,)](
             torch.view_as_real(x.resolve_conj().contiguous()),
             torch.view_as_real(left),
             torch.view_as_real(right),
@@ -148,14 +187,15 @@ def balanced_jacobi(
             rows,
             cols,
             rank,
-            8 if max(rows, cols) <= 8 else 16,
-            12,
-            num_warps=1,
+            size,
+            12 if x.ndim == 3 else 16,
+            num_warps=warps,
         )
-        valid, gap, tail = info.tolist()
-    if not valid:
+        values = info.tolist()
+    if any(not valid for valid, _, _ in values):
         return None
-    return left, right, gap, tail if rank < min(rows, cols) else 0.0
+    truncated = rank < min(rows, cols)
+    return left, right, [(gap, tail if truncated else 0.0) for _, gap, tail in values]
 
 
-__all__ = ["balanced_jacobi"]
+__all__ = ["balanced_jacobi", "balanced_jacobi_bucket"]

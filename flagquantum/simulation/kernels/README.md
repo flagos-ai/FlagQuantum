@@ -1723,3 +1723,41 @@ sites. It checks the last sweep's off-diagonal residual and conservation of
 squared Frobenius norm. Invalid results or ambiguous nonzero singular values
 at the truncation boundary request the library solver. Reading the gap,
 weight and validity flag synchronizes the device stream once per split.
+
+#### Parallel balanced splits
+
+The same Jacobi switch also controls spatial buckets of equal-shaped
+independent bonds in one circuit. Each program owns one bond and writes
+both complex64 sites. FP64 rotations, scaling and diagnostics use one warp
+through 16, four through 32 and eight through 64. The dispatch requires
+balanced no-gradient execution, one sample, zero cutoff, the default
+`gesvd` driver and an explicit bond cap from 1 through 64. Both matrix
+dimensions must be at most 64. For the largest tile, at least eight bonds
+are required to amortize the solver cost. Smaller tiles require two bonds.
+One host read retrieves diagnostics for the entire bucket. If any bond
+fails validation, the original library path recomputes the full bucket.
+The single-bond window above is unchanged.
+
+For tiles of size 32 or 64, a small absolute spectral gap also passes
+when the discarded Frobenius norm is at most 1e-9 of the input norm
+and at most 1/16 of the last retained singular value. This accepts a
+well-separated numerical tail in a nearly rank-deficient matrix while
+preserving the residual, energy and nonzero tie checks.
+
+In A800 auto mode a single complex64 forward sample uses the existing
+eager contraction when any of the three virtual dimensions is below 16.
+This avoids the first-use scratch allocation of the scalar two-site
+autotuner. The tiled path and gradient-enabled dispatch are unchanged.
+
+#### Offline comparison
+
+Run the audit from the repository root using both current and baseline
+reports. It checks gate counts, solver coverage, accuracy, timing samples,
+median rankings and the 5% latency gate. It reports unsupported and rejected
+drivers separately for each case. Both suites must reach 1.5x individually.
+The result is local evidence only.
+
+```bash
+python -m benchmarks.mps_forward_audit --core core.json --stress stress.json \
+  --core-baseline core-p14.json --stress-baseline stress-p14.json
+```

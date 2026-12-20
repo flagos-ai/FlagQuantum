@@ -1119,6 +1119,15 @@ class MPSState(MPSPlanningMixin):
             and not requires_grad
             and not reverse
             and contraction_volume >= 2**12
+            # The scalar fallback for narrow pairs autotunes on first use.
+            # A single forward sample cannot amortize its 256 MiB scratch.
+            and not (
+                self.bsz == 1
+                and not torch.is_grad_enabled()
+                and min(left.shape[1], left.shape[3], right.shape[3]) < 16
+                and left.dtype == torch.complex64
+                and _auto_enabled(left.device)
+            )
             and (implementation := _mps_two_site_implementation(left, matrix, right))
             is not None
         ):
