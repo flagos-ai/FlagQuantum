@@ -64,7 +64,7 @@ class Batch:
         self.out_of_place = out
         slots: list[ct.c_uint64 | ct.c_int32] = []
         src = tensors[0].data_ptr()
-        dst = tensors[1 if kind == "shard-network" else 5].data_ptr() if out else None
+        dst = tensors[-3].data_ptr() if out else None
         for tensor in tensors:
             ptr = tensor.data_ptr()
             if ptr == src:
@@ -102,14 +102,23 @@ class Batch:
                 self.half_prefix += 1
         self.commands.append((fn, grid, catalog._FACTOR_SHARED[kind], params))
 
-    def submit_half(self, half: torch.Tensor, stream: int) -> None:
+    def submit_half(
+        self,
+        half: torch.Tensor,
+        stream: int,
+        destination: torch.Tensor | None = None,
+    ) -> None:
         """Launch only the independent leading tiles on one shard half."""
         self.source.value = half.data_ptr()
         try:
+            if self.out_of_place:
+                if destination is None:
+                    raise ValueError("missing shard half destination")
+                self.destination.value = destination.data_ptr()
             for fn, grid, shared, params in self.commands[: self.half_prefix]:
                 launch._submit(fn, grid // 2, catalog.THREADS, shared, stream, params)
         finally:
-            self.source.value = 0
+            self.source.value = self.destination.value = 0
 
     def submit(
         self,

@@ -55,7 +55,6 @@ from ....simulation.statevector.operations import (
     _instruction_matrix,
 )
 from ...distributed.flagos_runtime import current_flagos_device
-from ...distributed.identity import build_distributed_identity
 from .cx_segment_dispatch import _triton_local_cx_segment_tensor_decision
 from .environment import get_bool
 from .forward_rzz_segment import apply_native_rzz_segment
@@ -68,6 +67,7 @@ from .layout import (
 from .local_gate_dispatch import (
     _flat_local_address_supported,
     _prefer_separate_local_gates,
+    _shard_fusion_shard,
     _streaming_shard,
     _triton_local_1q_decision,
     _triton_local_cx_decision,
@@ -91,6 +91,7 @@ if TYPE_CHECKING:
 
     from .models import StatevectorShardState
     from .sharding.communication.exchange import Exchange
+    from .sharding.communication.hierarchical import HierarchicalExchange
     from .sharding.communication.joint import JointExchange
 
 
@@ -103,7 +104,10 @@ class _ShardedForwardSweep:
     layout_send_buffer: torch.Tensor | None
     layout_receive_buffer: torch.Tensor | None
     layout_slots: torch.Tensor | None
-    last_exchange: Exchange | JointExchange | None
+    hierarchical_send_buffer: torch.Tensor | None
+    hierarchical_receive_buffer: torch.Tensor | None
+    hierarchical_quant_buffers: tuple[torch.Tensor, ...] | None
+    last_exchange: Exchange | HierarchicalExchange | JointExchange | None
 
     def __init__(
         self,
@@ -178,12 +182,18 @@ class _ShardedForwardSweep:
             raise ValueError("FlagOS execution requires a flagos device")
         self.auto_layout = (
             persistent_wire_layout is None
-            and self.world_size == self.local_world_size in (2, 4, 8)
+            and (
+                (
+                    self.world_size == self.local_world_size
+                    and self.world_size in (2, 4, 8)
+                )
+                or (self.world_size, self.local_world_size) == (16, 8)
+            )
             and self.backend == "nccl"
             and self.dtype == torch.complex64
             and self.wire_layout == "canonical"
             and not self.preferred_local_wires
-            and 21 <= self.ir.n_wires - (self.world_size.bit_length() - 1) <= 30
+            and 20 <= self.ir.n_wires - (self.world_size.bit_length() - 1) <= 30
             and self.ir.n_wires <= 32
             and not torch.is_grad_enabled()
             and self.fuse_cross_shard_gates
@@ -258,7 +268,9 @@ class _ShardedForwardSweep:
             self.fuse_cross_shard_gates = False
         self.exchange_workspace = (
             StatevectorExchangeWorkspace(
-                local_world_size=self.local_world_size, rank=self.rank
+                local_world_size=self.local_world_size,
+                rank=self.rank,
+                node_count=self.plan.node_count,
             )
             if not any(matrix.requires_grad for matrix in self.matrices)
             else None
@@ -290,7 +302,7 @@ class _ShardedForwardSweep:
             and self.local_output_in_place
             and state.device.type == "cuda"
             and state.dtype == torch.complex64
-            and _streaming_shard(tuple(state.shape))
+            and _shard_fusion_shard(tuple(state.shape))
             and get_bool("FQ_STATEVECTOR_SHARD_FUSION", True)
         )
         self.layer_options = layer_options(self)
@@ -346,7 +358,10 @@ class _ShardedForwardSweep:
         if self.auto_layout:
             self.ir, self.logical_to_physical, self.persistent_plan = (
                 select_forward_layout(
-                    self.ir, merge=self.merge_layout, world_size=self.world_size
+                    self.ir,
+                    merge=self.merge_layout,
+                    world_size=self.world_size,
+                    local_world_size=self.local_world_size,
                 )
             )
         self.plan = plan_distributed_statevector(
@@ -420,10 +435,17 @@ class _ShardedForwardSweep:
             ),
         )
         self.last_exchange = None
+        if self.persistent_plan is not None and len(instruction_swaps) == 4:
+            from .sharding.communication.hierarchical import bind_hierarchical
+
+            self.last_exchange = bind_hierarchical(self, tuple(instruction_swaps))
+            if self.last_exchange is not None:
+                self.last_exchange.submit(self)
+                return self.last_exchange.consumed
         if (
-            self.auto_layout
+            self.persistent_plan is not None
             and len(instruction_swaps) > 1
-            and self.world_size in (4, 8)
+            and self.world_size in (4, 8, 16)
             and _ket_checkpoint_mode() != "all"
         ):
             from .sharding.communication.joint import bind_joint
@@ -433,7 +455,13 @@ class _ShardedForwardSweep:
             bits = self.plan.rank_address_bits
             if (
                 joint_boundary(
-                    ShardCost(self.ir.n_wires - bits), bits, instruction_swaps
+                    ShardCost.for_topology(
+                        self.ir.n_wires - bits,
+                        world_size=self.world_size,
+                        local_world_size=self.local_world_size,
+                    ),
+                    bits,
+                    instruction_swaps,
                 )
                 is not None
             ):
@@ -443,7 +471,7 @@ class _ShardedForwardSweep:
             if self.last_exchange is not None:
                 self.last_exchange.submit(self)
                 return self.last_exchange.consumed
-        if self.auto_layout and len(instruction_swaps) == 1:
+        if self.persistent_plan is not None and len(instruction_swaps) == 1:
             from .sharding.communication.exchange import bind
 
             self.last_exchange = bind(self, instruction_swaps[0], transpose_decision)
@@ -494,6 +522,14 @@ class _ShardedForwardSweep:
             self.shard_state = replace(self.shard_state, amplitudes=swapped)
             self.communication_count += count
             self.communication_bytes += byte_count
+            record = getattr(self.exchange_workspace, "record_peer_exchange", None)
+            if callable(record) and count > 0:
+                peer = self.rank ^ (1 << rank_bit_position)
+                if self.process_group is not None:
+                    peer = dist.get_global_rank(self.process_group, peer)
+                sent_per_message = byte_count // count
+                for _ in range(count):
+                    record(peer, sent_per_message)
             if count > 1 and self.exchange_workspace is not None:
                 self.exchange_workspace.pipeline_prefetch_count += count - 1
                 self.exchange_workspace.pipelined_gate_count += 1
@@ -994,8 +1030,11 @@ class _ShardedForwardSweep:
                 )
                 self.local_count += diagonal_count
                 self.local_diagonal_count += diagonal_count
-                self.distributed_count += non_diagonal_count
-                self.executed_distributed_segments += 1
+                if count > 0:
+                    self.distributed_count += non_diagonal_count
+                    self.executed_distributed_segments += 1
+                else:
+                    self.local_count += non_diagonal_count
                 self.communication_count += count
                 self.communication_bytes += byte_count
                 self.fused_cross_shard_regions += 1
@@ -1015,8 +1054,11 @@ class _ShardedForwardSweep:
                 )
                 self.local_count += diagonal_count
                 self.local_diagonal_count += diagonal_count
-                self.distributed_count += non_diagonal_count
-                self.executed_distributed_segments += 1
+                if count > 0:
+                    self.distributed_count += non_diagonal_count
+                    self.executed_distributed_segments += 1
+                else:
+                    self.local_count += non_diagonal_count
                 self.communication_count += count
                 self.communication_bytes += byte_count
                 self.fused_cross_shard_regions += 1
@@ -1147,97 +1189,16 @@ class _ShardedForwardSweep:
                     output=local_output,
                 )
             )
-        self.distributed_count += 1
-        self.executed_distributed_segments += 1
+        if count > 0:
+            self.distributed_count += 1
+            self.executed_distributed_segments += 1
+        else:
+            self.local_count += 1
         self.communication_count += count
         self.communication_bytes += byte_count
         self.peak_scratch = max(self.peak_scratch, scratch)
 
     def _result(self) -> TorchDistributedStatevectorResult:
-        """Build the execution result from the swept state."""
+        from .sweep_result import sweep_result
 
-        if self.persistent_plan is not None:
-            self.logical_to_physical = tuple(
-                self.persistent_mapping[self.logical_to_physical[wire]]
-                for wire in range(self.ir.n_wires)
-            )
-            self.wire_layout = "persistent"
-        return TorchDistributedStatevectorResult(
-            shard_state=self.shard_state,
-            plan=self.plan,
-            backend=str(self.backend),
-            local_gate_count=self.local_count,
-            distributed_gate_count=self.distributed_count,
-            communication_count=self.communication_count,
-            communication_bytes=self.communication_bytes,
-            peak_scratch_bytes=self.peak_scratch,
-            local_diagonal_gate_count=self.local_diagonal_count,
-            executed_distributed_segment_count=self.executed_distributed_segments,
-            fused_cross_shard_regions=self.fused_cross_shard_regions,
-            fused_cross_shard_gate_count=self.fused_cross_shard_gate_count,
-            cross_shard_fusion_enabled=bool(self.fuse_cross_shard_gates),
-            exchange_workspace_allocation_count=(
-                self.exchange_workspace.allocation_count
-                if self.exchange_workspace is not None
-                else 0
-            ),
-            exchange_workspace_reuse_count=(
-                self.exchange_workspace.reuse_count
-                if self.exchange_workspace is not None
-                else 0
-            ),
-            exchange_workspace_reserved_bytes=(
-                self.exchange_workspace.reserved_bytes
-                if self.exchange_workspace is not None
-                else 0
-            ),
-            exchange_pipeline_prefetch_count=(
-                self.exchange_workspace.pipeline_prefetch_count
-                if self.exchange_workspace is not None
-                else 0
-            ),
-            exchange_pipelined_gate_count=(
-                self.exchange_workspace.pipelined_gate_count
-                if self.exchange_workspace is not None
-                else 0
-            ),
-            exchange_pipeline_enabled=bool(self.pipeline_pair_exchange),
-            exchange_subgroup_pipelined_gate_count=(
-                self.exchange_workspace.subgroup_pipelined_gate_count
-                if self.exchange_workspace is not None
-                else 0
-            ),
-            intra_node_communication_count=(
-                self.exchange_workspace.intra_node_message_count
-                if self.exchange_workspace is not None
-                else 0
-            ),
-            intra_node_communication_bytes=(
-                self.exchange_workspace.intra_node_bytes
-                if self.exchange_workspace is not None
-                else 0
-            ),
-            inter_node_communication_count=(
-                self.exchange_workspace.inter_node_message_count
-                if self.exchange_workspace is not None
-                else 0
-            ),
-            inter_node_communication_bytes=(
-                self.exchange_workspace.inter_node_bytes
-                if self.exchange_workspace is not None
-                else 0
-            ),
-            qubit_layout=self.wire_layout,
-            logical_to_physical_qubits=self.logical_to_physical,
-            distributed_identity=build_distributed_identity(
-                outer_backend=str(self.backend),
-                logical_device=str(self.resolved_device),
-                rank=self.rank,
-                world_size=self.world_size,
-                process_group_initialized=dist.is_initialized(),
-            ),
-            kernel_dispatch_evidence=self.kernel_dispatch_evidence,
-            persistent_inter_node_ket_checkpoints=tuple(
-                self.persistent_inter_node_ket_checkpoints
-            ),
-        )
+        return sweep_result(self)

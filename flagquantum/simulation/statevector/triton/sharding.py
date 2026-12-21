@@ -22,6 +22,7 @@ from ...kernels.triton.statevector.sharding.batch import Batch, recording
 
 if TYPE_CHECKING:
     import ctypes
+    from types import ModuleType
 
     import torch
 
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "Batch",
+    "codec_runtime",
     "Functions",
     "resolve_shard_kernel",
     "involution",
@@ -40,6 +42,11 @@ __all__ = [
     "recording",
     "replay_identity",
 ]
+
+
+def codec_runtime() -> ModuleType:
+    """Return the active shard AOT adapter for hierarchical codec dispatch."""
+    return shard_aot
 
 
 def resolve_shard_kernel(

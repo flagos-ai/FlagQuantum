@@ -40,6 +40,59 @@ class ShardCost:
     link: float = 180_000
     launch: float = 28.0
     local_replay: bool = False
+    cross_node_rank_bits: frozenset[int] = frozenset()
+    cross_node_scale: float = 4.0
+
+    def __post_init__(self) -> None:
+        bits = frozenset(int(bit) for bit in self.cross_node_rank_bits)
+        if any(bit < 0 for bit in bits):
+            raise ValueError("cross-node rank bits must be non-negative")
+        if self.cross_node_scale <= 0:
+            raise ValueError("cross_node_scale must be positive")
+        object.__setattr__(self, "cross_node_rank_bits", bits)
+
+    @classmethod
+    def for_topology(
+        cls,
+        local_bits: int,
+        *,
+        world_size: int,
+        local_world_size: int | None = None,
+        memory: float = 1_340_000,
+        link: float = 180_000,
+        launch: float = 28.0,
+        local_replay: bool = False,
+        cross_node_scale: float = 4.0,
+    ) -> ShardCost:
+        """Price rank-address links that cross a node boundary.
+
+        Rank address bit zero is the least significant distributed rank bit.
+        Bits at or above ``log2(local_world_size)`` change the node index.
+        """
+        world = int(world_size)
+        local = world if local_world_size is None else int(local_world_size)
+        if (
+            world < 1
+            or local < 1
+            or world & (world - 1)
+            or local & (local - 1)
+            or world % local
+        ):
+            raise ValueError(
+                "world_size and local_world_size must be powers of two with "
+                "local_world_size dividing world_size"
+            )
+        rank_bits = world.bit_length() - 1
+        local_rank_bits = local.bit_length() - 1
+        return cls(
+            local_bits,
+            cross_node_rank_bits=frozenset(range(local_rank_bits, rank_bits)),
+            memory=memory,
+            link=link,
+            launch=launch,
+            local_replay=local_replay,
+            cross_node_scale=cross_node_scale,
+        )
 
     @property
     def shard_bytes(self) -> int:

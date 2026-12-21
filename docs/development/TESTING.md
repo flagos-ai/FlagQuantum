@@ -447,6 +447,9 @@ the device and run the file directly.
 | `FLAGQUANTUM_TEST_SPLIT_CUDA` | `tests/test_split_real_imag_training_conformance.py` | the P1 training conformance on `cuda:0`; its CPU sibling needs no variable |
 | `FLAGQUANTUM_TEST_SPLIT_TRAINING_FLAGOS` | `tests/test_split_real_imag_training_flagos.py` | `tools/validation/validate_split_real_imag_training_flagos.py` |
 
+The Ascend tests also accept the legacy opt-in `FLAGQUANTUM_TEST_ASCEND_910C=1`.
+Use `FLAGQUANTUM_TEST_ASCEND=1` for new Ascend runs.
+
 Most of these set the variable to `1`; the two that take a value say so above.
 Each entry asserts the JSON the tool prints, including its fail-closed claims,
 so the wrapper is where a tool that started overclaiming gets caught.

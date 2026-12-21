@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from ...forward_sweep import _ShardedForwardSweep
     from ...kernel_dispatch import KernelDecision
     from ..communication.exchange import Exchange
+    from ..communication.hierarchical import HierarchicalExchange
     from ..communication.joint import JointExchange
     from .graph import ShardGraph
     from .regions import Regions
@@ -112,14 +113,19 @@ class Step:
 class Replay:
     key: tuple[object, ...]
     steps: dict[int, Step] = field(default_factory=dict)
-    exchanges: dict[int, Exchange | JointExchange] = field(default_factory=dict)
+    exchanges: dict[int, Exchange | HierarchicalExchange | JointExchange] = field(
+        default_factory=dict
+    )
     tails: dict[int, Step] = field(default_factory=dict)
     graph: ShardGraph | None = None
     rank: int = 0
     skip_regions: bool = False
+    graph_eligible: bool = True
     regions: Regions | None = None
     graph_replays: int = 0
     complete: bool = False
+    incomplete: list[tuple[int, str]] = field(default_factory=list)
+    count_checks: dict[str, int] = field(default_factory=dict)
 
 
 def reuse_segment(sweep: _ShardedForwardSweep, length: int) -> bool:
@@ -153,6 +159,28 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
             if plan is None:
                 plan = Replay(key, rank=sweep.rank)
                 _record(sweep, plan)
+                expected_communication = sum(
+                    map(len, sweep.swaps_before.values())
+                ) + sum(
+                    x.parts - len(sweep.swaps_before[i])
+                    for i, x in plan.exchanges.items()
+                )
+                plan.count_checks = {
+                    "local_count": sweep.local_count,
+                    "instruction_count": len(sweep.ir.instructions),
+                    "local_diagonal_count": sweep.local_diagonal_count,
+                    "distributed_count": sweep.distributed_count,
+                    "communication_count": sweep.communication_count,
+                    "expected_communication_count": expected_communication,
+                }
+                if sweep.local_count != len(sweep.ir.instructions):
+                    plan.incomplete.append((-1, "local_count_mismatch"))
+                if sweep.local_diagonal_count != 0:
+                    plan.incomplete.append((-1, "local_diagonal_count_nonzero"))
+                if sweep.distributed_count != 0:
+                    plan.incomplete.append((-1, "distributed_count_nonzero"))
+                if sweep.communication_count != expected_communication:
+                    plan.incomplete.append((-1, "communication_count_mismatch"))
                 plan.complete = (
                     plan.complete
                     and sweep.local_count == len(sweep.ir.instructions)
@@ -189,6 +217,10 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     from flagquantum.compute.local.pytorch import cuda_current_stream
     from flagquantum.simulation.statevector.triton.sharding import replay_identity
 
+    from ..communication.hierarchical import (
+        configured_dynamic_int8,
+        configured_dynamic_int8_block_size,
+    )
     from ..communication.topology import joint_mode
 
     device = sweep.shard_state.amplitudes.device
@@ -216,7 +248,60 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
         sweep.process_group if sweep.process_group is not None else dist.group.WORLD,
         get_bool("FQ_STATEVECTOR_TRITON_TRANSPOSE_1Q", True),
         os.getenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS"),
+        get_bool("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", True),
+        get_bool("FQ_STATEVECTOR_HIERARCHICAL_PIPELINE", True),
+        get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False),
+        get_bool("FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True),
+        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
+        .strip()
+        .lower(),
+        os.getenv(
+            "FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE",
+            (
+                "1.0"
+                if os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
+                .strip()
+                .lower()
+                == "complex64"
+                else "1024.0"
+            ),
+        ).strip(),
+        configured_dynamic_int8(),
+        str(configured_dynamic_int8_block_size()),
+        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8").strip().lower(),
     )
+
+
+def _is_sharded_control_cx_noop(sweep: _ShardedForwardSweep, index: int) -> bool:
+    """Whether a zero-command CX is the owned-control branch of packing."""
+    if os.getenv("FQ_STATEVECTOR_CROSS_SHARD_CX_PACK", "1").strip().lower() not in {
+        "1",
+        "true",
+        "on",
+        "yes",
+    }:
+        return False
+    try:
+        instructions = sweep.ir.instructions
+        mapping = sweep.persistent_mapping
+        sharded = sweep.plan.sharded_qubits
+        rank = int(sweep.rank)
+    except AttributeError:
+        return False
+    if not 0 <= index < len(instructions):
+        return False
+    if any(not 0 <= int(wire) < len(mapping) for wire in instructions[index].wires):
+        return False
+    from ...program_cache import remap_instruction_qubits
+
+    instruction = remap_instruction_qubits(instructions[index], mapping)
+    if instruction.name != "cx" or len(instruction.wires) != 2:
+        return False
+    control, target = (int(wire) for wire in instruction.wires)
+    if control not in sharded or target in sharded:
+        return False
+    rank_shift = len(sharded) - sharded.index(control) - 1
+    return ((rank >> rank_shift) & 1) == 0
 
 
 def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
@@ -248,6 +333,7 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
                 sweep.index = sweep.after_swap(start)
                 continue
         local = sweep.local_count
+        communication_before = getattr(sweep, "communication_count", 0)
         before = evidence.copy()
         # The literal program key already excludes mutable parameters,
         # custom matrices and gate metadata. Exclude NaN and overflow too.
@@ -262,24 +348,53 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
             sweep.index = sweep.after_swap(start) if boundary else sweep.step(start)
         finally:
             recording.reset(token)
-        if (
-            not batch.commands
-            or not batch.valid
-            or sweep.local_count - local != sweep.index - start
-        ):
-            plan.complete = False
-            continue
+        local_delta = sweep.local_count - local
+        index_delta = sweep.index - start
         delta = tuple(
             (d, n - before.get(d, 0))
             for d, n in evidence.items()
             if n != before.get(d, 0)
         )
+        sharded_control_noop = (
+            not batch.commands
+            and batch.valid
+            and not batch.out_of_place
+            and getattr(sweep, "communication_count", 0) == communication_before
+            and local_delta == index_delta == 1
+            and not delta
+            and _is_sharded_control_cx_noop(sweep, start)
+        )
+        if (not batch.commands and not sharded_control_noop) or (
+            not batch.valid or local_delta != index_delta
+        ):
+            plan.incomplete.append(
+                (
+                    start,
+                    ("boundary" if boundary else "step")
+                    + f":commands={len(batch.commands)},valid={batch.valid},"
+                    f"out_of_place={batch.out_of_place},"
+                    f"local_delta={local_delta},"
+                    f"index_delta={index_delta},"
+                    f"sharded_control_noop={sharded_control_noop}",
+                )
+            )
+            plan.complete = False
+            continue
         if sum(n for _, n in delta) == len(batch.commands) and all(
             d.accelerated for d, _ in delta
         ):
             target = plan.tails if boundary else plan.steps
             target[start] = Step(sweep.index, batch, delta)
         else:
+            plan.incomplete.append(
+                (
+                    start,
+                    ("boundary" if boundary else "step") + f":evidence_mismatch,"
+                    f"commands={len(batch.commands)},"
+                    f"delta={delta},local_delta={sweep.local_count - local},"
+                    f"index_delta={sweep.index - start}",
+                )
+            )
             plan.complete = False
 
 
@@ -289,6 +404,7 @@ def _execute(
     stream: int,
     regions: Regions | None = None,
 ) -> None:
+    from ..communication.hierarchical import HierarchicalExchange
     from ..communication.joint import JointExchange
 
     while sweep.index < len(sweep.ir.instructions):
@@ -302,14 +418,32 @@ def _execute(
                 continue
         exchange = plan.exchanges.get(sweep.index)
         step = (plan.tails if exchange else plan.steps).get(sweep.index)
-        pipelined = False
-        if (
-            isinstance(exchange, JointExchange)
+        pipelined = bool(
+            isinstance(exchange, (JointExchange, HierarchicalExchange))
             and exchange.first_half is not None
             and step is not None
             and step.batch.half_prefix > 0
+        )
+        state = sweep.shard_state.amplitudes
+        if (
+            pipelined
+            and step is not None
+            and step.batch.out_of_place
+            and sweep.cx_segment_scratch is None
         ):
-            pipelined = True
+            try:
+                sweep.cx_segment_scratch = torch.empty_like(state)
+            except torch.OutOfMemoryError:
+                # No exchange was submitted, so restart from the current cursor.
+                sweep.auto_cx_segment = False
+                while sweep.index < len(sweep.ir.instructions):
+                    sweep.index = sweep.step(sweep.index)
+                return
+        if pipelined:
+            assert (
+                isinstance(exchange, (JointExchange, HierarchicalExchange))
+                and step is not None
+            )
             exchange.submit(sweep, batch=step.batch, stream=stream)
         elif exchange is not None and exchange.submit(sweep):
             count = exchange.consumed
@@ -321,7 +455,6 @@ def _execute(
                 sweep.after_swap(sweep.index) if exchange else sweep.step(sweep.index)
             )
             continue
-        state = sweep.shard_state.amplitudes
         if step.batch.out_of_place and sweep.cx_segment_scratch is None:
             try:
                 sweep.cx_segment_scratch = torch.empty_like(state)
