@@ -24,6 +24,14 @@ def _split(ctx: Any, x: Any, cap: int) -> tuple[Any, Any, list[Any]]:
     if x.cols > x.rows:
         left, right, values = _split(ctx, x.H, cap)
         return right.H, left.H, values
+    if x.cols == 1:
+        norm = ctx.norm(x)
+        root = ctx.sqrt(norm)
+        return (
+            (x / root if root else ctx.zeros(x.rows, 1)),
+            ctx.matrix([[root]]),
+            [norm],
+        )
     _, vectors = ctx.eighe(x.H * x)
     columns = x * vectors
     norms = [ctx.norm(columns[:, j]) for j in range(x.cols)]
@@ -101,7 +109,11 @@ def _run(
             perm = flip if reverse else range(4)
             blocks = [
                 sum(
-                    (op[perm[j], perm[k]] * blocks[k] for k in range(4)),
+                    (
+                        op[perm[j], perm[k]] * blocks[k]
+                        for k in range(4)
+                        if op[perm[j], perm[k]]
+                    ),
                     ctx.zeros(rows, cols),
                 )
                 for j in range(4)

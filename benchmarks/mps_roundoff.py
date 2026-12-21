@@ -82,7 +82,11 @@ def product_count(n: int, cap: int, gates: list[Gate]) -> int:
 
 
 def guard_route(
-    probes: list[dict[str, Any]], gates: list[Gate], *, framed: bool = False
+    probes: list[dict[str, Any]],
+    gates: list[Gate],
+    *,
+    framed: bool = False,
+    wires: int | None = None,
 ) -> int:
     """Replay the decision for validation, warmup and every timed sample."""
     from benchmarks.mps_small_bonds import REPEATS
@@ -120,7 +124,36 @@ def guard_route(
             )
         end, digits = probe["prefix"], probe["digits"]
         require(type(end) is int and type(digits) is int, "retry fields")
-        if retry and basis == "parity":
+        accepted = False
+        if wires is not None or "checkpoint" in probe:
+            checkpoint = probe["checkpoint"]
+            agreed = probe["checkpoint_agreed"]
+            values = (probe["checkpoint_infidelity"], probe["checkpoint_norm_delta"])
+            require(
+                type(checkpoint) is int and type(agreed) is bool, "checkpoint fields"
+            )
+            expected = 0
+            if retry and basis == "schmidt":
+                require(wires is not None, "checkpoint wires")
+                for index in range(ends[0], ends[1] - 1):
+                    pair = gates[index][0]
+                    if len(pair) == 2 and 2 * abs(pair[0] - pair[1]) >= wires:
+                        expected = index + 1
+                        break
+            require(checkpoint == expected, "checkpoint location")
+            if checkpoint:
+                require(
+                    all(
+                        type(v) is float and math.isfinite(v) and v >= 0 for v in values
+                    ),
+                    "checkpoint errors",
+                )
+                accepted = agreed and values[0] <= 2.5e-6 and values[1] <= 2.5e-5
+            else:
+                require(not agreed and values == (None, None), "unexpected checkpoint")
+        if accepted:
+            require(end == checkpoint and digits == 96, "checkpoint route")
+        elif retry and basis == "parity":
             require(
                 end == len(gates) and digits in (96, 192, 384, 768, 1536),
                 "full parity retry",
@@ -163,6 +196,11 @@ def audit(
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
     ]
     require(len(raw) == len(PAIRS + GRID), "coverage")
+    # P120 reports predate intermediate precision checks. Never combine
+    # the two formats, or infer a short route from an old report.
+    formats = {"checkpoint" in x for row in raw for x in row.get("probes", [])}
+    require(len(formats) <= 1, "mixed checkpoint formats")
+    checkpoints = formats == {True}
     env = {
         k: raw[0][k]
         for k in (
@@ -206,7 +244,16 @@ def audit(
             row.get("framed", False) is framed and (not framed or guarded),
             "framed policy",
         )
-        retry = guard_route(probes, gates, framed=framed) if guarded else 0
+        retry = (
+            guard_route(
+                probes,
+                gates,
+                framed=framed,
+                wires=case.wires if framed and checkpoints else None,
+            )
+            if guarded
+            else 0
+        )
         if framed and probes[0]["basis"]:
             from flagquantum.simulation.mps.precision_frames import parity_gates
 

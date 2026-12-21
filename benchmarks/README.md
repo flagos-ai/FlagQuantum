@@ -1273,3 +1273,17 @@ Other disagreements retain the existing precision prefix policy. All
 retries and device copies are timed. NumPy/BLAS versions can influence
 these decisions. This is a hybrid diagnostic, with no guarantee on unseen
 circuits and no change to the default forward.
+
+Within a guarded call, the CUDA gate matrices are staged together when
+they share a device and complex128 dtype. A Schmidt retry reuses the
+initial perturbed trajectory. A parity retry constructs its own trajectory
+in the transformed basis. No gate or output is cached between forwards.
+
+After a failed Schmidt retry, try stopping the precision prefix just after
+the first gate spanning at least half the chain in the second run of
+two-site gates, provided this shortens the run. Keep the original suffix.
+The 48- and 96-digit runs must agree after that suffix (infidelity at most
+1e-8 and squared-norm difference at most 1e-7). The 96-digit result must
+also pass the original screen. Otherwise restart the regular prefix policy.
+No intermediate check applies to parity retries. The audit accepts older
+reports without checkpoints separately and rejects mixed report formats.

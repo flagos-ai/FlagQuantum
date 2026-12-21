@@ -268,3 +268,68 @@ def test_parity_disagreement_avoids_shared_suffix(monkeypatch):
     assert ref is not None
     assert abs(1 - fidelity(actual, ref)) <= 1e-8
     assert abs(inner(actual, actual).real - inner(ref, ref).real) <= 1e-7
+
+
+@pytest.mark.parametrize("agree,err", [(True, 0.0), (False, 0.0), (True, 1e-3)])
+@torch.no_grad()
+def test_checkpoint_reuses_shadow_and_requires_both_checks(monkeypatch, agree, err):
+    import flagquantum as fq
+    from benchmarks.mps_roundoff import guard_route
+    from benchmarks.mps_small_bonds import REPEATS
+    from flagquantum.simulation.mps import precision_guard as guard
+
+    circuit = fq.Circuit(4, dtype=torch.complex128)
+    gates = []
+    for w in [(1, 0), (2,), (3, 0), (1, 2), (0,), (0, 1)]:
+        m = torch.eye(2 ** len(w), dtype=torch.complex128)
+        gates.append((w, m))
+        circuit.any(*w, matrix=m, name="prebuilt")
+    seen = []
+    errors = iter([1e-4, 1e-4, err])
+
+    def check(g, state, cap, shadow):
+        seen.append(shadow)
+        return next(errors), 0.0
+
+    monkeypatch.setattr(guard, "_probe", check)
+    monkeypatch.setattr(guard, "_agree", lambda *args: agree)
+    state, report = guard.run_guarded_mps(circuit, 3, framed=True)
+    assert len(seen) == 3 and seen[0] is seen[1] is seen[2]
+    expected = 3 if agree and err == 0 else 4
+    assert report.checkpoint == 3 and report.prefix == expected
+    torch.testing.assert_close(flatten([a[0] for a in state.tensors]), dense(4, gates))
+    probes = [vars(report)] * (REPEATS + 2)
+    assert guard_route(probes, gates, framed=True, wires=4) == expected
+    for change in [
+        dict(checkpoint=2),
+        dict(checkpoint_infidelity=float("nan")),
+        dict(prefix=7 - expected),
+    ]:
+        with pytest.raises(ValueError):
+            guard_route(
+                [dict(probes[0], **change)] * len(probes), gates, framed=True, wires=4
+            )
+
+
+@pytest.mark.parametrize("transpose", [True, False])
+def test_rank_one_factor(transpose):
+    import mpmath
+
+    ctx = mpmath.mp.clone()
+    ctx.dps = 60
+    for x in [ctx.matrix([[1j], [ctx.mpf("1e-30")], [3]]), ctx.zeros(3, 1)]:
+        if transpose:
+            x = x.H
+        a, b, s = p._split(ctx, x, 1)
+        assert len(s) == 1 and ctx.almosteq(s[0], ctx.norm(x))
+        assert ctx.norm(a * b - x) < ctx.mpf("1e-57")
+
+
+def test_host_gates_materialize_views():
+    from flagquantum.simulation.mps.precision_guard import _host_gates
+
+    m = torch.randn(4, 4, dtype=torch.complex64)
+    host = _host_gates([((1, 0), m.H), ((0,), m[:2, :2].conj())])
+    assert not host[0][1].is_conj() and not host[1][1].is_conj()
+    torch.testing.assert_close(host[0][1], m.H.cdouble())
+    torch.testing.assert_close(host[1][1], m[:2, :2].conj().cdouble())

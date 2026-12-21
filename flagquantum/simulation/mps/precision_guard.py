@@ -12,7 +12,7 @@ import torch
 from flagquantum.core.ir.circuit import ensure_circuit_ir
 
 from .entrypoints import run_mps
-from .precision_prefix import Gate, _prefix_end, run_precision_prefix
+from .precision_prefix import Gate, _agree, _prefix_end, _run, run_precision_prefix
 from .state import MPSState
 
 
@@ -26,12 +26,53 @@ class GuardReport:
     candidate_infidelity: float | None = None
     candidate_norm_delta: float | None = None
 
+    checkpoint: int = 0
+    checkpoint_agreed: bool = False
+    checkpoint_infidelity: float | None = None
+    checkpoint_norm_delta: float | None = None
 
-def _probe(gates: list[Gate], state: MPSState, cap: int) -> tuple[float, float]:
+
+def _checkpoint(n: int, gates: list[Gate]) -> int:
+    """Try the first half-chain crossing in the second two-site run."""
+    start = _prefix_end(n, gates, 1)
+    stop = _prefix_end(n, gates)
+    for i in range(start, stop - 1):
+        wires = gates[i][0]
+        if len(wires) == 2 and 2 * abs(wires[0] - wires[1]) >= n:
+            return i + 1
+    return 0
+
+
+def _host_gates(gates: list[Gate]) -> list[Gate]:
+    """Stage uniform accelerator inputs with one synchronous host copy."""
+    matrices = [m.detach() for _, m in gates]
+    device = matrices[0].device
+    if device.type == "cuda" and all(
+        m.device == device and m.dtype == torch.complex128 for m in matrices
+    ):
+        sizes = [m.numel() for m in matrices]
+        packed = torch.cat([m.reshape(-1) for m in matrices]).cpu()
+        return [
+            (w, x.view(m.shape))
+            for (w, m), x in zip(gates, packed.split(sizes), strict=True)
+        ]
+    return [
+        (
+            w,
+            m.detach()
+            .to(device="cpu", dtype=torch.complex128)
+            .resolve_conj()
+            .resolve_neg(),
+        )
+        for w, m in gates
+    ]
+
+
+def _shadow(gates: list[Gate], n: int, cap: int) -> list[Any]:
     """Use a perturbed NumPy trajectory only to decide whether to retry."""
     import numpy as np
 
-    sites = [np.array([1, 0], dtype=np.complex128).reshape(2, 1, 1)] * state.n_qubits
+    sites = [np.array([1, 0], dtype=np.complex128).reshape(2, 1, 1)] * n
 
     def step(i: int, op: Any = None) -> None:
         a, b = sites[i : i + 2]
@@ -68,6 +109,16 @@ def _probe(gates: list[Gate], state: MPSState, cap: int) -> tuple[float, float]:
         for bond in reversed(route):
             step(bond)
 
+    return sites
+
+
+def _probe(
+    gates: list[Gate], state: MPSState, cap: int, sites: list[Any] | None = None
+) -> tuple[float, float]:
+    import numpy as np
+
+    if sites is None:
+        sites = _shadow(gates, state.n_qubits, cap)
     actual = [
         t[0].transpose(0, 1).detach().cpu().resolve_conj().resolve_neg().numpy()
         for t in state.tensors
@@ -121,35 +172,70 @@ def run_guarded_mps(
         gates.append((tuple(g.wires), g.matrix))
     _prefix_end(ir.n_wires, gates)
     state = run_mps(circuit, max_bond=cap, cutoff=0.0)
-    diff, norm = _probe(gates, state, cap)
+    host = _host_gates(gates)
+    shadow = _shadow(host, ir.n_wires, cap)
+    diff, norm = _probe(host, state, cap, shadow)
     if diff <= 2.5e-6 and norm <= 2.5e-5:
         return state, GuardReport(diff, norm)
     basis = ""
     second_diff = second_norm = None
+    checkpoint = 0
+    agreed = False
+    early_diff = early_norm = None
     if framed:
         from .precision_frames import candidate, parity_gates
 
-        host = [
-            (
-                w,
-                m.detach()
-                .to(device="cpu", dtype=torch.complex128)
-                .resolve_conj()
-                .resolve_neg(),
-            )
-            for w, m in gates
-        ]
         parity = parity_gates(ir.n_wires, host)
         basis = "parity" if parity is not None else "schmidt"
         sequence = parity if parity is not None else host
         trial = candidate(ir.n_wires, sequence, cap, schmidt=parity is None)
-        second_diff, second_norm = _probe(sequence, trial, cap)
+        second_diff, second_norm = _probe(
+            sequence, trial, cap, shadow if parity is None else None
+        )
         if second_diff <= 2.5e-6 and second_norm <= 2.5e-5:
             trial.tensors = [t.to(state.device) for t in trial.tensors]
             return trial, GuardReport(diff, norm, 0, 0, basis, second_diff, second_norm)
+        if parity is None:
+            checkpoint = _checkpoint(ir.n_wires, host)
+            if checkpoint:
+                # Keep the suffix on its original device. Both checks compare
+                # final states, including the same low precision suffix.
+                mixed = host[:checkpoint] + gates[checkpoint:]
+                low, high = (
+                    _run(ir.n_wires, mixed, cap, checkpoint, d, state.device)
+                    for d in (48, 96)
+                )
+                agreed = _agree(low, high)
+                early_diff, early_norm = _probe(host, high, cap, shadow)
+                if agreed and early_diff <= 2.5e-6 and early_norm <= 2.5e-5:
+                    return high, GuardReport(
+                        diff,
+                        norm,
+                        checkpoint,
+                        96,
+                        basis,
+                        second_diff,
+                        second_norm,
+                        checkpoint,
+                        agreed,
+                        early_diff,
+                        early_norm,
+                    )
+    end_host = len(host) if basis == "parity" else _prefix_end(ir.n_wires, host, 3)
+    mixed = host[:end_host] + gates[end_host:]
     recovered, end, digits = run_precision_prefix(
-        ir.n_wires, gates, cap, device=state.device, full=basis == "parity"
+        ir.n_wires, mixed, cap, device=state.device, full=basis == "parity"
     )
     return recovered, GuardReport(
-        diff, norm, end, digits, basis, second_diff, second_norm
+        diff,
+        norm,
+        end,
+        digits,
+        basis,
+        second_diff,
+        second_norm,
+        checkpoint,
+        agreed,
+        early_diff,
+        early_norm,
     )
