@@ -7,6 +7,7 @@ import struct
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 
 import torch
@@ -15,6 +16,7 @@ import torch.distributed as dist
 from flagquantum.compute.local import resolve_platform_device
 
 from ...distributed.flagos_runtime import current_flagos_device
+from .packed_report import _MAGIC, _pack_report, _unpack_report
 
 
 class _ReportDecoder:
@@ -77,6 +79,32 @@ def _reuse_forward_reports() -> Iterator[_ReportDecoder]:
         decoder._slots.clear()
 
 
+@dataclass
+class _ReportStats:
+    packed: bool
+    encoded: int = 0
+    json_rows: int = 0
+    decoded: int = 0
+    payload_bytes: int = 0
+    collective_input_bytes: int = 0
+
+
+_REPORT_STATS: ContextVar[_ReportStats | None] = ContextVar(
+    "mps_forward_report_stats", default=None
+)
+
+
+@contextmanager
+def _forward_report_stats(*, packed: bool) -> Iterator[_ReportStats]:
+    """Optionally encode scalar records while counting local collective inputs."""
+    stats = _ReportStats(packed)
+    token = _REPORT_STATS.set(stats)
+    try:
+        yield stats
+    finally:
+        _REPORT_STATS.reset(token)
+
+
 def _collective_device() -> torch.device:
     backend = str(dist.get_backend()).strip().lower()
     if backend == "nccl":
@@ -129,7 +157,7 @@ def all_gather_json(value: Any, *, contiguous: bool = False) -> tuple[Any, ...]:
 def _gather_forward_report(
     metrics: torch.Tensor, value: Any, *, capacity: int, contiguous: bool
 ) -> tuple[torch.Tensor, tuple[Any, ...]]:
-    """Gather fixed metric bits, byte lengths and a bounded JSON prefix together.
+    """Gather fixed metric bits, byte lengths and a bounded report prefix together.
 
     Capacity depends only on shared circuit metadata. Every rank reads the
     same length table before deciding whether to gather the remaining bytes.
@@ -142,7 +170,14 @@ def _gather_forward_report(
     ):
         raise ValueError("Expected int64 vector and positive 8-byte aligned capacity")
     world = dist.get_world_size()
-    encoded = json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
+    stats = _REPORT_STATS.get()
+    encoded = _pack_report(value) if stats and stats.packed else None
+    if encoded is None:
+        encoded = json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
+        if stats:
+            stats.json_rows += 1
+    elif stats:
+        stats.encoded += 1
     header = metrics.numel() * 8
     start = header + 8
     stride = start + capacity
@@ -176,6 +211,9 @@ def _gather_forward_report(
         tail = bytearray(extra)
         tail[: max(0, len(encoded) - capacity)] = encoded[capacity:]
         remote, _ = gather(torch.frombuffer(tail, dtype=torch.uint8).to(metrics.device))
+    if stats:
+        stats.payload_bytes += len(encoded)
+        stats.collective_input_bytes += stride + max(0, extra)
     decoder = _REPORT_DECODER.get()
     reports = []
     for rank, length in enumerate(lengths):
@@ -183,6 +221,11 @@ def _gather_forward_report(
         payload = data[offset : offset + min(length, capacity)]
         if length > capacity:
             payload.extend(remote[rank * extra : rank * extra + length - capacity])
+        if payload.startswith(_MAGIC):
+            reports.append(_unpack_report(payload))
+            if stats:
+                stats.decoded += 1
+            continue
         reports.append(
             json.loads(payload) if decoder is None else decoder.decode(rank, payload)
         )

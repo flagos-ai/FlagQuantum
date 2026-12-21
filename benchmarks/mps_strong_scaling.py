@@ -350,6 +350,32 @@ def _check_projection_policy(row: Row, case: Case) -> None:
         raise ValueError("Inconsistent partial_projection policy")
 
 
+def _check_packed_reports(row: Row, world: int, packed: bool) -> None:
+    expected = len(row["samples_ms"]) + 1 if packed and world > 1 else 0
+    ranks = row["rank_ownership"]
+    for rank in ranks:
+        counts = [
+            rank.get(key, 0)
+            for key in (
+                "packed_rows",
+                "json_fallback_rows",
+                "packed_decodes",
+                "report_payload_bytes",
+                "report_collective_input_bytes",
+            )
+        ]
+        if any(type(n) is not int or n < 0 for n in counts):
+            raise ValueError("Invalid packed report counts")
+        encoded, fallback, _, payload, total = counts
+        if encoded + fallback != expected or not (
+            0 < payload < total if expected else payload == total == 0
+        ):
+            raise ValueError("Inconsistent packed report traffic")
+    sources = sum(rank.get("packed_rows", 0) for rank in ranks)
+    if any(rank.get("packed_decodes", 0) != sources for rank in ranks):
+        raise ValueError("Inconsistent packed report decodes")
+
+
 def _check_report_decoder(row: Row, world: int, reuse: bool) -> None:
     """Require a cold scope and account for each source on every forward."""
     expected = world * (len(row["samples_ms"]) + 1) if reuse and world > 1 else 0
@@ -582,6 +608,14 @@ def _check(
         or (reuse and not fused)
     ):
         raise ValueError("Mismatched or unsupported reuse_forward_reports")
+    packed = row.get("packed_forward_reports", False)
+    if (
+        type(packed) is not bool
+        or packed is not baseline.get("packed_forward_reports", False)
+        or (packed and (reuse or not fused))
+    ):
+        raise ValueError("Mismatched or unsupported packed_forward_reports")
+    _check_packed_reports(row, world, packed)
     _check_report_decoder(row, world, reuse)
     stagger = row.get("stagger_cuts", False)
     if type(stagger) is not bool or stagger is not baseline.get("stagger_cuts", False):
@@ -829,6 +863,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "batch_single_eigh",
         "grouped_residual",
         "reuse_forward_reports",
+        "packed_forward_reports",
         "fused_report",
         "refine_projection",
         "narrow_jacobi",

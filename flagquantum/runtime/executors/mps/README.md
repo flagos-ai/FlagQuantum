@@ -793,3 +793,26 @@ torchrun --standalone --nproc-per-node=2 -m benchmarks.mps_sharded_forward \
 Check `passed` on each row and expect ten decode calls per worker.
 Eight hits are possible when the payloads repeat exactly. A positive hit
 count alone does not establish faster execution or lower tail latency.
+
+### Packed scalar reports for changing parameters
+
+Use `--planned-exchange --fused-report --packed-forward-reports` to
+measure serialization with fresh values on every forward. The benchmark
+excludes simultaneous `--reuse-forward-reports`. Use the same code version
+on every worker. The default encoding remains JSON.
+
+The private FQR1 packet uses little-endian integers and binary64 diagnostic
+values. Each source can fall back independently to JSON for an unknown
+method, additional field, placeholder or unsupported value. Receivers
+reconstruct new lists and dictionaries for every packet. Metric bits, the
+shared prefix capacity and the overflow collective use the usual fused
+report protocol. No numerical approximation or solver change is involved.
+
+For a distributed run each worker's `packed_rows` plus
+`json_fallback_rows` equals the repeat count plus one warmup. Its
+`packed_decodes` equals the sum of `packed_rows` across workers.
+`report_payload_bytes` counts local serialized data before padding.
+`report_collective_input_bytes` includes metrics, lengths, padding and
+overflow submitted by that worker. Both counters include warmup and cover
+only the fused report. Measure hardware traffic separately. Smaller
+serialized reports can occupy exactly the same collective buffers.

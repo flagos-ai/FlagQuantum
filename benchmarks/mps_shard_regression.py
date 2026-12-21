@@ -34,6 +34,7 @@ _SETTINGS = (
     "batch_single_eigh",
     "grouped_residual",
     "reuse_forward_reports",
+    "packed_forward_reports",
     "fused_report",
     "refine_projection",
     "narrow_jacobi",

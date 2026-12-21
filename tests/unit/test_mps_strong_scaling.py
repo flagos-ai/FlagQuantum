@@ -501,3 +501,39 @@ def test_cold_report_decoder_counts(calls, hits):
     rank.update(report_decoder_calls=calls, report_decoder_hits=hits)
     with pytest.raises(ValueError, match="decoder"):
         scaling._check_report_decoder(row, 2, True)
+
+
+@pytest.mark.parametrize("mode", [True, None, 1])
+def test_packed_requires_consistent_fused_reports(mode):
+    row = dict(_single(), packed_forward_reports=mode)
+    for baseline in (_single(), row):
+        with pytest.raises(ValueError, match="packed_forward_reports"):
+            scaling._check(row, scaling.CASES[0], 1, baseline)
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "packed_rows",
+        "packed_decodes",
+        "json_fallback_rows",
+        "report_payload_bytes",
+        "report_collective_input_bytes",
+    ],
+)
+def test_packed_accounting(field):
+    rank = dict(
+        packed_rows=4,
+        json_fallback_rows=1,
+        packed_decodes=9,
+        report_payload_bytes=100,
+        report_collective_input_bytes=4096,
+    )
+    peer = dict(rank, packed_rows=5, json_fallback_rows=0)
+    row = dict(samples_ms=[1] * 4, rank_ownership=[rank, peer])
+    scaling._check_packed_reports(row, 2, True)
+    with pytest.raises(ValueError, match="packed report"):
+        scaling._check_packed_reports(row, 2, False)
+    rank[field] = 0
+    with pytest.raises(ValueError, match="packed report"):
+        scaling._check_packed_reports(row, 2, True)

@@ -44,6 +44,8 @@ from flagquantum.runtime.executors.mps.forward import (
 )
 from flagquantum.runtime.executors.mps.metadata_transport import (
     _REPORT_DECODER,
+    _REPORT_STATS,
+    _forward_report_stats,
     _reuse_forward_reports,
     all_gather_json,
 )
@@ -436,6 +438,7 @@ def measure(
     # Establish both directions on every cut before ranks diverge into
     # circuit-specific ordering. Record setup separately from steady state.
     setup = warmup_mps_neighbor_communicators(device) if stream_ordered else 0.0
+    wire = _REPORT_STATS.get()
     decoder = _REPORT_DECODER.get()
     if decoder is not None and (
         decoder.calls
@@ -553,6 +556,13 @@ def measure(
                 rank=state.rank,
                 **_rank_identity(device),
                 samples_ms=rank_samples,
+                packed_rows=wire.encoded if wire else 0,
+                json_fallback_rows=wire.json_rows if wire else 0,
+                packed_decodes=wire.decoded if wire else 0,
+                report_payload_bytes=wire.payload_bytes if wire else 0,
+                report_collective_input_bytes=wire.collective_input_bytes
+                if wire
+                else 0,
                 report_decoder_calls=decoder.calls if decoder else 0,
                 report_decoder_hits=decoder.hits if decoder else 0,
                 chain_replays=chain_replays() - replay_start,
@@ -704,6 +714,7 @@ def measure(
             projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             batch_single_eigh=_opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
             grouped_residual=_opt_in_environment_flag("FQ_MPS_GROUPED_RESIDUAL"),
+            packed_forward_reports=bool(wire and wire.packed),
             reuse_forward_reports=decoder is not None,
             fused_report=_opt_in_environment_flag("FQ_MPS_FUSED_REPORT"),
             refine_projection=_opt_in_environment_flag("FQ_MPS_REFINE_PROJECTION"),
@@ -985,6 +996,11 @@ def main() -> None:
         help="Batch canonical residual Gram matrices by orientation and shape on CUDA.",
     )
     parser.add_argument(
+        "--packed-forward-reports",
+        action="store_true",
+        help="Pack scalar fused reports losslessly with per-source JSON fallback.",
+    )
+    parser.add_argument(
         "--reuse-forward-reports",
         action="store_true",
         help="Reuse exact fused report decoding within each measurement block.",
@@ -1206,6 +1222,12 @@ def main() -> None:
         if args.device != "cuda":
             parser.error("--grouped-residual requires CUDA")
         os.environ["FQ_MPS_GROUPED_RESIDUAL"] = "1"
+    if args.packed_forward_reports and (
+        not args.fused_report or args.reuse_forward_reports
+    ):
+        parser.error(
+            "--packed-forward-reports requires --fused-report and excludes --reuse-forward-reports"
+        )
     if args.reuse_forward_reports and not args.fused_report:
         parser.error("--reuse-forward-reports requires --fused-report")
     if args.fused_report:
@@ -1383,6 +1405,8 @@ def main() -> None:
                     modes["batch_single_eigh"] = True
                 if args.grouped_residual:
                     modes["grouped_residual"] = True
+                if args.packed_forward_reports:
+                    modes["packed_forward_reports"] = True
                 if args.reuse_forward_reports:
                     modes["reuse_forward_reports"] = True
                 if args.fused_report:
@@ -1468,7 +1492,9 @@ def main() -> None:
                         "1" if index in (1, 2) else "0"
                     )
                 with (
-                    _reuse_forward_reports()
+                    _forward_report_stats(packed=True)
+                    if args.packed_forward_reports
+                    else _reuse_forward_reports()
                     if args.reuse_forward_reports
                     else nullcontext()
                 ):

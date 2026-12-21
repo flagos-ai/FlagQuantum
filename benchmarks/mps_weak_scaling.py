@@ -150,6 +150,7 @@ def weak_series(
                     batch_single_eigh=row.get("batch_single_eigh", False),
                     grouped_residual=row.get("grouped_residual", False),
                     reuse_forward_reports=row.get("reuse_forward_reports", False),
+                    packed_forward_reports=row.get("packed_forward_reports", False),
                     fused_report=row.get("fused_report", False),
                     refine_projection=row.get("refine_projection", False),
                     narrow_jacobi=row.get("narrow_jacobi", False),
