@@ -54,6 +54,12 @@ template <int bits> struct Solver {
   // product separate to preserve the order of the GMP arithmetic.
   struct Scratch {
     R x, y, real, imag;
+    void add_norm(R &sum, const Z &z) {
+      mpf_mul(x.get_mpf_t(), z.r.get_mpf_t(), z.r.get_mpf_t());
+      mpf_mul(y.get_mpf_t(), z.i.get_mpf_t(), z.i.get_mpf_t());
+      mpf_add(real.get_mpf_t(), x.get_mpf_t(), y.get_mpf_t());
+      sum += real;
+    }
     void product(const Z &a, const Z &b, bool conjugate) {
       mpf_mul(x.get_mpf_t(), a.r.get_mpf_t(), b.r.get_mpf_t());
       mpf_mul(y.get_mpf_t(), a.i.get_mpf_t(), b.i.get_mpf_t());
@@ -103,7 +109,7 @@ template <int bits> struct Solver {
     for (int i = 0; i < n; i++)
       v.at(i, i) = Z(1);
     for (auto &z : x.d)
-      scale += z.norm();
+      scratch.add_norm(scale, z);
     // Bound the residual inner product for Jacobi convergence only.
     // All nonzero column norms remain eligible, however small.
     R limit = eps * eps * scale;
@@ -112,16 +118,18 @@ template <int bits> struct Solver {
       auto &value = norms[col];
       mpf_set_ui(value.get_mpf_t(), 0);
       for (int j = 0; j < x.h; j++)
-        value += x.at(j, col).norm();
+        scratch.add_norm(value, x.at(j, col));
     };
     for (int col = 0; col < n; col++)
       refresh(col);
+    Z dot;
     for (int it = 0; it < 60; it++) {
       bool changed = false;
       for (int a = 0; a < n; a++)
         for (int b = a + 1; b < n; b++) {
           const R &aa = norms[a], &bb = norms[b];
-          Z dot;
+          mpf_set_ui(dot.r.get_mpf_t(), 0);
+          mpf_set_ui(dot.i.get_mpf_t(), 0);
           for (int j = 0; j < x.h; j++) {
             auto &u = x.at(j, a), &w = x.at(j, b);
             if (!u.zero() && !w.zero())
@@ -166,7 +174,7 @@ template <int bits> struct Solver {
       for (int i = 0; i < n; i++)
         right.at(j, i) = v.at(i, a).conj() * root;
     }
-    return {left, right};
+    return {std::move(left), std::move(right)};
   }
   // Site storage is (left * physical, right). Refactor across the
   // balanced pivot and reinterpret the right factor as a site.
