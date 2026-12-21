@@ -22,6 +22,7 @@ from .controlled import (
 from .models import CompiledMPSProgram
 from .one_site_dispatch import _apply_mps_one_site
 from .state import MPSState, _balanced_forward
+from .swap_reports import try_adjacent_run
 from .training_policy import _auto_enabled, _training_mode
 from .training_rotations import _training_rotations
 
@@ -468,6 +469,66 @@ def _apply_spatial_one_sites(
     return end
 
 
+def _group_adjacent_enabled(mps: MPSState) -> bool:
+    """Restrict deferred reports to the measured short-bond Jacobi path."""
+    return (
+        mps.config.max_bond == 8
+        and mps.device.type == "cuda"
+        and mps.dtype == torch.complex64
+        and mps.bsz == 1
+        and mps.config.svd_driver == "gesvd"
+        and not mps._structural_rank
+        and _balanced_forward(mps.config, mps._cap_may_bind)
+        and (
+            _auto_enabled(mps.device)
+            if os.getenv("FQ_MPS_GROUP_ADJACENT_REPORTS", "auto") == "auto"
+            else _opt_in_environment_flag("FQ_MPS_GROUP_ADJACENT_REPORTS")
+        )
+        and _training_mode("FQ_TRITON_MPS_JACOBI", mps.device) == "1"
+        and not torch.cuda.is_current_stream_capturing()
+    )
+
+
+def _adjacent_run(
+    instructions: tuple[Instruction, ...],
+    program: CompiledMPSProgram,
+    position: int,
+    mps: MPSState,
+) -> int:
+    """Do not cross disjoint buckets, reversed operands or dynamic gates."""
+    start = program.operations[position].instruction_indices[0]
+    route = []
+    matrices = []
+    for cursor in range(position, min(position + 64, len(program.operations))):
+        op = program.operations[cursor]
+        index = start + len(route)
+        if op.kind != "adjacent_two" or op.instruction_indices != (index,):
+            break
+        gate = instructions[index]
+        left, right = gate.wires
+        if (
+            right != left + 1
+            or not isinstance(gate.matrix, torch.Tensor)
+            or gate.matrix.shape != (4, 4)
+            or gate.matrix.layout != torch.strided
+            or gate.matrix.requires_grad
+            or gate.metadata
+            or gate.params
+            or getattr(gate, "parameter_slots", ())
+        ):
+            break
+        mps._validate_qubit(left)
+        mps._validate_qubit(right)
+        route.append(left)
+        matrices.append(gate_matrix(gate, bsz=1, device=mps.device, dtype=mps.dtype))
+    if len(route) < 3:
+        return start
+    if not try_adjacent_run(mps, tuple(route), matrices):
+        for bond, matrix in zip(route, matrices, strict=True):
+            mps.apply_two(matrix, bond)
+    return start + len(route)
+
+
 def run_local_mps(
     ir: CircuitIR,
     mps: MPSState,
@@ -553,6 +614,10 @@ def run_local_mps(
         and mps.bsz == 1
         and _opt_in_environment_flag("FQ_MPS_SPATIAL_ONE_SITE")
     )
+    group_adjacent = (
+        not (expand_controls or product_swaps or inactive)
+        and _group_adjacent_enabled(mps)
+    )
     consumed = 0
     warned_dense_fallback = False
     for position, operation in enumerate(program.operations):
@@ -569,6 +634,10 @@ def run_local_mps(
             continue
         if batch_one and operation.kind == "one" and instruction.matrix is not None:
             consumed = _apply_spatial_one_sites(instructions, program, position, mps)
+            if consumed > group[0]:
+                continue
+        if group_adjacent and operation.kind == "adjacent_two":
+            consumed = _adjacent_run(instructions, program, position, mps)
             if consumed > group[0]:
                 continue
         if operation.kind == "dense_fallback":

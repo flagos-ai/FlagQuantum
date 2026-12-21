@@ -430,3 +430,20 @@ uses the A800 policy. The returned state's `grouped_swap_count` counts
 committed SWAPs, excluding rejected attempts. The forward benchmark
 records both this count and the total SWAP count. The option does not
 change distributed communication, training, or CUDA graph replay.
+
+### Ordered adjacent gate reports
+
+With `FQ_MPS_AUTO=1`, the A800 balanced Jacobi path also groups 3 to
+64 consecutive forward-oriented adjacent gates with explicit 4 by 4
+matrices at bond cap eight. Overlapping gates consume the previous
+split's factors in circuit order. A disjoint bucket, reversed wire
+order, parameter binding or channel ends the group. Structural rank
+selection and whole-program controlled expansion retain their usual
+paths. Failed reports discard all staged factors and replay the original
+gates individually. The state records committed gates in
+`grouped_adjacent_count`, separately from routing SWAPs.
+
+Set `FQ_MPS_GROUP_ADJACENT_REPORTS=0` to disable this optimization, or
+`1` to request it on another CUDA device with the Triton Jacobi path
+enabled. The same no-grad, complex64, batch-one, zero-cutoff and GESVD
+guards apply. CUDA graph capture is excluded.

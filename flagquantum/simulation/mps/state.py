@@ -68,6 +68,7 @@ class MPSState(MPSPlanningMixin):
         self._cap_may_bind = True
         self.local_swap_count = 0
         self.grouped_swap_count = 0
+        self.grouped_adjacent_count = 0
         self.truncation_errors: list[float] = []
         self.truncation_records: list[MPSTruncationRecord] = []
         self.orthogonality_center: int | None = None
