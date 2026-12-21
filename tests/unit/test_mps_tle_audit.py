@@ -422,12 +422,11 @@ def test_receive_trial_authenticates_each_seed_and_gpu_comparison() -> None:
         check_receive_stream(invalid)
 
 
-def test_flagcx_bridge_matched_frozen_endpoints() -> None:
+def _bridge_rows():
     from copy import deepcopy
 
     from benchmarks.mps_forward_parity import Case
     from benchmarks.mps_frozen_inputs import sharded_gates
-    from benchmarks.mps_tle_audit import check_flagcx_bridge, check_receive_stream
 
     rows = _receive_rows()
     for start in (0, 3):
@@ -451,6 +450,15 @@ def test_flagcx_bridge_matched_frozen_endpoints() -> None:
                 remote_exchange_bytes=128,
                 remote_overlap_count=1,
             )
+    return rows
+
+
+def test_flagcx_bridge_matched_frozen_endpoints() -> None:
+    from copy import deepcopy
+
+    from benchmarks.mps_tle_audit import check_flagcx_bridge, check_receive_stream
+
+    rows = _bridge_rows()
     result = check_flagcx_bridge(rows)
     assert result["combined_speedup"] == pytest.approx(1.25)
     assert result["flagcx_incremental_speedup"] == 1
@@ -501,3 +509,105 @@ def test_flagcx_bridge_matched_frozen_endpoints() -> None:
     controls[0]["all_rank_tle_calls"] = 1
     with pytest.raises(ValueError):
         check_flagcx_bridge(full)
+
+
+def _write_rows():
+    from copy import deepcopy
+
+    base = _bridge_rows()
+    rows = []
+    for seed in (0, 1):
+        block = []
+        for name, protocol, remote, duration in (
+            ("overlap", "nccl", False, 8),
+            ("hybrid", "pull", False, 6),
+            ("flagcx", "pull", True, 5),
+            ("remote_only", "nccl", True, 7),
+            ("write", "push", False, 5),
+            ("write_flagcx", "push", True, 4),
+            ("deferred_flagcx", "async", True, 2 + seed),
+            ("deferred", "async", False, 4),
+        ):
+            origin, hybrid, combined = base[:3] if not seed else base[3:][::-1]
+            row = deepcopy(origin if protocol == "nccl" else hybrid)
+            row.update(
+                planned_transport=name,
+                bridge_writes=True,
+                acknowledgements_checked=True,
+                window_bytes_per_rank=131328,
+                link_checks_per_edge=96,
+                median_ms=duration,
+                samples_ms=[duration] * 24 + [9] * 3,
+                local_rank_transfers=[
+                    dict(
+                        protocol=protocol,
+                        calls={str(i ^ 1): 0 if protocol == "nccl" else 56},
+                    )
+                    for i in range(4)
+                ],
+            )
+            if remote:
+                row["flagcx_rank_traffic"] = deepcopy(combined["flagcx_rank_traffic"])
+            for rank, src in zip(
+                row["rank_ownership"], combined["rank_ownership"], strict=True
+            ):
+                rank["samples_ms"] = row["samples_ms"].copy()
+                if remote:
+                    rank["p2p"].update(
+                        {k: v for k, v in src["p2p"].items() if k.startswith("remote_")}
+                    )
+            block.append(row)
+        rows.extend(block[::-1] if seed else block)
+    return rows
+
+
+def test_write_bridge_effects():
+    from benchmarks.mps_tle_audit import check_flagcx_bridge
+
+    result = check_flagcx_bridge(_write_rows())
+    assert result["push_combined_speedup"] == pytest.approx(2)
+    assert result["deferred_combined_speedup"] == pytest.approx(8 / 6**0.5)
+    assert result["deferred_vs_push_with_flagcx"] == pytest.approx(4 / 6**0.5)
+    assert result["deferred_interaction_ratio"] == pytest.approx(3.5 / 6**0.5)
+    assert result["p90"]["deferred_combined_speedup"] == pytest.approx(1)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "order",
+        "window",
+        "probe",
+        "ack",
+        "kernel",
+        "traffic",
+        "remote",
+        "partial",
+        "mixed",
+    ],
+)
+def test_write_bridge_rejects_incomplete_evidence(change):
+    from benchmarks.mps_tle_audit import check_flagcx_bridge
+
+    rows = _write_rows()
+    row = rows[6]
+    if change == "order":
+        rows[6], rows[7] = rows[7], rows[6]
+    elif change == "window":
+        row["window_bytes_per_rank"] = 65792
+    elif change == "probe":
+        row["link_checks_per_edge"] = 32
+    elif change == "ack":
+        row["acknowledgements_checked"] = False
+    elif change == "kernel":
+        row["local_rank_transfers"][3]["protocol"] = "push"
+    elif change == "traffic":
+        row["local_rank_transfers"][1]["calls"]["0"] = 55
+    elif change == "remote":
+        row["flagcx_rank_traffic"][2][0] = 0
+    elif change == "partial":
+        rows = rows[:4] + rows[-4:]
+    else:
+        rows[-1]["bridge_writes"] = False
+    with pytest.raises(ValueError):
+        check_flagcx_bridge(rows)

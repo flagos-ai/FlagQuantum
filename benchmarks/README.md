@@ -1027,7 +1027,8 @@ PY
 
 Each frozen 1024-site brickwork input uses depth 10 and bond cap 16.
 Seed 302 runs NCCL with overlap, TLE with cross-host NCCL, then TLE
-with cross-host FlagCX. Seed 303 reverses that order. Each mode runs
+with cross-host FlagCX, then local NCCL with cross-host FlagCX.
+Seed 303 reverses that order. Each mode runs
 one warmup and 27 timed forwards. The audit uses the slowest worker
 per iteration and reports median, nearest-rank P90 and geometric means
 of paired median ratios. Keep failures and partial runs out of speedups.
@@ -1041,6 +1042,41 @@ count and received bytes against the ownership data for all 28 passes.
 The API counters establish calls at the wrapper boundary only. They do
 not identify which underlying network plugin or hardware path FlagCX
 used. These diagnostics cannot certify scaling or change the default.
+
+#### Compare TLE writes with both inter-host transports
+
+For the extended comparison set `MPS_FLAGCX_WRITES=1` on **both** hosts
+before the launch above. Use a fresh result file and keep the other settings.
+The second seed reverses all eight rows of the following schedule.
+
+| Mode | Within each host | Between hosts |
+| --- | --- | --- |
+| overlap | NCCL | NCCL |
+| hybrid | TLE read | NCCL |
+| flagcx | TLE read | FlagCX |
+| remote_only | NCCL | FlagCX |
+| write | TLE write | NCCL |
+| write_flagcx | TLE write | FlagCX |
+| deferred_flagcx | TLE write with deferred acknowledgement wait | FlagCX |
+| deferred | TLE write with deferred acknowledgement wait | NCCL |
+
+Each peer has a separate inbox. A deferred sender waits for acknowledgement
+of its previous publication before reusing that inbox. The receiver still
+acknowledges every copy. Each forward ends with a timed device synchronization.
+The final per-link acknowledgement inspection runs outside the timer after
+the 96 probe transfers per local link and after every block. Rank-local
+epoch deltas include the warmup. The audit checks them against both directions
+of each local cut and keeps the two boundary ranks' FlagCX counters separate.
+It rejects incomplete write runs, including a truncated four-mode subset.
+
+Use the same audit command. A speedup above one favors the candidate.
+`deferred_combined_speedup` compares the combined path to all NCCL.
+`deferred_flagcx_incremental_speedup` holds local deferred writes fixed.
+`deferred_vs_push_with_flagcx` holds cross-host FlagCX fixed.
+`deferred_interaction_ratio` divides the incremental FlagCX speedup with
+deferred writes by its speedup with local NCCL. The P90 section uses the
+same ratios on per-block P90s. These trials use the existing receive stream
+and measure transport policies without changing the contraction kernels.
 
 ### Fixed-cap QAOA validation
 

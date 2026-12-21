@@ -4,6 +4,8 @@ from math import isfinite
 from statistics import median
 from typing import Any
 
+from benchmarks.mps_bridge_modes import BRIDGE, bridge_order
+
 
 def _require(ok: object) -> None:
     if not ok:
@@ -28,16 +30,27 @@ def _traffic(
         modes = {"nccl": 27, "pull": 27, "push": 27}
     if delayed:
         modes = {"nccl": 27, "push": 27, "async": 27}
+    writes = bridge and b.get("bridge_writes") is True
     if bridge:
-        modes = {"overlap": 27, "hybrid": 27, "flagcx": 27, "remote_only": 27}
+        modes = dict.fromkeys(bridge_order(writes), 27)
     mode = b["planned_transport"]
     _require(
         mode in modes
-        and b["link_checks_per_edge"] == (96 if delayed else 64 if polar else 32)
-        and b["window_bytes_per_rank"] == (131328 if polar else 65792)
+        and b["link_checks_per_edge"]
+        == (96 if delayed or writes else 64 if polar else 32)
+        and b["window_bytes_per_rank"] == (131328 if polar or writes else 65792)
     )
+    if writes:
+        _require(
+            b["acknowledgements_checked"] is True
+            and len(b["local_rank_transfers"]) == w
+        )
     n = modes[mode]
-    hybrid = mode in ("flagcx", "hybrid", "fused", "pull", "push", "async")
+    hybrid = (
+        BRIDGE[mode].local != "nccl"
+        if bridge
+        else mode in ("hybrid", "fused", "pull", "push", "async")
+    )
     _require(
         all(
             b[k] is True
@@ -137,10 +150,23 @@ def _traffic(
             (p["local_exchange_count"], p["local_exchange_bytes"])
             == (local[i], size[i])
         )
+    if writes:
+        for i, item in enumerate(b["local_rank_transfers"]):
+            expected_calls = {}
+            for peer, (sent, _) in ranks[i]["sends_by_peer"].items():
+                j = int(peer)
+                if i // width == j // width:
+                    received = ranks[j]["sends_by_peer"][str(i)][0]
+                    expected_calls[peer] = (sent + received) * (n + 1) if hybrid else 0
+            _require(
+                item["protocol"] == BRIDGE[mode].local
+                and item["calls"] == expected_calls
+                and all(type(x) is int for x in item["calls"].values())
+            )
     remote = [[0, 0, 0, 0] for _ in ranks]
     if bridge:
         _require(w == 2 * width and b["flagcx_probe_steps"] == 32 and traffic[1][0] > 0)
-        if mode in ("flagcx", "remote_only"):
+        if BRIDGE[mode].flagcx:
             for src, dst in ((width - 1, width), (width, width - 1)):
                 sent, payload = ranks[src]["sends_by_peer"][str(dst)]
                 remote[src][:2] = [sent, payload]
@@ -238,7 +264,7 @@ def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Verify both seeds and report the slowest-rank median and nearest-rank P90."""
     from statistics import geometric_mean
 
-    _require(len(rows) in (6, 8))
+    _require(len(rows) in (6, 8, 16))
     _receive(rows, bridge=True)
     blocks = []
     for row in rows:
@@ -264,11 +290,24 @@ def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
             flagcx_incremental_speedup=ratio(1, 2),
             combined_speedup=ratio(0, 2),
         )
-        if len(rows) == 8:
+        if len(rows) >= 8:
             result.update(
                 flagcx_only_speedup=ratio(0, 3),
                 tle_with_flagcx_speedup=ratio(3, 2),
                 interaction_ratio=ratio(1, 2) / ratio(0, 3),
+            )
+        if len(rows) == 16:
+            result.update(
+                push_speedup=ratio(0, 4),
+                push_combined_speedup=ratio(0, 5),
+                push_flagcx_incremental_speedup=ratio(4, 5),
+                push_vs_pull_with_flagcx=ratio(2, 5),
+                deferred_speedup=ratio(0, 7),
+                deferred_combined_speedup=ratio(0, 6),
+                deferred_flagcx_incremental_speedup=ratio(7, 6),
+                deferred_vs_push_with_flagcx=ratio(5, 6),
+                deferred_vs_push_with_nccl=ratio(4, 7),
+                deferred_interaction_ratio=ratio(7, 6) / ratio(0, 3),
             )
         return result
 
@@ -292,7 +331,7 @@ def _receive(rows: list[dict[str, Any]], *, bridge: bool) -> list[int]:
         _check_schedule,
     )
 
-    _require(len(rows) == 6 or (bridge and len(rows) == 8))
+    _require(len(rows) == 6 or (bridge and len(rows) in (8, 16)))
     version = rows[0]["cuquantum_mps"]["version"]
     for i, row in enumerate(rows):
         case = Case("brickwork", 1024, 10, 16, 302 + i // (len(rows) // 2))
@@ -400,8 +439,9 @@ def _paired(
     modes = ["nccl", "pull", "push"] if polar else ["overlap", "scheduled", "hybrid"]
     if bridge:
         modes = ["overlap", "hybrid", "flagcx"]
-        if len(rows) == 8:
-            modes.append("remote_only")
+        if len(rows) in (8, 16):
+            modes = list(bridge_order(len(rows) == 16)[: len(rows) // 2])
+        _require(all(r.get("bridge_writes", False) is (len(rows) == 16) for r in rows))
     if delayed:
         modes = ["nccl", "push", "async"]
     _require([r["planned_transport"] for r in rows] == modes + modes[::-1])

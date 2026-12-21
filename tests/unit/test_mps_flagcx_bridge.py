@@ -113,3 +113,42 @@ def test_remote_only_preserves_receive_stream_and_excludes_local_peers() -> None
     assert remote.receive_stream is route.receive_stream
     assert remote.submit == bridge.submit
     assert remote.finish == bridge.finish
+
+
+@pytest.mark.parametrize("endpoint", [False, True])
+def test_bridge_write_routes(endpoint):
+    from benchmarks.mps_bridge_modes import bridge_order, select_exchange
+
+    route = transport._LocalExchange(frozenset({0}), Mock(), Mock())
+    bridge = FlagCXBridge(Mock(), 19, 2, 0, torch.device("cpu")) if endpoint else None
+    expected = (
+        "overlap",
+        "hybrid",
+        "flagcx",
+        "remote_only",
+        "write",
+        "write_flagcx",
+        "deferred_flagcx",
+        "deferred",
+    )
+    assert bridge_order(True) == expected + expected[::-1]
+    assert bridge_order(False) == expected[:4] + expected[:4][::-1]
+    for mode in bridge_order(True):
+        if bridge:
+            bridge.counters = [1, 8, 1, 8]
+        exchange = select_exchange(mode, route, bridge)
+        if bridge:
+            assert bridge.counters == [0, 0, 0, 0]
+        remote = endpoint and mode in (
+            "flagcx",
+            "remote_only",
+            "write_flagcx",
+            "deferred_flagcx",
+        )
+        local = mode not in ("overlap", "remote_only")
+        peers = ({0} if local else set()) | ({2} if remote else set())
+        if not peers:
+            assert exchange is None
+        else:
+            assert exchange.peers == peers
+            assert exchange.remote_peers == ({2} if remote else set())

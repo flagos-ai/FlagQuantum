@@ -14,6 +14,7 @@ import triton.experimental.tle.language as tle
 import triton.language as tl
 from triton.experimental.tle.language import communication as comm
 
+from benchmarks.mps_bridge_modes import BRIDGE, bridge_order, select_exchange
 from benchmarks.mps_flagcx_bridge import PROBE_LENGTHS, open_bridge
 from benchmarks.mps_sharded_forward import Case, measure
 from flagquantum.runtime.executors.mps import transport as p2p
@@ -223,6 +224,7 @@ def main() -> None:
     ):
         raise ValueError("Requires contiguous uniform rank layout")
     cross = os.environ.get("MPS_FLAGCX_BRIDGE") == "1"
+    writes = os.environ.get("MPS_FLAGCX_WRITES") == "1"
     torch.cuda.set_device(local)
     device = torch.device("cuda", local)
     dist.init_process_group("nccl", device_id=device, timeout=timedelta(seconds=120))
@@ -233,6 +235,7 @@ def main() -> None:
             host=socket.gethostname(),
             device=local,
             cross=cross,
+            writes=writes,
             frozen=frozen,
             polar=polar,
         )
@@ -243,10 +246,15 @@ def main() -> None:
     ):
         raise RuntimeError("Unexpected node mapping")
     if any(
-        v["cross"] != cross or v["polar"] != polar or v["frozen"] != frozen
+        v["writes"] != writes
+        or v["cross"] != cross
+        or v["polar"] != polar
+        or v["frozen"] != frozen
         for v in hosts
     ):
         raise RuntimeError("Inconsistent exchange settings")
+    if writes and not cross:
+        raise ValueError("Write comparison requires MPS_FLAGCX_BRIDGE")
     if cross and (world != 2 * width or polar or not frozen):
         raise ValueError("FlagCX bridge requires two hosts and frozen receive trials")
     # FlagTree 0.7.0 normally initializes a world-wide communicator itself.
@@ -267,7 +275,7 @@ def main() -> None:
     pool = tle.get_mem_pool()
     assert pool is not None
     with torch.cuda.use_mem_pool(pool):
-        x = torch.zeros((32768 if polar else 16384) + 64, device=device)
+        x = torch.zeros((32768 if polar or writes else 16384) + 64, device=device)
     ctx = tle.create_dist_tensor(x)
     peers = frozenset(i for i in (rank - 1, rank + 1) if base <= i < base + width)
     probe = torch.ones(2, device=device)
@@ -282,7 +290,7 @@ def main() -> None:
     published = dict.fromkeys(peers, 0)
     protocols = (
         ((fused, False), (push, False), (push, True))
-        if delayed
+        if delayed or writes
         else (
             ((fused, False), (push, False))
             if polar
@@ -353,7 +361,7 @@ def main() -> None:
             raise RuntimeError("Node-local peer timeout or payload mismatch")
 
     # Exercise both link directions including consecutive sends and a full window.
-    for kernel, deferred in protocols if polar else ((fused, False),):
+    for kernel, deferred in protocols if polar or writes else ((fused, False),):
         for parity in (0, 1):
             partner = rank + 1 if rank % 2 == parity else rank - 1
             if partner in peers:
@@ -376,7 +384,7 @@ def main() -> None:
                     submit(buf, partner, rank != sender)
                     fail.add_((buf != expected).any().int())
             dist.barrier()
-    if delayed:
+    if delayed or writes:
         drain()
     else:
         dist.all_reduce(fail)
@@ -436,29 +444,35 @@ def main() -> None:
     bridge = None
     try:
         if cross:
-            modes = ("overlap", "hybrid", "flagcx", "remote_only")
-            order = modes + modes[::-1]
+            order = bridge_order(writes)
             bridge = open_bridge(fx, width, device)
         for spec in cases:
             for index, mode in enumerate(order):
                 seed = spec[-1] ^ int(trial and index >= len(order) // 2)
                 case = Case("brickwork", *spec[:3], seed)
-                kernel = fused if trial or mode == "fused" else transfer
-                deferred = mode == "async"
-                if mode in ("push", "async"):
+                local_mode = BRIDGE[mode].local if cross else mode
+                kernel = fused if trial or local_mode == "fused" else transfer
+                deferred = local_mode == "async"
+                if local_mode in ("push", "async"):
                     kernel = push
+                before = epochs.copy()
                 start = sum(epochs.values())
-                exchange = (
-                    route
-                    if mode in ("hybrid", "fused", "pull", "push", "async", "flagcx")
-                    else None
-                )
-                if bridge is not None:
-                    bridge.counters = [0, 0, 0, 0]
-                    if mode == "flagcx":
-                        exchange = bridge.attach(route)
-                    elif mode == "remote_only":
-                        exchange = bridge.remote_only(route)
+                if cross:
+                    exchange = select_exchange(mode, route, bridge)
+                else:
+                    exchange = (
+                        route
+                        if mode in ("hybrid", "fused", "pull", "push", "async")
+                        else None
+                    )
+                if writes:
+                    protocol = "nccl"
+                    if local_mode != "nccl":
+                        protocol = (
+                            "pull"
+                            if kernel is fused
+                            else ("async" if deferred else "push")
+                        )
                 with (
                     _reuse_forward_reports() if delayed else nullcontext(),
                     _forward_report_stats(packed=True) if trial else nullcontext(),
@@ -482,10 +496,17 @@ def main() -> None:
                         cost_floor=0.35,
                         edge_sites=16 if pipeline else 0,
                     )
-                if delayed:
+                if delayed or writes:
                     drain()
                 calls = torch.tensor(sum(epochs.values()) - start, device=device)
                 dist.all_reduce(calls)
+                if writes:
+                    local_calls = all_gather_json(
+                        dict(
+                            protocol=protocol,
+                            calls={str(p): epochs[p] - before[p] for p in peers},
+                        )
+                    )
                 if cross:
                     counters = all_gather_json(
                         bridge.counters if bridge else [0, 0, 0, 0]
@@ -508,12 +529,19 @@ def main() -> None:
                     row.update(
                         planned_transport=mode,
                         early_transfer=early,
-                        link_checks_per_edge=96 if delayed else 64 if polar else 32,
-                        acknowledgements_checked=delayed,
+                        link_checks_per_edge=(
+                            96 if delayed or writes else 64 if polar else 32
+                        ),
+                        acknowledgements_checked=delayed or writes,
                         all_rank_tle_calls=calls.item(),
                         diagnostic_only=True,
                         window_bytes_per_rank=x.numel() * x.element_size(),
                     )
+                    if writes:
+                        row.update(
+                            local_rank_transfers=local_calls,
+                            bridge_writes=True,
+                        )
                     out.append(row)
                     output.write_text(json.dumps(out))
                 ok = torch.tensor(1 if rank or row["passed"] else 0, device=device)
