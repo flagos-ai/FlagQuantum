@@ -15,7 +15,7 @@ from ...environment import get_bool
 from .multirank import _advance, _geometry, _path, _slot_policy, _State, _traffic
 
 if TYPE_CHECKING:
-    from flagquantum.core.ir.circuit import CircuitIR
+    from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
     from ...layout import PersistentStatevectorLayoutPlan
     from .cost import ShardCost
@@ -126,9 +126,7 @@ def _routes(
                             continue
                         # All still-live rank qubits must return at least once.
                         reserve = (
-                            scale - (scale >> required)
-                            if by_traffic
-                            else required
+                            scale - (scale >> required) if by_traffic else required
                         )
                         if index + reserve > budget:
                             continue
@@ -301,26 +299,26 @@ def _local_cost(
         mapping = tuple(
             segment.logical_to_physical[order[w]] for w in range(ir.n_wires)
         )
-        local: list[tuple[tuple[int, ...], list[str]]] = []
-        word: list[tuple[int, ...]] = []
-        names: list[str] = []
+        local: list[tuple[tuple[tuple[int, ...], ...], list[str]]] = []
+        local_word: list[tuple[int, ...]] = []
+        local_names: list[str] = []
         while ready:
             bit = ready & -ready
             gate = ir.instructions[bit.bit_length() - 1]
-            axes = local_gate_axes(gate, mapping, model.local_bits)
-            if axes is None:
-                if word:
-                    local.append((tuple(word), names))
-                    word = []
-                    names = []
+            gate_axes = local_gate_axes(gate, mapping, model.local_bits)
+            if gate_axes is None:
+                if local_word:
+                    local.append((tuple(local_word), local_names))
+                    local_word = []
+                    local_names = []
                 cost += free_gate_cost(model, gate, mapping)
                 ready ^= bit
                 continue
-            word.append(axes)
-            names.append(gate.name)
+            local_word.append(gate_axes)
+            local_names.append(gate.name)
             ready ^= bit
-        if word:
-            local.append((tuple(word), names))
+        if local_word:
+            local.append((tuple(local_word), local_names))
         for index, (chunk, chunk_names) in enumerate(local):
             if model.local_replay:
                 cost += _fusion_cost(
@@ -371,8 +369,7 @@ def _shift(
                     latest[w] = last
                 target = (last + i + 1) // 2 if half else last
                 while (
-                    target > i
-                    and path[target].remaining == path[target - 1].remaining
+                    target > i and path[target].remaining == path[target - 1].remaining
                 ):
                     target -= 1
                 slots[target] |= 1 << j
@@ -391,7 +388,7 @@ def _shift(
     )
     event_set = frozenset(events)
 
-    def legal(instruction, ranks: frozenset[int]) -> bool:
+    def legal(instruction: Instruction, ranks: frozenset[int]) -> bool:
         if _is_diagonal_instruction(instruction):
             return True
         if (
@@ -539,9 +536,7 @@ def _messages(plan: PersistentStatevectorLayoutPlan, model: ShardCost) -> int:
     for _, swaps in groupby(plan.swaps, key=lambda x: x.before_instruction):
         boundary = tuple(swaps)
         if model.cross_node_rank_bits:
-            total += boundary_transport(
-                model, plan.rank_bits, boundary
-            ).messages
+            total += boundary_transport(model, plan.rank_bits, boundary).messages
             continue
         if joint_boundary(model, plan.rank_bits, boundary) is None:
             total += len(boundary)

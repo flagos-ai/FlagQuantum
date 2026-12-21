@@ -131,6 +131,8 @@ def _state_metrics(actual, reference):
 def _instrument_exchange():
     from flagquantum.runtime.executors.statevector import (
         forward_sweep as forward_sweep_module,
+    )
+    from flagquantum.runtime.executors.statevector import (
         reverse_adjoint_sweep as reverse_adjoint_sweep_module,
     )
     from flagquantum.runtime.executors.statevector.sharding.communication import (
@@ -210,18 +212,10 @@ def _forward_summary(result):
         "wire_layout": summary["wire_layout"],
         "communication_count": summary["communication_count"],
         "communication_bytes": summary["communication_bytes"],
-        "intra_node_communication_count": summary[
-            "intra_node_communication_count"
-        ],
-        "intra_node_communication_bytes": summary[
-            "intra_node_communication_bytes"
-        ],
-        "inter_node_communication_count": summary[
-            "inter_node_communication_count"
-        ],
-        "inter_node_communication_bytes": summary[
-            "inter_node_communication_bytes"
-        ],
+        "intra_node_communication_count": summary["intra_node_communication_count"],
+        "intra_node_communication_bytes": summary["intra_node_communication_bytes"],
+        "inter_node_communication_count": summary["inter_node_communication_count"],
+        "inter_node_communication_bytes": summary["inter_node_communication_bytes"],
         "peak_scratch_bytes": summary["peak_scratch_bytes"],
     }
 
@@ -282,9 +276,7 @@ def check_hierarchical_forward(device):
         replay = recent.entry[1].layers.replay if recent.entry is not None else None
         replay_info = {
             "available": replay is not None,
-            "graph_eligible": (
-                None if replay is None else bool(replay.graph_eligible)
-            ),
+            "graph_eligible": (None if replay is None else bool(replay.graph_eligible)),
             "hierarchical_exchange_count": (
                 0
                 if replay is None
@@ -339,8 +331,7 @@ def check_hierarchical_forward(device):
     }
     if dist.get_rank() == 0:
         print(
-            "[hierarchical-forward] "
-            + json.dumps(payload, sort_keys=True),
+            "[hierarchical-forward] " + json.dumps(payload, sort_keys=True),
             flush=True,
         )
     del on_logical, off_logical
@@ -349,17 +340,19 @@ def check_hierarchical_forward(device):
 
 @torch.no_grad()
 def check_hierarchical_graph(device):
-    from flagquantum.simulation.statevector.triton.sharding import replay_identity
     from flagquantum.runtime.executors.statevector.sharding.communication.hierarchical import (
         HierarchicalExchange,
     )
     from flagquantum.runtime.executors.statevector.sharding.execution import (
         graph as graph_module,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution import (
         replay as replay_module,
     )
     from flagquantum.runtime.executors.statevector.sharding.execution.graph import (
         distributed_graph_replay,
     )
+    from flagquantum.simulation.statevector.triton.sharding import replay_identity
 
     size = dist.get_world_size()
     if size != 16:
@@ -412,7 +405,9 @@ def check_hierarchical_graph(device):
                 patch.object(
                     HierarchicalExchange,
                     "submit",
-                    side_effect=AssertionError("host submission on hierarchical replay"),
+                    side_effect=AssertionError(
+                        "host submission on hierarchical replay"
+                    ),
                 ),
                 patch.object(
                     graph_module,
@@ -555,7 +550,9 @@ def check_hierarchical_reverse(device):
     value_error = abs(small_on["value"] - dense["value"])
     gradient_errors = [
         abs(actual - expected)
-        for actual, expected in zip(small_on["gradients"], dense["gradients"])
+        for actual, expected in zip(
+            small_on["gradients"], dense["gradients"], strict=True
+        )
     ]
     assert value_error < 2e-5, (small_on["value"], dense["value"])
     assert max(gradient_errors) < 3e-5, (small_on["gradients"], dense["gradients"])
@@ -579,7 +576,7 @@ def check_hierarchical_reverse(device):
     gradient_errors_24 = [
         abs(actual - expected)
         for actual, expected in zip(
-            large_on["gradients"], large_off["gradients"]
+            large_on["gradients"], large_off["gradients"], strict=True
         )
     ]
     assert value_error_24 < 2e-5, (large_on["value"], large_off["value"])
@@ -623,8 +620,7 @@ def check_hierarchical_reverse(device):
     }
     if dist.get_rank() == 0:
         print(
-            "[hierarchical-reverse] "
-            + json.dumps(payload, sort_keys=True),
+            "[hierarchical-reverse] " + json.dumps(payload, sort_keys=True),
             flush=True,
         )
     dist.barrier()
@@ -696,9 +692,7 @@ def check(device):
         assert shard.numel() == 1 << (n - bits)
         full = torch.empty(1 << n, device=device, dtype=shard.dtype)
         all_gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
-        all_gather(
-            torch.view_as_real(full), torch.view_as_real(shard.flatten())
-        )
+        all_gather(torch.view_as_real(full), torch.view_as_real(shard.flatten()))
         axes = [(w + bits) % n for w in result.logical_to_physical_qubits]
         return (
             full.view([2] * n).permute(axes).contiguous().flatten(),
@@ -755,13 +749,13 @@ def check(device):
 def check_graph(device):
     from unittest.mock import patch
 
-    from flagquantum.simulation.statevector.triton.sharding import replay_identity
     from flagquantum.runtime.executors.statevector.sharding.communication.joint import (
         JointExchange,
     )
     from flagquantum.runtime.executors.statevector.sharding.execution.graph import (
         distributed_graph_replay,
     )
+    from flagquantum.simulation.statevector.triton.sharding import replay_identity
 
     if replay_identity(device) is None:
         if dist.get_rank() == 0:
@@ -871,9 +865,7 @@ if __name__ == "__main__":
 
             if dist.get_world_size() == 16:
                 check_hierarchical_graph(device)
-            with patch.dict(
-                os.environ, {"FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE": "0"}
-            ):
+            with patch.dict(os.environ, {"FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE": "0"}):
                 check_graph(device)
     except BaseException:
         failed = True

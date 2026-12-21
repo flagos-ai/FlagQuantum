@@ -14,11 +14,11 @@ from flagquantum.runtime.executors.statevector.sharding.communication.topology i
     link_times,
 )
 from flagquantum.runtime.executors.statevector.sharding.planning.cost import ShardCost
-from flagquantum.runtime.executors.statevector.sharding.planning.policy import (
-    select_forward_layout,
-)
 from flagquantum.runtime.executors.statevector.sharding.planning.partition import (
     local_gate_axes,
+)
+from flagquantum.runtime.executors.statevector.sharding.planning.policy import (
+    select_forward_layout,
 )
 
 pytestmark = pytest.mark.unit
@@ -146,17 +146,13 @@ def test_cached_rotated_layout_replays_current_parameters(monkeypatch):
     assert cached == first
 
     changed = circuit(0.5)
-    warm = select_forward_layout(
-        changed, merge=True, world_size=16, local_world_size=8
-    )
+    warm = select_forward_layout(changed, merge=True, world_size=16, local_world_size=8)
     multirank._placements.cache.clear()
-    cold = select_forward_layout(
-        changed, merge=True, world_size=16, local_world_size=8
-    )
+    cold = select_forward_layout(changed, merge=True, world_size=16, local_world_size=8)
     assert warm == cold
-    assert [
-        g.params for g in warm[0].instructions if g.name == "rx"
-    ] != [g.params for g in first[0].instructions if g.name == "rx"]
+    assert [g.params for g in warm[0].instructions if g.name == "rx"] != [
+        g.params for g in first[0].instructions if g.name == "rx"
+    ]
 
 
 @pytest.mark.parametrize("size", [4, 8])

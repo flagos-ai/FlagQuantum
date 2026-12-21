@@ -163,22 +163,16 @@ def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None
             sweep.layout_receive_buffer,
             sweep.hierarchical_send_buffer,
             sweep.hierarchical_receive_buffer,
-        ) = allocate_hierarchical_transport(
-            state, hierarchical_cross_dtype(sweep)
-        )
+        ) = allocate_hierarchical_transport(state, hierarchical_cross_dtype(sweep))
         if hierarchical_dynamic_int8(sweep):
             from ..communication.hierarchical import (
                 configured_dynamic_int8_block_size,
             )
 
-            sweep.hierarchical_quant_buffers = (
-                allocate_hierarchical_quant_buffers(
-                    state,
-                    configured_dynamic_int8_block_size(),
-                    full=get_bool(
-                        "FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False
-                    ),
-                )
+            sweep.hierarchical_quant_buffers = allocate_hierarchical_quant_buffers(
+                state,
+                configured_dynamic_int8_block_size(),
+                full=get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False),
             )
     elif sweep.persistent_plan is not None and sweep.persistent_plan.swaps:
         sweep.layout_send_buffer, sweep.layout_receive_buffer, sweep.layout_slots = (
@@ -191,9 +185,7 @@ def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None
                 sweep.hierarchical_receive_buffer,
             ) = graph.hierarchical_transport
         if graph.hierarchical_quant_buffers is not None:
-            sweep.hierarchical_quant_buffers = (
-                graph.hierarchical_quant_buffers
-            )
+            sweep.hierarchical_quant_buffers = graph.hierarchical_quant_buffers
 
 
 def _needs_hierarchical_storage(sweep: _ShardedForwardSweep) -> bool:
@@ -267,8 +259,6 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
     )
     if hierarchical and plan is not None:
         from ..communication.hierarchical import hierarchical_transport_valid
-    else:
-        hierarchical_transport_valid = None
     eligible = (
         plan is not None
         and plan.complete
@@ -284,13 +274,7 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
                 and plan.exchanges.keys() == sweep.swaps_before.keys()
             )
         )
-        and (
-            not hierarchical
-            or (
-                hierarchical_transport_valid is not None
-                and hierarchical_transport_valid(sweep, state)
-            )
-        )
+        and (not hierarchical or (hierarchical_transport_valid(sweep, state)))
         and _ket_checkpoint_mode() != "all"
     )
     graph = plan.graph if eligible and plan is not None else None
@@ -407,9 +391,7 @@ def _capture(
             sweep.hierarchical_send_buffer,
             sweep.hierarchical_receive_buffer,
         )
-    hierarchical_quant_buffers = getattr(
-        sweep, "hierarchical_quant_buffers", None
-    )
+    hierarchical_quant_buffers = getattr(sweep, "hierarchical_quant_buffers", None)
     if hierarchical_quant_buffers is not None:
         hierarchical_quant_buffers = tuple(hierarchical_quant_buffers)
     operands = (*sweep.matrices, *constants)
@@ -438,12 +420,8 @@ def _capture(
         sweep.communication_count,
         sweep.communication_bytes,
         sweep.peak_scratch,
-        (
-            workspace.pipeline_prefetch_count if workspace is not None else 0
-        ),
-        (
-            workspace.pipelined_gate_count if workspace is not None else 0
-        ),
+        (workspace.pipeline_prefetch_count if workspace is not None else 0),
+        (workspace.pipelined_gate_count if workspace is not None else 0),
         workspace.intra_node_message_count if workspace is not None else 0,
         workspace.intra_node_bytes if workspace is not None else 0,
         workspace.inter_node_message_count if workspace is not None else 0,

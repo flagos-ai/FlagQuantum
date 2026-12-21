@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import triton.language as tl
-from triton.language.extra.cuda import libdevice
 
 from ..tiles.inplace import _pack_complex, _unpack_complex
 
@@ -13,6 +12,18 @@ if TYPE_CHECKING:
     from ..._jit import jit
 else:
     from triton import jit
+
+
+# Source extraction and non-CUDA backends can load the portable codecs.
+try:
+    from triton.language.extra.cuda import libdevice
+except ModuleNotFoundError as exc:
+    if exc.name not in {
+        "triton.language.extra",
+        "triton.language.extra.cuda",
+        "triton.language.extra.cuda.libdevice",
+    }:
+        raise
 
 
 @jit
@@ -115,9 +126,7 @@ def _shard_codec_int8_encode(
     )
     real, imag = _unpack_complex(tl.load(state + index))
     magnitude = tl.maximum(tl.abs(real), tl.abs(imag))
-    scale = tl.maximum(
-        libdevice.div_rn(tl.max(magnitude, axis=0), 127.0), 1.0e-30
-    )
+    scale = tl.maximum(libdevice.div_rn(tl.max(magnitude, axis=0), 127.0), 1.0e-30)
     real_q = tl.minimum(
         tl.maximum(libdevice.rint(libdevice.div_rn(real, scale)), -127.0),
         127.0,
@@ -172,9 +181,7 @@ def _shard_codec_int8_encode_24_23(
     )
     real, imag = _unpack_complex(tl.load(state + index))
     magnitude = tl.maximum(tl.abs(real), tl.abs(imag))
-    scale = tl.maximum(
-        libdevice.div_rn(tl.max(magnitude, axis=0), 127.0), 1.0e-30
-    )
+    scale = tl.maximum(libdevice.div_rn(tl.max(magnitude, axis=0), 127.0), 1.0e-30)
     real_q = tl.minimum(
         tl.maximum(libdevice.rint(libdevice.div_rn(real, scale)), -127.0),
         127.0,
@@ -233,9 +240,7 @@ def _shard_codec_fused_encode(
     )
     real, imag = _unpack_complex(tl.load(state + index))
     magnitude = tl.maximum(tl.abs(real), tl.abs(imag))
-    scale = tl.maximum(
-        libdevice.div_rn(tl.max(magnitude, axis=0), 127.0), 1.0e-30
-    )
+    scale = tl.maximum(libdevice.div_rn(tl.max(magnitude, axis=0), 127.0), 1.0e-30)
     real_q = tl.minimum(
         tl.maximum(libdevice.rint(libdevice.div_rn(real, scale)), -127.0),
         127.0,
@@ -295,9 +300,7 @@ def _shard_codec_fused_encode_24_23(
     )
     real, imag = _unpack_complex(tl.load(state + index))
     magnitude = tl.maximum(tl.abs(real), tl.abs(imag))
-    scale = tl.maximum(
-        libdevice.div_rn(tl.max(magnitude, axis=0), 127.0), 1.0e-30
-    )
+    scale = tl.maximum(libdevice.div_rn(tl.max(magnitude, axis=0), 127.0), 1.0e-30)
     real_q = tl.minimum(
         tl.maximum(libdevice.rint(libdevice.div_rn(real, scale)), -127.0),
         127.0,

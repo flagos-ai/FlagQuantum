@@ -333,8 +333,7 @@ class StatevectorExchangeWorkspace:
 
         local_world_size = max(1, int(self.local_world_size))
         if self.node_count == 1 or (
-            int(self.rank) // local_world_size
-            == int(global_peer) // local_world_size
+            int(self.rank) // local_world_size == int(global_peer) // local_world_size
         ):
             self.intra_node_message_count += 1
             self.intra_node_bytes += int(byte_count)

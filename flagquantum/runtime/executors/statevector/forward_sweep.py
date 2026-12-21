@@ -523,9 +523,7 @@ class _ShardedForwardSweep:
             self.shard_state = replace(self.shard_state, amplitudes=swapped)
             self.communication_count += count
             self.communication_bytes += byte_count
-            record = getattr(
-                self.exchange_workspace, "record_peer_exchange", None
-            )
+            record = getattr(self.exchange_workspace, "record_peer_exchange", None)
             if callable(record) and count > 0:
                 peer = self.rank ^ (1 << rank_bit_position)
                 if self.process_group is not None:

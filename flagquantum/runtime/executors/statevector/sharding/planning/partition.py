@@ -15,6 +15,8 @@ from .cost import ShardCost
 from .policy import is_matrix_gate
 
 if TYPE_CHECKING:
+    from flagquantum.core.ir.circuit import Instruction
+
     from ...forward_sweep import _ShardedForwardSweep
     from .schedule import Groups
 
@@ -43,7 +45,7 @@ def partition_width(sweep: _ShardedForwardSweep) -> int:
 
 
 def local_gate_axes(
-    instruction, mapping: tuple[int, ...], local_bits: int
+    instruction: Instruction, mapping: tuple[int, ...], local_bits: int
 ) -> tuple[int, ...] | None:
     """Return rank-local axes, or None for a communication-free rank gate."""
     axes = tuple(local_bits - 1 - mapping[int(w)] for w in instruction.wires)
@@ -51,12 +53,7 @@ def local_gate_axes(
         return axes
     if _is_diagonal_instruction(instruction):
         return None
-    if (
-        instruction.name == "cx"
-        and len(axes) == 2
-        and axes[0] < 0
-        and axes[1] >= 0
-    ):
+    if instruction.name == "cx" and len(axes) == 2 and axes[0] < 0 and axes[1] >= 0:
         return None
     raise ValueError(
         f"nonlocal {instruction.name} in a fixed-layout segment: "
@@ -65,12 +62,10 @@ def local_gate_axes(
 
 
 def free_gate_cost(
-    model: ShardCost, instruction, mapping: tuple[int, ...]
+    model: ShardCost, instruction: Instruction, mapping: tuple[int, ...]
 ) -> float:
     """Price a rank-spanning diagonal or sharded-control CX memory pass."""
-    axes = tuple(
-        model.local_bits - 1 - mapping[int(w)] for w in instruction.wires
-    )
+    axes = tuple(model.local_bits - 1 - mapping[int(w)] for w in instruction.wires)
     if _is_diagonal_instruction(instruction):
         local = tuple(axis for axis in axes if axis >= 0)
         tile = local if local else (0,)

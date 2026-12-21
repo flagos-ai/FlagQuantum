@@ -1017,14 +1017,12 @@ def test_cross_shard_cx_records_owned_control_local_x_evidence():
         global_indices=torch.empty(0, dtype=torch.long),
     )
 
-    result, communication_count, communication_bytes, _ = (
-        _vectorized_cross_shard_cx(
-            state,
-            (3, 0),
-            plan=plan,
-            chunk_amplitudes=8,
-            kernel_dispatch_evidence=evidence,
-        )
+    result, communication_count, communication_bytes, _ = _vectorized_cross_shard_cx(
+        state,
+        (3, 0),
+        plan=plan,
+        chunk_amplitudes=8,
+        kernel_dispatch_evidence=evidence,
     )
 
     assert communication_count == 0

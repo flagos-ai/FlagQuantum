@@ -66,26 +66,17 @@ def test_cross_node_joint_cost_prices_each_destination_sector(
     )
 
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "1")
-    model = ShardCost.for_topology(
-        24, world_size=16, local_world_size=8
-    )
+    model = ShardCost.for_topology(24, world_size=16, local_world_size=8)
     direct = joint_cost(model, 4, axes, direct=True)
     assert direct is not None
 
     width = len(axes)
     sectors = 1 << width
-    small = ShardCost.for_topology(
-        24 - width + 1, world_size=16, local_world_size=8
-    )
+    small = ShardCost.for_topology(24 - width + 1, world_size=16, local_world_size=8)
     per_target = small.shard_bytes / (2 * small.link)
     intra_link = small.launch + per_target
     cross_link = small.launch + per_target * small.cross_node_scale
-    memory = (
-        2
-        * (1 - 1 / sectors)
-        * model.shard_bytes
-        / model.memory
-    )
+    memory = 2 * (1 - 1 / sectors) * model.shard_bytes / model.memory
     assert direct == pytest.approx(
         intra_targets * intra_link + cross_targets * cross_link + memory
     )
@@ -100,19 +91,10 @@ def test_single_node_joint_cost_keeps_legacy_pricing(monkeypatch):
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "1")
     model = ShardCost(26)
     for width in (2, 3, 4):
-        assert joint_cost(
-            model, 4, tuple(range(width)), direct=True
-        ) == pytest.approx(
+        assert joint_cost(model, 4, tuple(range(width)), direct=True) == pytest.approx(
             ((1 << width) - 1)
-            * (
-                model.launch
-                + (8 << (model.local_bits - width + 1))
-                / (2 * model.link)
-            )
-            + 2
-            * (1 - 1 / (1 << width))
-            * model.shard_bytes
-            / model.memory
+            * (model.launch + (8 << (model.local_bits - width + 1)) / (2 * model.link))
+            + 2 * (1 - 1 / (1 << width)) * model.shard_bytes / model.memory
         )
 
 

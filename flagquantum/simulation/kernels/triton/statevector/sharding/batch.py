@@ -94,14 +94,10 @@ class Batch:
         ):
             width = (
                 8
-                if kind == "factor-bridge"
-                or kind.startswith("shard-bridge")
+                if kind == "factor-bridge" or kind.startswith("shard-bridge")
                 else int(kind.removeprefix("shard-tile"))
             )
-            high = (
-                scalars[2 + (width - 1) // 4]
-                >> (5 * ((width - 1) % 4))
-            ) & 31
+            high = (scalars[2 + (width - 1) // 4] >> (5 * ((width - 1) % 4))) & 31
             if high < tensors[0].numel().bit_length() - 2:
                 self.half_prefix += 1
         self.commands.append((fn, grid, catalog._FACTOR_SHARED[kind], params))

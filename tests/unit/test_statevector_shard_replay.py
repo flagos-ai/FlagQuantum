@@ -193,7 +193,6 @@ def test_partial_launch_and_exchange_are_not_recorded():
 @pytest.mark.parametrize(("rank", "complete"), [(0, True), (1, False)])
 def test_sharded_control_cx_zero_command_branch(rank, complete):
     from flagquantum.runtime.executors.statevector.kernel_dispatch import (
-        KernelDecision,
         KernelDispatchEvidence,
     )
     from flagquantum.runtime.executors.statevector.sharding.execution.replay import (

@@ -104,7 +104,7 @@ def test_width_four_joint_uses_ordinary_sector_copies(monkeypatch):
     bits = 4
     local = 6
     world = 1 << bits
-    pairs = tuple(zip(range(bits), range(local + bits - 1, local - 1, -1)))
+    pairs = tuple(zip(range(bits), range(local + bits - 1, local - 1, -1), strict=True))
     swaps = tuple(StatevectorLayoutSwap(0, a, b, a, b) for a, b in pairs)
     sweeps = []
     for rank in range(world):
@@ -454,9 +454,7 @@ def test_joint_consumer_order_and_barriers(monkeypatch, width):
 @pytest.mark.parametrize("local", [(0, 3), (1, 4), (0, 3, 5), (1, 3, 5)])
 @pytest.mark.parametrize("rank", range(8))
 @pytest.mark.parametrize("out_of_place", [False, True])
-def test_half_pipeline_peer_order_and_readiness(
-    local, monkeypatch, rank, out_of_place
-):
+def test_half_pipeline_peer_order_and_readiness(local, monkeypatch, rank, out_of_place):
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")
     monkeypatch.setattr(shard_joint, "_MIN_PIPELINE_ELEMENTS", 1)
     monkeypatch.setattr(shard_joint.dist, "P2POp", lambda op, t, peer, g: (op, t, peer))
@@ -504,10 +502,7 @@ def test_half_pipeline_peer_order_and_readiness(
         torch.testing.assert_close(half, result.chunk(2, dim=1)[index])
         if out_of_place:
             assert scratch is not None and destination is not None
-            assert (
-                destination.data_ptr()
-                == scratch.chunk(2, dim=1)[index].data_ptr()
-            )
+            assert destination.data_ptr() == scratch.chunk(2, dim=1)[index].data_ptr()
         else:
             assert destination is None
         half.add_(1)

@@ -114,18 +114,16 @@ def preparation_key(
         .lower(),
         os.getenv(
             "FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE",
-            "1.0"
-            if os.getenv(
-                "FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64"
-            )
-            .strip()
-            .lower()
-            == "complex64"
-            else "1024.0",
+            (
+                "1.0"
+                if os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
+                .strip()
+                .lower()
+                == "complex64"
+                else "1024.0"
+            ),
         ).strip(),
         configured_dynamic_int8(),
         str(configured_dynamic_int8_block_size()),
-        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8")
-        .strip()
-        .lower(),
+        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8").strip().lower(),
     )

@@ -164,6 +164,8 @@ def pack_codec_labels(
                 word |= labels[index] << (5 * slot)
         words.append(word)
     return tuple(words)  # type: ignore[return-value]
+
+
 def payload_index_to_state_index(
     index: int,
     *,
@@ -281,9 +283,7 @@ def codec_int8_encode(
     cache: Functions | None = None,
 ) -> bool:
     half_elements = state.numel() // 2
-    scalars = _codec_scalars(
-        labels, local_bits, cross_flat_bit, cross_value
-    )
+    scalars = _codec_scalars(labels, local_bits, cross_flat_bit, cross_value)
     if (
         scalars is None
         or q.dtype != torch.int8
@@ -328,9 +328,7 @@ def codec_fused_encode(
     cache: Functions | None = None,
 ) -> bool:
     half_elements = state.numel() // 2
-    scalars = _codec_scalars(
-        labels, local_bits, cross_flat_bit, cross_value
-    )
+    scalars = _codec_scalars(labels, local_bits, cross_flat_bit, cross_value)
     if (
         scalars is None
         or q.dtype != torch.int8
@@ -340,9 +338,7 @@ def codec_fused_encode(
         or fp16.numel() != 2 * half_elements
         or half_elements % _CODEC_BLOCK
         or scales.numel() != half_elements // _CODEC_BLOCK
-        or not _codec_tensors_valid(
-            state, (q, scales, fp16), local_bits=local_bits
-        )
+        or not _codec_tensors_valid(state, (q, scales, fp16), local_bits=local_bits)
     ):
         return False
     base: catalog.ArtifactKind = "shard-codec-fused-encode"
@@ -419,9 +415,7 @@ def codec_int8_decode(
     cache: Functions | None = None,
 ) -> bool:
     half_elements = state.numel() // 2
-    scalars = _codec_scalars(
-        labels, local_bits, cross_flat_bit, cross_value
-    )
+    scalars = _codec_scalars(labels, local_bits, cross_flat_bit, cross_value)
     if (
         scalars is None
         or q.dtype != torch.int8
@@ -464,9 +458,7 @@ def codec_fp16_encode(
     cache: Functions | None = None,
 ) -> bool:
     half_elements = state.numel() // 2
-    scalars = _codec_scalars(
-        labels, local_bits, cross_flat_bit, cross_value
-    )
+    scalars = _codec_scalars(labels, local_bits, cross_flat_bit, cross_value)
     if (
         scalars is None
         or fp16.dtype != torch.float16
@@ -507,9 +499,7 @@ def codec_fp16_decode(
     cache: Functions | None = None,
 ) -> bool:
     half_elements = state.numel() // 2
-    scalars = _codec_scalars(
-        labels, local_bits, cross_flat_bit, cross_value
-    )
+    scalars = _codec_scalars(labels, local_bits, cross_flat_bit, cross_value)
     if (
         scalars is None
         or fp16.dtype != torch.float16

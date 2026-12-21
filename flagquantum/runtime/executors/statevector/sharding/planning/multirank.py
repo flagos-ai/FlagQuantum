@@ -361,7 +361,7 @@ class _Transport(NamedTuple):
     cost: float
 
     @property
-    def key(self) -> tuple[int, int, int, int, float]:
+    def key(self) -> tuple[int, float, int, int, int]:
         return (
             self.inter_node_bytes,
             self.cost,
@@ -371,9 +371,7 @@ class _Transport(NamedTuple):
         )
 
 
-def _transport(
-    plan: PersistentStatevectorLayoutPlan, model: ShardCost
-) -> _Transport:
+def _transport(plan: PersistentStatevectorLayoutPlan, model: ShardCost) -> _Transport:
     """Return the complete exchange key used by multi-node placement."""
     from ..communication.topology import boundary_transport, link_times
 
@@ -384,9 +382,7 @@ def _transport(
     cost = 0.0
     links = link_times(model, plan.rank_bits)
     for _, group in groupby(plan.swaps, key=lambda swap: swap.before_instruction):
-        measured = boundary_transport(
-            model, plan.rank_bits, tuple(group), links=links
-        )
+        measured = boundary_transport(model, plan.rank_bits, tuple(group), links=links)
         inter_node_bytes += measured.inter_node_bytes
         if measured.inter_node_bytes:
             cross_boundaries += 1
@@ -457,20 +453,18 @@ def _placement_key(
         .lower(),
         os.getenv(
             "FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE",
-            "1.0"
-            if os.getenv(
-                "FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64"
-            )
-            .strip()
-            .lower()
-            == "complex64"
-            else "1024.0",
+            (
+                "1.0"
+                if os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
+                .strip()
+                .lower()
+                == "complex64"
+                else "1024.0"
+            ),
         ).strip(),
         configured_dynamic_int8(),
         str(configured_dynamic_int8_block_size()),
-        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8")
-        .strip()
-        .lower(),
+        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8").strip().lower(),
         tuple((g.name, tuple(g.wires)) for g in ir.instructions),
     )
 
@@ -512,8 +506,7 @@ def multi_layout(
         local, world_size=world_size, local_world_size=local_world_size
     )
     topology_enabled = get_bool("FQ_STATEVECTOR_SHARD_COST", True) and (
-        "FQ_STATEVECTOR_RANK_COSTS" in os.environ
-        or bool(model.cross_node_rank_bits)
+        "FQ_STATEVECTOR_RANK_COSTS" in os.environ or bool(model.cross_node_rank_bits)
     )
     if topology_enabled:
         from ..communication.topology import link_times, place
@@ -529,9 +522,7 @@ def multi_layout(
         def finish(candidate: Candidate) -> Candidate:
             return candidate
 
-    key = (
-        _placement_key(ir, bits, local_world_size=local_world_size) if merge else None
-    )
+    key = _placement_key(ir, bits, local_world_size=local_world_size) if merge else None
     if key is not None:
         if not hasattr(_placements, "cache"):
             _placements.cache = OrderedDict()
@@ -564,18 +555,14 @@ def multi_layout(
     original = plan_persistent_statevector_layout(ir, world_size=world_size)
     if not merge:
         return ir, identity, original
-    graph = _dependencies(
-        ir, bits, cross_node=bool(model.cross_node_rank_bits)
-    )
+    graph = _dependencies(ir, bits, cross_node=bool(model.cross_node_rank_bits))
     best = _search(ir, graph)
     if best is None:
         remember(None, (identity, original))
         return finish((ir, identity, original))
     path = _path(best)
     rotation_limit = min(len(path) - 1, len(original.swaps))
-    rotated = _rotate_controls(
-        ir, bits, rotation_limit, model
-    )
+    rotated = _rotate_controls(ir, bits, rotation_limit, model)
     # Wider gates can participate in dependency search, but the tile cost
     # model and link profiles only score one- and two-qubit factors.
     pairwise = all(len(g.wires) <= 2 for g in ir.instructions)
@@ -601,11 +588,11 @@ def multi_layout(
             return finish(_emit(ir, path, prior))
         route = _path(_search(ir, graph, swap_budget=len(path) - 1))
         if route and len(route) <= len(path):
-            candidate = _geometry(ir, route, bits, model)
+            route_geometry = _geometry(ir, route, bits, model)
             old_bytes, old_cost = _traffic(prior[1], model)
-            new_bytes, new_cost = _traffic(candidate[1], model)
+            new_bytes, new_cost = _traffic(route_geometry[1], model)
             if new_bytes < old_bytes and new_cost + model.launch < old_cost:
-                path, prior = route, candidate
+                path, prior = route, route_geometry
         from .cuts import choose, reduce_traffic, retime
 
         path, prior = choose(ir, graph, path, prior, model)
@@ -684,9 +671,7 @@ def multi_layout(
             )
             if combined_signature not in seen:
                 seen.add(combined_signature)
-                candidates.append(
-                    (route.copy(), _materialize(ir, route, bits, model))
-                )
+                candidates.append((route.copy(), _materialize(ir, route, bits, model)))
 
     add_route(path)
     alternate = _search(ir, graph, reuse=True) if len(path) > 2 else None
@@ -733,8 +718,8 @@ def multi_layout(
     best_placement = baseline_placement
     margin = model.launch + 2 * model.shard_bytes / model.memory
 
-    for route, candidate in candidates:
-        placed_key, placed = place(candidate, model, links)
+    for candidate_route, candidate in candidates:
+        placed_key, placement = place(candidate, model, links)
         better = placed_key[0] < best_key[0] or (
             placed_key[0] == best_key[0]
             and (
@@ -746,10 +731,10 @@ def multi_layout(
             )
         )
         if better:
-            best_route = route
+            best_route = candidate_route
             best_candidate = candidate
             best_key = placed_key
-            best_placement = placed
+            best_placement = placement
 
     selected = baseline_route if best_route is None else best_route
     remember(
@@ -789,8 +774,7 @@ def _geometry(
         len(path) > bits
         and path[0].remaining == path[bits - 1].remaining
         and not set(ranks).intersection(path[bits].ranks)
-        and joint_cost(model, bits, tuple(range(bits)), direct=True)
-        is not None
+        and joint_cost(model, bits, tuple(range(bits)), direct=True) is not None
     ):
         # Make the first joint boundary contiguous. Repeated alternating
         # groups reuse these same physical positions on every layer.

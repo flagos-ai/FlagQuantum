@@ -113,9 +113,9 @@ class Step:
 class Replay:
     key: tuple[object, ...]
     steps: dict[int, Step] = field(default_factory=dict)
-    exchanges: dict[
-        int, Exchange | HierarchicalExchange | JointExchange
-    ] = field(default_factory=dict)
+    exchanges: dict[int, Exchange | HierarchicalExchange | JointExchange] = field(
+        default_factory=dict
+    )
     tails: dict[int, Step] = field(default_factory=dict)
     graph: ShardGraph | None = None
     rank: int = 0
@@ -217,11 +217,11 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     from flagquantum.compute.local.pytorch import cuda_current_stream
     from flagquantum.simulation.statevector.triton.sharding import replay_identity
 
-    from ..communication.topology import joint_mode
     from ..communication.hierarchical import (
         configured_dynamic_int8,
         configured_dynamic_int8_block_size,
     )
+    from ..communication.topology import joint_mode
 
     device = sweep.shard_state.amplitudes.device
     identity = replay_identity(device)
@@ -257,26 +257,22 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
         .lower(),
         os.getenv(
             "FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE",
-            "1.0"
-            if os.getenv(
-                "FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64"
-            )
-            .strip()
-            .lower()
-            == "complex64"
-            else "1024.0",
+            (
+                "1.0"
+                if os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
+                .strip()
+                .lower()
+                == "complex64"
+                else "1024.0"
+            ),
         ).strip(),
         configured_dynamic_int8(),
         str(configured_dynamic_int8_block_size()),
-        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8")
-        .strip()
-        .lower(),
+        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8").strip().lower(),
     )
 
 
-def _is_sharded_control_cx_noop(
-    sweep: _ShardedForwardSweep, index: int
-) -> bool:
+def _is_sharded_control_cx_noop(sweep: _ShardedForwardSweep, index: int) -> bool:
     """Whether a zero-command CX is the owned-control branch of packing."""
     if os.getenv("FQ_STATEVECTOR_CROSS_SHARD_CX_PACK", "1").strip().lower() not in {
         "1",
@@ -393,8 +389,7 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
             plan.incomplete.append(
                 (
                     start,
-                    ("boundary" if boundary else "step")
-                    + f":evidence_mismatch,"
+                    ("boundary" if boundary else "step") + f":evidence_mismatch,"
                     f"commands={len(batch.commands)},"
                     f"delta={delta},local_delta={sweep.local_count - local},"
                     f"index_delta={sweep.index - start}",
@@ -445,6 +440,10 @@ def _execute(
                     sweep.index = sweep.step(sweep.index)
                 return
         if pipelined:
+            assert (
+                isinstance(exchange, (JointExchange, HierarchicalExchange))
+                and step is not None
+            )
             exchange.submit(sweep, batch=step.batch, stream=stream)
         elif exchange is not None and exchange.submit(sweep):
             count = exchange.consumed

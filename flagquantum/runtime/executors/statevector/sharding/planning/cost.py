@@ -58,7 +58,11 @@ class ShardCost:
         *,
         world_size: int,
         local_world_size: int | None = None,
-        **kwargs: object,
+        memory: float = 1_340_000,
+        link: float = 180_000,
+        launch: float = 28.0,
+        local_replay: bool = False,
+        cross_node_scale: float = 4.0,
     ) -> ShardCost:
         """Price rank-address links that cross a node boundary.
 
@@ -83,7 +87,11 @@ class ShardCost:
         return cls(
             local_bits,
             cross_node_rank_bits=frozenset(range(local_rank_bits, rank_bits)),
-            **kwargs,
+            memory=memory,
+            link=link,
+            launch=launch,
+            local_replay=local_replay,
+            cross_node_scale=cross_node_scale,
         )
 
     @property

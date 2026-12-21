@@ -110,9 +110,7 @@ def test_payload_index_maps_to_the_cross_value_slice():
         for index in range(16):
             state_index = cross_value << cross_flat_bit
             for slot, target_bit in enumerate(target_bits):
-                state_index |= (
-                    (index >> (len(labels) - 1 - slot)) & 1
-                ) << target_bit
+                state_index |= ((index >> (len(labels) - 1 - slot)) & 1) << target_bit
             expected.add(state_index)
         assert mapped == expected
 
@@ -175,12 +173,8 @@ def test_codec_wrappers_reject_cpu_and_invalid_geometry():
     cross_flat_bit = 0
     state = torch.zeros((1, 1 << local_bits), dtype=torch.complex64)
     q = torch.empty((1, 1 << (local_bits - 1), 2), dtype=torch.int8)
-    scales = torch.empty(
-        (1 << (local_bits - 1)) // 256, dtype=torch.float32
-    )
-    fp16 = torch.empty(
-        (1, 1 << (local_bits - 1), 2), dtype=torch.float16
-    )
+    scales = torch.empty((1 << (local_bits - 1)) // 256, dtype=torch.float32)
+    fp16 = torch.empty((1, 1 << (local_bits - 1), 2), dtype=torch.float16)
     assert shard_aot.codec_available(torch.device("cpu")) is False
     assert (
         shard_aot.codec_int8_encode(
@@ -194,9 +188,7 @@ def test_codec_wrappers_reject_cpu_and_invalid_geometry():
         )
         is False
     )
-    assert (
-        shard_aot.codec_int8_to_fp16(q, scales, fp16) is False
-    )
+    assert shard_aot.codec_int8_to_fp16(q, scales, fp16) is False
     assert (
         shard_aot.codec_fused_encode(
             state,
@@ -255,9 +247,7 @@ def test_codec_wrappers_reject_cpu_and_invalid_geometry():
         )
         is False
     )
-    assert (
-        shard_aot.codec_int8_to_fp16(q[:, :, :1], scales, fp16) is False
-    )
+    assert shard_aot.codec_int8_to_fp16(q[:, :, :1], scales, fp16) is False
 
 
 def test_codec_24_23_selects_specialized_kind_and_falls_back(monkeypatch):
@@ -283,9 +273,7 @@ def test_codec_24_23_selects_specialized_kind_and_falls_back(monkeypatch):
         "cross_value": 0,
     }
     assert shard_aot.codec_int8_encode(state, q, scales, **common)
-    assert shard_aot.codec_fused_encode(
-        state, q, scales, fp16, **common
-    )
+    assert shard_aot.codec_fused_encode(state, q, scales, fp16, **common)
     assert shard_aot.codec_int8_decode(q, scales, state, **common)
     assert shard_aot.codec_fp16_encode(state, fp16, **common)
     assert shard_aot.codec_fp16_decode(fp16, state, **common)
@@ -327,9 +315,7 @@ def test_codec_24_23_selects_specialized_kind_and_falls_back(monkeypatch):
 
     monkeypatch.setattr(shard_aot, "function", generic_only)
     assert shard_aot.codec_int8_encode(state, q, scales, **common)
-    assert shard_aot.codec_fused_encode(
-        state, q, scales, fp16, **common
-    )
+    assert shard_aot.codec_fused_encode(state, q, scales, fp16, **common)
     assert shard_aot.codec_int8_decode(q, scales, state, **common)
     assert shard_aot.codec_fp16_encode(state, fp16, **common)
     assert shard_aot.codec_fp16_decode(fp16, state, **common)

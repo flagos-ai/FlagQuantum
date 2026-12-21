@@ -30,11 +30,7 @@ def link_times(model: ShardCost, bits: int) -> tuple[float, ...]:
         return tuple(
             model.launch
             + transfer
-            * (
-                model.cross_node_scale
-                if bit in model.cross_node_rank_bits
-                else 1.0
-            )
+            * (model.cross_node_scale if bit in model.cross_node_rank_bits else 1.0)
             for bit in range(bits)
         )
     try:
@@ -90,11 +86,7 @@ def joint_cost(
         mode is False
         or not 2 <= width <= bits
         or len(set(axes)) != width
-        or (
-            mode is None
-            and model.local_bits < 25
-            and not model.cross_node_rank_bits
-        )
+        or (mode is None and model.local_bits < 25 and not model.cross_node_rank_bits)
     ):
         return None
     sectors = 1 << width
@@ -113,9 +105,7 @@ def joint_cost(
         joint = 0.0
         for mask in range(1, sectors):
             active = tuple(
-                small[axes[index]]
-                for index in range(width)
-                if mask & (1 << index)
+                small[axes[index]] for index in range(width) if mask & (1 << index)
             )
             joint += max(active)
     joint += 2 * (1 - 1 / sectors) * memory * (1 if direct else 2)
@@ -190,9 +180,7 @@ def boundary_transport(
                 dynamic_int8 = elements % (16 * block_size) == 0
             if dynamic_int8:
                 num_blocks = (shard_bytes // 8) // block_size
-                sent_per_peer = (
-                    shard_bytes // 64 + (4 * num_blocks) // 16
-                )
+                sent_per_peer = shard_bytes // 64 + (4 * num_blocks) // 16
                 sent = 15 * sent_per_peer
                 inter = 8 * sent_per_peer
                 intra_transfer = 7 * sent_per_peer
@@ -224,16 +212,12 @@ def boundary_transport(
             ):
                 block_size = configured_dynamic_int8_block_size()
                 half_elements = shard_bytes // 16
-                dynamic_int8 = (
-                    half_elements % (8 * block_size) == 0
-                )
+                dynamic_int8 = half_elements % (8 * block_size) == 0
             if dynamic_int8:
                 scale_bytes = 4 * (half_elements // block_size)
                 intra_dtype = configured_intra_dtype()
                 if intra_dtype.itemsize == 1:
-                    sent_per_intra = (
-                        shard_bytes // 64 + scale_bytes // 8
-                    )
+                    sent_per_intra = shard_bytes // 64 + scale_bytes // 8
                 elif intra_dtype.is_complex:
                     sent_per_intra = shard_bytes // 16
                 else:
@@ -275,13 +259,9 @@ def boundary_transport(
     if width > 1:
         joint = joint_boundary(model, bits, boundary)
         if joint is not None:
-            cross_axes = sum(
-                axis in model.cross_node_rank_bits for axis in axes
-            )
+            cross_axes = sum(axis in model.cross_node_rank_bits for axis in axes)
             sent = shard_bytes - (shard_bytes >> width)
-            inter = (
-                shard_bytes - (shard_bytes >> cross_axes) if cross_axes else 0
-            )
+            inter = shard_bytes - (shard_bytes >> cross_axes) if cross_axes else 0
             direct = wires == set(range(width))
             split = (
                 not direct
@@ -306,16 +286,16 @@ def boundary_transport(
     packed = width > 1
     for swap, axis in zip(boundary, axes, strict=True):
         peer_bytes = shard_bytes // 2
-        peer_inter = (
-            peer_bytes if axis in model.cross_node_rank_bits else 0
-        )
+        peer_inter = peer_bytes if axis in model.cross_node_rank_bits else 0
         sent += peer_bytes
         inter += peer_inter
         messages += 1
         cost += links[axis]
         cost += (
-            1 + int(packed or swap.local_physical_qubit != 0)
-        ) * shard_bytes / model.memory
+            (1 + int(packed or swap.local_physical_qubit != 0))
+            * shard_bytes
+            / model.memory
+        )
     return BoundaryTransport(
         "serial",
         sent,
@@ -335,8 +315,8 @@ def _local_tile_cost(
     for segment in plan.segments:
         mapping = segment.logical_to_physical
         gates = ir.instructions[segment.start_instruction : segment.stop_instruction]
-        word = []
-        names = []
+        word: list[tuple[int, ...]] = []
+        names: list[str] = []
         for gate in gates:
             axes = local_gate_axes(gate, mapping, model.local_bits)
             if axes is None:
@@ -355,13 +335,15 @@ def _local_tile_cost(
 
 def place(
     candidate: Candidate, model: ShardCost, links: tuple[float, ...]
-) -> tuple[tuple[int, int, int, int, float], Candidate]:
+) -> tuple[tuple[int, float, int, int, int], Candidate]:
     """Choose the best rank-slot permutation and retain its topology ranking."""
     ir, order, plan = candidate
     n = ir.n_wires
     slots = tuple(range(model.local_bits, n))
 
-    def evaluate(item: Candidate) -> tuple[tuple[int, int, int, int, float], float, Candidate]:
+    def evaluate(
+        item: Candidate,
+    ) -> tuple[tuple[int, float, int, int, int], float, Candidate]:
         current_ir, current_order, current_plan = item
         inter = 0
         cross_boundaries = 0
@@ -371,9 +353,7 @@ def place(
         for _, group in groupby(
             current_plan.swaps, key=lambda swap: swap.before_instruction
         ):
-            measured = boundary_transport(
-                model, len(links), tuple(group), links=links
-            )
+            measured = boundary_transport(model, len(links), tuple(group), links=links)
             sent += measured.sent_bytes
             inter += measured.inter_node_bytes
             transport_cost += measured.cost

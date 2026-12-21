@@ -83,31 +83,23 @@ def configured_dynamic_int8() -> bool:
 
 def configured_dynamic_int8_block_size() -> int:
     """Return the positive dynamic int8 quantization block size."""
-    raw = os.getenv(
-        "FQ_STATEVECTOR_HIERARCHICAL_INT8_BLOCK_SIZE", "4096"
-    ).strip()
+    raw = os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INT8_BLOCK_SIZE", "4096").strip()
     try:
         block_size = int(raw)
     except ValueError as error:
         raise ValueError(
-            "FQ_STATEVECTOR_HIERARCHICAL_INT8_BLOCK_SIZE must be a "
-            "positive integer"
+            "FQ_STATEVECTOR_HIERARCHICAL_INT8_BLOCK_SIZE must be a " "positive integer"
         ) from error
     if block_size <= 0:
         raise ValueError(
-            "FQ_STATEVECTOR_HIERARCHICAL_INT8_BLOCK_SIZE must be a "
-            "positive integer"
+            "FQ_STATEVECTOR_HIERARCHICAL_INT8_BLOCK_SIZE must be a " "positive integer"
         )
     return block_size
 
 
 def configured_intra_dtype() -> torch.dtype:
     """Return the node-local dtype used with dynamic int8 cross transport."""
-    name = (
-        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8")
-        .strip()
-        .lower()
-    )
+    name = os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8").strip().lower()
     dtype = _INTRA_DTYPES.get(name)
     if dtype is None:
         raise ValueError(
@@ -134,9 +126,12 @@ def _boundary_is_hierarchical(
         for swap in swaps
     ):
         return False
-    return {
-        n_qubits - 1 - swap.sharded_physical_qubit for swap in swaps
-    } == {0, 1, 2, 3}
+    return {n_qubits - 1 - swap.sharded_physical_qubit for swap in swaps} == {
+        0,
+        1,
+        2,
+        3,
+    }
 
 
 def _all_boundaries_hierarchical(sweep: _ShardedForwardSweep) -> bool:
@@ -147,12 +142,7 @@ def _all_boundaries_hierarchical(sweep: _ShardedForwardSweep) -> bool:
 
 
 def _dynamic_geometry_valid(state: torch.Tensor, block_size: int) -> bool:
-    if (
-        state.ndim != 2
-        or state.shape[0] != 1
-        or state.shape[1] % 2
-        or block_size <= 0
-    ):
+    if state.ndim != 2 or state.shape[0] != 1 or state.shape[1] % 2 or block_size <= 0:
         return False
     return (state.shape[1] // 2) % (8 * block_size) == 0
 
@@ -161,10 +151,7 @@ def _dynamic_int8_selected(sweep: _ShardedForwardSweep) -> bool:
     direct = get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False)
     return bool(
         configured_dynamic_int8()
-        and (
-            direct
-            or get_bool("FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True)
-        )
+        and (direct or get_bool("FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True))
         and _all_boundaries_hierarchical(sweep)
     )
 
@@ -174,9 +161,7 @@ def hierarchical_dynamic_int8(sweep: _ShardedForwardSweep) -> bool:
     if not _dynamic_int8_selected(sweep):
         return False
     state = sweep.shard_state.amplitudes
-    return _dynamic_geometry_valid(
-        state, configured_dynamic_int8_block_size()
-    )
+    return _dynamic_geometry_valid(state, configured_dynamic_int8_block_size())
 
 
 def hierarchical_cross_dtype(sweep: _ShardedForwardSweep) -> torch.dtype:
@@ -202,12 +187,10 @@ def allocate_hierarchical_transport(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Allocate independent half-shard cross and full-shard intra buffers."""
     if cross_dtype == torch.complex64:
-        half_shape = (state.shape[0], state.shape[1] // 2)
+        half_shape: tuple[int, ...] = (state.shape[0], state.shape[1] // 2)
     else:
         half_shape = (state.shape[0], state.shape[1] // 2, 2)
-    layout_send = torch.empty(
-        half_shape, dtype=cross_dtype, device=state.device
-    )
+    layout_send = torch.empty(half_shape, dtype=cross_dtype, device=state.device)
     layout_receive = torch.empty_like(layout_send)
     hierarchical_send = torch.empty_like(state)
     hierarchical_receive = torch.empty_like(state)
@@ -243,9 +226,7 @@ def allocate_hierarchical_quant_buffers(
     num_blocks = elements // block_size
 
     def scales() -> torch.Tensor:
-        return torch.empty(
-            (num_blocks, 1), dtype=torch.float32, device=state.device
-        )
+        return torch.empty((num_blocks, 1), dtype=torch.float32, device=state.device)
 
     return (
         scales(),
@@ -253,9 +234,7 @@ def allocate_hierarchical_quant_buffers(
         scales(),
         scales(),
         scales(),
-        torch.empty(
-            (elements, 2), dtype=torch.float32, device=state.device
-        ),
+        torch.empty((elements, 2), dtype=torch.float32, device=state.device),
     )
 
 
@@ -263,9 +242,7 @@ def _dynamic_q_views(
     send_storage: torch.Tensor,
     receive_storage: torch.Tensor,
     half_elements: int,
-) -> tuple[
-    torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor
-]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Place the two int8 A2A halves in separate halves of the shard buffers."""
     q_bytes = 2 * half_elements
     send_bytes = send_storage.view(torch.int8).view(-1)
@@ -436,9 +413,7 @@ def _fused_codec_int8_to_fp16(
     scales: torch.Tensor,
     fp16: torch.Tensor,
 ) -> bool:
-    return bool(
-        _fused_codec_runtime().codec_int8_to_fp16(q, scales, fp16)
-    )
+    return bool(_fused_codec_runtime().codec_int8_to_fp16(q, scales, fp16))
 
 
 def _fused_codec_fp16_encode(
@@ -617,12 +592,8 @@ def _post_cross_node(
         scale_tag = tag + 10000
         operations.extend(
             (
-                dist.P2POp(
-                    dist.isend, send_scale, rank ^ 8, tag=scale_tag
-                ),
-                dist.P2POp(
-                    dist.irecv, receive_scale, rank ^ 8, tag=scale_tag
-                ),
+                dist.P2POp(dist.isend, send_scale, rank ^ 8, tag=scale_tag),
+                dist.P2POp(dist.irecv, receive_scale, rank ^ 8, tag=scale_tag),
             )
         )
     return list(dist.batch_isend_irecv(operations))
@@ -688,13 +659,11 @@ class HierarchicalExchange:
                 raise RuntimeError("unsupported hierarchical intra dtype")
             intra_bytes = 7 * sent_per_intra
             inter_bytes = shard_bytes // 8 + scale_bytes
-            quant_buffers = getattr(
-                sweep, "hierarchical_quant_buffers", None
-            )
+            quant_buffers = getattr(sweep, "hierarchical_quant_buffers", None)
             if quant_buffers is not None:
+                assert quant_buffers is not None
                 quant_bytes = sum(
-                    tensor.numel() * tensor.element_size()
-                    for tensor in quant_buffers
+                    tensor.numel() * tensor.element_size() for tensor in quant_buffers
                 )
         else:
             intra_bytes = 7 * shard_bytes // 8
@@ -714,9 +683,7 @@ class HierarchicalExchange:
                 if peer != sweep.rank:
                     record(peer, sent_per_intra)
             record(sweep.rank ^ 8, inter_bytes)
-        sweep.peak_scratch = max(
-            sweep.peak_scratch, 4 * shard_bytes + quant_bytes
-        )
+        sweep.peak_scratch = max(sweep.peak_scratch, 4 * shard_bytes + quant_bytes)
         mapping = sweep.persistent_mapping
         for swap in self.swaps:
             a = swap.local_logical_qubit
@@ -734,9 +701,7 @@ class HierarchicalExchange:
         if getattr(batch, "out_of_place", False):
             scratch = getattr(sweep, "cx_segment_scratch", None)
             if scratch is None:
-                raise RuntimeError(
-                    "pipelined out-of-place CX requires scratch storage"
-                )
+                raise RuntimeError("pipelined out-of-place CX requires scratch storage")
             destination = scratch.chunk(2, dim=1)[half]
         batch.submit_half(
             sweep.shard_state.amplitudes.chunk(2, dim=1)[half],
@@ -787,8 +752,7 @@ class HierarchicalExchange:
             or not 0 <= cross_qubit < local_bits
             or len(self.half_labels) != local_bits - 1
             or len(self.half_labels) > 30
-            or set(self.half_labels)
-            != set(range(local_bits)) - {cross_qubit}
+            or set(self.half_labels) != set(range(local_bits)) - {cross_qubit}
             or half_elements % (8 * 256)
             or (self.first_half is not None and self.first_half != node_value)
         ):
@@ -874,9 +838,7 @@ class HierarchicalExchange:
             own_send = send_bytes[:q_bytes]
             incoming_send = send_bytes[send_mid : send_mid + q_bytes]
             own_receive = receive_bytes[:q_bytes]
-            incoming_receive = receive_bytes[
-                receive_mid : receive_mid + q_bytes
-            ]
+            incoming_receive = receive_bytes[receive_mid : receive_mid + q_bytes]
         else:
             send_storage = packed_send.view(torch.float16).view(-1)
             receive_storage = packed_receive.view(torch.float16).view(-1)
@@ -895,9 +857,7 @@ class HierarchicalExchange:
             own_send = send_storage[:required]
             incoming_send = send_storage[send_mid : send_mid + required]
             own_receive = receive_storage[:required]
-            incoming_receive = receive_storage[
-                receive_mid : receive_mid + required
-            ]
+            incoming_receive = receive_storage[receive_mid : receive_mid + required]
         if any(
             tensor.data_ptr() % 16
             for tensor in (
@@ -965,9 +925,7 @@ class HierarchicalExchange:
         state_view = state.view(self.view_shape)
 
         if self.dynamic_int8:
-            quant_buffers = getattr(
-                sweep, "hierarchical_quant_buffers", None
-            )
+            quant_buffers = getattr(sweep, "hierarchical_quant_buffers", None)
             if quant_buffers is None or len(quant_buffers) != 6:
                 raise RuntimeError(
                     "dynamic int8 exchange requires persistent quant buffers"
@@ -990,10 +948,7 @@ class HierarchicalExchange:
                 half_elements,
                 node_value,
             )
-            if (
-                fused_plan is not None
-                and _fused_codec_available(state.device)
-            ):
+            if fused_plan is not None and _fused_codec_available(state.device):
                 (
                     own_send_storage,
                     incoming_send_storage,
@@ -1007,9 +962,7 @@ class HierarchicalExchange:
                 q_bytes = 2 * half_elements
                 fused_q_send = fused_combined_send[:q_bytes]
                 fused_q_receive = fused_combined_receive[:q_bytes]
-                fused_scale_send = fused_combined_send[q_bytes:].view(
-                    torch.float32
-                )
+                fused_scale_send = fused_combined_send[q_bytes:].view(torch.float32)
                 fused_scale_receive = fused_combined_receive[q_bytes:].view(
                     torch.float32
                 )
@@ -1108,6 +1061,7 @@ class HierarchicalExchange:
                     pipeline = batch is not None and self.first_half is not None
                     if pipeline:
                         assert self.first_half is not None
+                        assert batch is not None
                         self._submit_half(
                             sweep,
                             batch,
@@ -1166,6 +1120,7 @@ class HierarchicalExchange:
                             )
                     if pipeline:
                         assert self.first_half is not None
+                        assert batch is not None
                         self._submit_half(
                             sweep,
                             batch,
@@ -1179,9 +1134,7 @@ class HierarchicalExchange:
                     self._finish_non_direct(sweep)
                     return
             packed_source = state_view.permute(self.send_permute)
-            remote_source = packed_source.select(
-                self.cross_axis, send_value
-            )
+            remote_source = packed_source.select(self.cross_axis, send_value)
             _encode_dynamic_int8(
                 remote_source,
                 send_half.view(-1),
@@ -1205,9 +1158,7 @@ class HierarchicalExchange:
                     incoming_q_send,
                     own_q_receive,
                     incoming_q_receive,
-                ) = _dynamic_q_views(
-                    packed_send, packed_receive, half_elements
-                )
+                ) = _dynamic_q_views(packed_send, packed_receive, half_elements)
                 _encode_dynamic_int8(
                     own_source,
                     own_q_send,
@@ -1250,15 +1201,11 @@ class HierarchicalExchange:
                 own_packed = own_receive.view(half_shape)
                 if self.half_permute:
                     own_packed = own_packed.permute(self.half_permute)
-                state_view.select(
-                    1 + self.q_by_bit[3], node_value
-                ).copy_(own_packed)
+                state_view.select(1 + self.q_by_bit[3], node_value).copy_(own_packed)
             else:
                 required = half_elements * 2
                 send_storage = packed_send.view(self.intra_dtype).view(-1)
-                receive_storage = (
-                    packed_receive.view(self.intra_dtype).view(-1)
-                )
+                receive_storage = packed_receive.view(self.intra_dtype).view(-1)
                 send_mid = send_storage.numel() // 2
                 receive_mid = receive_storage.numel() // 2
                 if (
@@ -1272,9 +1219,7 @@ class HierarchicalExchange:
                     )
                 own_send_storage = send_storage[:required]
                 own_receive_storage = receive_storage[:required]
-                incoming_send_storage = send_storage[
-                    send_mid : send_mid + required
-                ]
+                incoming_send_storage = send_storage[send_mid : send_mid + required]
                 incoming_receive_storage = receive_storage[
                     receive_mid : receive_mid + required
                 ]
@@ -1297,9 +1242,7 @@ class HierarchicalExchange:
                 )
                 own_receive_pairs = own_receive_storage.view(pair_shape)
                 if self.half_permute:
-                    own_receive_pairs = own_receive_pairs.permute(
-                        pair_permute
-                    )
+                    own_receive_pairs = own_receive_pairs.permute(pair_permute)
                 _decode_cross(
                     own_receive_pairs,
                     state_view.select(1 + self.q_by_bit[3], node_value),
@@ -1312,6 +1255,7 @@ class HierarchicalExchange:
                     raise RuntimeError(
                         "hierarchical pipeline half does not match node bit"
                     )
+                assert batch is not None
                 self._submit_half(
                     sweep,
                     batch,
@@ -1345,9 +1289,7 @@ class HierarchicalExchange:
             elif self.intra_dtype == torch.complex64:
                 incoming_target = incoming_send.view(half_shape)
                 if self.half_permute:
-                    incoming_target = incoming_target.permute(
-                        self.half_permute
-                    )
+                    incoming_target = incoming_target.permute(self.half_permute)
                 _decode_dynamic_int8(
                     receive_half,
                     cross_scale_receive.view(-1),
@@ -1364,16 +1306,12 @@ class HierarchicalExchange:
                 )
                 incoming_packed = incoming_receive.view(half_shape)
                 if self.half_permute:
-                    incoming_packed = incoming_packed.permute(
-                        self.half_permute
-                    )
-                state_view.select(
-                    1 + self.q_by_bit[3], send_value
-                ).copy_(incoming_packed)
-            else:
-                incoming_state = state_view.select(
-                    1 + self.q_by_bit[3], send_value
+                    incoming_packed = incoming_packed.permute(self.half_permute)
+                state_view.select(1 + self.q_by_bit[3], send_value).copy_(
+                    incoming_packed
                 )
+            else:
+                incoming_state = state_view.select(1 + self.q_by_bit[3], send_value)
                 _decode_dynamic_int8(
                     receive_half,
                     cross_scale_receive.view(-1),
@@ -1383,13 +1321,9 @@ class HierarchicalExchange:
                     half_permute=self.half_permute,
                     block_size=self.int8_block_size,
                 )
-                incoming_send_target = incoming_send_storage.view(
-                    pair_shape
-                )
+                incoming_send_target = incoming_send_storage.view(pair_shape)
                 if self.half_permute:
-                    incoming_send_target = incoming_send_target.permute(
-                        pair_permute
-                    )
+                    incoming_send_target = incoming_send_target.permute(pair_permute)
                 _encode_cross(
                     incoming_state,
                     incoming_send_target,
@@ -1400,9 +1334,7 @@ class HierarchicalExchange:
                     incoming_send_storage.view(8, -1),
                     group=node_group,
                 )
-                incoming_receive_pairs = (
-                    incoming_receive_storage.view(pair_shape)
-                )
+                incoming_receive_pairs = incoming_receive_storage.view(pair_shape)
                 if self.half_permute:
                     incoming_receive_pairs = incoming_receive_pairs.permute(
                         pair_permute
@@ -1414,6 +1346,7 @@ class HierarchicalExchange:
                 )
             if pipeline:
                 assert self.first_half is not None
+                assert batch is not None
                 self._submit_half(
                     sweep,
                     batch,
@@ -1469,9 +1402,8 @@ class HierarchicalExchange:
         pipeline = batch is not None and self.first_half is not None
         if pipeline:
             if self.first_half != node_value:
-                raise RuntimeError(
-                    "hierarchical pipeline half does not match node bit"
-                )
+                raise RuntimeError("hierarchical pipeline half does not match node bit")
+            assert batch is not None
             self._submit_half(sweep, batch, self.first_half, stream)
 
         for work in works:
@@ -1498,6 +1430,7 @@ class HierarchicalExchange:
         ).copy_(incoming_packed)
         if pipeline:
             assert self.first_half is not None
+            assert batch is not None
             self._submit_half(
                 sweep,
                 batch,
@@ -1521,7 +1454,9 @@ class HierarchicalExchange:
         packed_send = sweep.hierarchical_send_buffer
         packed_receive = sweep.hierarchical_receive_buffer
         if packed_send is None or packed_receive is None:
-            raise RuntimeError("hierarchical exchange requires persistent shard buffers")
+            raise RuntimeError(
+                "hierarchical exchange requires persistent shard buffers"
+            )
         if self.direct:
             send_view = state.view(self.view_shape).permute(self.send_permute)
             shard_bytes = state.numel() * state.element_size()
@@ -1530,9 +1465,7 @@ class HierarchicalExchange:
                     "hierarchical exchange shard size changed during execution"
                 )
             if self.dynamic_int8:
-                quant_buffers = getattr(
-                    sweep, "hierarchical_quant_buffers", None
-                )
+                quant_buffers = getattr(sweep, "hierarchical_quant_buffers", None)
                 if quant_buffers is None or len(quant_buffers) != 6:
                     raise RuntimeError(
                         "dynamic int8 exchange requires persistent quant buffers"
@@ -1553,10 +1486,7 @@ class HierarchicalExchange:
                     )
                 send_bytes = packed_send.view(torch.int8).view(-1)
                 receive_bytes = packed_receive.view(torch.int8).view(-1)
-                if (
-                    send_bytes.numel() < q_bytes
-                    or receive_bytes.numel() < q_bytes
-                ):
+                if send_bytes.numel() < q_bytes or receive_bytes.numel() < q_bytes:
                     raise RuntimeError(
                         "full-shard buffers are too small for dynamic int8 transport"
                     )
@@ -1610,21 +1540,17 @@ class HierarchicalExchange:
                     reduced_send.view(16, -1),
                     group=dist.group.WORLD,
                 )
-                _decode_cross(
-                    reduced_receive, packed_send, self.cross_scale
-                )
+                _decode_cross(reduced_receive, packed_send, self.cross_scale)
                 packed_result = packed_send
             state.view(self.view_shape).copy_(
-                packed_result.view(self.view_shape).permute(
-                    self.receive_permute
-                )
+                packed_result.view(self.view_shape).permute(self.receive_permute)
             )
             if self.dynamic_int8:
                 scale_bytes = 4 * num_blocks
                 sent_per_peer = shard_bytes // 64 + scale_bytes // 16
+                assert quant_buffers is not None
                 quant_bytes = sum(
-                    tensor.numel() * tensor.element_size()
-                    for tensor in quant_buffers
+                    tensor.numel() * tensor.element_size() for tensor in quant_buffers
                 )
                 peak_bytes = 4 * shard_bytes + quant_bytes
             else:
@@ -1695,23 +1621,21 @@ class HierarchicalExchange:
         incoming = packed_view.select(self.cross_axis, node_value)
         if self.half_permute:
             incoming = incoming.permute(self.half_permute)
-        state_view.select(
-            1 + self.q_by_bit[3], node_value
-        ).copy_(incoming)
+        state_view.select(1 + self.q_by_bit[3], node_value).copy_(incoming)
         if pipeline:
             assert self.first_half is not None
+            assert batch is not None
             self._submit_half(sweep, batch, self.first_half, stream)
         for work in works:
             work.wait()
-        remote_destination = state_view.select(
-            1 + self.q_by_bit[3], send_value
-        )
+        remote_destination = state_view.select(1 + self.q_by_bit[3], send_value)
         if receive_half.dtype == torch.complex64:
             remote_destination.copy_(receive_half.view(half_shape))
         else:
             _decode_cross(receive_half, remote_destination, self.cross_scale)
         if pipeline:
             assert self.first_half is not None
+            assert batch is not None
             self._submit_half(sweep, batch, 1 - self.first_half, stream)
             workspace = getattr(sweep, "exchange_workspace", None)
             if workspace is not None:
@@ -1722,9 +1646,7 @@ class HierarchicalExchange:
         return False
 
 
-def _transport_buffers_valid(
-    sweep: _ShardedForwardSweep, state: torch.Tensor
-) -> bool:
+def _transport_buffers_valid(sweep: _ShardedForwardSweep, state: torch.Tensor) -> bool:
     send_buffer = sweep.layout_send_buffer
     receive_buffer = sweep.layout_receive_buffer
     cross_dtype = hierarchical_cross_dtype(sweep)
@@ -1820,6 +1742,13 @@ def _dynamic_quant_buffers_valid(
         for right in quant_buffers[index + 1 :]
     ):
         return False
+    if (
+        sweep.layout_send_buffer is None
+        or sweep.layout_receive_buffer is None
+        or sweep.hierarchical_send_buffer is None
+        or sweep.hierarchical_receive_buffer is None
+    ):
+        return False
     existing = (
         state,
         sweep.layout_send_buffer,
@@ -1836,12 +1765,13 @@ def _dynamic_quant_buffers_valid(
     if direct:
         q_bytes = 2 * state.shape[1]
         send_bytes = sweep.hierarchical_send_buffer.view(torch.int8).view(-1)
-        receive_bytes = sweep.hierarchical_receive_buffer.view(
-            torch.int8
-        ).view(-1)
+        receive_bytes = sweep.hierarchical_receive_buffer.view(torch.int8).view(-1)
         if send_bytes.numel() < q_bytes or receive_bytes.numel() < q_bytes:
             return False
-        q_views = (send_bytes[:q_bytes], receive_bytes[:q_bytes])
+        q_views: tuple[torch.Tensor, ...] = (
+            send_bytes[:q_bytes],
+            receive_bytes[:q_bytes],
+        )
         if any(
             _overlaps(q_view, other)
             for q_view in q_views
@@ -1938,23 +1868,18 @@ def bind_hierarchical(
 
     q_by_bit = tuple(by_bit[bit].local_physical_qubit for bit in range(4))
     direct = get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False)
-    cross_first = (
-        not direct
-        and get_bool("FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True)
+    cross_first = not direct and get_bool(
+        "FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True
     )
     cross_dtype = hierarchical_cross_dtype(sweep)
     cross_scale = hierarchical_cross_scale(sweep)
     dynamic_int8 = hierarchical_dynamic_int8(sweep)
-    int8_block_size = (
-        configured_dynamic_int8_block_size() if dynamic_int8 else 0
-    )
+    int8_block_size = configured_dynamic_int8_block_size() if dynamic_int8 else 0
     intra_dtype = configured_intra_dtype() if dynamic_int8 else torch.complex64
     exchanged_qubits = q_by_bit if direct else q_by_bit[:3]
     exchanged_bits = (3, 2, 1, 0) if direct else (2, 1, 0)
     send_axes = tuple(1 + q_by_bit[bit] for bit in exchanged_bits)
-    rest_qubits = tuple(
-        q for q in range(local_bits) if q not in exchanged_qubits
-    )
+    rest_qubits = tuple(q for q in range(local_bits) if q not in exchanged_qubits)
     rest_axes = tuple(1 + q for q in rest_qubits)
     labels = (
         *(q_by_bit[bit] for bit in exchanged_bits),
@@ -1969,11 +1894,7 @@ def bind_hierarchical(
     remaining_labels = tuple(q for q in labels if q != cross_qubit)
     half_permute = (
         0,
-        *(
-            1 + remaining_labels.index(q)
-            for q in range(local_bits)
-            if q != cross_qubit
-        ),
+        *(1 + remaining_labels.index(q) for q in range(local_bits) if q != cross_qubit),
     )
     inter_swap_index = next(
         index for index, swap in enumerate(swaps) if swap is by_bit[3]

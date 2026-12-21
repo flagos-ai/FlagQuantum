@@ -521,9 +521,7 @@ def test_sharded_forward_local_kernel_window(
     for bits in range(20, 31):
         shape = (1, 1 << bits)
         assert request_kernel(shape, sharded_forward=True)
-        assert request_kernel(shape) == (
-            bits == 24 or (bits == 20 and non_sharded_20)
-        )
+        assert request_kernel(shape) == (bits == 24 or (bits == 20 and non_sharded_20))
     for shape in ((1, 1 << 19), (2, 1 << 22), (1, (1 << 23) + 1), (1, 1 << 31)):
         assert not request_kernel(shape, sharded_forward=True)
     monkeypatch.setenv(flag, "0")

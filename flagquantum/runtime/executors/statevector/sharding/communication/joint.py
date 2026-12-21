@@ -155,9 +155,7 @@ class JointExchange:
         if getattr(batch, "out_of_place", False):
             scratch = getattr(sweep, "cx_segment_scratch", None)
             if scratch is None:
-                raise RuntimeError(
-                    "pipelined out-of-place CX requires scratch storage"
-                )
+                raise RuntimeError("pipelined out-of-place CX requires scratch storage")
             destination = scratch.chunk(2, dim=1)[half]
         batch.submit_half(
             sweep.shard_state.amplitudes.chunk(2, dim=1)[half],
@@ -377,9 +375,7 @@ def bind_joint(
     # use the packed copy path. Wider exchanges retain disjoint views and
     # use ordinary tensor copies.
     pack_sectors = width <= 3 and get_bool("FQ_STATEVECTOR_SECTOR_COPY", True)
-    position_bits = (
-        tuple(local - 1 - wire for wire, _ in axes) if pack_sectors else ()
-    )
+    position_bits = tuple(local - 1 - wire for wire, _ in axes) if pack_sectors else ()
     sector_patterns = 0
     if position_bits:
         rank_position_bits = tuple(bit for _, bit in axes)
