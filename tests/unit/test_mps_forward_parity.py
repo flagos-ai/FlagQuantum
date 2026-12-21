@@ -251,3 +251,69 @@ def test_default_full_rank_keeps_exact_split(monkeypatch: pytest.MonkeyPatch) ->
     expected = run_mps(circuit, max_bond=2)
     for a, b in zip(actual.tensors, expected.tensors, strict=True):
         torch.testing.assert_close(a, b)
+
+
+def test_capped_evaluation_excludes_common_scale_drift(monkeypatch):
+    """Even unanimous solver agreement cannot substitute for the reference."""
+    from types import SimpleNamespace
+
+    from benchmarks import mps_forward_parity as parity
+    from benchmarks.mps_balanced_reference import balanced_sites
+
+    case = Case("brickwork", 6, 6, 2)
+    gates = gates_for(case)
+    sites = balanced_sites(case, gates)
+    sites[0] = sites[0] * 1.01
+    original = torch.device
+
+    class CpuTorch:
+        cuda = SimpleNamespace(
+            synchronize=lambda *_: None,
+            reset_peak_memory_stats=lambda *_: None,
+            memory_allocated=lambda *_: 0,
+            max_memory_allocated=lambda *_: 0,
+        )
+
+        def device(self, name):
+            return original("cpu")
+
+        def __getattr__(self, name):
+            return getattr(torch, name)
+
+    monkeypatch.setattr(parity, "torch", CpuTorch())
+    monkeypatch.setattr(parity, "stamp", lambda: 0.0)
+    monkeypatch.setattr(
+        parity,
+        "fq",
+        SimpleNamespace(
+            Circuit=lambda *a, **kw: SimpleNamespace(any=lambda *a, **kw: None)
+        ),
+    )
+    monkeypatch.setattr(
+        parity,
+        "run_mps",
+        lambda *a, **kw: SimpleNamespace(
+            tensors=[s[None] for s in sites],
+            max_bond=2,
+            triton_two_site_regions=0,
+            eager_two_site_regions=0,
+            spatial_two_site_bucket_count=0,
+            local_swap_count=0,
+            controlled_expansion_count=0,
+            structural_rank_count=0,
+        ),
+    )
+
+    def fake_cuq(case, operands, name, check):
+        assert check
+        return 1.0, sites
+
+    monkeypatch.setattr(parity, "run_cuquantum", fake_cuq)
+    result = parity.evaluate(case, gates, 5, check_capped=True)
+    assert (
+        result["qualified"] == []
+        and result["samples_ms"] == {}
+        and result["speedup"] is None
+    )
+    assert not result["errors"]
+    assert result["metrics"]["fq"]["capped"] == pytest.approx(1)

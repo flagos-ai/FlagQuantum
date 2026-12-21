@@ -122,6 +122,24 @@ def gates_for(case: Case) -> list[Gate]:
     return result
 
 
+def gate_digest(gates: list[Gate]) -> str:
+    """Bind capped comparisons to the ordered CPU complex64 inputs."""
+    digest = hashlib.sha256()
+    for wires, matrix in gates:
+        if matrix.dtype != torch.complex64 or matrix.shape != (2 ** len(wires),) * 2:
+            raise ValueError("Expected prebuilt complex64 gate matrices")
+        digest.update(json.dumps(wires, separators=(",", ":")).encode("ascii"))
+        digest.update(
+            matrix.detach()
+            .cpu()
+            .resolve_conj()
+            .numpy()
+            .astype("<c8", copy=False)
+            .tobytes()
+        )
+    return digest.hexdigest()
+
+
 def dense(n: int, gates: list[Gate]) -> torch.Tensor:
     """Independent small-circuit reference, never used for timing."""
     if n > 12:
@@ -227,7 +245,12 @@ def run_cuquantum(
 
 @torch.no_grad()
 def evaluate(
-    case: Case, gates: list[Gate], repeats: int, *, native_controlled: bool = False
+    case: Case,
+    gates: list[Gate],
+    repeats: int,
+    *,
+    native_controlled: bool = False,
+    check_capped: bool = False,
 ) -> dict[str, Any]:
     device = torch.device("cuda:0")
     circuit = fq.Circuit(case.wires, device=device, dtype=torch.complex64)
@@ -275,6 +298,15 @@ def evaluate(
         if case.wires <= 12
         else expanded(case.wires, gates, device)
     )
+    capped = None
+    capped_norm2 = None
+    if check_capped:
+        from benchmarks.mps_balanced_reference import checked_sites
+
+        capped = checked_sites(case, gates)
+        capped_norm2 = inner(capped, capped).real
+        if not math.isfinite(capped_norm2) or capped_norm2 <= 0:
+            raise ValueError("Invalid independent capped norm")
     checks: dict[str, dict[str, float]] = {}
     errors: dict[str, str] = {}
     outputs: dict[str, Sites] = {}
@@ -294,11 +326,21 @@ def evaluate(
             strict = fidelity(out, outputs.get("gesvd", out))
             if not all(math.isfinite(x) for x in (norm, score, strict)):
                 raise ValueError("Nonfinite validation metric")
-            checks[name] = dict(norm2=norm, reference=score, strict=strict)
+            metrics = dict(norm2=norm, reference=score, strict=strict)
+            if capped is not None:
+                overlap = fidelity([x.cpu() for x in out], capped)
+                if not math.isfinite(overlap):
+                    raise ValueError("Nonfinite capped overlap")
+                metrics["capped"] = overlap
+            checks[name] = metrics
             outputs[name] = out
         except (RuntimeError, ValueError) as exc:
             errors[name] = str(exc)
-    qualified = [name for name in checks if qualifies(checks, name, case)]
+    qualified = [
+        name
+        for name in checks
+        if qualifies(checks, name, case, capped_norm2=capped_norm2)
+    ]
     times: dict[str, list[float]] = {name: [] for name in qualified}
     for i in range(repeats + 1):
         for name in (
@@ -317,6 +359,11 @@ def evaluate(
         case=asdict(case),
         gates=len(gates),
         metrics=checks,
+        **(
+            {"capped_norm2": capped_norm2, "gate_sha256": gate_digest(gates)}
+            if check_capped
+            else {}
+        ),
         fq_validation=diagnostics,
         errors=errors,
         qualified=qualified,
@@ -339,11 +386,28 @@ def requires_unit_fidelity(case: Case) -> bool:
     )
 
 
-def qualifies(checks: dict[str, dict[str, float]], name: str, case: Case) -> bool:
+def qualifies(
+    checks: dict[str, dict[str, float]],
+    name: str,
+    case: Case,
+    *,
+    capped_norm2: float | None = None,
+) -> bool:
     if "gesvd" not in checks or name not in checks:
         return False
     base = checks["gesvd"]
     value = checks[name]
+    if capped_norm2 is not None:
+        if type(capped_norm2) not in (int, float) or not 0 < capped_norm2 < math.inf:
+            return False
+        for result in (base, value):
+            overlap = result.get("capped")
+            if (
+                type(overlap) not in (int, float)
+                or not abs(overlap - 1) <= FIDELITY_TOL
+                or not abs(result["norm2"] - capped_norm2) <= NORM_TOL
+            ):
+                return False
     if requires_unit_fidelity(case):
         if any(
             abs(c["norm2"] - 1) > NORM_TOL or abs(c["reference"] - 1) > FIDELITY_TOL
@@ -373,6 +437,35 @@ def summary(
     )
 
 
+def capped_evidence(data: dict[str, Any], row: dict[str, Any]) -> float | None:
+    """Reject mixed evidence, including a dropped or partial reference."""
+    active = data.get("check_capped", False)
+    if type(active) is not bool or ("capped_norm2" in row) != active:
+        raise ValueError("Inconsistent capped reference mode")
+    if ("gate_sha256" in row) != active or (
+        active
+        and (
+            not isinstance(row["gate_sha256"], str)
+            or not re.fullmatch("[a-f0-9]{64}", row["gate_sha256"])
+        )
+    ):
+        raise ValueError("Invalid capped gate digest")
+    for metrics in row["metrics"].values():
+        if ("capped" in metrics) != active:
+            raise ValueError("Missing or unexpected capped overlap")
+        if active and (
+            type(metrics["capped"]) not in (int, float)
+            or not 0 <= metrics["capped"] <= 1 + FIDELITY_TOL
+        ):
+            raise ValueError("Invalid capped overlap")
+    if not active:
+        return None
+    norm = row["capped_norm2"]
+    if type(norm) not in (float, int) or not 0 < norm < math.inf:
+        raise ValueError("Invalid capped norm")
+    return norm
+
+
 def regression(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, Any]:
     """Compare like-for-like median forward latencies for all fixed cases."""
     for key in (
@@ -386,6 +479,8 @@ def regression(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, An
     ):
         if report[key] != baseline[key]:
             raise ValueError(f"Baseline mismatch: {key}")
+    if report.get("check_capped", False) is not baseline.get("check_capped", False):
+        raise ValueError("Baseline mismatch: capped reference")
     # Older snapshots have only the model name. Keep those comparisons
     # available while distinguishing them from same-device evidence.
     current = report.get("device_token")
@@ -411,8 +506,11 @@ def regression(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, An
     for case, old, new in zip(
         suite, baseline["results"], report["results"], strict=True
     ):
-        for row in (old, new):
-            if not qualifies(row["metrics"], "fq", case):
+        if old.get("gate_sha256") != new.get("gate_sha256"):
+            raise ValueError(f"Baseline mismatch: gate digest for {case.name}")
+        for data, row in ((baseline, old), (report, new)):
+            capped_norm = capped_evidence(data, row)
+            if not qualifies(row["metrics"], "fq", case, capped_norm2=capped_norm):
                 raise ValueError(f"Accuracy failed: {case.name}")
             samples = row["samples_ms"]["fq"]
             if len(samples) < 5 or not all(math.isfinite(t) and t > 0 for t in samples):
@@ -446,6 +544,11 @@ def main() -> None:
         "--native-controlled",
         action="store_true",
         help="Encode verified CX matrices as native CX and enable bounded expansion. Use matching baseline flags.",
+    )
+    parser.add_argument(
+        "--check-capped",
+        action="store_true",
+        help="Also require each ranked output and GESVD to match an independent high-precision CPU balanced trajectory.",
     )
     parser.add_argument("--suite", choices=tuple(SUITES), default="core")
     parser.add_argument(
@@ -497,6 +600,7 @@ def main() -> None:
         device_token=hashlib.sha256(str(uuid).encode()).hexdigest() if uuid else None,
         schema="mps-forward-parity-v1",
         suite=args.suite,
+        check_capped=args.check_capped,
         device=torch.cuda.get_device_name(),
         torch_version=torch.__version__,
         cuquantum_version=cuquantum.__version__,
@@ -531,6 +635,7 @@ def main() -> None:
                 gates_for(case),
                 args.repeats,
                 native_controlled=args.native_controlled,
+                check_capped=args.check_capped,
             )
         except Exception as exc:
             result = dict(case=asdict(case), error=str(exc), speedup=None)

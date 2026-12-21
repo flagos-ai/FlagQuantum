@@ -157,3 +157,33 @@ def test_same_device_sensitivity(report: dict[str, Any]) -> None:
         samples.append(samples[0])
     with pytest.raises(ValueError, match="repeat counts"):
         audit_suite_set(pairs)
+
+
+def test_capped_checks_are_joint_and_cannot_be_dropped(report):
+    baseline = deepcopy(report)
+    report["check_capped"] = True
+    for row in report["results"]:
+        row["capped_norm2"] = 1.0
+        row["gate_sha256"] = "a" * 64
+        for metric in row["metrics"].values():
+            metric["capped"] = 1.0
+    assert audit(report, report, "stress")["passed"]
+    with pytest.raises(ValueError, match="capped"):
+        audit(report, baseline, "stress")
+    changed = deepcopy(report)
+    changed["results"][0]["gate_sha256"] = "b" * 64
+    with pytest.raises(ValueError, match="gate digest"):
+        audit(report, changed, "stress")
+    for key in ("fq", "gesvd", "gesvdj"):
+        for value in (True, None, 0.999, float("nan")):
+            invalid = deepcopy(report)
+            invalid["results"][0]["metrics"][key]["capped"] = value
+            with pytest.raises(ValueError):
+                audit(invalid, report, "stress")
+    row = report["results"][0]
+    row["capped_norm2"] = 0.995
+    with pytest.raises(ValueError, match="eligibility"):
+        audit(report, report, "stress")
+    del row["capped_norm2"]
+    with pytest.raises(ValueError, match="capped"):
+        audit(report, report, "stress")

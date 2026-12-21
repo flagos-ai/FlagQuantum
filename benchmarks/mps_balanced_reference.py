@@ -1,4 +1,4 @@
-"""CPU reference for capped, balanced checkerboard trajectories.
+"""CPU reference for capped, balanced MPS trajectories.
 
 Unlike the untruncated reference, this isolates numerical disagreement at
 a fixed bond cap. It does not replace any accuracy or performance gate.
@@ -65,3 +65,114 @@ def balanced_norm2(case: Case, gates: Sequence[Gate]) -> float:
     if not math.isfinite(norm) or norm <= 0:
         raise ValueError("Invalid capped reference norm")
     return norm
+
+
+def capped_sites(
+    case: Case, gates: Sequence[Gate], *, digits: int | None = None
+) -> Sites:
+    """Independent balanced trajectory including each centered routing SWAP.
+
+    Contract only two adjacent sites at a time. Reversing the order of a
+    gate's wires permutes both its input and its output axes. Every split
+    uses the same cap, including the swaps that restore the original order.
+    """
+    if case.family == "brickwork":
+        if digits is not None:
+            raise ValueError("Brickwork uses the specialized complex128 reference")
+        return balanced_sites(case, gates)
+    if min(case.wires, case.cap, case.depth) < 1:
+        raise ValueError("Expected positive dimensions")
+    sites = [np.array([1, 0], dtype=np.complex128).reshape(1, 2, 1)] * case.wires
+    swap = np.eye(4, dtype=np.complex128)[[0, 2, 1, 3]]
+
+    ctx = None
+    if digits is not None:
+        from mpmath import mp
+
+        ctx = mp.clone()
+        ctx.dps = digits
+        sites = [
+            np.array([ctx.mpc(1), ctx.mpc(0)], dtype=object).reshape(1, 2, 1)
+        ] * case.wires
+        swap = np.eye(4, dtype=object)[[0, 2, 1, 3]]
+
+    def apply(i: int, matrix: np.ndarray) -> None:
+        x, y = sites[i : i + 2]
+        a, b = x.shape[0], y.shape[2]
+        theta = np.tensordot(x, y, axes=(2, 0))
+        if ctx is not None:
+            block = theta.transpose(1, 2, 0, 3).reshape(4, -1)
+            applied = (
+                (matrix @ block)
+                .reshape(2, 2, a, b)
+                .transpose(2, 0, 1, 3)
+                .reshape(2 * a, 2 * b)
+            )
+            left, values, right = ctx.svd_c(
+                ctx.matrix(applied.tolist()), full_matrices=False
+            )
+            rank = min(len(values), case.cap)
+            scales = ctx.diag([ctx.sqrt(values[j]) for j in range(rank)])
+            sites[i] = np.array(
+                (left[:, :rank] * scales).tolist(), dtype=object
+            ).reshape(a, 2, rank)
+            sites[i + 1] = np.array(
+                (scales * right[:rank, :]).tolist(), dtype=object
+            ).reshape(rank, 2, b)
+            return
+        updated = np.einsum("pqij,aijb->apqb", matrix.reshape(2, 2, 2, 2), theta)
+        u, s, vh = np.linalg.svd(updated.reshape(2 * a, 2 * b), full_matrices=False)
+        r = min(case.cap, len(s))
+        scale = np.sqrt(s[:r])
+        sites[i] = (u[:, :r] * scale).reshape(a, 2, r)
+        sites[i + 1] = (scale[:, None] * vh[:r]).reshape(r, 2, b)
+
+    for wires, gate in gates:
+        if (
+            len(wires) not in (1, 2)
+            or len(set(wires)) != len(wires)
+            or not all(0 <= i < case.wires for i in wires)
+            or gate.shape != (2 ** len(wires),) * 2
+        ):
+            raise ValueError("Invalid operator or wires")
+        matrix = gate.detach().cpu().to(torch.complex128).resolve_conj().numpy()
+        if not np.isfinite(matrix).all():
+            raise ValueError("Nonfinite operator")
+        if ctx is not None:
+            matrix = np.array(
+                [[ctx.mpc(z) for z in row] for row in matrix.tolist()], dtype=object
+            )
+        if len(wires) == 1:
+            i = wires[0]
+            sites[i] = matrix @ sites[i]
+            continue
+        left, right = sorted(wires)
+        middle = (left + right) // 2
+        route = [*range(left, middle), *range(right - 1, middle, -1)]
+        for i in route:
+            apply(i, swap)
+        apply(middle, matrix if wires[0] == left else swap @ matrix @ swap)
+        for i in reversed(route):
+            apply(i, swap)
+    return [torch.from_numpy(site.astype(np.complex128, copy=False)) for site in sites]
+
+
+def checked_sites(case: Case, gates: Sequence[Gate]) -> Sites:
+    """Check numerical convergence for small capped trajectories.
+
+    Repeated square roots in balanced splits can amplify roundoff in
+    near-zero singular values. Increase working precision without imposing
+    a new threshold. Round only the completed sites for overlap measurement.
+    """
+    from benchmarks.mps_forward_parity import fidelity, inner, requires_unit_fidelity
+
+    if case.family == "brickwork" or requires_unit_fidelity(case):
+        return capped_sites(case, gates)
+    low = capped_sites(case, gates, digits=50)
+    high = capped_sites(case, gates, digits=90)
+    if not (
+        abs(inner(low, low).real - inner(high, high).real) <= 1e-8
+        and abs(1 - fidelity(low, high)) <= 1e-9
+    ):
+        raise ValueError("Independent capped reference failed precision convergence")
+    return high

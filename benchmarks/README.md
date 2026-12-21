@@ -615,3 +615,33 @@ native memory and exported-Stim sampling, with execution-paired strict DEMs.
 The existing maintained d=3 runner is unchanged. See the
 [predeclared matrix, budget and user Python](../docs/development/QEC_COMPATIBILITY_PERFORMANCE_BASELINE.md).
 No GPU, threshold, release or performance-gate claim follows from this study.
+
+### Independent capped MPS forward checks
+
+Run the paired pure-forward benchmark with a second accuracy gate outside
+the timed region. Use a fresh file for each suite and environment.
+
+```bash
+python -m benchmarks.mps_forward_parity --suite stress --repeats 9 \
+  --native-controlled --triton-controlled --structural-rank \
+  --check-capped --output stress-capped.json
+```
+
+Repeat with `core` and `long`. The extra check uses a CPU balanced MPS
+with the same cap, centered SWAP routing and zero cutoff. Both GESVD
+and every ranked solver must agree with it to within 1e-4 in squared
+norm and 1e-5 in normalized infidelity. All existing untruncated and
+pairwise checks still apply. NumPy complex128 covers brickwork and
+lossless cases. Small non-brickwork cases with a binding cap require
+mpmath and run at 50 and 90 decimal digits. Divergence above 1e-8 in
+squared norm or 1e-9 in infidelity invalidates the reference. Only
+completed sites are converted to complex128 for overlap calculations.
+The extra precision addresses numerical noise in near-null directions
+that repeated balanced square roots can amplify. There is no new
+singular-value cutoff.
+
+For regression comparisons use matching `--check-capped` settings.
+A gate digest binds each comparison to the same ordered input matrices
+and wire indices. Failures remain in the results and prevent a complete
+suite speedup. Older reports lack the independent capped overlaps and
+cannot establish this additional accuracy claim.

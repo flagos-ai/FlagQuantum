@@ -15,6 +15,7 @@ from benchmarks.mps_forward_parity import (
     FIDELITY_TOL,
     NORM_TOL,
     SUITES,
+    capped_evidence,
     gates_for,
     qualifies,
     regression,
@@ -61,7 +62,12 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
                 for key in ("reference", "strict")
             ):
                 raise ValueError(f"{case.name} invalid metrics")
-        eligible = {key for key in checks if qualifies(checks, key, case)}
+        capped_norm = capped_evidence(report, row)
+        eligible = {
+            key
+            for key in checks
+            if qualifies(checks, key, case, capped_norm2=capped_norm)
+        }
         samples = row["samples_ms"]
         if (
             not {"fq", "gesvd"} <= eligible
@@ -128,6 +134,10 @@ def audit_suite_set(
     verified = {}
     for name, (current, baseline) in pairs.items():
         for report in (current, baseline):
+            if report.get("check_capped", False) is not reference.get(
+                "check_capped", False
+            ):
+                raise ValueError("Inconsistent combined capped reference")
             for key in (
                 "device_token",
                 "device",

@@ -148,3 +148,95 @@ def test_balanced_audit_identifies_reference_disagreement() -> None:
     ):
         with pytest.raises(ValueError):
             diagnose({**row, key: value})
+
+
+@pytest.mark.parametrize(
+    "family", ["random", "qaoa", "tfim", "qft", "ghz", "swap", "brickwork"]
+)
+def test_capped_reference_recovers_dense_when_lossless(family):
+    from benchmarks.mps_balanced_reference import capped_sites
+
+    case = Case(family, 6, 4, 8, 777)
+    gates = gates_for(case)
+    torch.testing.assert_close(
+        flatten(capped_sites(case, gates)), dense(6, gates), atol=1e-11, rtol=1e-11
+    )
+
+
+@pytest.mark.parametrize("pair", [(0, 4), (4, 0), (0, 5), (5, 0)])
+def test_capped_reference_reverses_both_axes(pair):
+    from benchmarks.mps_balanced_reference import capped_sites
+
+    case = Case("random", 6, 5, 2)
+    prefix = gates_for(Case("brickwork", 6, 5, 2, 777))
+    swap = torch.eye(4)[[0, 2, 1, 3]]
+    cx = torch.eye(4)[[0, 1, 3, 2]]
+    path = [0, 1, 3] if max(pair) == 4 else [0, 1, 4, 3]
+    swaps = [((i, i + 1), swap) for i in path]
+    oriented = cx if pair[0] == 0 else swap @ cx @ swap
+    explicit = prefix + swaps + [((2, 3), oriented)] + swaps[::-1]
+    torch.testing.assert_close(
+        flatten(capped_sites(case, prefix + [(pair, cx)])),
+        flatten(capped_sites(case, explicit)),
+        atol=1e-12,
+        rtol=1e-12,
+    )
+
+
+@pytest.mark.parametrize(
+    "wires,gate",
+    [
+        ((0, 0), torch.eye(4)),
+        ((-1,), torch.eye(2)),
+        ((3,), torch.eye(2)),
+        ((0, 1), torch.eye(2)),
+        ((0,), torch.full((2, 2), float("nan"))),
+    ],
+)
+def test_capped_reference_rejects_malformed_gate(wires, gate):
+    from benchmarks.mps_balanced_reference import capped_sites
+
+    with pytest.raises(ValueError):
+        capped_sites(Case("random", 3, 1, 2), [(wires, gate)])
+
+
+def test_gate_digest_includes_order_operands_and_rounded_values():
+    from benchmarks.mps_forward_parity import gate_digest
+
+    gates = gates_for(Case("ghz", 3, 1, 2))
+    original = gate_digest(gates)
+    assert original == gate_digest([(w, m.clone()) for w, m in gates])
+    assert original != gate_digest(gates[::-1])
+    assert original != gate_digest([(w[::-1], m) for w, m in gates])
+    gates[0][1][0, 0] += 1e-7
+    assert original != gate_digest(gates)
+
+
+def test_extra_precision_preserves_centered_route_and_context():
+    from mpmath import mp
+
+    from benchmarks.mps_balanced_reference import capped_sites, checked_sites
+
+    case = Case("random", 5, 2, 2, 777)
+    gates = gates_for(case)
+    before = mp.dps
+    actual = checked_sites(case, gates)
+    assert mp.dps == before
+    torch.testing.assert_close(
+        flatten(actual), flatten(capped_sites(case, gates)), atol=1e-10, rtol=1e-10
+    )
+
+
+def test_unconverged_reference_cannot_rank(monkeypatch):
+    from benchmarks import mps_balanced_reference as reference
+
+    calls = []
+
+    def fake(case, gates, *, digits):
+        calls.append(digits)
+        return [torch.tensor([1.0, float(digits == 90)]).reshape(1, 2, 1)]
+
+    monkeypatch.setattr(reference, "capped_sites", fake)
+    with pytest.raises(ValueError, match="convergence"):
+        reference.checked_sites(Case("random", 5, 2, 2), [])
+    assert calls == [50, 90]
