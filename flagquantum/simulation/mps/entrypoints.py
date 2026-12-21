@@ -33,6 +33,10 @@ def run_mps(
 ) -> MPSState:
     """Execute FlagQuantum IR with the native MPS backend.
 
+    With gradients disabled and zero cutoff, a finite cap that may bind
+    selects symmetric singular-value placement for the full circuit.
+    Set ``FQ_MPS_BALANCED_SVD=0`` to retain the asymmetric convention.
+
     ``truncated_gradient`` governs what a backward pass may do when a bond split
     discarded weight. The default refuses, because the frozen-subspace rule the
     split applies is not the derivative of the forward map once it truncates;
@@ -99,7 +103,7 @@ def run_mps(
         "no",
     }
     if (
-        os.getenv("FQ_MPS_BALANCED_SVD") == "auto"
+        os.getenv("FQ_MPS_BALANCED_SVD", "auto") == "auto"
         and max_bond is not None
         and cutoff == 0
         and not torch.is_grad_enabled()

@@ -14,8 +14,7 @@ from benchmarks.mps_forward_parity import (
     DRIVERS,
     FIDELITY_TOL,
     NORM_TOL,
-    STRESS,
-    SUITE,
+    SUITES,
     gates_for,
     qualifies,
     regression,
@@ -28,7 +27,7 @@ def _positive(value: object) -> bool:
 
 
 def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
-    cases = {"core": SUITE, "stress": STRESS}[name]
+    cases = SUITES[name]
     for key, value in dict(
         schema="mps-forward-parity-v1",
         suite=name,
@@ -119,9 +118,15 @@ def main() -> None:
     for name in ("core", "stress"):
         parser.add_argument("--" + name, type=Path, required=True)
         parser.add_argument("--" + name + "-baseline", type=Path, required=True)
+    parser.add_argument("--long", type=Path)
+    parser.add_argument("--long-baseline", type=Path)
     args = vars(parser.parse_args())
+    if bool(args["long"]) != bool(args["long_baseline"]):
+        parser.error("Supply both --long and --long-baseline")
     result: dict[str, Any] = {}
-    for name in ("core", "stress"):
+    for name in SUITES:
+        if args[name] is None:
+            continue
         try:
             current = json.loads(args[name].read_text(encoding="utf-8"))
             baseline = json.loads(args[name + "_baseline"].read_text(encoding="utf-8"))

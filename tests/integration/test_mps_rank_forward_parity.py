@@ -128,13 +128,27 @@ def _worker(rank: int, rendezvous: str, world: int) -> None:
     not dist.is_available() or not dist.is_gloo_available(), reason="Gloo required"
 )
 @pytest.mark.parametrize(
-    "world,buckets", [(2, False), (3, False), (2, True), (3, True)]
+    "world,buckets,defaults",
+    [
+        (2, False, False),
+        (3, False, False),
+        (2, True, False),
+        (3, True, False),
+        (2, True, True),
+    ],
 )
 def test_sharded_forward_parity(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, world: int, buckets: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    world: int,
+    buckets: bool,
+    defaults: bool,
 ) -> None:
     monkeypatch.setenv("FQ_MPS_PLANNED_EXCHANGE", str(int(world == 3)))
-    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "auto")
+    if defaults:
+        monkeypatch.delenv("FQ_MPS_BALANCED_SVD", raising=False)
+    else:
+        monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "auto")
     monkeypatch.delenv("FQ_MPS_FIXED_RANK_QR", raising=False)
     monkeypatch.setenv("FQ_TRITON_MPS_SHARDED", str(int(buckets)))
     monkeypatch.setenv("FQ_MPS_SHARD_BUCKETS", str(int(buckets)))

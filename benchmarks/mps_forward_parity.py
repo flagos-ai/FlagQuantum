@@ -60,6 +60,12 @@ STRESS = (
     Case("qaoa", 12, 5, 8, 123),
     Case("tfim", 12, 6, 8, 777),
 )
+LONG = (
+    Case("brickwork", 512, 10, 16, 302),
+    Case("brickwork", 512, 12, 32, 777),
+    Case("brickwork", 1024, 10, 16, 302),
+)
+SUITES = {"core": SUITE, "stress": STRESS, "long": LONG}
 DRIVERS = ("gesvd", "gesvdj", "gesvdp")
 FIDELITY_TOL = 1e-5
 NORM_TOL = 1e-4
@@ -392,7 +398,10 @@ def regression(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, An
     identified = current is not None and previous is not None
     if identified and current != previous:
         raise ValueError("Baseline mismatch: physical device")
-    suite = STRESS if report.get("suite") == "stress" else SUITE
+    name = report.get("suite", "core")
+    if name not in SUITES:
+        raise ValueError("Unknown baseline suite")
+    suite = SUITES[name]
     if report.get("suite", "core") != baseline.get("suite", "core"):
         raise ValueError("Baseline suite mismatch")
     ratios = {}
@@ -429,11 +438,16 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument(
+        "--defaults",
+        action="store_true",
+        help="Clear MPS overrides and exercise the default run_mps path.",
+    )
+    parser.add_argument(
         "--native-controlled",
         action="store_true",
         help="Encode verified CX matrices as native CX and enable bounded expansion. Use matching baseline flags.",
     )
-    parser.add_argument("--suite", choices=("core", "stress"), default="core")
+    parser.add_argument("--suite", choices=tuple(SUITES), default="core")
     parser.add_argument(
         "--triton-controlled",
         action="store_true",
@@ -449,7 +463,9 @@ def main() -> None:
         parser.error("--structural-rank requires --native-controlled")
     if args.triton_controlled and not args.native_controlled:
         parser.error("--triton-controlled requires --native-controlled")
-    suite = STRESS if args.suite == "stress" else SUITE
+    if args.defaults and args.native_controlled:
+        parser.error("--defaults requires unmodified matrix gates and no tuning flags")
+    suite = SUITES[args.suite]
     if args.baseline and args.baseline.resolve() == args.output.resolve():
         parser.error("Use separate baseline and output files")
     baseline = (
@@ -460,14 +476,15 @@ def main() -> None:
     for key in list(os.environ):
         if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[key]
-    os.environ.update(
-        FQ_MPS_AUTO="1",
-        FQ_TRITON_MPS_TWO_SITE="1",
-        FQ_MPS_BALANCED_SVD="auto",
-        FQ_TRITON_MPS_QR="1",
-        FQ_TRITON_MPS_GATE_QR="1",
-        FQ_MPS_SVD_STATS="1",
-    )
+    if not args.defaults:
+        os.environ.update(
+            FQ_MPS_AUTO="1",
+            FQ_TRITON_MPS_TWO_SITE="1",
+            FQ_MPS_BALANCED_SVD="auto",
+            FQ_TRITON_MPS_QR="1",
+            FQ_TRITON_MPS_GATE_QR="1",
+            FQ_MPS_SVD_STATS="1",
+        )
     if args.structural_rank:
         os.environ["FQ_MPS_STRUCTURAL_RANK"] = "1"
     if args.native_controlled:

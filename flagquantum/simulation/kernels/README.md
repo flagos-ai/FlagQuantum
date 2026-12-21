@@ -1630,15 +1630,19 @@ differences, worker task counts and PyTorch allocator measurements.
 
 ### Balanced local MPS forward splits
 
-For capped pure forward runs, set `FQ_MPS_BALANCED_SVD=1` and call
-`run_mps` under `torch.no_grad()` with a finite `max_bond` and zero
-`cutoff`. This uses the factors `U sqrt(S)` and `sqrt(S) Vh` at each
+Capped pure forward runs default to `FQ_MPS_BALANCED_SVD=auto`. When
+a split may exceed the cap, `run_mps` under `torch.no_grad()` with a finite
+`max_bond` and zero `cutoff` uses the factors `U sqrt(S)` and `sqrt(S) Vh` at each
 two-site split. Applying the convention before the first rank reduction
 matters because a later local SVD depends on the neighboring tensor bases.
 The symmetric factors need not be isometries, so the canonical center is
 invalidated. Additional decompositions can increase runtime.
 
-The option defaults to off. It does not select the fixed-rank QR
+This change can alter approximate states, truncation records and execution
+time. Use `FQ_MPS_BALANCED_SVD=0` for the previous asymmetric convention
+or `1` to force balanced splits even when the cap cannot bind. Standalone
+state updates have no full circuit plan and conservatively assume the cap
+can bind. This policy does not select the fixed-rank QR
 approximation, change the training gradient policy or imply an exact
 truncated simulation. It is inactive with gradients enabled, nonzero
 cutoff, no bond cap or explicit fixed-rank QR. Compare normalized overlaps
@@ -1661,7 +1665,9 @@ python -m benchmarks.mps_forward_parity --output first.json
 python -m benchmarks.mps_forward_parity --baseline first.json --output repeat.json
 ```
 
-The script selects its own MPS flags. It compares prebuilt complex64 gates
+Use `--defaults` for a separate run with all MPS overrides cleared and
+generic matrix gates. This cannot be combined with native controls.
+Without that switch the script selects its own MPS flags. It compares prebuilt complex64 gates
 with cuTensorNet NetworkState MPS (gesvd, gesvdj, gesvdp). It times run_mps
 and compute_output_state with synchronization, excluding circuit creation,
 operator registration, validation and output conversion. The fixed suite
@@ -1683,6 +1689,12 @@ It adds other seeds, tighter caps, an odd bond cap and nonlocal gates under
 truncation. A missing or inaccurate case invalidates the entire suite's
 geometric mean. Regression comparisons require matching suites. Reports
 without a suite label refer to the original core suite.
+
+Use `--suite long` for two 512-site brickwork circuits and one 1024-site
+circuit at caps 16 and 32. This suite has its own eligibility and speed
+gates. Supply both `--long` and `--long-baseline` to
+`benchmarks.mps_forward_audit` to check it alongside core and stress.
+A report with tuning overrides cannot serve as a default-path baseline.
 
 The `fq_validation` fields describe the untimed check run. Peak delta is
 the PyTorch CUDA allocator high-water mark above live allocations just

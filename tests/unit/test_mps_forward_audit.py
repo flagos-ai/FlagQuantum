@@ -105,3 +105,19 @@ def test_invalid_evidence(report: dict[str, Any], bad: str) -> None:
         audit(report, base, "stress")
     with pytest.raises(ValueError):
         audit(base, report, "stress")
+
+
+def test_long_suite_is_separate(report: dict[str, Any]) -> None:
+    from benchmarks.mps_forward_parity import LONG
+
+    rows = report["results"][: len(LONG)]
+    for case, row in zip(LONG, rows, strict=True):
+        row.update(case=asdict(case), gates=len(gates_for(case)))
+    report.update(suite="long", results=rows, summary=summary(rows, LONG))
+    assert audit(report, report, "long")["passed"]
+    with pytest.raises(ValueError, match="invalid suite"):
+        audit(report, report, "core")
+    tuned = deepcopy(report)
+    tuned["flags"] = {"FQ_MPS_BALANCED_SVD": "auto"}
+    with pytest.raises(ValueError, match="flags"):
+        audit(report, tuned, "long")

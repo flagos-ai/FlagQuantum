@@ -199,3 +199,55 @@ def test_cx_representability_requires_independent_accuracy(depth):
     # Two solvers can agree with each other and still lose normalization.
     metrics = dict(norm2=1.00038, reference=0.999999996, strict=1.0)
     assert not qualifies({"gesvd": metrics, "fq": metrics}, "fq", case)
+
+
+@pytest.mark.parametrize("cap", [2, 3, 4])
+@torch.no_grad()
+def test_default_capped_forward_matches_independent_svd(
+    monkeypatch: pytest.MonkeyPatch, cap: int
+) -> None:
+    from benchmarks.mps_balanced_reference import balanced_sites
+
+    case = Case("brickwork", 8, 10, cap, 302)
+    gates = gates_for(case)
+    expected = flatten(balanced_sites(case, gates))
+    circuit = fq.Circuit(case.wires, dtype=torch.complex128)
+    for wires, gate in gates:
+        circuit.any(*wires, matrix=gate.cdouble(), name="prebuilt")
+    monkeypatch.delenv("FQ_MPS_BALANCED_SVD", raising=False)
+    monkeypatch.delenv("FQ_MPS_FIXED_RANK_QR", raising=False)
+    actual = run_mps(circuit, max_bond=cap).to_statevector().flatten()
+    torch.testing.assert_close(actual, expected, atol=1e-9, rtol=1e-9)
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "0")
+    legacy = run_mps(circuit, max_bond=cap).to_statevector().flatten()
+    assert not torch.allclose(legacy, expected)
+
+
+def test_default_balance_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.simulation.mps.models import MPSConfig
+    from flagquantum.simulation.mps.state import _balanced_forward
+
+    monkeypatch.delenv("FQ_MPS_BALANCED_SVD", raising=False)
+    monkeypatch.delenv("FQ_MPS_FIXED_RANK_QR", raising=False)
+    capped = MPSConfig(max_bond=4)
+    with torch.enable_grad():
+        assert not _balanced_forward(capped)
+    with torch.no_grad():
+        assert _balanced_forward(capped)
+        assert not _balanced_forward(capped, False)
+        assert not _balanced_forward(MPSConfig())
+        assert not _balanced_forward(MPSConfig(max_bond=4, cutoff=1e-7))
+        monkeypatch.setenv("FQ_MPS_FIXED_RANK_QR", "1")
+        assert not _balanced_forward(capped)
+
+
+@torch.no_grad()
+def test_default_full_rank_keeps_exact_split(monkeypatch: pytest.MonkeyPatch) -> None:
+    circuit = fq.Circuit(4, dtype=torch.complex128)
+    circuit.ry(0, theta=0.3).cx(0, 1)
+    monkeypatch.delenv("FQ_MPS_BALANCED_SVD", raising=False)
+    actual = run_mps(circuit, max_bond=2)
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "0")
+    expected = run_mps(circuit, max_bond=2)
+    for a, b in zip(actual.tensors, expected.tensors, strict=True):
+        torch.testing.assert_close(a, b)

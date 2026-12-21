@@ -60,8 +60,10 @@ The eager forward executor accepts an optional validated contiguous
 `site_ownership` plan. Use the same plan and environment on every rank.
 With an infinite rebalance threshold the ownership stays fixed. Under
 `torch.no_grad()` and the default unsupported gradient policy, capped
-zero-cutoff eager splits honor `FQ_MPS_BALANCED_SVD=1` or `auto` on local
-and cross-rank bonds. Compiled and gradient paths keep their existing policy.
+zero-cutoff eager splits default to `FQ_MPS_BALANCED_SVD=auto` on local
+and cross-rank bonds. All ranks check the same circuit before execution.
+Use `0` to restore the previous asymmetric convention, or `1` to force
+balanced splits. Compiled and gradient paths keep their existing policy.
 
 Run from the repository root with an initialized torchrun environment.
 

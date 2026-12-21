@@ -45,7 +45,7 @@ def _balanced_forward(config: MPSConfig, may_bind: bool = True) -> bool:
         and config.cutoff == 0
         and not _opt_in_environment_flag("FQ_MPS_FIXED_RANK_QR")
         and (
-            (mode := os.getenv("FQ_MPS_BALANCED_SVD")) == "1"
+            (mode := os.getenv("FQ_MPS_BALANCED_SVD", "auto")) == "1"
             or (mode == "auto" and may_bind)
         )
     )
