@@ -276,3 +276,29 @@ def test_parallel_retry_joins_failed_probe(monkeypatch):
     with pytest.raises(ArithmeticError, match="failed probe"):
         plan._attempt([])
     assert finished == {48, 96}
+
+
+@pytest.mark.parametrize("cut", ["left", "center"])
+@pytest.mark.parametrize("digits", [48, 96])
+def test_native_truncated_complex_rotations(cut, digits):
+    """Exercise repeated rotations, rectangular splits and nonzero discarded tails."""
+    from benchmarks.mps_balanced_reference import capped_sites
+    from benchmarks.mps_forward_parity import Case, fidelity, inner
+
+    library = os.getenv("FQ_TEST_NATIVE_PREFIX")
+    if not library:
+        pytest.skip("Set FQ_TEST_NATIVE_PREFIX to a trusted native build")
+    rng = torch.Generator().manual_seed(406)
+    case = Case("random", 5, 2, 3, 406)
+    gates = []
+    for wires in [(0, 1), (2, 3), (1, 2), (3, 4), (4, 1), (0, 4)]:
+        x = torch.randn(4, 4, dtype=torch.complex128, generator=rng)
+        gates.append((wires, torch.linalg.qr(x).Q))
+    expected = capped_sites(case, gates, digits=70)
+    state = native._run_native(
+        native._load(library), 5, gates, 3, len(gates), digits, route_cut=cut
+    )
+    actual = [t[0] for t in state.tensors]
+    assert any(t.discarded_weight > 1e-6 for t in state.truncation_records)
+    assert abs(1 - fidelity(actual, expected)) < 1e-10
+    assert abs(inner(actual, actual).real - inner(expected, expected).real) < 1e-10

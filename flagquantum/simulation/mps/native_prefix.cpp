@@ -50,14 +50,46 @@ template <int bits> struct Solver {
     for (auto &x : sites)
       x.at(0, 0) = Z(1);
   }
+  // Reuse fixed-precision scratch storage within one solve. Keep each
+  // product separate to preserve the order of the GMP arithmetic.
+  struct Scratch {
+    R x, y, real, imag;
+    void product(const Z &a, const Z &b, bool conjugate) {
+      mpf_mul(x.get_mpf_t(), a.r.get_mpf_t(), b.r.get_mpf_t());
+      mpf_mul(y.get_mpf_t(), a.i.get_mpf_t(), b.i.get_mpf_t());
+      if (conjugate)
+        mpf_add(real.get_mpf_t(), x.get_mpf_t(), y.get_mpf_t());
+      else
+        mpf_sub(real.get_mpf_t(), x.get_mpf_t(), y.get_mpf_t());
+      mpf_mul(x.get_mpf_t(), a.r.get_mpf_t(), b.i.get_mpf_t());
+      mpf_mul(y.get_mpf_t(), a.i.get_mpf_t(), b.r.get_mpf_t());
+      if (conjugate)
+        mpf_sub(imag.get_mpf_t(), x.get_mpf_t(), y.get_mpf_t());
+      else
+        mpf_add(imag.get_mpf_t(), x.get_mpf_t(), y.get_mpf_t());
+    }
+    void accumulate(Z &sum, const Z &a, const Z &b, bool conjugate = false) {
+      product(a, b, conjugate);
+      sum.r += real;
+      sum.i += imag;
+    }
+    void mix(R &u, R &v, const R &q, const R &c, const R &s) {
+      mpf_mul(x.get_mpf_t(), u.get_mpf_t(), s.get_mpf_t());
+      mpf_mul(y.get_mpf_t(), q.get_mpf_t(), c.get_mpf_t());
+      mpf_add(v.get_mpf_t(), x.get_mpf_t(), y.get_mpf_t());
+      mpf_mul(x.get_mpf_t(), u.get_mpf_t(), c.get_mpf_t());
+      mpf_mul(y.get_mpf_t(), q.get_mpf_t(), s.get_mpf_t());
+      mpf_sub(u.get_mpf_t(), x.get_mpf_t(), y.get_mpf_t());
+    }
+  } scratch;
   void rotate(M &x, int a, int b, const R &c, const R &s, const Z &phase) {
     for (int j = 0; j < x.h; j++) {
       auto &u = x.at(j, a), &v = x.at(j, b);
       if (u.zero() && v.zero())
         continue;
-      Z p = u, q = v * phase;
-      u = p * c - q * s;
-      v = p * s + q * c;
+      scratch.product(v, phase, false);
+      scratch.mix(u.r, v.r, scratch.real, c, s);
+      scratch.mix(u.i, v.i, scratch.imag, c, s);
     }
   }
   std::pair<M, M> split(M x) {
@@ -76,18 +108,24 @@ template <int bits> struct Solver {
     // All nonzero column norms remain eligible, however small.
     R limit = eps * eps * scale;
     std::vector<R> norms(n);
+    auto refresh = [&](int col) {
+      auto &value = norms[col];
+      mpf_set_ui(value.get_mpf_t(), 0);
+      for (int j = 0; j < x.h; j++)
+        value += x.at(j, col).norm();
+    };
+    for (int col = 0; col < n; col++)
+      refresh(col);
     for (int it = 0; it < 60; it++) {
       bool changed = false;
       for (int a = 0; a < n; a++)
         for (int b = a + 1; b < n; b++) {
-          R aa = 0, bb = 0;
+          const R &aa = norms[a], &bb = norms[b];
           Z dot;
           for (int j = 0; j < x.h; j++) {
             auto &u = x.at(j, a), &w = x.at(j, b);
-            aa += u.norm();
-            bb += w.norm();
             if (!u.zero() && !w.zero())
-              dot = dot + u.conj() * w;
+              scratch.accumulate(dot, u, w, true);
           }
           R g2 = dot.norm();
           if (g2 <= limit * (aa + bb))
@@ -98,6 +136,10 @@ template <int bits> struct Solver {
           Z phase = dot.conj() * R(1 / g);
           rotate(x, a, b, c, s, phase);
           rotate(v, a, b, c, s, phase);
+          // Only these columns changed. Recompute from the actual entries
+          // instead of updating the norms by a rounded rotation formula.
+          refresh(a);
+          refresh(b);
           changed = true;
         }
       if (!changed)
@@ -107,9 +149,6 @@ template <int bits> struct Solver {
     }
     std::vector<int> ix(n);
     std::iota(ix.begin(), ix.end(), 0);
-    for (int a = 0; a < n; a++)
-      for (int j = 0; j < x.h; j++)
-        norms[a] += x.at(j, a).norm();
     std::stable_sort(ix.begin(), ix.end(),
                      [&](int a, int b) { return norms[a] > norms[b]; });
     R loss = 0;
@@ -143,7 +182,7 @@ template <int bits> struct Solver {
             for (int q = 0; q < 2; q++) {
               auto &u = a.at(2 * j + p, t), &v = b.at(2 * t + q, k);
               if (!u.zero() && !v.zero())
-                pair[2 * p + q] = pair[2 * p + q] + u * v;
+                scratch.accumulate(pair[2 * p + q], u, v);
             }
         int flip[] = {0, 2, 1, 3};
         for (int p = 0; p < 4; p++) {
@@ -155,7 +194,7 @@ template <int bits> struct Solver {
               auto &f =
                   op[4 * (reverse ? flip[p] : p) + (reverse ? flip[q] : q)];
               if (!f.zero())
-                z = z + f * pair[q];
+                scratch.accumulate(z, f, pair[q]);
             }
         }
       }
