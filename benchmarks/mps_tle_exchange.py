@@ -1,4 +1,4 @@
-"""Diagnostic only. Node-local TLE + FlagCX with NCCL on cross-node links."""
+"""Diagnostic only. Node-local TLE + FlagCX with NCCL or FlagCX across nodes."""
 
 import json
 import os
@@ -14,6 +14,7 @@ import triton.experimental.tle.language as tle
 import triton.language as tl
 from triton.experimental.tle.language import communication as comm
 
+from benchmarks.mps_flagcx_bridge import PROBE_LENGTHS, open_bridge
 from benchmarks.mps_sharded_forward import Case, measure
 from flagquantum.runtime.executors.mps import transport as p2p
 from flagquantum.runtime.executors.mps.metadata_transport import (
@@ -221,17 +222,33 @@ def main() -> None:
         or local != rank % width
     ):
         raise ValueError("Requires contiguous uniform rank layout")
+    cross = os.environ.get("MPS_FLAGCX_BRIDGE") == "1"
     torch.cuda.set_device(local)
     device = torch.device("cuda", local)
     dist.init_process_group("nccl", device_id=device, timeout=timedelta(seconds=120))
     from flagquantum.runtime.executors.mps.metadata_transport import all_gather_json
 
-    hosts = all_gather_json(dict(host=socket.gethostname(), device=local))
+    hosts = all_gather_json(
+        dict(
+            host=socket.gethostname(),
+            device=local,
+            cross=cross,
+            frozen=frozen,
+            polar=polar,
+        )
+    )
     if len({v["host"] for v in hosts}) != world // width or any(
         v["device"] != i % width or v["host"] != hosts[(i // width) * width]["host"]
         for i, v in enumerate(hosts)
     ):
         raise RuntimeError("Unexpected node mapping")
+    if any(
+        v["cross"] != cross or v["polar"] != polar or v["frozen"] != frozen
+        for v in hosts
+    ):
+        raise RuntimeError("Inconsistent exchange settings")
+    if cross and (world != 2 * width or polar or not frozen):
+        raise ValueError("FlagCX bridge requires two hosts and frozen receive trials")
     # FlagTree 0.7.0 normally initializes a world-wide communicator itself.
     # Use one independent ID per host, retaining the global NCCL group.
     if comm._init_communicator_:
@@ -266,9 +283,11 @@ def main() -> None:
     protocols = (
         ((fused, False), (push, False), (push, True))
         if delayed
-        else ((fused, False), (push, False))
-        if polar
-        else ((transfer, False), (fused, False))
+        else (
+            ((fused, False), (push, False))
+            if polar
+            else ((transfer, False), (fused, False))
+        )
     )
     for p in sorted(peers):
         for recv in (False, True):
@@ -371,7 +390,9 @@ def main() -> None:
     for k in list(os.environ):
         if k.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[k]
-    for key in "PLANNED_EXCHANGE STRUCTURAL_RANK SHARD_BUCKETS SHARD_STREAMS BOUNDARY_BUCKETS SHARD_SVD_STATS FUSED_REPORT CHAIN_GRAPHS FAST_SWEEP NARROW_SWEEP LONG_SWEEP DEFERRED_SWEEP".split():
+    for (
+        key
+    ) in "PLANNED_EXCHANGE STRUCTURAL_RANK SHARD_BUCKETS SHARD_STREAMS BOUNDARY_BUCKETS SHARD_SVD_STATS FUSED_REPORT CHAIN_GRAPHS FAST_SWEEP NARROW_SWEEP LONG_SWEEP DEFERRED_SWEEP".split():
         os.environ["FQ_MPS_" + key] = "1"
     os.environ["FQ_TRITON_MPS_SHARDED"] = "1"
     out = []
@@ -412,7 +433,11 @@ def main() -> None:
         os.environ["FQ_MPS_EARLY_TRANSFER"] = "1"
     if pipeline:
         os.environ["FQ_MPS_POLAR_PIPELINE"] = "1"
+    bridge = None
     try:
+        if cross:
+            order = ("overlap", "hybrid", "flagcx", "flagcx", "hybrid", "overlap")
+            bridge = open_bridge(fx, width, device)
         for spec in cases:
             for index, mode in enumerate(order):
                 seed = spec[-1] ^ int(trial and index >= 3)
@@ -422,6 +447,15 @@ def main() -> None:
                 if mode in ("push", "async"):
                     kernel = push
                 start = sum(epochs.values())
+                exchange = (
+                    route
+                    if mode in ("hybrid", "fused", "pull", "push", "async", "flagcx")
+                    else None
+                )
+                if bridge is not None:
+                    bridge.counters = [0, 0, 0, 0]
+                    if mode == "flagcx":
+                        exchange = bridge.attach(route)
                 with (
                     _reuse_forward_reports() if delayed else nullcontext(),
                     _forward_report_stats(packed=True) if trial else nullcontext(),
@@ -435,9 +469,7 @@ def main() -> None:
                         waves=True,
                         inward=True,
                         stream_ordered=True,
-                        local_exchange=route
-                        if mode in ("hybrid", "fused", "pull", "push", "async")
-                        else None,
+                        local_exchange=exchange,
                         exact_controls=trial,
                         overlap=trial and mode != "scheduled",
                         check_cuquantum=trial,
@@ -451,6 +483,15 @@ def main() -> None:
                     drain()
                 calls = torch.tensor(sum(epochs.values()) - start, device=device)
                 dist.all_reduce(calls)
+                if cross:
+                    counters = all_gather_json(
+                        bridge.counters if bridge else [0, 0, 0, 0]
+                    )
+                    if row is not None:
+                        row.update(
+                            flagcx_probe_steps=len(PROBE_LENGTHS),
+                            flagcx_rank_traffic=counters,
+                        )
                 if rank == 0:
                     print(
                         "MPS",
@@ -477,7 +518,11 @@ def main() -> None:
                 if not ok.item():
                     raise ValueError("MPS accuracy or ownership failed")
     finally:
-        tle.cleanup_communicator()
+        try:
+            if bridge is not None:
+                bridge.close()
+        finally:
+            tle.cleanup_communicator()
 
 
 if __name__ == "__main__":

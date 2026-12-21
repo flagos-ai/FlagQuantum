@@ -32,7 +32,7 @@ def _p2p_state() -> str:
 
 
 class _LocalExchange(NamedTuple):
-    """Diagnostic replacement for single, stream-ordered local peer transfers.
+    """Diagnostic replacement for single, stream-ordered peer transfers.
 
     Both endpoints must agree on the global peer set for each link. Submit
     must enqueue the transfer on the current stream before returning. Finish
@@ -43,6 +43,7 @@ class _LocalExchange(NamedTuple):
     submit: Callable[[torch.Tensor, int, bool], None]
     finish: Callable[[], None]
     receive_stream: torch.cuda.Stream | None = None
+    remote_peers: frozenset[int] = frozenset()
 
 
 _LOCAL_EXCHANGE: ContextVar[_LocalExchange | None] = ContextVar(
@@ -171,6 +172,7 @@ def _enqueue_planned(
             raise RuntimeError("Local exchange requires one planned operation")
         op = operations[0]
         if op.peer in local.peers:
+            scope = "remote" if op.peer in local.remote_peers else "local"
             if op.op not in (dist.isend, dist.irecv):
                 raise RuntimeError("Unsupported local exchange operation")
             if overlap_work is None:
@@ -179,11 +181,11 @@ def _enqueue_planned(
                 if op.op != dist.irecv:
                     raise RuntimeError("Local overlap requires a receive")
                 _overlap_local_receive(local, op.tensor, op.peer, overlap_work)
-                _MPS_P2P_STATS["local_overlap_count"] += 1
+                _MPS_P2P_STATS[f"{scope}_overlap_count"] += 1
             _MPS_P2P_STATS["physical_message_count"] += 1
             _MPS_P2P_STATS["stream_ordered_count"] += 1
-            _MPS_P2P_STATS["local_exchange_count"] += 1
-            _MPS_P2P_STATS["local_exchange_bytes"] += (
+            _MPS_P2P_STATS[f"{scope}_exchange_count"] += 1
+            _MPS_P2P_STATS[f"{scope}_exchange_bytes"] += (
                 op.tensor.numel() * op.tensor.element_size()
             )
             return True
@@ -303,8 +305,11 @@ _MPS_P2P_STATS: dict[str, float | int] = {
     "deferred_send_count": 0,
     "direct_message_count": 0,
     "local_exchange_count": 0,
+    "remote_exchange_count": 0,
     "local_overlap_count": 0,
+    "remote_overlap_count": 0,
     "local_exchange_bytes": 0,
+    "remote_exchange_bytes": 0,
     "physical_message_count": 0,
     "stream_ordered_count": 0,
     "logical_tensor_count": 0,

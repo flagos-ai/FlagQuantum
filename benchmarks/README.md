@@ -995,3 +995,49 @@ reports the mean of the two B block rank maxima for route construction.
 Traffic sums one forward per circuit per route, including canonicalization
 and excluding descriptors and collectives. This experiment does not certify
 GPU scaling, truncated circuits or a production routing default.
+
+### Experimental FlagCX cross-host MPS bridge
+
+Run only in fresh workers with FlagTree 0.7.0 (including its TLE and
+FlagCX libraries), CUDA peer access and cuQuantum available on rank zero.
+Use two hosts with the same number of visible GPUs per host (2, 4 or 8).
+Set `NODE_RANK` to 0 or 1 and `MASTER_ADDR` to the rank-zero host. Use a
+new result path. Bound the whole job externally because native FlagCX
+calls are outside the NCCL process group watchdog.
+
+```bash
+export FLAGCX_USE_HETERO_COMM=1 FLAGCX_MEM_ENABLE=1 FLAGCX_VMM_ENABLE=0
+export RECEIVE_STREAM=1 RECEIVE_STREAM_FROZEN=1 MPS_FLAGCX_BRIDGE=1
+export RESULT_FILE="$PWD/bridge.json"
+timeout -k 15 1200 python -m torch.distributed.run --nnodes=2 \
+  --nproc-per-node=8 --node-rank="$NODE_RANK" --master-addr="$MASTER_ADDR" \
+  --master-port=29412 -m benchmarks.mps_tle_exchange
+```
+
+Audit the rank-zero output on a machine with the project and PyTorch installed.
+
+```bash
+python - <<'PY'
+import json
+from pathlib import Path
+from benchmarks.mps_tle_audit import check_flagcx_bridge
+print(json.dumps(check_flagcx_bridge(json.loads(Path("bridge.json").read_text())), indent=2))
+PY
+```
+
+Each frozen 1024-site brickwork input uses depth 10 and bond cap 16.
+Seed 302 runs NCCL with overlap, TLE with cross-host NCCL, then TLE
+with cross-host FlagCX. Seed 303 reverses that order. Each mode runs
+one warmup and 27 timed forwards. The audit uses the slowest worker
+per iteration and reports median, nearest-rank P90 and geometric means
+of paired median ratios. Keep failures and partial runs out of speedups.
+
+Only the two ranks adjacent to the host boundary join the extra FlagCX
+communicator. They exercise 32 bidirectional probe steps before timing.
+The trial replaces planned contiguous complex64 payloads up to 64 KiB.
+Stream drains are timed. NCCL still handles collectives and validation.
+The audit compares the per-rank FlagCX send count, sent bytes, receive
+count and received bytes against the ownership data for all 28 passes.
+The API counters establish calls at the wrapper boundary only. They do
+not identify which underlying network plugin or hardware path FlagCX
+used. These diagnostics cannot certify scaling or change the default.

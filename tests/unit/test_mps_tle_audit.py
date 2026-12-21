@@ -335,9 +335,9 @@ def test_async_publications(forecast: bool) -> None:
                 host_token="0",
                 device_token=str(i),
                 sites=list(range(64 * i, 64 * (i + 1))),
-                sends_by_peer={}
-                if i == 4
-                else {str(i + 1 if i < 4 else i - 1): [1, 8192]},
+                sends_by_peer=(
+                    {} if i == 4 else {str(i + 1 if i < 4 else i - 1): [1, 8192]}
+                ),
                 packed_decodes=224,
                 report_decoder_calls=224,
                 report_decoder_hits=216,
@@ -420,3 +420,54 @@ def test_receive_trial_authenticates_each_seed_and_gpu_comparison() -> None:
     invalid[1]["cuquantum_mps"]["metrics"]["sharded"]["strict"] = 0.9
     with pytest.raises(ValueError, match="cuQuantum"):
         check_receive_stream(invalid)
+
+
+def test_flagcx_bridge_matched_frozen_endpoints() -> None:
+    from copy import deepcopy
+
+    from benchmarks.mps_forward_parity import Case
+    from benchmarks.mps_frozen_inputs import sharded_gates
+    from benchmarks.mps_tle_audit import check_flagcx_bridge, check_receive_stream
+
+    rows = _receive_rows()
+    for start in (0, 3):
+        _, meta = sharded_gates(Case("brickwork", 1024, 10, 16, 302 + start // 3))
+        rows[start + 1] = deepcopy(rows[2 if start == 0 else 3])
+        for row in rows[start : start + 3]:
+            row.update(
+                **meta,
+                flagcx_probe_steps=32,
+                flagcx_rank_traffic=[[0] * 4 for _ in range(4)],
+            )
+            for rank in row["rank_ownership"]:
+                rank.update(meta)
+    for i in (2, 3):
+        row = rows[i]
+        row["planned_transport"] = "flagcx"
+        for j in (1, 2):
+            row["flagcx_rank_traffic"][j] = [28, 1792, 28, 1792]
+            row["rank_ownership"][j]["p2p"].update(
+                remote_exchange_count=2,
+                remote_exchange_bytes=128,
+                remote_overlap_count=1,
+            )
+    result = check_flagcx_bridge(rows)
+    assert result["combined_speedup"] == pytest.approx(1.25)
+    assert result["flagcx_incremental_speedup"] == 1
+    assert result["blocks"][2]["p90_ms"] == 4
+    with pytest.raises(ValueError):
+        check_receive_stream(rows)
+    for obj, key, value in (
+        (rows[2]["flagcx_rank_traffic"][2], 2, 27),
+        (rows[3]["flagcx_rank_traffic"][1], 1, 1791),
+        (rows[1]["flagcx_rank_traffic"][0], 0, 1),
+        (rows[2], "flagcx_probe_steps", 0),
+        (rows[2]["rank_ownership"][1]["p2p"], "remote_exchange_bytes", 64),
+        (rows[2]["rank_ownership"][2]["p2p"], "remote_overlap_count", 2),
+        (rows[2], "gate_sha256", "invalid"),
+    ):
+        old = obj[key]
+        obj[key] = value
+        with pytest.raises(ValueError):
+            check_flagcx_bridge(rows)
+        obj[key] = old

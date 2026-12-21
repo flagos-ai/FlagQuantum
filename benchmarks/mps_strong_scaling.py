@@ -344,6 +344,9 @@ def _check_exchange(
                 "local_exchange_count",
                 "local_exchange_bytes",
                 "local_overlap_count",
+                "remote_overlap_count",
+                "remote_exchange_count",
+                "remote_exchange_bytes",
             )
         ):
             raise ValueError("Diagnostic local exchange cannot certify NCCL scaling")

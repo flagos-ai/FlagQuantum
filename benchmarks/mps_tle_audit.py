@@ -16,6 +16,7 @@ def _traffic(
     stream_trial: bool = False,
     polar: bool = False,
     delayed: bool = False,
+    bridge: bool = False,
 ) -> list[list[int]]:
     ranks = b["rank_ownership"]
     w = b["world_size"]
@@ -27,6 +28,8 @@ def _traffic(
         modes = {"nccl": 27, "pull": 27, "push": 27}
     if delayed:
         modes = {"nccl": 27, "push": 27, "async": 27}
+    if bridge:
+        modes = {"overlap": 27, "hybrid": 27, "flagcx": 27}
     mode = b["planned_transport"]
     _require(
         mode in modes
@@ -34,7 +37,7 @@ def _traffic(
         and b["window_bytes_per_rank"] == (131328 if polar else 65792)
     )
     n = modes[mode]
-    hybrid = mode in ("hybrid", "fused", "pull", "push", "async")
+    hybrid = mode in ("flagcx", "hybrid", "fused", "pull", "push", "async")
     _require(
         all(
             b[k] is True
@@ -134,6 +137,30 @@ def _traffic(
             (p["local_exchange_count"], p["local_exchange_bytes"])
             == (local[i], size[i])
         )
+    remote = [[0, 0, 0, 0] for _ in ranks]
+    if bridge:
+        _require(w == 2 * width and b["flagcx_probe_steps"] == 32 and traffic[1][0] > 0)
+        if mode == "flagcx":
+            for src, dst in ((width - 1, width), (width, width - 1)):
+                sent, payload = ranks[src]["sends_by_peer"][str(dst)]
+                remote[src][:2] = [sent, payload]
+                remote[dst][2:] = [sent, payload]
+        expected = [[v * (1 + n) for v in item] for item in remote]
+        _require(
+            b["flagcx_rank_traffic"] == expected
+            and all(type(x) is int for item in b["flagcx_rank_traffic"] for x in item)
+        )
+    else:
+        _require("flagcx_rank_traffic" not in b and "flagcx_probe_steps" not in b)
+    for rank, (sent, size_out, received, size_in) in zip(ranks, remote, strict=True):
+        stats = rank["p2p"]
+        for key, value in (
+            ("remote_exchange_count", sent + received),
+            ("remote_exchange_bytes", size_out + size_in),
+        ):
+            _require(type(stats.get(key, 0)) is int and stats.get(key, 0) == value)
+        overlaps = stats.get("remote_overlap_count", 0)
+        _require(type(overlaps) is int and 0 <= overlaps <= received)
     _require(sum(local) * (1 + n) == b["all_rank_tle_calls"])
     _require(
         b["samples_ms"]
@@ -204,6 +231,42 @@ def compare(rows: list[dict[str, Any]]) -> tuple[list[list[int]], list[float]]:
 
 def check_receive_stream(rows: list[dict[str, Any]]) -> list[int]:
     """Audit paired NCCL and TLE trials. Return local overlapped receives per final pass."""
+    return _receive(rows, bridge=False)
+
+
+def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Verify both seeds and report the slowest-rank median and nearest-rank P90."""
+    from statistics import geometric_mean
+
+    _receive(rows, bridge=True)
+    blocks = []
+    for row in rows:
+        samples = sorted(row["samples_ms"])
+        blocks.append(
+            dict(
+                seed=row["case"]["seed"],
+                mode=row["planned_transport"],
+                median_ms=median(samples),
+                p90_ms=samples[24],
+            )
+        )
+
+    def ratio(a: int, b: int) -> float:
+        return geometric_mean(
+            blocks[i]["median_ms"] / blocks[j]["median_ms"]
+            for i, j in ((a, b), (5 - a, 5 - b))
+        )
+
+    return dict(
+        blocks=blocks,
+        tle_speedup=ratio(0, 1),
+        flagcx_incremental_speedup=ratio(1, 2),
+        combined_speedup=ratio(0, 2),
+        diagnostic_only=True,
+    )
+
+
+def _receive(rows: list[dict[str, Any]], *, bridge: bool) -> list[int]:
     from dataclasses import asdict
 
     from benchmarks.mps_frozen_inputs import audit_sharded_inputs
@@ -220,12 +283,13 @@ def check_receive_stream(rows: list[dict[str, Any]]) -> list[int]:
     for i, row in enumerate(rows):
         case = Case("brickwork", 1024, 10, 16, 302 + i // 3)
         _require(row["case"] == asdict(case))
-        audit_sharded_inputs(case, row, rows[0], same_case=False)
+        gates = audit_sharded_inputs(case, row, rows[0], same_case=False)
+        _require(not bridge or gates is not None)
         _check_cuquantum(row, case, version)
         _check_balanced_reference(row, case)
         _check_packed_reports(row, row["world_size"], True)
         _check_schedule(row, True)
-    return _paired(rows, polar=False)
+    return _paired(rows, polar=False, bridge=bridge)
 
 
 def check_polar_exchange(rows: list[dict[str, Any]]) -> list[int]:
@@ -313,9 +377,15 @@ def _check_polar(rows: list[dict[str, Any]], *, forecast: bool | None) -> list[i
 
 
 def _paired(
-    rows: list[dict[str, Any]], *, polar: bool, delayed: bool = False
+    rows: list[dict[str, Any]],
+    *,
+    polar: bool,
+    delayed: bool = False,
+    bridge: bool = False,
 ) -> list[int]:
     modes = ["nccl", "pull", "push"] if polar else ["overlap", "scheduled", "hybrid"]
+    if bridge:
+        modes = ["overlap", "hybrid", "flagcx"]
     if delayed:
         modes = ["nccl", "push", "async"]
     _require([r["planned_transport"] for r in rows] == modes + modes[::-1])
@@ -361,7 +431,9 @@ def _paired(
             "packed_forward_reports",
         ):
             _require(row[key] is True)
-        current = _traffic(row, stream_trial=True, polar=polar, delayed=delayed)
+        current = _traffic(
+            row, stream_trial=True, polar=polar, delayed=delayed, bridge=bridge
+        )
         if traffic is None:
             traffic = current
         _require(current == traffic)
