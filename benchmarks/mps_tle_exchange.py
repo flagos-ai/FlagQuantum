@@ -179,6 +179,9 @@ def main() -> None:
     rank = int(os.environ["RANK"])
     world = int(os.environ["WORLD_SIZE"])
     pipeline = os.environ.get("POLAR_EXCHANGE_PIPELINE") == "1"
+    early = os.environ.get("POLAR_EXCHANGE_EARLY") == "1"
+    if early and not pipeline:
+        raise ValueError("Early transfer requires the polar pipeline")
     if pipeline and not (polar and width == 8 and world == 16):
         raise ValueError(
             "Pipeline comparison requires POLAR_EXCHANGE and two 8-GPU nodes"
@@ -347,6 +350,8 @@ def main() -> None:
         order = ("nccl", "pull", "push", "push", "pull", "nccl")
         for key in ("POLAR_SWEEP", "LONG_POLAR", "EXPANSION_BUCKETS"):
             os.environ["FQ_MPS_" + key] = "1"
+    if early:
+        os.environ["FQ_MPS_EARLY_TRANSFER"] = "1"
     if pipeline:
         os.environ["FQ_MPS_POLAR_PIPELINE"] = "1"
     try:
@@ -395,6 +400,7 @@ def main() -> None:
                     )
                     row.update(
                         planned_transport=mode,
+                        early_transfer=early,
                         link_checks_per_edge=64 if polar else 32,
                         all_rank_tle_calls=calls.item(),
                         diagnostic_only=True,

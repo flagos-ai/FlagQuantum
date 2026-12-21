@@ -73,6 +73,14 @@ def _prefix_chain(
     sites: list[torch.Tensor], *, right: bool, polar: bool = False
 ) -> _Outputs:
     """Propagate prefix metrics and factor all of them in one batch."""
+    return _finish_prefix(
+        *_prefix_factors(sites, right=right), right=right, polar=polar
+    )
+
+
+def _prefix_factors(
+    sites: list[torch.Tensor], *, right: bool
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     n = sites[0].shape[1]
     batch = torch.cat(sites)
     if right:
@@ -97,6 +105,14 @@ def _prefix_chain(
     )
     ok = finite & (info == 0).all()
     upper = torch.where(ok, factors, eye)
+    return x, upper, ok
+
+
+def _finish_prefix(
+    x: torch.Tensor, upper: torch.Tensor, ok: torch.Tensor, *, right: bool, polar: bool
+) -> _Outputs:
+    n = x.shape[1]
+    eye = torch.eye(n, device=x.device, dtype=x.dtype)
     inputs = torch.cat(
         (x[:1], (upper[:-1] @ x[1:].reshape(-1, n, 2 * n)).reshape(-1, n, 2, n))
     ).reshape(-1, 2 * n, n)

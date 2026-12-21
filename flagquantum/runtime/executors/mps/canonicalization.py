@@ -26,6 +26,7 @@ from ....simulation.mps.canonicalization import (
     local_mixed_canonical_residual,
     mps_center_norms,
 )
+from ....simulation.mps.early_transfer import try_early_transfer
 from ....simulation.mps.rank_local import tensor_nbytes
 from .exchange import ForwardExchange
 from .metadata_transport import _gather_metadata_rows
@@ -163,6 +164,29 @@ def _steps(
                     break
                 run.append(wire)
         size = max(1, len(run))
+        if (
+            polar
+            and checks is not None
+            and size >= 2
+            and fast
+            and run[-1] + wires.step not in local
+            and _opt_in_environment_flag("FQ_MPS_EARLY_TRANSFER")
+        ):
+            pending = try_early_transfer([local[w] for w in run], right=wires.step < 0)
+            if pending is not None:
+                # The boundary step only sends the transfer. Keep the original
+                # site until the generator resumes to finish the local solve.
+                site = local[run[-1]]
+                yield (
+                    run[-1],
+                    (site, pending.transfer),
+                    (size - 1) * tensor_nbytes(site),
+                )
+                sites, valid = pending.finish()
+                checks.append(valid)
+                local.update(zip(run, sites, strict=True))
+                offset += size
+                continue
         result = (
             try_canonical_chain(
                 [local[w] for w in run],

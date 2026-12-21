@@ -70,6 +70,7 @@ from flagquantum.runtime.executors.mps.transport import (
 from flagquantum.simulation.kernels.dispatch import _opt_in_environment_flag
 from flagquantum.simulation.mps import run_mps
 from flagquantum.simulation.mps.canonical_chain import chain_replays
+from flagquantum.simulation.mps.early_transfer import early_replays
 from flagquantum.simulation.mps.factorization import (
     mps_svd_fallback_stats,
     reset_mps_svd_fallback_stats,
@@ -525,6 +526,7 @@ def measure(
         reset_mps_svd_fallback_stats()
         before_stats = shard_svd_diagnostics()
         replay_start = chain_replays()
+        early_start = early_replays()
         marks.clear()
         dist.barrier()
         start = time.perf_counter()
@@ -583,7 +585,11 @@ def measure(
                 else 0,
                 report_decoder_calls=decoder.calls if decoder else 0,
                 report_decoder_hits=decoder.hits if decoder else 0,
-                chain_replays=chain_replays() - replay_start,
+                chain_replays=chain_replays()
+                - replay_start
+                + early_replays()
+                - early_start,
+                early_transfers=early_replays() - early_start,
                 host_phases_ms=phases,
                 neighbor_setup_seconds=setup,
                 local_rank=int(

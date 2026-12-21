@@ -283,6 +283,18 @@ set `FQ_MPS_POLAR_PIPELINE=1` on all ranks. The trial avoids a host read
 of the decision at each rank boundary. A retry still uses polar refinement,
 with the usual short-group and QR fallbacks.
 
+For an experimental split of the polar pipeline, set
+`FQ_MPS_EARLY_TRANSFER=1` on all ranks. At a width-32 outgoing boundary,
+the first CUDA graph computes the prefix factors and submits the rounded
+transfer before the second graph solves the local isometries. Only the
+trial sweep uses this split. An invalid Cholesky factor or conversion
+overflow sends a zero placeholder. A late reconstruction failure rejects
+all dependent work through the same collective retry. The split requires
+two to 64 sites and a default CUDA stream. A full split-graph cache falls
+back to the regular sweep. The last iteration records early transfers per
+rank. In the two-node TLE diagnostic use `POLAR_EXCHANGE_EARLY=1` with
+`POLAR_EXCHANGE=1` and `POLAR_EXCHANGE_PIPELINE=1`.
+
 For an independent comparison, start with a version 3 exact placement plan
 calibrated with deferred sweeps enabled and the polar pipeline disabled.
 Use the same cases, hardware, modes and balanced reference. Supply
