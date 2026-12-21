@@ -1636,3 +1636,27 @@ are timed. The ordinary guard can also use CPU precision retries. The audit veri
 the previously established cut, compares the new result with the ordinary
 guard within tolerance and checks each output against the independent
 capped reference. Ordinary retries still require identical tensors.
+
+### Checking small Jacobi tails with both graph trajectories
+
+Add `--screen-tails` to both resident commands to opt in. This switch
+is independent of `--controls` and `--native-library`. In Python pass
+`screen_tails=True` to DualGraph or NativePrefixGraph. Existing callers
+retain the original local rejection rule.
+
+On the strict complex128 leg only, a split rejected solely by the local
+gap check can report status 2. It must have a positive gap, and both
+the square of the smallest kept singular value and total discarded
+weight must be at most 1e-12 times the input squared Frobenius norm.
+The Triton kernel still checks convergence and recovered energy. The
+factors and discarded weights are unchanged. Status 2 permits continuing
+the graph, including a lazy suffix. It is never sufficient to return
+the state. Every shadow split must pass the ordinary check. The final
+comparison requires normalized infidelity at most 2.5e-6 and absolute
+squared norm difference at most 2.5e-5. Failure invokes the usual guard.
+
+GraphReport.screened counts provisional splits for a completed dual
+probe. An early abort or skipped probe reports zero. The audit checks
+the protocol, count bounds and final decision, then checks saved states
+against independent capped references. The two trajectories can share
+errors. Keep validation and fallback costs in any performance comparison.

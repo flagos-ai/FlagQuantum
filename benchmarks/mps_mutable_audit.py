@@ -113,6 +113,30 @@ def job(data, variants):
     )
 
 
+def verify_screening(records, gates, enabled):
+    """Check that provisional splits reached a complete dual comparison."""
+    budget = sum(2 * abs(w[0] - w[1]) - 1 for w, _ in gates if len(w) == 2)
+    for _, _, k, _, report, _ in records:
+        if k != "graph":
+            continue
+        count = report.get("screened", None if enabled else 0)
+        require(type(count) is int and 0 <= count <= budget, "screened splits")
+        if count:
+            require(
+                enabled
+                and report.get("suffix_pending") is not True
+                and report["reason"] in ("accepted", "disagreement", "invalid"),
+                "screening policy",
+            )
+            if report["reason"] != "invalid":
+                require(
+                    report["invalid"] == 0
+                    and report["infidelity"] is not None
+                    and report["norm_delta"] is not None,
+                    "screening comparison",
+                )
+
+
 def verify_native(records, native):
     """Only a previous ordinary retry can establish a reusable route."""
     guard = {(j, v): r for j, v, k, _, r, _ in records if k == "guard"}
@@ -251,6 +275,7 @@ def audit(
     retry_interval=1,
     controls=False,
     native=False,
+    screen_tails=False,
 ):
     raw = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
@@ -283,6 +308,7 @@ def audit(
         data = torch.load(io.BytesIO(blob), weights_only=True, map_location="cpu")
         require(data["errors"] == row["errors"], "errors")
         inputs = variants(source)
+        require(data.get("screen_tails", False) is screen_tails, "screening mode")
         require(
             data.get("native", False) is native and (not native or routed),
             "native policy",
@@ -303,6 +329,7 @@ def audit(
         check_policy(data, inputs, early_check)
         if not data["errors"]:
             validate(data, case, inputs)
+            verify_screening(data["records"], inputs[0], screen_tails)
             verify_retries(data["records"], interval)
             verify_native(data["records"], native)
             if reference is not None:
@@ -366,6 +393,7 @@ def audit(
         control_speedup=mean if controls else None,
         controls=controls,
         native=native,
+        screen_tails=screen_tails,
         release_gate_allowed=False,
     )
 
@@ -379,6 +407,7 @@ if __name__ == "__main__":
     parser.add_argument("--retry-interval", type=int, default=1)
     parser.add_argument("--controls", action="store_true")
     parser.add_argument("--native", action="store_true")
+    parser.add_argument("--screen-tails", action="store_true")
     args = parser.parse_args()
     result = audit(
         args.folder,
@@ -387,6 +416,7 @@ if __name__ == "__main__":
         retry_interval=args.retry_interval,
         controls=args.controls,
         native=args.native,
+        screen_tails=args.screen_tails,
     )
     print(json.dumps(result, allow_nan=False))
     if (result["control_speedup" if args.controls else "strict_speedup"] or 0) < 1.5:

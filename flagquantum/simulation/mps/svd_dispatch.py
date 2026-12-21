@@ -35,7 +35,11 @@ class _Jacobi(Protocol):
     def __call__(self, x: torch.Tensor, rank: int) -> _BalancedSplit | None: ...
     @overload
     def __call__(
-        self, x: torch.Tensor, rank: int, *, device_report: Literal[True, "routing"]
+        self,
+        x: torch.Tensor,
+        rank: int,
+        *,
+        device_report: Literal[True, "routing", "screened"],
     ) -> _DeviceSplit | None: ...
 
 

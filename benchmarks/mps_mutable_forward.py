@@ -128,6 +128,7 @@ def capture_case(
     retry_interval=1,
     controls=False,
     native_library=None,
+    screen_tails=False,
 ):
     import cuquantum
 
@@ -168,6 +169,7 @@ def capture_case(
                     graph = factory(
                         circuits[1],
                         case.cap,
+                        screen_tails=screen_tails,
                         skip_rejected=retry_interval == 1,
                         retry_interval=retry_interval,
                         early_check=early_check,
@@ -228,6 +230,7 @@ def capture_case(
             errors=errors,
             builds=builds,
             control=spec,
+            screen_tails=screen_tails,
             native=native_library is not None,
             retry_interval=retry_interval,
             early_check=early_check,
@@ -254,6 +257,7 @@ def capture(
     retry_interval=1,
     controls=False,
     native_library=None,
+    screen_tails=False,
 ):
     if type(retry_interval) is not int or retry_interval < 1:
         raise ValueError("Expected positive retry interval")
@@ -271,6 +275,7 @@ def capture(
                 retry_interval=retry_interval,
                 controls=controls,
                 native_library=native_library,
+                screen_tails=screen_tails,
             )
             f.write(json.dumps(row) + "\n")
             f.flush()
@@ -285,6 +290,7 @@ if __name__ == "__main__":
     parser.add_argument("--retry-interval", type=int, default=1)
     parser.add_argument("--controls", action="store_true")
     parser.add_argument("--native-library", type=Path)
+    parser.add_argument("--screen-tails", action="store_true")
     args = parser.parse_args()
     capture(
         args.folder,
@@ -293,4 +299,5 @@ if __name__ == "__main__":
         retry_interval=args.retry_interval,
         controls=args.controls,
         native_library=args.native_library,
+        screen_tails=args.screen_tails,
     )

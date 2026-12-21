@@ -44,6 +44,7 @@ def _jacobi(
     height: tl.constexpr,
     transpose: tl.constexpr,
     roundoff: tl.constexpr = False,
+    screen: tl.constexpr = False,
 ) -> None:
     bond = tl.program_id(0)
     idx = tl.arange(0, size)
@@ -133,13 +134,25 @@ def _jacobi(
     # and 1/16 of the smallest retained singular value.
     separated_tail = (tail <= 1e-18 * energy) & (256.0 * tail <= last * last)
     # A tie across the cut makes the retained subspace ambiguous.
-    valid = valid & (
+    separated = (
         (rank >= tl.minimum(rows, cols))
         | (last - first > 1e-7 * tl.sqrt(energy))
         | ((height >= 32) & separated_tail)
         | (last <= 1e-12 * tl.sqrt(energy))
     )
-    tl.store(report + 3 * bond, valid.to(tl.float64))
+    status = (valid & separated).to(tl.float64)
+    if screen:
+        # A small positive gap alone cannot establish subspace stability.
+        # State 2 requires an independently validated end-to-end trajectory.
+        pending = (
+            valid
+            & ~separated
+            & (last > first)
+            & (last * last <= 1e-12 * energy)
+            & (tail <= 1e-12 * energy)
+        )
+        status = tl.where(pending, 2.0, status)
+    tl.store(report + 3 * bond, status)
     tl.store(report + 3 * bond + 1, last - first)
     tl.store(report + 3 * bond + 2, tail)
 
@@ -151,7 +164,7 @@ def balanced_jacobi(
     x: torch.Tensor,
     rank: int,
     *,
-    device_report: bool | Literal["routing"] = False,
+    device_report: bool | Literal["routing", "screened"] = False,
     roundoff: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, float, float] | _DeviceSplit | None:
     """Split a pair, optionally deferring exact-split validation for graph replay.
@@ -159,6 +172,8 @@ def balanced_jacobi(
     With device_report the caller must check the first report column on
     every replay before publishing either factor. Only the routing caller
     may request truncated reports and must account for every discarded tail.
+    Only the strict leg of a dual trajectory may request "screened".
+    Its status 2 requires a passing ordinary shadow and final overlap check.
     """
     if (
         not x.is_cuda
@@ -181,6 +196,10 @@ def balanced_jacobi(
         return None
 
     if device_report:
+        if device_report == "screened":
+            if roundoff or x.dtype != torch.complex128:
+                return None
+            return _launch_device(x, rank, screen=True)
         if device_report != "routing" and rank != min(x.shape[-2:]):
             return None
         return _launch_device(x, rank, roundoff=roundoff)
@@ -225,7 +244,7 @@ def balanced_jacobi_bucket(
 
 
 def _launch_device(
-    x: torch.Tensor, rank: int, *, roundoff: bool = False
+    x: torch.Tensor, rank: int, *, roundoff: bool = False, screen: bool = False
 ) -> _DeviceSplit:
     rows, cols = x.shape[-2:]
     bonds = x.shape[0]
@@ -262,6 +281,7 @@ def _launch_device(
             height,
             transpose,
             roundoff=roundoff,
+            screen=screen,
             num_warps=warps,
         )
         return left, right, info

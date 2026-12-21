@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import torch
@@ -27,6 +27,7 @@ class GraphReport:
     invalid: int
     infidelity: float | None
     norm_delta: float | None
+    screened: int = 0
 
 
 def _inputs(circuit: Any, cap: int) -> tuple[int, list[Gate]]:
@@ -72,10 +73,11 @@ def _checkpoint(wires: tuple[tuple[int, ...], ...]) -> int:
     return stop if count >= 128 and count - prefix >= 32 else 0
 
 
-def _invalid(reports: torch.Tensor) -> torch.Tensor:
-    valid = (
-        (reports[:, 0] == 1) & torch.isfinite(reports).all(dim=1) & (reports[:, 2] >= 0)
-    )
+def _invalid(reports: torch.Tensor, *, screen: bool = False) -> torch.Tensor:
+    eligible = reports[:, 0] == 1
+    if screen:
+        eligible = eligible | ((reports[:, 0] == 2) & (reports[:, 1] > 0))
+    valid = eligible & torch.isfinite(reports).all(dim=1) & (reports[:, 2] >= 0)
     return (~valid).sum().reshape(1)
 
 
@@ -91,6 +93,7 @@ def _trajectory(
     initial: list[torch.Tensor] | None = None,
     untouched: set[int] | None = None,
     start: int = 0,
+    screen: bool = False,
 ):
     sites = [zero] * n if initial is None else list(initial)
     free = (set(range(n)) if product else set()) if untouched is None else untouched
@@ -116,7 +119,11 @@ def _trajectory(
             pair = torch.einsum(
                 "ij,ljr->lir", op, pair.reshape(rows // 2, 4, cols // 2)
             )
-        res = solve(pair.reshape(1, rows, cols), rank, device_report="routing")
+        res = solve(
+            pair.reshape(1, rows, cols),
+            rank,
+            device_report="screened" if screen else "routing",
+        )
         if res is None:
             raise RuntimeError("Unsupported captured Jacobi split")
         left, right, report = res
@@ -208,10 +215,12 @@ class DualGraph:
         retry_interval: int = 1,
         early_check: bool = False,
         routed: bool = False,
+        screen_tails: bool = False,
     ):
         if type(retry_interval) is not int or retry_interval < 1:
             raise ValueError("retry_interval must be a positive integer")
         self._routed = routed
+        self._screen = screen_tails
         self._retry_interval = retry_interval
         self._failures = 0
         self._remaining = 0
@@ -276,10 +285,11 @@ class DualGraph:
                 True,
                 self._closure,
                 untouched=free,
+                screen=self._screen,
             )
             self._free = free
             self._prefix_splits = splits
-            return x, r, _invalid(r)
+            return x, r, _invalid(r, screen=self._screen)
 
         self._prefix_graph, self._prefix = _capture_graph(
             (self._packed, self._zero, *self._frame_buffers()), compute
@@ -309,6 +319,7 @@ class DualGraph:
                 initial=self._prefix[0] if self._stop else None,
                 untouched=self._free.copy() if self._stop else None,
                 start=self._stop,
+                screen=self._screen,
             )
             if self._stop:
                 r = torch.cat([self._prefix[1], r])
@@ -329,7 +340,12 @@ class DualGraph:
                 # Both trajectories share the frame, so their absolute overlap
                 # is invariant. Only the returned sites need to be restored.
                 x = [self._frame.restore @ site for site in x]
-            info = torch.cat([metrics, _invalid(torch.cat([r, s])), r[:, 2]])
+            if self._screen:
+                bad = _invalid(r, screen=True) + _invalid(s)
+                count = (r[:, 0] == 2).sum().reshape(1)
+                info = torch.cat([metrics, bad, r[:, 2], count])
+            else:
+                info = torch.cat([metrics, _invalid(torch.cat([r, s])), r[:, 2]])
             return torch.cat([t.reshape(-1) for t in x]), info
 
         self._graph, self._out = _capture_graph(frozen, compute)
@@ -395,6 +411,8 @@ class DualGraph:
             packed, info = self._out
             values = info.tolist()
             decision = _decision(values[:3], int(values[3]))
+            if self._screen:
+                decision = replace(decision, screened=int(values.pop()))
             if decision.reason != "accepted":
                 return self._reject(circuit, decision)
             self._failures = 0
