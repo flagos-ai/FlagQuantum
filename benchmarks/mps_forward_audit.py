@@ -45,6 +45,11 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
     if len(results) != len(cases):
         raise ValueError(f"{name} incomplete")
     rejected = {}
+    cycle = report["flags"].get("FQ_MPS_CYCLE_RANK", "0")
+    if cycle not in ("0", "1") or (
+        cycle == "1" and report.get("check_capped") is not True
+    ):
+        raise ValueError("Cycle rank requires independent capped evidence")
     for case, row in zip(cases, results, strict=True):
         if (
             row["case"] != asdict(case)
@@ -52,6 +57,18 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
             or row["gates"] != len(gates_for(case))
         ):
             raise ValueError(f"{case.name} invalid case or gate count")
+        # For the fixed suite only the capped QAOA cycle needs this
+        # reduction. The center and n-6 reverse SWAPs have width > 4.
+        validation = row.get("fq_validation", {})
+        active = (
+            cycle == "1"
+            and case.family == "qaoa"
+            and 4 < case.cap < 2 ** (case.wires // 2)
+        )
+        expected = case.wires - 5 if active else 0
+        splits = validation.get("cycle_splits", None if cycle == "1" else 0)
+        if type(splits) is not int or splits != expected:
+            raise ValueError(f"{case.name} incorrect cycle rank count")
         checks = row["metrics"]
         errors = row["errors"]
         if set(checks) & set(errors) or set(checks) | set(errors) != {"fq", *DRIVERS}:

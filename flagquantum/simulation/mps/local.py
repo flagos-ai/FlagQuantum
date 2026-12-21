@@ -12,9 +12,14 @@ from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from ..gate_matrix import gate_matrix
 from ..kernels.dispatch import _opt_in_environment_flag
 from ..matrices import ry_mat, rz_mat
-from .controlled import bridge_controlled_site, controlled_fits, expand_controlled_site
+from .controlled import (
+    bridge_controlled_site,
+    controlled_fits,
+    diagonal_cycle_closure,
+    expand_controlled_site,
+)
 from .models import CompiledMPSProgram
-from .state import MPSState
+from .state import MPSState, _balanced_forward
 from .training_policy import _training_mode
 from .training_rotations import _training_rotations
 
@@ -346,6 +351,18 @@ def run_local_mps(
         if not expand_controls and not product_swaps
         else set()
     )
+    closure = None
+    if (
+        not (expand_controls or product_swaps or inactive)
+        and _opt_in_environment_flag("FQ_MPS_CYCLE_RANK")
+        and mps.bsz == 1
+        and mps.config.max_bond is not None
+        and mps.config.max_bond > 4
+        and _balanced_forward(mps.config, mps._cap_may_bind)
+        and all(width == 1 for width in mps.bond_dims)
+        and not (mps.device.type == "cuda" and torch.cuda.is_current_stream_capturing())
+    ):
+        closure = diagonal_cycle_closure(instructions, mps.n_qubits)
     # Narrow basis programs can also carry a rank-one storage proof.
     # Leave ordinary narrow rotation and entangling workloads unchanged.
     basis_controls = mps.device.type == "cpu" and (
@@ -498,6 +515,13 @@ def run_local_mps(
                 matrices,
                 [min(instructions[index].wires) for index in group],
             )
+            continue
+        if group[0] == closure:
+            mps._cycle_rank = True
+            try:
+                mps.apply_instruction(instruction, parameter_bindings)
+            finally:
+                mps._cycle_rank = False
             continue
         if len(group) == 1:
             mps.apply_instruction(instruction, parameter_bindings)

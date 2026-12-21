@@ -645,3 +645,23 @@ A gate digest binds each comparison to the same ordered input matrices
 and wire indices. Failures remain in the results and prevent a complete
 suite speedup. Older reports lack the independent capped overlaps and
 cannot establish this additional accuracy claim.
+
+#### Diagonal cycle rank experiment
+
+Add `--cycle-rank` to the tuned `--check-capped` run to enable
+`FQ_MPS_CYCLE_RANK=1`. The local balanced forward may bound the bond
+width of one routed diagonal gate and its SWAPs by four. This requires
+a product input, a single batch element, zero cutoff, no gradients,
+a cap above four and a complete path of adjacent diagonal interactions
+before the first remote interaction closes that path. Single-site gates
+may precede the path. The route accepts native CZ, RZZ with explicit
+angles, and exactly diagonal prebuilt matrices. Checking prebuilt CUDA
+matrices may synchronize the host. The route is disabled during CUDA
+graph capture and when whole-program controlled expansion applies.
+
+The caller's cap stays in force on all subsequent gates. The
+`cycle_rank` truncation records include any numerical tail discarded
+at the structural bound. In the current fixed suites, only the capped
+QAOA case should record these splits. The audit checks this independently
+of the accuracy and timing checks. A better overlap with the independent
+reference alone does not qualify a result against cuQuantum.

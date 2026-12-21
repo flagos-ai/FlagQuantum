@@ -122,6 +122,10 @@ def controlled_fits(
             widths[cut] = 2 * widths.get(cut, 1)
             if widths[cut] > min(cap, 64):
                 return False
+    return bool(widths) and _diagonal_matrices(matrices)
+
+
+def _diagonal_matrices(matrices: list[torch.Tensor]) -> bool:
     if matrices:
         # One exact structural check for the batch. Never synchronize a
         # captured stream or materialize a host copy of a device matrix.
@@ -135,7 +139,62 @@ def controlled_fits(
         packed = torch.stack(matrices)
         if not torch.equal(packed, torch.diag_embed(packed.diagonal(dim1=-2, dim2=-1))):
             return False
-    return bool(widths)
+    return True
+
+
+def diagonal_cycle_closure(instructions: tuple[Instruction, ...], n: int) -> int | None:
+    """Find a diagonal path closed by its first remote two-site gate.
+
+    Starting with a product state, moving the two ends inward by SWAP
+    leaves each side of every cut a contiguous arc of the cycle (ignoring
+    untouched exterior sites). The same holds on the way back. At most
+    two diagonal factors cross any cut. Each is a sum of at most two
+    product operators, hence the state has Schmidt rank at most four.
+    A later mixer or another interaction invalidates this argument.
+    """
+    path: set[int] = set()
+    matrices: list[torch.Tensor] = []
+    for index, gate in enumerate(instructions):
+        if gate.metadata or gate.name in {"measure", "reset"}:
+            return None
+        if len(gate.wires) == 1 and not path:
+            continue
+        if len(gate.wires) != 2 or getattr(gate, "parameter_slots", ()):
+            return None
+        a, b = sorted(gate.wires)
+        if not 0 <= a < b < n:
+            return None
+        if gate.matrix is not None:
+            matrix = gate.matrix
+            if not (
+                gate.name == "prebuilt"
+                and not gate.params
+                and isinstance(matrix, torch.Tensor)
+                and matrix.shape == (4, 4)
+                and matrix.layout == torch.strided
+                and matrix.is_complex()
+            ):
+                return None
+            matrices.append(matrix)
+        elif not (
+            (gate.name == "cz" and not gate.params)
+            or (gate.name == "rzz" and set(gate.params) == {"theta"})
+        ):
+            return None
+        if b != a + 1:
+            # Only a chain of six or more sites can exceed width four.
+            if b - a >= 5 and path == set(range(a, b)) and _diagonal_matrices(matrices):
+                return index
+            return None
+        if a in path:
+            return None
+        path.add(a)
+    return None
+
+
+def cycle_split_config(config: MPSConfig) -> MPSConfig:
+    """Preserve all caller settings except the proven width bound."""
+    return _with_cap(config, 4)
 
 
 def bridge_controlled_site(site: torch.Tensor) -> torch.Tensor:

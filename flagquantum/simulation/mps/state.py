@@ -18,7 +18,7 @@ from ..matrices import gate_entry
 from ..statevector.operations import _apply_matrix
 from .canonical import move_orthogonality_center as _move_orthogonality_center
 from .canonical import sweep_center_left as _sweep_center_left
-from .controlled import controlled_split_config
+from .controlled import controlled_split_config, cycle_split_config
 from .factorization import (
     _discarded_weight,
     _select_rank,
@@ -76,6 +76,8 @@ class MPSState(MPSPlanningMixin):
         self.controlled_expansion_count = 0
         self._structural_rank = False
         self.structural_rank_count = 0
+        self._cycle_rank = False
+        self.cycle_rank_count = 0
         self.svd_gradient_method = "not_used"
         self.fixed_rank_qr_regions = 0
         self.spatial_two_site_bucket_count = 0
@@ -1344,7 +1346,10 @@ class MPSState(MPSPlanningMixin):
         matrix = theta.reshape(bsz, left_dim * 2, 2 * right_dim)
         balanced = _balanced_forward(self.config, self._cap_may_bind)
         split_config = self.config
-        if balanced and self._structural_rank:
+        if self._cycle_rank and min(left_dim, right_dim) > 2:
+            split_config = cycle_split_config(self.config)
+            self.cycle_rank_count += 1
+        elif balanced and self._structural_rank:
             split_config = controlled_split_config(
                 self.config, self.tensors[left_qubit].shape[3], left_dim, right_dim
             )
@@ -1375,7 +1380,9 @@ class MPSState(MPSPlanningMixin):
                     discarded_weight=discarded_weight,
                     max_bond=self.config.max_bond,
                     cutoff=self.config.cutoff,
-                    source="controlled_rank"
+                    source="cycle_rank"
+                    if self._cycle_rank and split_config is not self.config
+                    else "controlled_rank"
                     if split_config is not self.config
                     else "two_site",
                 )

@@ -187,3 +187,24 @@ def test_capped_checks_are_joint_and_cannot_be_dropped(report):
     del row["capped_norm2"]
     with pytest.raises(ValueError, match="capped"):
         audit(report, report, "stress")
+
+
+def test_cycle_evidence_requires_capped_check_and_actual_splits(report):
+    report["flags"]["FQ_MPS_CYCLE_RANK"] = "1"
+    with pytest.raises(ValueError, match="capped"):
+        audit(report, report, "stress")
+    report["check_capped"] = True
+    for row in report["results"]:
+        row["gate_sha256"] = "d" * 64
+        row["capped_norm2"] = 1.0
+        row["fq_validation"] = dict(
+            cycle_splits=7 if row["case"]["family"] == "qaoa" else 0
+        )
+        for metric in row["metrics"].values():
+            metric["capped"] = 1.0
+    assert audit(report, report, "stress")["passed"]
+    for index, count in ((-2, 0), (-2, 6), (-2, 7.0), (0, 1)):
+        invalid = deepcopy(report)
+        invalid["results"][index]["fq_validation"]["cycle_splits"] = count
+        with pytest.raises(ValueError, match="cycle rank"):
+            audit(invalid, report, "stress")

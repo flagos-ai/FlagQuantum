@@ -301,6 +301,7 @@ def test_capped_evaluation_excludes_common_scale_drift(monkeypatch):
             local_swap_count=0,
             controlled_expansion_count=0,
             structural_rank_count=0,
+            cycle_rank_count=0,
         ),
     )
 
