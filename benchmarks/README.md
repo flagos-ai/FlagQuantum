@@ -646,6 +646,30 @@ and wire indices. Failures remain in the results and prevent a complete
 suite speedup. Older reports lack the independent capped overlaps and
 cannot establish this additional accuracy claim.
 
+#### Exact remote-gate routing
+
+The supplemental `routing` suite contains 15 random circuits at depth
+eight with 8 through 12 qubits and seeds 933, 934 and 935. Each circuit
+has a fixed cap of 2 ** floor(n / 2) throughout the forward. The archive
+`fixtures/mps_routing_v1.zlib` fixes the gate bytes, wire order and seeds.
+These circuits require dense unit-fidelity checks in addition to the
+independent capped reference and the cuTensorNet NetworkState MPS checks.
+Use one fixed-cap NetworkState per driver. The cycle profile is excluded.
+
+```sh
+python -m benchmarks.mps_forward_parity --suite routing --repeats 7 \
+    --spatial-one-site --native-controlled --triton-controlled \
+    --structural-rank --frozen-inputs --check-capped --output routing.json
+python -m benchmarks.mps_forward_audit --diagnose routing.json
+```
+
+Report this suite separately from the pooled 19-case score. The
+`fq_validation` field records both executed `swaps` and `saved_swaps`.
+For layout reuse, the sum must equal twice the number of intervening
+sites over all original two-site gates. Executed swaps include the
+final restoration and must have even parity. The tuned CLI clears
+external MPS overrides before selecting the existing auto policy.
+
 #### Fixed-cap dense sweeps
 
 The standalone `sweep` suite tests non-diagonal adjacent two-site gates.

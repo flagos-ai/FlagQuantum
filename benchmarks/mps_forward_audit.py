@@ -53,6 +53,10 @@ def _verify(
         raise ValueError(f"{name} incomplete")
     inputs = gates_for
     frozen = "input_archive_sha256" in report
+    if name == "routing" and (
+        not frozen or report["flags"].get("cuq_cycle", "0") != "0"
+    ):
+        raise ValueError("Routing trials require frozen gates and a fixed comparator")
     if name == "sweep" and (
         not frozen or report["flags"].get("cuq_cycle", "0") != "0"
     ):
@@ -148,6 +152,26 @@ def _verify(
             )
         ):
             raise ValueError(f"{case.name} invalid grouped adjacent count")
+        saved = validation.get("saved_swaps", None if name == "routing" else 0)
+        if type(saved) is not int or saved < 0:
+            raise ValueError(f"{case.name} invalid saved SWAP count")
+        if saved:
+            original = sum(2 * (abs(w[0] - w[1]) - 1) for w, _ in gates if len(w) == 2)
+            actual = validation.get("swaps")
+            if (
+                report["flags"].get("FQ_MPS_AUTO") != "1"
+                or not report["device"].startswith("NVIDIA A800")
+                or not 8 <= case.wires <= 12
+                or case.cap < 1 << (case.wires // 2)
+                or type(actual) is not int
+                or actual < 0
+                or saved < 8
+                or 5 * saved < original
+                or actual + saved != original
+                or actual % 2
+                or pairs
+            ):
+                raise ValueError(f"{case.name} invalid exact routing account")
         grouped = validation.get("grouped_swaps", 0 if grouping == "0" else None)
         if (
             type(grouped) is not int

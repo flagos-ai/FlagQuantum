@@ -302,6 +302,7 @@ def test_capped_evaluation_excludes_common_scale_drift(monkeypatch):
             spatial_one_site_bucketed_gate_count=0,
             triton_one_site_regions=0,
             local_swap_count=0,
+            saved_routing_swaps=0,
             grouped_swap_count=0,
             grouped_adjacent_count=0,
             controlled_expansion_count=0,

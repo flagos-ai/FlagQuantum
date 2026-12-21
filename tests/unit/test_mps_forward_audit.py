@@ -506,3 +506,51 @@ def test_dense_sweeps_require_separate_fixed_evidence(report: dict[str, Any]) ->
     report["input_archive_sha256"] = SHA256
     with pytest.raises(ValueError, match="archive"):
         diagnose(report)
+
+
+def test_exact_routing_requires_wire_accounting(report: dict[str, Any]) -> None:
+    from benchmarks.mps_forward_audit import diagnose
+    from benchmarks.mps_forward_parity import ROUTING_CASES, SUITES, gate_digest
+    from benchmarks.mps_frozen_inputs import ROUTING_SHA256, SHA256, trial_gates
+
+    assert "routing" not in SUITES
+    rows = []
+    for case in ROUTING_CASES:
+        gates = trial_gates(case)
+        row = deepcopy(report["results"][0])
+        original = sum(2 * (abs(w[1] - w[0]) - 1) for w, _ in gates if len(w) == 2)
+        saved = 2 * (original // 4)
+        row.update(
+            case=asdict(case),
+            gates=len(gates),
+            gate_sha256=gate_digest(gates),
+            capped_norm2=1.0,
+            fq_validation=dict(saved_swaps=saved, swaps=original - saved),
+        )
+        for metric in row["metrics"].values():
+            metric["capped"] = 1.0
+        rows.append(row)
+    report.update(
+        results=rows,
+        suite="routing",
+        device="NVIDIA A800",
+        flags={"FQ_MPS_AUTO": "1"},
+        check_capped=True,
+        input_archive_sha256=ROUTING_SHA256,
+        summary=summary(rows, ROUTING_CASES),
+    )
+    assert diagnose(report)["target_met"]
+    validation = rows[0]["fq_validation"]
+    saved = validation["saved_swaps"]
+    for bad in (True, -1, None, 4, saved + 2):
+        validation["saved_swaps"] = bad
+        with pytest.raises(ValueError, match="SWAP|exact routing"):
+            diagnose(report)
+    validation["saved_swaps"] = saved
+    report["flags"]["cuq_cycle"] = "1"
+    with pytest.raises(ValueError, match="fixed comparator"):
+        diagnose(report)
+    report["flags"].pop("cuq_cycle")
+    report["input_archive_sha256"] = SHA256
+    with pytest.raises(ValueError, match="archive"):
+        diagnose(report)

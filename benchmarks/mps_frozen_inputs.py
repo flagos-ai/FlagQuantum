@@ -17,11 +17,14 @@ if TYPE_CHECKING:
 
 FIXTURE = Path(__file__).parent / "fixtures" / "mps_forward_v1.zlib"
 SHA256 = "94996935517936c14ce7c9f63e095b96cc4efaa79e6682540777168e1e3a28cb"
+ROUTING_SHA256 = "29fddc25ba4524f24c88da6914a5ae24d286fd657cb9cf54cdf5f14ec8dd30d2"
 SWEEP_SHA256 = "cb7cdd96fd948c2ec1927d2dc0ba1a03541c290291ba179348355ad2d329dc0a"
 
 
 def archive_digest(suite: str) -> str:
-    """The dense sweep suite has its own immutable input archive."""
+    """Use the separate immutable archive associated with each trial."""
+    if suite == "routing":
+        return ROUTING_SHA256
     return SWEEP_SHA256 if suite == "sweep" else SHA256
 
 
@@ -83,9 +86,18 @@ RECEIVE_SHA256 = "9547efd6c270b771d9aa63afbfc4f109a0bdb73d520f707f8ac085a1a5d8c4
 POLAR_SHA256 = "43eae22bd3192638dfc901e4ffde6b4d760e74e2b03d25f91e1e75aa46861b09"
 
 
+@lru_cache(maxsize=1)
+def _routing_records() -> dict[str, bytes]:
+    data = FIXTURE.with_name("mps_routing_v1.zlib").read_bytes()
+    return _decode(data, ROUTING_SHA256)
+
+
 def trial_gates(case: Case) -> list[Gate]:
     """Replay the trial archive, including controls that change only the cap."""
-    from benchmarks.mps_forward_parity import PRECISION_CASES
+    from benchmarks.mps_forward_parity import PRECISION_CASES, ROUTING_CASES
+
+    if case in ROUTING_CASES:
+        return _materialize(case, _routing_records())
 
     if case.family == "sweep":
         data = FIXTURE.with_name("mps_sweep_v1.zlib").read_bytes()
@@ -98,7 +110,7 @@ def trial_gates(case: Case) -> list[Gate]:
 
 
 def sharded_gates(case: Case) -> tuple[list[Gate], dict[str, str]]:
-    from benchmarks.mps_forward_parity import gate_digest
+    from benchmarks.mps_forward_parity import ROUTING_CASES, gate_digest
 
     if case.name == "brickwork-1024-10-16-303":
         archive = RECEIVE_SHA256
@@ -109,7 +121,9 @@ def sharded_gates(case: Case) -> tuple[list[Gate], dict[str, str]]:
         packed = FIXTURE.with_name("mps_polar_303.zlib").read_bytes()
         gates = _materialize(case, _decode(packed, archive))
     else:
-        archive = archive_digest(case.family)
+        archive = (
+            ROUTING_SHA256 if case in ROUTING_CASES else archive_digest(case.family)
+        )
         gates = trial_gates(case)
     return gates, dict(input_archive_sha256=archive, gate_sha256=gate_digest(gates))
 

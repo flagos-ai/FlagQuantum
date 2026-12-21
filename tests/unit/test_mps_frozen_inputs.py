@@ -106,3 +106,23 @@ def test_dense_sweep_archive() -> None:
             )
         gates[0][1].zero_()
         assert gate_digest(gates) != gate_digest(trial_gates(case))
+
+
+def test_routing_archive_and_dense_cap() -> None:
+    from benchmarks.mps_forward_parity import ROUTING_CASES, requires_unit_fidelity
+    from benchmarks.mps_frozen_inputs import ROUTING_SHA256, sharded_gates, trial_gates
+
+    data = FIXTURE.with_name("mps_routing_v1.zlib").read_bytes()
+    assert set(_decode(data, ROUTING_SHA256)) == {case.name for case in ROUTING_CASES}
+    with pytest.raises(ValueError, match="archive"):
+        _decode(data)
+    for case in ROUTING_CASES:
+        assert requires_unit_fidelity(case)
+        assert not requires_unit_fidelity(replace(case, cap=case.cap - 1))
+        gates = trial_gates(case)
+        assert sharded_gates(case)[1] == dict(
+            gate_sha256=gate_digest(gates), input_archive_sha256=ROUTING_SHA256
+        )
+        assert any(len(w) == 2 and w[0] > w[1] for w, _ in gates)
+        gates[0][1].zero_()
+        assert gate_digest(gates) != gate_digest(trial_gates(case))

@@ -79,7 +79,18 @@ SWEEP_CASES = tuple(
     for wires in (8, 10, 12)
     for seed in (4101, 4102)
 )
-TRIALS = {**SUITES, "precision": PRECISION_CASES, "sweep": SWEEP_CASES}
+# Keep the exact-routing study separate from the original 19-case cohort.
+ROUTING_CASES = tuple(
+    Case("random", wires, 8, 1 << (wires // 2), seed)
+    for wires in range(8, 13)
+    for seed in (933, 934, 935)
+)
+TRIALS = {
+    **SUITES,
+    "precision": PRECISION_CASES,
+    "sweep": SWEEP_CASES,
+    "routing": ROUTING_CASES,
+}
 DRIVERS = ("gesvd", "gesvdj", "gesvdp")
 FIDELITY_TOL = 1e-5
 NORM_TOL = 1e-4
@@ -363,6 +374,7 @@ def evaluate(
                     triton_one_site_regions=state.triton_one_site_regions,
                     spatial_buckets=state.spatial_two_site_bucket_count,
                     swaps=state.local_swap_count,
+                    saved_swaps=state.saved_routing_swaps,
                     grouped_swaps=state.grouped_swap_count,
                     grouped_adjacent=state.grouped_adjacent_count,
                     controlled_expansions=state.controlled_expansion_count,
@@ -708,6 +720,8 @@ def main() -> None:
         parser.error(
             "--spatial-one-site requires tuned execution, --frozen-inputs and --check-capped"
         )
+    if args.suite == "routing" and (not args.frozen_inputs or args.cuq_cycle):
+        parser.error("Routing trials require --frozen-inputs and a fixed comparator")
     if args.suite == "sweep" and (not args.frozen_inputs or args.cuq_cycle):
         parser.error("Dense sweeps require --frozen-inputs and a fixed comparator")
     if args.suite == "precision" and not args.frozen_inputs:
