@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 from collections import Counter
 from dataclasses import asdict
@@ -21,6 +22,7 @@ from benchmarks.mps_forward_parity import (
     SUITE,
     Case,
     Gate,
+    cycle_stop,
     gates_for,
     qualifies,
     requires_unit_fidelity,
@@ -120,6 +122,46 @@ def _check_cuquantum(row: Row, case: Case, version: str) -> None:
         or "error" in report
     ):
         raise ValueError("Missing or failed cuQuantum comparison")
+    profile = row.get("cuq_cycle", False)
+    if type(profile) is not bool or profile != ("cycle_stop" in report):
+        raise ValueError("Mismatched cycle comparison profile")
+    if profile:
+        from benchmarks.mps_frozen_inputs import trial_gates
+
+        stop = cycle_stop(case, trial_gates(case))
+        gpu = report["reference_gpu"]
+        if (
+            row.get("cycle_rank") is not True
+            or not row.get("gate_sha256")
+            or "balanced_reference_fidelity" not in row
+            or type(report["cycle_stop"]) is not type(stop)
+            or report["cycle_stop"] != stop
+            or ("fixed_gesvd" in report) != (stop is not None)
+            or not gpu["device_model"]
+            or gpu["device_model"] == "cpu"
+            or gpu["torch_version"] != row["torch_version"]
+            or not all(
+                isinstance(gpu[k], str) and re.fullmatch("[0-9a-f]{64}", gpu[k])
+                for k in ("host_token", "device_token")
+            )
+        ):
+            raise ValueError("Invalid rank-bounded cuQuantum evidence")
+        if stop is not None:
+            fixed = report["fixed_gesvd"]
+            if (
+                set(fixed) != {"norm2", "strict", "reference", "balanced"}
+                or not all(
+                    type(x) in (int, float) and math.isfinite(x) for x in fixed.values()
+                )
+                or fixed["norm2"] <= 0
+                or not all(
+                    0 <= fixed[k] <= 1 + FIDELITY_TOL
+                    for k in ("strict", "reference", "balanced")
+                )
+            ):
+                raise ValueError("Invalid fixed GESVD control")
+    elif "fixed_gesvd" in report or "reference_gpu" in report:
+        raise ValueError("Unexpected rank-bounded cuQuantum evidence")
     metrics = report["metrics"]
     if (
         set(metrics) != {"gesvd", "sharded"}
@@ -889,6 +931,10 @@ def _check(
         or (combined and not row.get("shard_buckets"))
     ):
         raise ValueError("Mismatched boundary_buckets")
+    if row.get("cuq_cycle", False) is not baseline.get("cuq_cycle", False) or (
+        row.get("cuq_cycle") and (not parity_only or row.get("cuquantum_mps") is None)
+    ):
+        raise ValueError("Cycle comparisons are only supported for parity")
     if (row.get("cuquantum_mps") is None) != (baseline.get("cuquantum_mps") is None):
         raise ValueError("Mismatched comparison")
     if row.get("cuquantum_mps") is not None:
@@ -1342,6 +1388,76 @@ def cpu_parity(rows: list[Row], long: list[Row] | None = None) -> list[Row]:
     return results
 
 
+def cycle_parity(rows: list[Row]) -> list[Row]:
+    """Verify all frozen workloads and separate GPU validation from shard placement."""
+    cases = (*SUITE, *STRESS, *LONG)
+    if len(rows) != len(cases) or rows[0]["world_size"] < 2:
+        raise ValueError("Expected a complete distributed cycle cohort")
+    _check_forward_modes(rows)
+    base = rows[0]
+    cpu = base["backend"] == "gloo"
+    ranks = base["rank_ownership"]
+    gpu = (base.get("cuquantum_mps") or {}).get("reference_gpu")
+    if not gpu:
+        raise ValueError("Missing cuQuantum reference GPU")
+    results = []
+    for case, row in zip(cases, rows, strict=True):
+        comparison = row.get("cuquantum_mps") or {}
+        if (
+            row.get("cuq_cycle") is not True
+            or comparison.get("reference_gpu") != gpu
+            or row["local_world_size"] != base["local_world_size"]
+            or row["node_count"] != base["node_count"]
+            or [(r["host_token"], r.get("device_token")) for r in row["rank_ownership"]]
+            != [(r["host_token"], r.get("device_token")) for r in ranks]
+            or (
+                cpu
+                and (
+                    not isinstance(row.get("snapshot_sha256"), str)
+                    or not re.fullmatch("[a-f0-9]{64}", row["snapshot_sha256"])
+                )
+            )
+            or (
+                not cpu
+                and (
+                    "snapshot_sha256" in row
+                    or gpu["device_token"] != ranks[0]["device_token"]
+                    or gpu["host_token"] != ranks[0]["host_token"]
+                )
+            )
+        ):
+            raise ValueError("Inconsistent cycle comparison placement")
+        _check(
+            row, case, base["world_size"], base, parity_only=True, cpu_diagnostic=cpu
+        )
+        results.append(
+            dict(
+                case=case.name,
+                world_size=row["world_size"],
+                node_count=row["node_count"],
+                backend=row["backend"],
+                local_world_size=row["local_world_size"],
+                distribution_semantics=row["distribution_semantics"],
+                rank_ownership=[
+                    dict(rank=r["rank"], sites=r["sites"], node_rank=r["node_rank"])
+                    for r in row["rank_ownership"]
+                ],
+                memory=row["memory"],
+                communication=row["communication"],
+                blockers=[
+                    "Parity only. Reference GPU executes outside sharded timing."
+                ],
+                cycle_stop=comparison["cycle_stop"],
+                strict=comparison["metrics"]["sharded"]["strict"],
+                capped=row["balanced_reference_fidelity"],
+                norm2_delta=abs(row["norm2"] - row["balanced_reference_norm2"]),
+                scalability_claim_allowed=False,
+                release_gate_allowed=False,
+            )
+        )
+    return results
+
+
 def direct_parity(rows: list[Row]) -> list[Row]:
     """Validate the full accuracy set without making timing claims."""
     cases = (*SUITE, *STRESS)
@@ -1351,7 +1467,7 @@ def direct_parity(rows: list[Row]) -> list[Row]:
     results = []
     for case, row in zip(cases, rows, strict=True):
         comparison = row.get("cuquantum_mps") or {}
-        if not version or comparison.get("version") != version:
+        if row.get("cuq_cycle") or not version or comparison.get("version") != version:
             raise ValueError("Missing or mismatched cuQuantum version")
         _check(
             row,
@@ -1375,12 +1491,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--direct-parity", action="store_true")
+    mode.add_argument("--cycle-parity", action="store_true")
     mode.add_argument("--cpu-parity", action="store_true")
     mode.add_argument("--precision-series", action="store_true")
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args()
     reports = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
-    if args.precision_series:
+    if args.cycle_parity:
+        if len(reports) != 1:
+            parser.error("Supply one complete cycle report")
+        rows = cycle_parity(reports[0])
+    elif args.precision_series:
         rows = precision_series(reports)
     elif args.cpu_parity:
         if len(reports) > 2:

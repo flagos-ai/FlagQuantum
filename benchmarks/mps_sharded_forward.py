@@ -12,7 +12,7 @@ import statistics
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,7 @@ from benchmarks.mps_forward_parity import (
     Case,
     Gate,
     Sites,
+    cycle_stop,
     dense,
     expanded,
     fidelity,
@@ -334,6 +335,8 @@ def _cuquantum_check(
     score: float,
     ref_norm: float,
     capped: Sites | None = None,
+    *,
+    cuq_cycle: bool = False,
 ) -> dict[str, Any]:
     """Compare the gathered sharded state to strict cuTensorNet outside timing."""
     try:
@@ -343,7 +346,34 @@ def _cuquantum_check(
             (list(w), g.to("cuda:0").contiguous().reshape([2] * (2 * len(w))))
             for w, g in gates
         ]
+        evidence: dict[str, Any] = {}
         _, other = run_cuquantum(case, operands, "gesvd", True)
+        if cuq_cycle:
+            if capped is None:
+                raise ValueError(
+                    "Cycle comparison requires an independent capped state"
+                )
+            # Deferred Gloo validation compares saved CPU sites on the host.
+            other = [site.to(actual[0].device) for site in other]
+            stop = cycle_stop(case, gates)
+            evidence.update(
+                cycle_stop=stop, reference_gpu=_rank_identity(torch.device("cuda:0"))
+            )
+            if stop is not None:
+                fixed_norm = inner(other, other).real
+                evidence["fixed_gesvd"] = dict(
+                    norm2=fixed_norm,
+                    reference=_reference_score(other, ref, fixed_norm, ref_norm),
+                    strict=fidelity(actual, other),
+                    balanced=fidelity([site.cpu() for site in other], capped),
+                )
+                _, prefix = run_cuquantum(
+                    replace(case, cap=4), operands[:stop], "gesvd", True
+                )
+                _, suffix = run_cuquantum(
+                    case, operands[stop:], "gesvd", True, initial=prefix
+                )
+                other = [site.to(actual[0].device) for site in suffix]
         other_norm = inner(other, other).real
         metrics = {
             "gesvd": dict(
@@ -360,6 +390,7 @@ def _cuquantum_check(
         if not all(math.isfinite(v) for m in metrics.values() for v in m.values()):
             raise ValueError("Nonfinite comparison")
         return dict(
+            **evidence,
             version=cuquantum.__version__,
             metrics=metrics,
             passed=qualifies(metrics, "sharded", case),
@@ -450,6 +481,8 @@ def measure(
     stream_ordered: bool = False,
     local_exchange: _LocalExchange | None = None,
     check_cuquantum: bool = False,
+    cuq_cycle: bool = False,
+    validation_sites: Path | None = None,
     balanced_reference: bool = False,
     frozen_inputs: bool = False,
     exact_controls: bool = False,
@@ -459,6 +492,16 @@ def measure(
     outward_splits: bool = False,
     edge_sites: int = 0,
 ) -> dict[str, Any] | None:
+    if cuq_cycle and not (
+        check_cuquantum
+        and frozen_inputs
+        and balanced_reference
+        and not waves
+        and _opt_in_environment_flag("FQ_MPS_CYCLE_RANK")
+    ):
+        raise ValueError(
+            "Cycle comparison requires frozen, capped, cycle-ranked cuQuantum validation"
+        )
     if local_exchange is not None and (
         not stream_ordered
         or (overlap and local_exchange.receive_stream is None)
@@ -743,7 +786,17 @@ def measure(
 
             capped = checked_sites(case, original)
         comparison = (
-            _cuquantum_check(case, original, actual, ref, norm, score, ref_norm, capped)
+            _cuquantum_check(
+                case,
+                original,
+                actual,
+                ref,
+                norm,
+                score,
+                ref_norm,
+                capped,
+                cuq_cycle=cuq_cycle,
+            )
             if check_cuquantum
             else None
         )
@@ -802,6 +855,14 @@ def measure(
                     and abs(other_metrics["norm2"] - capped_norm) <= NORM_TOL
                     and abs(1 - other_metrics["balanced"]) <= FIDELITY_TOL
                 )
+        if validation_sites is not None:
+            from benchmarks.mps_shard_snapshot import save_sites
+
+            if capped is None or not frozen_inputs:
+                raise ValueError("Snapshot requires frozen capped validation")
+            diagnostics["snapshot_sha256"] = save_sites(
+                validation_sites, case, input_metadata["gate_sha256"], actual, capped
+            )
         info = result.summary()
         return dict(
             case=asdict(case),
@@ -917,6 +978,7 @@ def measure(
             samples_ms=samples,
             median_ms=statistics.median(samples),
             cuquantum_mps=comparison,
+            **({"cuq_cycle": True} if cuq_cycle else {}),
             fidelity_vs_local=overlap_score,
             norm2=norm,
             **diagnostics,
@@ -1207,6 +1269,16 @@ def main() -> None:
     )
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--check-cuquantum", action="store_true")
+    parser.add_argument(
+        "--validation-sites",
+        type=Path,
+        help="Save gathered and independent MPS sites after timing to a fresh directory.",
+    )
+    parser.add_argument(
+        "--cuq-cycle",
+        action="store_true",
+        help="Run proof-bounded GESVD validation on the rank zero GPU.",
+    )
     parser.add_argument(
         "--balanced-reference",
         action="store_true",
@@ -1499,6 +1571,24 @@ def main() -> None:
         os.environ["FQ_TRITON_MPS_CONTROLLED"] = "1"
     if args.structural_rank:
         os.environ["FQ_MPS_STRUCTURAL_RANK"] = "1"
+    if args.validation_sites and not (
+        args.cases
+        and len(set(args.cases)) == len(args.cases)
+        and args.frozen_inputs
+        and args.balanced_reference
+        and args.cycle_rank
+        and not args.check_cuquantum
+        and args.device == "cpu"
+    ):
+        parser.error(
+            "--validation-sites requires CPU frozen capped cycle cases without inline cuQuantum"
+        )
+    if args.cuq_cycle and not (
+        args.check_cuquantum and args.frozen_inputs and args.cycle_rank and args.cases
+    ):
+        parser.error(
+            "--cuq-cycle requires --check-cuquantum --frozen-inputs --cycle-rank --cases"
+        )
     if args.check_cuquantum and args.device != "cuda":
         parser.error("--check-cuquantum requires CUDA")
     if args.boundary_buckets:
@@ -1879,6 +1969,8 @@ def main() -> None:
                         inward=args.inward,
                         stream_ordered=args.stream_ordered,
                         check_cuquantum=args.check_cuquantum,
+                        cuq_cycle=args.cuq_cycle,
+                        validation_sites=args.validation_sites,
                         balanced_reference=args.balanced_reference,
                         frozen_inputs=args.frozen_inputs,
                         exact_controls=args.exact_controls,

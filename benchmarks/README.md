@@ -748,6 +748,51 @@ back before validation. This applies to both shard and local solves. It
 leaves GPU kernels and accuracy thresholds unchanged. Compare only runs
 with the same precision policy.
 
+### Deferred cuTensorNet checks for a sharded forward
+
+For CPU workers on two hosts, use one process per host and the same
+rendezvous settings. Select a fresh directory on rank zero. This is
+one logical circuit distributed across ranks. The code gathers the final
+MPS once for validation after timing, saves that state and its independent
+capped reference and records a SHA-256 digest per case. A separate CUDA
+process can then compare the saved outputs to NetworkState MPS. It does
+not contribute a worker to the CPU process group.
+
+```bash
+cases=$(python -c 'from benchmarks.mps_forward_parity import SUITE, STRESS, LONG; print(" ".join(c.name for c in SUITE + STRESS + LONG))')
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+torchrun --nnodes=2 --nproc-per-node=1 --node-rank="$NODE_RANK" \
+  --master-addr="$MASTER_ADDR" --master-port="$MASTER_PORT" \
+  -m benchmarks.mps_sharded_forward --device cpu --cases $cases \
+  --frozen-inputs --cpu-double-svd --auto-overlap --planned-exchange \
+  --reuse-forward-schedule --cycle-rank --weighted --inward --exact-controls \
+  --balanced-reference --repeats 5 --validation-sites sites --output sites.json
+```
+
+On the validation host use the rank-zero files. Only the second command
+requires a visible GPU and cuQuantum. Use an unused output path. The CPU
+verification checks the input digest, tensor shapes, full report and
+numerical agreement with the saved overlaps. It does not regenerate the
+high-precision SVD trajectory. Use only trusted local snapshot files.
+
+```bash
+python -m benchmarks.mps_shard_snapshot sites.json sites --verify-only
+python -m benchmarks.mps_shard_snapshot sites.json sites parity.json
+python -m benchmarks.mps_strong_scaling --cycle-parity parity.json
+```
+
+The cycle audit requires all 19 cases in core, stress and long order.
+It checks the Gloo or NCCL ranks, topology, per-peer counts, communication
+bytes, original inputs, canonicalization and rank-four split counts.
+For genuine GPU sharding, run the same cases with `--device cuda`,
+`--check-cuquantum --cuq-cycle` and omit `--cpu-double-svd` and
+`--validation-sites`. The reference runs on rank zero outside timing.
+Only an input-proven diagonal closure selects two-stage GESVD. On
+that case `fixed_gesvd` retains the original fixed-cap result even if it
+misses the tolerance. All other cases use the original GESVD path.
+This audit provides accuracy evidence only. Keep it separate from
+fixed-cap direct parity and scaling series.
+
 ### Distributed capped parity and precision controls
 
 The standalone `mps_forward_parity --suite precision --frozen-inputs
