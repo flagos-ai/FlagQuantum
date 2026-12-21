@@ -101,7 +101,9 @@ def test_regression_recovers_optional_graph_flags(tmp_path, enabled):
 
     import torch
 
-    flags = dict(sweep_peak=True, retry_invalid=True) if enabled else {}
+    flags = (
+        dict(sweep_peak=True, retry_invalid=True, fuse_layout=True) if enabled else {}
+    )
     file = tmp_path / (regression.WIDE_PAIRS[0][1].name + ".pt")
     torch.save(dict(wide=True, **flags), file)
     digest = hashlib.sha256(file.read_bytes()).hexdigest()
@@ -113,3 +115,4 @@ def test_regression_recovers_optional_graph_flags(tmp_path, enabled):
     )
     options, _ = regression._protocol(tmp_path)
     assert options["retry_invalid"] is enabled and options["sweep_peak"] is enabled
+    assert options["fuse_layout"] is enabled

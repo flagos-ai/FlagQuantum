@@ -147,6 +147,7 @@ def _trajectory(
     start: int = 0,
     screen: bool = False,
     group_bonds: bool = False,
+    fuse_layout: bool = False,
 ):
     sites = [zero] * n if initial is None else list(initial)
     free = (set(range(n)) if product else set()) if untouched is None else untouched
@@ -166,16 +167,21 @@ def _trajectory(
                 rank = product_swap_rank(
                     free, i, rows // 2, a.shape[2], cols // 2, rank
                 )
-            pair = pair.transpose(1, 2)
+            if not fuse_layout:
+                pair = pair.transpose(1, 2)
         else:
             free.difference_update((i, i + 1))
             pair = torch.einsum(
                 "ij,ljr->lir", op, pair.reshape(rows // 2, 4, cols // 2)
             )
+            if fuse_layout:
+                pair = pair.transpose(0, 1)
+        layout = "swap" if op is None else "physical"
         res = solve(
             pair.reshape(1, rows, cols),
             rank,
             device_report="screened" if screen else "routing",
+            **({"pair_layout": layout} if fuse_layout else {}),
         )
         if res is None:
             raise RuntimeError("Unsupported captured Jacobi split")
@@ -198,16 +204,15 @@ def _trajectory(
         physical = pair.reshape(count, ldim, 4, rdim).transpose(1, 2)
         ops = torch.stack([op for _, op in run])
         updated = torch.bmm(ops, physical.reshape(count, 4, -1))
-        matrices = (
-            updated.reshape(count, 4, ldim, rdim)
-            .transpose(1, 2)
-            .reshape(count, rows, cols)
-        )
+        if not fuse_layout:
+            updated = updated.reshape(count, 4, ldim, rdim).transpose(1, 2)
+        matrices = updated.reshape(count, rows, cols)
         result = solve(
             matrices,
             rank,
             device_report="screened" if screen else "routing",
             independent_bonds=True,
+            **({"pair_layout": "physical"} if fuse_layout else {}),
         )
         if result is None:
             raise RuntimeError("Unsupported independent Jacobi splits")
@@ -313,7 +318,8 @@ class DualGraph:
     invalid splits. With overlap_probe the discarded trajectory runs
     on a side stream within the graph and overlap checks contract both
     physical components together. With sweep_peak the shared solver
-    checks the maximum residual once per full sweep. No output state is reused.
+    checks the maximum residual once per full sweep. With fuse_layout the
+    solver reads pair storage directly. No output state is reused.
     """
 
     def __init__(
@@ -330,12 +336,16 @@ class DualGraph:
         group_bonds: bool = False,
         shared_jacobi: bool = False,
         sweep_peak: bool = False,
+        fuse_layout: bool = False,
         parallel_compile: bool = False,
     ):
         if type(retry_interval) is not int or retry_interval < 1:
             raise ValueError("retry_interval must be a positive integer")
         if sweep_peak and not shared_jacobi:
             raise ValueError("Sweep peak requires shared Jacobi")
+        if fuse_layout and not shared_jacobi:
+            raise ValueError("Fused layout requires shared Jacobi")
+        self._fuse_layout = fuse_layout
         self._sweep_peak = sweep_peak
         if parallel_compile and not shared_jacobi:
             raise ValueError("Parallel compilation requires shared Jacobi")
@@ -390,7 +400,9 @@ class DualGraph:
                 from ..kernels.triton.mps.jacobi import warm_shared_jacobi
 
                 shapes = _split_shapes(self._n, self._wires, cap, self._closure)
-                warm_shared_jacobi(shapes, self._device, sweep_peak=sweep_peak)
+                warm_shared_jacobi(
+                    shapes, self._device, sweep_peak=sweep_peak, fuse_layout=fuse_layout
+                )
             if self._stop:
                 self._capture_prefix()
             else:
@@ -420,6 +432,7 @@ class DualGraph:
                 self._closure,
                 untouched=free,
                 group_bonds=self._group_bonds,
+                fuse_layout=self._fuse_layout,
                 screen=self._screen,
             )
             self._free = free
@@ -468,6 +481,7 @@ class DualGraph:
                     untouched=self._free.copy() if self._stop else None,
                     start=self._stop,
                     group_bonds=self._group_bonds,
+                    fuse_layout=self._fuse_layout,
                     screen=self._screen,
                 )
                 if self._stop:
@@ -484,6 +498,7 @@ class DualGraph:
                         False,
                         self._closure,
                         group_bonds=self._group_bonds,
+                        fuse_layout=self._fuse_layout,
                     )
             finally:
                 if probe is not None:

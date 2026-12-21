@@ -95,10 +95,20 @@ class ForwardPlanner:
     Build and run under torch.no_grad() on one CUDA stream. The optional
     library must be a trusted build of native_prefix.cpp. With sweep_peak
     the shared graph solver reduces the residual once per Jacobi sweep.
-    This option does not change ShortForward or the cost model.
+    With fuse_layout the same solver loads SWAP and gate output layouts
+    directly. Neither option changes ShortForward or the cost model.
     """
 
-    def __init__(self, *, library: Path | None = None, sweep_peak: bool = False):
+    def __init__(
+        self,
+        *,
+        library: Path | None = None,
+        sweep_peak: bool = False,
+        fuse_layout: bool = False,
+    ):
+        if type(fuse_layout) is not bool:
+            raise TypeError("Expected a boolean layout policy")
+        self._fuse_layout = fuse_layout
         if type(sweep_peak) is not bool:
             raise TypeError("Expected a boolean Jacobi sweep policy")
         self._sweep_peak = sweep_peak
@@ -145,6 +155,7 @@ class ForwardPlanner:
             group_bonds=True,
             shared_jacobi=True,
             sweep_peak=self._sweep_peak,
+            fuse_layout=self._fuse_layout,
             parallel_compile=True,
         )
         if self._library is None:

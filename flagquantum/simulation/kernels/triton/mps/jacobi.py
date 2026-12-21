@@ -72,12 +72,29 @@ def _jacobi(
     roundoff: tl.constexpr = False,
     screen: tl.constexpr = False,
     sweep_peak: tl.constexpr = False,
+    fuse_layout: tl.constexpr = False,
+    physical_first: tl.tensor = 0,
 ) -> None:
     bond = tl.program_id(0)
     idx = tl.arange(0, size)
     i = tl.arange(0, height)[:, None]
     j = idx[None, :]
-    if transpose:
+    if fuse_layout:
+        # Logical split axes are (left, p, q, right). Read the contraction
+        # in (left, q, p, right) for SWAP or (p, q, left, right) for gates.
+        # Transposed Jacobi tiles still address the original pair.
+        row = tl.where(transpose, j, i)
+        col = tl.where(transpose, i, j)
+        ldim = tl.where(transpose, cols, rows) // 2
+        rdim = tl.where(transpose, rows, cols) // 2
+        q = (col >= rdim).to(tl.int32)
+        p = row & 1
+        if physical_first:
+            base = (2 * p + q) * ldim + row // 2
+        else:
+            base = (row // 2 * 2 + q) * 2 + p
+        off = 2 * (bond * rows * cols + (base - q) * rdim + col)
+    elif transpose:
         off = 2 * ((bond * cols + j) * rows + i)
     else:
         off = 2 * ((bond * rows + i) * cols + j)
@@ -183,7 +200,11 @@ def _jacobi(
     tl.store(report + 3 * bond + 2, tail)
 
 
-@jit(do_not_specialize=["rows", "cols", "rank", "transpose", "roundoff", "screen"])
+@jit(
+    do_not_specialize=[
+        "rows", "cols", "rank", "transpose", "roundoff", "screen", "physical_first"
+    ]
+)
 def _shared_jacobi(
     x: tl.tensor,
     left: tl.tensor,
@@ -199,6 +220,8 @@ def _shared_jacobi(
     roundoff: tl.tensor,
     screen: tl.tensor,
     sweep_peak: tl.constexpr = False,
+    fuse_layout: tl.constexpr = False,
+    physical_first: tl.tensor = 0,
 ) -> None:
     # These flags are uniform across the grid. Keep the per-sweep loop
     # specialized to its tile but reuse it for both legs and orientations.
@@ -217,6 +240,8 @@ def _shared_jacobi(
         roundoff != 0,
         screen != 0,
         sweep_peak,
+        fuse_layout,
+        physical_first != 0,
     )
 
 
@@ -232,6 +257,7 @@ def balanced_jacobi(
     independent_bonds: bool = False,
     shared_jacobi: bool = False,
     sweep_peak: bool = False,
+    pair_layout: Literal["swap", "physical"] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, float, float] | _DeviceSplit | None:
     """Split a pair, optionally deferring exact-split validation for graph replay.
 
@@ -240,6 +266,8 @@ def balanced_jacobi(
     may request truncated reports and must account for every discarded tail.
     Only the strict leg of a dual trajectory may request "screened".
     Its status 2 requires a passing ordinary shadow and final overlap check.
+    With pair_layout the contiguous (batch, 2L, 2R) buffer encodes
+    (L, q, p, R) for "swap" or (p, q, L, R) for "physical".
     With independent_bonds the leading axis enumerates disjoint pairs of
     one circuit. Each row gets a distinct device report, including tails.
     """
@@ -257,6 +285,16 @@ def balanced_jacobi(
         or x.dtype not in (torch.complex64, torch.complex128)
         or x.requires_grad
         or x.ndim != 3
+        or (
+            pair_layout is not None
+            and (
+                not shared_jacobi
+                or pair_layout not in ("swap", "physical")
+                or x.shape[1] % 2
+                or x.shape[2] % 2
+                or not x.is_contiguous()
+            )
+        )
         or (
             x.dtype == torch.complex128
             and max(x.shape[-2:]) > 16
@@ -292,12 +330,22 @@ def balanced_jacobi(
             if roundoff or x.dtype != torch.complex128:
                 return None
             return _launch_device(
-                x, rank, screen=True, shared=shared_jacobi, sweep_peak=sweep_peak
+                x,
+                rank,
+                screen=True,
+                shared=shared_jacobi,
+                sweep_peak=sweep_peak,
+                pair_layout=pair_layout,
             )
         if device_report != "routing" and rank != min(x.shape[-2:]):
             return None
         return _launch_device(
-            x, rank, roundoff=roundoff, shared=shared_jacobi, sweep_peak=sweep_peak
+            x,
+            rank,
+            roundoff=roundoff,
+            shared=shared_jacobi,
+            sweep_peak=sweep_peak,
+            pair_layout=pair_layout,
         )
     result = _launch(x, rank, roundoff=roundoff)
     # On wide tiles the null space can delay column orthogonalization.
@@ -354,7 +402,11 @@ def _tile(rows: int, cols: int, *, edge: bool = False) -> tuple[int, int, bool]:
 
 @lru_cache(maxsize=128)
 def _warm_tiles(
-    device: int, tiles: tuple[tuple[int, int], ...], key: str, sweep_peak: bool = False
+    device: int,
+    tiles: tuple[tuple[int, int], ...],
+    key: str,
+    sweep_peak: bool = False,
+    fuse_layout: bool = False,
 ) -> None:
     # Create the device binder on the caller before worker threads share it.
     # The JIT source key is part of the memoization key. Evicting a compiled
@@ -379,6 +431,8 @@ def _warm_tiles(
                 0,
                 1,
                 sweep_peak=sweep_peak,
+                fuse_layout=fuse_layout,
+                physical_first=0,
                 grid=(1,),
                 num_warps=4 if size == 32 else 1,
             )
@@ -390,7 +444,11 @@ def _warm_tiles(
 
 
 def warm_shared_jacobi(
-    shapes: set[tuple[int, int]], device: torch.device, *, sweep_peak: bool = False
+    shapes: set[tuple[int, int]],
+    device: torch.device,
+    *,
+    sweep_peak: bool = False,
+    fuse_layout: bool = False,
 ) -> None:
     """Compile the shared graph variants without allocating or launching tensors."""
     if device.type != "cuda" or device.index is None:
@@ -405,6 +463,7 @@ def warm_shared_jacobi(
                 tuple(sorted(tiles, reverse=True)),
                 _shared_jacobi.cache_key,
                 sweep_peak,
+                fuse_layout,
             )
 
 
@@ -415,6 +474,7 @@ def _launch_device(
     roundoff: bool = False,
     screen: bool = False,
     shared: bool = False,
+    pair_layout: Literal["swap", "physical"] | None = None,
     sweep_peak: bool = False,
 ) -> _DeviceSplit:
     rows, cols = x.shape[-2:]
@@ -447,6 +507,8 @@ def _launch_device(
             roundoff=int(roundoff) if shared else roundoff,
             screen=int(screen) if shared else screen,
             sweep_peak=sweep_peak,
+            fuse_layout=pair_layout is not None,
+            physical_first=int(pair_layout == "physical"),
             num_warps=warps,
         )
         return left, right, info

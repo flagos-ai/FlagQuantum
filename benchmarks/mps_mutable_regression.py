@@ -39,6 +39,7 @@ def _protocol(folder):
         "group_bonds",
         "shared_jacobi",
         "sweep_peak",
+        "fuse_layout",
         "parallel_compile",
         "overlap_probe",
         "preview_suffix",

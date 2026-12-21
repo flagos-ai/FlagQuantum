@@ -413,10 +413,12 @@ def audit(
     group_bonds=False,
     shared_jacobi=False,
     sweep_peak=False,
+    fuse_layout=False,
     parallel_compile=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
+    require(not fuse_layout or shared_jacobi, "fused layout policy")
     require(not sweep_peak or shared_jacobi, "sweep peak policy")
     raw = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
@@ -459,6 +461,7 @@ def audit(
             "parallel retry protocol",
         )
         require(data.get("group_bonds", False) is group_bonds, "bond grouping protocol")
+        require(data.get("fuse_layout", False) is fuse_layout, "fused layout protocol")
         require(data.get("sweep_peak", False) is sweep_peak, "sweep peak protocol")
         require(data.get("shared_jacobi", False) is shared_jacobi, "shared Jacobi protocol")
         require(
@@ -586,6 +589,7 @@ def audit(
         group_bonds=group_bonds,
         shared_jacobi=shared_jacobi,
         sweep_peak=sweep_peak,
+        fuse_layout=fuse_layout,
         parallel_compile=parallel_compile,
         overlap_probe=overlap_probe,
         preview_suffix=preview_suffix,
@@ -611,6 +615,7 @@ if __name__ == "__main__":
     parser.add_argument("--wide", action="store_true")
     parser.add_argument("--cap16", action="store_true")
     parser.add_argument("--group-bonds", action="store_true")
+    parser.add_argument("--fuse-layout", action="store_true")
     parser.add_argument("--sweep-peak", action="store_true")
     parser.add_argument("--shared-jacobi", action="store_true")
     parser.add_argument("--parallel-compile", action="store_true")
@@ -631,6 +636,7 @@ if __name__ == "__main__":
         group_bonds=args.group_bonds,
         shared_jacobi=args.shared_jacobi,
         sweep_peak=args.sweep_peak,
+        fuse_layout=args.fuse_layout,
         parallel_compile=args.parallel_compile,
         overlap_probe=args.overlap_probe,
         preview_suffix=args.preview_suffix,

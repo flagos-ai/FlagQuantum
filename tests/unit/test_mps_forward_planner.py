@@ -195,7 +195,8 @@ def test_cap_eight_endpoints(depth, pairs, threshold):
 
 
 @pytest.mark.parametrize("native", [False, True])
-def test_planner_passes_sweep_policy_to_graph_only(monkeypatch, native):
+@pytest.mark.parametrize("fuse_layout", [False, True])
+def test_planner_passes_graph_policies_to_graph_only(monkeypatch, native, fuse_layout):
     with pytest.raises(TypeError, match="sweep policy"):
         fp.ForwardPlanner(sweep_peak=1)
     monkeypatch.setattr(fp, "_inputs", lambda circuit, cap: (2, [((0,), torch.eye(2))]))
@@ -203,8 +204,11 @@ def test_planner_passes_sweep_policy_to_graph_only(monkeypatch, native):
     monkeypatch.setattr(fp, "NativePrefixGraph", lambda *args, **kwargs: kwargs)
     monkeypatch.setattr(fp, "ShortForward", lambda *args, **kwargs: kwargs)
     for flag in (True, False):
-        planner = fp.ForwardPlanner(library="unused" if native else None, sweep_peak=flag)
+        planner = fp.ForwardPlanner(
+            library="unused" if native else None, sweep_peak=flag, fuse_layout=fuse_layout
+        )
         costs = fp.ForwardCosts(2, 1)
         assert planner.plan(None, 8, calls=1, costs=costs) == {}
         options = planner.plan(None, 8, calls=3, costs=costs)
         assert options["shared_jacobi"] and options["sweep_peak"] is flag
+        assert options["fuse_layout"] is fuse_layout

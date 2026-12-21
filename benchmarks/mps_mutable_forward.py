@@ -181,10 +181,13 @@ def capture_case(
     group_bonds=False,
     shared_jacobi=False,
     sweep_peak=False,
+    fuse_layout=False,
     parallel_compile=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
+    if fuse_layout and not shared_jacobi:
+        raise ValueError("Fused layout requires shared Jacobi")
     if sweep_peak and not shared_jacobi:
         raise ValueError("Sweep peak requires shared Jacobi")
     if retry_invalid and not preview_suffix:
@@ -242,6 +245,7 @@ def capture_case(
                         group_bonds=group_bonds,
                         shared_jacobi=shared_jacobi,
                         sweep_peak=sweep_peak,
+                        fuse_layout=fuse_layout,
                         parallel_compile=parallel_compile,
                         overlap_probe=overlap_probe,
                         screen_tails=screen_tails,
@@ -316,6 +320,7 @@ def capture_case(
             group_bonds=group_bonds,
             shared_jacobi=shared_jacobi,
             sweep_peak=sweep_peak,
+            fuse_layout=fuse_layout,
             parallel_compile=parallel_compile,
             overlap_probe=overlap_probe,
             preview_suffix=preview_suffix,
@@ -355,12 +360,15 @@ def capture(
     group_bonds=False,
     shared_jacobi=False,
     sweep_peak=False,
+    fuse_layout=False,
     parallel_compile=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
     if type(retry_interval) is not int or retry_interval < 1:
         raise ValueError("Expected positive retry interval")
+    if fuse_layout and not shared_jacobi:
+        raise ValueError("Fused layout requires shared Jacobi")
     if sweep_peak and not shared_jacobi:
         raise ValueError("Sweep peak requires shared Jacobi")
     if parallel_compile and not shared_jacobi:
@@ -392,6 +400,7 @@ def capture(
                 group_bonds=group_bonds,
                 shared_jacobi=shared_jacobi,
                 sweep_peak=sweep_peak,
+                fuse_layout=fuse_layout,
                 parallel_compile=parallel_compile,
                 overlap_probe=overlap_probe,
                 preview_suffix=preview_suffix,
@@ -419,6 +428,7 @@ if __name__ == "__main__":
     parser.add_argument("--wide", action="store_true")
     parser.add_argument("--cap16", action="store_true")
     parser.add_argument("--group-bonds", action="store_true")
+    parser.add_argument("--fuse-layout", action="store_true")
     parser.add_argument("--sweep-peak", action="store_true")
     parser.add_argument("--shared-jacobi", action="store_true")
     parser.add_argument("--parallel-compile", action="store_true")
@@ -438,6 +448,7 @@ if __name__ == "__main__":
         group_bonds=args.group_bonds,
         shared_jacobi=args.shared_jacobi,
         sweep_peak=args.sweep_peak,
+        fuse_layout=args.fuse_layout,
         parallel_compile=args.parallel_compile,
         overlap_probe=args.overlap_probe,
         preview_suffix=args.preview_suffix,

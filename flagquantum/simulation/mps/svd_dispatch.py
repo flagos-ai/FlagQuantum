@@ -43,6 +43,7 @@ class _Jacobi(Protocol):
         independent_bonds: bool = False,
         shared_jacobi: bool = False,
         sweep_peak: bool = False,
+        pair_layout: Literal["swap", "physical"] | None = None,
     ) -> _DeviceSplit | None: ...
 
 
