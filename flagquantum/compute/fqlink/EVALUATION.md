@@ -97,5 +97,5 @@ CUDA-Q host echo experiments. Those require separate environments.
 
 Follow the [GPU endpoint guide](README.md#gpu-endpoints-for-application-data)
 to send application slots or request GPU replies. Use the offline steps above
-for receivers without a matching RoCEv2 RC interface. The hardware tests
+for receivers without a matching RoCEv2 UC or RC SEND/RECV interface. The hardware tests
 use two GPUs and leave physical FPGA compatibility unverified.

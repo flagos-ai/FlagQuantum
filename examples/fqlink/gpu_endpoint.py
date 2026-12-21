@@ -21,11 +21,17 @@ def main() -> None:
     parser.add_argument(
         "--rpc", action="store_true", help="request GPU majority replies"
     )
-    parser.add_argument("--count", type=int, default=1024)
+    parser.add_argument("--qp-type", choices=("rc", "uc"), default="rc")
+    parser.add_argument("--count", type=int)
     parser.add_argument("--tx-csv", type=Path, help="write a new GPU submission log")
     args = parser.parse_args()
-    if not 1 <= args.count <= 65536:
-        parser.error("count must be 1 through 65536")
+    if args.rpc and args.qp_type == "uc":
+        parser.error("RPC requires RC")
+    limit = 256 if args.qp_type == "uc" else 65536
+    if args.count is None:
+        args.count = min(limit, 1024)
+    if not 1 <= args.count <= limit:
+        parser.error(f"count must be 1 through {limit}")
     if not all(os.getenv("FQLINK_RDMA_" + role) for role in ("CLIENT", "SERVER")):
         parser.error("set FQLINK_RDMA_CLIENT and FQLINK_RDMA_SERVER first")
     function = rt.function_id("majority_decode" if args.rpc else "echo")
@@ -38,7 +44,7 @@ def main() -> None:
     client, peer = endpoint("CLIENT"), endpoint("SERVER")
     if client.host == peer.host:
         parser.error("use two distinct hosts for this example")
-    with GpuSender(client, peer, rpc=args.rpc) as sender:
+    with GpuSender(client, peer, rpc=args.rpc, qp_type=args.qp_type) as sender:
         if args.rpc:
             replies = Controller(sender).replay(frames)
             expected = [
@@ -68,7 +74,7 @@ def main() -> None:
                         "1": "responder" if args.rpc else "receiver",
                     },
                     "memory": "GPU slots and mapped host queues",
-                    "communication": "RoCEv2 RC SEND/RECV",
+                    "communication": f"RoCEv2 {sender.qp_type.upper()} SEND/RECV",
                     "distribution_semantics": "point_to_point",
                     "scalability_claim_allowed": False,
                     "blockers": ["single outstanding message", "no physical FPGA"],

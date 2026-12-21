@@ -170,3 +170,29 @@ def test_control_failure_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(TimeoutError), GpuSender(GPU, board) as tx:
         tx.send(b"x")
     assert worker.closed
+
+
+def test_uc_defaults_and_overrides() -> None:
+    board = FpgaEndpoint("receive", lambda _: ADDRESS, lambda _: None)
+    assert GpuSender(GPU, board).statistics()["qp_type"] == "uc"
+    assert GpuSender(GPU, board, qp_type="rc").qp_type == "rc"
+    assert GpuSender(GPU, GPU).qp_type == "rc"
+    assert GpuSender(GPU, GPU, rpc=True).qp_type == "rc"
+    assert GPU.command("send", "uc")[-1] == "endpoint_uc"
+    with pytest.raises(ValueError, match="one-way"):
+        GpuSender(GPU, GPU, rpc=True, qp_type="uc")
+    with pytest.raises(ValueError, match="one-way"):
+        GPU.command("serve", "uc")
+
+
+def test_uc_batch_limit_before_arm(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[int] = []
+    board = FpgaEndpoint("receive", lambda _: ADDRESS, calls.append)
+    workers(monkeypatch, HELLO + b"ready\n" + record(bytes(64)))
+    with GpuSender(GPU, board) as tx:
+        with pytest.raises(ValueError, match="256"):
+            tx.send_slots([bytes(64)] * 257)
+        assert not calls
+        tx.send_slots([bytes(64)])
+        assert calls == [1]
+        assert not tx.peer_samples

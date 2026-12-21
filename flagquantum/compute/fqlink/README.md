@@ -746,7 +746,7 @@ rollover case. A non-vendor peer rejects `doca_rpc`.
 ## GPU endpoints for application data
 
 Use [the GPU example](../../../examples/fqlink/gpu_endpoint.py) for a
-user-supplied batch over RoCEv2 RC SEND/RECV. The second GPU can act as a
+user-supplied batch over RoCEv2 RC or UC SEND/RECV. The second GPU can act as a
 capture target or as a responding controller. Both peers need the
 [mlx5 build](#optional-gpu-initiated-mlx5-path) from this revision, with
 CUDA-mapped host queues, GPU payload registration and a trusted
@@ -763,11 +763,12 @@ Replace the values below with your allocation. Run from the checkout root.
 export FQLINK_RDMA_CLIENT="node-a /home/user/fqlink-bin/peer mlx5_0 0 3"
 export FQLINK_RDMA_SERVER="node-b /home/user/fqlink-bin/peer mlx5_0 0 3"
 python3 -S -m examples.fqlink.gpu_endpoint --count 1024 --tx-csv tx.csv
+python3 -S -m examples.fqlink.gpu_endpoint --qp-type uc --count 5
 python3 -S -m examples.fqlink.gpu_endpoint --rpc --count 1024
 FQLINK_TEST_ENDPOINT=1 python3 -m pytest -q tests/integration/test_fqlink_endpoint.py
 ```
 
-Each example reports 1024 completions and verifies every captured slot.
+Each example reports the requested number of completions and verifies every captured slot.
 The RPC run also checks every majority result. Choose a new CSV path for
 each run. The optional hardware tests include 16-bit queue counter wrap
 and a pair of control callbacks backed by GPUs.
@@ -801,7 +802,7 @@ recognizes `echo` and `majority_decode`. Handler rejections carry a
 negative status. Malformed frames can terminate the session.
 
 A session owns one QP per endpoint. Use one caller and one batch at a
-time. Submit 1–65536 slots per batch, up to 2147483647 per session.
+time. Submit 1–256 UC or 1–65536 RC slots per batch, up to 2147483647 per session.
 Python stages data and collects reports over pipes or SSH. Each batch
 launches a GPU loop that posts one message at a time and polls completions.
 No CPU is needed between messages within that loop. Generation, staging,
@@ -813,7 +814,20 @@ the session. Check remote state before any retry.
 
 ### Connect a compatible FPGA
 
-First confirm **RoCEv2 reliable connected SEND/RECV**, 64-byte messages,
+**Migration from #1454.** One-way sessions with an `FpgaEndpoint` now default
+to UC (Unreliable Connection) in either direction. For existing reliable
+boards pass `qp_type="rc"` explicitly to `GpuSender` or `GpuReceiver`.
+Two GPU endpoints default to RC. RPC and serve require RC. Both sides
+must use the same type. Rebuild the native peer before using UC.
+
+UC has no transport ACK or retry. A sender completion only accounts for
+local work. Check sequence numbers, payloads and overflow counters at
+the receiver before treating a batch as delivered. The GPU receiver
+posts a separate slot for each message before signaling readiness.
+A missing message can time out the receiver even if the sender succeeds.
+Use an isolated capture path for bring-up and keep control outputs disabled.
+
+Both modes require **RoCEv2 SEND/RECV**, 64-byte messages,
 port 1, path MTU 256, initial SQ/RQ PSNs zero, matching address family
 and sufficient receive credits. An RC receiver must return transport ACKs
 even when there is no application reply. A passive Ethernet capture,
@@ -831,7 +845,8 @@ from flagquantum.compute.fqlink import FpgaEndpoint, GpuSender
 def send_to_board(gpu, board):
     peer = FpgaEndpoint("receive", board.connect, board.arm_receive)
     with GpuSender(gpu, peer) as tx:
-        tx.send(b"hello")
+        # Five raw test slots for a board configured for UC SEND.
+        tx.send_slots([i.to_bytes(4, "little") + bytes(range(4, 64)) for i in range(5)])
         return tx.statistics()
 ```
 

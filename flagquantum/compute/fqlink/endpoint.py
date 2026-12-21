@@ -1,4 +1,4 @@
-"""Experimental GPU-owned RoCEv2 RC SEND/RECV sessions with 64-byte slots."""
+"""Experimental GPU-owned RoCEv2 RC/UC SEND/RECV sessions with 64-byte slots."""
 
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ from flagquantum.compute import realtime as rt
 Role = Literal["send", "receive", "rpc", "serve"]
 _RECORD = struct.Struct("<QQ64s")
 _MAX_BATCH = 65536
+_UC_BATCH = 256
+QueueType = Literal["rc", "uc"]
 
 
 @dataclass(frozen=True)
@@ -65,7 +67,11 @@ class GpuEndpoint:
     gid_index: int
     host: str | None = None
 
-    def command(self, role: Role) -> list[str]:
+    def command(self, role: Role, qp_type: QueueType = "rc") -> list[str]:
+        if qp_type not in ("rc", "uc") or (
+            qp_type == "uc" and role not in ("send", "receive")
+        ):
+            raise ValueError("UC supports one-way SEND/RECV only")
         if (
             not self.executable.startswith("/")
             or not re.fullmatch(r"[a-zA-Z0-9_.-]+", self.device)
@@ -92,7 +98,7 @@ class GpuEndpoint:
             "1",
             str(rt.function_id("echo")),
             str(rt.function_id("majority_decode")),
-            "endpoint",
+            "endpoint_uc" if qp_type == "uc" else "endpoint",
         ]
         if self.host is None:
             return cmd
@@ -124,9 +130,9 @@ class Sample:
 
 
 class _Peer:
-    def __init__(self, config: GpuEndpoint, role: Role) -> None:
+    def __init__(self, config: GpuEndpoint, role: Role, qp_type: QueueType) -> None:
         self.process = subprocess.Popen(
-            config.command(role), stdin=subprocess.PIPE, stdout=subprocess.PIPE
+            config.command(role, qp_type), stdin=subprocess.PIPE, stdout=subprocess.PIPE
         )
         assert self.process.stdin and self.process.stdout
         self.writer: IO[bytes] = self.process.stdin
@@ -183,9 +189,21 @@ class _Session:
         peer: GpuEndpoint | FpgaEndpoint,
         role: Role,
         opposite: Role,
+        qp_type: QueueType | None,
     ) -> None:
         if isinstance(peer, FpgaEndpoint) and peer.role != opposite:
             raise ValueError(f"FPGA must support {opposite}")
+        if qp_type is None:
+            qp_type = (
+                "uc"
+                if isinstance(peer, FpgaEndpoint) and role in ("send", "receive")
+                else "rc"
+            )
+        if qp_type not in ("rc", "uc") or (
+            qp_type == "uc" and role in ("rpc", "serve")
+        ):
+            raise ValueError("UC supports one-way SEND/RECV only")
+        self.qp_type: QueueType = qp_type
         self._local = local
         self._peer = peer
         self._role = role
@@ -199,6 +217,7 @@ class _Session:
         """Session completions and latest local GPU intervals, in nanoseconds."""
         report: dict[str, int | str] = {
             "role": self._role,
+            "qp_type": self.qp_type,
             "completed": self.completed,
             "batch_size": len(self.samples),
             "interval": {
@@ -222,11 +241,11 @@ class _Session:
         self.completed = 0
         self.samples = self.peer_samples = ()
         try:
-            local = _Peer(self._local, self._role)
+            local = _Peer(self._local, self._role, self.qp_type)
             self._workers.append(local)
             address = local.address()
             if isinstance(self._peer, GpuEndpoint):
-                remote = _Peer(self._peer, self._opposite)
+                remote = _Peer(self._peer, self._opposite, self.qp_type)
                 self._workers.append(remote)
                 local.connect(remote.address())
                 remote.connect(address)
@@ -248,8 +267,9 @@ class _Session:
     def _batch(self, count: int, slots: Sequence[bytes] = ()) -> None:
         if not self._workers:
             raise RuntimeError("session is closed")
-        if type(count) is not int or not 1 <= count <= _MAX_BATCH:
-            raise ValueError("expected 1 to 65536 slots")
+        limit = _UC_BATCH if self.qp_type == "uc" else _MAX_BATCH
+        if type(count) is not int or not 1 <= count <= limit:
+            raise ValueError(f"expected 1 to {limit} slots")
         slots = tuple(slots)
         if len(slots) != (count if self._role in ("send", "rpc") else 0):
             raise ValueError("inconsistent batch size")
@@ -290,10 +310,19 @@ class GpuSender(_Session):
     """Single-producer sender. Enable rpc to use as a Controller transport."""
 
     def __init__(
-        self, local: GpuEndpoint, peer: GpuEndpoint | FpgaEndpoint, *, rpc: bool = False
+        self,
+        local: GpuEndpoint,
+        peer: GpuEndpoint | FpgaEndpoint,
+        *,
+        rpc: bool = False,
+        qp_type: QueueType | None = None,
     ) -> None:
         super().__init__(
-            local, peer, "rpc" if rpc else "send", "serve" if rpc else "receive"
+            local,
+            peer,
+            "rpc" if rpc else "send",
+            "serve" if rpc else "receive",
+            qp_type,
         )
 
     def __enter__(self) -> GpuSender:
@@ -323,12 +352,21 @@ class GpuReceiver(_Session):
     """Receive from a transmitting board, optionally replying on the GPU."""
 
     def __init__(
-        self, local: GpuEndpoint, peer: FpgaEndpoint, *, serve: bool = False
+        self,
+        local: GpuEndpoint,
+        peer: FpgaEndpoint,
+        *,
+        serve: bool = False,
+        qp_type: QueueType | None = None,
     ) -> None:
         if not isinstance(peer, FpgaEndpoint):
             raise TypeError("receiver requires an external transmitting FPGA endpoint")
         super().__init__(
-            local, peer, "serve" if serve else "receive", "rpc" if serve else "send"
+            local,
+            peer,
+            "serve" if serve else "receive",
+            "rpc" if serve else "send",
+            qp_type,
         )
 
     def __enter__(self) -> GpuReceiver:
