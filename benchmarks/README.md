@@ -1260,3 +1260,16 @@ trigger expensive unnecessary retries. The thresholds were developed on
 this grid. Keep independent accuracy checks and include all host work in
 timings. The audit checks the route across validation, warmup and seven
 timed samples. This experiment does not change the default backend.
+
+Add `--framed` to both guarded commands to try a host complex128
+recomputation on disagreement. A product pair is expressed in its local
+Schmidt bases. For equal-amplitude product preparations followed by
+X rotations and diagonal ZZ interactions, the X basis preserves parity
+blocks. Exact support components are split separately and sorted together
+before applying the cap. The result must pass a second perturbation check.
+A disagreement in the parity basis retries the entire original sequence at
+increasing precision to avoid errors shared by a double-precision suffix.
+Other disagreements retain the existing precision prefix policy. All
+retries and device copies are timed. NumPy/BLAS versions can influence
+these decisions. This is a hybrid diagnostic, with no guarantee on unseen
+circuits and no change to the default forward.

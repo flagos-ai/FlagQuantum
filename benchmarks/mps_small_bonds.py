@@ -134,6 +134,7 @@ def measure_double(
     roundoff: bool = False,
     product: bool = False,
     guarded: bool = False,
+    framed: bool = False,
 ) -> dict[str, Any]:
     """Time matched complex128 storage, using the frozen complex64 gate values."""
     import cuquantum
@@ -152,6 +153,7 @@ def measure_double(
         if not product:
             raise ValueError("Guarded trials require the product policy")
     probes = []
+    local_swaps = None
     if product and roundoff:
         raise ValueError("Product rank requires zero numerical cutoff")
     os.environ["FQ_TRITON_MPS_JACOBI_DOUBLE"] = (
@@ -173,7 +175,7 @@ def measure_double(
                 if method == "fq":
                     start = stamp()
                     if guarded:
-                        state, probe = run_guarded_mps(circuit, case.cap)
+                        state, probe = run_guarded_mps(circuit, case.cap, framed=framed)
                     else:
                         state = run_mps(
                             circuit, max_bond=case.cap, device=device, cutoff=0.0
@@ -183,6 +185,7 @@ def measure_double(
                         probes.append(vars(probe))
                     if turn < 0:
                         outputs[method] = [x[0].cpu() for x in state.tensors]
+                        local_swaps = state.local_swap_count
                         counts = dict(
                             swaps=state.grouped_swap_count,
                             adjacent=state.grouped_adjacent_count,
@@ -214,6 +217,8 @@ def measure_double(
         roundoff=roundoff,
         product=product,
         probes=probes,
+        framed=framed,
+        local_swaps=local_swaps,
         samples=samples,
         errors=errors,
         snapshot_sha256=hashlib.sha256(target.read_bytes()).hexdigest(),

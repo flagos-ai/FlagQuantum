@@ -22,6 +22,9 @@ class GuardReport:
     norm_delta: float
     prefix: int = 0
     digits: int = 0
+    basis: str = ""
+    candidate_infidelity: float | None = None
+    candidate_norm_delta: float | None = None
 
 
 def _probe(gates: list[Gate], state: MPSState, cap: int) -> tuple[float, float]:
@@ -83,11 +86,13 @@ def _probe(gates: list[Gate], state: MPSState, cap: int) -> tuple[float, float]:
     return abs(1 - overlap * overlap), abs(x - y)
 
 
-def run_guarded_mps(circuit: Any, cap: int) -> tuple[MPSState, GuardReport]:
+def run_guarded_mps(
+    circuit: Any, cap: int, *, framed: bool = False
+) -> tuple[MPSState, GuardReport]:
     """Run a static, zero-input circuit and retry on numerical disagreement.
 
     The screen is a sensitivity heuristic and cannot certify accuracy.
-    Both possible returned trajectories use zero numerical cutoff.
+    All returned trajectories use zero numerical cutoff.
     """
     if (
         type(cap) is not int
@@ -119,7 +124,32 @@ def run_guarded_mps(circuit: Any, cap: int) -> tuple[MPSState, GuardReport]:
     diff, norm = _probe(gates, state, cap)
     if diff <= 2.5e-6 and norm <= 2.5e-5:
         return state, GuardReport(diff, norm)
+    basis = ""
+    second_diff = second_norm = None
+    if framed:
+        from .precision_frames import candidate, parity_gates
+
+        host = [
+            (
+                w,
+                m.detach()
+                .to(device="cpu", dtype=torch.complex128)
+                .resolve_conj()
+                .resolve_neg(),
+            )
+            for w, m in gates
+        ]
+        parity = parity_gates(ir.n_wires, host)
+        basis = "parity" if parity is not None else "schmidt"
+        sequence = parity if parity is not None else host
+        trial = candidate(ir.n_wires, sequence, cap, schmidt=parity is None)
+        second_diff, second_norm = _probe(sequence, trial, cap)
+        if second_diff <= 2.5e-6 and second_norm <= 2.5e-5:
+            trial.tensors = [t.to(state.device) for t in trial.tensors]
+            return trial, GuardReport(diff, norm, 0, 0, basis, second_diff, second_norm)
     recovered, end, digits = run_precision_prefix(
-        ir.n_wires, gates, cap, device=state.device
+        ir.n_wires, gates, cap, device=state.device, full=basis == "parity"
     )
-    return recovered, GuardReport(diff, norm, end, digits)
+    return recovered, GuardReport(
+        diff, norm, end, digits, basis, second_diff, second_norm
+    )

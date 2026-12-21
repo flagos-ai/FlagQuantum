@@ -256,6 +256,7 @@ def run_precision_prefix(
     cap: int,
     *,
     device: torch.device | str = "cpu",
+    full: bool = False,
 ) -> tuple[MPSState, int, int]:
     """Experimental forward-only retry for short static product-state circuits.
 
@@ -274,6 +275,10 @@ def run_precision_prefix(
     end = _prefix_end(n, gates)
     target = torch.device(device)
     extended = _prefix_end(n, gates, 3)
+    if full:
+        # Avoid a common double-precision suffix when competing parity
+        # trajectories disagree even after changing basis.
+        end = extended = len(gates)
     prepared = [
         (w, op.detach().cpu().resolve_conj().resolve_neg())
         for w, op in gates[:extended]

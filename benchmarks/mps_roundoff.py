@@ -20,7 +20,9 @@ from benchmarks.mps_small_bonds import PAIRS as GRID
 from benchmarks.mps_small_bonds import measure_double
 
 
-def capture(folder: Path, *, product: bool = False, guarded: bool = False) -> None:
+def capture(
+    folder: Path, *, product: bool = False, guarded: bool = False, framed: bool = False
+) -> None:
     configure()
     folder.mkdir()
     with (folder / "rows.jsonl").open("x") as stream:
@@ -32,6 +34,7 @@ def capture(folder: Path, *, product: bool = False, guarded: bool = False) -> No
                 roundoff=not product,
                 product=product,
                 guarded=guarded,
+                framed=framed,
             )
             stream.write(json.dumps(row, allow_nan=False) + "\n")
             stream.flush()
@@ -78,7 +81,9 @@ def product_count(n: int, cap: int, gates: list[Gate]) -> int:
     return reductions
 
 
-def guard_route(probes: list[dict[str, Any]], gates: list[Gate]) -> int:
+def guard_route(
+    probes: list[dict[str, Any]], gates: list[Gate], *, framed: bool = False
+) -> int:
     """Replay the decision for validation, warmup and every timed sample."""
     from benchmarks.mps_small_bonds import REPEATS
     from benchmarks.mps_small_bonds_audit import require
@@ -97,9 +102,30 @@ def guard_route(probes: list[dict[str, Any]], gates: list[Gate]) -> int:
             "probe values",
         )
         retry = errors[0] > 2.5e-6 or errors[1] > 2.5e-5
+        basis = probe.get("basis", "")
+        second = (probe.get("candidate_infidelity"), probe.get("candidate_norm_delta"))
+        if retry and framed:
+            require(
+                basis in ("parity", "schmidt") and basis == probes[0]["basis"], "basis"
+            )
+            require(
+                all(type(e) is float and math.isfinite(e) and e >= 0 for e in second),
+                "candidate probe",
+            )
+            retry = second[0] > 2.5e-6 or second[1] > 2.5e-5
+        else:
+            require(
+                basis == "" and second == (None, None) and not probes[0].get("basis"),
+                "unexpected candidate",
+            )
         end, digits = probe["prefix"], probe["digits"]
         require(type(end) is int and type(digits) is int, "retry fields")
-        if retry:
+        if retry and basis == "parity":
+            require(
+                end == len(gates) and digits in (96, 192, 384, 768, 1536),
+                "full parity retry",
+            )
+        elif retry:
             require(
                 end in ends[1:3]
                 and digits
@@ -116,7 +142,7 @@ def guard_route(probes: list[dict[str, Any]], gates: list[Gate]) -> int:
 
 
 def audit(
-    folder: Path, *, product: bool = False, guarded: bool = False
+    folder: Path, *, product: bool = False, guarded: bool = False, framed: bool = False
 ) -> dict[str, Any]:
     from benchmarks.mps_balanced_reference import checked_sites
     from benchmarks.mps_forward_parity import (
@@ -176,8 +202,31 @@ def audit(
         )
         probes = row.get("probes", [])
         require((product and bool(probes)) if guarded else probes == [], "guard policy")
-        retry = guard_route(probes, gates) if guarded else 0
-        if case.family == "random":
+        require(
+            row.get("framed", False) is framed and (not framed or guarded),
+            "framed policy",
+        )
+        retry = guard_route(probes, gates, framed=framed) if guarded else 0
+        if framed and probes[0]["basis"]:
+            from flagquantum.simulation.mps.precision_frames import parity_gates
+
+            parity = parity_gates(case.wires, [(w, m.cdouble()) for w, m in gates])
+            require(
+                probes[0]["basis"] == ("parity" if parity is not None else "schmidt"),
+                "basis mismatch",
+            )
+        host = framed and bool(probes[0]["basis"]) and retry == 0
+        if host:
+            expected_swaps = sum(
+                2 * (abs(w[0] - w[1]) - 1) for w, _ in gates if len(w) == 2
+            )
+            require(
+                type(row["local_swaps"]) is int
+                and row["local_swaps"] == expected_swaps
+                and row["counts"]["swaps"] == 0,
+                "local routing",
+            )
+        if case.family == "random" and not host:
             lengths = [
                 abs(w[0] - w[1]) - 1
                 for w, _ in gates[retry:]
@@ -188,7 +237,7 @@ def audit(
         if product:
             expected = (
                 product_count(case.wires, case.cap, gates)
-                if case.family == "random" and not retry
+                if case.family == "random" and not host and not retry
                 else 0
             )
             require(
@@ -260,14 +309,21 @@ if __name__ == "__main__":
     parser.add_argument("--product", action="store_true")
     parser.add_argument("--guarded", action="store_true")
     parser.add_argument("--audit", action="store_true")
+    parser.add_argument("--framed", action="store_true")
     args = parser.parse_args()
+    if args.framed and not args.guarded:
+        parser.error("--framed requires --guarded")
     if args.guarded and not args.product:
         parser.error("--guarded requires --product")
     if args.audit:
         torch.set_num_threads(1)
-        report = audit(args.folder, product=args.product, guarded=args.guarded)
+        report = audit(
+            args.folder, product=args.product, guarded=args.guarded, framed=args.framed
+        )
         print(json.dumps(report, allow_nan=False, indent=2))
         if not report["passed"]:
             raise SystemExit(1)
     else:
-        capture(args.folder, product=args.product, guarded=args.guarded)
+        capture(
+            args.folder, product=args.product, guarded=args.guarded, framed=args.framed
+        )

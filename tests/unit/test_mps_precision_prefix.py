@@ -179,3 +179,92 @@ def test_route_audit():
     ):
         with pytest.raises(ValueError):
             guard_route(invalid, gates)
+
+
+@pytest.mark.parametrize("family", ["random", "qaoa", "tfim"])
+@torch.no_grad()
+def test_double_frames_dense(family):
+    from benchmarks.mps_forward_parity import Case, gates_for
+    from flagquantum.simulation.mps.precision_frames import candidate, parity_gates
+
+    n = 5
+    g = [(w, m.cdouble()) for w, m in gates_for(Case(family, n, 3, 4, 542))]
+    transformed = parity_gates(n, g)
+    assert (transformed is None) == (family == "random")
+    state = candidate(n, transformed or g, 4, schmidt=transformed is None)
+    torch.testing.assert_close(
+        flatten([t[0] for t in state.tensors]), dense(n, g), rtol=1e-11, atol=1e-11
+    )
+    assert state.local_swap_count == sum(
+        2 * (abs(w[0] - w[1]) - 1) for w, _ in g if len(w) == 2
+    )
+    if transformed:
+        g[n][1][1, 2] = 1e-20
+        assert parity_gates(n, g) is None
+
+
+@torch.no_grad()
+def test_frame_tiny_reverse():
+    from flagquantum.simulation.mps.precision_frames import candidate
+
+    m = torch.eye(4, dtype=torch.complex128)
+    m[3, 0] = 1e-20j
+    gates = [((0,), torch.tensor([[2, 0], [0, 1]], dtype=m.dtype)), ((3, 0), m)]
+    state = candidate(4, gates, 3, schmidt=True)
+    torch.testing.assert_close(
+        flatten([x[0] for x in state.tensors]), dense(4, gates), atol=1e-33, rtol=1e-12
+    )
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+@torch.no_grad()
+def test_framed_retry(monkeypatch, accepted):
+    import flagquantum as fq
+    from benchmarks.mps_forward_parity import Case, gates_for
+    from benchmarks.mps_roundoff import guard_route
+    from benchmarks.mps_small_bonds import REPEATS
+    from flagquantum.simulation.mps import precision_guard as guard
+
+    gates = [(w, m.cdouble()) for w, m in gates_for(Case("qaoa", 4, 3, 3, 546))]
+    circuit = fq.Circuit(4, dtype=torch.complex128)
+    for w, m in gates:
+        circuit.any(*w, matrix=m, name="prebuilt")
+    errors = iter([(1e-4, 0.0), (0.0, 0.0 if accepted else 1e-4)])
+    monkeypatch.setattr(guard, "_probe", lambda *args: next(errors))
+    state, report = guard.run_guarded_mps(circuit, 3, framed=True)
+    assert report.basis == "parity" and (report.prefix == 0) == accepted
+    assert state.truncation_records and all(
+        r.cutoff == 0 and r.kept_rank == 3 for r in state.truncation_records
+    )
+    probes = [vars(report)] * (REPEATS + 2)
+    assert guard_route(probes, gates, framed=True) == report.prefix
+    for change in [
+        dict(candidate_infidelity=None),
+        dict(basis="schmidt"),
+        dict(candidate_norm_delta=1e-4 if accepted else 0.0),
+    ]:
+        with pytest.raises(ValueError):
+            guard_route(probes[:-1] + [dict(probes[0], **change)], gates, framed=True)
+
+
+@torch.no_grad()
+def test_parity_disagreement_avoids_shared_suffix(monkeypatch):
+    import flagquantum as fq
+    from benchmarks.mps_forward_parity import Case, fidelity, gates_for, inner
+    from benchmarks.mps_layer_parity import reference
+    from flagquantum.simulation.mps import precision_guard as guard
+
+    case = Case("qaoa", 9, 6, 3, 28144)
+    gates = gates_for(case)
+    circuit = fq.Circuit(case.wires, dtype=torch.complex128)
+    for w, m in gates:
+        circuit.any(*w, matrix=m.cdouble(), name="prebuilt")
+    # BLAS implementations can disagree on the need for a retry.
+    monkeypatch.setattr(guard, "_probe", lambda *args: (1e-3, 0.0))
+    state, report = guard.run_guarded_mps(circuit, case.cap, framed=True)
+    assert report.basis == "parity" and report.prefix == len(gates)
+    ref, _ = reference(case, gates)
+    actual = [x[0] for x in state.tensors]
+    assert ref is not None
+    assert abs(1 - fidelity(actual, ref)) <= 1e-8
+    assert abs(inner(actual, actual).real - inner(ref, ref).real) <= 1e-7
