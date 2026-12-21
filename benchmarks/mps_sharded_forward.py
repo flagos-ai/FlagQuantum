@@ -49,6 +49,7 @@ from flagquantum.runtime.executors.mps.state import (
     staggered_edge_ownership,
 )
 from flagquantum.runtime.executors.mps.transport import (
+    _LocalExchange,
     _p2p_timeout,
     forward_sends_by_peer,
     mps_p2p_stats,
@@ -401,6 +402,7 @@ def measure(
     overlap: bool = False,
     inward: bool = False,
     stream_ordered: bool = False,
+    local_exchange: _LocalExchange | None = None,
     check_cuquantum: bool = False,
     balanced_reference: bool = False,
     exact_controls: bool = False,
@@ -410,6 +412,15 @@ def measure(
     outward_splits: bool = False,
     edge_sites: int = 0,
 ) -> dict[str, Any] | None:
+    if local_exchange is not None and (
+        not stream_ordered
+        or overlap
+        or device.type != "cuda"
+        or not _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
+    ):
+        raise ValueError(
+            "Local exchange requires planned stream-ordered CUDA without overlap"
+        )
     if balanced_reference and case.family != "brickwork":
         raise ValueError("Balanced reference requires brickwork")
     if saturated_cuts and not stagger_cuts:
@@ -489,6 +500,7 @@ def measure(
         start = time.perf_counter()
         with (
             stream_ordered_mps_p2p(
+                local_exchange=local_exchange,
                 defer_sends=_opt_in_environment_flag("FQ_MPS_DEFER_SENDS"),
                 direct=_opt_in_environment_flag("FQ_MPS_DIRECT_P2P"),
             )

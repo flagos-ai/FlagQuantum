@@ -453,3 +453,122 @@ def test_deferred_gate_send_lifetime(
     assert events[3:5] == [("join", "gate"), ("wait", "gate")]
     assert transport.mps_p2p_stats()["deferred_send_count"] == 1
     assert not transport._DEFER_SENDS.get()
+
+
+@torch.no_grad()
+def test_local_exchange_routing_and_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    events: list[str] = []
+
+    class Request:
+        def block_current_stream(self) -> None:
+            events.append("joined")
+
+        def wait(self, *, timeout: Any) -> bool:
+            events.append("drained")
+            return True
+
+    def submit(t: torch.Tensor, peer: int, recv: bool) -> None:
+        assert peer == 6
+        if recv:
+            t.fill_(7)
+        events.append("receive" if recv else "send")
+
+    def nccl(ops: list[Any]) -> list[Request]:
+        events.append(f"nccl-{ops[0].peer}")
+        return [Request()]
+
+    monkeypatch.setattr(transport.dist, "get_backend", lambda: "nccl")
+    monkeypatch.setattr(transport.dist, "Work", Request)
+    monkeypatch.setattr(transport.dist, "batch_isend_irecv", nccl)
+    monkeypatch.setattr(transport, "_MPS_P2P_STATS", transport.mps_p2p_stats())
+    transport.reset_mps_p2p_stats()
+    provider = transport._LocalExchange(
+        frozenset({6}), submit, lambda: events.append("finish")
+    )
+    t = torch.zeros(4, dtype=torch.complex64)
+
+    def transfer(peer: int, op: Any) -> bool:
+        item = SimpleNamespace(peer=peer, op=op, tensor=t)
+        return transport._enqueue_planned([item], "test")
+
+    with transport.stream_ordered_mps_p2p(local_exchange=provider):
+        assert transfer(6, transport.dist.isend)
+        with transport.stream_ordered_mps_p2p():
+            assert transfer(6, transport.dist.isend)
+        assert transfer(6, transport.dist.irecv)
+        assert torch.all(t == 7)
+        assert transfer(8, transport.dist.irecv)
+    assert events == [
+        "send",
+        "nccl-6",
+        "joined",
+        "drained",
+        "receive",
+        "nccl-8",
+        "joined",
+        "drained",
+        "finish",
+    ]
+    stats = transport.mps_p2p_stats()
+    assert stats["physical_message_count"] == stats["stream_ordered_count"] == 4
+    assert stats["local_exchange_count"] == 2
+    assert stats["local_exchange_bytes"] == 64
+    assert not transfer(6, transport.dist.irecv)
+    assert transport._LOCAL_EXCHANGE.get() is None
+
+
+def test_local_exchange_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(transport.dist, "get_backend", lambda: "nccl")
+
+    class Work:
+        def block_current_stream(self) -> None:
+            raise AssertionError
+
+    monkeypatch.setattr(transport.dist, "Work", Work)
+    monkeypatch.setattr(
+        transport.dist, "batch_isend_irecv", lambda _: pytest.fail("unexpected retry")
+    )
+
+    def submit(t: torch.Tensor, peer: int, recv: bool) -> None:
+        raise RuntimeError("mapping unavailable")
+
+    finished = []
+    exchange = transport._LocalExchange(
+        frozenset({1}), submit, lambda: finished.append(True)
+    )
+    with (
+        torch.enable_grad(),
+        pytest.raises(RuntimeError, match="no-grad"),
+        transport.stream_ordered_mps_p2p(local_exchange=exchange),
+    ):
+        pytest.fail("grad path admitted")
+    with torch.no_grad():
+        for kwargs in ({"direct": True}, {"defer_sends": True}):
+            with (
+                pytest.raises(RuntimeError, match="no-grad"),
+                transport.stream_ordered_mps_p2p(local_exchange=exchange, **kwargs),
+            ):
+                pytest.fail("invalid policy")
+        op = SimpleNamespace(peer=1, op=transport.dist.irecv, tensor=torch.empty(1))
+        with (
+            pytest.raises(RuntimeError, match="mapping unavailable"),
+            transport.stream_ordered_mps_p2p(local_exchange=exchange),
+        ):
+            transport._enqueue_planned([op], "test")
+        assert finished == [True] and transport._LOCAL_EXCHANGE.get() is None
+
+        def timeout() -> None:
+            raise TimeoutError("peer stalled")
+
+        with (
+            pytest.raises(TimeoutError, match="peer stalled"),
+            transport.stream_ordered_mps_p2p(
+                local_exchange=exchange._replace(finish=timeout)
+            ),
+        ):
+            pass
+        assert transport._LOCAL_EXCHANGE.get() is None

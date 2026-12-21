@@ -214,6 +214,11 @@ def _check_exchange(
     for rank, received in zip(ranks, incoming, strict=True):
         stats = rank["p2p"]
         sent = stats["logical_tensor_count"]
+        if any(
+            stats.get(key, 0) != 0
+            for key in ("local_exchange_count", "local_exchange_bytes")
+        ):
+            raise ValueError("Diagnostic local exchange cannot certify NCCL scaling")
         ordered_count = stats.get("stream_ordered_count", 0)
         if type(ordered_count) is not int or ordered_count != (
             sent + received if stream_ordered else 0

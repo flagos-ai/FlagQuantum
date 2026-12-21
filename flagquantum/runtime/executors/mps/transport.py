@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import NamedTuple
 
 import torch
 import torch.distributed as dist
@@ -28,6 +29,24 @@ def _p2p_state() -> str:
         f"process_group=initialized,backend={dist.get_backend()},"
         f"rank={dist.get_rank()},world_size={dist.get_world_size()}"
     )
+
+
+class _LocalExchange(NamedTuple):
+    """Diagnostic replacement for single, stream-ordered local peer transfers.
+
+    Both endpoints must agree on the global peer set for each link. Submit
+    must enqueue the transfer on the current stream before returning. Finish
+    must drain all device work and raise on failure, including a peer timeout.
+    """
+
+    peers: frozenset[int]
+    submit: Callable[[torch.Tensor, int, bool], None]
+    finish: Callable[[], None]
+
+
+_LOCAL_EXCHANGE: ContextVar[_LocalExchange | None] = ContextVar(
+    "mps_local_exchange", default=None
+)
 
 
 _DIRECT_P2P: ContextVar[bool] = ContextVar("mps_direct_p2p", default=False)
@@ -65,7 +84,10 @@ def _finish_stream_requests(pending: _Pending) -> None:
 
 @contextmanager
 def stream_ordered_mps_p2p(
-    *, direct: bool = False, defer_sends: bool = False
+    *,
+    direct: bool = False,
+    defer_sends: bool = False,
+    local_exchange: _LocalExchange | None = None,
 ) -> Iterator[None]:
     """Enqueue planned NCCL dependencies, then verify all work before exit.
 
@@ -81,17 +103,29 @@ def stream_ordered_mps_p2p(
         raise RuntimeError(
             "Stream ordering requires NCCL with Work.block_current_stream"
         )
+    if local_exchange is not None and (
+        direct or defer_sends or torch.is_grad_enabled()
+    ):
+        raise RuntimeError(
+            "Local exchange requires no-grad batched P2P without deferred sends"
+        )
     pending: _Pending = []
+    exchange_token = _LOCAL_EXCHANGE.set(local_exchange)
     token = _STREAM_REQUESTS.set(pending)
     direct_token = _DIRECT_P2P.set(direct)
     defer_token = _DEFER_SENDS.set(defer_sends)
     try:
         yield
     finally:
+        _LOCAL_EXCHANGE.reset(exchange_token)
         _DEFER_SENDS.reset(defer_token)
         _DIRECT_P2P.reset(direct_token)
         _STREAM_REQUESTS.reset(token)
-        _finish_stream_requests(pending)
+        try:
+            _finish_stream_requests(pending)
+        finally:
+            if local_exchange is not None:
+                local_exchange.finish()
 
 
 def _enqueue_planned(
@@ -104,6 +138,22 @@ def _enqueue_planned(
     pending = _STREAM_REQUESTS.get()
     if pending is None:
         return False
+    local = _LOCAL_EXCHANGE.get()
+    if local is not None:
+        if len(operations) != 1:
+            raise RuntimeError("Local exchange requires one planned operation")
+        op = operations[0]
+        if op.peer in local.peers:
+            if overlap_work is not None or op.op not in (dist.isend, dist.irecv):
+                raise RuntimeError("Unsupported local exchange operation")
+            local.submit(op.tensor, op.peer, op.op == dist.irecv)
+            _MPS_P2P_STATS["physical_message_count"] += 1
+            _MPS_P2P_STATS["stream_ordered_count"] += 1
+            _MPS_P2P_STATS["local_exchange_count"] += 1
+            _MPS_P2P_STATS["local_exchange_bytes"] += (
+                op.tensor.numel() * op.tensor.element_size()
+            )
+            return True
     requests = dist.batch_isend_irecv(operations)
     _join_planned(
         pending, requests, len(operations), diagnostic, overlap_work, gate_source
@@ -219,6 +269,8 @@ _FORWARD_SENDS: dict[int, tuple[int, int]] = {}
 _MPS_P2P_STATS: dict[str, float | int] = {
     "deferred_send_count": 0,
     "direct_message_count": 0,
+    "local_exchange_count": 0,
+    "local_exchange_bytes": 0,
     "physical_message_count": 0,
     "stream_ordered_count": 0,
     "logical_tensor_count": 0,

@@ -278,6 +278,11 @@ def test_stream_ordered_exchange_requires_every_operation() -> None:
         for i in range(2)
     ]
     scaling._check_exchange(ranks, True, stream_ordered=True)
+    for key in ("local_exchange_count", "local_exchange_bytes"):
+        ranks[1]["p2p"][key] = 1
+        with pytest.raises(ValueError, match="Diagnostic local exchange"):
+            scaling._check_exchange(ranks, True, stream_ordered=True)
+        del ranks[1]["p2p"][key]
     with pytest.raises(ValueError, match="stream-ordered"):
         scaling._check_exchange(ranks, True)
     with pytest.raises(ValueError, match="direct P2P"):

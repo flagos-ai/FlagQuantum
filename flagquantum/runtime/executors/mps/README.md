@@ -288,6 +288,17 @@ of operations. Record the setup time in `rank_ownership[].neighbor_setup_seconds
 A cached call reports zero. This one-time setup precedes the ordinary warmup
 and is excluded from steady-state samples and message counts.
 
+For transport diagnostics, Python callers may pass a scoped
+`_LocalExchange` to `stream_ordered_mps_p2p`. Each rank must validate
+its local peers by global rank and agree with its neighbors before entry.
+Only single planned transfers to those peers use the provider. Other
+peers keep the batched path. Disable direct and deferred sends and
+overlap callbacks. The provider must preserve current-stream ordering
+and check device errors before scope exit. Per-rank `local_exchange_count`
+and `local_exchange_bytes` include both sends and receives. Sum only
+sender records in `sends_by_peer` to count each link transfer once.
+The NCCL scaling validator rejects local provider traffic.
+
 Use `--direct-p2p` alongside `--stream-ordered` to submit each planned
 NCCL transfer via `isend` or `irecv` without constructing a one-item
 batch. In Python, every rank must use `stream_ordered_mps_p2p(direct=True)`.
