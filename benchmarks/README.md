@@ -1559,3 +1559,21 @@ retain every singular value. This diagnostic can still miss common errors.
 Validate the returned states against independent capped references and
 charge all rejected probes and retries to the forward time. The tests in
 `test_mps_dual_graph.py` include sensitive QAOA cases with cap three.
+
+### Symmetric small-bond graph replay
+
+For bond caps 2 through 4, DualGraph checks whether the first gates
+prepare each wire once with equal nonzero amplitudes and the remaining
+gates are X-symmetric single-site gates or diagonals of the form
+(a, b, b, a). Eligible plans run both trajectories in the Hadamard
+basis and restore the physical basis on the returned sites. On every
+replay the device checks the new operands for exact symmetry and checks
+that transformed values are finite. If either check fails it uses the
+original gates and identity restoration for that replay. Plans that
+start outside this class remain in the original basis.
+
+This change can reduce rounding-induced retries. It does not resolve
+nonunique truncation at a tied singular value. Audit every saved
+output against the independent same-cap reference, including replays
+that pass the trajectory check. See test_mps_graph_parity.py for a
+plan that leaves and reenters the symmetric class.

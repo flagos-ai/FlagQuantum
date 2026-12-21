@@ -12,6 +12,7 @@ import torch
 from flagquantum.core.ir.circuit import ensure_circuit_ir
 
 from .controlled import diagonal_cycle_closure, product_swap_rank
+from .graph_parity import ParityFrame
 from .models import MPSConfig, MPSTruncationRecord
 from .precision_guard import run_guarded_mps
 from .precision_prefix import Gate, _prefix_end
@@ -233,13 +234,21 @@ class DualGraph:
                 else None
             )
             self._packed = torch.cat([m.reshape(-1) for _, m in gates])
+            # Keep the original buffer for exact rejected-input matching.
+            # Plans with cycle-specific rank bounds use the original basis.
+            self._frame = (
+                ParityFrame.prepare(self._n, gates, self._packed) if cap <= 4 else None
+            )
+            self._active = (
+                self._frame.active if self._frame is not None else self._packed
+            )
             self._zero = self._packed.new_tensor([1, 0]).reshape(1, 2, 1)
             self._one = self._packed.new_ones((1, 1))
             self._views = [
                 (w, x.view(m.shape))
                 for (w, m), x in zip(
                     gates,
-                    self._packed.split([m.numel() for _, m in gates]),
+                    self._active.split([m.numel() for _, m in gates]),
                     strict=True,
                 )
             ]
@@ -254,6 +263,8 @@ class DualGraph:
         strict = _jacobi_launcher("complex128")
 
         def compute():
+            if self._frame is not None:
+                self._frame.refresh(self._packed)
             # Warmup and capture each need a fresh product-label set.
             free = set(range(self._n))
             x, r, splits = _trajectory(
@@ -271,17 +282,22 @@ class DualGraph:
             return x, r, _invalid(r)
 
         self._prefix_graph, self._prefix = _capture_graph(
-            (self._packed, self._zero), compute
+            (self._packed, self._zero, *self._frame_buffers()), compute
         )
+
+    def _frame_buffers(self):
+        return self._frame.buffers() if self._frame is not None else ()
 
     def _capture_rest(self):
         strict = _jacobi_launcher("complex128")
         perturbed = _jacobi_launcher("complex128", roundoff=True)
-        frozen = (self._packed, self._zero, self._one)
+        frozen = (self._packed, self._zero, self._one, *self._frame_buffers())
         if self._stop:
             frozen = (*frozen, *self._prefix[0], self._prefix[1])
 
         def compute():
+            if self._frame is not None and not self._stop:
+                self._frame.refresh(self._packed)
             x, r, splits = _trajectory(
                 self._n,
                 self._views[self._stop :],
@@ -300,7 +316,7 @@ class DualGraph:
             self._splits = splits
             y, s, _ = _trajectory(
                 self._n,
-                _phase_probe(self._packed, self._views),
+                _phase_probe(self._active, self._views),
                 self._cap,
                 self._zero,
                 perturbed,
@@ -309,6 +325,10 @@ class DualGraph:
             )
             self._shapes = [t.shape for t in x]
             metrics = _metrics(x, y, self._one)
+            if self._frame is not None:
+                # Both trajectories share the frame, so their absolute overlap
+                # is invariant. Only the returned sites need to be restored.
+                x = [self._frame.restore @ site for site in x]
             info = torch.cat([metrics, _invalid(torch.cat([r, s])), r[:, 2]])
             return torch.cat([t.reshape(-1) for t in x]), info
 
