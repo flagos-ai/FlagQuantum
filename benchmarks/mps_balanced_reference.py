@@ -86,9 +86,10 @@ def capped_sites(
             raise ValueError("Brickwork requires zero input")
         if observe is not None:
             raise ValueError("Brickwork does not support prefix traces")
-        if digits is not None:
-            raise ValueError("Brickwork uses the specialized complex128 reference")
-        return balanced_sites(case, gates)
+        if digits is None:
+            return balanced_sites(case, gates)
+        # Explicit precision requests take the generic high-precision path
+        # below, independent of the specialized CX implementation.
     if min(case.wires, case.cap, case.depth) < 1:
         raise ValueError("Expected positive dimensions")
     sites = [np.array([1, 0], dtype=np.complex128).reshape(1, 2, 1)] * case.wires

@@ -1766,3 +1766,19 @@ When reporting memory, separate the process and stream warmup cost,
 active per-plan allocation and memory still allocated after plan
 destruction. Report the process workspace configuration with the
 results and hold it fixed in any cuQuantum comparison.
+
+### Wide resident brickwork suite
+
+Add `--wide` to both four-driver resident commands. Keep `--gesvdr`
+and omit `--controls`. This separate cohort uses complete layer prefixes
+of the frozen brickwork archive. The bond cap is 8 for widths 24, 32,
+48 and 64 at depths 5 and 8, and for width 512 at depth 5. The width
+512 run is still a single-device circuit. It does not measure scaling.
+
+The audit recomputes a converged arbitrary-precision capped state using
+the generic two-site implementation and an independent untruncated MPS
+by explicit CX expansion. It contracts overlaps directly. It never
+materializes a wide statevector. Depth 5 fits the cap and must also
+pass unit norm and ideal fidelity checks. At depth 8 report fidelity
+to the untruncated state separately from error against the same-cap
+reference. Compare regressions only within the same cohort.

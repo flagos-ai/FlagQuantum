@@ -12,7 +12,7 @@ from pathlib import Path
 import torch
 
 from benchmarks.mps_mutable_audit import audit, random_ref
-from benchmarks.mps_mutable_forward import GRID, PAIRS, gate_digest
+from benchmarks.mps_mutable_forward import GRID, PAIRS, WIDE_PAIRS, gate_digest
 from benchmarks.mps_small_bonds_audit import require
 
 
@@ -20,11 +20,14 @@ def _protocol(folder):
     rows = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
     ]
-    require([r["name"] for r in rows] == [c.name for _, c in PAIRS + GRID], "coverage")
+    names = [r["name"] for r in rows]
+    wide = names == [c.name for _, c in WIDE_PAIRS]
+    require(wide or names == [c.name for _, c in PAIRS + GRID], "coverage")
     blob = (folder / (rows[0]["name"] + ".pt")).read_bytes()
     require(hashlib.sha256(blob).hexdigest() == rows[0]["sha256"], "digest")
     first = torch.load(io.BytesIO(blob), weights_only=True, map_location="cpu")
     keys = (
+        "wide",
         "early_check",
         "routed",
         "native",
@@ -36,11 +39,13 @@ def _protocol(folder):
     )
     options = {key: first.get(key, False) for key in keys}
     require(all(type(v) is bool for v in options.values()), "protocol flags")
+    require(options["wide"] is wide, "suite identity")
     options["retry_interval"] = first.get("retry_interval", 1)
     return options, {row["sha256"] for row in rows}
 
 
 def _compare(before, after):
+    require(before.get("wide", False) is after.get("wide", False), "suite mismatch")
     require(before["environment"] == after["environment"], "device mismatch")
     require(not before["controls"] and not after["controls"], "fixed protocol")
     require(before["gesvdr"] is after["gesvdr"], "driver protocol")
@@ -106,6 +111,7 @@ def _compare(before, after):
 def compare(baseline: Path, candidate: Path):
     old, seen = _protocol(baseline)
     new, current = _protocol(candidate)
+    require(old.get("wide", False) is new.get("wide", False), "suite mismatch")
     require(old["gesvdr"] == new["gesvdr"], "driver protocol")
     require(seen.isdisjoint(current), "reused snapshots")
     references = {}

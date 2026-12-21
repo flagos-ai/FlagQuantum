@@ -16,6 +16,7 @@ import flagquantum as fq
 from benchmarks.mps_dual_graph import DualGraph, configure
 from benchmarks.mps_forward_parity import (
     DRIVERS,
+    Case,
     cycle_stop,
     gate_digest,
     run_cuquantum,
@@ -27,9 +28,31 @@ from benchmarks.mps_sharded_forward import _rank_identity
 from benchmarks.mps_small_bonds import REPEATS
 from flagquantum.simulation.mps.precision_guard import run_guarded_mps
 
+# Frozen prefixes, with one exact and one truncating depth per width.
+# The longest input uses the exact depth to bound validation and GPU time.
+WIDE_PAIRS = tuple(
+    (source, replace(source, depth=depth, cap=8))
+    for source in (
+        Case("brickwork", 24, 10, 13, 123),
+        Case("brickwork", 32, 14, 32, 302),
+        Case("brickwork", 48, 12, 16, 777),
+        Case("brickwork", 64, 16, 64, 302),
+        Case("brickwork", 512, 10, 16, 302),
+    )
+    for depth in ((5, 8) if source.wires < 512 else (5,))
+)
 
-def variants(source):
+
+def variants(source, *, prefix=None):
     base = trial_gates(source)
+    if prefix is not None:
+        if (source, prefix) not in WIDE_PAIRS:
+            raise ValueError("Unexpected wide circuit prefix")
+        n = source.wires
+        stop = sum(n + (n - layer % 2) // 2 for layer in range(prefix.depth))
+        if len(base) <= stop or base[stop][0] != (0,):
+            raise ValueError("Incomplete brickwork layers")
+        base = base[:stop]
     return base, [(w, m.conj_physical()) for w, m in base]
 
 
@@ -139,6 +162,7 @@ def capture_case(
     routed=False,
     retry_interval=1,
     controls=False,
+    wide=False,
     native_library=None,
     screen_tails=False,
     gesvdr=False,
@@ -153,7 +177,7 @@ def capture_case(
     import cuquantum
 
     device = torch.device("cuda:0")
-    inputs = variants(source)
+    inputs = variants(source, prefix=case if wide else None)
     spec = control_spec(case, inputs) if controls else {}
     stop = spec.get("stop")
     network_case = replace(case, cap=4) if stop else case
@@ -260,6 +284,7 @@ def capture_case(
             errors=errors,
             builds=builds,
             control=spec,
+            wide=wide,
             gesvdr=gesvdr,
             parallel_retry=parallel_retry,
             overlap_probe=overlap_probe,
@@ -290,6 +315,7 @@ def capture(
     routed=False,
     retry_interval=1,
     controls=False,
+    wide=False,
     native_library=None,
     screen_tails=False,
     gesvdr=False,
@@ -299,11 +325,14 @@ def capture(
 ):
     if type(retry_interval) is not int or retry_interval < 1:
         raise ValueError("Expected positive retry interval")
+    if wide and (controls or not gesvdr):
+        raise ValueError("Wide suite requires four fixed drivers")
     configure()
     os.environ.update(FQ_MPS_PRODUCT_SWAP_RANK="1", FQ_TRITON_MPS_JACOBI_DOUBLE="1")
     folder.mkdir()
     with (folder / "rows.jsonl").open("x") as f:
-        for source, case in (control_cases() if controls else PAIRS + GRID):
+        cases = WIDE_PAIRS if wide else (control_cases() if controls else PAIRS + GRID)
+        for source, case in cases:
             row = capture_case(
                 folder,
                 source,
@@ -312,6 +341,7 @@ def capture(
                 routed=routed,
                 retry_interval=retry_interval,
                 controls=controls,
+                wide=wide,
                 native_library=native_library,
                 gesvdr=gesvdr,
                 parallel_retry=parallel_retry,
@@ -337,6 +367,7 @@ if __name__ == "__main__":
     parser.add_argument("--gesvdr", action="store_true")
     parser.add_argument("--overlap-probe", action="store_true")
     parser.add_argument("--parallel-retry", action="store_true")
+    parser.add_argument("--wide", action="store_true")
     args = parser.parse_args()
     capture(
         args.folder,
@@ -344,6 +375,7 @@ if __name__ == "__main__":
         routed=args.routed,
         retry_interval=args.retry_interval,
         controls=args.controls,
+        wide=args.wide,
         native_library=args.native_library,
         gesvdr=args.gesvdr,
         parallel_retry=args.parallel_retry,

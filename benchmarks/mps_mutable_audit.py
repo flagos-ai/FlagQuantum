@@ -18,13 +18,16 @@ from benchmarks.mps_forward_parity import (
     FIDELITY_TOL,
     NORM_TOL,
     dense,
+    expanded,
     fidelity,
     gate_digest,
     inner,
     qualifies,
+    requires_unit_fidelity,
 )
 from benchmarks.mps_layer_parity import reference as random_ref
 from benchmarks.mps_mutable_forward import (
+    WIDE_PAIRS,
     control_cases,
     control_spec,
     drivers_for,
@@ -263,7 +266,11 @@ def score(case, gates, ref, records, *, routed=False, native=False, gesvdr=False
         warmups=1,
         routed=routed,
     )
-    ideal = dense(case.wires, gates)
+    ideal = (
+        expanded(case.wires, gates, torch.device("cpu"))
+        if case.family == "brickwork"
+        else dense(case.wires, gates)
+    )
     norm = inner(ref, ref).real
     checks = []
     first = None
@@ -296,7 +303,17 @@ def score(case, gates, ref, records, *, routed=False, native=False, gesvdr=False
             if gesvdr and k in drivers_for(True):
                 metrics[k]["vs_graph"] = fidelity(x, sites["graph"])
         for k, m in metrics.items():
-            if abs(1 - m["capped"]) > FIDELITY_TOL or m["norm_delta"] > NORM_TOL:
+            if (
+                abs(1 - m["capped"]) > FIDELITY_TOL
+                or m["norm_delta"] > NORM_TOL
+                or (
+                    requires_unit_fidelity(case)
+                    and (
+                        abs(m["norm2"] - 1) > NORM_TOL
+                        or abs(m["reference"] - 1) > FIDELITY_TOL
+                    )
+                )
+            ):
                 independent.discard(k)
             if not qualifies(metrics, k, case, capped_norm2=norm):
                 valid.discard(k)
@@ -373,6 +390,7 @@ def audit(
     routed=False,
     retry_interval=1,
     controls=False,
+    wide=False,
     native=False,
     screen_tails=False,
     gesvdr=False,
@@ -383,7 +401,8 @@ def audit(
     raw = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
     ]
-    cases = control_cases() if controls else PAIRS + GRID
+    require(not wide or (not controls and gesvdr), "wide protocol")
+    cases = WIDE_PAIRS if wide else (control_cases() if controls else PAIRS + GRID)
     require(len(raw) == len(cases), "coverage")
     env = {
         k: raw[0][k]
@@ -417,7 +436,8 @@ def audit(
         )
         require(data.get("overlap_probe", False) is overlap_probe, "probe protocol")
         require(data.get("gesvdr", False) is gesvdr, "driver protocol")
-        inputs = variants(source)
+        require(data.get("wide", False) is wide, "wide suite")
+        inputs = variants(source, prefix=case if wide else None)
         require(
             data.get("preview_suffix", False) is preview_suffix
             and (
@@ -459,7 +479,7 @@ def audit(
             )
             if reference is not None:
                 ref = reference(case, inputs[0])
-            elif (source, case) in PAIRS:
+            elif wide or (source, case) in PAIRS:
                 ref = random_ref(case, inputs[0])[0]
             else:
                 ref = checked_sites(case, inputs[0])
@@ -518,6 +538,7 @@ def audit(
         strict_speedup=None if controls else mean,
         control_speedup=mean if controls else None,
         controls=controls,
+        wide=wide,
         native=native,
         screen_tails=screen_tails,
         gesvdr=gesvdr,
@@ -542,6 +563,7 @@ if __name__ == "__main__":
     parser.add_argument("--gesvdr", action="store_true")
     parser.add_argument("--overlap-probe", action="store_true")
     parser.add_argument("--parallel-retry", action="store_true")
+    parser.add_argument("--wide", action="store_true")
     args = parser.parse_args()
     result = audit(
         args.folder,
@@ -549,6 +571,7 @@ if __name__ == "__main__":
         routed=args.routed,
         retry_interval=args.retry_interval,
         controls=args.controls,
+        wide=args.wide,
         native=args.native,
         screen_tails=args.screen_tails,
         gesvdr=args.gesvdr,

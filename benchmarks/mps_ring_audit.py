@@ -15,10 +15,10 @@ import torch
 
 from benchmarks.mps_balanced_reference import checked_sites
 from benchmarks.mps_forward_parity import (
-    Case,
     DRIVERS,
     FIDELITY_TOL,
     NORM_TOL,
+    Case,
     Sites,
     dense,
     fidelity,
@@ -67,7 +67,7 @@ def metric(
     case: Case,
     sites: Sites,
     ref: Sites,
-    ideal: torch.Tensor,
+    ideal: torch.Tensor | Sites,
     *,
     dtype: torch.dtype = torch.complex64,
 ) -> dict[str, float]:
@@ -89,10 +89,13 @@ def metric(
     target = inner(ref, ref).real
     require(0 < norm < math.inf, "norm")
     value = fidelity(sites, ref)
-    score = float(
-        torch.vdot(flatten(sites), ideal).abs().square()
-        / (norm * torch.vdot(ideal, ideal).real)
-    )
+    if isinstance(ideal, list):
+        score = fidelity(sites, ideal)
+    else:
+        score = float(
+            torch.vdot(flatten(sites), ideal).abs().square()
+            / (norm * torch.vdot(ideal, ideal).real)
+        )
     require(all(0 <= f <= 1 + 1e-8 for f in (value, score)), "overlap")
     return dict(
         norm2=norm, capped=value, reference=score, norm_delta=abs(norm - target)
