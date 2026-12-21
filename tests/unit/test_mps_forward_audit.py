@@ -458,3 +458,51 @@ def test_grouped_swap_accounting(report: dict[str, Any]) -> None:
         validation["grouped_swaps"] = bad
         with pytest.raises(ValueError, match="grouped SWAP"):
             audit(report, report, "stress")
+
+
+def test_grouped_adjacent_accounting(report: dict[str, Any]) -> None:
+    report["flags"].update(FQ_MPS_AUTO="1", FQ_MPS_GROUP_ADJACENT_REPORTS="auto")
+    report["device"] = "NVIDIA A800"
+    for row in report["results"]:
+        row["fq_validation"] = dict(grouped_adjacent=0)
+    validation = report["results"][-1]["fq_validation"]
+    validation["grouped_adjacent"] = 66
+    assert audit(report, report, "stress")["passed"]
+    for bad in (True, -1, 1, 2, 67, None):
+        validation["grouped_adjacent"] = bad
+        with pytest.raises(ValueError, match="grouped adjacent"):
+            audit(report, report, "stress")
+
+
+def test_dense_sweeps_require_separate_fixed_evidence(report: dict[str, Any]) -> None:
+    from benchmarks.mps_forward_audit import diagnose
+    from benchmarks.mps_forward_parity import SUITES, SWEEP_CASES, gate_digest
+    from benchmarks.mps_frozen_inputs import SHA256, SWEEP_SHA256, trial_gates
+
+    assert "sweep" not in SUITES
+    rows = report["results"][:len(SWEEP_CASES)]
+    for case, row in zip(SWEEP_CASES, rows, strict=True):
+        gates = trial_gates(case)
+        row.update(
+            case=asdict(case),
+            gates=len(gates),
+            gate_sha256=gate_digest(gates),
+            capped_norm2=1.0,
+        )
+        for metric in row["metrics"].values():
+            metric["capped"] = 1.0
+    report.update(
+        results=rows,
+        suite="sweep",
+        check_capped=True,
+        input_archive_sha256=SWEEP_SHA256,
+        summary=summary(rows, SWEEP_CASES),
+    )
+    assert diagnose(report)["target_met"]
+    report["flags"]["cuq_cycle"] = "1"
+    with pytest.raises(ValueError, match="fixed comparator"):
+        diagnose(report)
+    report["flags"].clear()
+    report["input_archive_sha256"] = SHA256
+    with pytest.raises(ValueError, match="archive"):
+        diagnose(report)

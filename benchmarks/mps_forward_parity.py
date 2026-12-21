@@ -74,7 +74,12 @@ PRECISION_CASES = (
     Case("brickwork", 512, 12, 64, 777),
 )
 # The precision pairs overlap LONG. Keep them outside the pooled cohort.
-TRIALS = {**SUITES, "precision": PRECISION_CASES}
+SWEEP_CASES = tuple(
+    Case("sweep", wires, 4, 8, seed)
+    for wires in (8, 10, 12)
+    for seed in (4101, 4102)
+)
+TRIALS = {**SUITES, "precision": PRECISION_CASES, "sweep": SWEEP_CASES}
 DRIVERS = ("gesvd", "gesvdj", "gesvdp")
 FIDELITY_TOL = 1e-5
 NORM_TOL = 1e-4
@@ -84,6 +89,21 @@ def gates_for(case: Case) -> list[Gate]:
     """Build CPU complex64 gates once for both engines and the reference."""
     rng = torch.Generator().manual_seed(case.seed)
     n = case.wires
+    if case.family == "sweep":
+        # Householder reflections give dense, non-diagonal two-site gates.
+        # Only the traversal direction changes. Wire order remains ascending.
+        gates: list[Gate] = []
+        for layer in range(case.depth):
+            bonds = range(n - 1)
+            for left in bonds if layer % 2 == 0 else reversed(bonds):
+                parts = torch.randint(-31, 32, (4, 2), generator=rng).double()
+                v = torch.view_as_complex(parts)
+                norm = parts.square().sum()
+                if norm == 0:
+                    raise ValueError("Empty reflection vector")
+                gate = torch.eye(4, dtype=v.dtype) - 2 * torch.outer(v, v.conj()) / norm
+                gates.append(((left, left + 1), gate.to(torch.complex64)))
+        return gates
     h = torch.tensor([[1, 1], [1, -1]], dtype=torch.complex64) / math.sqrt(2)
     x = torch.tensor([[0, 1], [1, 0]], dtype=torch.complex64)
     eye = torch.eye(2, dtype=torch.complex64)
@@ -344,6 +364,7 @@ def evaluate(
                     spatial_buckets=state.spatial_two_site_bucket_count,
                     swaps=state.local_swap_count,
                     grouped_swaps=state.grouped_swap_count,
+                    grouped_adjacent=state.grouped_adjacent_count,
                     controlled_expansions=state.controlled_expansion_count,
                     structural_splits=state.structural_rank_count,
                     cycle_splits=state.cycle_rank_count,
@@ -687,6 +708,8 @@ def main() -> None:
         parser.error(
             "--spatial-one-site requires tuned execution, --frozen-inputs and --check-capped"
         )
+    if args.suite == "sweep" and (not args.frozen_inputs or args.cuq_cycle):
+        parser.error("Dense sweeps require --frozen-inputs and a fixed comparator")
     if args.suite == "precision" and not args.frozen_inputs:
         parser.error("Precision pairs require --frozen-inputs")
     if args.frozen_inputs and not args.check_capped:
@@ -714,6 +737,7 @@ def main() -> None:
         os.environ.update(
             FQ_MPS_AUTO="1",
             FQ_MPS_GROUP_SWAP_REPORTS="auto",
+            FQ_MPS_GROUP_ADJACENT_REPORTS="auto",
             FQ_TRITON_MPS_TWO_SITE="1",
             FQ_MPS_BALANCED_SVD="auto",
             FQ_TRITON_MPS_QR="1",
@@ -754,6 +778,7 @@ def main() -> None:
             in {
                 "FQ_MPS_AUTO",
                 "FQ_MPS_GROUP_SWAP_REPORTS",
+                "FQ_MPS_GROUP_ADJACENT_REPORTS",
                 "FQ_TRITON_MPS_TWO_SITE",
                 "FQ_MPS_BALANCED_SVD",
                 "FQ_TRITON_MPS_QR",
@@ -774,9 +799,9 @@ def main() -> None:
         report["flags"]["cuq_cycle"] = "1"
     inputs = gates_for
     if args.frozen_inputs:
-        from benchmarks.mps_frozen_inputs import SHA256, trial_gates
+        from benchmarks.mps_frozen_inputs import archive_digest, trial_gates
 
-        report["input_archive_sha256"] = SHA256
+        report["input_archive_sha256"] = archive_digest(args.suite)
         inputs = trial_gates
     for case in suite:
         try:

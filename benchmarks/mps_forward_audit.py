@@ -53,13 +53,17 @@ def _verify(
         raise ValueError(f"{name} incomplete")
     inputs = gates_for
     frozen = "input_archive_sha256" in report
+    if name == "sweep" and (
+        not frozen or report["flags"].get("cuq_cycle", "0") != "0"
+    ):
+        raise ValueError("Dense sweeps require frozen gates and a fixed comparator")
     if name == "precision" and not frozen:
         raise ValueError("Precision pairs require frozen inputs")
     if frozen:
-        from benchmarks.mps_frozen_inputs import SHA256, trial_gates
+        from benchmarks.mps_frozen_inputs import archive_digest, trial_gates
 
         if (
-            report["input_archive_sha256"] != SHA256
+            report["input_archive_sha256"] != archive_digest(name)
             or report.get("check_capped") is not True
         ):
             raise ValueError("Invalid frozen input archive or missing capped checks")
@@ -71,6 +75,11 @@ def _verify(
         raise ValueError("Diagnostics require frozen capped inputs")
     independent: dict[str, dict[str, bool]] = {}
     rejected = {}
+    adjacent = report["flags"].get("FQ_MPS_GROUP_ADJACENT_REPORTS", "0")
+    if adjacent not in ("0", "auto") or (
+        adjacent == "auto" and report["flags"].get("FQ_MPS_AUTO") != "1"
+    ):
+        raise ValueError("Invalid automatic adjacent report policy")
     grouping = report["flags"].get("FQ_MPS_GROUP_SWAP_REPORTS", "0")
     if grouping not in ("0", "auto") or (
         grouping == "auto" and report["flags"].get("FQ_MPS_AUTO") != "1"
@@ -108,7 +117,7 @@ def _verify(
         singles = sum(len(w) == 1 for w, _ in gates)
         # Every eligible fixed case starts with a full rotation layer.
         # QFT and GHZ have no long runs of independent single-site gates.
-        eligible = enabled and case.family not in ("ghz", "qft")
+        eligible = enabled and case.family not in ("ghz", "qft", "sweep")
         if (
             type(buckets) is not int
             or type(packed) is not int
@@ -123,6 +132,22 @@ def _verify(
             and 4 < case.cap < 2 ** (case.wires // 2)
         )
         expected = case.wires - 5 if active else 0
+        pairs = validation.get("grouped_adjacent", 0 if adjacent == "0" else None)
+        if (
+            type(pairs) is not int
+            or pairs < 0
+            or pairs in (1, 2)
+            or pairs > sum(len(w) == 2 and w[1] == w[0] + 1 for w, _ in gates)
+            or (
+                pairs
+                and (
+                    adjacent == "0"
+                    or case.cap != 8
+                    or not report["device"].startswith("NVIDIA A800")
+                )
+            )
+        ):
+            raise ValueError(f"{case.name} invalid grouped adjacent count")
         grouped = validation.get("grouped_swaps", 0 if grouping == "0" else None)
         if (
             type(grouped) is not int

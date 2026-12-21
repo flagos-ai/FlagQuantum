@@ -17,6 +17,12 @@ if TYPE_CHECKING:
 
 FIXTURE = Path(__file__).parent / "fixtures" / "mps_forward_v1.zlib"
 SHA256 = "94996935517936c14ce7c9f63e095b96cc4efaa79e6682540777168e1e3a28cb"
+SWEEP_SHA256 = "cb7cdd96fd948c2ec1927d2dc0ba1a03541c290291ba179348355ad2d329dc0a"
+
+
+def archive_digest(suite: str) -> str:
+    """The dense sweep suite has its own immutable input archive."""
+    return SWEEP_SHA256 if suite == "sweep" else SHA256
 
 
 def _decode(packed: bytes, expected: str = SHA256) -> dict[str, bytes]:
@@ -78,8 +84,12 @@ POLAR_SHA256 = "43eae22bd3192638dfc901e4ffde6b4d760e74e2b03d25f91e1e75aa46861b09
 
 
 def trial_gates(case: Case) -> list[Gate]:
-    """Replay the v1 archive including controls that change only the cap."""
+    """Replay the trial archive, including controls that change only the cap."""
     from benchmarks.mps_forward_parity import PRECISION_CASES
+
+    if case.family == "sweep":
+        data = FIXTURE.with_name("mps_sweep_v1.zlib").read_bytes()
+        return _materialize(case, _decode(data, SWEEP_SHA256))
 
     for small, large in zip(PRECISION_CASES[::2], PRECISION_CASES[1::2], strict=True):
         if case == large:
@@ -99,7 +109,7 @@ def sharded_gates(case: Case) -> tuple[list[Gate], dict[str, str]]:
         packed = FIXTURE.with_name("mps_polar_303.zlib").read_bytes()
         gates = _materialize(case, _decode(packed, archive))
     else:
-        archive = SHA256
+        archive = archive_digest(case.family)
         gates = trial_gates(case)
     return gates, dict(input_archive_sha256=archive, gate_sha256=gate_digest(gates))
 

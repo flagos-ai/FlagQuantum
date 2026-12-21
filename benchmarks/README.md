@@ -646,6 +646,31 @@ and wire indices. Failures remain in the results and prevent a complete
 suite speedup. Older reports lack the independent capped overlaps and
 cannot establish this additional accuracy claim.
 
+#### Fixed-cap dense sweeps
+
+The standalone `sweep` suite tests non-diagonal adjacent two-site gates.
+It uses 8, 10 and 12 wires with seeds 4101 and 4102, four alternating
+passes and cap eight throughout. Each pass visits every bond once.
+The gate at each step is a Householder reflection formed from a complex
+integer vector. Traversal reverses after each pass while operand order
+stays ascending. Use the checked-in `fixtures/mps_sweep_v1.zlib` archive
+to avoid differences in random number generation across hosts.
+
+```sh
+python -m benchmarks.mps_forward_parity --suite sweep --repeats 7 \
+    --frozen-inputs --check-capped --output sweep.json
+python -m benchmarks.mps_forward_audit --diagnose sweep.json
+```
+
+This trial uses a single fixed-cap NetworkState for each cuTensorNet
+driver and rejects the cycle comparison. It compares against both the
+dense ideal result and the independently converged balanced trajectory.
+A circuit can lose substantial fidelity to the ideal through truncation
+even when the two capped trajectories agree. Keep this suite outside
+the original core, stress and long score. The `grouped_adjacent` field
+in `fq_validation` counts gates committed after grouped Jacobi checks.
+A zero count is possible if the implementation falls back.
+
 #### Diagonal cycle rank selection
 
 Tuned `--check-capped` runs select the automatic policy. On A800,

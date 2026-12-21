@@ -303,6 +303,7 @@ def test_capped_evaluation_excludes_common_scale_drift(monkeypatch):
             triton_one_site_regions=0,
             local_swap_count=0,
             grouped_swap_count=0,
+            grouped_adjacent_count=0,
             controlled_expansion_count=0,
             structural_rank_count=0,
             cycle_rank_count=0,

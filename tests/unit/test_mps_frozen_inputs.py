@@ -80,3 +80,29 @@ def test_shard_input_disagreement(monkeypatch, failure) -> None:
         shard._agree_inputs(
             Case("bad", 1, 1, 1, 1) if failure == "local" else shard.SUITE[0], True
         )
+
+
+def test_dense_sweep_archive() -> None:
+    from benchmarks.mps_forward_parity import SWEEP_CASES
+    from benchmarks.mps_frozen_inputs import SWEEP_SHA256, trial_gates
+
+    data = FIXTURE.with_name("mps_sweep_v1.zlib").read_bytes()
+    assert set(_decode(data, SWEEP_SHA256)) == {c.name for c in SWEEP_CASES}
+    with pytest.raises(ValueError, match="archive"):
+        _decode(data)
+    for case in SWEEP_CASES:
+        gates = trial_gates(case)
+        assert len(gates) == case.depth * (case.wires - 1)
+        for index, (wires, matrix) in enumerate(gates):
+            layer, position = divmod(index, case.wires - 1)
+            left = position if layer % 2 == 0 else case.wires - 2 - position
+            assert wires == (left, left + 1)
+            assert torch.count_nonzero(matrix) == 16
+            torch.testing.assert_close(
+                matrix.mH @ matrix,
+                torch.eye(4, dtype=torch.complex64),
+                atol=5e-7,
+                rtol=0,
+            )
+        gates[0][1].zero_()
+        assert gate_digest(gates) != gate_digest(trial_gates(case))
