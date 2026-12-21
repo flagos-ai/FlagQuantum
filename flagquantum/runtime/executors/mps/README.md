@@ -273,10 +273,28 @@ a planned inward multi-rank sweep. Direct callers set
 `FQ_MPS_DEFERRED_SWEEP=1` consistently on all ranks. The policy defaults
 to off. For the fixed suite, `--compare-deferred-sweep` alternates
 `immediate` and `deferred` with the same fast sweep settings. Single-rank
-execution retains immediate checks. Exact controlled expansion also
-keeps immediate checks on every rank, even with deferred mode requested.
-Redundant bond directions can make the prefix Gram matrix singular.
-Local fallback to QR before a transfer avoids resending the entire sweep.
+execution retains immediate checks. For exact controlled expansion,
+deferred mode alone keeps immediate checks because redundant bond
+directions can make the prefix Gram matrix singular.
+
+Use `--polar-pipeline` with `--long-polar --deferred-sweep` to opt into
+collective validation for exact polar sweeps. Direct callers additionally
+set `FQ_MPS_POLAR_PIPELINE=1` on all ranks. The trial avoids a host read
+of the decision at each rank boundary. A retry still uses polar refinement,
+with the usual short-group and QR fallbacks.
+
+For an independent comparison, start with a version 3 exact placement plan
+calibrated with deferred sweeps enabled and the polar pipeline disabled.
+Use the same cases, hardware, modes and balanced reference. Supply
+`--placement-plan plan.json --compare-polar-pipeline` to the benchmark.
+The order is immediate, collective, collective, immediate. All four
+blocks use the selected end widths. Verify both latency ratios in the
+same gate generation environment with the following command.
+
+```bash
+python -m benchmarks.mps_shard_placement trial.json --verify-exact-plan plan.json \
+  --verify-polar-pipeline --output decision.json
+```
 
 Each rank keeps the original local tensor references through the metric
 gather. Sweep steps replace tensors without modifying their storage.

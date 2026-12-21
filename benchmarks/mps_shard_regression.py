@@ -48,6 +48,7 @@ _SETTINGS = (
     "wide_prefix",
     "polar_sweep",
     "long_polar",
+    "polar_pipeline",
     "expansion_buckets",
     "compact_gates",
     "edge_graphs",

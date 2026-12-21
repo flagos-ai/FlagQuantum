@@ -750,6 +750,7 @@ def measure(
             long_sweep=_opt_in_environment_flag("FQ_MPS_LONG_SWEEP"),
             extended_prefix=_opt_in_environment_flag("FQ_MPS_EXTENDED_PREFIX"),
             wide_prefix=_opt_in_environment_flag("FQ_MPS_WIDE_PREFIX"),
+            polar_pipeline=_opt_in_environment_flag("FQ_MPS_POLAR_PIPELINE"),
             polar_sweep=_opt_in_environment_flag("FQ_MPS_POLAR_SWEEP"),
             long_polar=_opt_in_environment_flag("FQ_MPS_LONG_POLAR"),
             expansion_buckets=_opt_in_environment_flag("FQ_MPS_EXPANSION_BUCKETS"),
@@ -1076,6 +1077,16 @@ def main() -> None:
     )
     parser.add_argument("--placement-plan", type=Path)
     parser.add_argument("--compare-placement", action="store_true")
+    parser.add_argument(
+        "--polar-pipeline",
+        action="store_true",
+        help="Check exact polar sweeps collectively and retry synchronously on rejection.",
+    )
+    parser.add_argument(
+        "--compare-polar-pipeline",
+        action="store_true",
+        help="Compare immediate and collective polar checks on one frozen exact placement.",
+    )
     sweep = parser.add_mutually_exclusive_group()
     sweep.add_argument("--sweep-placement", action="store_true")
     sweep.add_argument(
@@ -1177,6 +1188,22 @@ def main() -> None:
         parser.error("--stagger-cuts requires --weighted")
     if not 0 <= args.cost_floor <= 1 or (args.cost_floor and not args.weighted):
         parser.error("Use --cost-floor in [0,1] with --weighted")
+    if args.polar_pipeline and not (
+        args.deferred_sweep and args.long_polar and not args.compare_polar_pipeline
+    ):
+        parser.error(
+            "--polar-pipeline requires --deferred-sweep and --long-polar without --compare-polar-pipeline"
+        )
+    if args.compare_polar_pipeline and not (
+        args.placement_plan
+        and args.deferred_sweep
+        and args.long_polar
+        and not args.compare_placement
+        and args.repeats >= 5
+    ):
+        parser.error(
+            "--compare-polar-pipeline requires --placement-plan, --deferred-sweep, --long-polar and >=5 repetitions without --compare-placement"
+        )
     if args.compare_placement and not args.placement_plan:
         parser.error("--compare-placement requires --placement-plan")
     if args.sweep_exact_edges and not (
@@ -1375,6 +1402,8 @@ def main() -> None:
         if not (args.narrow_sweep and args.long_sweep):
             parser.error("--extended-prefix requires --long-sweep and --narrow-sweep")
         os.environ["FQ_MPS_EXTENDED_PREFIX"] = "1"
+    if args.polar_pipeline:
+        os.environ["FQ_MPS_POLAR_PIPELINE"] = "1"
     if args.long_polar:
         if not (args.polar_sweep and args.narrow_sweep and args.long_sweep):
             parser.error(
@@ -1528,6 +1557,8 @@ def main() -> None:
                     modes["expansion_buckets"] = True
                 if args.polar_sweep:
                     modes["polar_sweep"] = True
+                if args.polar_pipeline:
+                    modes["polar_pipeline"] = True
                 if args.long_polar:
                     modes["long_polar"] = True
                 if args.wide_prefix:
@@ -1561,6 +1592,10 @@ def main() -> None:
 
                     plan = json.loads(content)
                     placements = replay_placements(plan, list(identities), modes)
+                    if args.compare_polar_pipeline and plan["version"] != 3:
+                        raise ValueError(
+                            "Polar pipeline comparison requires an exact edge plan"
+                        )
                     if plan["version"] == 3 and (
                         not args.balanced_reference
                         or not set(args.cases) <= placements.keys()
@@ -1601,12 +1636,18 @@ def main() -> None:
                 from benchmarks.mps_shard_placement import placement_sweep
 
                 levels = placement_sweep(args.sweep_edges, exact=args.sweep_exact_edges)
+            elif args.compare_polar_pipeline:
+                levels = (chosen,) * 4
             elif args.compare_placement:
                 levels = (default, chosen, chosen, default)
             elif comparison:
                 levels = (default,) * 4
             blocks = []
             for index, (floor, edge) in enumerate(levels):
+                if args.compare_polar_pipeline:
+                    os.environ["FQ_MPS_POLAR_PIPELINE"] = (
+                        "1" if index in (1, 2) else "0"
+                    )
                 if comparison:
                     os.environ["FQ_MPS_" + comparison[0].upper()] = (
                         "1" if index in (1, 2) else "0"
@@ -1646,6 +1687,16 @@ def main() -> None:
                 if len(levels) > 1:
                     with _validation_phase():
                         if row is not None:
+                            if args.compare_polar_pipeline:
+                                print(
+                                    case.name,
+                                    "pipeline",
+                                    index,
+                                    row["median_ms"],
+                                    row["transport_ok"],
+                                    row["passed"],
+                                    flush=True,
+                                )
                             if not row["passed"]:
                                 raise ValueError(
                                     f"Failed block validation for {case.name} at {floor}"
@@ -1673,7 +1724,11 @@ def main() -> None:
                         row = dict(blocks[-1], series=blocks)
                         if args.sweep_exact_edges:
                             row["exact_edge_sweep"] = True
-                    if args.compare_placement or comparison:
+                    if (
+                        args.compare_placement
+                        or args.compare_polar_pipeline
+                        or comparison
+                    ):
                         row = dict(blocks[1], paired=blocks)
                     if args.placement_plan:
                         row.update(

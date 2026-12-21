@@ -207,10 +207,19 @@ def canonicalize_rank_owned_mps(
 
     # This is a collective policy. Ranks with no eligible groups must also
     # participate in the decision and retain their original shard.
-    # Exact expansion may carry redundant bond directions. A failed
-    # Cholesky check must fall back locally before sending a transfer.
+    # Exact expansion can carry redundant bond directions. The opt-in
+    # polar pipeline sends only guarded trial transfers. A rejection on
+    # any rank discards the entire sweep before local short-group retries.
+    polar = (
+        expanded_controls
+        and fast_sweep_enabled()
+        and _opt_in_environment_flag("FQ_MPS_POLAR_SWEEP")
+    )
     deferred = (
-        not expanded_controls
+        (
+            not expanded_controls
+            or (polar and _opt_in_environment_flag("FQ_MPS_POLAR_PIPELINE"))
+        )
         and inward
         and plan is not None
         and not local_only
@@ -229,9 +238,7 @@ def canonicalize_rank_owned_mps(
         gather_metrics=gather_metrics,
         phase_observer=phase_observer,
         checks=[] if deferred else None,
-        polar=expanded_controls
-        and fast_sweep_enabled()
-        and _opt_in_environment_flag("FQ_MPS_POLAR_SWEEP"),
+        polar=polar,
     )
     if original is None or first.residual >= 0:
         return first
@@ -248,6 +255,7 @@ def canonicalize_rank_owned_mps(
         gather_metrics=gather_metrics,
         phase_observer=None,
         checks=None,
+        polar=polar,
     )
     return replace(
         retry,

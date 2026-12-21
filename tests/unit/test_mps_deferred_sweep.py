@@ -13,14 +13,17 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("right", [False, True])
+@pytest.mark.parametrize("pipeline", [False, True])
 @pytest.mark.parametrize("reject", ["none", "local", "peer", "mixed", "expanded"])
 @torch.no_grad()
 def test_collective_decision(
-    right: bool, reject: str, monkeypatch: pytest.MonkeyPatch
+    right: bool, reject: str, pipeline: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for key in ("CHAIN_GRAPHS", "FAST_SWEEP", "DEFERRED_SWEEP"):
         monkeypatch.setenv("FQ_MPS_" + key, "1")
     monkeypatch.setattr(sweep, "chain_enabled", lambda site: True)
+    monkeypatch.setenv("FQ_MPS_POLAR_SWEEP", str(int(pipeline)))
+    monkeypatch.setenv("FQ_MPS_POLAR_PIPELINE", str(int(pipeline)))
     rank, center = (1, 0) if right else (0, 2)
     order = [2, 1] if right else [0, 1]
     original = {i: torch.randn(1, 64, 2, 64, dtype=torch.complex64) for i in order}
@@ -42,10 +45,13 @@ def test_collective_decision(
         polar: bool,
     ):
         assert all(sites[i] is original[w] for i, w in enumerate(order))
+        assert polar is pipeline
         seen.append(checks is not None)
         if checks is not None:
             checks.append(torch.tensor(reject != "local"))
-        marker = 0.0 if checks is not None and reject != "none" else 1.0
+        marker = (
+            0.0 if checks is not None and reject in ("local", "peer", "mixed") else 1.0
+        )
         return tuple(torch.full_like(site, marker) for site in sites), torch.eye(
             64, dtype=torch.complex64
         ).unsqueeze(0)
@@ -73,7 +79,7 @@ def test_collective_decision(
             plan=ForwardExchange(),
             gather_metrics=gather,
             phase_observer=phases.append,
-            expanded_controls=reject == "expanded",
+            expanded_controls=pipeline or reject == "expanded",
         )
 
     if reject == "mixed":
@@ -82,7 +88,9 @@ def test_collective_decision(
         return
     result = run()
     attempts = 1 if reject in ("none", "expanded") else 2
-    expected = [False] if reject == "expanded" else [True, False][:attempts]
+    expected = (
+        [False] if reject == "expanded" and not pipeline else [True, False][:attempts]
+    )
     assert seen == expected and len(calls) == attempts
     assert phases == ["sweep"]
     assert result.messages_by_rank == (2 * attempts,) * 2

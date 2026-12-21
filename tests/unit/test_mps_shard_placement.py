@@ -178,6 +178,7 @@ def test_exact_edges_require_wins_in_both_orders(calibration):
             polar_sweep=True,
             long_polar=True,
             expansion_buckets=True,
+            deferred_sweep=True,
             controlled_expansions=2555,
             balanced_reference_fidelity=1.0,
             samples_ms=[t] * 5,
@@ -204,6 +205,21 @@ def test_exact_edges_require_wins_in_both_orders(calibration):
         placement_plan_sha256=hashlib.sha256(raw).hexdigest(),
     )
     assert placement.verify_exact_replay([report], raw)[name]["confirmed"]
+    trial = [
+        dict(b, edge_sites=16, polar_pipeline=i in (1, 2)) for i, b in enumerate(blocks)
+    ]
+    paired = dict(report, polar_pipeline=True, paired=trial)
+    assert placement.verify_exact_replay([paired], raw, pipeline=True)[name][
+        "confirmed"
+    ]
+    with pytest.raises(ValueError):
+        placement.verify_exact_replay([paired], raw)
+    trial[2]["polar_pipeline"] = False
+    with pytest.raises(ValueError, match="pipeline order"):
+        placement.verify_exact_replay([paired], raw, pipeline=True)
+    trial[2].update(polar_pipeline=True, edge_sites=8)
+    with pytest.raises(ValueError, match="order"):
+        placement.verify_exact_replay([paired], raw, pipeline=True)
     blocks[2]["samples_ms"] = [96] * 7
     assert not placement.verify_exact_replay([report], raw)[name]["confirmed"]
     with pytest.raises(ValueError, match="Changed replay"):

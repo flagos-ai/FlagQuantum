@@ -253,11 +253,19 @@ def replay_placements(
     return placements
 
 
-def verify_exact_replay(groups: list[Row], plan_bytes: bytes) -> dict[str, Row]:
+def verify_exact_replay(
+    groups: list[Row], plan_bytes: bytes, *, pipeline: bool = False
+) -> dict[str, Row]:
     """Validate a fresh ABBA replay against the exact bytes distributed to ranks."""
     plan = json.loads(plan_bytes)
     if plan["version"] != 3:
         raise ValueError("Expected an exact edge plan")
+    if pipeline and (
+        plan["modes"].get("polar_pipeline") or not plan["modes"].get("deferred_sweep")
+    ):
+        raise ValueError(
+            "Expected an immediate polar baseline with deferred sweep support"
+        )
     ids = plan["identities"]
     choices = replay_placements(plan, ids, plan["modes"])
     rows = _index(groups, len(ids))
@@ -275,21 +283,29 @@ def verify_exact_replay(groups: list[Row], plan_bytes: bytes) -> dict[str, Row]:
         ):
             raise ValueError("Changed replay plan or block summary")
         floor, edge = choices[name]
-        for block, width in zip(blocks, (0, edge, edge, 0), strict=True):
+        widths = (edge,) * 4 if pipeline else (0, edge, edge, 0)
+        for index, (block, width) in enumerate(zip(blocks, widths, strict=True)):
             if (
                 "balanced_reference_fidelity" not in block
                 or not block.get("controlled_expansions")
                 or len(block["samples_ms"]) != len(blocks[0]["samples_ms"])
             ):
                 raise ValueError("Incomplete exact edge block")
-            validate_block(block, name, blocks[0], plan, floor, width)
+            base, policy = blocks[0], plan
+            if pipeline:
+                active = index in (1, 2)
+                if block.get("polar_pipeline") is not active:
+                    raise ValueError("Changed pipeline order")
+                base = dict(base, polar_pipeline=active)
+                policy = dict(plan, modes=dict(plan["modes"], polar_pipeline=active))
+            validate_block(block, name, base, policy, floor, width)
         timings = [median(b["samples_ms"]) for b in blocks]
         ratios = [timings[1] / timings[0], timings[2] / timings[3]]
         results[name] = dict(
             edge_sites=edge,
             medians_ms=timings,
             relative_latency=ratios,
-            confirmed=bool(edge) and max(ratios) <= 0.95,
+            confirmed=(pipeline or bool(edge)) and max(ratios) <= 0.95,
         )
     return results
 
@@ -303,10 +319,21 @@ def main() -> None:
         type=Path,
         help="Audit an independent --compare-placement report against a frozen exact edge plan.",
     )
+    parser.add_argument(
+        "--verify-polar-pipeline",
+        action="store_true",
+        help="Check the pipeline comparison instead of comparing end widths.",
+    )
     args = parser.parse_args()
+    if args.verify_polar_pipeline and not args.verify_exact_plan:
+        parser.error("--verify-polar-pipeline requires --verify-exact-plan")
     groups = json.loads(args.report.read_bytes())
     plan = (
-        verify_exact_replay(groups, args.verify_exact_plan.read_bytes())
+        verify_exact_replay(
+            groups,
+            args.verify_exact_plan.read_bytes(),
+            pipeline=args.verify_polar_pipeline,
+        )
         if args.verify_exact_plan
         else compile_placement(groups)
     )

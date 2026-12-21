@@ -465,6 +465,7 @@ def test_fused_reports_require_shared_planned_exchange(mode):
         "wide_prefix",
         "polar_sweep",
         "long_polar",
+        "polar_pipeline",
         "expansion_buckets",
         "compact_gates",
         "edge_graphs",

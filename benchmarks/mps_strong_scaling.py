@@ -603,6 +603,13 @@ def _check(
         )
     ):
         raise ValueError("Mismatched or unsupported long_polar")
+    pipeline = row.get("polar_pipeline", False)
+    if (
+        type(pipeline) is not bool
+        or pipeline is not baseline.get("polar_pipeline", False)
+        or (pipeline and not (long_polar and deferred_sweep))
+    ):
+        raise ValueError("Mismatched or unsupported polar_pipeline")
     wide = row.get("wide_prefix", False)
     if (
         type(wide) is not bool
@@ -964,6 +971,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "wide_prefix",
         "polar_sweep",
         "long_polar",
+        "polar_pipeline",
         "expansion_buckets",
         "compact_gates",
         "edge_graphs",
