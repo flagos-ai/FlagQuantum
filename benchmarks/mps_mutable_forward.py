@@ -167,6 +167,7 @@ def capture_case(
     screen_tails=False,
     gesvdr=False,
     parallel_retry=False,
+    group_bonds=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
@@ -219,6 +220,7 @@ def capture_case(
                     graph = factory(
                         circuits[1],
                         case.cap,
+                        group_bonds=group_bonds,
                         overlap_probe=overlap_probe,
                         screen_tails=screen_tails,
                         skip_rejected=retry_interval == 1,
@@ -287,6 +289,7 @@ def capture_case(
             wide=wide,
             gesvdr=gesvdr,
             parallel_retry=parallel_retry,
+            group_bonds=group_bonds,
             overlap_probe=overlap_probe,
             preview_suffix=preview_suffix,
             screen_tails=screen_tails,
@@ -320,6 +323,7 @@ def capture(
     screen_tails=False,
     gesvdr=False,
     parallel_retry=False,
+    group_bonds=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
@@ -345,6 +349,7 @@ def capture(
                 native_library=native_library,
                 gesvdr=gesvdr,
                 parallel_retry=parallel_retry,
+                group_bonds=group_bonds,
                 overlap_probe=overlap_probe,
                 preview_suffix=preview_suffix,
                 screen_tails=screen_tails,
@@ -368,6 +373,7 @@ if __name__ == "__main__":
     parser.add_argument("--overlap-probe", action="store_true")
     parser.add_argument("--parallel-retry", action="store_true")
     parser.add_argument("--wide", action="store_true")
+    parser.add_argument("--group-bonds", action="store_true")
     args = parser.parse_args()
     capture(
         args.folder,
@@ -379,6 +385,7 @@ if __name__ == "__main__":
         native_library=args.native_library,
         gesvdr=args.gesvdr,
         parallel_retry=args.parallel_retry,
+        group_bonds=args.group_bonds,
         overlap_probe=args.overlap_probe,
         preview_suffix=args.preview_suffix,
         screen_tails=args.screen_tails,

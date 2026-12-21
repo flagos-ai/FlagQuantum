@@ -166,6 +166,7 @@ def balanced_jacobi(
     *,
     device_report: bool | Literal["routing", "screened"] = False,
     roundoff: bool = False,
+    independent_bonds: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, float, float] | _DeviceSplit | None:
     """Split a pair, optionally deferring exact-split validation for graph replay.
 
@@ -174,6 +175,8 @@ def balanced_jacobi(
     may request truncated reports and must account for every discarded tail.
     Only the strict leg of a dual trajectory may request "screened".
     Its status 2 requires a passing ordinary shadow and final overlap check.
+    With independent_bonds the leading axis enumerates disjoint pairs of
+    one circuit. Each row gets a distinct device report, including tails.
     """
     if (
         not x.is_cuda
@@ -182,7 +185,15 @@ def balanced_jacobi(
         or x.requires_grad
         or x.ndim != 3
         or (x.dtype == torch.complex128 and max(x.shape[-2:]) > 16)
-        or x.shape[0] != 1
+        or (
+            independent_bonds
+            and (
+                x.dtype != torch.complex128
+                or device_report not in ("routing", "screened")
+                or not 2 <= x.shape[0] <= 65535
+            )
+        )
+        or (not independent_bonds and x.shape[0] != 1)
         or not 1 <= rank <= min(32, *x.shape[-2:])
         or (
             max(x.shape[-2:]) > 32

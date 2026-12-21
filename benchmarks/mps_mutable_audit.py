@@ -395,6 +395,7 @@ def audit(
     screen_tails=False,
     gesvdr=False,
     parallel_retry=False,
+    group_bonds=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
@@ -434,6 +435,7 @@ def audit(
             and (not parallel_retry or native),
             "parallel retry protocol",
         )
+        require(data.get("group_bonds", False) is group_bonds, "bond grouping protocol")
         require(data.get("overlap_probe", False) is overlap_probe, "probe protocol")
         require(data.get("gesvdr", False) is gesvdr, "driver protocol")
         require(data.get("wide", False) is wide, "wide suite")
@@ -543,6 +545,7 @@ def audit(
         screen_tails=screen_tails,
         gesvdr=gesvdr,
         parallel_retry=parallel_retry,
+        group_bonds=group_bonds,
         overlap_probe=overlap_probe,
         preview_suffix=preview_suffix,
         release_gate_allowed=False,
@@ -564,6 +567,7 @@ if __name__ == "__main__":
     parser.add_argument("--overlap-probe", action="store_true")
     parser.add_argument("--parallel-retry", action="store_true")
     parser.add_argument("--wide", action="store_true")
+    parser.add_argument("--group-bonds", action="store_true")
     args = parser.parse_args()
     result = audit(
         args.folder,
@@ -576,6 +580,7 @@ if __name__ == "__main__":
         screen_tails=args.screen_tails,
         gesvdr=args.gesvdr,
         parallel_retry=args.parallel_retry,
+        group_bonds=args.group_bonds,
         overlap_probe=args.overlap_probe,
         preview_suffix=args.preview_suffix,
     )

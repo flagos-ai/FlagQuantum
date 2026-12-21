@@ -82,6 +82,24 @@ def _invalid(reports: torch.Tensor, *, screen: bool = False) -> torch.Tensor:
     return (~valid).sum().reshape(1)
 
 
+def _adjacent_end(sites, gates, begin, closure):
+    """Maximal contiguous run of disjoint forward pairs with equal shapes."""
+    used = set()
+    shapes = None
+    end = begin
+    while end < min(len(gates), begin + 65535) and end != closure:
+        w = gates[end][0]
+        if len(w) != 2 or w[1] != w[0] + 1 or not used.isdisjoint(w):
+            break
+        current = (sites[w[0]].shape, sites[w[1]].shape)
+        if shapes is not None and current != shapes:
+            break
+        shapes = current
+        used.update(w)
+        end += 1
+    return end
+
+
 def _trajectory(
     n: int,
     gates: list[Gate],
@@ -95,6 +113,7 @@ def _trajectory(
     untouched: set[int] | None = None,
     start: int = 0,
     screen: bool = False,
+    group_bonds: bool = False,
 ):
     sites = [zero] * n if initial is None else list(initial)
     free = (set(range(n)) if product else set()) if untouched is None else untouched
@@ -133,8 +152,52 @@ def _trajectory(
         reports.append(report)
         splits.append((i, full, rank, op is None, cycle))
 
-    for index, (w, m) in enumerate(gates, start):
-        cycle = index == closure
+    def group(run):
+        indices = [w[0] for w, _ in run]
+        count = len(run)
+        a = torch.stack([sites[i] for i in indices])
+        b = torch.stack([sites[i + 1] for i in indices])
+        ldim, rdim = a.shape[1], b.shape[3]
+        rows, cols = 2 * ldim, 2 * rdim
+        full = min(rows, cols)
+        rank = min(full, cap)
+        pair = torch.bmm(a.reshape(count, rows, -1), b.reshape(count, -1, cols))
+        physical = pair.reshape(count, ldim, 4, rdim).transpose(1, 2)
+        ops = torch.stack([op for _, op in run])
+        updated = torch.bmm(ops, physical.reshape(count, 4, -1))
+        matrices = (
+            updated.reshape(count, 4, ldim, rdim)
+            .transpose(1, 2)
+            .reshape(count, rows, cols)
+        )
+        result = solve(
+            matrices,
+            rank,
+            device_report="screened" if screen else "routing",
+            independent_bonds=True,
+        )
+        if result is None:
+            raise RuntimeError("Unsupported independent Jacobi splits")
+        left, right, report = result
+        reports.append(report)
+        for i, x, y in zip(indices, left.unbind(), right.unbind(), strict=True):
+            free.difference_update((i, i + 1))
+            sites[i] = x.reshape(ldim, 2, rank)
+            sites[i + 1] = y.reshape(rank, 2, rdim)
+            splits.append((i, full, rank, False, False))
+
+    offset = 0
+    local_closure = None if closure is None else closure - start
+    while offset < len(gates):
+        w, m = gates[offset]
+        if group_bonds and len(w) == 2:
+            end = _adjacent_end(sites, gates, offset, local_closure)
+            if end - offset >= 2:
+                group(gates[offset:end])
+                offset = end
+                continue
+        cycle = offset == local_closure
+        offset += 1
         if len(w) == 1:
             sites[w[0]] = m @ sites[w[0]]
             continue
@@ -230,12 +293,14 @@ class DualGraph:
         routed: bool = False,
         screen_tails: bool = False,
         overlap_probe: bool = False,
+        group_bonds: bool = False,
     ):
         if type(retry_interval) is not int or retry_interval < 1:
             raise ValueError("retry_interval must be a positive integer")
         self._routed = routed
         self._screen = screen_tails
         self._overlap_probe = overlap_probe
+        self._group_bonds = group_bonds
         self._retry_interval = retry_interval
         self._failures = 0
         self._remaining = 0
@@ -300,6 +365,7 @@ class DualGraph:
                 True,
                 self._closure,
                 untouched=free,
+                group_bonds=self._group_bonds,
                 screen=self._screen,
             )
             self._free = free
@@ -347,6 +413,7 @@ class DualGraph:
                     initial=self._prefix[0] if self._stop else None,
                     untouched=self._free.copy() if self._stop else None,
                     start=self._stop,
+                    group_bonds=self._group_bonds,
                     screen=self._screen,
                 )
                 if self._stop:
@@ -362,6 +429,7 @@ class DualGraph:
                         perturbed,
                         False,
                         self._closure,
+                        group_bonds=self._group_bonds,
                     )
             finally:
                 if probe is not None:

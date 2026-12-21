@@ -33,6 +33,7 @@ def _protocol(folder):
         "native",
         "screen_tails",
         "parallel_retry",
+        "group_bonds",
         "overlap_probe",
         "preview_suffix",
         "gesvdr",

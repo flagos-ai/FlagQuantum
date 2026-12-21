@@ -1782,3 +1782,17 @@ materializes a wide statevector. Depth 5 fits the cap and must also
 pass unit norm and ideal fidelity checks. At depth 8 report fidelity
 to the untruncated state separately from error against the same-cap
 reference. Compare regressions only within the same cohort.
+
+Use `--group-bonds` on both capture and audit to batch independent
+splits within one circuit. This opt-in mode groups consecutive, disjoint
+forward nearest-neighbor gates with matching site shapes. It respects
+the prefix and closure boundaries and retains one report per split.
+A group uses batched contractions and a single Triton Jacobi grid.
+The flag does not enable parallelism across GPUs.
+
+```bash
+python -m benchmarks.mps_mutable_forward grouped --wide --gesvdr --group-bonds --overlap-probe --parallel-retry --routed --early-check --retry-interval 11 --native-library "$PWD/prefix.so" --screen-tails --preview-suffix
+python -m benchmarks.mps_mutable_audit grouped --wide --gesvdr --group-bonds --overlap-probe --parallel-retry --routed --early-check --retry-interval 11 --native --screen-tails --preview-suffix > grouped.json
+# Capture wide with the same flags except --group-bonds.
+python -m benchmarks.mps_mutable_regression wide grouped > wide-regression.json
+```
