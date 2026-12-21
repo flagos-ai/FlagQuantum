@@ -260,12 +260,7 @@ def check_receive_stream(rows: list[dict[str, Any]]) -> list[int]:
     return _receive(rows, bridge=False)
 
 
-def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Verify both seeds and compare latency, tails and total slowest-rank time."""
-    from statistics import geometric_mean
-
-    _require(len(rows) in (6, 8, 16))
-    _receive(rows, bridge=True)
+def _latency_blocks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     blocks = []
     for row in rows:
         samples = sorted(row["samples_ms"])
@@ -279,6 +274,46 @@ def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 total_ms=fsum(samples),
             )
         )
+
+    return blocks
+
+
+def polar_speedups(
+    rows: list[dict[str, Any]], *, forecast: bool | None = None
+) -> dict[str, Any]:
+    """Compare both seeds against their own NCCL block after validating traffic.
+
+    Pass a boolean only for deferred acknowledgements. Neither a median
+    improvement nor an isolated fast seed establishes strong scaling.
+    """
+    from statistics import geometric_mean
+
+    if forecast is None:
+        check_polar_exchange(rows)
+    else:
+        check_async_exchange(rows, forecast=forecast)
+    blocks = _latency_blocks(rows)
+    metrics = ("median_ms", "p90_ms", "max_ms", "total_ms")
+    comparisons = {}
+    for i in (1, 2):
+        ratios = [
+            {k: blocks[a][k] / blocks[b][k] for k in metrics}
+            for a, b in ((0, i), (-1, -1 - i))
+        ]
+        comparisons[blocks[i]["mode"]] = {
+            "by_seed": dict(zip((302, 303), ratios, strict=True)),
+            "geomean": {k: geometric_mean(r[k] for r in ratios) for k in metrics},
+        }
+    return {"blocks": blocks, "speedup_vs_nccl": comparisons}
+
+
+def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Verify both seeds and compare latency, tails and total slowest-rank time."""
+    from statistics import geometric_mean
+
+    _require(len(rows) in (6, 8, 16))
+    _receive(rows, bridge=True)
+    blocks = _latency_blocks(rows)
 
     def effects(key: str) -> dict[str, float]:
         def ratio(a: int, b: int) -> float:

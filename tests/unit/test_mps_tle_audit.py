@@ -627,3 +627,24 @@ def test_bridge_slow_rank_spike_changes_total_without_changing_p90():
     assert report["blocks"][6]["total_ms"] == 975
     assert report["total"][key] == pytest.approx(219 / (975 * 99) ** 0.5)
     assert report["worst"][key] == pytest.approx((9 / 909) ** 0.5)
+
+
+def test_polar_speedups_keep_slowest_rank_and_match_reversed_order():
+    from benchmarks.mps_tle_audit import polar_speedups
+
+    rows = _polar_rows()
+    before = polar_speedups(rows)["speedup_vs_nccl"]
+    rows[3]["samples_ms"][-1] = 999
+    with pytest.raises(ValueError):
+        polar_speedups(rows)
+    rows[3]["rank_ownership"][1]["samples_ms"][-1] = 999
+    after = polar_speedups(rows)["speedup_vs_nccl"]
+    assert after["pull"] == before["pull"]
+    assert after["push"]["by_seed"][302] == before["push"]["by_seed"][302]
+    a = after["push"]["by_seed"][303]
+    b = before["push"]["by_seed"][303]
+    assert a["median_ms"] == b["median_ms"]
+    assert a["p90_ms"] == b["p90_ms"]
+    assert a["max_ms"] == pytest.approx(max(rows[5]["samples_ms"]) / 999)
+    assert a["total_ms"] < b["total_ms"]
+    assert after["push"]["geomean"]["total_ms"] < before["push"]["geomean"]["total_ms"]
