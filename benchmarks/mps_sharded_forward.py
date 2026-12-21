@@ -647,6 +647,7 @@ def measure(
             fast_sweep=_opt_in_environment_flag("FQ_MPS_FAST_SWEEP"),
             long_sweep=_opt_in_environment_flag("FQ_MPS_LONG_SWEEP"),
             compact_gates=_opt_in_environment_flag("FQ_MPS_COMPACT_GATES"),
+            edge_graphs=_opt_in_environment_flag("FQ_MPS_EDGE_GRAPHS"),
             gram_graphs=_opt_in_environment_flag("FQ_MPS_GRAM_GRAPHS"),
             full_balance=_opt_in_environment_flag("FQ_MPS_FULL_BALANCE"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
@@ -789,6 +790,16 @@ def main() -> None:
         "--compact-gates",
         action="store_true",
         help="Try control-diagonal reduction at bond widths 16 and 32.",
+    )
+    selection.add_argument(
+        "--compare-edge-graphs",
+        action="store_true",
+        help="Compare eager and captured exact edge splits on the fixed suite.",
+    )
+    parser.add_argument(
+        "--edge-graphs",
+        action="store_true",
+        help="Replay exact edge splits for small CUDA shard groups.",
     )
     selection.add_argument(
         "--compare-gram-graphs",
@@ -943,6 +954,7 @@ def main() -> None:
         (args.compare_fast_sweep, "fast_sweep", "serial", "prefix"),
         (args.compare_long_sweep, "long_sweep", "eight", "twelve"),
         (args.compare_compact_gates, "compact_gates", "wide", "reduced"),
+        (args.compare_edge_graphs, "edge_graphs", "eager", "captured"),
         (args.compare_gram_graphs, "gram_graphs", "eager", "captured"),
         (args.compare_full_balance, "full_balance", "gap", "balance"),
         (args.compare_fused_report, "fused_report", "separate", "fused"),
@@ -1061,6 +1073,10 @@ def main() -> None:
         parser.error("--compact-gates requires --controlled-projection")
     if args.compact_gates:
         os.environ["FQ_MPS_COMPACT_GATES"] = "1"
+    if args.edge_graphs:
+        if not args.streams:
+            parser.error("--edge-graphs requires --streams")
+        os.environ["FQ_MPS_EDGE_GRAPHS"] = "1"
     if args.gram_graphs:
         if not args.streams:
             parser.error("--gram-graphs requires --streams")
@@ -1152,6 +1168,8 @@ def main() -> None:
                     modes["long_sweep"] = True
                 if args.compact_gates:
                     modes["compact_gates"] = True
+                if args.edge_graphs:
+                    modes["edge_graphs"] = True
                 if args.gram_graphs:
                     modes["gram_graphs"] = True
                 if args.full_balance:

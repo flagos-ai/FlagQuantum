@@ -46,6 +46,7 @@ _OPTIONAL_MODES = (
     "fast_sweep",
     "long_sweep",
     "compact_gates",
+    "edge_graphs",
     "gram_graphs",
     "full_balance",
     "chain_graphs",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import lru_cache
-from typing import cast
+from typing import Literal, Protocol, cast, overload
 
 import torch
 
@@ -25,7 +25,16 @@ _Stats = Callable[
 
 
 _BalancedSplit = tuple[torch.Tensor, torch.Tensor, float, float]
-_Jacobi = Callable[[torch.Tensor, int], _BalancedSplit | None]
+_DeviceSplit = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+
+
+class _Jacobi(Protocol):
+    @overload
+    def __call__(self, x: torch.Tensor, rank: int) -> _BalancedSplit | None: ...
+    @overload
+    def __call__(
+        self, x: torch.Tensor, rank: int, *, device_report: Literal[True]
+    ) -> _DeviceSplit | None: ...
 
 
 @lru_cache(maxsize=1)

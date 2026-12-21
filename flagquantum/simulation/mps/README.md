@@ -215,6 +215,28 @@ controlled projection and retains all numerical checks. To isolate this
 extension use `--compare-compact-gates` with `--controlled-projection`.
 The reported policy does not imply the circuit had eligible pairs.
 
+### Replaying small untruncated splits on edge shards
+
+Use `--edge-graphs` with `--streams` to replay the contraction, physical
+gate and balanced Jacobi split as a single CUDA graph. The option sets
+`FQ_MPS_EDGE_GRAPHS=1` and is off by default. The direct executor also
+requires `FQ_TRITON_MPS_SHARDED` and `FQ_MPS_SHARD_STREAMS`. To compare
+both paths on the fixed suite, use `--compare-edge-graphs` instead of
+`--edge-graphs` with CUDA, streams, cuQuantum checks and at least five
+repetitions. The comparison labels are `eager` and `captured`.
+
+An eligible ordered pair has a single complex64 sample, zero cutoff,
+no gradients, GESVD policy and enough bond capacity to retain the full
+smaller dimension. Use matrices up to 32 by 32 or, with narrow Jacobi
+enabled under its normal policy, 16 or 32 by 64 and their transposes.
+Each thread retains at most 24 graphs keyed by CUDA device and the three
+bond sizes. The graph reloads both sites and the gate on every reuse.
+Only the default stream outside capture is eligible. The Jacobi report
+is checked after every replay before copying out independent factors.
+An invalid report, unsupported shape or full cache for a new key keeps
+the original contraction and split available. This path never reuses a previous gate value or performs a truncated solve.
+
+
 ### Narrow edge splits on sharded forwards
 
 With shard streams enabled, `FQ_MPS_NARROW_JACOBI=1` tries a four-warp

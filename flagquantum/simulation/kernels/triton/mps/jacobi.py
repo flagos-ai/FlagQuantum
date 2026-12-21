@@ -135,10 +135,17 @@ def _jacobi(
     tl.store(report + 3 * bond + 2, tail)
 
 
+_DeviceSplit = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+
+
 def balanced_jacobi(
-    x: torch.Tensor, rank: int
-) -> tuple[torch.Tensor, torch.Tensor, float, float] | None:
-    """Return balanced factors, spectral gap and discarded weight, or request fallback."""
+    x: torch.Tensor, rank: int, *, device_report: bool = False
+) -> tuple[torch.Tensor, torch.Tensor, float, float] | _DeviceSplit | None:
+    """Split a pair, optionally deferring exact-split validation for graph replay.
+
+    With device_report the caller must check the first report column on
+    every replay before publishing either factor. No truncation is allowed.
+    """
     if (
         not x.is_cuda
         or x.dtype != torch.complex64
@@ -157,6 +164,10 @@ def balanced_jacobi(
     ):
         return None
 
+    if device_report:
+        if rank != min(x.shape[-2:]):
+            return None
+        return _launch_device(x, rank)
     result = _launch(x, rank)
     # On wide tiles the null space can delay column orthogonalization.
     # Retry the adjoint with fewer active columns under the same validity checks.
@@ -192,7 +203,7 @@ def balanced_jacobi_bucket(x: torch.Tensor, rank: int) -> _Bucket | None:
     return _launch(x, rank)
 
 
-def _launch(x: torch.Tensor, rank: int) -> _Bucket | None:
+def _launch_device(x: torch.Tensor, rank: int) -> _DeviceSplit:
     rows, cols = x.shape[-2:]
     bonds = x.shape[0]
     height = max(8, 1 << (max(rows, cols) - 1).bit_length())
@@ -209,8 +220,6 @@ def _launch(x: torch.Tensor, rank: int) -> _Bucket | None:
     # tiles to limit spills of the FP64 working set.
     warps = 4 if edge else {8: 1, 16: 1, 32: 4, 64: 8}[size]
     with torch.cuda.device(x.device):
-        if torch.cuda.is_current_stream_capturing():
-            return None
         left = x.new_empty((*x.shape[:-2], rows, rank))
         right = x.new_empty((*x.shape[:-2], rank, cols))
         info = torch.empty((bonds, 3), device=x.device, dtype=torch.float64)
@@ -228,7 +237,16 @@ def _launch(x: torch.Tensor, rank: int) -> _Bucket | None:
             transpose,
             num_warps=warps,
         )
+        return left, right, info
+
+
+def _launch(x: torch.Tensor, rank: int) -> _Bucket | None:
+    with torch.cuda.device(x.device):
+        if torch.cuda.is_current_stream_capturing():
+            return None
+        left, right, info = _launch_device(x, rank)
         values = info.tolist()
+    rows, cols = x.shape[-2:]
     if any(not valid for valid, _, _ in values):
         return None
     truncated = rank < min(rows, cols)

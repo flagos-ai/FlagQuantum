@@ -13,6 +13,7 @@ from flagquantum.core.ir.circuit import Instruction
 from ..gate_matrix import gate_matrix
 from ..kernels.dispatch import _opt_in_environment_flag
 from .controlled_projection import try_controlled_projection
+from .edge_graph import try_edge_graph
 from .factorization import _split_pair_matrix, _split_pair_matrix_bucket
 from .models import MPSConfig, MpsSplitInfo
 from .two_site_dispatch import (
@@ -192,6 +193,12 @@ def apply_two_mps_tensors_with_info(
             and matrix.shape in ((4, 4), (1, 4, 4))
             and max(left.shape[1], left.shape[3], right.shape[3]) <= 64
         ):
+            if _opt_in_environment_flag("FQ_MPS_EDGE_GRAPHS"):
+                replay = try_edge_graph(
+                    left, right, matrix, config, _contract_shard_pair
+                )
+                if replay is not None:
+                    return replay
             if left.shape[1] == right.shape[3] == 2 * left.shape[3] and left.shape[
                 1
             ] in (16, 32, 64):
