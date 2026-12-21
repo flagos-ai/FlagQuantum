@@ -1530,3 +1530,21 @@ continues from the previous MPS. The floor control keeps native routing and
 uses an absolute cutoff of 1e-14. Inspect driver errors alongside overlaps
 and squared norms. These are alternative accuracy diagnostics only. They
 do not contribute timings or replace the fixed protocol.
+
+### High precision parity retry
+
+The experimental framed guard can request a full high precision forward
+when two double precision screens disagree. On a product input with equal
+amplitudes on each site, X rotations and diagonal ZZ interactions preserve
+parity in the local Hadamard basis. For that exact gate pattern the full
+retry transforms the original gates inside each mpmath context. It splits
+disconnected matrix blocks, ranks their singular values together and
+returns the state in the original physical basis. There is no numerical
+rank floor. Prefix-only retries and general gates keep the original path.
+
+The fast retry requires agreement of independent 48 and 96 decimal digit
+trajectories. A nonzero boundary tie within the square root of the context
+epsilon relative to the retained singular value restarts in the original
+basis, as does disagreement. If that path still fails to converge, report
+the failure. Record how often a trial actually requests the full retry.
+A speedup of the retry alone cannot establish a speedup of graph replay.

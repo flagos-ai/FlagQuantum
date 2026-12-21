@@ -81,6 +81,43 @@ def _block_split(ctx: Any, x: Any, cap: int) -> tuple[Any, Any, list[Any]]:
     return left, right, values
 
 
+class _ParityTieError(ArithmeticError):
+    """The truncation could select different vectors across symmetry sectors."""
+
+
+def _parity_eligible(n: int, gates: Sequence[Gate]) -> bool:
+    """Check the exact symmetry of a zero-input preparation and its suffix."""
+    if {w for w, _ in gates[:n]} != {(j,) for j in range(n)}:
+        return False
+    for j, (w, matrix) in enumerate(gates):
+        m = matrix.tolist()
+        if j < n:
+            if m[0][0] != m[1][0] or not m[0][0]:
+                return False
+        elif len(w) == 1:
+            if m[0][0] != m[1][1] or m[0][1] != m[1][0]:
+                return False
+        else:
+            a, b = m[0][0], m[1][1]
+            if m != [[a, 0, 0, 0], [0, b, 0, 0], [0, 0, b, 0], [0, 0, 0, a]]:
+                return False
+    return True
+
+
+def _parity_operator(ctx: Any, op: Any, preparing: bool) -> Any:
+    """Conjugate by local Hadamards without rounding gate sums to double."""
+    if preparing:
+        # Only the first column acts on the product input.
+        return ctx.eye(2) * (ctx.sqrt(2) * op[0, 0])
+    if op.rows == 2:
+        return ctx.diag([op[0, 0] + op[0, 1], op[0, 0] - op[0, 1]])
+    a, b = op[0, 0], op[1, 1]
+    result = ctx.eye(4) * ((a + b) / 2)
+    for i in range(4):
+        result[i, 3 - i] = (a - b) / 2
+    return result
+
+
 def _run(
     n: int,
     gates: Sequence[Gate],
@@ -90,6 +127,7 @@ def _run(
     device: torch.device,
     *,
     route_cut: str = "",
+    parity: bool = False,
 ) -> MPSState:
     from mpmath import mp
 
@@ -97,7 +135,9 @@ def _run(
     ctx.dps = digits
     sites = [[ctx.ones(1, 1), ctx.zeros(1, 1)] for _ in range(n)]
     frames = [ctx.eye(2) for _ in range(n)]
-    free = set(range(n))
+    if parity and (route_cut or end != len(gates)):
+        raise ValueError("Parity frames require the full circuit")
+    free = set() if parity else set(range(n))
     records = []
     swaps = 0
     splits = 0
@@ -130,6 +170,15 @@ def _run(
             p, q = divmod(j, 2)
             x[p * rows : (p + 1) * rows, q * cols : (q + 1) * cols] = block
         left, right, values = _block_split(ctx, x, cap)
+        # Compare the boundary pair on its own scale. Tiny singular values
+        # are retained and still participate in the convergence test.
+        if (
+            parity
+            and len(values) > cap
+            and values[cap - 1]
+            and (values[cap - 1] - values[cap] <= values[cap - 1] * ctx.sqrt(ctx.eps))
+        ):
+            raise _ParityTieError
         sites[i] = [left[:rows, :], left[rows:, :]]
         sites[i + 1] = [right[:, :cols], right[:, cols:]]
         if len(values) > cap:
@@ -161,9 +210,12 @@ def _run(
         raise ValueError("Expected a remote gate for a precision cut")
     for index, (wires, matrix) in enumerate(gates[:end], 1):
         op = ctx.matrix(matrix.detach().cpu().tolist())
+        if parity:
+            op = _parity_operator(ctx, op, index <= n)
         if len(wires) == 1:
             i = wires[0]
-            op = op * frames[i]
+            if not parity:
+                op = op * frames[i]
             if i in free:
                 length = ctx.norm(op[:, 0])
                 if not length:
@@ -172,9 +224,13 @@ def _run(
                 frames[i] = ctx.matrix([[u, -ctx.conj(v)], [v, ctx.conj(u)]])
                 sites[i] = [length * a for a in sites[i]]
                 continue
-            frames[i] = ctx.eye(2)
+            if not parity:
+                frames[i] = ctx.eye(2)
             a, b = sites[i]
-            sites[i] = [op[p, 0] * a + op[p, 1] * b for p in range(2)]
+            if parity:
+                sites[i] = [op[0, 0] * a, op[1, 1] * b]
+            else:
+                sites[i] = [op[p, 0] * a + op[p, 1] * b for p in range(2)]
             continue
         a, b = wires
         lo, hi = sorted(wires)
@@ -190,11 +246,12 @@ def _run(
             break
         # Fold local frames into the next physical operator. Routing SWAPs
         # merely carry these frames along and restore the logical order.
-        basis = ctx.matrix(4, 4)
-        for j in range(4):
-            for k in range(4):
-                basis[j, k] = frames[a][j // 2, k // 2] * frames[b][j % 2, k % 2]
-        op = op * basis
+        if not parity:
+            basis = ctx.matrix(4, 4)
+            for j in range(4):
+                for k in range(4):
+                    basis[j, k] = frames[a][j // 2, k // 2] * frames[b][j % 2, k % 2]
+            op = op * basis
         if a in free and b in free:
             # The only occupied input is |00>. Its Schmidt basis leaves
             # exact structural zeros in later routing matrices.
@@ -204,7 +261,7 @@ def _run(
             frames[a], frames[b] = u, v.T
             op = ctx.zeros(4, 4)
             op[0, 0], op[3, 0] = s[0], s[1]
-        else:
+        elif not parity:
             frames[a], frames[b] = ctx.eye(2), ctx.eye(2)
         free.difference_update(wires)
         for i in route:
@@ -218,6 +275,8 @@ def _run(
         for i in reversed(route):
             pair(i)
 
+    if parity:
+        frames = [ctx.matrix([[1, 1], [1, -1]]) / ctx.sqrt(2)] * n
     for i, op in enumerate(frames):
         a, b = sites[i]
         sites[i] = [op[p, 0] * a + op[p, 1] * b for p in range(2)]
@@ -344,6 +403,16 @@ def run_precision_prefix(
     if extended != end:
         attempts.extend([(extended, 48), (extended, 96)])
     attempts.extend((extended, d) for d in (192, 384, 768, 1536))
+    if full and _parity_eligible(n, prepared):
+        # Compare entire independent trajectories. On a tie or disagreement
+        # restart both precisions in the original basis.
+        try:
+            low = _run(n, sequence, cap, end, 48, target, parity=True)
+            high = _run(n, sequence, cap, end, 96, target, parity=True)
+            if _agree(low, high):
+                return high, end, 96
+        except _ParityTieError:
+            pass
     last_end = None
     for end, digits in attempts:
         current = _run(n, sequence, cap, end, digits, target)

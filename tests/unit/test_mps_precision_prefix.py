@@ -449,3 +449,86 @@ def test_frame_components_rectangles_and_eviction():
             np.testing.assert_allclose(a @ b, m, atol=1e-12, rtol=1e-12)
     cache = _components.cache_info()
     assert cache.misses > cache.currsize == cache.maxsize == 256
+
+
+def _parity_example():
+    h = torch.tensor([[1, 1], [1, -1]], dtype=torch.complex128) / 2**0.5
+    zz = torch.diag(torch.tensor([1, 1j, 1j, 1], dtype=h.dtype))
+    return [((i,), h.clone()) for i in (2, 1, 0, 3)] + [
+        ((2, 0), zz.clone()),
+        ((1, 3), zz.clone()),
+    ]
+
+
+@pytest.mark.parametrize("change", ["prep", "repeat", "offdiag", "zz", "rotation"])
+def test_exact_parity_recognition(change):
+    g = _parity_example()
+    assert p._parity_eligible(4, g)
+    if change == "prep":
+        g[0][1][1, 0] += 1e-30j
+    elif change == "repeat":
+        g[0] = g[1]
+    elif change == "offdiag":
+        g[-1][1][2, 1] = 1e-30
+    elif change == "zz":
+        g[-1][1][3, 3] += 1e-30j
+    else:
+        g.append(
+            ((1,), torch.diag(torch.tensor([1, 1 + 1e-30j], dtype=torch.complex128)))
+        )
+    assert not p._parity_eligible(4, g)
+
+
+@torch.no_grad()
+def test_full_parity_degenerate_cut_restarts(monkeypatch):
+    gates = _parity_example()
+    calls = []
+    run = p._run
+
+    def trace(*args, **kwargs):
+        calls.append((args[4], kwargs.get("parity", False)))
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(p, "_run", trace)
+    # A tie can remain unresolved even in the original basis. Force
+    # disagreement there so the terminal behavior is platform independent.
+    monkeypatch.setattr(p, "_agree", lambda a, b: False)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        p.run_precision_prefix(4, gates, 2, full=True)
+    assert calls == [(48, True)] + [
+        (digits, False) for digits in (48, 96, 192, 384, 768, 1536)
+    ]
+
+
+@torch.no_grad()
+def test_parity_precision_full_restoration(monkeypatch):
+    gates = _parity_example()
+    gates.append(
+        ((2,), torch.tensor([[0.8, 0.6j], [0.6j, 0.8]], dtype=torch.complex128))
+    )
+    run = p._run
+
+    def only_parity(*args, **kwargs):
+        assert kwargs["parity"]
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(p, "_run", only_parity)
+    value, end, digits = p.run_precision_prefix(4, gates, 4, full=True)
+    assert end == len(gates) and digits == 96
+    torch.testing.assert_close(
+        flatten([x[0] for x in value.tensors]), dense(4, gates), atol=1e-13, rtol=1e-13
+    )
+    with pytest.raises(ValueError, match="full circuit"):
+        run(4, gates, 4, end - 1, 48, torch.device("cpu"), parity=True)
+
+
+@torch.no_grad()
+def test_parity_precision_disagreement_restarts(monkeypatch):
+    decisions = iter((False, True))
+    monkeypatch.setattr(p, "_agree", lambda a, b: next(decisions))
+    gates = _parity_example()
+    value, end, digits = p.run_precision_prefix(4, gates, 4, full=True)
+    expected = p._run(4, gates, 4, end, digits, torch.device("cpu"))
+    assert all(
+        torch.equal(x, y) for x, y in zip(value.tensors, expected.tensors, strict=True)
+    )
