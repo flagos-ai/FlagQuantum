@@ -42,6 +42,7 @@ _OPTIONAL_MODES = (
     "grouped_residual",
     "reuse_forward_reports",
     "packed_forward_reports",
+    "reuse_forward_schedule",
     "fused_report",
     "refine_projection",
     "narrow_jacobi",

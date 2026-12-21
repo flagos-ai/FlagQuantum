@@ -12,7 +12,7 @@ _Shape = tuple[int, int, int, int]
 
 @dataclass
 class ForwardExchange:
-    """Only store messages involving this rank. Never cache across runs."""
+    """Only rank-local shapes. Treat the plan as read-only after construction."""
 
     refine_start: int | None = None
     gates: dict[int, tuple[_Shape, _Shape]] = field(default_factory=dict)

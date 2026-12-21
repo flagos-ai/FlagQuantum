@@ -60,6 +60,7 @@ from .factorization import (
 from .forward_pairs import boundary_bucket, independent_pair_work, prepare_local_buckets
 from .metadata_transport import _gather_forward_report, all_gather_json
 from .records import TorchDistributedMPSForwardResult
+from .schedule import _SCHEDULE, _Schedule, _schedule_key
 from .state import (
     MPSPartition,
     RankOwnedMPSState,
@@ -179,34 +180,58 @@ def execute_torch_distributed_mps_forward(
         and cutoff == 0
         and _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
     )
+    cache = _SCHEDULE.get()
+    key = (
+        _schedule_key(
+            ir.instructions,
+            ownership,
+            rank,
+            bsz,
+            max_bond,
+            controlled_expansion,
+            canonical_center,
+            inward_canonicalization,
+            solve_last_on_right,
+        )
+        if cache is not None
+        and (fixed_owners is not None or singleton)
+        and cutoff == 0
+        and _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
+        else None
+    )
+    schedule = cache.lookup(key) if cache is not None else None
     local_indices: list[int] = []
     remote_boundaries = 0
-    for index, instruction in enumerate(ir.instructions):
-        wires = instruction.wires
-        if (
-            compile_site_kernels
-            and instruction.name in {"rxx", "ryy", "rzz"}
-            and wires != tuple(sorted(wires))
-        ):
-            raise NonlocalMPSCompilationError(
-                "compiled site-sharded two-site rotations require ascending adjacent wire order"
-            )
-        if (
-            instruction.metadata.get("is_channel")
-            or len(wires) not in {1, 2}
-            or (len(wires) == 2 and abs(wires[0] - wires[1]) != 1)
-        ):
-            raise NonlocalMPSCompilationError(
-                f"instruction {index}:{instruction.name} on wires {wires} is "
-                "not one-site or adjacent two-site; route it before MPS execution"
-            )
-        if fixed_owners is not None:
-            first = fixed_owners[wires[0]]
-            last = fixed_owners[wires[-1]]
-            if rank == first or rank == last:
-                local_indices.append(index)
-            elif first != last:
-                remote_boundaries += 1
+    if schedule is not None:
+        remote_boundaries = schedule.remote
+        local_indices.extend(schedule.indices)
+    else:
+        for index, instruction in enumerate(ir.instructions):
+            wires = instruction.wires
+            if (
+                compile_site_kernels
+                and instruction.name in {"rxx", "ryy", "rzz"}
+                and wires != tuple(sorted(wires))
+            ):
+                raise NonlocalMPSCompilationError(
+                    "compiled site-sharded two-site rotations require ascending adjacent wire order"
+                )
+            if (
+                instruction.metadata.get("is_channel")
+                or len(wires) not in {1, 2}
+                or (len(wires) == 2 and abs(wires[0] - wires[1]) != 1)
+            ):
+                raise NonlocalMPSCompilationError(
+                    f"instruction {index}:{instruction.name} on wires {wires} is "
+                    "not one-site or adjacent two-site; route it before MPS execution"
+                )
+            if fixed_owners is not None:
+                first = fixed_owners[wires[0]]
+                last = fixed_owners[wires[-1]]
+                if rank == first or rank == last:
+                    local_indices.append(index)
+                elif first != last:
+                    remote_boundaries += 1
     # |0> is written as a device-side comparison rather than by assigning the
     # integer 1 into a slice: assigning a host scalar lifts one fresh device
     # scalar per owned site, which a profiler records as a host-to-device copy
@@ -246,29 +271,36 @@ def execute_torch_distributed_mps_forward(
     )
     # Compiled layers and gradient replay retain their own split convention.
     # All owners must make the same decision before the first boundary gate.
-    expand_controls = (
-        controlled_expansion
-        and not compile_site_kernels
-        and not torch.is_grad_enabled()
-        and truncation_gradient_policy == "unsupported"
-        and rebalance_threshold == float("inf")
-        and cutoff == 0
-        and max_bond is not None
-        and controlled_fits(ir, max_bond)
-    )
-    balanced = (
-        not expand_controls
-        and not compile_site_kernels
-        and truncation_gradient_policy == "unsupported"
-        and _balanced_forward(state.config)
-        and max_bond is not None
-        and _balanced_forward(
-            state.config, cap_may_bind(ir, (1,) * (ir.n_wires - 1), max_bond)
+    if schedule is not None:
+        expand_controls = schedule.expand
+        balanced = schedule.balanced
+        state.structural_rank = schedule.structural
+    else:
+        expand_controls = (
+            controlled_expansion
+            and not compile_site_kernels
+            and not torch.is_grad_enabled()
+            and truncation_gradient_policy == "unsupported"
+            and rebalance_threshold == float("inf")
+            and cutoff == 0
+            and max_bond is not None
+            and controlled_fits(ir, max_bond)
         )
-    )
-    state.structural_rank = (
-        rebalance_threshold == float("inf") and balanced and structural_rank_enabled(ir)
-    )
+        balanced = (
+            not expand_controls
+            and not compile_site_kernels
+            and truncation_gradient_policy == "unsupported"
+            and _balanced_forward(state.config)
+            and max_bond is not None
+            and _balanced_forward(
+                state.config, cap_may_bind(ir, (1,) * (ir.n_wires - 1), max_bond)
+            )
+        )
+        state.structural_rank = (
+            rebalance_threshold == float("inf")
+            and balanced
+            and structural_rank_enabled(ir)
+        )
     if inward_canonicalization and canonical_center is None:
         canonical_center = state.n_qubits // 2
     right_cut = (
@@ -277,7 +309,9 @@ def execute_torch_distributed_mps_forward(
         else None
     )
     exchange = None
-    if (
+    if schedule is not None:
+        exchange = schedule.exchange
+    elif (
         fixed_owners is not None
         and cutoff == 0
         and _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
@@ -297,6 +331,17 @@ def execute_torch_distributed_mps_forward(
         )
     if right_cut is not None and exchange is None:
         raise ValueError("Right boundary solve requires fixed planned forward exchange")
+    if cache is not None and key is not None and schedule is None:
+        cache.plan = _Schedule(
+            tuple(local_indices),
+            remote_boundaries,
+            expand_controls,
+            balanced,
+            state.structural_rank,
+            exchange,
+        )
+        cache.key = key
+        cache.builds += 1
     factorization_workspace_policy = (
         factorization_workspace_policy or FactorizationWorkspacePolicy()
     )

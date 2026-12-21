@@ -816,3 +816,29 @@ For a distributed run each worker's `packed_rows` plus
 overflow submitted by that worker. Both counters include warmup and cover
 only the fused report. Measure hardware traffic separately. Smaller
 serialized reports can occupy exactly the same collective buffers.
+
+### Reusing a fixed forward schedule
+
+For repeated single-circuit measurements pass `--planned-exchange
+--reuse-forward-schedule` to `benchmarks.mps_sharded_forward`. The private
+`_reuse_forward_schedule()` scope keeps one rank-local shape plan, including
+the local instruction indices and remote boundary count. It is independent
+of report packing. Scope exit drops the plan even if execution fails.
+
+The first execution in a block builds the plan during the ordinary warmup.
+Every subsequent call validates the IR and checks wire order, ownership,
+rank, batch, bond cap, sweep center and direction, rightmost solver,
+expansion, structural rank, refinement and split policy. Only single-site
+operations and native adjacent CX or CZ gates with empty pair parameters
+and metadata are eligible. The two controlled gates share a shape rule.
+Changing gates still changes the executed matrices. Unsupported topology,
+dynamic ownership, compilation, gradient recording, nonzero cutoff,
+more than 65,536 instructions or more than 16,384 sites use normal planning.
+
+The scope retains no IR, matrix, numerical state, truncation decision or
+communication result. Each iteration allocates a fresh product state,
+performs all updates and exchanges, and computes current metrics. For a
+fixed supported block expect one `schedule_builds` and one `schedule_hits`
+per timed sample on each rank. Two zero counters indicate fallback. The
+strong scaling auditor rejects different modes across sizes and inconsistent
+counts across workers. Use identical settings for the single-rank baseline.

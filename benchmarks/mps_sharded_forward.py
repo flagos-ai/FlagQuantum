@@ -49,6 +49,10 @@ from flagquantum.runtime.executors.mps.metadata_transport import (
     _reuse_forward_reports,
     all_gather_json,
 )
+from flagquantum.runtime.executors.mps.schedule import (
+    _SCHEDULE,
+    _reuse_forward_schedule,
+)
 from flagquantum.runtime.executors.mps.state import (
     gate_aligned_cost_aware_mps_ownership,
     initial_mps_ownership,
@@ -438,6 +442,11 @@ def measure(
     # Establish both directions on every cut before ranks diverge into
     # circuit-specific ordering. Record setup separately from steady state.
     setup = warmup_mps_neighbor_communicators(device) if stream_ordered else 0.0
+    schedule = _SCHEDULE.get()
+    if schedule and (
+        schedule.builds or not _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
+    ):
+        raise ValueError("Schedule reuse requires a fresh planned exchange scope")
     wire = _REPORT_STATS.get()
     decoder = _REPORT_DECODER.get()
     if decoder is not None and (
@@ -556,6 +565,8 @@ def measure(
                 rank=state.rank,
                 **_rank_identity(device),
                 samples_ms=rank_samples,
+                schedule_builds=schedule.builds if schedule else 0,
+                schedule_hits=schedule.hits if schedule else 0,
                 packed_rows=wire.encoded if wire else 0,
                 json_fallback_rows=wire.json_rows if wire else 0,
                 packed_decodes=wire.decoded if wire else 0,
@@ -714,6 +725,7 @@ def measure(
             projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             batch_single_eigh=_opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
             grouped_residual=_opt_in_environment_flag("FQ_MPS_GROUPED_RESIDUAL"),
+            reuse_forward_schedule=schedule is not None,
             packed_forward_reports=bool(wire and wire.packed),
             reuse_forward_reports=decoder is not None,
             fused_report=_opt_in_environment_flag("FQ_MPS_FUSED_REPORT"),
@@ -996,6 +1008,11 @@ def main() -> None:
         help="Batch canonical residual Gram matrices by orientation and shape on CUDA.",
     )
     parser.add_argument(
+        "--reuse-forward-schedule",
+        action="store_true",
+        help="Reuse a bounded shape-only plan for fixed CX/CZ topology.",
+    )
+    parser.add_argument(
         "--packed-forward-reports",
         action="store_true",
         help="Pack scalar fused reports losslessly with per-source JSON fallback.",
@@ -1222,6 +1239,8 @@ def main() -> None:
         if args.device != "cuda":
             parser.error("--grouped-residual requires CUDA")
         os.environ["FQ_MPS_GROUPED_RESIDUAL"] = "1"
+    if args.reuse_forward_schedule and not args.planned_exchange:
+        parser.error("--reuse-forward-schedule requires --planned-exchange")
     if args.packed_forward_reports and (
         not args.fused_report or args.reuse_forward_reports
     ):
@@ -1405,6 +1424,8 @@ def main() -> None:
                     modes["batch_single_eigh"] = True
                 if args.grouped_residual:
                     modes["grouped_residual"] = True
+                if args.reuse_forward_schedule:
+                    modes["reuse_forward_schedule"] = True
                 if args.packed_forward_reports:
                     modes["packed_forward_reports"] = True
                 if args.reuse_forward_reports:
@@ -1492,11 +1513,18 @@ def main() -> None:
                         "1" if index in (1, 2) else "0"
                     )
                 with (
-                    _forward_report_stats(packed=True)
-                    if args.packed_forward_reports
-                    else _reuse_forward_reports()
-                    if args.reuse_forward_reports
-                    else nullcontext()
+                    (
+                        _reuse_forward_schedule()
+                        if args.reuse_forward_schedule
+                        else nullcontext()
+                    ),
+                    (
+                        _forward_report_stats(packed=True)
+                        if args.packed_forward_reports
+                        else _reuse_forward_reports()
+                        if args.reuse_forward_reports
+                        else nullcontext()
+                    ),
                 ):
                     row = measure(
                         case,

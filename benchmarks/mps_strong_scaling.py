@@ -350,6 +350,22 @@ def _check_projection_policy(row: Row, case: Case) -> None:
         raise ValueError("Inconsistent partial_projection policy")
 
 
+def _check_schedule(row: Row, enabled: bool) -> None:
+    pairs = []
+    for rank in row["rank_ownership"]:
+        builds = rank.get("schedule_builds", 0)
+        hits = rank.get("schedule_hits", 0)
+        if type(builds) is not int or type(hits) is not int:
+            raise ValueError("Invalid schedule counts")
+        pairs.append((builds, hits))
+    # A fixed unsupported circuit falls back on every rank.
+    if len(set(pairs)) > 1 or any(
+        pair != (0, 0) and (not enabled or pair != (1, len(row["samples_ms"])))
+        for pair in pairs
+    ):
+        raise ValueError("Inconsistent schedule counts")
+
+
 def _check_packed_reports(row: Row, world: int, packed: bool) -> None:
     expected = len(row["samples_ms"]) + 1 if packed and world > 1 else 0
     ranks = row["rank_ownership"]
@@ -615,6 +631,14 @@ def _check(
         or (packed and (reuse or not fused))
     ):
         raise ValueError("Mismatched or unsupported packed_forward_reports")
+    schedule = row.get("reuse_forward_schedule", False)
+    if (
+        type(schedule) is not bool
+        or schedule is not baseline.get("reuse_forward_schedule", False)
+        or (schedule and not planned)
+    ):
+        raise ValueError("Mismatched or unsupported reuse_forward_schedule")
+    _check_schedule(row, schedule)
     _check_packed_reports(row, world, packed)
     _check_report_decoder(row, world, reuse)
     stagger = row.get("stagger_cuts", False)
@@ -864,6 +888,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "grouped_residual",
         "reuse_forward_reports",
         "packed_forward_reports",
+        "reuse_forward_schedule",
         "fused_report",
         "refine_projection",
         "narrow_jacobi",
