@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import warnings
 from typing import Any
 
@@ -21,8 +22,17 @@ from .controlled import (
 from .models import CompiledMPSProgram
 from .one_site_dispatch import _apply_mps_one_site
 from .state import MPSState, _balanced_forward
-from .training_policy import _training_mode
+from .training_policy import _auto_enabled, _training_mode
 from .training_rotations import _training_rotations
+
+
+def _cycle_rank_enabled(
+    device: torch.device, dtype: torch.dtype, svd_driver: str | None
+) -> bool:
+    """Respect explicit overrides before consulting the measured A800 policy."""
+    if os.getenv("FQ_MPS_CYCLE_RANK", "auto") != "auto":
+        return _opt_in_environment_flag("FQ_MPS_CYCLE_RANK")
+    return dtype == torch.complex64 and svd_driver == "gesvd" and _auto_enabled(device)
 
 
 def _compose_one_qubit_matrices(
@@ -490,11 +500,11 @@ def run_local_mps(
     closure = None
     if (
         not (expand_controls or product_swaps or inactive)
-        and _opt_in_environment_flag("FQ_MPS_CYCLE_RANK")
         and mps.bsz == 1
         and mps.config.max_bond is not None
         and mps.config.max_bond > 4
         and _balanced_forward(mps.config, mps._cap_may_bind)
+        and _cycle_rank_enabled(mps.device, mps.dtype, mps.config.svd_driver)
         and all(width == 1 for width in mps.bond_dims)
         and not (mps.device.type == "cuda" and torch.cuda.is_current_stream_capturing())
     ):

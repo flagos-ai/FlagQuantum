@@ -70,8 +70,13 @@ def _verify(
     independent: dict[str, dict[str, bool]] = {}
     rejected = {}
     cycle = report["flags"].get("FQ_MPS_CYCLE_RANK", "0")
-    if cycle not in ("0", "1") or (
-        cycle == "1" and report.get("check_capped") is not True
+    if cycle == "auto" and report["flags"].get("FQ_MPS_AUTO") != "1":
+        raise ValueError("Automatic cycle rank requires the auto policy")
+    cycle_enabled = cycle == "1" or (
+        cycle == "auto" and report["device"].startswith("NVIDIA A800")
+    )
+    if cycle not in ("0", "1", "auto") or (
+        cycle != "0" and report.get("check_capped") is not True
     ):
         raise ValueError("Cycle rank requires independent capped evidence")
     for case, row in zip(cases, results, strict=True):
@@ -103,12 +108,12 @@ def _verify(
         ):
             raise ValueError(f"{case.name} invalid spatial one-site counts")
         active = (
-            cycle == "1"
+            cycle_enabled
             and case.family == "qaoa"
             and 4 < case.cap < 2 ** (case.wires // 2)
         )
         expected = case.wires - 5 if active else 0
-        splits = validation.get("cycle_splits", None if cycle == "1" else 0)
+        splits = validation.get("cycle_splits", None if cycle != "0" else 0)
         if type(splits) is not int or splits != expected:
             raise ValueError(f"{case.name} incorrect cycle rank count")
         checks = row["metrics"]

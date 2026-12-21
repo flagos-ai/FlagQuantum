@@ -189,8 +189,14 @@ def test_capped_checks_are_joint_and_cannot_be_dropped(report):
         audit(report, report, "stress")
 
 
-def test_cycle_evidence_requires_capped_check_and_actual_splits(report):
-    report["flags"]["FQ_MPS_CYCLE_RANK"] = "1"
+@pytest.mark.parametrize("mode", ["1", "auto"])
+def test_cycle_evidence_requires_capped_check_and_actual_splits(report, mode):
+    report["flags"]["FQ_MPS_CYCLE_RANK"] = mode
+    if mode == "auto":
+        report["device"] = "NVIDIA A800-SXM4-80GB"
+        with pytest.raises(ValueError, match="auto policy"):
+            audit(report, report, "stress")
+        report["flags"]["FQ_MPS_AUTO"] = "1"
     with pytest.raises(ValueError, match="capped"):
         audit(report, report, "stress")
     report["check_capped"] = True
@@ -203,6 +209,13 @@ def test_cycle_evidence_requires_capped_check_and_actual_splits(report):
         for metric in row["metrics"].values():
             metric["capped"] = 1.0
     assert audit(report, report, "stress")["passed"]
+    if mode == "auto":
+        other = deepcopy(report)
+        other["device"] = "NVIDIA H100"
+        with pytest.raises(ValueError, match="cycle rank"):
+            audit(other, other, "stress")
+        other["results"][-2]["fq_validation"]["cycle_splits"] = 0
+        assert audit(other, other, "stress")["passed"]
     for index, count in ((-2, 0), (-2, 6), (-2, 7.0), (0, 1)):
         invalid = deepcopy(report)
         invalid["results"][index]["fq_validation"]["cycle_splits"] = count

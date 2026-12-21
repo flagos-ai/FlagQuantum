@@ -396,3 +396,19 @@ rounding before later SVDs. Use `--spatial-one-site --frozen-inputs
 configuration. Compare regression reports only with matching flags.
 `spatial_one_site_bucket_count` counts packed contractions and
 `spatial_one_site_bucketed_gate_count` counts their constituent gates.
+
+## Automatic diagonal cycle rank
+
+With `FQ_MPS_AUTO=1` the local complex64 gesvd path on A800 checks
+whether the first remote diagonal interaction closes an adjacent path.
+The input must be a single product state. Balanced no-grad execution,
+a zero cutoff and a cap above four are required. The automatic path
+excludes CUDA graph capture and inference mode. It checks prebuilt
+diagonal matrices on every call, including cached programs. The check
+may synchronize CUDA. The proven width of four applies only while
+routing and applying the closure. See `cycle_rank_count` and the
+`cycle_rank` truncation records for the actual splits.
+
+Set `FQ_MPS_CYCLE_RANK=0` to disable this bound or `1` to request it
+explicitly under the existing structural guards. Unset or `auto`
+uses the device policy. Sharded execution retains its separate opt-in.

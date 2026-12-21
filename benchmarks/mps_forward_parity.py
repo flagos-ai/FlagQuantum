@@ -651,6 +651,9 @@ def main() -> None:
         os.environ["FQ_MPS_SPATIAL_ONE_SITE"] = "1"
     if args.cycle_rank:
         os.environ["FQ_MPS_CYCLE_RANK"] = "1"
+    elif not args.defaults:
+        # Never enable a rank bound in a trial without an independent oracle.
+        os.environ["FQ_MPS_CYCLE_RANK"] = "auto" if args.check_capped else "0"
     if args.structural_rank:
         os.environ["FQ_MPS_STRUCTURAL_RANK"] = "1"
     if args.native_controlled:

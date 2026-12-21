@@ -646,10 +646,16 @@ and wire indices. Failures remain in the results and prevent a complete
 suite speedup. Older reports lack the independent capped overlaps and
 cannot establish this additional accuracy claim.
 
-#### Diagonal cycle rank experiment
+#### Diagonal cycle rank selection
 
-Add `--cycle-rank` to the tuned `--check-capped` run to enable
-`FQ_MPS_CYCLE_RANK=1`. The local balanced forward may bound the bond
+Tuned `--check-capped` runs select the automatic policy. On A800,
+`FQ_MPS_AUTO=1` enables the bound for local complex64 forwards with
+the gesvd driver outside inference mode. An explicit `--cycle-rank`
+selects the bound independently of hardware. Tuned runs without
+`--check-capped` disable this optimization. The report records the
+selected mode, and regression comparisons require identical flags.
+
+The local balanced forward may bound the bond
 width of one routed diagonal gate and its SWAPs by four. This requires
 a product input, a single batch element, zero cutoff, no gradients,
 a cap above four and a complete path of adjacent diagonal interactions

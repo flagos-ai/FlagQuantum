@@ -178,3 +178,51 @@ def test_routed_ring_requires_complete_exact_permutation(n: int, reverse: bool) 
         (*ops[:start], ops[start + 1], ops[start], *ops[start + 2 :]), n
     )
     assert not routed_cycle_window((*ops[:start], ops[0], *ops[start:]), n)
+
+
+def test_auto_cycle_device_and_solver(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.simulation.mps.local import _cycle_rank_enabled
+
+    device = torch.device("cuda:0")
+    monkeypatch.setenv("FQ_MPS_AUTO", "1")
+    monkeypatch.delenv("FQ_MPS_CYCLE_RANK")
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
+    monkeypatch.setattr(
+        torch.cuda, "get_device_name", lambda device: "NVIDIA A800-SXM4-80GB"
+    )
+    assert _cycle_rank_enabled(device, torch.complex64, "gesvd")
+    assert not _cycle_rank_enabled(device, torch.complex128, "gesvd")
+    assert not _cycle_rank_enabled(device, torch.complex64, "gesvdj")
+    assert not _cycle_rank_enabled(torch.device("cpu"), torch.complex64, "gesvd")
+    with torch.inference_mode():
+        assert not _cycle_rank_enabled(device, torch.complex64, "gesvd")
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "NVIDIA H100")
+    assert not _cycle_rank_enabled(device, torch.complex64, "gesvd")
+    monkeypatch.setenv("FQ_MPS_CYCLE_RANK", "1")
+    assert _cycle_rank_enabled(device, torch.complex64, "gesvd")
+
+
+@torch.no_grad()
+def test_auto_cycle_rechecks_prebuilt_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.simulation.mps import local
+
+    case = STRESS[-2]
+    gates = gates_for(case)
+    circuit = fq.Circuit(case.wires, dtype=torch.complex64)
+    for wires, matrix in gates:
+        circuit.any(*wires, matrix=matrix, name="prebuilt")
+    explicit = run_mps(circuit, max_bond=8)
+    monkeypatch.setattr(local, "_auto_enabled", lambda device: True)
+    monkeypatch.delenv("FQ_MPS_CYCLE_RANK")
+    auto = run_mps(circuit, max_bond=8)
+    assert auto.cycle_rank_count == explicit.cycle_rank_count == 7
+    assert auto.truncation_records == explicit.truncation_records
+    for a, b in zip(auto.tensors, explicit.tensors, strict=True):
+        torch.testing.assert_close(a, b, atol=0, rtol=0)
+    for off in ("0", "off", "false"):
+        monkeypatch.setenv("FQ_MPS_CYCLE_RANK", off)
+        assert run_mps(circuit, max_bond=8).cycle_rank_count == 0
+    monkeypatch.setenv("FQ_MPS_CYCLE_RANK", "auto")
+    assert run_mps(circuit, max_bond=8).cycle_rank_count == 7
+    gates[case.wires][1][0, 1] = 1e-20
+    assert run_mps(circuit, max_bond=8).cycle_rank_count == 0
