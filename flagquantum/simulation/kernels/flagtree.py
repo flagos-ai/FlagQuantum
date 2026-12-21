@@ -10,16 +10,30 @@ import torch
 
 from .provenance import triton_compiler_provenance
 
-_TLE_BACKEND_ALIASES = {"cuda": "nvidia"}
+_TLE_BACKEND_ALIASES = {"cuda": "nvidia", "npu": "ascend"}
+
+
+def _active_flagtree_tle_backend(tle: Any) -> str:
+    backend = getattr(tle, "BACKEND", None)
+    if not isinstance(backend, str) or not backend.strip():
+        backends = getattr(tle, "backends", None)
+        backend = getattr(backends, "BACKEND", None)
+    if not isinstance(backend, str) or not backend.strip():
+        raise RuntimeError("active FlagTree TLE backend is unavailable")
+    normalized = backend.strip().lower()
+    return _TLE_BACKEND_ALIASES.get(normalized, normalized)
 
 
 @lru_cache(maxsize=None)
 def require_flagtree_tle_primitive(primitive: str, *, backend: str) -> str:
     """Require one TLE primitive and return its FlagTree registry backend.
 
-    FlagTree's runtime target calls the NVIDIA backend ``cuda``, while its TLE
-    whitelist is registered under ``nvidia``. Resolving that alias here keeps
-    provider-specific naming out of the semantic catalog.
+    FlagTree's runtime target calls the NVIDIA backend ``cuda`` and Ascend
+    ``npu``, while its TLE language is selected for ``nvidia`` and ``ascend``.
+    Resolving those aliases here keeps provider-specific naming out of the
+    semantic catalog. Builds that expose ``require_tle`` retain that stricter
+    validation; current builds expose the active backend marker and concrete
+    primitive in ``tle.language``.
     """
 
     distribution, version, integration_path, status = triton_compiler_provenance()
@@ -37,11 +51,28 @@ def require_flagtree_tle_primitive(primitive: str, *, backend: str) -> str:
     registry_backend = _TLE_BACKEND_ALIASES.get(backend, backend)
     try:
         tle: Any = import_module("triton.experimental.tle")
-        tle.require_tle(registry_backend, primitive)
-    except (ImportError, OSError, RuntimeError, ValueError) as exc:
+        require_tle = getattr(tle, "require_tle", None)
+        if require_tle is not None:
+            if not callable(require_tle):
+                raise RuntimeError("FlagTree TLE require_tle is not callable")
+            require_tle(registry_backend, primitive)
+        else:
+            active_backend = _active_flagtree_tle_backend(tle)
+            if active_backend != registry_backend:
+                raise RuntimeError(
+                    f"active FlagTree TLE backend {active_backend!r} does not "
+                    f"match requested backend {registry_backend!r}"
+                )
+            language: Any = import_module("triton.experimental.tle.language")
+            if not callable(getattr(language, primitive, None)):
+                raise RuntimeError(
+                    f"triton.experimental.tle.language has no callable "
+                    f"{primitive!r}"
+                )
+    except (ImportError, OSError, RuntimeError, ValueError, AttributeError) as exc:
         raise RuntimeError(
             f"FlagTree {version or 'unknown'} does not provide TLE primitive "
-            f"{primitive!r} for backend {registry_backend!r}"
+            f"{primitive!r} for backend {registry_backend!r}: {exc}"
         ) from exc
     return registry_backend
 

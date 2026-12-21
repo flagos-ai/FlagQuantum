@@ -313,6 +313,7 @@ class StatevectorExchangeWorkspace:
 
     local_world_size: int = 1
     rank: int = 0
+    node_count: int | None = None
     buffers: dict[tuple[int, str, torch.dtype], torch.Tensor] = field(
         default_factory=dict
     )
@@ -331,7 +332,9 @@ class StatevectorExchangeWorkspace:
         """Classify one rank's logical send bytes by the plan's node placement."""
 
         local_world_size = max(1, int(self.local_world_size))
-        if int(self.rank) // local_world_size == int(global_peer) // local_world_size:
+        if self.node_count == 1 or (
+            int(self.rank) // local_world_size == int(global_peer) // local_world_size
+        ):
             self.intra_node_message_count += 1
             self.intra_node_bytes += int(byte_count)
         else:
@@ -879,6 +882,7 @@ def _vectorized_cross_shard_cx(
             plan=plan,
             chunk_amplitudes=chunk_amplitudes,
             output=output,
+            kernel_dispatch_evidence=kernel_dispatch_evidence,
         )
         return return_state, 0, 0, scratch
 

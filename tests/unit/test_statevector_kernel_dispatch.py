@@ -17,6 +17,8 @@ from flagquantum.runtime.executors.statevector.kernel_dispatch import (
 from flagquantum.runtime.executors.statevector.local_gate_dispatch import (
     _flat_local_address_supported,
     _prefer_separate_local_gates,
+    _shard_fusion_shard,
+    _streaming_shard,
     _triton_local_1q_decision,
     _triton_local_1q_requested,
     _triton_local_cx_decision,
@@ -498,22 +500,51 @@ def test_dispatch_records_flagtree_substitution_without_importing_flagtree(monke
 
 
 @pytest.mark.parametrize(
-    ("request_kernel", "flag"),
+    ("request_kernel", "flag", "non_sharded_20"),
     [
-        (_triton_local_1q_requested, "FQ_STATEVECTOR_TRITON_LOCAL_1Q"),
-        (_triton_local_cx_requested, "FQ_STATEVECTOR_TRITON_LOCAL_CX"),
+        (
+            _triton_local_1q_requested,
+            "FQ_STATEVECTOR_TRITON_LOCAL_1Q",
+            True,
+        ),
+        (
+            _triton_local_cx_requested,
+            "FQ_STATEVECTOR_TRITON_LOCAL_CX",
+            False,
+        ),
     ],
 )
-def test_sharded_forward_local_kernel_window(monkeypatch, request_kernel, flag):
+def test_sharded_forward_local_kernel_window(
+    monkeypatch, request_kernel, flag, non_sharded_20
+):
     monkeypatch.delenv(flag, raising=False)
-    for bits in range(21, 31):
+    for bits in range(20, 31):
         shape = (1, 1 << bits)
         assert request_kernel(shape, sharded_forward=True)
-        assert request_kernel(shape) == (bits == 24)
+        assert request_kernel(shape) == (bits == 24 or (bits == 20 and non_sharded_20))
     for shape in ((1, 1 << 19), (2, 1 << 22), (1, (1 << 23) + 1), (1, 1 << 31)):
         assert not request_kernel(shape, sharded_forward=True)
     monkeypatch.setenv(flag, "0")
     assert not request_kernel((1, 1 << 26), sharded_forward=True)
+
+
+def test_shard_fusion_uses_the_streaming_shard_window():
+    shapes = (
+        (1, 1 << 19),
+        (1, 1 << 20),
+        (1, 1 << 21),
+        (1, 1 << 26),
+        (2, 1 << 20),
+        (1, (1 << 23) + 1),
+        (1, 1 << 31),
+    )
+    assert not _shard_fusion_shard((1, 1 << 19))
+    assert _shard_fusion_shard((1, 1 << 20))
+    assert _shard_fusion_shard((1, 1 << 26))
+    for shape in shapes:
+        assert _shard_fusion_shard(shape) == _streaming_shard(shape)
+    for shape in ((2, 1 << 20), (1, (1 << 23) + 1), (1, 1 << 31)):
+        assert not _shard_fusion_shard(shape)
 
 
 @pytest.mark.parametrize("width", [2, 3, 4])

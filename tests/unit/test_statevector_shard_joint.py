@@ -100,6 +100,76 @@ def test_dependent_swaps_fall_back():
         assert bind_joint(_sweep(0), (first, second)) is None
 
 
+def test_width_four_joint_uses_ordinary_sector_copies(monkeypatch):
+    bits = 4
+    local = 6
+    world = 1 << bits
+    pairs = tuple(zip(range(bits), range(local + bits - 1, local - 1, -1), strict=True))
+    swaps = tuple(StatevectorLayoutSwap(0, a, b, a, b) for a, b in pairs)
+    sweeps = []
+    for rank in range(world):
+        state = torch.arange(64 * rank, 64 * (rank + 1)).view(1, -1)
+        amplitudes = state.to(torch.complex64)
+        sweeps.append(
+            SimpleNamespace(
+                rank=rank,
+                ir=SimpleNamespace(n_wires=local + bits),
+                plan=SimpleNamespace(rank_address_bits=bits),
+                persistent_mapping=list(range(local + bits)),
+                shard_state=SimpleNamespace(amplitudes=amplitudes),
+                process_group=None,
+                communication_count=0,
+                communication_bytes=0,
+                peak_scratch=0,
+                layout_slots=None,
+                layout_send_buffer=torch.empty_like(amplitudes[:, :32]),
+                layout_receive_buffer=torch.empty_like(amplitudes[:, :32]),
+                local_compilation=False,
+            )
+        )
+    plans = [bind_joint(s, swaps, fuse=True) for s in sweeps]
+    assert all(p is not None for p in plans)
+    assert all(
+        p.parts == world - 1
+        and p.direct
+        and p.fusion is None
+        and p.position_bits == ()
+        and p.sector_patterns == 0
+        for p in plans
+    )
+    monkeypatch.setattr(shard_joint.dist, "P2POp", lambda op, t, peer, g: (op, t, peer))
+    snapshots = [s.shard_state.amplitudes.clone() for s in sweeps]
+
+    for rank, sweep in enumerate(sweeps):
+        plan = plans[rank]
+
+        def batch(ops, receiver=rank):
+            for op, tensor, peer in ops:
+                if op is shard_joint.dist.irecv:
+                    peer_plan = plans[peer]
+                    selector = dict(peer_plan.sectors)[receiver]
+                    tensor.copy_(
+                        snapshots[peer].view(peer_plan.shape)[selector].flatten()
+                    )
+            return []
+
+        monkeypatch.setattr(shard_joint.dist, "batch_isend_irecv", batch)
+        assert not plan.submit(sweep)
+        assert sweep.communication_count == world - 1
+        assert sweep.communication_bytes == 8 * 60
+        assert all(
+            sweep.persistent_mapping[a] == b and sweep.persistent_mapping[b] == a
+            for a, b in pairs
+        )
+    for rank, i in product(range(world), range(64)):
+        src = (rank << 6) + i
+        for a, b in pairs:
+            rank_storage_bit = local + (local + bits - 1 - b)
+            if ((src >> (local - 1 - a)) ^ (src >> rank_storage_bit)) & 1:
+                src ^= (1 << (local - 1 - a)) | (1 << rank_storage_bit)
+        assert sweeps[rank].shard_state.amplitudes[0, i].item() == src
+
+
 @pytest.mark.parametrize(
     "local,remote",
     [
@@ -129,9 +199,12 @@ def test_sector_patterns_match_selected_views(local, remote):
 @pytest.mark.parametrize("bit", [2, 5])
 def test_both_transfers_posted_before_first_consumer(monkeypatch, bit):
     events = []
+    peer_exchanges = []
     sweep = _sweep(2)
     sweep.exchange_workspace = SimpleNamespace(
-        pipeline_prefetch_count=0, pipelined_gate_count=0
+        pipeline_prefetch_count=0,
+        pipelined_gate_count=0,
+        record_peer_exchange=lambda peer, sent: peer_exchanges.append((peer, sent)),
     )
     sweep.matrices = (None,)
     sweep.kernel_dispatch_evidence = SimpleNamespace(record=lambda x: None)
@@ -173,9 +246,10 @@ def test_both_transfers_posted_before_first_consumer(monkeypatch, bit):
     torch.testing.assert_close(sweep.shard_state.amplitudes, expected)
     assert sweep.communication_count == 2 and sweep.communication_bytes == 256
     assert sweep.exchange_workspace.pipeline_prefetch_count == 1
+    assert peer_exchanges == [(0, 128), (0, 128)]
 
 
-@pytest.mark.parametrize("bits", [2, 3])
+@pytest.mark.parametrize("bits", [2, 3, 4])
 def test_fan_joint_layout(bits, monkeypatch):
     import flagquantum as fq
     from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
@@ -379,7 +453,8 @@ def test_joint_consumer_order_and_barriers(monkeypatch, width):
 
 @pytest.mark.parametrize("local", [(0, 3), (1, 4), (0, 3, 5), (1, 3, 5)])
 @pytest.mark.parametrize("rank", range(8))
-def test_half_pipeline_peer_order_and_readiness(local, monkeypatch, rank):
+@pytest.mark.parametrize("out_of_place", [False, True])
+def test_half_pipeline_peer_order_and_readiness(local, monkeypatch, rank, out_of_place):
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")
     monkeypatch.setattr(shard_joint, "_MIN_PIPELINE_ELEMENTS", 1)
     monkeypatch.setattr(shard_joint.dist, "P2POp", lambda op, t, peer, g: (op, t, peer))
@@ -390,6 +465,8 @@ def test_half_pipeline_peer_order_and_readiness(local, monkeypatch, rank):
     sweep = _sweep(rank)
     sweep.exchange_workspace = None
     original = sweep.shard_state.amplitudes
+    scratch = torch.empty_like(original) if out_of_place else None
+    sweep.cx_segment_scratch = scratch
     expected = []
     for i in range(64):
         src = (rank << 6) + i
@@ -419,14 +496,26 @@ def test_half_pipeline_peer_order_and_readiness(local, monkeypatch, rank):
 
         return [SimpleNamespace(wait=wait)]
 
-    def consume(half, stream):
+    def consume(half, stream, destination=None):
         index = plan.first_half ^ events.count("compute")
         events.append("compute")
         torch.testing.assert_close(half, result.chunk(2, dim=1)[index])
+        if out_of_place:
+            assert scratch is not None and destination is not None
+            assert destination.data_ptr() == scratch.chunk(2, dim=1)[index].data_ptr()
+        else:
+            assert destination is None
         half.add_(1)
 
     monkeypatch.setattr(shard_joint.dist, "batch_isend_irecv", batch)
-    plan.submit(sweep, batch=SimpleNamespace(submit_half=consume), stream=0)
+    plan.submit(
+        sweep,
+        batch=SimpleNamespace(
+            submit_half=consume,
+            out_of_place=out_of_place,
+        ),
+        stream=0,
+    )
     assert events == ["post", "wait", "post", "compute", "wait", "compute"]
     torch.testing.assert_close(original, result + 1)
     assert sweep.communication_bytes == 8 * (64 - (64 >> len(local)))

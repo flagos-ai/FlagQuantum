@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import math
 import os
-from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from itertools import groupby, permutations
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -25,7 +26,13 @@ def link_times(model: ShardCost, bits: int) -> tuple[float, ...]:
     """One half-shard send per XOR dimension, least significant bit first."""
     raw = os.getenv("FQ_STATEVECTOR_RANK_COSTS")
     if raw is None:
-        return (model.launch + model.shard_bytes / (2 * model.link),) * bits
+        transfer = model.shard_bytes / (2 * model.link)
+        return tuple(
+            model.launch
+            + transfer
+            * (model.cross_node_scale if bit in model.cross_node_rank_bits else 1.0)
+            for bit in range(bits)
+        )
     try:
         rows = json.loads(raw)
         if isinstance(rows, list) and len(rows) == bits:
@@ -68,8 +75,10 @@ def joint_cost(
     """Return the selected joint cost in microseconds or None for serial.
 
     Bound the cost of each destination by the slowest participating XOR
-    link at sector size. This deliberately discounts routes through a
-    weak link. Strided sectors make an additional pass through send storage.
+    link at sector size. A destination that flips a cross-node rank bit
+    pays the cross-node link; an on-node destination retains its faster
+    intra-node link. Only boundaries that actually cross nodes are
+    repriced this way, preserving single-node joint behavior.
     """
     width = len(axes)
     mode = joint_mode()
@@ -77,16 +86,28 @@ def joint_cost(
         mode is False
         or not 2 <= width <= bits
         or len(set(axes)) != width
-        or (mode is None and model.local_bits < 25)
+        or (mode is None and model.local_bits < 25 and not model.cross_node_rank_bits)
     ):
         return None
     sectors = 1 << width
     small = link_times(
-        ShardCost(model.local_bits - width + 1, model.memory, model.link, model.launch),
+        replace(model, local_bits=model.local_bits - width + 1),
         bits,
     )
     memory = model.shard_bytes / model.memory
-    joint = (sectors - 1) * max(small[i] for i in axes)
+    # Price each destination by the links its XOR mask actually flips. On
+    # two-node layouts this charges the seven on-node peers at intra-node
+    # cost and only the eight node-flipping peers at cross-node cost.
+    cross_axes = tuple(axis for axis in axes if axis in model.cross_node_rank_bits)
+    if not cross_axes:
+        joint = (sectors - 1) * max(small[axis] for axis in axes)
+    else:
+        joint = 0.0
+        for mask in range(1, sectors):
+            active = tuple(
+                small[axes[index]] for index in range(width) if mask & (1 << index)
+            )
+            joint += max(active)
     joint += 2 * (1 - 1 / sectors) * memory * (1 if direct else 2)
     if mode is True:
         return joint
@@ -105,49 +126,260 @@ def joint_boundary(
     return joint_cost(model, bits, axes, direct=wires == set(range(len(wires))))
 
 
-def place(
-    candidate: Candidate, model: ShardCost, links: tuple[float, ...]
-) -> tuple[float, Candidate]:
-    """Assign the busiest address slots to the cheapest links, then price cuts."""
-    ir, order, plan = candidate
-    n = ir.n_wires
-    swaps = plan.swaps
-    if swaps:
-        counts = Counter(s.sharded_physical_qubit for s in swaps)
-        slots = range(model.local_bits, n)
-        # For additive per-swap costs the rearrangement inequality gives
-        # the optimum over all permutations. Preserve slot order on ties.
-        busy = sorted(slots, key=lambda w: -counts[w])
-        cheap = sorted(slots, key=lambda w: links[n - 1 - w])
-        assign = dict(zip(busy, cheap, strict=True))
-        if len(set(links)) == 1:
-            assign = {w: w for w in slots}
-        ir, order, plan = contiguous(
-            ir, order, plan, rank_order=tuple(assign[w] for w in slots)
+@dataclass(frozen=True)
+class BoundaryTransport:
+    """The path and traffic one persistent boundary actually submits."""
+
+    path: str
+    sent_bytes: int
+    intra_node_bytes: int
+    inter_node_bytes: int
+    messages: int
+    cost: float
+
+
+def boundary_transport(
+    model: ShardCost,
+    bits: int,
+    swaps: Sequence[StatevectorLayoutSwap],
+    *,
+    links: tuple[float, ...] | None = None,
+) -> BoundaryTransport:
+    """Classify one boundary in the same priority order as the executor."""
+    if links is None:
+        links = link_times(model, bits)
+    boundary = tuple(swaps)
+    width = len(boundary)
+    shard_bytes = model.shard_bytes
+    wires = {x.local_physical_qubit for x in boundary}
+    axes = tuple(
+        model.local_bits + bits - 1 - x.sharded_physical_qubit for x in boundary
+    )
+
+    if (
+        get_bool("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", True)
+        and bits == 4
+        and model.cross_node_rank_bits == {3}
+        and model.local_bits >= 4
+        and width == 4
+        and len(wires) == width
+        and set(axes) == {0, 1, 2, 3}
+    ):
+        direct4 = get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False)
+        if direct4:
+            from ..communication.hierarchical import (
+                configured_cross_dtype,
+                configured_dynamic_int8,
+                configured_dynamic_int8_block_size,
+            )
+
+            dynamic_int8 = False
+            if configured_dynamic_int8():
+                block_size = configured_dynamic_int8_block_size()
+                elements = shard_bytes // 8
+                dynamic_int8 = elements % (16 * block_size) == 0
+            if dynamic_int8:
+                num_blocks = (shard_bytes // 8) // block_size
+                sent_per_peer = shard_bytes // 64 + (4 * num_blocks) // 16
+                sent = 15 * sent_per_peer
+                inter = 8 * sent_per_peer
+                intra_transfer = 7 * sent_per_peer
+                launches = 2
+                path = "hierarchical-direct4-int8"
+            else:
+                cross_dtype = configured_cross_dtype()
+                bytes_per_complex = (
+                    cross_dtype.itemsize
+                    if cross_dtype.is_complex
+                    else 2 * cross_dtype.itemsize
+                )
+                sent_per_peer = shard_bytes // 16 * bytes_per_complex // 8
+                sent = 15 * sent_per_peer
+                inter = 8 * sent_per_peer
+                intra_transfer = 7 * sent_per_peer
+                launches = 1
+                path = "hierarchical-direct4"
+        else:
+            from ..communication.hierarchical import (
+                configured_dynamic_int8,
+                configured_dynamic_int8_block_size,
+                configured_intra_dtype,
+            )
+
+            dynamic_int8 = False
+            if configured_dynamic_int8() and get_bool(
+                "FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True
+            ):
+                block_size = configured_dynamic_int8_block_size()
+                half_elements = shard_bytes // 16
+                dynamic_int8 = half_elements % (8 * block_size) == 0
+            if dynamic_int8:
+                scale_bytes = 4 * (half_elements // block_size)
+                intra_dtype = configured_intra_dtype()
+                if intra_dtype.itemsize == 1:
+                    sent_per_intra = shard_bytes // 64 + scale_bytes // 8
+                elif intra_dtype.is_complex:
+                    sent_per_intra = shard_bytes // 16
+                else:
+                    sent_per_intra = shard_bytes // 32
+                intra_transfer = 7 * sent_per_intra
+                inter = shard_bytes // 8 + scale_bytes
+                sent = intra_transfer + inter
+                launches = 4 if intra_dtype.itemsize == 1 else 2
+                path = "hierarchical-int8"
+            else:
+                from ..communication.hierarchical import configured_cross_dtype
+
+                cross_dtype = configured_cross_dtype()
+                bytes_per_complex = (
+                    cross_dtype.itemsize
+                    if cross_dtype.is_complex
+                    else 2 * cross_dtype.itemsize
+                )
+                intra_transfer = 7 * shard_bytes // 8
+                inter = shard_bytes // 16 * bytes_per_complex
+                sent = intra_transfer + inter
+                launches = 2
+                path = "hierarchical"
+        cost = (
+            launches * model.launch
+            + intra_transfer / model.link
+            + inter * model.cross_node_scale / model.link
+            + 2 * sent / model.memory
         )
-    from ..planning.partition import interval_cost
+        return BoundaryTransport(
+            path,
+            sent,
+            sent - inter,
+            inter,
+            15 if direct4 else 8,
+            cost,
+        )
+
+    if width > 1:
+        joint = joint_boundary(model, bits, boundary)
+        if joint is not None:
+            cross_axes = sum(axis in model.cross_node_rank_bits for axis in axes)
+            sent = shard_bytes - (shard_bytes >> width)
+            inter = shard_bytes - (shard_bytes >> cross_axes) if cross_axes else 0
+            direct = wires == set(range(width))
+            split = (
+                not direct
+                and model.local_bits >= 24
+                and get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
+                and min(wires) != 0
+            )
+            messages = ((1 << width) - 1) * (2 if split else 1)
+            return BoundaryTransport(
+                "joint",
+                sent,
+                sent - inter,
+                inter,
+                messages,
+                joint,
+            )
+
+    sent = 0
+    inter = 0
+    messages = 0
+    cost = 0.0
+    packed = width > 1
+    for swap, axis in zip(boundary, axes, strict=True):
+        peer_bytes = shard_bytes // 2
+        peer_inter = peer_bytes if axis in model.cross_node_rank_bits else 0
+        sent += peer_bytes
+        inter += peer_inter
+        messages += 1
+        cost += links[axis]
+        cost += (
+            (1 + int(packed or swap.local_physical_qubit != 0))
+            * shard_bytes
+            / model.memory
+        )
+    return BoundaryTransport(
+        "serial",
+        sent,
+        sent - inter,
+        inter,
+        messages,
+        cost,
+    )
+
+
+def _local_tile_cost(
+    ir: CircuitIR, plan: PersistentStatevectorLayoutPlan, model: ShardCost
+) -> float:
+    from ..planning.partition import free_gate_cost, interval_cost, local_gate_axes
 
     cost = 0.0
     for segment in plan.segments:
         mapping = segment.logical_to_physical
         gates = ir.instructions[segment.start_instruction : segment.stop_instruction]
-        word = tuple(
-            tuple(model.local_bits - 1 - mapping[q] for q in gate.wires)
-            for gate in gates
-        )
-        cost += interval_cost(model, word, tuple(g.name for g in gates))
-    from itertools import groupby
+        word: list[tuple[int, ...]] = []
+        names: list[str] = []
+        for gate in gates:
+            axes = local_gate_axes(gate, mapping, model.local_bits)
+            if axes is None:
+                if word:
+                    cost += interval_cost(model, tuple(word), tuple(names))
+                    word.clear()
+                    names.clear()
+                cost += free_gate_cost(model, gate, mapping)
+                continue
+            word.append(axes)
+            names.append(gate.name)
+        if word:
+            cost += interval_cost(model, tuple(word), tuple(names))
+    return cost
 
-    for _, group in groupby(plan.swaps, key=lambda x: x.before_instruction):
-        boundary = tuple(group)
-        joint = (
-            joint_boundary(model, len(links), boundary) if len(boundary) > 1 else None
+
+def place(
+    candidate: Candidate, model: ShardCost, links: tuple[float, ...]
+) -> tuple[tuple[int, float, int, int, int], Candidate]:
+    """Choose the best rank-slot permutation and retain its topology ranking."""
+    ir, order, plan = candidate
+    n = ir.n_wires
+    slots = tuple(range(model.local_bits, n))
+
+    def evaluate(
+        item: Candidate,
+    ) -> tuple[tuple[int, float, int, int, int], float, Candidate]:
+        current_ir, current_order, current_plan = item
+        inter = 0
+        cross_boundaries = 0
+        cross_messages = 0
+        sent = 0
+        transport_cost = 0.0
+        for _, group in groupby(
+            current_plan.swaps, key=lambda swap: swap.before_instruction
+        ):
+            measured = boundary_transport(model, len(links), tuple(group), links=links)
+            sent += measured.sent_bytes
+            inter += measured.inter_node_bytes
+            transport_cost += measured.cost
+            if measured.inter_node_bytes:
+                cross_boundaries += 1
+                cross_messages += measured.messages
+        local_cost = _local_tile_cost(current_ir, current_plan, model)
+        total = transport_cost + local_cost
+        key = (
+            inter,
+            total,
+            cross_boundaries,
+            sent,
+            cross_messages,
         )
-        if joint is not None:
-            cost += joint
-            continue
-        for swap in boundary:
-            cost += links[n - 1 - swap.sharded_physical_qubit]
-            packed = swap.local_physical_qubit != 0 or len(boundary) > 1
-            cost += (1 + int(packed)) * model.shard_bytes / model.memory
-    return cost, (ir, order, plan)
+        return key, total, item
+
+    orders = (slots,) if not plan.swaps else permutations(slots)
+    best = None
+    for rank_order in orders:
+        if rank_order == slots:
+            placed = candidate
+        else:
+            placed = contiguous(ir, order, plan, rank_order=rank_order)
+        result = evaluate(placed)
+        if best is None or result[0] < best[0]:
+            best = result
+    assert best is not None
+    return best[0], best[2]

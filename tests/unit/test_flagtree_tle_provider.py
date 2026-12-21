@@ -44,6 +44,124 @@ def test_tle_capability_maps_cuda_target_to_nvidia_registry(monkeypatch) -> None
     assert calls == [("nvidia", "load")]
 
 
+def test_tle_capability_accepts_language_primitive_without_require_tle(
+    monkeypatch,
+) -> None:
+    modules = {
+        "triton.experimental.tle": SimpleNamespace(BACKEND="ascend"),
+        "triton.experimental.tle.language": SimpleNamespace(
+            load=lambda *_args, **_kwargs: None
+        ),
+    }
+    monkeypatch.setattr(
+        provider,
+        "triton_compiler_provenance",
+        lambda: ("flagtree", "0.7.0", "flagtree", "resolved"),
+    )
+    monkeypatch.setattr(
+        provider,
+        "import_module",
+        lambda module, package=None: modules[module],
+    )
+
+    assert provider.require_flagtree_tle_primitive("load", backend="ascend") == (
+        "ascend"
+    )
+
+
+def test_tle_capability_maps_ascend_target_to_ascend_language(
+    monkeypatch,
+) -> None:
+    modules = {
+        "triton.experimental.tle": SimpleNamespace(BACKEND="ascend"),
+        "triton.experimental.tle.language": SimpleNamespace(
+            load=lambda *_args, **_kwargs: None
+        ),
+    }
+    monkeypatch.setattr(
+        provider,
+        "triton_compiler_provenance",
+        lambda: ("flagtree", "0.7.0+ascend3.5", "flagtree", "resolved"),
+    )
+    monkeypatch.setattr(
+        provider,
+        "import_module",
+        lambda module, package=None: modules[module],
+    )
+
+    assert provider.require_flagtree_tle_primitive("load", backend="npu") == "ascend"
+
+
+def test_tle_capability_resolves_active_backend_from_backends_module(
+    monkeypatch,
+) -> None:
+    modules = {
+        "triton.experimental.tle": SimpleNamespace(
+            backends=SimpleNamespace(BACKEND="nvidia")
+        ),
+        "triton.experimental.tle.language": SimpleNamespace(
+            load=lambda *_args, **_kwargs: None
+        ),
+    }
+    monkeypatch.setattr(
+        provider,
+        "triton_compiler_provenance",
+        lambda: ("flagtree", "0.7.0", "flagtree", "resolved"),
+    )
+    monkeypatch.setattr(
+        provider,
+        "import_module",
+        lambda module, package=None: modules[module],
+    )
+
+    assert provider.require_flagtree_tle_primitive("load", backend="cuda") == ("nvidia")
+
+
+def test_tle_capability_rejects_missing_language_primitive(monkeypatch) -> None:
+    modules = {
+        "triton.experimental.tle": SimpleNamespace(BACKEND="ascend"),
+        "triton.experimental.tle.language": SimpleNamespace(),
+    }
+    monkeypatch.setattr(
+        provider,
+        "triton_compiler_provenance",
+        lambda: ("flagtree", "0.7.0", "flagtree", "resolved"),
+    )
+    monkeypatch.setattr(
+        provider,
+        "import_module",
+        lambda module, package=None: modules[module],
+    )
+
+    with pytest.raises(RuntimeError, match="does not provide.*'load'.*'ascend'"):
+        provider.require_flagtree_tle_primitive("load", backend="ascend")
+
+
+def test_tle_capability_rejects_backend_mismatch(monkeypatch) -> None:
+    modules = {
+        "triton.experimental.tle": SimpleNamespace(BACKEND="ascend"),
+        "triton.experimental.tle.language": SimpleNamespace(
+            load=lambda *_args, **_kwargs: None
+        ),
+    }
+    monkeypatch.setattr(
+        provider,
+        "triton_compiler_provenance",
+        lambda: ("flagtree", "0.7.0", "flagtree", "resolved"),
+    )
+    monkeypatch.setattr(
+        provider,
+        "import_module",
+        lambda module, package=None: modules[module],
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="active FlagTree TLE backend 'ascend'.*requested backend 'nvidia'",
+    ):
+        provider.require_flagtree_tle_primitive("load", backend="cuda")
+
+
 def test_tle_capability_rejects_stock_triton_before_import(monkeypatch) -> None:
     monkeypatch.setattr(
         provider,

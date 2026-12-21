@@ -116,6 +116,11 @@ entry points; no planned kernel appears as an empty machine record.
 | FQK-MPS-006 | `mps.gradient.hermitian_observable_adjoint.local` | `fused_mps_hermitian_observable_adjoint` |
 | FQK-MPS-007 | `mps.measurement.wire_probabilities.local` | `fused_mps_qubit_probabilities` |
 | FQK-MPS-008 | `mps.sampling.collapse_wire.local` | `fused_mps_sampling_collapse` |
+| FQK-MPS-009 | `mps.factorization.reduced_qr.local` | `reduced_pair_qr` |
+| FQK-MPS-010 | `mps.contract.two_site_gate_qr.local` | `fused_gate_qr` |
+| FQK-MPS-011 | `mps.factorization.svd_statistics.local` | `svd_bond_statistics` |
+| FQK-MPS-012 | `mps.gates.ry_rz.local` | `trainable_rotations` |
+| FQK-MPS-013 | `mps.factorization.frozen_projection.local` | `frozen_projection` |
 | FQK-MEAS-001 | `measurement.probabilities.statevector` | `statevector_probabilities` |
 | FQK-MEAS-002 | `measurement.expectation.pauli_product.statevector` | `statevector_pauli_expectation` |
 | FQK-MEAS-003 | `measurement.probabilities.marginal.statevector` | `statevector_marginal_probabilities` |
@@ -1493,3 +1498,132 @@ For a small change, run `tests/unit/test_complex_bmm_catalog_dispatch.py` and
 `tests/unit/test_real_imag_kernels.py`. Their mocked catalog/compiled paths test
 selection and numerical behavior; physical accelerator qualification still
 requires the existing separate gates.
+
+### Experimental MPS pair QR
+
+Set `FQ_TRITON_MPS_QR=1` to opt into forward CUDA complex64 reduced QR
+on local, untruncated MPS circuits. The maximum matrix size is 64 by 64.
+A positive cutoff or a bond cap below the maximum possible Schmidt rank
+keeps the original solver, since a different basis can change later truncation.
+Run `python -m pytest tests/unit/test_mps_pair_qr.py` to check this route.
+
+### Experimental local MPS forward execution
+
+These additional switches default to off. They target complex64 CUDA states.
+
+- `FQ_MPS_PACK_ROTATIONS=1` constructs independent scalar RY followed by RZ
+  pairs in a batch. It handles single-sample Python floats and non-trainable
+  CUDA float32 scalars. Each run reads current values. Other inputs use the
+  existing instruction path.
+- `FQ_TRITON_MPS_GATE_QR=1` together with `FQ_TRITON_MPS_TWO_SITE=1` and
+  `FQ_TRITON_MPS_QR=1` combines forward contraction, gate application and
+  reduced QR for eligible untruncated pairs. The external bond dimensions
+  must match and be 1, 2, 4, 8 or 16. The shared bond is at most 32.
+- `FQ_MPS_SVD_STATS=1` combines factor checks and truncation diagnostics
+  for one sample per bond and factorization inputs up to 64 by 64.
+  The configured SVD driver and retry policy remain in force. The FP32
+  tail reduction can differ from PyTorch by rounding.
+
+Run `python -m pytest tests/unit/test_mps_gate_qr.py` to exercise the
+dispatch conditions, rank selection, nonfinite checks and dense comparisons.
+
+### Experimental local MPS training
+
+Both switches default to off and target complex64 CUDA states with gradients.
+
+- `FQ_MPS_TRAINING_ROTATIONS=torch` batches trainable RY then RZ pairs with
+  the original PyTorch primitives. Set the value to `triton` for fused
+  gate construction and a first-order pullback that preserves the two
+  complex matrix products of PyTorch backward. Higher derivatives use
+  PyTorch. Both modes require float32 CUDA angles and either an exact
+  configuration or explicit authorization of projected gradients below.
+- `FQ_MPS_TRAINING_Z_ZZ=1` batches the coefficient upload while preserving
+  the contraction order for Python real weights and bonds up to 128.
+  The experimental `fast` value batches the contractions instead. This
+  changes accumulation order and can cause Adam to amplify roundoff
+  in near-zero gradients, especially for final RZ angles.
+
+For exact local VQE, pass the following policy and a Z/ZZ Hamiltonian to
+`fq.Module`. Both `module()` and `module.execute()` use live parameter bindings.
+
+```python
+policy = fq.RuntimePolicy(
+    options=fq.ExecutionOptions(backend="pytorch", method="mps"),
+    observable="hamiltonian",
+)
+```
+
+Run `python -m pytest tests/unit/test_mps_training_rotations.py` for
+gradient and optimizer checks. On CUDA, run
+`python benchmarks/mps_vqe_triton_runtime.py --json-output result.json`
+to compare synchronized Adam updates, including gradients and parameters,
+with eager MPS. The benchmark and sweep use exact evolution only. Check
+multi-step agreement on each target device before relying on this path.
+
+### Truncated local MPS training
+
+For native `run_mps`, the default gradient policy continues to refuse backward
+through a truncating split. With explicit
+`truncated_gradient="projected_stop_subspace"`, the gradient is approximate.
+It holds the retained singular vectors fixed. The projection computes
+`U_r.mH @ A` and its input gradient is `U_r @ grad`. Neither the SVD solver
+nor the rank selection changes.
+
+- `FQ_MPS_SVD_PROJECTION=torch` combines the projections for at least two
+  bonds of equal shape and retained rank, with one unbind for backward.
+- `FQ_MPS_SVD_PROJECTION=triton` adds a complex64 CUDA first-order pullback
+  for matrices up to 32 by 32 with retained rank up to 16. Other dimensions
+  and higher derivatives use PyTorch. Mixed ranks retain per-bond execution.
+  Both options default to off.
+
+Run `python benchmarks/mps_truncated_training.py --n-wires 64 --max-bond 8`
+on CUDA. Each method evaluates the same parameters at each SGD step, following
+the baseline trajectory. Step zero warms up the kernels. Both optimized modes
+also enable Triton rotations and batched coefficient upload. The reported
+deltas compare the same projected rule and do not measure error relative to
+an exact gradient. Different accumulation orders may affect optimizer updates.
+
+### Concurrent SVD for large local MPS bonds
+
+Set `FQ_MPS_SVD_STREAMS=1` to split independent spatial bonds across up to
+eight CUDA streams. The default is off. This uses the same cuSOLVER
+`gesvd` decomposition through PyTorch. The finite checks and isolated retry
+still run on the original bucket. Each chunk waits for the caller's input,
+and the caller waits for all chunks before using their outputs.
+
+This path requires at least eight single-sample complex64 CUDA matrices
+of the same square size (64, 128 or 256) outside graph capture and inference
+mode. The solver runs on detached inputs for frozen-subspace splits. Direct
+requests for gradients through the SVD itself keep serial execution. It uses
+additional host threads, CUDA solver workspaces and temporary factor
+storage. Explicit alternative drivers and other shapes keep their existing
+execution path.
+
+Run `python benchmarks/mps_large_bond_training.py --n-wires 256 --max-bond 64`
+to compare two independent SGD trajectories with identical initialization,
+Triton rotations, batched PyTorch projection and the explicitly approximate
+projected gradient. Only the SVD scheduling changes. The benchmark checks
+that the requested cap is reached, truncation occurs and workers are used.
+Step zero is excluded from timing medians.
+
+### Opt-in automatic local MPS selection
+
+Set `FQ_MPS_AUTO=1` on an NVIDIA A800 to select the following paths when
+their existing shape, precision and gradient checks permit them. This is
+a static policy based on local measurements. It performs no startup timing.
+
+| Operation | Automatic choice | Override |
+| --- | --- | --- |
+| Trainable RY then RZ | Triton if installed, otherwise batched PyTorch | `FQ_MPS_TRAINING_ROTATIONS` |
+| Z/ZZ energy | Batch the coefficient copy, preserve contraction order | `FQ_MPS_TRAINING_Z_ZZ` |
+| Frozen projection | Batched PyTorch for one complex64 sample, matrix dimensions up to 64 and retained rank up to 32. Larger projections stay per bond. | `FQ_MPS_SVD_PROJECTION` |
+| Large independent SVD solves | Concurrent gesvd for eligible buckets | `FQ_MPS_SVD_STREAMS` |
+
+An explicit override takes precedence, including `0` to disable a single
+operation. Automatic selection is off by default, on other devices, during
+inference mode and during CUDA graph capture. It never authorizes truncated
+gradients, enables the reordered energy contractions or changes the SVD
+driver. To compare baseline and automatic training on an A800, run
+`python benchmarks/mps_large_bond_training.py --auto --n-wires 32 --max-bond 32 --iterations 99`.
+The output includes warmup step zero, per-step loss, gradient and parameter
+differences, worker task counts and PyTorch allocator measurements.

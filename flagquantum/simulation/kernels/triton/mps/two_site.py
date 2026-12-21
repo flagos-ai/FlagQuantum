@@ -17,9 +17,82 @@ else:
 
 class _TwoSiteContext(Protocol):
     @property
+    def needs_input_grad(self) -> tuple[bool, ...]: ...
+
+    @property
     def saved_tensors(self) -> tuple[torch.Tensor, ...]: ...
 
     def save_for_backward(self, *tensors: torch.Tensor) -> None: ...
+
+
+@jit
+def _physical_channels(
+    tile: tl.tensor, size: tl.constexpr
+) -> tuple[tl.tensor, tl.tensor, tl.tensor, tl.tensor]:
+    # Move both physical axes behind the external bonds for the 4x4 gate.
+    channels = tile.reshape((size, 2, 2, size)).permute((0, 3, 1, 2))
+    even, odd = tl.split(channels)
+    zero, two = tl.split(even)
+    one, three = tl.split(odd)
+    return zero, one, two, three
+
+
+@jit
+def _two_site_tiled_kernel(
+    left_parts: tl.tensor,
+    gate_parts: tl.tensor,
+    right_parts: tl.tensor,
+    output_parts: tl.tensor,
+    left_dim: tl.constexpr,
+    bond_dim: tl.constexpr,
+    right_dim: tl.constexpr,
+    batched_gate: tl.constexpr,
+    size: tl.constexpr,
+) -> None:
+    batch = tl.program_id(2)
+    row_start = tl.program_id(0) * size
+    col_start = tl.program_id(1) * size
+    rows = 2 * row_start + tl.arange(0, 2 * size)
+    lanes = tl.arange(0, 2 * size)
+    cols = col_start + lanes % size
+    right_cols = (lanes // size) * right_dim + cols
+    real = tl.zeros((2 * size, 2 * size), tl.float32)
+    imag = tl.zeros((2 * size, 2 * size), tl.float32)
+    for block in range(tl.cdiv(bond_dim, 16)):
+        middle = block * 16 + tl.arange(0, 16)
+        left_idx = (batch * 2 * left_dim + rows[:, None]) * bond_dim + middle[None, :]
+        right_row = batch * bond_dim + middle[:, None]
+        right_idx = right_row * (2 * right_dim) + right_cols[None, :]
+        left_mask = (rows[:, None] < 2 * left_dim) & (middle[None, :] < bond_dim)
+        right_mask = (middle[:, None] < bond_dim) & (cols[None, :] < right_dim)
+        lr = tl.load(left_parts + 2 * left_idx, left_mask, 0.0)
+        li = tl.load(left_parts + 2 * left_idx + 1, left_mask, 0.0)
+        rr = tl.load(right_parts + 2 * right_idx, right_mask, 0.0)
+        ri = tl.load(right_parts + 2 * right_idx + 1, right_mask, 0.0)
+        real += tl.dot(lr, rr, allow_tf32=False) - tl.dot(li, ri, allow_tf32=False)
+        imag += tl.dot(lr, ri, allow_tf32=False) + tl.dot(li, rr, allow_tf32=False)
+
+    # Reuse the contracted channels for all outputs without writing theta to HBM.
+    re = _physical_channels(real, size)
+    im = _physical_channels(imag, size)
+    outer = row_start + tl.arange(0, size)
+    inner = col_start + tl.arange(0, size)
+    mask = (outer[:, None] < left_dim) & (inner[None, :] < right_dim)
+    if batched_gate:
+        gate_parts = gate_parts + batch * 32
+    for out in tl.static_range(4):
+        out_re = tl.zeros((size, size), tl.float32)
+        out_im = tl.zeros((size, size), tl.float32)
+        for channel in tl.static_range(4):
+            offset = 2 * (4 * out + channel)
+            gr = tl.load(gate_parts + offset)
+            gi = tl.load(gate_parts + offset + 1)
+            out_re += re[channel] * gr - im[channel] * gi
+            out_im += re[channel] * gi + im[channel] * gr
+        base = (batch * left_dim + outer[:, None]) * 4 + out
+        dst = base * right_dim + inner[None, :]
+        tl.store(output_parts + 2 * dst, out_re, mask)
+        tl.store(output_parts + 2 * dst + 1, out_im, mask)
 
 
 @autotune(
@@ -309,16 +382,23 @@ def _launch(
             batch,
         )
 
-    _two_site_forward_kernel[grid](
+    args = (
         torch.view_as_real(left.resolve_conj().resolve_neg()),
         torch.view_as_real(gate.resolve_conj().resolve_neg()),
         torch.view_as_real(right.resolve_conj().resolve_neg()),
         output_parts,
-        left_dim=left_dim,
-        bond_dim=bond_dim,
-        right_dim=right_dim,
-        batched_gate=batched_gate,
+        left_dim,
+        bond_dim,
+        right_dim,
+        batched_gate,
     )
+    # Keep the scalar kernel for small bonds where padding dominates.
+    size = 16
+    if min(left_dim, bond_dim, right_dim) >= size:
+        tiles = (triton.cdiv(left_dim, size), triton.cdiv(right_dim, size), batch)
+        _two_site_tiled_kernel[tiles](*args, size=size)
+    else:
+        _two_site_forward_kernel[grid](*args)
     return torch.view_as_complex(output_parts)
 
 
@@ -336,27 +416,28 @@ class _FusedMPSTwoSite(torch.autograd.Function):
     @staticmethod
     def backward(
         ctx: _TwoSiteContext, gradient: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor | None, torch.Tensor | None, torch.Tensor | None]:
         left, gate, right = ctx.saved_tensors
-        batch, left_dim, _, _ = left.shape
+        need_left, need_gate, need_right = ctx.needs_input_grad
+        batch, left_dim, _, bond = left.shape
         right_dim = right.shape[3]
         grad = gradient.reshape(batch, left_dim, 4, right_dim)
-        theta = torch.einsum("blsm,bmtr->blstr", left, right).reshape(
-            batch, left_dim, 4, right_dim
-        )
-        if gate.ndim == 3:
-            theta_gradient = torch.einsum("bij,blir->bljr", torch.conj(gate), grad)
-            gate_gradient = torch.einsum("blir,bljr->bij", grad, torch.conj(theta))
-        else:
-            theta_gradient = torch.einsum("ij,blir->bljr", torch.conj(gate), grad)
-            gate_gradient = torch.einsum("blir,bljr->ij", grad, torch.conj(theta))
-        theta_gradient = theta_gradient.reshape(batch, left_dim, 2, 2, right_dim)
-        left_gradient = torch.einsum(
-            "blstr,bmtr->blsm", theta_gradient, torch.conj(right)
-        )
-        right_gradient = torch.einsum(
-            "blstr,blsm->bmtr", theta_gradient, torch.conj(left)
-        )
+        left_matrix = left.reshape(batch, 2 * left_dim, bond)
+        right_matrix = right.reshape(batch, bond, 2 * right_dim)
+        gate_gradient = left_gradient = right_gradient = None
+        if need_gate:
+            theta = torch.bmm(left_matrix, right_matrix).reshape_as(grad)
+            equation = "blir,bljr->bij" if gate.ndim == 3 else "blir,bljr->ij"
+            gate_gradient = torch.einsum(equation, grad, theta.conj())
+        if need_left or need_right:
+            equation = "bij,blir->bljr" if gate.ndim == 3 else "ij,blir->bljr"
+            pair_grad = torch.einsum(equation, gate.conj(), grad).reshape(
+                batch, 2 * left_dim, 2 * right_dim
+            )
+            if need_left:
+                left_gradient = torch.bmm(pair_grad, right_matrix.mH).reshape_as(left)
+            if need_right:
+                right_gradient = torch.bmm(left_matrix.mH, pair_grad).reshape_as(right)
         return left_gradient, gate_gradient, right_gradient
 
 

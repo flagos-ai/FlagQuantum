@@ -2,7 +2,7 @@
 
 import sys
 from dataclasses import replace
-from types import ModuleType, SimpleNamespace
+from types import MethodType, ModuleType, SimpleNamespace
 
 import pytest
 import torch
@@ -1006,6 +1006,40 @@ def test_cross_shard_cx_records_each_control_subspace_fallback_invocation(
         assert record["kernel_route"]["catalog_mismatches"] == ("device",)
 
 
+def test_cross_shard_cx_records_owned_control_local_x_evidence():
+    plan = _pair_exchange_plan(world_size=2, local_amplitudes=8)
+    amplitudes = torch.arange(8, dtype=torch.float32).to(torch.complex64).reshape(1, 8)
+    evidence = KernelDispatchEvidence()
+    state = StatevectorShardState(
+        rank=1,
+        shard=plan.shards[0],
+        amplitudes=amplitudes,
+        global_indices=torch.empty(0, dtype=torch.long),
+    )
+
+    result, communication_count, communication_bytes, _ = _vectorized_cross_shard_cx(
+        state,
+        (3, 0),
+        plan=plan,
+        chunk_amplitudes=8,
+        kernel_dispatch_evidence=evidence,
+    )
+
+    assert communication_count == 0
+    assert communication_bytes == 0
+    assert torch.equal(
+        result.amplitudes,
+        torch.tensor(
+            [[4, 5, 6, 7, 0, 1, 2, 3]],
+            dtype=torch.complex64,
+        ),
+    )
+    records = {record["feature"]: record for record in evidence.summary()["decisions"]}
+    assert records["local_1q"]["count"] == 1
+    assert "control_subspace_pack" not in records
+    assert "control_subspace_unpack" not in records
+
+
 # The peak the pair-exchange path reports is an exact sum of four live buffers:
 # the rank-local output buffer, the chunk when it does not alias the input, the
 # exchange buffer, and the numeric temporaries of one combine. Which exchange
@@ -1249,3 +1283,189 @@ def test_local_1q_default_window_and_override(monkeypatch, shape, expected):
 
     monkeypatch.setenv("FQ_STATEVECTOR_TRITON_LOCAL_1Q", "1")
     assert _triton_local_1q_requested(shape)
+
+
+def _explicit_layout_sweep(swaps, persistent_plan):
+    from flagquantum.runtime.executors.statevector.layout import (
+        StatevectorLayoutSwap,
+    )
+
+    assert all(isinstance(swap, StatevectorLayoutSwap) for swap in swaps)
+    amplitudes = torch.zeros((1, 8), dtype=torch.complex64)
+    shard = StatevectorShard(
+        rank=0,
+        world_size=2,
+        amplitude_start=0,
+        amplitude_end=8,
+        local_amplitudes=8,
+        local_state_bytes=amplitudes.numel() * amplitudes.element_size(),
+    )
+    sweep = SimpleNamespace(
+        auto_layout=False,
+        swaps_before={0: swaps},
+        ir=fq.Circuit(28).ry(0, 0.2).to_ir(),
+        matrices=(torch.eye(2, dtype=torch.complex64),),
+        shard_state=StatevectorShardState(
+            rank=0,
+            shard=shard,
+            amplitudes=amplitudes,
+            global_indices=torch.empty(0, dtype=torch.int64),
+        ),
+        local_compilation=True,
+        rank=0,
+        world_size=16,
+        local_world_size=8,
+        plan=SimpleNamespace(rank_address_bits=4),
+        process_group=None,
+        layout_send_buffer=torch.zeros_like(amplitudes),
+        layout_receive_buffer=torch.zeros_like(amplitudes),
+        layout_slots=None,
+        persistent_mapping=list(range(28)),
+        persistent_plan=persistent_plan,
+        communication_count=0,
+        communication_bytes=0,
+        kernel_dispatch_evidence=SimpleNamespace(record=lambda decision: None),
+        peak_scratch=0,
+        persistent_inter_node_ket_checkpoints=[],
+        local_rank_bits=3,
+        pipeline_pair_exchange=False,
+        backend="nccl",
+        exchange_workspace=None,
+        last_exchange=None,
+    )
+    sweep._apply_swaps = MethodType(_ShardedForwardSweep._apply_swaps, sweep)
+    return sweep
+
+
+def test_apply_swaps_honors_persistent_plan_when_auto_layout_is_off(monkeypatch):
+    import flagquantum.runtime.executors.statevector.forward_sweep as forward_sweep
+    import flagquantum.runtime.executors.statevector.sharding.communication.exchange as exchange
+    import flagquantum.runtime.executors.statevector.sharding.communication.joint as joint
+    import flagquantum.runtime.executors.statevector.sharding.communication.topology as topology
+    from flagquantum.runtime.executors.statevector.layout import (
+        StatevectorLayoutSwap,
+    )
+
+    decision = SimpleNamespace(accelerated=False, require_implementation=lambda: None)
+    monkeypatch.setattr(
+        forward_sweep, "_triton_transpose_1q_tensor_decision", lambda *a, **k: decision
+    )
+    monkeypatch.setattr(forward_sweep, "_ket_checkpoint_mode", lambda: "off")
+
+    class _BoundExchange:
+        def __init__(self, consumed, events, name):
+            self.consumed = consumed
+            self.events = events
+            self.name = name
+
+        def submit(self, sweep):
+            self.events.append((self.name, sweep))
+            return False
+
+    joint_swaps = (
+        StatevectorLayoutSwap(0, 0, 24, 0, 24),
+        StatevectorLayoutSwap(0, 1, 25, 1, 25),
+    )
+    joint_events = []
+    joint_boundaries = []
+
+    def joint_boundary(model, bits, swaps):
+        assert model.cross_node_rank_bits == frozenset({3})
+        assert model.local_bits == 24
+        assert bits == 4
+        assert swaps == joint_swaps
+        joint_boundaries.append((model, bits, swaps))
+        return 1.0
+
+    monkeypatch.setattr(topology, "joint_boundary", joint_boundary)
+    monkeypatch.setattr(
+        joint,
+        "bind_joint",
+        lambda sweep, swaps, fuse=True: _BoundExchange(
+            2, joint_events, f"joint:{fuse}:{len(swaps)}"
+        ),
+    )
+    monkeypatch.setattr(
+        exchange,
+        "bind",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("joint path unexpectedly used single-swap bind")
+        ),
+    )
+    sweep = _explicit_layout_sweep(joint_swaps, object())
+
+    assert sweep._apply_swaps(0) == 2
+    assert joint_events == [("joint:True:2", sweep)]
+    assert len(joint_boundaries) == 1
+
+    single_swap = (StatevectorLayoutSwap(0, 0, 24, 0, 24),)
+    single_events = []
+    monkeypatch.setattr(
+        joint,
+        "bind_joint",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("single swap unexpectedly used joint bind")
+        ),
+    )
+    monkeypatch.setattr(
+        exchange,
+        "bind",
+        lambda sweep, swap, transpose: (
+            _BoundExchange(1, single_events, "single")
+            if swap == single_swap[0] and transpose is decision
+            else None
+        ),
+    )
+    sweep = _explicit_layout_sweep(single_swap, object())
+
+    assert sweep._apply_swaps(0) == 1
+    assert single_events == [("single", sweep)]
+
+
+def test_apply_swaps_without_persistent_plan_uses_the_legacy_exchange(monkeypatch):
+    import flagquantum.runtime.executors.statevector.forward_sweep as forward_sweep
+    import flagquantum.runtime.executors.statevector.sharding.communication.exchange as exchange
+    import flagquantum.runtime.executors.statevector.sharding.communication.joint as joint
+    from flagquantum.runtime.executors.statevector.layout import (
+        StatevectorLayoutSwap,
+    )
+
+    swaps = (
+        StatevectorLayoutSwap(0, 0, 24, 0, 24),
+        StatevectorLayoutSwap(0, 1, 25, 1, 25),
+    )
+    sweep = _explicit_layout_sweep(swaps, None)
+    fallback_calls = []
+
+    monkeypatch.setattr(
+        forward_sweep,
+        "_triton_transpose_1q_tensor_decision",
+        lambda *a, **k: SimpleNamespace(
+            accelerated=False, require_implementation=lambda: None
+        ),
+    )
+    monkeypatch.setattr(forward_sweep, "_ket_checkpoint_mode", lambda: "off")
+    monkeypatch.setattr(
+        forward_sweep,
+        "distributed_swap_rank_local_bits",
+        lambda amplitudes, **kwargs: (
+            fallback_calls.append(amplitudes) or (amplitudes, 0, 0)
+        ),
+    )
+    monkeypatch.setattr(
+        joint,
+        "bind_joint",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("persistent joint path ran without a persistent plan")
+        ),
+    )
+    monkeypatch.setattr(
+        exchange,
+        "bind",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("persistent single path ran without a persistent plan")
+        ),
+    )
+
+    assert sweep._apply_swaps(0) == 0
+    assert len(fallback_calls) == 2

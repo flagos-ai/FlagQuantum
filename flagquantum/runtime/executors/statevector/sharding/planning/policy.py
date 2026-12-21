@@ -43,13 +43,22 @@ def _place(ir: CircuitIR, rank_qubit: int) -> tuple[CircuitIR, tuple[int, ...]]:
 
 
 def select_forward_layout(
-    ir: CircuitIR, *, merge: bool, world_size: int = 2
+    ir: CircuitIR,
+    *,
+    merge: bool,
+    world_size: int = 2,
+    local_world_size: int | None = None,
 ) -> tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan | None]:
     """Compare estimated execution costs subject to a traffic reduction. Keep canonical order on ties."""
     if world_size != 2:
         from .multirank import multi_layout
 
-        return multi_layout(ir, world_size, merge=merge)
+        return multi_layout(
+            ir,
+            world_size,
+            merge=merge,
+            local_world_size=local_world_size,
+        )
     identity = tuple(range(ir.n_wires))
     baseline = (ir, identity, None)
     if ir.measurements or ir.observables or len(ir.instructions) > 4096:

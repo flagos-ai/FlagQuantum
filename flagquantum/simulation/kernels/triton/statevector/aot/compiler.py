@@ -54,6 +54,61 @@ def _shard_kernel(
     from ..sharding.jit import _tile
 
     symbol, width, block, _, pointers, scalars = SHARD_ABI[kind]
+    if symbol.startswith("_shard_codec_"):
+        from ..sharding import codec
+
+        kernel = getattr(codec, symbol)
+        if symbol in (
+            "_shard_codec_int8_encode",
+            "_shard_codec_int8_encode_24_23",
+        ):
+            return kernel, (
+                torch.uint64,
+                torch.int8,
+                torch.float32,
+                *([3] * scalars),
+            )
+        if symbol in (
+            "_shard_codec_fused_encode",
+            "_shard_codec_fused_encode_24_23",
+        ):
+            return kernel, (
+                torch.uint64,
+                torch.int8,
+                torch.float32,
+                torch.float16,
+                *([3] * scalars),
+            )
+        if symbol in (
+            "_shard_codec_int8_decode",
+            "_shard_codec_int8_decode_24_23",
+        ):
+            return kernel, (
+                torch.int8,
+                torch.float32,
+                torch.uint64,
+                *([3] * scalars),
+            )
+        if symbol == "_shard_codec_int8_to_fp16":
+            return kernel, (torch.int8, torch.float32, torch.float16)
+        if symbol in (
+            "_shard_codec_fp16_encode",
+            "_shard_codec_fp16_encode_24_23",
+        ):
+            return kernel, (
+                torch.uint64,
+                torch.float16,
+                *([3] * scalars),
+            )
+        if symbol in (
+            "_shard_codec_fp16_decode",
+            "_shard_codec_fp16_decode_24_23",
+        ):
+            return kernel, (
+                torch.float16,
+                torch.uint64,
+                *([3] * scalars),
+            )
     if symbol in ("_joint2", "_joint3"):
         from ..sharding import joint_receive as shard_joint_receive
 

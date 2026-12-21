@@ -39,13 +39,23 @@ def _flat_local_address_supported(amplitudes: torch.Tensor) -> bool:
     return amplitudes.numel() <= FLAT_LOCAL_MAX_AMPLITUDES
 
 
-def _streaming_shard(shape: tuple[int, ...]) -> bool:
-    """Select batch-one shards with at least 16 MiB of complex64 amplitudes."""
+def _streaming_shard_supported(shape: tuple[int, ...]) -> bool:
+    """Whether a shard fits the streaming kernels' shape and address contract."""
     if len(shape) != 2:
         return False
     batch, count = shape
     # Both kernels use signed 32-bit offsets into interleaved real/imag parts.
-    return batch == 1 and 1 << 21 <= count <= 1 << 30 and count.bit_count() == 1
+    return batch == 1 and 1 << 20 <= count <= 1 << 30 and count.bit_count() == 1
+
+
+def _streaming_shard(shape: tuple[int, ...]) -> bool:
+    """Select batch-one shards with at least 8 MiB of complex64 amplitudes."""
+    return _streaming_shard_supported(shape)
+
+
+def _shard_fusion_shard(shape: tuple[int, ...]) -> bool:
+    """Enable shard fusion for batch-one shards of at least 8 MiB."""
+    return _streaming_shard_supported(shape)
 
 
 def _prefer_separate_local_gates(width: int, decision: KernelDecision) -> bool:
@@ -145,6 +155,7 @@ def _triton_local_cx_decision(
 
 __all__ = (
     "_flat_local_address_supported",
+    "_shard_fusion_shard",
     "_triton_local_1q_decision",
     "_triton_local_1q_requested",
     "_triton_local_cx_decision",

@@ -121,7 +121,7 @@ the [910C guide](docs/guides/ASCEND_910C.md); previously published wheels alone
 do not contain the required fixes.
 
 ```console
-FLAGQUANTUM_TEST_ASCEND_910C=1 python -m pytest \
+FLAGQUANTUM_TEST_ASCEND=1 python -m pytest \
   tests/integration/test_ascend_circuit_workflows.py \
   tests/integration/test_ascend_native_dynamics.py -q
 ```

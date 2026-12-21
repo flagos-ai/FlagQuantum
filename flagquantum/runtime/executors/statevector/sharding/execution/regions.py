@@ -67,11 +67,18 @@ def _spans(plan: Replay, shard_bytes: int) -> dict[int, Region]:
 
 
 def try_regions(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
+    from ..communication.hierarchical import HierarchicalExchange
+
     if (
         plan is None
         or plan.skip_regions
+        or not plan.graph_eligible
         or not plan.complete
         or not plan.steps
+        or any(
+            isinstance(exchange, HierarchicalExchange)
+            for exchange in plan.exchanges.values()
+        )
         or not get_bool("FQ_STATEVECTOR_SHARD_GRAPH", True)
         or _ket_checkpoint_mode() == "all"
         or (sweep.swaps_before and sweep.layout_slots is None)

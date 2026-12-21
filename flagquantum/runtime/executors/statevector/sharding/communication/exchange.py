@@ -135,6 +135,18 @@ class Exchange:
                 sweep.exchange_workspace.pipelined_gate_count += 1
         sweep.communication_count += self.parts
         sweep.communication_bytes += self.sent
+        workspace = getattr(sweep, "exchange_workspace", None)
+        record = getattr(workspace, "record_peer_exchange", None)
+        if callable(record) and self.parts > 0:
+            if self.rank_bit is not None:
+                peer = rank ^ (1 << self.rank_bit)
+            else:
+                peer = other
+            if sweep.process_group is not None:
+                peer = dist.get_global_rank(sweep.process_group, peer)
+            sent_per_message = self.sent // self.parts
+            for _ in range(self.parts):
+                record(peer, sent_per_message)
         sweep.peak_scratch = max(sweep.peak_scratch, 4 * self.sent)
         mapping = sweep.persistent_mapping
         a, b = self.swap.local_logical_qubit, self.swap.sharded_logical_qubit
