@@ -48,6 +48,15 @@ order. Up to 32 matching sites share one map along the unchanged virtual
 axis. Other gates and nonadjacent pairs end the run. This optimization does
 not change the truncation policy or the sharded execution schedule.
 
+Under the same conditions, a directed path of at least four adjacent RZZ
+or verified diagonal prebuilt gates can combine the incoming target phase
+and outgoing control projector at each interior site. The path may run in
+either direction. Sites with equal bond dimensions share a batch of up to
+32 and retain separate diagonals. The CUDA complex64 kernel writes all four
+branch combinations directly. Other devices use the two PyTorch maps.
+A direction change, remote edge, or unrelated operation ends the path.
+Circuits that cannot prove the full bond budget use the usual split route.
+
 ## Batched truncation
 
 Samples share tensor shapes, so each bond retains the largest rank required

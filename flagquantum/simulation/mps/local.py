@@ -267,6 +267,76 @@ def _packed_rotations(
     return dict(zip(indices, combined.unbind(), strict=True))
 
 
+def _expand_diagonal_run(
+    instructions: tuple[Instruction, ...],
+    start: int,
+    mps: MPSState,
+    parameter_bindings: tuple[torch.Tensor, ...] | None,
+) -> int:
+    """Fuse target and subsequent control for a directed diagonal path."""
+    first = instructions[start].wires[0]
+    step = instructions[start].wires[1] - first
+    if abs(step) != 1:
+        return start
+    end = start
+    wire = first
+    while end < len(instructions):
+        gate = instructions[end]
+        if gate.name not in ("prebuilt", "rzz") or gate.wires != (wire, wire + step):
+            break
+        wire += step
+        end += 1
+    if end - start < 4:
+        return start
+    mps._validate_qubit(first)
+    mps._validate_qubit(wire)
+    phases = [
+        gate_matrix(
+            gate,
+            bsz=1,
+            device=mps.device,
+            dtype=mps.dtype,
+            parameter_bindings=parameter_bindings,
+        )
+        .diagonal(dim1=-2, dim2=-1)
+        .reshape(4)
+        for gate in instructions[start:end]
+    ]
+    mps.tensors[first] = expand_controlled_site(
+        mps.tensors[first], control=True, left=step > 0, gate="cz"
+    )
+    groups: dict[torch.Size, list[int]] = {}
+    for q in range(first + step, wire, step):
+        groups.setdefault(mps.tensors[q].shape, []).append(q)
+    for wires in groups.values():
+        for pos in range(0, len(wires), 32):
+            batch = wires[pos : pos + 32]
+            sites = torch.cat([mps.tensors[q] for q in batch])
+            diagonal = torch.stack([phases[abs(q - first) - 1] for q in batch])
+            result = expand_controlled_site(
+                sites,
+                control=False,
+                left=step < 0,
+                gate="prebuilt",
+                diagonal=diagonal,
+                project_opposite=True,
+            )
+            for q, site in zip(batch, result.split(1), strict=True):
+                mps.tensors[q] = site
+    mps.tensors[wire] = expand_controlled_site(
+        mps.tensors[wire],
+        control=False,
+        left=step < 0,
+        gate="prebuilt",
+        diagonal=phases[-1],
+    )
+    mps.eager_two_site_regions += end - start
+    mps.controlled_expansion_count += end - start
+    mps._canonical_center_valid = False
+    mps.orthogonality_center = None
+    return end
+
+
 def _expand_adjacent_run(
     instructions: tuple[Instruction, ...], start: int, mps: MPSState
 ) -> int:
@@ -446,14 +516,21 @@ def run_local_mps(
             mps.orthogonality_center = None
             continue
         if expand_controls and len(instruction.wires) == 2:
-            if batch_controls and instruction.name in ("cx", "cz"):
-                consumed = _expand_adjacent_run(instructions, group[0], mps)
-                if consumed > group[0]:
-                    group = tuple(i for i in group if i >= consumed)
-                    if not group:
-                        continue
             for index in group:
+                if index < consumed:
+                    continue
                 gate = instructions[index]
+                # A disjoint bucket can start with a different gate type.
+                # Check each unconsumed index for a new directed run.
+                if batch_controls:
+                    if gate.name in ("cx", "cz"):
+                        consumed = _expand_adjacent_run(instructions, index, mps)
+                    else:
+                        consumed = _expand_diagonal_run(
+                            instructions, index, mps, parameter_bindings
+                        )
+                    if consumed > index:
+                        continue
                 left, right = sorted(gate.wires)
                 mps._validate_qubit(left)
                 mps._validate_qubit(right)

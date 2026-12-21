@@ -270,19 +270,24 @@ def expand_controlled_site(
     left: bool,
     gate: str,
     diagonal: torch.Tensor | None = None,
+    project_opposite: bool = False,
 ) -> torch.Tensor:
     """Append the same branch index at both endpoints without data exchange.
 
     The two branches represent P0 ⊗ U0 + P1 ⊗ U1 in control/target order.
     Each owner can compute its factor with only its own site tensor.
     """
+    if project_opposite and (
+        control or diagonal is None or diagonal.shape != (site.shape[0], 4)
+    ):
+        raise ValueError("Expected four phases per diagonal target")
     if (
         site.is_cuda
         and not torch.is_grad_enabled()
-        and site.shape[0] == 1
+        and (project_opposite or site.shape[0] == 1)
         and site.layout == torch.strided
-        and 0 < site.numel() < 2**29
-        and (diagonal is None or diagonal.numel() == 4)
+        and 0 < site.numel() < (2**28 if project_opposite else 2**29)
+        and (project_opposite or diagonal is None or diagonal.numel() == 4)
         and _opt_in_environment_flag("FQ_TRITON_MPS_CONTROLLED")
     ):
         operands = (site,) if diagonal is None else (site, diagonal)
@@ -291,7 +296,12 @@ def expand_controlled_site(
         )
         if implementation is not None:
             return _load_cataloged_tensor_kernel(implementation)(
-                site, control=control, left=left, gate=gate, diagonal=diagonal
+                site,
+                control=control,
+                left=left,
+                gate=gate,
+                diagonal=diagonal,
+                project_opposite=project_opposite,
             )
     axis = 3 if left else 1
     if control:
@@ -308,10 +318,15 @@ def expand_controlled_site(
     if diagonal is not None:
         # The physical order is control, target even for a reversed pair.
         phases = diagonal.reshape(-1, 2, 2)
-        return torch.cat(
+        target = torch.cat(
             (site * phases[:, 0, None, :, None], site * phases[:, 1, None, :, None]),
             dim=axis,
         )
+        if project_opposite:
+            return expand_controlled_site(
+                target, control=True, left=not left, gate="cz"
+            )
+        return target
     if gate == "cx":
         transformed = site.flip(2)
     elif gate == "cz":

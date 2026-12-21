@@ -89,6 +89,45 @@ def _expand(
     tl.store(output + 2 * second + 1, d, mask=valid)
 
 
+@jit
+def _chain_interior(
+    source: tl.tensor,
+    phases: tl.tensor,
+    output: tl.tensor,
+    count: tl.constexpr,
+    width_l: tl.constexpr,
+    width_r: tl.constexpr,
+    target_left: tl.constexpr,
+    block: tl.constexpr,
+) -> None:
+    # Each input has two incoming target phases and one nonzero outgoing
+    # projector. Write the two zero entries too, without clearing a buffer.
+    i = tl.program_id(0) * block + tl.arange(0, block)
+    valid = i < count
+    site = i // (2 * width_l * width_r)
+    physical = (i // width_r) % 2
+    row = i // (2 * width_r) + site * width_l
+    base = (2 * row + physical) * (2 * width_r) + i % width_r
+    re = tl.load(source + 2 * i, mask=valid, other=0.0)
+    im = tl.load(source + 2 * i + 1, mask=valid, other=0.0)
+    if target_left:
+        incoming = width_r
+        outgoing = 4 * width_l * width_r
+    else:
+        incoming = 4 * width_l * width_r
+        outgoing = width_r
+    for branch in tl.static_range(2):
+        p = 2 * (4 * site + 2 * branch + physical)
+        a = tl.load(phases + p, mask=valid, other=0.0)
+        b = tl.load(phases + p + 1, mask=valid, other=0.0)
+        pos = 2 * (base + branch * incoming + physical * outgoing)
+        zero = 2 * (base + branch * incoming + (1 - physical) * outgoing)
+        tl.store(output + pos, re * a - im * b, mask=valid)
+        tl.store(output + pos + 1, re * b + im * a, mask=valid)
+        tl.store(output + zero, 0.0, mask=valid)
+        tl.store(output + zero + 1, 0.0, mask=valid)
+
+
 def expand_site(
     site: torch.Tensor,
     *,
@@ -96,9 +135,40 @@ def expand_site(
     left: bool,
     gate: str,
     diagonal: torch.Tensor | None = None,
+    project_opposite: bool = False,
 ) -> torch.Tensor:
-    """Expand one single-sample strided CUDA site in no-grad mode."""
+    """Expand a strided site or a batch of directed diagonal interiors."""
     require_complex_operands(site, *(() if diagonal is None else (diagonal,)))
+    if project_opposite:
+        if (
+            torch.is_grad_enabled()
+            or not site.is_cuda
+            or site.dtype != torch.complex64
+            or site.ndim != 4
+            or site.shape[2] != 2
+            or not 0 < site.numel() < 2**28
+            or control
+            or diagonal is None
+            or diagonal.shape != (site.shape[0], 4)
+        ):
+            raise ValueError(
+                "Expected paired sites and four phases per diagonal target"
+            )
+        batch, width_l, _, width_r = site.shape
+        result = site.new_empty((batch, 2 * width_l, 2, 2 * width_r))
+        with torch.cuda.device(site.device):
+            _chain_interior[(triton.cdiv(site.numel(), 256),)](
+                torch.view_as_real(site.resolve_neg().resolve_conj().contiguous()),
+                torch.view_as_real(diagonal.resolve_neg().resolve_conj().contiguous()),
+                torch.view_as_real(result),
+                site.numel(),
+                width_l,
+                width_r,
+                left,
+                256,
+                num_warps=4,
+            )
+        return result
     if (
         torch.is_grad_enabled()
         or not site.is_cuda

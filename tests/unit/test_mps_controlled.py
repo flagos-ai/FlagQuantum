@@ -339,3 +339,106 @@ def test_batch_splits_large_layer_and_stops_before_single(monkeypatch):
     assert state.controlled_expansion_count == 69
     assert len(calls) == 7
     assert max(max(s) for s in calls) <= 64
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("reverse", [True, False])
+@torch.no_grad()
+def test_diagonal_path_batches_both_bonds(monkeypatch, device, reverse):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    from flagquantum.simulation.mps import local
+
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    c = fq.Circuit(9, dtype=torch.complex64, device=device)
+    for i in range(9):
+        c.ry(i, 0.73 + 0.1 * i)
+    c.cx(2, 3)
+    for layer in range(2):
+        for i in range(8):
+            a, b = (8 - i, 7 - i) if reverse else (i, i + 1)
+            if i % 2:
+                c.rzz(a, b, 0.13 * (i + 1))
+            else:
+                v = torch.tensor([0.32, 0.14 * i, -0.7, 0.29 + layer], device=device)
+                c.any(a, b, matrix=torch.diag((1j * v).exp()), name="prebuilt")
+        c.rx(3, 0.4)
+    c.cz(0, 8)
+    calls = []
+
+    def track(site, **kwargs):
+        if kwargs.get("project_opposite"):
+            calls.append(site.shape[0])
+        return expand_controlled_site(site, **kwargs)
+
+    monkeypatch.setattr(local, "expand_controlled_site", track)
+    monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "0")
+    baseline = run_mps(c, device=device, max_bond=16)
+    assert not calls
+    monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "1")
+    actual = run_mps(c, device=device, max_bond=16)
+    assert sum(calls) == 14 and max(calls) > 1
+    assert (
+        baseline.controlled_expansion_count == actual.controlled_expansion_count == 18
+    )
+    for a, b in zip(actual.tensors, baseline.tensors, strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(actual.to_statevector(), c.state(), rtol=1e-5, atol=1e-6)
+    calls.clear()
+    assert run_mps(c, max_bond=4, device=device).controlled_expansion_count == 0
+    assert not calls
+
+
+@pytest.mark.parametrize("left", [True, False])
+@torch.no_grad()
+def test_interior_asymmetric_bonds(monkeypatch, left):
+    monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "1")
+    x = torch.randn(5, 3, 2, 7, dtype=torch.complex128)
+    d = torch.randn(5, 4, 4, dtype=x.dtype).diagonal(dim1=-2, dim2=-1)
+    actual = expand_controlled_site(
+        x, control=False, left=left, gate="prebuilt", diagonal=d, project_opposite=True
+    )
+    for i, site in enumerate(x.split(1)):
+        first = expand_controlled_site(
+            site, control=False, left=left, gate="prebuilt", diagonal=d[i]
+        )
+        expected = expand_controlled_site(first, control=True, left=not left, gate="cz")
+        torch.testing.assert_close(actual[i], expected[0])
+    with pytest.raises(ValueError, match="four phases"):
+        expand_controlled_site(
+            x,
+            control=False,
+            left=left,
+            gate="prebuilt",
+            diagonal=d[0],
+            project_opposite=True,
+        )
+
+
+@torch.no_grad()
+def test_diagonal_path_batch_bound_and_remote_barrier(monkeypatch):
+    from flagquantum.simulation.mps import local
+
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "1")
+    circuit = fq.Circuit(70)
+    for i in range(69):
+        circuit.rzz(i, i + 1, 0.07 * i)
+    circuit.rzz(69, 0, 0.21)
+    sizes = []
+
+    def track(site, **kwargs):
+        if kwargs.get("project_opposite"):
+            sizes.append(site.shape[0])
+        return expand_controlled_site(site, **kwargs)
+
+    monkeypatch.setattr(local, "expand_controlled_site", track)
+    actual = run_mps(circuit, max_bond=4)
+    assert sizes == [32, 32, 4]
+    monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "0")
+    baseline = run_mps(circuit, max_bond=4)
+    assert (
+        actual.controlled_expansion_count == baseline.controlled_expansion_count == 70
+    )
+    for a, b in zip(actual.tensors, baseline.tensors, strict=True):
+        torch.testing.assert_close(a, b)
