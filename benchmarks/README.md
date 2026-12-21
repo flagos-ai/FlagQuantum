@@ -787,3 +787,26 @@ milliseconds saved per forward to estimate how many calls recover tuning
 cost. Include replay and validation separately for end-to-end accounting.
 Use parity checks to audit these reports. Strong scaling requires fixed
 settings and rejects calibrated reports.
+
+#### Reusing a calibrated overlap plan
+
+Keep the original JSON from `--auto-overlap`. On the same ordered hosts and
+devices, replace that flag with `--overlap-plan calibration.json` and write
+to a new output file. Keep the same frozen cases in order, precision,
+placement, transport and execution settings. The repetition count can change
+and must be at least five. All ranks verify the source file digest before
+timing. Replay reports cannot serve as calibration sources.
+
+The original selection stays in `overlap_selection`. A separate deployment
+check uses the original paired replay. Both median comparisons must favor
+the candidate, their geometric mean latency ratio must be at most 0.95, and
+each P90 must stay within 5% of its corresponding control. Otherwise the
+run disables overlap. The effective mode is recorded by
+`overlap_boundary_work` and `wire_lookahead`. This check uses old observations
+and cannot guarantee a speedup on fresh runs.
+
+To verify a saved replay against its original file, call
+`benchmarks.mps_overlap_routing.audit_profile_replay(source_bytes, rows, cpu=True)`
+with the raw calibration bytes and decoded replay rows. Use `cpu=False` for
+CUDA. File parsing, validation and mode selection occur outside measured
+forward iterations. Profiled runs remain ineligible for strong scaling claims.

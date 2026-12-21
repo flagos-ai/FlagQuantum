@@ -521,6 +521,26 @@ def _check(
     if row["case"] != asdict(case) or row["world_size"] != world:
         raise ValueError("Mismatched workload or world size")
     auto = "overlap_selection" in row
+    profile = "overlap_plan_sha256" in row
+    if (
+        profile != ("overlap_plan_sha256" in baseline)
+        or profile != ("overlap_plan_repeats" in row)
+        or (
+            profile
+            and (
+                not auto
+                or row["overlap_plan_sha256"] != baseline["overlap_plan_sha256"]
+                or type(row["overlap_plan_repeats"]) is not int
+                or len(row["samples_ms"]) < 5
+                or not isinstance(row["overlap_plan_sha256"], str)
+                or len(row["overlap_plan_sha256"]) != 64
+                or any(
+                    ch not in "0123456789abcdef" for ch in row["overlap_plan_sha256"]
+                )
+            )
+        )
+    ):
+        raise ValueError("Invalid overlap plan metadata")
     if auto != ("overlap_selection" in baseline) or (
         auto
         and (
@@ -1017,14 +1037,17 @@ def _check(
     ):
         raise ValueError("Invalid cycle rank execution mode")
     if auto:
-        from benchmarks.mps_overlap_routing import verify_overlap
+        from benchmarks.mps_overlap_routing import deployment_mode, verify_overlap
 
+        repeats = row.get("overlap_plan_repeats", len(row["samples_ms"]))
         selected = verify_overlap(
             row["overlap_selection"],
             world,
-            len(row["samples_ms"]),
+            repeats,
             skip=expand or world == 1,
         )
+        if profile:
+            selected = deployment_mode(row["overlap_selection"], world, repeats)
         if row["overlap_boundary_work"] is not (selected != "off") or row.get(
             "wire_lookahead"
         ) is not (selected == "wire"):
@@ -1281,7 +1304,13 @@ def cpu_parity(rows: list[Row], long: list[Row] | None = None) -> list[Row]:
         cases = (*cases, *LONG)
     _check_forward_modes(rows)
     results = []
+    baseline = rows[0]
     for case, row in zip(cases, rows, strict=True):
+        # Core and long suites are calibrated in separate files.
+        if long and row is long[0] and "overlap_plan_sha256" in baseline:
+            baseline = dict(
+                baseline, overlap_plan_sha256=row.get("overlap_plan_sha256")
+            )
         if (
             row.get("cuquantum_mps") is not None
             or not row.get("gate_sha256")
@@ -1294,7 +1323,7 @@ def cpu_parity(rows: list[Row], long: list[Row] | None = None) -> list[Row]:
             row,
             case,
             rows[0]["world_size"],
-            rows[0],
+            baseline,
             parity_only=True,
             cpu_diagnostic=True,
         )

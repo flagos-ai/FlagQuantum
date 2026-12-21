@@ -119,3 +119,32 @@ def test_reject_changed_candidates(monkeypatch):
         False,
         True,
     ]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        ([9] * 5, [9] * 5, "wire"),
+        ([9] * 5, [9] * 4 + [10.6], "off"),
+        ([9] * 5, [10] * 5, "off"),
+        ([9.6] * 5, [9.6] * 5, "off"),
+        ([9] * 5, [9] * 4 + [10.5], "wire"),
+    ],
+)
+def test_profile_admission(first, second, expected):
+    replay = [
+        {"ranks": [dict(rank=0, equivalent=True, ms=values)]}
+        for values in ([10] * 5, first, second, [10] * 5)
+    ]
+    ratio = (first[0] * second[0]) ** 0.5 / 10
+    data = dict(selected="wire", latency_ratio=ratio, replay=replay)
+    assert routing.deployment_mode(data, 1, 5) == expected
+    assert data["selected"] == "wire"
+
+
+def test_no_profile_for_empty_or_missing_cases():
+    with pytest.raises(ValueError, match="Empty"):
+        routing.audit_profile_replay(b"[]", [], cpu=True)
+    with pytest.raises(ValueError, match="requested cases"):
+        routing.load_profiles([], ["missing"], [], {}, cpu=True, local_world=1)
+    assert routing.deployment_mode({"selected": "off", "skipped": True}, 1, 5) == "off"

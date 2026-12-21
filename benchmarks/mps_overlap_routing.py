@@ -158,3 +158,105 @@ def calibrate_overlap(
     )
     verify_overlap(data, world, repeats, skip=False)
     return data
+
+
+def deployment_mode(data: Row, world: int, repeats: int) -> str:
+    """Apply a separate admission check to a previously verified calibration."""
+    if data["selected"] == "off" or data["latency_ratio"] > 0.95:
+        return "off"
+    times = [_times(b, world, repeats) for b in data["replay"]]
+    index = math.ceil(0.9 * repeats) - 1
+    for off, candidate in ((times[0], times[1]), (times[3], times[2])):
+        if (
+            statistics.median(candidate) >= statistics.median(off)
+            or sorted(candidate)[index] > 1.05 * sorted(off)[index]
+        ):
+            return "off"
+    return data["selected"]
+
+
+def load_profiles(
+    rows: list[Row],
+    names: list[str],
+    identities: list[Row],
+    modes: Row,
+    *,
+    cpu: bool,
+    local_world: int,
+) -> dict[str, Row]:
+    """Validate the entire source before starting a fixed-profile run."""
+    from benchmarks.mps_forward_routing import _identity, _index, _matching_modes
+    from benchmarks.mps_sharded_forward import CASES
+    from benchmarks.mps_strong_scaling import _check, _check_forward_modes
+
+    world = len(identities)
+    indexed = _index(rows, world)
+    if not names or list(indexed) != names:
+        raise ValueError("Overlap plan must cover the requested cases in order")
+    _check_forward_modes(rows)
+    for name, row in indexed.items():
+        if (
+            "overlap_selection" not in row
+            or "overlap_plan_sha256" in row
+            or row["passed"] is not True
+            or row["local_world_size"] != local_world
+            or _identity(row) != identities
+            or (not cpu and not all(r["device_token"] for r in identities))
+            or not _matching_modes(
+                row, dict(modes, overlap_boundary_work=row["overlap_boundary_work"])
+            )
+        ):
+            raise ValueError(f"Overlap plan mismatch for {name}")
+        _check(row, CASES[name], world, rows[0], parity_only=True, cpu_diagnostic=cpu)
+    return indexed
+
+
+def audit_profile_replay(content: bytes, rows: list[Row], *, cpu: bool) -> None:
+    """Bind replay evidence to the exact source bytes and placement."""
+    import hashlib
+    import json
+
+    from benchmarks.mps_forward_routing import (
+        _MODES,
+        _OPTIONAL_MODES,
+        _identity,
+        _index,
+    )
+    from benchmarks.mps_sharded_forward import CASES
+    from benchmarks.mps_strong_scaling import _check, _check_forward_modes
+
+    if not rows:
+        raise ValueError("Empty overlap replay")
+    first = rows[0]
+    world = first["world_size"]
+    names = list(_index(rows, world))
+    identities = _identity(first)
+    modes = {
+        k: first[k]
+        for k in (*_MODES, *_OPTIONAL_MODES, "cycle_rank", "cpu_double_svd")
+        if k in first
+    }
+    sources = load_profiles(
+        json.loads(content),
+        names,
+        identities,
+        modes,
+        cpu=cpu,
+        local_world=first["local_world_size"],
+    )
+    digest = hashlib.sha256(content).hexdigest()
+    _check_forward_modes(rows)
+    for name, row in zip(names, rows, strict=True):
+        source = sources[name]
+        if (
+            row.get("overlap_plan_sha256") != digest
+            or row["overlap_selection"] != source["overlap_selection"]
+            or row["overlap_plan_repeats"] != len(source["samples_ms"])
+            or row["gate_sha256"] != source["gate_sha256"]
+            or _identity(row) != identities
+            or row["local_world_size"] != first["local_world_size"]
+            or [r["sites"] for r in row["rank_ownership"]]
+            != [r["sites"] for r in source["rank_ownership"]]
+        ):
+            raise ValueError("Overlap replay differs from source plan")
+        _check(row, CASES[name], world, first, parity_only=True, cpu_diagnostic=cpu)

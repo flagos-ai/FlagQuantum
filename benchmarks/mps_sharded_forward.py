@@ -1292,9 +1292,18 @@ def main() -> None:
         action="store_true",
         help="Calibrate off, layer and wire overlap before a separate paired replay.",
     )
+    parser.add_argument(
+        "--overlap-plan",
+        type=Path,
+        help="Replay a validated --auto-overlap report without tuning.",
+    )
     args = parser.parse_args()
-    if args.auto_overlap and (
-        not args.cases
+    if args.overlap_plan and args.auto_overlap:
+        parser.error("Separate overlap calibration from replay")
+    if (args.auto_overlap or args.overlap_plan) and (
+        args.route_plan
+        or args.weak
+        or not args.cases
         or not args.frozen_inputs
         or not args.balanced_reference
         or not args.planned_exchange
@@ -1309,7 +1318,7 @@ def main() -> None:
         or (args.device == "cuda" and not args.check_cuquantum)
     ):
         parser.error(
-            "--auto-overlap requires fixed frozen cases, capped reference, planned exchange and >=5 repeats without manual overlap, buckets, placement tuning or fused reports. CUDA requires cuQuantum."
+            "Automatic overlap requires fixed frozen cases, capped reference, planned exchange and >=5 repeats without manual overlap, buckets, placement tuning or fused reports. CUDA requires cuQuantum."
         )
     if args.wire_lookahead and (
         not args.planned_exchange
@@ -1431,7 +1440,9 @@ def main() -> None:
             parser.error("Separate placement calibration from replay")
         if (calibrating or args.compare_placement) and args.repeats < 5:
             parser.error("Placement timings require >= 5 repetitions")
-    plan_path = args.route_plan or args.placement_plan
+    if args.overlap_plan and (comparison or calibrating or args.compare_placement):
+        parser.error("Overlap replay requires fixed execution settings")
+    plan_path = args.route_plan or args.placement_plan or args.overlap_plan
     if plan_path:
         if plan_path.resolve() == args.output.resolve():
             parser.error("Use separate plan and output files")
@@ -1649,6 +1660,7 @@ def main() -> None:
     try:
         rows = []
         placements = {}
+        profiles: dict[str, dict[str, Any]] = {}
         if plan_path:
             from benchmarks.mps_forward_routing import replay_names
 
@@ -1747,7 +1759,24 @@ def main() -> None:
                     modes["full_balance"] = True
                 content = plan_path.read_bytes()
                 digest = hashlib.sha256(content).hexdigest()
-                if args.placement_plan:
+                if args.overlap_plan:
+                    from benchmarks.mps_overlap_routing import (
+                        deployment_mode,
+                        load_profiles,
+                    )
+
+                    modes.update(
+                        cpu_double_svd=args.cpu_double_svd, cycle_rank=args.cycle_rank
+                    )
+                    profiles = load_profiles(
+                        json.loads(content),
+                        args.cases,
+                        list(identities),
+                        modes,
+                        cpu=device.type == "cpu",
+                        local_world=int(os.environ["LOCAL_WORLD_SIZE"]),
+                    )
+                elif args.placement_plan:
                     from benchmarks.mps_shard_placement import replay_placements
 
                     plan = json.loads(content)
@@ -1789,6 +1818,16 @@ def main() -> None:
             for case in selected:
                 check_exact_edges(case.name, dist.get_world_size())
         for case in selected:
+            overlap = args.overlap
+            if profiles:
+                source = profiles[case.name]
+                mode = deployment_mode(
+                    source["overlap_selection"],
+                    dist.get_world_size(),
+                    len(source["samples_ms"]),
+                )
+                overlap = mode != "off"
+                os.environ["FQ_MPS_WIRE_LOOKAHEAD"] = "1" if mode == "wire" else "0"
             default = (args.cost_floor, 0)
             chosen = placements.get(case.name, default)
             levels = (chosen,)
@@ -1835,7 +1874,7 @@ def main() -> None:
                         args.repeats,
                         weighted=args.weighted,
                         waves=args.waves,
-                        overlap=args.overlap,
+                        overlap=overlap,
                         auto_overlap=args.auto_overlap,
                         inward=args.inward,
                         stream_ordered=args.stream_ordered,
@@ -1883,6 +1922,26 @@ def main() -> None:
             # failure before peers enter the next circuit's timed barriers.
             with _validation_phase():
                 if row is not None:
+                    if profiles:
+                        from benchmarks.mps_strong_scaling import _check
+
+                        row.update(
+                            overlap_selection=source["overlap_selection"],
+                            overlap_plan_sha256=digest,
+                            overlap_plan_repeats=len(source["samples_ms"]),
+                        )
+                        if row["gate_sha256"] != source["gate_sha256"] or [
+                            r["sites"] for r in row["rank_ownership"]
+                        ] != [r["sites"] for r in source["rank_ownership"]]:
+                            raise ValueError("Overlap plan input or partition changed")
+                        _check(
+                            row,
+                            case,
+                            dist.get_world_size(),
+                            rows[0] if rows else row,
+                            parity_only=True,
+                            cpu_diagnostic=device.type == "cpu",
+                        )
                     if args.route_plan:
                         row["route_plan_sha256"] = digest
                     if calibrating:
