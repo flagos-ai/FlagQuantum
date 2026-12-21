@@ -1,0 +1,202 @@
+"""Forward-only replay checks, including routing without CUDA."""
+
+import pytest
+import torch
+
+import flagquantum as fq
+from benchmarks.mps_dual_graph import _graph_report
+from benchmarks.mps_forward_parity import Case, dense, flatten, gates_for
+from benchmarks.mps_small_bonds import REPEATS
+from flagquantum.simulation.mps.dual_graph import (
+    DualGraph,
+    _decision,
+    _metrics,
+    _trajectory,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def solve(x, rank, *, device_report):
+    assert device_report == "routing"
+    u, s, v = torch.linalg.svd(x, full_matrices=False)
+    roots = s[:, :rank].sqrt()
+    info = torch.tensor(
+        [[1.0, 0.0, s[:, rank:].square().sum().item()]], dtype=torch.float64
+    )
+    return u[:, :, :rank] * roots[:, None, :], v[:, :rank, :] * roots[:, :, None], info
+
+
+@pytest.mark.parametrize("product", [True, False])
+@pytest.mark.parametrize("n", [4, 5, 6])
+def test_routes(product, n):
+    rng = torch.Generator().manual_seed(41 + n)
+    gates = []
+    for w in [(2,), (n - 1, 0), (1,), (2, 0), (3, 1), (2, 3), (0, n - 1)]:
+        m = torch.randn((2 ** len(w),) * 2, generator=rng, dtype=torch.complex128)
+        gates.append((w, torch.linalg.qr(m).Q))
+    sites, info, splits = _trajectory(
+        n,
+        gates,
+        2 ** (n // 2),
+        torch.tensor([1, 0], dtype=torch.complex128).view(1, 2, 1),
+        solve,
+        product,
+    )
+    torch.testing.assert_close(flatten(sites), dense(n, gates), atol=1e-12, rtol=1e-12)
+    assert len(info) == len(splits)
+    assert sum(a[3] for a in splits) == sum(
+        2 * (abs(w[0] - w[1]) - 1) for w, _ in gates if len(w) == 2
+    )
+
+
+def test_cycle():
+    n = 8
+    gates = [(w, m.cdouble()) for w, m in gates_for(Case("qaoa", n, 1, 8, 214))]
+    sites, _, splits = _trajectory(
+        n,
+        gates,
+        8,
+        torch.tensor([1, 0], dtype=torch.complex128).view(1, 2, 1),
+        solve,
+        True,
+        2 * n - 1,
+    )
+    assert any(cycle and rank == 4 and full > 4 for _, full, rank, _, cycle in splits)
+    torch.testing.assert_close(flatten(sites), dense(n, gates), atol=1e-11, rtol=1e-11)
+
+
+def test_overlap_and_invalid():
+    zero = torch.tensor([1, 0], dtype=torch.complex128).view(1, 2, 1)
+    one = torch.ones(1, 1, dtype=zero.dtype)
+    for y, reason in [
+        (zero * 1j, "accepted"),
+        (zero * 1.001, "disagreement"),
+        (zero.flip(1), "disagreement"),
+        (zero * 0, "invalid"),
+    ]:
+        values = _metrics([zero], [y], one).tolist()
+        assert _decision(values, 0).reason == reason
+        assert _decision(values, 1).reason == "invalid"
+    assert _decision([1.0, 1.0, float("nan")], 0).reason == "invalid"
+    assert _decision([1.0, 1.0, 2.0], 0).reason == "invalid"
+
+
+def test_route_audit():
+    r = vars(_decision([1.0, 1.0, 1.0], 0))
+    reports = [r] * (REPEATS + 2)
+    assert _graph_report(reports) == "accepted"
+    for change in [
+        dict(invalid=1),
+        dict(infidelity=1e-2),
+        dict(reason="invalid", invalid=1),
+        dict(norm_delta=float("nan")),
+    ]:
+        with pytest.raises(ValueError):
+            _graph_report(reports[:-1] + [dict(r, **change)])
+    with pytest.raises(ValueError):
+        _graph_report(reports[:-1])
+
+
+def circuit(gates, n, device):
+    c = fq.Circuit(n, dtype=torch.complex128, device=torch.device(device))
+    for w, m in gates:
+        c.any(*w, matrix=m.cdouble().to(device), name="prebuilt")
+    return c
+
+
+def test_constraints():
+    c = circuit([((0, 1), torch.eye(4))], 2, "cpu")
+    with pytest.raises(ValueError, match="no_grad"):
+        DualGraph(c, 2)
+    with torch.no_grad():
+        with pytest.raises(ValueError, match="CUDA"):
+            DualGraph(c, 2)
+        with pytest.raises(ValueError, match="no_grad"):
+            DualGraph(c, 9)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
+@torch.no_grad()
+def test_replay_updates_and_ownership():
+    n = 5
+    gates = gates_for(Case("random", n, 3, 4, 215))
+    original = circuit(gates, n, "cuda:0")
+    g = DualGraph(original, 4)
+    a, _ = g(original)
+    before = [x.clone() for x in a.tensors]
+    identity = [(w, torch.eye(m.shape[0])) for w, m in gates]
+    b, report = g(circuit(identity, n, "cuda:0"))
+    assert report.reason == "accepted"
+    torch.testing.assert_close(
+        flatten([x[0].cpu() for x in b.tensors]), dense(n, identity)
+    )
+    assert all(torch.equal(x, y) for x, y in zip(a.tensors, before, strict=True))
+    c, _ = g(original)
+    torch.testing.assert_close(
+        flatten([x[0].cpu() for x in c.tensors]),
+        dense(n, gates),
+        atol=1e-10,
+        rtol=1e-10,
+    )
+    with pytest.raises(ValueError, match="topology"):
+        g(circuit(gates[:-1], n, "cuda:0"))
+    with (
+        torch.cuda.stream(torch.cuda.Stream()),
+        pytest.raises(ValueError, match="stream"),
+    ):
+        g(original)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
+@torch.no_grad()
+def test_rejection_refresh(monkeypatch):
+    import flagquantum.simulation.mps.dual_graph as dg
+
+    gates = [((0, 1), torch.eye(4))]
+    c = circuit(gates, 2, "cuda:0")
+    graph = DualGraph(c, 2, skip_rejected=True)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            dg, "_decision", lambda *args: dg.GraphReport("invalid", 1, 0.0, 0.0)
+        )
+        a, r = graph(c)
+        assert r.reason == "invalid"
+    b, r = graph(c)
+    assert r.reason == "prior_rejection"
+    assert a.tensors[0].data_ptr() != b.tensors[0].data_ptr()
+    swapped = [((0, 1), torch.eye(4).flip(0))]
+    x, r = graph(circuit(swapped, 2, "cuda:0"))
+    assert r.reason == "accepted"
+    torch.testing.assert_close(
+        flatten([t[0].cpu() for t in x.tensors]), dense(2, swapped)
+    )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
+@torch.no_grad()
+def test_cycle_recheck():
+    n = 6
+    gates = gates_for(Case("qaoa", n, 1, 8, 22))
+    graph = DualGraph(circuit(gates, n, "cuda:0"), 8)
+    gates[n] = ((0, 1), torch.eye(4, dtype=torch.complex64).flip(0))
+    x, r = graph(circuit(gates, n, "cuda:0"))
+    assert r.reason == "structure"
+    torch.testing.assert_close(
+        flatten([t[0].cpu() for t in x.tensors]),
+        dense(n, gates),
+        atol=1e-10,
+        rtol=1e-10,
+    )
+
+
+def test_bypass_requires_first_rejection():
+    first = vars(_decision([1.0, 1.0, 0.0], 0))
+    bypass = dict(reason="prior_rejection", invalid=0, infidelity=None, norm_delta=None)
+    reports = [first] + [bypass] * (REPEATS + 1)
+    assert _graph_report(reports, skip_rejected=True) == "disagreement"
+    with pytest.raises(ValueError):
+        _graph_report(reports)
+    reports[0] = vars(_decision([1.0, 1.0, 1.0], 0))
+    with pytest.raises(ValueError):
+        _graph_report(reports, skip_rejected=True)

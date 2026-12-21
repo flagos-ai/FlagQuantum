@@ -1315,3 +1315,47 @@ circuit. The CPU restart preserves the supplied tensors, including their
 gauge, and replays one gate plus its routing at 50 and 90 decimal digits.
 The reference input is rounded to complex128 at restart. This experiment
 cannot isolate a unique cause or substitute for timed full forwards.
+
+### Captured complex128 MPS screening
+
+For repeated static wire sequences, construct a plan once on a CUDA
+stream and call it on that same stream and thread. The input must be
+a single zero-input complex128 circuit with static prebuilt CUDA gates,
+at least one two-site gate, and cap 2 through 8. Disable gradients
+without enabling inference mode.
+
+```python
+from flagquantum.simulation.mps.dual_graph import DualGraph
+
+with torch.no_grad():
+    plan = DualGraph(circuit, cap=4, skip_rejected=True)
+    state, report = plan(circuit)
+    other_state, other_report = plan(updated_circuit)
+```
+
+Gate values may change. The ordered wire tuples must stay fixed. A
+diagonal cycle optimization is rechecked on reuse. The two captured
+trajectories use centered SWAP routing with a zero-cutoff primary and
+a discarded perturbed check. All Jacobi results require valid device
+reports. Invalid reports or disagreement invoke the existing guarded
+forward, which may require NumPy and mpmath. This screen is heuristic.
+The graph owns device memory for its lifetime. Returned states have
+independent storage. With skip_rejected, an exact gate equality check
+after a rejection can bypass graph replay, still computing a fresh
+guarded state. Default execution outside DualGraph is unchanged.
+
+```bash
+python -m benchmarks.mps_dual_graph trial
+python -m benchmarks.mps_dual_graph trial --audit > audit.json
+```
+
+Use matching `--skip-rejected` flags for a separate bypass trial. The
+audit requires an A800 capture and CPU references, and exits nonzero
+for incomplete comparisons. Graph construction is measured separately.
+Steady-state timings include input refresh, device checks, output copies
+and any retries. The guard baseline uses host screening. cuQuantum uses
+cuTensorNet NetworkState MPS with the same frozen inputs and caps.
+The audit checks validation snapshots and the decision on every pass.
+Build time divided by median savings gives a rough amortization count,
+without modeling first-call variance. Do not infer cold-start speed
+or general accuracy from repeated-input measurements.
