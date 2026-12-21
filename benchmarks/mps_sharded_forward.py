@@ -750,6 +750,7 @@ def measure(
             long_sweep=_opt_in_environment_flag("FQ_MPS_LONG_SWEEP"),
             extended_prefix=_opt_in_environment_flag("FQ_MPS_EXTENDED_PREFIX"),
             wide_prefix=_opt_in_environment_flag("FQ_MPS_WIDE_PREFIX"),
+            polar_sweep=_opt_in_environment_flag("FQ_MPS_POLAR_SWEEP"),
             expansion_buckets=_opt_in_environment_flag("FQ_MPS_EXPANSION_BUCKETS"),
             compact_gates=_opt_in_environment_flag("FQ_MPS_COMPACT_GATES"),
             edge_graphs=_opt_in_environment_flag("FQ_MPS_EDGE_GRAPHS"),
@@ -911,6 +912,11 @@ def main() -> None:
         "--expansion-buckets",
         action="store_true",
         help="Batch disjoint exact controlled expansions and single-site layers.",
+    )
+    parser.add_argument(
+        "--polar-sweep",
+        action="store_true",
+        help="Refine checked prefix isometries for exact controlled expansions.",
     )
     parser.add_argument(
         "--wide-prefix",
@@ -1348,6 +1354,12 @@ def main() -> None:
         if not (args.narrow_sweep and args.long_sweep):
             parser.error("--extended-prefix requires --long-sweep and --narrow-sweep")
         os.environ["FQ_MPS_EXTENDED_PREFIX"] = "1"
+    if args.polar_sweep:
+        if not (args.exact_controls and args.fast_sweep and args.planned_exchange):
+            parser.error(
+                "--polar-sweep requires --exact-controls, --fast-sweep and --planned-exchange"
+            )
+        os.environ["FQ_MPS_POLAR_SWEEP"] = "1"
     if args.wide_prefix:
         if not args.extended_prefix:
             parser.error("--wide-prefix requires --extended-prefix")
@@ -1487,6 +1499,8 @@ def main() -> None:
                     modes["extended_prefix"] = True
                 if args.expansion_buckets:
                     modes["expansion_buckets"] = True
+                if args.polar_sweep:
+                    modes["polar_sweep"] = True
                 if args.wide_prefix:
                     modes["wide_prefix"] = True
                 if args.narrow_sweep:

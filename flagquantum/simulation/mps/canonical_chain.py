@@ -69,7 +69,9 @@ def _solve_chain(sites: list[torch.Tensor], *, right: bool) -> _Outputs:
     return _Outputs(valid, canonical.reshape(-1, n, 2, n), last.mT if right else last)
 
 
-def _prefix_chain(sites: list[torch.Tensor], *, right: bool) -> _Outputs:
+def _prefix_chain(
+    sites: list[torch.Tensor], *, right: bool, polar: bool = False
+) -> _Outputs:
     """Propagate prefix metrics and factor all of them in one batch."""
     n = sites[0].shape[1]
     batch = torch.cat(sites)
@@ -101,6 +103,12 @@ def _prefix_chain(sites: list[torch.Tensor], *, right: bool) -> _Outputs:
     q = torch.linalg.solve_triangular(
         upper, torch.nan_to_num(inputs, posinf=0.0, neginf=0.0), upper=True, left=False
     )
+    if polar:
+        # Two Newton-Schulz steps correct loss of orthogonality in weak
+        # directions. Do not perturb the Gram matrix or change the transfer.
+        # Both the isometry and rounded reconstruction still have to pass.
+        for _ in range(2):
+            q = q @ (1.5 * eye - 0.5 * (q.mH @ q))
     defect = (q.mH @ q - eye).abs().amax()
     out = q.cfloat()
     transfers = upper.cfloat()
@@ -199,7 +207,7 @@ class _ChainCache(local):
     """Use private storage per host thread, shared only on the default stream."""
 
     def __init__(self) -> None:
-        self.entries: dict[tuple[torch.device, int, int, bool, bool], _Entry] = {}
+        self.entries: dict[tuple[torch.device, int, int, bool, bool, bool], _Entry] = {}
         self.streams: dict[torch.device, torch.cuda.Stream] = {}
         self.replays = 0
 
@@ -212,7 +220,7 @@ def chain_replays() -> int:
     return _cache.replays
 
 
-def _capture(sites: list[torch.Tensor], right: bool, fast: bool) -> _Entry:
+def _capture(sites: list[torch.Tensor], right: bool, fast: bool, polar: bool) -> _Entry:
     device = sites[0].device
     stream = _cache.streams.get(device)
     if stream is None:
@@ -225,13 +233,18 @@ def _capture(sites: list[torch.Tensor], right: bool, fast: bool) -> _Entry:
     with torch.cuda.stream(stream):
         for site in frozen:
             site.record_stream(stream)
+
         # Warm the libraries on this stream without waiting on NCCL peers.
-        solve = _prefix_chain if fast else _solve_chain
-        solve(frozen, right=right)
+        def solve() -> _Outputs:
+            if fast:
+                return _prefix_chain(frozen, right=right, polar=polar)
+            return _solve_chain(frozen, right=right)
+
+        solve()
         graph = torch.cuda.CUDAGraph()
         graph.capture_begin(capture_error_mode="thread_local")
         try:
-            outputs = solve(frozen, right=right)
+            outputs = solve()
         finally:
             graph.capture_end()
     caller.wait_stream(stream)
@@ -239,15 +252,18 @@ def _capture(sites: list[torch.Tensor], right: bool, fast: bool) -> _Entry:
 
 
 def _replay(
-    sites: list[torch.Tensor], right: bool, checks: list[torch.Tensor] | None = None
+    sites: list[torch.Tensor],
+    right: bool,
+    checks: list[torch.Tensor] | None = None,
+    polar: bool = False,
 ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
     fast = fast_sweep_enabled()
-    key = (sites[0].device, sites[0].shape[1], len(sites), right, fast)
+    key = (sites[0].device, sites[0].shape[1], len(sites), right, fast, polar)
     entry = _cache.entries.get(key)
     if entry is None:
         if len(_cache.entries) >= 8:
             return _factor_chain(sites, right=right)
-        entry = _capture(sites, right, fast)
+        entry = _capture(sites, right, fast, polar)
         _cache.entries[key] = entry
     else:
         for dst, src in zip(entry.inputs, sites, strict=True):
@@ -283,7 +299,11 @@ def chain_enabled(site: torch.Tensor) -> bool:
 
 
 def try_canonical_chain(
-    sites: list[torch.Tensor], *, right: bool, checks: list[torch.Tensor] | None = None
+    sites: list[torch.Tensor],
+    *,
+    right: bool,
+    checks: list[torch.Tensor] | None = None,
+    polar: bool = False,
 ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
     """Return independent factors. With checks, all outputs remain provisional."""
     if (
@@ -306,5 +326,5 @@ def try_canonical_chain(
     if _opt_in_environment_flag("FQ_MPS_CHAIN_GRAPHS"):
         with torch.cuda.device(sites[0].device):
             if torch.cuda.current_stream() == torch.cuda.default_stream():
-                return _replay(sites, right, checks)
+                return _replay(sites, right, checks, polar)
     return _factor_chain(sites, right=right)

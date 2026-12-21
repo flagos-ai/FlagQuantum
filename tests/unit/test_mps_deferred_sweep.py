@@ -35,7 +35,11 @@ def test_collective_decision(
     seen = []
 
     def solve(
-        sites: list[torch.Tensor], *, right: bool, checks: list[torch.Tensor] | None
+        sites: list[torch.Tensor],
+        *,
+        right: bool,
+        checks: list[torch.Tensor] | None,
+        polar: bool,
     ):
         assert all(sites[i] is original[w] for i, w in enumerate(order))
         seen.append(checks is not None)
@@ -110,3 +114,31 @@ def test_replay_keeps_private_decisions(
     assert not failed[1].count_nonzero()
     torch.testing.assert_close(a[1], before)
     assert chain.try_canonical_chain([xs[0] * 0, *xs[1:]], right=right) is None
+
+
+@pytest.mark.parametrize("expanded", [True, False])
+@pytest.mark.parametrize("fast", [True, False])
+@pytest.mark.parametrize("polar", [True, False])
+def test_polar_sweep_requires_exact_fast_path(
+    monkeypatch: pytest.MonkeyPatch, expanded: bool, fast: bool, polar: bool
+) -> None:
+    for key, enabled in (
+        ("CHAIN_GRAPHS", True),
+        ("FAST_SWEEP", fast),
+        ("POLAR_SWEEP", polar),
+        ("DEFERRED_SWEEP", True),
+    ):
+        monkeypatch.setenv("FQ_MPS_" + key, str(int(enabled)))
+    monkeypatch.setattr(sweep, "chain_enabled", lambda site: True)
+    state = SimpleNamespace(world_size=2, local_tensors={0: torch.empty(1)})
+    calls = []
+
+    def once(state, **kwargs):
+        calls.append((kwargs["polar"], kwargs["checks"] is not None))
+        return SimpleNamespace(residual=0.0)
+
+    monkeypatch.setattr(sweep, "_canonicalize_once", once)
+    sweep.canonicalize_rank_owned_mps(
+        state, inward=True, plan=ForwardExchange(), expanded_controls=expanded
+    )
+    assert calls == [(expanded and fast and polar, fast and not expanded)]

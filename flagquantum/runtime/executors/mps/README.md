@@ -249,6 +249,16 @@ while `chain_replays` counts actual graph submissions on each rank for
 the final forward. Compare runs with identical modes at all rank counts.
 The default remains off.
 
+Use `--polar-sweep` with `--planned-exchange --exact-controls --fast-sweep`
+to refine grouped prefix factors after exact control expansion. The runtime
+switch `FQ_MPS_POLAR_SWEEP=1` is off by default. This also permits grouped
+inward sweeps for local-only single-rank runs with chain graphs enabled.
+Two complex128 Newton–Schulz steps refine the isometry while leaving the
+transfer unchanged. Rank, orthogonality and rounded reconstruction checks
+still gate acceptance, with QR fallback on rejection. Refined and ordinary
+graphs have separate cache entries. Local checks do not guarantee agreement
+with a different solver's final state norm on long chains.
+
 Use `--deferred-sweep` with `--fast-sweep` to defer replay validation in
 a planned inward multi-rank sweep. Direct callers set
 `FQ_MPS_DEFERRED_SWEEP=1` consistently on all ranks. The policy defaults

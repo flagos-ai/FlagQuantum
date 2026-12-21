@@ -100,7 +100,7 @@ def test_runs_respect_incoming_edges_and_center(
     order = range(12, 1, -1) if right else range(11)
     seen = []
 
-    def attempt(sites: list[torch.Tensor], *, right: bool, checks=None):
+    def attempt(sites: list[torch.Tensor], *, right: bool, checks=None, polar=False):
         assert checks is None
         seen.append((len(sites), right))
         return None if reject else (tuple(sites), torch.eye(64).unsqueeze(0))
@@ -336,7 +336,9 @@ def test_narrow_sweep_stops_at_shape_changes(
     order = range(len(widths))[::-1] if right else range(len(widths))
     seen = []
 
-    def reject(sites: list[torch.Tensor], *, right: bool, checks: object) -> None:
+    def reject(
+        sites: list[torch.Tensor], *, right: bool, checks: object, polar: bool
+    ) -> None:
         assert len({site.shape for site in sites}) == 1
         seen.append((sites[0].shape[1], len(sites)))
 
@@ -400,7 +402,7 @@ def test_width16_prefix_extension(monkeypatch, right):
     local = {i: torch.randn(1, 16, 2, 16, dtype=torch.complex64) for i in range(51)}
     lengths = []
 
-    def reject(sites, *, right, checks):
+    def reject(sites, *, right, checks, polar):
         lengths.append(len(sites))
 
     monkeypatch.setattr(sweep, "try_canonical_chain", reject)
@@ -451,3 +453,52 @@ def test_width16_extended_graph_guard(monkeypatch, right, length):
     assert chain.chain_replays() == 2
     for x, y in zip(copies, (*result[0], result[1]), strict=True):
         torch.testing.assert_close(x, y, atol=0, rtol=0)
+
+
+@pytest.mark.parametrize("right", [False, True])
+@pytest.mark.parametrize("width", [16, 32, 64])
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@torch.no_grad()
+def test_polar_prefix_reconstructs_weak_directions(
+    right: bool, width: int, device: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    generator = torch.Generator().manual_seed(81)
+    xs = [
+        torch.randn(1, width, 2, width, dtype=torch.complex64, generator=generator)
+        / width**0.5
+        for _ in range(3)
+    ]
+    xs[-1][..., -1] = xs[-1][..., -2] + 1e-5 * xs[-1][..., -1]
+    sites = [(x.transpose(1, 3) if right else x).to(device) for x in xs]
+    assert not chain._prefix_chain(sites, right=right).valid
+    result = chain._prefix_chain(sites, right=right, polar=True)
+    assert result.valid
+    canonical = result.sites.transpose(1, 3) if right else result.sites
+    transfer = result.transfer.mT if right else result.transfer
+    q = canonical.cdouble().reshape(3, 2 * width, width)
+    eye = torch.eye(width, device=device, dtype=q.dtype).expand(3, -1, -1)
+    torch.testing.assert_close(q.mH @ q, eye, rtol=0, atol=1e-6)
+
+    def contract(batch: torch.Tensor) -> torch.Tensor:
+        a, b, c = batch.cdouble().unbind()
+        return torch.einsum("aib,bjc,ckd->aijkd", a, b, c)
+
+    actual = contract(canonical.cpu()) @ transfer[0].cpu().cdouble()
+    expected = contract(torch.cat(xs))
+    assert torch.linalg.vector_norm(
+        actual - expected
+    ) <= 1e-6 * torch.linalg.vector_norm(expected)
+    for bad in (0.0, float("inf"), float("nan")):
+        broken = [sites[0], torch.full_like(sites[1], bad), sites[2]]
+        assert not chain._prefix_chain(broken, right=right, polar=True).valid
+    if device == "cuda":
+        for flag in ("SHARD_STREAMS", "CHAIN_GRAPHS", "FAST_SWEEP", "NARROW_SWEEP"):
+            monkeypatch.setenv("FQ_MPS_" + flag, "1")
+        cache = chain._ChainCache()
+        monkeypatch.setattr(chain, "_cache", cache)
+        assert chain.try_canonical_chain(sites, right=right) is None
+        assert chain.try_canonical_chain(sites, right=right, polar=True) is not None
+        assert len(cache.entries) == 2
+        assert chain.try_canonical_chain(broken, right=right, polar=True) is None

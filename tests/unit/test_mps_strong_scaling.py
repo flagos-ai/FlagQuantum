@@ -463,6 +463,7 @@ def test_fused_reports_require_shared_planned_exchange(mode):
         "long_sweep",
         "extended_prefix",
         "wide_prefix",
+        "polar_sweep",
         "expansion_buckets",
         "compact_gates",
         "edge_graphs",

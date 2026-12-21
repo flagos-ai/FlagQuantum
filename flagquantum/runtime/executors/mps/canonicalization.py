@@ -132,6 +132,7 @@ def _steps(
     wires: range,
     enabled: bool,
     checks: list[torch.Tensor] | None = None,
+    polar: bool = False,
 ) -> Iterator[tuple[int, tuple[torch.Tensor, torch.Tensor] | None, int]]:
     """Factor only local runs, after the preceding transfer has been consumed."""
     local = state.local_tensors
@@ -162,7 +163,10 @@ def _steps(
         size = max(1, len(run))
         result = (
             try_canonical_chain(
-                [local[w] for w in run], right=wires.step < 0, checks=checks
+                [local[w] for w in run],
+                right=wires.step < 0,
+                checks=checks,
+                polar=polar,
             )
             if size >= 2
             else None
@@ -217,6 +221,9 @@ def canonicalize_rank_owned_mps(
         gather_metrics=gather_metrics,
         phase_observer=phase_observer,
         checks=[] if deferred else None,
+        polar=expanded_controls
+        and fast_sweep_enabled()
+        and _opt_in_environment_flag("FQ_MPS_POLAR_SWEEP"),
     )
     if original is None or first.residual >= 0:
         return first
@@ -264,6 +271,7 @@ def _canonicalize_once(
     gather_metrics: Callable[[torch.Tensor], torch.Tensor] | None,
     phase_observer: Callable[[str], None] | None,
     checks: list[torch.Tensor] | None,
+    polar: bool = False,
 ) -> MPSCanonicalizationMetrics:
     if local_only and state.world_size != 1:
         raise ValueError("Local canonical metrics require a single rank")
@@ -283,9 +291,13 @@ def _canonicalize_once(
     # Include the incoming edge on either side of the local interval.
     # Internal steps of other shards cannot affect this rank.
     first, last = min(state.local_tensors), max(state.local_tensors)
-    grouped = inward and plan is not None and chain_enabled(_reference(state))
+    grouped = (
+        inward
+        and (plan is not None or (local_only and polar))
+        and chain_enabled(_reference(state))
+    )
     left_wires = range(max(0, first - 1), min(last + 1, left_stop))
-    for wire, ready, extra in _steps(state, left_wires, grouped, checks):
+    for wire, ready, extra in _steps(state, left_wires, grouped, checks, polar):
         messages, byte_count, temporary = _left_step(
             state,
             wire,
@@ -296,7 +308,7 @@ def _canonicalize_once(
         local_bytes += byte_count
         local_temporary = max(local_temporary, temporary + extra)
     right_wires = range(min(state.n_qubits - 1, last + 1), max(first - 1, target), -1)
-    for wire, ready, extra in _steps(state, right_wires, grouped, checks):
+    for wire, ready, extra in _steps(state, right_wires, grouped, checks, polar):
         messages, byte_count, temporary = _right_step(
             state,
             wire,
