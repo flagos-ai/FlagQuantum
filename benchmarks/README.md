@@ -1206,3 +1206,34 @@ commits label changes only on successful grouped splits. The audit replays
 label movement independently using logical wire indices. It reports a speed
 ratio only with a qualified GESVD anchor and a qualified FlagQuantum run.
 A missing comparison prevents a full-suite speedup.
+
+### Precision prefix retry
+
+The optional `flagquantum.simulation.mps.precision_prefix.run_precision_prefix`
+accepts a wire count, ordered pairs of wires and static complex matrices,
+a cap from 2 to 8, and a target device. Run under `torch.no_grad()`
+with mpmath installed. Inputs start in the all-zero state. Local balanced
+splits retain the prescribed width with zero numerical cutoff.
+
+The first two contiguous runs of pair gates and preceding single-site
+operators use host multiprecision. The host solver diagonalizes the
+smaller Gram matrix and measures projected column norms. The remainder
+uses the normal complex128 pair path. When the two resulting states
+disagree, the retry includes a third run if present, then increases
+precision up to 1536 digits. Failure to converge raises an exception.
+This check cannot detect shared suffix errors. Compare against the
+independent full-trajectory complex SVD reference before drawing
+accuracy conclusions.
+
+```bash
+python -m benchmarks.mps_precision_prefix random-results --device cpu
+python -m benchmarks.mps_precision_prefix random-results --audit
+python -m benchmarks.mps_precision_prefix controls --controls --device cpu
+python -m benchmarks.mps_precision_prefix controls --controls --audit
+```
+
+Use `--device cuda:0` for a CUDA suffix. The sweep inputs contain only
+one uninterrupted pair run, so their entire gate sequence runs on the
+host. Each measurement includes all retries, conversion, transfer, and
+state agreement checks. This is a one-shot precision diagnostic without
+a speed certification or a change to the default solver.
