@@ -159,7 +159,7 @@ internal solver and validation buffers. Disable grouping with
 For repeated CUDA forward passes, `--chain-graphs` enables
 `FQ_MPS_CHAIN_GRAPHS=1` with `--streams --inward --planned-exchange`.
 Only eligible groups on the default stream replay. Each host thread caches
-up to eight graphs keyed by device, group length, sweep direction and
+up to eight graphs keyed by device, bond width, group length, direction and
 choice of factorization strategy.
 Other groups use the existing checked solve. The first call warms up and
 captures the solve on a side stream. Each replay refreshes the input
@@ -179,6 +179,15 @@ are disabled by default. Use `--compare-fast-sweep` with the fixed suite,
 CUDA, `--check-cuquantum` and at least five repeats to alternate the
 two policies. The `fast_sweep` field records the request, including
 circuits that never reach an eligible site.
+
+Use `--narrow-sweep` with `--fast-sweep` to include equal-width groups
+of shape `(1, 16, 2, 16)` or `(1, 32, 2, 32)` alongside width 64.
+Set `FQ_MPS_NARROW_SWEEP=1` for direct executor calls with fast sweep
+enabled. The default is off. Groups retain the numerical checks and
+QR fallback. All widths share the eight-entry cache limit. The
+`narrow_sweep` field records the request, while `chain_replays` counts
+replays across all eligible widths. Use `--compare-narrow-sweep` with
+fast sweep on the fixed suite to compare `wide` and `narrow` in ABBA order.
 
 Use `--long-sweep` with `--fast-sweep` to raise the grouping limit from
 eight to twelve sites for planned inward CUDA execution. Planning and

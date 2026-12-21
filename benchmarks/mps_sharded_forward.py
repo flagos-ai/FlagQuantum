@@ -689,6 +689,7 @@ def measure(
             ),
             fast_sweep=_opt_in_environment_flag("FQ_MPS_FAST_SWEEP"),
             deferred_sweep=_opt_in_environment_flag("FQ_MPS_DEFERRED_SWEEP"),
+            narrow_sweep=_opt_in_environment_flag("FQ_MPS_NARROW_SWEEP"),
             long_sweep=_opt_in_environment_flag("FQ_MPS_LONG_SWEEP"),
             compact_gates=_opt_in_environment_flag("FQ_MPS_COMPACT_GATES"),
             edge_graphs=_opt_in_environment_flag("FQ_MPS_EDGE_GRAPHS"),
@@ -835,6 +836,16 @@ def main() -> None:
         "--long-sweep",
         action="store_true",
         help="Extend prefix sweeps to twelve sites.",
+    )
+    selection.add_argument(
+        "--compare-narrow-sweep",
+        action="store_true",
+        help="Compare narrow sweep policies on the fixed suite.",
+    )
+    parser.add_argument(
+        "--narrow-sweep",
+        action="store_true",
+        help="Group equal-width 16 and 32 bond sites during the prefix sweep.",
     )
     selection.add_argument(
         "--compare-compact-gates",
@@ -1073,6 +1084,7 @@ def main() -> None:
         ),
         (args.compare_fast_sweep, "fast_sweep", "serial", "prefix"),
         (args.compare_deferred_sweep, "deferred_sweep", "immediate", "deferred"),
+        (args.compare_narrow_sweep, "narrow_sweep", "wide", "narrow"),
         (args.compare_long_sweep, "long_sweep", "eight", "twelve"),
         (args.compare_compact_gates, "compact_gates", "wide", "reduced"),
         (args.compare_edge_graphs, "edge_graphs", "eager", "captured"),
@@ -1221,6 +1233,10 @@ def main() -> None:
         parser.error("--long-sweep requires --fast-sweep")
     if args.long_sweep:
         os.environ["FQ_MPS_LONG_SWEEP"] = "1"
+    if (args.narrow_sweep or args.compare_narrow_sweep) and not args.fast_sweep:
+        parser.error("--narrow-sweep requires --fast-sweep")
+    if args.narrow_sweep:
+        os.environ["FQ_MPS_NARROW_SWEEP"] = "1"
     if (
         args.compact_gates or args.compare_compact_gates
     ) and not args.controlled_projection:
@@ -1336,6 +1352,8 @@ def main() -> None:
                     modes["deferred_sweep"] = True
                 if args.long_sweep:
                     modes["long_sweep"] = True
+                if args.narrow_sweep:
+                    modes["narrow_sweep"] = True
                 if args.compact_gates:
                     modes["compact_gates"] = True
                 if args.edge_graphs:

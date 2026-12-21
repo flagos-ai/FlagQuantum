@@ -45,6 +45,7 @@ _OPTIONAL_MODES = (
     "controlled_projection",
     "fast_sweep",
     "deferred_sweep",
+    "narrow_sweep",
     "long_sweep",
     "compact_gates",
     "edge_graphs",

@@ -38,6 +38,7 @@ _SETTINGS = (
     "controlled_projection",
     "fast_sweep",
     "deferred_sweep",
+    "narrow_sweep",
     "long_sweep",
     "compact_gates",
     "edge_graphs",
@@ -87,6 +88,7 @@ def paired_regression(
     compare_controlled_projection: bool = False,
     compare_fast_sweep: bool = False,
     compare_deferred_sweep: bool = False,
+    compare_narrow_sweep: bool = False,
     compare_long_sweep: bool = False,
     compare_compact_gates: bool = False,
     compare_edge_graphs: bool = False,
@@ -114,6 +116,7 @@ def paired_regression(
             ("controlled_projection", compare_controlled_projection),
             ("fast_sweep", compare_fast_sweep),
             ("deferred_sweep", compare_deferred_sweep),
+            ("narrow_sweep", compare_narrow_sweep),
             ("long_sweep", compare_long_sweep),
             ("compact_gates", compare_compact_gates),
             ("edge_graphs", compare_edge_graphs),
@@ -200,6 +203,7 @@ def main() -> None:
     parser.add_argument("--compare-controlled-projection", action="store_true")
     parser.add_argument("--compare-fast-sweep", action="store_true")
     parser.add_argument("--compare-deferred-sweep", action="store_true")
+    parser.add_argument("--compare-narrow-sweep", action="store_true")
     parser.add_argument("--compare-long-sweep", action="store_true")
     parser.add_argument("--compare-compact-gates", action="store_true")
     parser.add_argument("--compare-edge-graphs", action="store_true")
@@ -225,6 +229,7 @@ def main() -> None:
         compare_controlled_projection=args.compare_controlled_projection,
         compare_fast_sweep=args.compare_fast_sweep,
         compare_deferred_sweep=args.compare_deferred_sweep,
+        compare_narrow_sweep=args.compare_narrow_sweep,
         compare_long_sweep=args.compare_long_sweep,
         compare_compact_gates=args.compare_compact_gates,
         compare_edge_graphs=args.compare_edge_graphs,

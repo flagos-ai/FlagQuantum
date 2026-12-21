@@ -154,6 +154,7 @@ def weak_series(
                     controlled_projection=row.get("controlled_projection", False),
                     fast_sweep=row.get("fast_sweep", False),
                     deferred_sweep=row.get("deferred_sweep", False),
+                    narrow_sweep=row.get("narrow_sweep", False),
                     long_sweep=row.get("long_sweep", False),
                     compact_gates=row.get("compact_gates", False),
                     edge_graphs=row.get("edge_graphs", False),

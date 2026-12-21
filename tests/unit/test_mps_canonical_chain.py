@@ -191,7 +191,7 @@ def test_chain_cache_is_thread_local_and_bounded(
         assert worker.submit(chain.chain_replays).result() == 0
     assert chain.chain_replays() == 7
     # No allocation or capture should occur for a new key after saturation.
-    keys = [(torch.device("cuda", index), 2, False) for index in range(8)]
+    keys = [(torch.device("cuda", index), 64, 2, False, False) for index in range(8)]
     monkeypatch.setattr(cache, "entries", dict.fromkeys(keys))
     sites = [torch.randn(1, 8, 2, 8, dtype=torch.complex64) for _ in range(2)]
     result = chain._replay(sites, False)
@@ -202,13 +202,14 @@ def test_chain_cache_is_thread_local_and_bounded(
 @pytest.mark.parametrize("right", [False, True])
 @pytest.mark.parametrize("length", [2, 5, 8, 9, 12])
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("width", [16, 32, 64])
 @torch.no_grad()
-def test_prefix_chain_matches_qr(right, length, device):
+def test_prefix_chain_matches_qr(right, length, device, width):
     if device == "cuda" and not torch.cuda.is_available():
         pytest.skip("requires CUDA")
     gen = torch.Generator().manual_seed(58)
     sites = [
-        (torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=gen) / 12)
+        (torch.randn(1, width, 2, width, dtype=torch.complex64, generator=gen) / 12)
         .to(device)
         .conj()
         for _ in range(length)
@@ -316,3 +317,59 @@ def test_extended_sweep_replay_boundary(monkeypatch, right):
         assert chain.try_canonical_chain(xs[:n], right=right) is not None
         assert chain.try_canonical_chain(xs[: n - 1] + [xs[0] * 0], right=right) is None
     assert chain.chain_replays() == 4
+
+
+@pytest.mark.parametrize("right", [False, True])
+def test_narrow_sweep_stops_at_shape_changes(
+    monkeypatch: pytest.MonkeyPatch, right: bool
+) -> None:
+    for mask in range(8):
+        for i, key in enumerate(
+            ("FQ_MPS_NARROW_SWEEP", "FQ_MPS_FAST_SWEEP", "FQ_MPS_CHAIN_GRAPHS")
+        ):
+            monkeypatch.setenv(key, str((mask >> i) & 1))
+        assert chain.chain_widths() == ((16, 32, 64) if mask == 7 else (64,))
+    widths = [16, 16, 32, 32, 32, 8, 8, 64, 64]
+    local = {
+        i: torch.randn(1, w, 2, w, dtype=torch.complex64) for i, w in enumerate(widths)
+    }
+    order = range(len(widths))[::-1] if right else range(len(widths))
+    seen = []
+
+    def reject(sites: list[torch.Tensor], *, right: bool, checks: object) -> None:
+        assert len({site.shape for site in sites}) == 1
+        seen.append((sites[0].shape[1], len(sites)))
+
+    monkeypatch.setattr(sweep, "try_canonical_chain", reject)
+    steps = list(sweep._steps(SimpleNamespace(local_tensors=local), order, True))
+    assert steps == [(wire, None, 0) for wire in order]
+    expected = [(16, 2), (32, 3), (64, 2)]
+    assert seen == (expected[::-1] if right else expected)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("right", [False, True])
+@torch.no_grad()
+def test_narrow_graph_width_isolation(
+    monkeypatch: pytest.MonkeyPatch, right: bool
+) -> None:
+    for flag in ("FAST_SWEEP", "CHAIN_GRAPHS", "SHARD_STREAMS", "NARROW_SWEEP"):
+        monkeypatch.setenv("FQ_MPS_" + flag, "1")
+    cache = chain._ChainCache()
+    monkeypatch.setattr(chain, "_cache", cache)
+    checks: list[torch.Tensor] = []
+    for width in (16, 64, 32, 16):
+        sites = [
+            torch.randn(1, width, 2, width, dtype=torch.complex64, device="cuda") / 12
+            for _ in range(3)
+        ]
+        actual = chain.try_canonical_chain(sites, right=right, checks=checks)
+        assert actual is not None
+        expected = chain._prefix_chain(sites, right=right)
+        torch.testing.assert_close(torch.cat(actual[0]), expected.sites)
+        torch.testing.assert_close(actual[1], expected.transfer)
+        assert (
+            chain.try_canonical_chain([*sites[:2], sites[2] * 0], right=right) is None
+        )
+    assert len(cache.entries) == 3 and chain.chain_replays() == 8
+    assert torch.stack(checks).all()

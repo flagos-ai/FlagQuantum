@@ -485,6 +485,13 @@ def _check(
         or (long_sweep and (cpu_diagnostic or not row.get("fast_sweep")))
     ):
         raise ValueError("Mismatched or unsupported long_sweep")
+    narrow_sweep = row.get("narrow_sweep", False)
+    if (
+        type(narrow_sweep) is not bool
+        or narrow_sweep is not baseline.get("narrow_sweep", False)
+        or (narrow_sweep and (cpu_diagnostic or not row.get("fast_sweep")))
+    ):
+        raise ValueError("Mismatched or unsupported narrow_sweep")
     compact_gates = row.get("compact_gates", False)
     if (
         type(compact_gates) is not bool
@@ -791,6 +798,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "controlled_projection",
         "fast_sweep",
         "deferred_sweep",
+        "narrow_sweep",
         "long_sweep",
         "compact_gates",
         "edge_graphs",

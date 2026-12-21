@@ -13,6 +13,7 @@ from ....simulation.kernels.dispatch import _opt_in_environment_flag
 from ....simulation.mps.canonical_chain import (
     chain_enabled,
     chain_limit,
+    chain_widths,
     fast_sweep_enabled,
     square_transfer,
     try_canonical_chain,
@@ -140,6 +141,7 @@ def _steps(
         return
     fast = fast_sweep_enabled()
     limit = chain_limit()
+    shapes = {(1, width, 2, width) for width in chain_widths()}
     offset = 0
     while offset < len(wires):
         first = wires[offset]
@@ -150,10 +152,11 @@ def _steps(
                 offset += 1
                 continue
         run = []
-        for wire in wires[offset : offset + limit]:
-            if wire not in local or local[wire].shape != (1, 64, 2, 64):
-                break
-            run.append(wire)
+        if first in local and (shape := local[first].shape) in shapes:
+            for wire in wires[offset : offset + limit]:
+                if wire not in local or local[wire].shape != shape:
+                    break
+                run.append(wire)
         size = max(1, len(run))
         result = (
             try_canonical_chain(

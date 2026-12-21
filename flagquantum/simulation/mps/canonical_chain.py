@@ -138,6 +138,13 @@ def fast_sweep_enabled() -> bool:
     )
 
 
+def chain_widths() -> tuple[int, ...]:
+    """Restrict narrow groups to the opt-in checked prefix sweep."""
+    if fast_sweep_enabled() and _opt_in_environment_flag("FQ_MPS_NARROW_SWEEP"):
+        return (16, 32, 64)
+    return (64,)
+
+
 def chain_limit() -> int:
     """Allow longer local runs only on the checked prefix path."""
     return (
@@ -188,7 +195,7 @@ class _ChainCache(local):
     """Use private storage per host thread, shared only on the default stream."""
 
     def __init__(self) -> None:
-        self.entries: dict[tuple[torch.device, int, bool, bool], _Entry] = {}
+        self.entries: dict[tuple[torch.device, int, int, bool, bool], _Entry] = {}
         self.streams: dict[torch.device, torch.cuda.Stream] = {}
         self.replays = 0
 
@@ -231,7 +238,7 @@ def _replay(
     sites: list[torch.Tensor], right: bool, checks: list[torch.Tensor] | None = None
 ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
     fast = fast_sweep_enabled()
-    key = (sites[0].device, len(sites), right, fast)
+    key = (sites[0].device, sites[0].shape[1], len(sites), right, fast)
     entry = _cache.entries.get(key)
     if entry is None:
         if len(_cache.entries) >= 8:
@@ -277,8 +284,10 @@ def try_canonical_chain(
     """Return independent factors. With checks, all outputs remain provisional."""
     if not 2 <= len(sites) <= chain_limit() or not chain_enabled(sites[0]):
         return None
+    if sites[0].ndim != 4 or (width := sites[0].shape[1]) not in chain_widths():
+        return None
     if any(
-        x.shape != (1, 64, 2, 64)
+        x.shape != (1, width, 2, width)
         or x.device != sites[0].device
         or x.dtype != torch.complex64
         or x.requires_grad

@@ -68,6 +68,7 @@ def reports(monkeypatch):
         {"stream_ordered": True},
         {"defer_sends": True},
         {"half_projection": True},
+        {"narrow_sweep": True},
         {"direct_p2p": True},
         {"packed_sites": True},
         {"bucket_graphs": True},
