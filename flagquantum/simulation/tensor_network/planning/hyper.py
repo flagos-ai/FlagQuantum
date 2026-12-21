@@ -37,6 +37,12 @@ from .oe import PathOptimizer
 from .optlib import _OPTLIB_DEFAULTS, _OPTLIB_FNS, HyperOptLib, register_hyper_optlib
 from .parallel import get_n_workers, parse_parallel_arg, should_nest
 from .partition import jitter, jitter_dict
+
+# Spawned workers import this module directly, bypassing the public API.
+from .pathfinders import compressed_greedy as compressed_greedy
+from .pathfinders import igraph as igraph
+from .pathfinders import kahypar as kahypar
+from .pathfinders import solvers as solvers
 from .pathfinders.greedy import trial_greedy
 from .pathfinders.labels import LABELS_AGGLOM_SPACE, LABELS_SPACE, labels_to_tree
 from .pathfinders.random import trial_random

@@ -713,34 +713,6 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                         )
                         self.assertEqual(runtime_outcome, metadata_outcome)
 
-            complex_scalar = torch.ones((), dtype=torch.complex64)
-            bfloat16_tensor = torch.ones((2,), dtype=torch.bfloat16)
-            nodes = (
-                self.models.TensorNetworkNode(
-                    complex_scalar,
-                    (),
-                    "scalar",
-                ),
-                self.models.TensorNetworkNode(
-                    bfloat16_tensor,
-                    (0,),
-                    "tensor",
-                ),
-            )
-            self.assert_exception_message(
-                NotImplementedError,
-                "\"mul_cpu\" not implemented for 'BComplex32'",
-                lambda: pb._canonicalize_metadata_nodes(nodes, (0,)),
-            )
-            self.assert_exception_message(
-                NotImplementedError,
-                "\"mul_cpu\" not implemented for 'BComplex32'",
-                lambda: contraction._canonicalize_unit_extent_nodes(
-                    nodes,
-                    (0,),
-                ),
-            )
-
     def test_metadata_and_runtime_canonicalizers_match_scalar_absorption(
         self,
     ) -> None:

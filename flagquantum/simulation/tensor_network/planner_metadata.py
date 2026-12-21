@@ -84,6 +84,9 @@ def _mul_dtype(
         return torch.promote_types(scalar_dtype, tensor_dtype)
     result_index = _MIXED_PROMOTION_ROWS[scalar_index][tensor_index]
     if result_index < 0:
+        # Before bcomplex32 was introduced, this pair promoted to complex64.
+        if not hasattr(torch, "bcomplex32"):
+            return torch.complex64
         raise NotImplementedError("\"mul_cpu\" not implemented for 'BComplex32'")
     return _MIXED_DTYPES[result_index]
 
