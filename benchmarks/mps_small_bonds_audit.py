@@ -161,6 +161,27 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     )
 
 
+def layer_swaps(case: Case, gates: list[Gate], count: int) -> int:
+    """Replay the matching boundary and allow only whole SWAP-run fallbacks."""
+    seen: set[int] = set()
+    possible = {0}
+    for wires, _ in gates:
+        if len(wires) == 1:
+            require(not seen or len(seen) == case.wires, "matching layer")
+            continue
+        require(len(wires) == 2, "matching pair")
+        if len(seen) < case.wires:
+            require(seen.isdisjoint(wires), "matching overlap")
+            seen.update(wires)
+            continue
+        distance = abs(wires[0] - wires[1])
+        if 3 <= distance <= 65:
+            for _direction in range(2):
+                possible |= {v + distance - 1 for v in possible}
+    require(type(count) is int and count > 0 and count in possible, "layer swaps")
+    return count
+
+
 def assess_double(
     case: Case, gates: list[Gate], ref: Sites, row: dict[str, Any], data: dict[str, Any]
 ) -> dict[str, Any]:
@@ -178,6 +199,8 @@ def assess_double(
         adjacent=0 if case.family == "random" else (case.wires - 1) * case.depth,
         cycles=case.wires - 5 if ring and case.cap > 4 else 0,
     )
+    if row.get("layer", False) and case.family == "random":
+        expected["swaps"] = layer_swaps(case, gates, row["counts"]["swaps"])
     require(row["counts"] == expected, "double routing")
     ideal = dense(case.wires, gates)
     norm = inner(ref, ref).real
@@ -233,6 +256,13 @@ def audit(directory: Path, *, double: bool = False) -> dict[str, Any]:
         json.loads(line) for line in (directory / "rows.jsonl").read_text().splitlines()
     ]
     require(len(raw) == len(PAIRS), "coverage")
+    layer = raw[0].get("layer", False)
+    require(
+        type(layer) is bool
+        and (double or not layer)
+        and all(r.get("layer", False) is layer for r in raw),
+        "layer policy",
+    )
     env = {
         key: raw[0][key]
         for key in (

@@ -157,3 +157,73 @@ def test_double_requires_matching_storage_and_anchor() -> None:
     outputs["fq"] = [zero.cfloat()] * case.wires
     with pytest.raises(ValueError, match="site"):
         assess_double(case, [], ref, row, dict(outputs=outputs))
+
+
+def test_matching_prefix_guard_and_route() -> None:
+    from flagquantum.core.ir.circuit import Instruction
+    from flagquantum.simulation.mps.controlled import matching_prefix
+    from benchmarks.mps_small_bonds_audit import layer_swaps
+
+    source, case = PAIRS[0]
+    gates = trial_gates(source)
+    seq = tuple(Instruction("prebuilt", w, matrix=m) for w, m in gates)
+    assert matching_prefix(seq, 10) == 15
+    assert matching_prefix(seq[:15], 10) is None
+    assert matching_prefix(seq[:11] + seq[10:], 10) is None
+    assert matching_prefix(seq[:11] + seq, 10) is None
+    assert matching_prefix(seq + (Instruction("x", (0,)),), 10) is None
+    assert layer_swaps(case, gates, 156) == 156
+    assert layer_swaps(case, gates, 153) == 153
+    for count in (True, 0, 1, 155, 157):
+        with pytest.raises(ValueError, match="layer swaps"):
+            layer_swaps(case, gates, count)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_layer_switch_is_scoped(monkeypatch: pytest.MonkeyPatch, enabled: bool) -> None:
+    import torch
+    import flagquantum as fq
+    from flagquantum.simulation.mps import entrypoints, svd_dispatch
+
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "auto")
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "1")
+    monkeypatch.setenv("FQ_MPS_DOUBLE_LAYER", str(int(enabled)))
+    monkeypatch.setattr(entrypoints, "_auto_enabled", lambda device: True)
+    circuit = fq.Circuit(6, dtype=torch.complex128)
+    for w in [(0, 3), (1, 4), (2, 5), (2, 4)]:
+        circuit.any(*w, matrix=torch.eye(4, dtype=torch.complex128), name="prebuilt")
+    flags = []
+
+    def record(*args, **kwargs):
+        flags.append(svd_dispatch._jacobi_dtype_enabled(torch.complex128))
+        if len(flags) == 4:
+            raise RuntimeError("stop")
+
+    monkeypatch.setattr(entrypoints.MPSState, "apply_two_remote", record)
+    with torch.no_grad(), pytest.raises(RuntimeError, match="stop"):
+        entrypoints.run_mps(circuit, max_bond=3)
+    assert flags == [False, False, False, enabled]
+    assert not svd_dispatch._jacobi_dtype_enabled(torch.complex128)
+
+
+@pytest.mark.parametrize("level", [90, 180, 360, None])
+def test_reference_escalation(
+    monkeypatch: pytest.MonkeyPatch, level: int | None
+) -> None:
+    import torch
+    from benchmarks import mps_layer_parity as layer
+
+    calls = []
+
+    def solve(case, gates, *, digits):
+        calls.append(digits)
+        x = torch.tensor([1, 0], dtype=torch.complex128)
+        if digits in (90, 180, 360) and digits != level:
+            x = x.flip(0)
+        return [x.reshape(1, 2, 1)]
+
+    monkeypatch.setattr(layer, "capped_sites", solve)
+    ref, digits = layer.reference(layer.PAIRS[0][1], [])
+    assert digits == (level or 360)
+    assert (ref is None) == (level is None)
+    assert calls == [d for d in (50, 90, 130, 180, 260, 360) if d <= digits]

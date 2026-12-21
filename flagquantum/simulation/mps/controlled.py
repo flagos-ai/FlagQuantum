@@ -192,6 +192,36 @@ def diagonal_cycle_closure(instructions: tuple[Instruction, ...], n: int) -> int
     return None
 
 
+def matching_prefix(instructions: tuple[Instruction, ...], n: int) -> int | None:
+    """Find a complete disjoint first pair layer in a static circuit."""
+    used: set[int] = set()
+    end = None
+    for i, gate in enumerate(instructions):
+        k = len(gate.wires)
+        if (
+            k not in (1, 2)
+            or gate.metadata
+            or gate.params
+            or gate.name != "prebuilt"
+            or not isinstance(gate.matrix, torch.Tensor)
+            or gate.matrix.layout != torch.strided
+            or gate.matrix.shape != (1 << k, 1 << k)
+            or not gate.matrix.is_complex()
+        ):
+            return None
+        if k == 1:
+            if used and end is None:
+                return None
+            continue
+        if end is None:
+            if used.intersection(gate.wires):
+                return None
+            used.update(gate.wires)
+            if len(used) == n:
+                end = i + 1
+    return end if end != len(instructions) else None
+
+
 def simple_pair_topology(instructions: tuple[Instruction, ...], n: int) -> bool:
     """Limit automatic double Jacobi to chains and diagonal endpoint cycles.
 

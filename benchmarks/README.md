@@ -1130,3 +1130,27 @@ requires the GESVD anchor and candidate to pass independent capped checks
 and the existing parity gates. Select the fastest qualified median.
 Missing comparisons preclude a full-suite speedup. Both reports are
 diagnostic and carry no historical certification or scaling credit.
+
+
+### Experimental matching-layer switch
+
+Add `--layer` to the double benchmark to test a library prefix before
+enabling Jacobi on static, prebuilt remote circuits. The standalone switch
+is `FQ_MPS_DOUBLE_LAYER=1` alongside the double auto settings above.
+The first contiguous pair layer must touch each wire exactly once.
+The library solver handles that layer. Subsequent eligible splits may
+use Triton. This heuristic does not guarantee numerical agreement.
+Leave it off for normal usage. The audit accepts whole-run SWAP fallbacks.
+
+Run the additional precision stress set separately. It uses 15 frozen
+random inputs at widths 8 through 12 with seed/cap pairs 933/3, 934/5
+and 935/7. Both policies are compared with the same capped reference.
+Reference disagreement triggers higher decimal precision without changing
+the accuracy tolerances. Failed and unresolved cases give a nonzero exit.
+
+```bash
+python -m benchmarks.mps_small_bonds layer-results --double --layer
+python -m benchmarks.mps_small_bonds_audit layer-results --double
+python -m benchmarks.mps_layer_parity extra
+python -m benchmarks.mps_layer_parity extra --audit
+```

@@ -24,7 +24,7 @@ from .models import CompiledMPSProgram
 from .one_site_dispatch import _apply_mps_one_site
 from .state import MPSState, _balanced_forward
 from .swap_reports import try_adjacent_run
-from .svd_dispatch import _jacobi_dtype_enabled
+from .svd_dispatch import _DOUBLE_JACOBI_SCOPE, _jacobi_dtype_enabled
 from .training_policy import _auto_enabled, _training_mode
 from .training_rotations import _training_rotations
 
@@ -627,6 +627,7 @@ def run_local_mps(
         if expand_controls or product_swaps or inactive or packed
         else exact_route(instructions, mps)
     )
+    double_start = mps._double_start
     consumed = 0
     warned_dense_fallback = False
     for position, operation in enumerate(program.operations):
@@ -637,6 +638,10 @@ def run_local_mps(
             group = tuple(i for i in group if i >= consumed)
             if not group:
                 continue
+        if double_start is not None and group[0] >= double_start:
+            # run_mps owns the outer token and restores it even on failure.
+            _DOUBLE_JACOBI_SCOPE.set(True)
+            double_start = None
         instruction = instructions[group[0]]
         if route is not None and group[0] == route.start:
             run_exact_route(instructions, mps, route)

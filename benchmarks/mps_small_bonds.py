@@ -144,6 +144,7 @@ def measure_double(directory: Path, source: Case, case: Case) -> dict[str, Any]:
     samples: dict[str, list[float]] = {key: [] for key in methods}
     errors = {}
     counts = {}
+    layer = os.getenv("FQ_MPS_DOUBLE_LAYER") == "1"
     for turn in range(-1, REPEATS + 1):
         offset = max(turn, 0) % len(methods)
         for method in methods[offset:] + methods[:offset]:
@@ -183,6 +184,7 @@ def measure_double(directory: Path, source: Case, case: Case) -> dict[str, Any]:
         gate_sha256=digest,
         dtype="complex128",
         counts=counts,
+        layer=layer,
         samples=samples,
         errors=errors,
         snapshot_sha256=hashlib.sha256(target.read_bytes()).hexdigest(),
@@ -195,8 +197,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--double", action="store_true")
+    parser.add_argument("--layer", action="store_true")
     args = parser.parse_args()
+    if args.layer and not args.double:
+        parser.error("--layer requires --double")
     configure()
+    if args.layer:
+        os.environ["FQ_MPS_DOUBLE_LAYER"] = "1"
     args.directory.mkdir(parents=True, exist_ok=False)
     with (args.directory / "rows.jsonl").open("x", encoding="utf-8") as stream:
         for source, case in PAIRS:
