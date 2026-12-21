@@ -133,6 +133,7 @@ def measure_double(
     *,
     roundoff: bool = False,
     product: bool = False,
+    guarded: bool = False,
 ) -> dict[str, Any]:
     """Time matched complex128 storage, using the frozen complex64 gate values."""
     import cuquantum
@@ -145,6 +146,12 @@ def measure_double(
         gate = matrix.to(device=device, dtype=torch.complex128).contiguous()
         circuit.any(*wires, matrix=gate, name="prebuilt")
         operands.append((list(wires), gate.reshape([2] * (2 * len(wires)))))
+    if guarded:
+        from flagquantum.simulation.mps.precision_guard import run_guarded_mps
+
+        if not product:
+            raise ValueError("Guarded trials require the product policy")
+    probes = []
     if product and roundoff:
         raise ValueError("Product rank requires zero numerical cutoff")
     os.environ["FQ_TRITON_MPS_JACOBI_DOUBLE"] = (
@@ -165,10 +172,15 @@ def measure_double(
             try:
                 if method == "fq":
                     start = stamp()
-                    state = run_mps(
-                        circuit, max_bond=case.cap, device=device, cutoff=0.0
-                    )
+                    if guarded:
+                        state, probe = run_guarded_mps(circuit, case.cap)
+                    else:
+                        state = run_mps(
+                            circuit, max_bond=case.cap, device=device, cutoff=0.0
+                        )
                     elapsed = stamp() - start
+                    if guarded:
+                        probes.append(vars(probe))
                     if turn < 0:
                         outputs[method] = [x[0].cpu() for x in state.tensors]
                         counts = dict(
@@ -201,6 +213,7 @@ def measure_double(
         layer=layer,
         roundoff=roundoff,
         product=product,
+        probes=probes,
         samples=samples,
         errors=errors,
         snapshot_sha256=hashlib.sha256(target.read_bytes()).hexdigest(),

@@ -1237,3 +1237,26 @@ one uninterrupted pair run, so their entire gate sequence runs on the
 host. Each measurement includes all retries, conversion, transfer, and
 state agreement checks. This is a one-shot precision diagnostic without
 a speed certification or a change to the default solver.
+
+### Guarded small-bond MPS forward
+
+Run on a free A800 with cuQuantum, PyTorch, NumPy and mpmath. Choose a
+fresh directory for capture. The audit can rebuild very high precision
+references on CPU and exits nonzero for incomplete comparisons.
+
+```bash
+python -m benchmarks.mps_roundoff guarded --product --guarded
+python -m benchmarks.mps_roundoff guarded --product --guarded --audit
+```
+
+This opt-in experiment covers one zero-input, static prebuilt complex128
+circuit under no-grad with balanced splitting and a bond cap from 2 to 8.
+A NumPy shadow evaluation perturbs singular values at a relative Frobenius
+scale of 1e-14. Its tensors are discarded. Infidelity above 2.5e-6 or
+squared-norm disagreement above 2.5e-5 triggers a high-precision host
+prefix followed by a normal suffix. Both return paths have zero numerical
+cutoff. The screen can miss errors shared by both trajectories and may
+trigger expensive unnecessary retries. The thresholds were developed on
+this grid. Keep independent accuracy checks and include all host work in
+timings. The audit checks the route across validation, warmup and seven
+timed samples. This experiment does not change the default backend.

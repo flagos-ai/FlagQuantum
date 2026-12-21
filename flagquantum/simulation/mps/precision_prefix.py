@@ -39,6 +39,40 @@ def _split(ctx: Any, x: Any, cap: int) -> tuple[Any, Any, list[Any]]:
     return left, right, [norms[j] for j in order]
 
 
+def _block_split(ctx: Any, x: Any, cap: int) -> tuple[Any, Any, list[Any]]:
+    """Separate disconnected rows and columns using exact zeros only."""
+    edges = [{j for j in range(x.cols) if x[i, j]} for i in range(x.rows)]
+    todo = {i for i, t in enumerate(edges) if t}
+    pieces = []
+    while todo:
+        rows = {min(todo)}
+        while True:
+            columns = set().union(*(edges[r] for r in rows))
+            expanded = {r for r in todo if edges[r] & columns}
+            if expanded == rows:
+                break
+            rows = expanded
+        if len(rows) == x.rows and len(columns) == x.cols:
+            return _split(ctx, x, cap)
+        todo -= rows
+        ix, iy = sorted(rows), sorted(columns)
+        block = ctx.matrix([[x[i, j] for j in iy] for i in ix])
+        factor, r, s = _split(ctx, block, cap)
+        pieces.extend((v, factor, r, ix, iy, j) for j, v in enumerate(s))
+    pieces.sort(key=lambda item: -item[0])
+    width = min(x.rows, x.cols)
+    rank = min(cap, width)
+    left = ctx.zeros(x.rows, rank)
+    right = ctx.zeros(rank, x.cols)
+    for k, (_, factor, r, ix, iy, j) in enumerate(pieces[:rank]):
+        for t, i in enumerate(ix):
+            left[i, k] = factor[t, j]
+        for t, i in enumerate(iy):
+            right[k, i] = r[j, t]
+    values = [v[0] for v in pieces] + [ctx.zero] * (width - len(pieces))
+    return left, right, values
+
+
 def _run(
     n: int, gates: Sequence[Gate], cap: int, end: int, digits: int, device: torch.device
 ) -> MPSState:
@@ -47,6 +81,8 @@ def _run(
     ctx = mp.clone()
     ctx.dps = digits
     sites = [[ctx.ones(1, 1), ctx.zeros(1, 1)] for _ in range(n)]
+    frames = [ctx.eye(2) for _ in range(n)]
+    free = set(range(n))
     records = []
     swaps = 0
     splits = 0
@@ -74,7 +110,7 @@ def _run(
         for j, block in enumerate(blocks):
             p, q = divmod(j, 2)
             x[p * rows : (p + 1) * rows, q * cols : (q + 1) * cols] = block
-        left, right, values = _split(ctx, x, cap)
+        left, right, values = _block_split(ctx, x, cap)
         sites[i] = [left[:rows, :], left[rows:, :]]
         sites[i + 1] = [right[:, :cols], right[:, cols:]]
         if len(values) > cap:
@@ -96,9 +132,39 @@ def _run(
         op = ctx.matrix(matrix.detach().cpu().tolist())
         if len(wires) == 1:
             i = wires[0]
+            op = op * frames[i]
+            if i in free:
+                length = ctx.norm(op[:, 0])
+                if not length:
+                    raise ValueError("Zero product input after a single-site gate")
+                u, v = op[0, 0] / length, op[1, 0] / length
+                frames[i] = ctx.matrix([[u, -ctx.conj(v)], [v, ctx.conj(u)]])
+                sites[i] = [length * a for a in sites[i]]
+                continue
+            frames[i] = ctx.eye(2)
             a, b = sites[i]
             sites[i] = [op[p, 0] * a + op[p, 1] * b for p in range(2)]
             continue
+        a, b = wires
+        # Fold local frames into the next physical operator. Routing SWAPs
+        # merely carry these frames along and restore the logical order.
+        basis = ctx.matrix(4, 4)
+        for j in range(4):
+            for k in range(4):
+                basis[j, k] = frames[a][j // 2, k // 2] * frames[b][j % 2, k % 2]
+        op = op * basis
+        if a in free and b in free:
+            # The only occupied input is |00>. Its Schmidt basis leaves
+            # exact structural zeros in later routing matrices.
+            u, s, v = ctx.svd_c(
+                ctx.matrix([[op[0, 0], op[1, 0]], [op[2, 0], op[3, 0]]])
+            )
+            frames[a], frames[b] = u, v.T
+            op = ctx.zeros(4, 4)
+            op[0, 0], op[3, 0] = s[0], s[1]
+        else:
+            frames[a], frames[b] = ctx.eye(2), ctx.eye(2)
+        free.difference_update(wires)
         lo, hi = sorted(wires)
         mid = (lo + hi) // 2
         route = (*range(lo, mid), *range(hi - 1, mid, -1))
@@ -107,6 +173,10 @@ def _run(
         pair(mid, op, wires[0] != lo)
         for i in reversed(route):
             pair(i)
+
+    for i, op in enumerate(frames):
+        a, b = sites[i]
+        sites[i] = [op[p, 0] * a + op[p, 1] * b for p in range(2)]
 
     def convert(site: list[Any]) -> torch.Tensor:
         data = [[[complex(v) for v in row] for row in a.tolist()] for a in site]

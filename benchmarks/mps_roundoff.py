@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import statistics
 from pathlib import Path
 from typing import Any
@@ -15,16 +16,22 @@ import torch
 from benchmarks.mps_forward_parity import Gate
 from benchmarks.mps_layer_parity import PAIRS, reference
 from benchmarks.mps_prefix_audit import configure
-from benchmarks.mps_small_bonds import PAIRS as GRID, measure_double
+from benchmarks.mps_small_bonds import PAIRS as GRID
+from benchmarks.mps_small_bonds import measure_double
 
 
-def capture(folder: Path, *, product: bool = False) -> None:
+def capture(folder: Path, *, product: bool = False, guarded: bool = False) -> None:
     configure()
     folder.mkdir()
     with (folder / "rows.jsonl").open("x") as stream:
         for source, case in PAIRS + GRID:
             row = measure_double(
-                folder, source, case, roundoff=not product, product=product
+                folder,
+                source,
+                case,
+                roundoff=not product,
+                product=product,
+                guarded=guarded,
             )
             stream.write(json.dumps(row, allow_nan=False) + "\n")
             stream.flush()
@@ -41,15 +48,15 @@ def product_count(n: int, cap: int, gates: list[Gate]) -> int:
     def split(i: int, swap: bool) -> None:
         nonlocal reductions
         a, b = labels[i : i + 2]
-        l, k, r = widths[i : i + 3]
-        full = min(cap, 2 * l, 2 * r)
+        left_dim, k, r = widths[i : i + 3]
+        full = min(cap, 2 * left_dim, 2 * r)
         rank = full
         if swap:
             labels[i : i + 2] = [b, a]
             if a not in used:
                 rank = min(rank, r)
             if b not in used:
-                rank = min(rank, l)
+                rank = min(rank, left_dim)
             if a not in used and b not in used:
                 rank = min(rank, k)
         else:
@@ -71,7 +78,46 @@ def product_count(n: int, cap: int, gates: list[Gate]) -> int:
     return reductions
 
 
-def audit(folder: Path, *, product: bool = False) -> dict[str, Any]:
+def guard_route(probes: list[dict[str, Any]], gates: list[Gate]) -> int:
+    """Replay the decision for validation, warmup and every timed sample."""
+    from benchmarks.mps_small_bonds import REPEATS
+    from benchmarks.mps_small_bonds_audit import require
+
+    require(len(probes) == REPEATS + 2, "probe coverage")
+    ends = [
+        i
+        for i in range(1, len(gates))
+        if len(gates[i - 1][0]) == 2 and len(gates[i][0]) == 1
+    ]
+    ends.extend([len(gates)] * 3)
+    for probe in probes:
+        errors = (probe["infidelity"], probe["norm_delta"])
+        require(
+            all(type(e) is float and math.isfinite(e) and e >= 0 for e in errors),
+            "probe values",
+        )
+        retry = errors[0] > 2.5e-6 or errors[1] > 2.5e-5
+        end, digits = probe["prefix"], probe["digits"]
+        require(type(end) is int and type(digits) is int, "retry fields")
+        if retry:
+            require(
+                end in ends[1:3]
+                and digits
+                in ((96,) if end == ends[1] != ends[2] else (96, 192, 384, 768, 1536)),
+                "retry route",
+            )
+        else:
+            require(end == digits == 0, "fast route")
+        require(
+            (end, digits) == (probes[0]["prefix"], probes[0]["digits"]),
+            "unstable route",
+        )
+    return probes[0]["prefix"]
+
+
+def audit(
+    folder: Path, *, product: bool = False, guarded: bool = False
+) -> dict[str, Any]:
     from benchmarks.mps_balanced_reference import checked_sites
     from benchmarks.mps_forward_parity import (
         DRIVERS,
@@ -79,9 +125,9 @@ def audit(folder: Path, *, product: bool = False) -> dict[str, Any]:
         NORM_TOL,
         dense,
         fidelity,
+        gate_digest,
         inner,
         qualifies,
-        gate_digest,
     )
     from benchmarks.mps_frozen_inputs import trial_gates
     from benchmarks.mps_ring_audit import metric
@@ -128,10 +174,13 @@ def audit(folder: Path, *, product: bool = False) -> dict[str, Any]:
             and set(data["outputs"]) == set(row["samples"]) == methods,
             "methods",
         )
+        probes = row.get("probes", [])
+        require((product and bool(probes)) if guarded else probes == [], "guard policy")
+        retry = guard_route(probes, gates) if guarded else 0
         if case.family == "random":
             lengths = [
                 abs(w[0] - w[1]) - 1
-                for w, _ in gates
+                for w, _ in gates[retry:]
                 if len(w) == 2 and abs(w[0] - w[1]) >= 3
             ]
             count = row["counts"]["swaps"]
@@ -139,7 +188,7 @@ def audit(folder: Path, *, product: bool = False) -> dict[str, Any]:
         if product:
             expected = (
                 product_count(case.wires, case.cap, gates)
-                if case.family == "random"
+                if case.family == "random" and not retry
                 else 0
             )
             require(
@@ -152,6 +201,8 @@ def audit(folder: Path, *, product: bool = False) -> dict[str, Any]:
             passed=False,
             medians_ms={k: latency(v) for k, v in row["samples"].items()},
         )
+        if guarded:
+            result["guard"] = probes[0]
         rows.append(result)
         if (source, case) in PAIRS:
             ref, digits = reference(case, gates)
@@ -207,13 +258,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--product", action="store_true")
+    parser.add_argument("--guarded", action="store_true")
     parser.add_argument("--audit", action="store_true")
     args = parser.parse_args()
+    if args.guarded and not args.product:
+        parser.error("--guarded requires --product")
     if args.audit:
         torch.set_num_threads(1)
-        report = audit(args.folder, product=args.product)
+        report = audit(args.folder, product=args.product, guarded=args.guarded)
         print(json.dumps(report, allow_nan=False, indent=2))
         if not report["passed"]:
             raise SystemExit(1)
     else:
-        capture(args.folder, product=args.product)
+        capture(args.folder, product=args.product, guarded=args.guarded)

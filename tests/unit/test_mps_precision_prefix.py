@@ -113,3 +113,69 @@ def test_failed_capture_cannot_pass(tmp_path, monkeypatch):
     torch.save(data, f)
     with pytest.raises(ValueError, match="identity"):
         bench.audit(tmp_path)
+
+
+@pytest.mark.parametrize("transpose", [False, True])
+def test_disconnected_spectrum(transpose):
+    import mpmath
+
+    ctx = mpmath.mp.clone()
+    ctx.dps = 80
+    x = ctx.zeros(6, 5)
+    x[0, 2], x[2, 2], x[1, 1], x[3, 0] = 3j, 4, 7, ctx.mpf("1e-20")
+    if transpose:
+        x = x.H
+    for cap in (2, 5):
+        a, b, s = p._block_split(ctx, x, cap)
+        assert ctx.almosteq(s[0], 7) and ctx.almosteq(s[1], 5)
+        assert s[2] and s[3:] == [0, 0]
+        assert ctx.norm(a * b - x) <= ctx.mpf("1.01e-20" if cap == 2 else "1e-70")
+    a, b, s = p._block_split(ctx, ctx.zeros(4, 3), 2)
+    assert not ctx.norm(a * b) and s == [0] * 3
+
+
+@torch.no_grad()
+def test_guard_reuses_or_recovers(monkeypatch):
+    import flagquantum as fq
+    from flagquantum.simulation.mps import precision_guard as guard
+
+    circuit = fq.Circuit(4, dtype=torch.complex128)
+    gate = torch.eye(4, dtype=torch.complex128)
+    gate[3, 0] = 1e-20j
+    gates = [
+        ((3,), torch.tensor([[2, 1], [0, 1j]], dtype=torch.complex128)),
+        ((3, 0), gate),
+    ]
+    for w, m in gates:
+        circuit.any(*w, matrix=m, name="prebuilt")
+    original = guard.run_mps(circuit, max_bond=3, cutoff=0.0)
+    monkeypatch.setattr(guard, "run_mps", lambda *a, **kw: original)
+    state, report = guard.run_guarded_mps(circuit, 3)
+    assert state is original and report.prefix == 0
+    monkeypatch.setattr(guard, "_probe", lambda *args: (0.0, 3e-5))
+    state, report = guard.run_guarded_mps(circuit, 3)
+    assert state is not original and report.prefix == 2 and report.digits == 96
+    torch.testing.assert_close(
+        flatten([a[0] for a in state.tensors]), dense(4, gates), atol=1e-32, rtol=1e-13
+    )
+    for cap in (1, 9, True):
+        with pytest.raises(ValueError):
+            guard.run_guarded_mps(circuit, cap)
+
+
+def test_route_audit():
+    from benchmarks.mps_roundoff import guard_route
+    from benchmarks.mps_small_bonds import REPEATS
+
+    gates = [((0, 1), torch.eye(4)), ((0,), torch.eye(2))] * 3
+    fast = dict(infidelity=0.0, norm_delta=0.0, prefix=0, digits=0)
+    retry = dict(fast, infidelity=1e-4, prefix=3, digits=96)
+    reports = [retry] * (REPEATS + 2)
+    assert guard_route(reports, gates) == 3
+    for invalid in (
+        reports[:-1],
+        reports[:-1] + [fast],
+        [dict(retry, prefix=1)] * len(reports),
+    ):
+        with pytest.raises(ValueError):
+            guard_route(invalid, gates)
