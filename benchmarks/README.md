@@ -1475,3 +1475,22 @@ cycle and a second NetworkState for the remaining gates. The audit checks
 the untruncated transformed state against the original dense state and
 measures each capped result against the original capped reference.
 These alternate preparations do not enter the fixed-input speed score.
+
+### Accuracy of staged MPS prefixes
+
+Run on one CUDA device with cuTensorNet, then audit on CPU with mpmath.
+Use a fresh output directory. The high precision reference can take a long time.
+
+```bash
+python -m benchmarks.mps_product_stages trial
+python -m benchmarks.mps_product_stages_audit trial > results.json
+```
+
+The 15 frozen random circuits and their conjugates use complex128 arithmetic
+on the original stored gate values. The original and Schmidt preparations
+use zero cutoff. Explicit SWAPs route early gates until a bond can reach
+the requested cap. At each increase of the global bound, a new NetworkState
+continues from the previous MPS. The floor control keeps native routing and
+uses an absolute cutoff of 1e-14. Inspect driver errors alongside overlaps
+and squared norms. These are alternative accuracy diagnostics only. They
+do not contribute timings or replace the fixed protocol.
