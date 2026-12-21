@@ -25,7 +25,12 @@ from benchmarks.mps_forward_parity import (
     qualifies,
 )
 from benchmarks.mps_layer_parity import reference as random_ref
-from benchmarks.mps_mutable_forward import schedule, variants
+from benchmarks.mps_mutable_forward import (
+    control_cases,
+    control_spec,
+    schedule,
+    variants,
+)
 from benchmarks.mps_ring_audit import metric
 from benchmarks.mps_roundoff import GRID, PAIRS, guard_route
 from benchmarks.mps_small_bonds_audit import latency, require
@@ -194,11 +199,20 @@ def check_policy(data, inputs, early_check):
     require(data["suffix_pending"] is pending, "lazy suffix")
 
 
-def audit(folder, reference=None, *, early_check=False, routed=False, retry_interval=1):
+def audit(
+    folder,
+    reference=None,
+    *,
+    early_check=False,
+    routed=False,
+    retry_interval=1,
+    controls=False,
+):
     raw = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
     ]
-    require(len(raw) == len(PAIRS + GRID), "coverage")
+    cases = control_cases() if controls else PAIRS + GRID
+    require(len(raw) == len(cases), "coverage")
     env = {
         k: raw[0][k]
         for k in (
@@ -215,7 +229,7 @@ def audit(folder, reference=None, *, early_check=False, routed=False, retry_inte
     )
     jobs = []
     rows = []
-    for (source, case), row in zip(PAIRS + GRID, raw, strict=True):
+    for (source, case), row in zip(cases, raw, strict=True):
         require(
             row["name"] == case.name and all(row[k] == v for k, v in env.items()),
             "run identity",
@@ -225,6 +239,10 @@ def audit(folder, reference=None, *, early_check=False, routed=False, retry_inte
         data = torch.load(io.BytesIO(blob), weights_only=True, map_location="cpu")
         require(data["errors"] == row["errors"], "errors")
         inputs = variants(source)
+        require(
+            data.get("control", {}) == (control_spec(case, inputs) if controls else {}),
+            "control protocol",
+        )
         require(data.get("routed", False) is routed, "routed precision")
         interval = data.get("retry_interval", 1)
         require(
@@ -294,7 +312,9 @@ def audit(folder, reference=None, *, early_check=False, routed=False, retry_inte
         retry_interval=retry_interval,
         jobs=jobs,
         rows=rows,
-        strict_speedup=mean,
+        strict_speedup=None if controls else mean,
+        control_speedup=mean if controls else None,
+        controls=controls,
         release_gate_allowed=False,
     )
 
@@ -306,13 +326,15 @@ if __name__ == "__main__":
     parser.add_argument("--early-check", action="store_true")
     parser.add_argument("--routed", action="store_true")
     parser.add_argument("--retry-interval", type=int, default=1)
+    parser.add_argument("--controls", action="store_true")
     args = parser.parse_args()
     result = audit(
         args.folder,
         early_check=args.early_check,
         routed=args.routed,
         retry_interval=args.retry_interval,
+        controls=args.controls,
     )
     print(json.dumps(result, allow_nan=False))
-    if (result["strict_speedup"] or 0) < 1.5:
+    if (result["control_speedup" if args.controls else "strict_speedup"] or 0) < 1.5:
         raise SystemExit(1)

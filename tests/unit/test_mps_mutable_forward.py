@@ -222,3 +222,79 @@ def test_frame_preserves_zero_input_state():
     ops = [((i,), torch.eye(2, dtype=torch.complex128)) for i in range(3)]
     with pytest.raises(ValueError, match="disjoint"):
         schmidt(3, ops + [((0, 1), torch.eye(4, dtype=torch.complex128))] * 2)
+
+
+def test_control_inputs_require_both_cycle_proofs():
+    from benchmarks.mps_mutable_forward import control_cases, control_spec
+
+    cases = control_cases()
+    assert len(cases) == 8
+    for source, case in cases:
+        base, other = variants(source)
+        spec = control_spec(case, (base, other))
+        if case.family == "random":
+            assert spec == dict(kind="absolute-floor", cutoff=1e-14, stop=None)
+        else:
+            assert spec == dict(kind="cycle", cutoff=None, stop=24)
+            with pytest.raises(ValueError, match="cycle"):
+                control_spec(case, (base, other[:23]))
+
+
+def test_cycle_handoff_uses_current_prefix_and_unmodified_suffix(monkeypatch):
+    from benchmarks import mps_mutable_forward as m
+
+    case = Case("qaoa", 3, 2, 6)
+    seen = []
+    current = torch.ones(2, 1, dtype=torch.complex128)
+
+    class Prefix:
+        def update_tensor_operator(self, i, matrix, *, unitary):
+            assert i == 9 and unitary
+            current.copy_(matrix[:, :1])
+
+        def compute_output_state(self):
+            return [current, current.view(1, 2, 1), current.T]
+
+    def suffix(c, ops, driver, check, *, initial, double):
+        assert c == case and driver == "gesvd" and check and double
+        assert len(ops) == 1 and ops[0][0] == [2]
+        assert torch.equal(ops[0][1], torch.eye(2))
+        assert all(x.shape == (1, 2, 1) for x in initial)
+        seen.append(initial)
+        return 0, initial
+
+    monkeypatch.setattr(m, "run_cuquantum", suffix)
+    for i in (1, -1):
+        ops = [((0,), i * torch.eye(2)), ((2,), torch.eye(2))]
+        assert m.cycle_update(Prefix(), [9], ops, case, "gesvd", 1) is seen[-1]
+    assert seen[0][0][0, 0, 0] == 1
+    assert seen[1][0][0, 0, 0] == -1
+
+
+@pytest.mark.parametrize("controls", [True, False])
+def test_control_protocol_mismatch_precedes_scoring(tmp_path, monkeypatch, controls):
+    import hashlib
+    import json
+
+    from benchmarks import mps_mutable_audit as audit
+
+    source, case = audit.control_cases()[0]
+    monkeypatch.setattr(audit, "control_cases", lambda: ((source, case),))
+    monkeypatch.setattr(audit, "PAIRS", ((source, case),))
+    monkeypatch.setattr(audit, "GRID", ())
+    blob = tmp_path / (case.name + ".pt")
+    spec = {} if controls else audit.control_spec(case, variants(source))
+    torch.save(dict(errors={}, control=spec), blob)
+    row = dict(
+        name=case.name,
+        errors={},
+        sha256=hashlib.sha256(blob.read_bytes()).hexdigest(),
+        host_token="host",
+        device_token="device",
+        device_model="NVIDIA A800",
+        torch_version="test",
+        cuquantum="test",
+    )
+    (tmp_path / "rows.jsonl").write_text(json.dumps(row))
+    with pytest.raises(ValueError, match="control protocol"):
+        audit.audit(tmp_path, controls=controls)

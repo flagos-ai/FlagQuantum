@@ -1580,3 +1580,27 @@ nonunique truncation at a tied singular value. Audit every saved
 output against the independent same-cap reference, including replays
 that pass the trajectory check. See test_mps_graph_parity.py for a
 plan that leaves and reenters the symmetric class.
+
+### Timed controls for the eight missing resident comparisons
+
+Use a new directory on a single idle GPU. The controls run the eight
+configurations listed in mps_frame_diagnostic.CASES, each with both
+operand sets. Run the audit on a host with the reference dependencies.
+
+```bash
+python -m benchmarks.mps_mutable_forward controls --controls --early-check --routed --retry-interval 11
+python -m benchmarks.mps_mutable_audit controls --controls --early-check --routed --retry-interval 11
+```
+
+For the four random circuits the three NetworkState drivers use an
+absolute cutoff of 1e-14. For the four QAOA circuits both input variants
+must prove a rank-four bound at the same diagonal cycle closure. The
+resident prefix uses cap four. Each call refreshes that prefix and pays
+for cloning its state, registering a fresh suffix at the requested cap,
+computing and cloning the result, and releasing the suffix. The QAOA
+cutoff remains zero. Input preparation, prefix eligibility and snapshot
+transfers are outside the timer. The graph and guard follow the standard
+resident protocol. These controls change the baseline execution policy.
+The audit checks the per-case protocol against both input sequences,
+reports control_speedup separately, leaves strict_speedup unset and
+disallows release scoring. Keep the fixed protocol results visible.

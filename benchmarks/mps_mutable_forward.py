@@ -7,13 +7,20 @@ import hashlib
 import json
 import os
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 
 import torch
 
 import flagquantum as fq
 from benchmarks.mps_dual_graph import METHODS, DualGraph, configure
-from benchmarks.mps_forward_parity import DRIVERS, gate_digest, stamp
+from benchmarks.mps_forward_parity import (
+    DRIVERS,
+    cycle_stop,
+    gate_digest,
+    run_cuquantum,
+    stamp,
+)
 from benchmarks.mps_frozen_inputs import trial_gates
 from benchmarks.mps_roundoff import GRID, PAIRS
 from benchmarks.mps_sharded_forward import _rank_identity
@@ -26,7 +33,26 @@ def variants(source):
     return base, [(w, m.conj_physical()) for w, m in base]
 
 
-def network(stack, case, driver, operands):
+def control_spec(case, inputs):
+    """Keep the diagnostic distinct from fixed-cap, zero-cutoff scores."""
+    if case.family == "random":
+        return dict(kind="absolute-floor", cutoff=1e-14, stop=None)
+    stops = [cycle_stop(case, gates) for gates in inputs]
+    if len(stops) != 2 or stops[0] is None or stops[0] != stops[1]:
+        raise ValueError("Expected matching proven diagonal cycle prefixes")
+    return dict(kind="cycle", cutoff=None, stop=stops[0])
+
+
+def control_cases():
+    from benchmarks.mps_frame_diagnostic import CASES
+
+    pairs = tuple(pair for pair in PAIRS + GRID if pair[1].name in CASES)
+    if tuple(c.name for _, c in pairs) != CASES:
+        raise ValueError("Control coverage changed")
+    return pairs
+
+
+def network(stack, case, driver, operands, *, cutoff=None):
     from cuquantum import tensornet
     from cuquantum.tensornet.experimental import MPSConfig, NetworkState
 
@@ -43,7 +69,7 @@ def network(stack, case, driver, operands):
             max_extent=case.cap,
             algorithm=driver,
             canonical_center=None,
-            abs_cutoff=None,
+            abs_cutoff=cutoff,
             rel_cutoff=None,
             discarded_weight_cutoff=None,
         ),
@@ -66,6 +92,24 @@ def update(net, ids, operands):
     return net.compute_output_state()
 
 
+def cycle_update(net, ids, operands, case, driver, stop):
+    """Charge prefix refresh, handoff, suffix construction, solve and release."""
+    prefix = update(net, ids, operands[:stop])
+    sites = [
+        x.reshape(1 if i == 0 else x.shape[0], 2, -1).clone()
+        for i, x in enumerate(prefix)
+    ]
+    _, result = run_cuquantum(
+        case,
+        [(list(w), m) for w, m in operands[stop:]],
+        driver,
+        True,
+        initial=sites,
+        double=True,
+    )
+    return result
+
+
 def schedule():
     for j in range(REPEATS + 1):
         for variant in (0, 1):
@@ -75,12 +119,22 @@ def schedule():
 
 @torch.no_grad()
 def capture_case(
-    folder, source, case, *, early_check=False, routed=False, retry_interval=1
+    folder,
+    source,
+    case,
+    *,
+    early_check=False,
+    routed=False,
+    retry_interval=1,
+    controls=False,
 ):
     import cuquantum
 
     device = torch.device("cuda:0")
     inputs = variants(source)
+    spec = control_spec(case, inputs) if controls else {}
+    stop = spec.get("stop")
+    network_case = replace(case, cap=4) if stop else case
     circuits = []
     ops = []
     for gates in inputs:
@@ -110,7 +164,9 @@ def capture_case(
                         routed=routed,
                     )
                 else:
-                    nets[k] = network(stack, case, k, ops[1])
+                    nets[k] = network(
+                        stack, network_case, k, ops[1][:stop], cutoff=spec.get("cutoff")
+                    )
                 builds[k] = stamp() - t
             except (RuntimeError, ValueError, TypeError) as e:
                 errors[k] = str(e)
@@ -121,7 +177,11 @@ def capture_case(
                 try:
                     start = stamp()
                     if k in DRIVERS:
-                        out = update(*nets[k], ops[v])
+                        out = (
+                            cycle_update(*nets[k], ops[v], case, k, stop)
+                            if stop
+                            else update(*nets[k], ops[v])
+                        )
                         elapsed = stamp() - start
                         sites = [
                             x.reshape(1 if i == 0 else x.shape[0], 2, -1).cpu()
@@ -155,6 +215,7 @@ def capture_case(
             records=records,
             errors=errors,
             builds=builds,
+            control=spec,
             retry_interval=retry_interval,
             early_check=early_check,
             routed=routed,
@@ -172,14 +233,16 @@ def capture_case(
     )
 
 
-def capture(folder, *, early_check=False, routed=False, retry_interval=1):
+def capture(
+    folder, *, early_check=False, routed=False, retry_interval=1, controls=False
+):
     if type(retry_interval) is not int or retry_interval < 1:
         raise ValueError("Expected positive retry interval")
     configure()
     os.environ.update(FQ_MPS_PRODUCT_SWAP_RANK="1", FQ_TRITON_MPS_JACOBI_DOUBLE="1")
     folder.mkdir()
     with (folder / "rows.jsonl").open("x") as f:
-        for source, case in PAIRS + GRID:
+        for source, case in (control_cases() if controls else PAIRS + GRID):
             row = capture_case(
                 folder,
                 source,
@@ -187,6 +250,7 @@ def capture(folder, *, early_check=False, routed=False, retry_interval=1):
                 early_check=early_check,
                 routed=routed,
                 retry_interval=retry_interval,
+                controls=controls,
             )
             f.write(json.dumps(row) + "\n")
             f.flush()
@@ -199,10 +263,12 @@ if __name__ == "__main__":
     parser.add_argument("--early-check", action="store_true")
     parser.add_argument("--routed", action="store_true")
     parser.add_argument("--retry-interval", type=int, default=1)
+    parser.add_argument("--controls", action="store_true")
     args = parser.parse_args()
     capture(
         args.folder,
         early_check=args.early_check,
         routed=args.routed,
         retry_interval=args.retry_interval,
+        controls=args.controls,
     )
