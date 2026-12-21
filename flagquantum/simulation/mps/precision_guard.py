@@ -78,7 +78,12 @@ def _shadow(gates: list[Gate], n: int, cap: int) -> list[Any]:
 
 
 def _simulate(
-    gates: list[Gate], sites: list[Any], cap: int, *, perturb: bool
+    gates: list[Gate],
+    sites: list[Any],
+    cap: int,
+    *,
+    perturb: bool,
+    splits: list[tuple[int, int, int, bool, float]] | None = None,
 ) -> list[Any]:
     """Advance host diagnostics in physical-first layout, replacing site entries."""
     import numpy as np
@@ -94,6 +99,9 @@ def _simulate(
         x = pair.transpose(0, 2, 1, 3).reshape(2 * left_dim, 2 * r)
         u, s, v = np.linalg.svd(x, full_matrices=False)
         rank = min(len(s), cap)
+        if splits is not None:
+            tail = float(s[rank:] @ s[rank:])
+            splits.append((i, len(s), rank, op is None, tail))
         # This deliberate perturbation never enters the returned tensors.
         kept = s[:rank]
         if perturb:
