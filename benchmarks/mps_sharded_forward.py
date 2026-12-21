@@ -1335,12 +1335,8 @@ def main() -> None:
         os.environ["FQ_MPS_GROUPED_RESIDUAL"] = "1"
     if args.reuse_forward_schedule and not args.planned_exchange:
         parser.error("--reuse-forward-schedule requires --planned-exchange")
-    if args.packed_forward_reports and (
-        not args.fused_report or args.reuse_forward_reports
-    ):
-        parser.error(
-            "--packed-forward-reports requires --fused-report and excludes --reuse-forward-reports"
-        )
+    if args.packed_forward_reports and not args.fused_report:
+        parser.error("--packed-forward-reports requires --fused-report")
     if args.reuse_forward_reports and not args.fused_report:
         parser.error("--reuse-forward-reports requires --fused-report")
     if args.fused_report:
@@ -1684,7 +1680,10 @@ def main() -> None:
                     (
                         _forward_report_stats(packed=True)
                         if args.packed_forward_reports
-                        else _reuse_forward_reports()
+                        else nullcontext()
+                    ),
+                    (
+                        _reuse_forward_reports()
                         if args.reuse_forward_reports
                         else nullcontext()
                     ),

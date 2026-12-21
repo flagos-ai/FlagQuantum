@@ -714,7 +714,7 @@ def _check(
     if (
         type(packed) is not bool
         or packed is not baseline.get("packed_forward_reports", False)
-        or (packed and (reuse or not fused))
+        or (packed and not fused)
     ):
         raise ValueError("Mismatched or unsupported packed_forward_reports")
     schedule = row.get("reuse_forward_schedule", False)

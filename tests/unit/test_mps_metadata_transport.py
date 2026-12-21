@@ -280,3 +280,60 @@ def test_report_reuse_always_gathers_current_metric_bits_and_tail(
             records[0][2][0].clear()
         assert (decoder.calls, decoder.hits) == (5, 2)
     assert len(transfers) == (10 if capacity == 8 else 5)
+
+
+@pytest.mark.parametrize("capacity", [8, 512])
+def test_packed_decoder_compares_overflow_and_preserves_live_metrics(
+    monkeypatch, capacity
+):
+    monkeypatch.setattr(metadata_transport.dist, "get_world_size", lambda: 1)
+    transfers = []
+
+    def gather(table, packet, *, contiguous):
+        transfers.append(packet.numel())
+        table[0].copy_(packet)
+
+    monkeypatch.setattr(metadata_transport, "_gather_metadata_rows", gather)
+    with (
+        metadata_transport._reuse_forward_reports() as decoder,
+        metadata_transport._forward_report_stats(packed=True) as stats,
+    ):
+        for i, weight in enumerate([0.0, 0.0, -0.0, 1e-32, 1e-32, None, None, 1e-32]):
+            record = dict(
+                method="controlled_expansion",
+                source="rank_local_gate",
+                rank=8,
+                original_rank=8,
+                bond=3,
+                discarded_weight=weight,
+            )
+            value = [[4, 8], 256, [record]]
+            bits = torch.tensor([i, 2**60 + i], dtype=torch.int64)
+            metrics, reports = metadata_transport._gather_forward_report(
+                bits, value, capacity=capacity, contiguous=True
+            )
+            assert torch.equal(metrics[0], bits)
+            assert json.dumps(reports[0], sort_keys=True) == json.dumps(
+                value, sort_keys=True
+            )
+            reports[0][0].clear()
+            reports[0][2][0].clear()
+        assert (stats.encoded, stats.decoded, stats.json_rows) == (6, 6, 2)
+        assert (decoder.calls, decoder.hits) == (8, 3)
+    assert len(transfers) == (16 if capacity == 8 else 8)
+    assert not decoder._slots
+
+
+def test_packed_decoder_validates_bad_packets_and_uncached_sources():
+    from flagquantum.runtime.executors.mps.packed_report import _pack_report
+
+    value = [[1, 2], 16, []]
+    payload = bytearray(_pack_report(value))
+    with metadata_transport._reuse_forward_reports() as decoder:
+        for rank in (0, 32, 32):
+            assert decoder.decode(rank, payload) == value
+        with pytest.raises(ValueError, match="report"):
+            decoder.decode(0, payload[:-1])
+        assert decoder.hits == 0
+        assert decoder.decode(0, payload) == value
+        assert decoder.hits == 1

@@ -931,7 +931,7 @@ including its ordinary warmup. Senders still transmit every report, and
 receivers still gather fresh metric bits and reconstruct the entire
 payload including any overflow. Each receiver compares all payload bytes
 with the most recent eligible report from that source. A match saves JSON
-decoding. No circuit result, tensor, error budget decision or collective
+or FQR1 decoding. No circuit result, tensor, error budget decision or collective
 is reused. A changed payload gets decoded normally.
 
 Each rank retains at most 32 source slots. A slot holds at most 64 KiB of
@@ -959,8 +959,10 @@ count alone does not establish faster execution or lower tail latency.
 ### Packed scalar reports for changing parameters
 
 Use `--planned-exchange --fused-report --packed-forward-reports` to
-measure serialization with fresh values on every forward. The benchmark
-excludes simultaneous `--reuse-forward-reports`. Use the same code version
+measure serialization with fresh values on every forward. Add
+`--reuse-forward-reports` to compare complete packets before decoding.
+FQR1 and JSON fallback rows can alternate in the same slot. A change of
+format always misses the cache. Use the same code version
 on every worker. The default encoding remains JSON.
 
 The private FQR1 packet uses little-endian integers and binary64 diagnostic
@@ -972,7 +974,9 @@ report protocol. No numerical approximation or solver change is involved.
 
 For a distributed run each worker's `packed_rows` plus
 `json_fallback_rows` equals the repeat count plus one warmup. Its
-`packed_decodes` equals the sum of `packed_rows` across workers.
+`packed_decodes` counts all received FQR1 rows, including cache hits, and
+equals the sum of `packed_rows` across workers. The decoder hit count
+includes both FQR1 and JSON fallback hits.
 `report_payload_bytes` counts local serialized data before padding.
 `report_collective_input_bytes` includes metrics, lengths, padding and
 overflow submitted by that worker. Both counters include warmup and cover

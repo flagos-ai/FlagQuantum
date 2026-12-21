@@ -34,14 +34,17 @@ class _ReportDecoder:
 
     def decode(self, rank: int, payload: bytearray) -> Any:
         self.calls += 1
+        # FQR1 cannot prefix a JSON value. Compare the whole assembled
+        # payload, including overflow bytes, before reusing either format.
+        parse = _unpack_report if payload.startswith(_MAGIC) else json.loads
         if not 0 <= rank < 32 or len(payload) > 65536:
-            return json.loads(payload)
+            return parse(payload)
         cached = self._slots.get(rank)
         if cached is not None and cached[0] == payload:
             self.hits += 1
             parsed = cached[1]
         else:
-            parsed = json.loads(payload)
+            parsed = parse(payload)
             if not (
                 isinstance(parsed, list)
                 and len(parsed) == 3
@@ -221,12 +224,11 @@ def _gather_forward_report(
         payload = data[offset : offset + min(length, capacity)]
         if length > capacity:
             payload.extend(remote[rank * extra : rank * extra + length - capacity])
-        if payload.startswith(_MAGIC):
-            reports.append(_unpack_report(payload))
-            if stats:
-                stats.decoded += 1
-            continue
-        reports.append(
-            json.loads(payload) if decoder is None else decoder.decode(rank, payload)
-        )
+        packed = payload.startswith(_MAGIC)
+        if decoder is not None:
+            reports.append(decoder.decode(rank, payload))
+        else:
+            reports.append(_unpack_report(payload) if packed else json.loads(payload))
+        if packed and stats:
+            stats.decoded += 1
     return fields[:, :-1], tuple(reports)
