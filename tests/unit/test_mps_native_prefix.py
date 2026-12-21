@@ -37,7 +37,7 @@ def test_retry_failure_discards_hint(monkeypatch):
     graph._hint = (3, "center")
     graph._cap = 4
     monkeypatch.setattr(native, "_inputs", lambda *args: (3, [((0,), torch.eye(2))]))
-    monkeypatch.setattr(graph, "_attempt", lambda host: None)
+    monkeypatch.setattr(graph, "_attempt", lambda host, *, hint: None)
     monkeypatch.setattr(
         native.DualGraph, "_guard", lambda *args: (1, SimpleNamespace(route_cut=""))
     )
@@ -302,3 +302,64 @@ def test_native_truncated_complex_rotations(cut, digits):
     assert any(t.discarded_weight > 1e-6 for t in state.truncation_records)
     assert abs(1 - fidelity(actual, expected)) < 1e-10
     assert abs(inner(actual, actual).real - inner(expected, expected).real) < 1e-10
+
+
+def test_invalid_retry_requires_preview():
+    with pytest.raises(ValueError, match="requires preview"):
+        native.NativePrefixGraph(None, 7, library=None, retry_invalid=True)
+
+
+@pytest.mark.parametrize("failure", ["none", "error", "success"])
+def test_invalid_proposal_is_verified_before_learning(monkeypatch, failure):
+    graph = object.__new__(native.NativePrefixGraph)
+    graph._cap, graph._device = 7, "cpu"
+    graph._hint, graph._proposal = None, (26, "left")
+    graph._retry_invalid = True
+    graph._failures = 0
+    decision = native.GraphReport("invalid", 1, None, None)
+    state = SimpleNamespace(tensors=[torch.ones(1)])
+    monkeypatch.setattr(native, "_inputs", lambda *args: (3, [((0,), torch.eye(2))]))
+
+    def attempt(host, *, hint):
+        assert hint == graph._proposal and graph._hint is None
+        if failure == "error":
+            raise ArithmeticError
+        return state if failure == "success" else None
+
+    monkeypatch.setattr(graph, "_attempt", attempt)
+    monkeypatch.setattr(
+        native.DualGraph, "_guard", lambda *args: (1, SimpleNamespace(route_cut=""))
+    )
+    result, report = graph._reject(None, decision)
+    assert graph._failures == 1 and report is decision
+    if failure == "success":
+        assert result is state and graph._hint == graph._proposal
+    else:
+        assert result == 1 and graph._hint is None
+
+
+def test_audit_invalid_retry_only_allows_proposed_cut():
+    report = dict(
+        reason="invalid",
+        invalid=1,
+        native=(26, "left", 0.0, 0.0),
+        prefix_errors=None,
+        preview=None,
+    )
+    records = [(0, 0, "graph", 1.0, report, None)]
+    opts = dict(preview=True, proposal=(26, "left"))
+    verify_native(records, True, retry_invalid=True, **opts)
+    with pytest.raises(ValueError, match="unlearned"):
+        verify_native(records, True, **opts)
+    for change in (
+        dict(reason="backoff"),
+        dict(invalid=0),
+        dict(native=(26, "center", 0.0, 0.0)),
+    ):
+        with pytest.raises(ValueError, match="unlearned"):
+            verify_native(
+                [(0, 0, "graph", 1.0, {**report, **change}, None)],
+                True,
+                retry_invalid=True,
+                **opts,
+            )

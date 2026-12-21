@@ -177,12 +177,15 @@ def capture_case(
     screen_tails=False,
     gesvdr=False,
     parallel_retry=False,
+    retry_invalid=False,
     group_bonds=False,
     shared_jacobi=False,
     parallel_compile=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
+    if retry_invalid and not preview_suffix:
+        raise ValueError("Invalid split retry requires preview")
     if parallel_retry and native_library is None:
         raise ValueError("Parallel retry requires a native library")
     if preview_suffix and native_library is None:
@@ -227,6 +230,7 @@ def capture_case(
                             NativePrefixGraph,
                             library=native_library,
                             parallel_retry=parallel_retry,
+                            retry_invalid=retry_invalid,
                             preview_suffix=preview_suffix,
                         )
                     graph = factory(
@@ -304,6 +308,7 @@ def capture_case(
             cap16=cap16,
             gesvdr=gesvdr,
             parallel_retry=parallel_retry,
+            retry_invalid=retry_invalid,
             group_bonds=group_bonds,
             shared_jacobi=shared_jacobi,
             parallel_compile=parallel_compile,
@@ -341,6 +346,7 @@ def capture(
     screen_tails=False,
     gesvdr=False,
     parallel_retry=False,
+    retry_invalid=False,
     group_bonds=False,
     shared_jacobi=False,
     parallel_compile=False,
@@ -374,6 +380,7 @@ def capture(
                 native_library=native_library,
                 gesvdr=gesvdr,
                 parallel_retry=parallel_retry,
+                retry_invalid=retry_invalid,
                 group_bonds=group_bonds,
                 shared_jacobi=shared_jacobi,
                 parallel_compile=parallel_compile,
@@ -395,6 +402,7 @@ if __name__ == "__main__":
     parser.add_argument("--controls", action="store_true")
     parser.add_argument("--native-library", type=Path)
     parser.add_argument("--screen-tails", action="store_true")
+    parser.add_argument("--retry-invalid", action="store_true")
     parser.add_argument("--preview-suffix", action="store_true")
     parser.add_argument("--gesvdr", action="store_true")
     parser.add_argument("--overlap-probe", action="store_true")
@@ -416,6 +424,7 @@ if __name__ == "__main__":
         native_library=args.native_library,
         gesvdr=args.gesvdr,
         parallel_retry=args.parallel_retry,
+        retry_invalid=args.retry_invalid,
         group_bonds=args.group_bonds,
         shared_jacobi=args.shared_jacobi,
         parallel_compile=args.parallel_compile,

@@ -240,6 +240,8 @@ class NativePrefixGraph(DualGraph):
     result may bypass the ordinary guard. No output or factor is cached.
     With parallel_retry two CPU workers solve independent precisions
     while the caller computes any outstanding sensitivity reference.
+    retry_invalid permits the same checked route on an invalid GPU
+    split before a successful cut has been learned.
     """
 
     def __init__(
@@ -250,8 +252,12 @@ class NativePrefixGraph(DualGraph):
         library,
         preview_suffix=False,
         parallel_retry=False,
+        retry_invalid=False,
         **kwargs,
     ):
+        if retry_invalid and not preview_suffix:
+            raise ValueError("Invalid split retry requires preview")
+        self._retry_invalid = retry_invalid
         self._parallel_retry = parallel_retry
         if preview_suffix and not (
             kwargs.get("early_check") and kwargs.get("screen_tails")
@@ -354,20 +360,40 @@ class NativePrefixGraph(DualGraph):
             return high
         return None
 
+    def _reject(self, circuit, decision):
+        if (
+            self._retry_invalid
+            and decision.reason == "invalid"
+            and decision.invalid > 0
+            and self._hint is None
+            and self._proposal is not None
+        ):
+            candidate = self._retry(circuit, self._proposal)
+            if candidate is not None:
+                self._record_rejection()
+                self._hint = self._proposal
+                return candidate, decision
+        return super()._reject(circuit, decision)
+
+    def _retry(self, circuit, hint):
+        _, gates = _inputs(circuit, self._cap)
+        try:
+            candidate = self._attempt(_host_gates(gates), hint=hint)
+        except (
+            ArithmeticError,
+            ValueError,
+            np.linalg.LinAlgError,
+            torch.linalg.LinAlgError,
+        ):
+            return None
+        if candidate is not None:
+            candidate.tensors = [x.to(self._device) for x in candidate.tensors]
+        return candidate
+
     def _guard(self, circuit):
         if self._hint:
-            _, gates = _inputs(circuit, self._cap)
-            try:
-                candidate = self._attempt(_host_gates(gates))
-            except (
-                ArithmeticError,
-                ValueError,
-                np.linalg.LinAlgError,
-                torch.linalg.LinAlgError,
-            ):
-                candidate = None
+            candidate = self._retry(circuit, self._hint)
             if candidate is not None:
-                candidate.tensors = [x.to(self._device) for x in candidate.tensors]
                 return candidate, None
         state, report = super()._guard(circuit)
         self._hint = (report.prefix, report.route_cut) if report.route_cut else None

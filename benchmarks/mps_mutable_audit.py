@@ -182,7 +182,9 @@ def verify_screening(records, gates, enabled):
                 )
 
 
-def verify_native(records, native, *, preview=False, proposal=None):
+def verify_native(
+    records, native, *, preview=False, proposal=None, retry_invalid=False
+):
     """Verify learned routes and independently authorized preview proposals."""
     guard = {(j, v): r for j, v, k, _, r, _ in records if k == "guard"}
     hint = None
@@ -236,6 +238,16 @@ def verify_native(records, native, *, preview=False, proposal=None):
                 r["reason"] != "accepted" and type(hit) is tuple and len(hit) == 4,
                 "native hit",
             )
+            if (
+                retry_invalid
+                and preview
+                and hint is None
+                and proposal is not None
+                and r["reason"] == "invalid"
+                and type(r.get("invalid")) is int
+                and r["invalid"] > 0
+            ):
+                hint = proposal
             stop, cut, f, norm = hit
             require(type(stop) is int and (stop, cut) == hint, "unlearned cut")
             require(
@@ -397,6 +409,7 @@ def audit(
     screen_tails=False,
     gesvdr=False,
     parallel_retry=False,
+    retry_invalid=False,
     group_bonds=False,
     shared_jacobi=False,
     parallel_compile=False,
@@ -455,7 +468,9 @@ def audit(
         require(data.get("cap16", False) is cap16, "cap16 suite")
         inputs = variants(source, prefix=case if wide or cap16 else None)
         require(
-            data.get("preview_suffix", False) is preview_suffix
+            data.get("retry_invalid", False) is retry_invalid
+            and (not retry_invalid or preview_suffix)
+            and data.get("preview_suffix", False) is preview_suffix
             and (
                 not preview_suffix
                 or (native and early_check and screen_tails and routed)
@@ -491,7 +506,11 @@ def audit(
 
                 proposal = route_hint(case.wires, inputs[0])
             verify_native(
-                data["records"], native, preview=preview_suffix, proposal=proposal
+                data["records"],
+                native,
+                preview=preview_suffix,
+                proposal=proposal,
+                retry_invalid=retry_invalid,
             )
             if reference is not None:
                 ref = reference(case, inputs[0])
@@ -560,6 +579,7 @@ def audit(
         screen_tails=screen_tails,
         gesvdr=gesvdr,
         parallel_retry=parallel_retry,
+        retry_invalid=retry_invalid,
         group_bonds=group_bonds,
         shared_jacobi=shared_jacobi,
         parallel_compile=parallel_compile,
@@ -579,6 +599,7 @@ if __name__ == "__main__":
     parser.add_argument("--controls", action="store_true")
     parser.add_argument("--native", action="store_true")
     parser.add_argument("--screen-tails", action="store_true")
+    parser.add_argument("--retry-invalid", action="store_true")
     parser.add_argument("--preview-suffix", action="store_true")
     parser.add_argument("--gesvdr", action="store_true")
     parser.add_argument("--overlap-probe", action="store_true")
@@ -601,6 +622,7 @@ if __name__ == "__main__":
         screen_tails=args.screen_tails,
         gesvdr=args.gesvdr,
         parallel_retry=args.parallel_retry,
+        retry_invalid=args.retry_invalid,
         group_bonds=args.group_bonds,
         shared_jacobi=args.shared_jacobi,
         parallel_compile=args.parallel_compile,
