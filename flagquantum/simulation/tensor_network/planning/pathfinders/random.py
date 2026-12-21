@@ -11,9 +11,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from .greedy import PathOptimizer
-from .tree import ContractionTree
-from .utils import get_rng
+from ..greedy import PathOptimizer
+from ..tree import ContractionTree
+from ..utils import get_rng
 
 
 class RandomOptimizer(PathOptimizer):

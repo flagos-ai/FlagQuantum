@@ -13,9 +13,9 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from .hypergraph import HyperGraph
-from .partition import PartitionTreeBuilder
-from .utils import get_rng
+from ..hypergraph import HyperGraph
+from ..partition import PartitionTreeBuilder
+from ..utils import get_rng
 
 
 def pop_fact(

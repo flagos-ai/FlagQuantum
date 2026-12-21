@@ -1,9 +1,9 @@
-"""Native, Torch-free tensor-network planning core.
+"""Public interface for Torch-free tensor-network planning.
 
-Phases 1, 2A, 2B, and 3 mirror cotengra 0.8.3 for pure-Python greedy,
-random-greedy, serial greedy hyper-optimization, optimal dynamic programming,
-tree accounting, slicing, subtree reconfiguration, and slice-and-reconfigure.
-Compressed trees model costs and path ordering without allocating tensors.
+Search drivers live in pathfinders, trial parameter selection in samplers,
+and optional plotting in visualization. Compressed trees model costs and
+path ordering without allocating tensors. See README.md for supported
+cotengra 0.8.3 features and optional dependencies.
 """
 
 from .compressed_tree import ContractionTreeCompressed
@@ -75,7 +75,7 @@ from .nodeops import (
     get_nodeops,
 )
 from .partition import PartitionTreeBuilder
-from .path_basic import (
+from .pathfinders.basic import (
     PathOptimizer,
     edge_path_to_linear,
     edge_path_to_ssa,
@@ -83,37 +83,18 @@ from .path_basic import (
     optimize_simplify,
     ssa_to_linear,
 )
-from .path_compressed_greedy import GreedyCompressed, GreedySpan
-from .path_edgesort import EdgeSortOptimizer
-from .path_igraph import igraph_subgraph_find_membership
-from .path_kahypar import kahypar_subgraph_find_membership
-from .path_random import RandomOptimizer
-from .path_solvers import (
+from .pathfinders.compressed_greedy import GreedyCompressed, GreedySpan
+from .pathfinders.edgesort import EdgeSortOptimizer
+from .pathfinders.igraph import igraph_subgraph_find_membership
+from .pathfinders.kahypar import kahypar_subgraph_find_membership
+from .pathfinders.random import RandomOptimizer
+from .pathfinders.solvers import (
     FlowCutterOptimizer,
     QuickBBOptimizer,
     optimize_flowcutter,
     optimize_quickbb,
 )
 from .planner import ContractionPlan, SlicingConfig, plan_greedy
-from .plot import (
-    plot_contractions,
-    plot_contractions_alt,
-    plot_hypergraph,
-    plot_parameters_parallel,
-    plot_scatter,
-    plot_scatter_alt,
-    plot_slicings,
-    plot_slicings_alt,
-    plot_tree,
-    plot_tree_circuit,
-    plot_tree_flat,
-    plot_tree_ring,
-    plot_tree_rubberband,
-    plot_tree_span,
-    plot_tree_tent,
-    plot_trials,
-    plot_trials_alt,
-)
 from .reconfigure import (
     AutoHQOptimizer,
     AutoOptimizer,
@@ -148,6 +129,25 @@ from .tree import (
     get_slice_strides,
 )
 from .utils import get_symbol, get_symbol_map
+from .visualization.plot import (
+    plot_contractions,
+    plot_contractions_alt,
+    plot_hypergraph,
+    plot_parameters_parallel,
+    plot_scatter,
+    plot_scatter_alt,
+    plot_slicings,
+    plot_slicings_alt,
+    plot_tree,
+    plot_tree_circuit,
+    plot_tree_flat,
+    plot_tree_ring,
+    plot_tree_rubberband,
+    plot_tree_span,
+    plot_tree_tent,
+    plot_trials,
+    plot_trials_alt,
+)
 
 __all__ = [
     "AutoOptimizer",

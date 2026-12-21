@@ -14,9 +14,9 @@ from collections.abc import Hashable
 from typing import Any
 
 from .cost import ContractionCosts, get_slice_objective
-from .plot import plot_slicings, plot_slicings_alt
 from .tree_meta import TreeState
 from .utils import get_rng
+from .visualization.plot import plot_slicings, plot_slicings_alt
 
 
 class SliceFinder:

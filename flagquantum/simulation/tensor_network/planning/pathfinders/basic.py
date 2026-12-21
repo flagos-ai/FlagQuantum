@@ -10,14 +10,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from .cost import (
+from ..cost import (
     compute_contracted,
     compute_flops,
     compute_simplified,
     compute_size,
     is_simplifiable,
 )
-from .greedy import (
+from ..greedy import (
     DEFAULT_MAX_NEIGHBORS,
     ContractionProcessor,
     GreedyOptimizer,
@@ -40,8 +40,8 @@ from .greedy import (
     parse_minimize_for_optimal,
     ssa_to_linear,
 )
-from .reusable import ReusableRandomGreedyOptimizer
-from .search import (
+from ..reusable import ReusableRandomGreedyOptimizer
+from ..search import (
     RandomGreedyOptimizer,
     get_optimize_random_greedy_track_flops,
     optimize_random_greedy_track_flops,

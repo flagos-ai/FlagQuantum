@@ -16,10 +16,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from .hypergraph import get_hypergraph
-from .partition import PartitionTreeBuilder
-from .registry import register_hyper_function
-from .utils import get_rng
+from ..hypergraph import get_hypergraph
+from ..partition import PartitionTreeBuilder
+from ..registry import register_hyper_function
+from ..utils import get_rng
 
 
 @lru_cache(maxsize=2)

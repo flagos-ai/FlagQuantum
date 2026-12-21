@@ -11,6 +11,8 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
+from ..optlib import HyperOptLib, register_hyper_optlib
+from ..utils import get_rng
 from ._param_mapping import (
     LCBOptimizer,
     build_params,
@@ -18,9 +20,7 @@ from ._param_mapping import (
     generate_lhs_points,
     num_params,
 )
-from .hyper_neldermead import _clip, _NMCore
-from .optlib import HyperOptLib, register_hyper_optlib
-from .utils import get_rng
+from .neldermead import _clip, _NMCore
 
 _SBPLX_OMEGA = 0.1
 

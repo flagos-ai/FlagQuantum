@@ -14,14 +14,14 @@ import itertools
 import math
 from typing import Any
 
-from .plot_diagrams import (
+from .diagrams import (
     plot_hypergraph,
     plot_tree_circuit,
     plot_tree_flat,
     plot_tree_rubberband,
 )
-from .plot_styles import show_and_close, use_neutral_style
-from .plot_tree import (
+from .styles import show_and_close, use_neutral_style
+from .tree import (
     get_nice_pos,
     hypergraph_compute_plot_info_g,
     layout_pygraphviz,
@@ -107,7 +107,7 @@ def plot_scatter(
 ) -> Any:
     import matplotlib.pyplot as plt
 
-    from .cost import get_score_fn
+    from ..cost import get_score_fn
     from .schematic import hash_to_color
 
     factor = None

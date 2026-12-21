@@ -3,7 +3,7 @@
 This module sits between FlagQuantum's tensor-network model objects and the
 Torch-free ``planning`` core. ``planning`` never imports ``torch``,
 ``triton``, or ``cotengra``; this bridge is the only place that selects a
-backend, inspects tensor metadata, or lazily imports the optional external
+backend or lazily imports the optional external
 ``cotengra`` reference package.
 
 Three backend sources are resolved in priority order:
@@ -21,14 +21,14 @@ from __future__ import annotations
 import functools
 import math
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-import torch
-
 from .models import TensorNetworkNode
-from .path_search import _DryRunTensor, _label_dims, _SearchNode
+from .path_search import _label_dims
+from .planner_metadata import _MIXED_DTYPES as _MIXED_DTYPES
+from .planner_metadata import _canonicalize_metadata_nodes, _MetadataNode
 from .planning import (
     ContractionTree,
     GreedyOptimizer,
@@ -74,11 +74,6 @@ def resolve_planner_backend(planner_backend: str | None = None) -> str:
 
 
 @dataclass(frozen=True)
-class _MetadataNode(_SearchNode):
-    metadata: Mapping[str, Any] | None = None
-
-
-@dataclass(frozen=True)
 class _PlannerBackendResult:
     """Metadata-only search output consumed by ``_cotengra_slicing_plan``."""
 
@@ -92,166 +87,6 @@ class _PlannerBackendResult:
     contraction_path_source: str
 
 
-# PyTorch 2.14.1 dtype promotion for a mixed rank-0 / rank>=1 multiplication.
-# The rank-0 operand is treated like a wrapped scalar, so the table is indexed
-# by ``[scalar_dtype][tensor_dtype]`` and is commutative in the two operands
-# once their ranks are fixed. ``-1`` records the CPU kernel's missing
-# ``BComplex32`` multiplication (bfloat16 mixed with a complex operand). Rank-0
-# times rank-0 uses ``torch.promote_types`` directly and needs no table.
-_MIXED_DTYPE_NAMES = (
-    "bool",
-    "uint8",
-    "int8",
-    "int16",
-    "int32",
-    "int64",
-    "float16",
-    "bfloat16",
-    "float32",
-    "float64",
-    "complex32",
-    "complex64",
-    "complex128",
-)
-_MIXED_PROMOTION_ROWS = (
-    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12),  # bool
-    (1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12),  # uint8
-    (2, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12),  # int8
-    (3, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12),  # int16
-    (4, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12),  # int32
-    (5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12),  # int64
-    (6, 6, 6, 6, 6, 6, 6, 7, 8, 9, 10, 11, 12),  # float16
-    (7, 7, 7, 7, 7, 7, 6, 7, 8, 9, 10, 11, 12),  # bfloat16
-    (8, 8, 8, 8, 8, 8, 6, 7, 8, 9, 10, 11, 12),  # float32
-    (9, 9, 9, 9, 9, 9, 6, 7, 8, 9, 10, 11, 12),  # float64
-    (10, 10, 10, 10, 10, 10, 10, -1, 11, 12, 10, 11, 12),  # complex32
-    (11, 11, 11, 11, 11, 11, 10, -1, 11, 12, 10, 11, 12),  # complex64
-    (12, 12, 12, 12, 12, 12, 10, -1, 11, 12, 10, 11, 12),  # complex128
-)
-_MIXED_DTYPES: tuple[torch.dtype, ...] = tuple(
-    getattr(torch, name) for name in _MIXED_DTYPE_NAMES if hasattr(torch, name)
-)
-_MIXED_DTYPE_INDEX = {dtype: index for index, dtype in enumerate(_MIXED_DTYPES)}
-
-
-def _mul_dtype(
-    left_dtype: torch.dtype,
-    left_rank: int,
-    right_dtype: torch.dtype,
-    right_rank: int,
-) -> torch.dtype:
-    """Return the dtype of a metadata multiplication without allocating."""
-
-    if left_rank == 0 and right_rank == 0:
-        return torch.promote_types(left_dtype, right_dtype)
-    if left_rank > 0 and right_rank == 0:
-        scalar_dtype, tensor_dtype = right_dtype, left_dtype
-    elif left_rank == 0 and right_rank > 0:
-        scalar_dtype, tensor_dtype = left_dtype, right_dtype
-    else:
-        raise ValueError(
-            "metadata canonicalization only multiplies scalar operands "
-            "against scalars or non-scalar tensors"
-        )
-    scalar_index = _MIXED_DTYPE_INDEX.get(scalar_dtype)
-    tensor_index = _MIXED_DTYPE_INDEX.get(tensor_dtype)
-    if scalar_index is None or tensor_index is None:
-        return torch.promote_types(scalar_dtype, tensor_dtype)
-    result_index = _MIXED_PROMOTION_ROWS[scalar_index][tensor_index]
-    if result_index < 0:
-        raise NotImplementedError("\"mul_cpu\" not implemented for 'BComplex32'")
-    return _MIXED_DTYPES[result_index]
-
-
-def _metadata_tensor(tensor: Any) -> _DryRunTensor:
-    """Read only shape, dtype, and device metadata from a tensor-like object."""
-
-    return _DryRunTensor(
-        shape=tuple(int(dimension) for dimension in tensor.shape),
-        dtype=tensor.dtype,
-        device=tensor.device,
-        is_cuda=bool(tensor.is_cuda),
-    )
-
-
-def _canonicalize_metadata_nodes(
-    nodes: Sequence[TensorNetworkNode],
-    output_labels: Sequence[int],
-) -> tuple[tuple[_MetadataNode, ...], tuple[int, ...], int]:
-    """Mirror ``_canonicalize_unit_extent_nodes`` using metadata only.
-
-    The runtime canonicalizer removes size-one axes, multiplies all scalar
-    leaves in node order, then absorbs the combined scalar into the first
-    non-scalar leaf. This function reproduces the resulting labels, shapes,
-    dtypes, and element size without reading storage, allocating tensors, or
-    calling PyTorch multiplication.
-    """
-
-    dims = _label_dims(nodes)
-    normalized: list[_MetadataNode] = []
-    scalar: _DryRunTensor | None = None
-    for node in nodes:
-        tensor = _metadata_tensor(node.tensor)
-        labels: list[int] = []
-        for axis in range(tensor.ndim - 1, -1, -1):
-            if int(tensor.shape[axis]) == 1:
-                tensor = tensor.select(axis, 0)
-            else:
-                labels.insert(0, int(node.labels[axis]))
-        if tensor.ndim == 0:
-            if scalar is None:
-                scalar = tensor
-            else:
-                scalar = _DryRunTensor(
-                    shape=(),
-                    dtype=_mul_dtype(scalar.dtype, 0, tensor.dtype, 0),
-                    device=tensor.device,
-                    is_cuda=tensor.is_cuda,
-                )
-            continue
-        normalized.append(
-            _MetadataNode(
-                tensor=tensor,
-                labels=tuple(labels),
-                name=node.name,
-                metadata=node.metadata,
-            )
-        )
-    if not normalized:
-        if scalar is None:
-            raise ValueError("cannot canonicalize an empty tensor network")
-        normalized.append(_MetadataNode(tensor=scalar, labels=(), name="scalar"))
-    elif scalar is not None:
-        first = normalized[0]
-        first_tensor = first.tensor
-        assert isinstance(first_tensor, _DryRunTensor)
-        promoted = _DryRunTensor(
-            shape=first_tensor.shape,
-            dtype=_mul_dtype(
-                first_tensor.dtype,
-                first_tensor.ndim,
-                scalar.dtype,
-                0,
-            ),
-            device=first_tensor.device,
-            is_cuda=first_tensor.is_cuda,
-        )
-        normalized[0] = _MetadataNode(
-            tensor=promoted,
-            labels=first.labels,
-            name=first.name,
-            metadata=first.metadata,
-        )
-    normalized_output = tuple(
-        int(label) for label in output_labels if int(dims[label]) != 1
-    )
-    element_size = max(
-        (int(node.tensor.dtype.itemsize) for node in normalized),
-        default=1,
-    )
-    return tuple(normalized), normalized_output, element_size
-
-
 def _normalize_methods(
     methods: Sequence[str] | str | None,
 ) -> tuple[str, ...] | None:
@@ -260,6 +95,81 @@ def _normalize_methods(
     if isinstance(methods, str):
         return (methods,)
     return tuple(methods)
+
+
+@dataclass(frozen=True)
+class _SlicePolicy:
+    """Shared slice requests for native and reference contraction trees."""
+
+    target_peak_elements: int
+    target_slices: int | None
+    minimize: str
+    seed: int
+
+    def slice_direct(self, tree: Any, *, allow_outer: bool) -> None:
+        if self.target_slices is not None and int(self.target_slices) > 1:
+            tree.slice_(
+                target_slices=int(self.target_slices),
+                allow_outer=allow_outer,
+                temperature=0.0,
+                minimize=str(self.minimize),
+                seed=int(self.seed),
+                inplace=True,
+            )
+        elif tree.max_size() > int(self.target_peak_elements):
+            tree.slice_and_reconfigure_(
+                target_size=int(self.target_peak_elements),
+                allow_outer=allow_outer,
+            )
+
+    def slice_hyper(self, tree: Any) -> None:
+        if self.target_slices is not None and tree.nslices < int(self.target_slices):
+            tree.slice_(
+                target_slices=int(self.target_slices),
+                temperature=0.0,
+                minimize=str(self.minimize),
+                seed=int(self.seed),
+                inplace=True,
+            )
+
+    def slice_internal(
+        self, tree: ContractionTree, dims: dict[int, int], output: tuple[int, ...]
+    ) -> None:
+        # The default is a single greedy search. Only internal indices
+        # can be summed by the executor. Explicit drivers retain their
+        # reference slicing policy for differential comparisons.
+        if math.prod(dims[label] for label in output) > self.target_peak_elements:
+            raise ValueError("target_peak_elements is smaller than the output")
+        if self.target_slices is not None:
+            available = math.prod(dims[ix] for ix in dims.keys() - set(output))
+            if not 1 <= int(self.target_slices) <= available:
+                raise ValueError(
+                    "target_slices must be positive and fit the internal axes"
+                )
+        if (
+            tree.max_size() > self.target_peak_elements or (self.target_slices or 1) > 1
+        ) and _accelerate.slice_default(
+            tree,
+            dims,
+            output,
+            self.target_peak_elements,
+            int(self.target_slices or 1),
+            self.minimize,
+        ):
+            return
+        options = dict(
+            allow_outer=False,
+            temperature=0.0,
+            minimize=self.minimize,
+            seed=int(self.seed),
+            max_repeats=1,
+        )
+        if tree.max_size() > self.target_peak_elements:
+            tree.slice_(target_size=self.target_peak_elements, **options)
+        if self.target_slices is not None and tree.nslices < int(self.target_slices):
+            # SliceFinder takes a multiplier relative to the current tree.
+            extra = (int(self.target_slices) + tree.nslices - 1) // tree.nslices
+            tree.slice_(target_slices=extra, **options)
 
 
 def _load_reference_backend() -> tuple[Any, Any, Any]:
@@ -290,6 +200,7 @@ def _reference_search(
     target_peak_elements: int,
     target_slices: int | None,
 ) -> Any:
+    policy = _SlicePolicy(target_peak_elements, target_slices, minimize, seed)
     normalized_methods = _normalize_methods(methods)
     if normalized_methods in _DIRECT_METHODS:
         optimizer = (
@@ -304,20 +215,7 @@ def _reference_search(
             size_dict=dims,
             path=dynamic_path,
         )
-        if target_slices is not None and int(target_slices) > 1:
-            tree.slice_(
-                target_slices=int(target_slices),
-                allow_outer=normalized_methods != ("optimal",),
-                temperature=0.0,
-                minimize=str(minimize),
-                seed=int(seed),
-                inplace=True,
-            )
-        elif tree.max_size() > int(target_peak_elements):
-            tree.slice_and_reconfigure_(
-                target_size=int(target_peak_elements),
-                allow_outer=normalized_methods != ("optimal",),
-            )
+        policy.slice_direct(tree, allow_outer=normalized_methods != ("optimal",))
         return tree
 
     optimizer = ctg.HyperOptimizer(
@@ -342,14 +240,7 @@ def _reference_search(
         tree = optimizer.search(inputs=inputs, output=output, size_dict=dims)
     finally:
         ctg_path_greedy.ssa_greedy_optimize = original_ssa_greedy
-    if target_slices is not None and tree.nslices < int(target_slices):
-        tree.slice_(
-            target_slices=int(target_slices),
-            temperature=0.0,
-            minimize=str(minimize),
-            seed=int(seed),
-            inplace=True,
-        )
+    policy.slice_hyper(tree)
     return tree
 
 
@@ -366,6 +257,7 @@ def _native_search(
     target_peak_elements: int,
     target_slices: int | None,
 ) -> ContractionTree:
+    policy = _SlicePolicy(target_peak_elements, target_slices, minimize, seed)
     normalized_methods = _normalize_methods(methods)
     if normalized_methods is None or normalized_methods in _DIRECT_METHODS:
         optimizer = (
@@ -381,56 +273,9 @@ def _native_search(
             path=dynamic_path,
         )
         if normalized_methods is None:
-            # The default is a single greedy search. Only internal indices
-            # can be summed by the executor. Explicit drivers retain their
-            # reference slicing policy for differential comparisons.
-            if math.prod(dims[label] for label in output) > target_peak_elements:
-                raise ValueError("target_peak_elements is smaller than the output")
-            if target_slices is not None:
-                available = math.prod(dims[ix] for ix in dims.keys() - set(output))
-                if not 1 <= int(target_slices) <= available:
-                    raise ValueError(
-                        "target_slices must be positive and fit the internal axes"
-                    )
-            if (
-                tree.max_size() > target_peak_elements or (target_slices or 1) > 1
-            ) and _accelerate.slice_default(
-                tree,
-                dims,
-                output,
-                target_peak_elements,
-                int(target_slices or 1),
-                minimize,
-            ):
-                return tree
-            options = dict(
-                allow_outer=False,
-                temperature=0.0,
-                minimize=minimize,
-                seed=int(seed),
-                max_repeats=1,
-            )
-            if tree.max_size() > target_peak_elements:
-                tree.slice_(target_size=target_peak_elements, **options)
-            if target_slices is not None and tree.nslices < int(target_slices):
-                # SliceFinder takes a multiplier relative to the current tree.
-                extra = (int(target_slices) + tree.nslices - 1) // tree.nslices
-                tree.slice_(target_slices=extra, **options)
-            return tree
-        if target_slices is not None and int(target_slices) > 1:
-            tree.slice_(
-                target_slices=int(target_slices),
-                allow_outer=normalized_methods != ("optimal",),
-                temperature=0.0,
-                minimize=str(minimize),
-                seed=int(seed),
-                inplace=True,
-            )
-        elif tree.max_size() > int(target_peak_elements):
-            tree.slice_and_reconfigure_(
-                target_size=int(target_peak_elements),
-                allow_outer=normalized_methods != ("optimal",),
-            )
+            policy.slice_internal(tree, dims, output)
+        else:
+            policy.slice_direct(tree, allow_outer=normalized_methods != ("optimal",))
         return tree
 
     hyper_optimizer = _PlanningHyperOptimizer(
@@ -451,14 +296,7 @@ def _native_search(
         output=output,
         size_dict={label: size for label, size in dims.items()},
     )
-    if target_slices is not None and tree.nslices < int(target_slices):
-        tree.slice_(
-            target_slices=int(target_slices),
-            temperature=0.0,
-            minimize=str(minimize),
-            seed=int(seed),
-            inplace=True,
-        )
+    policy.slice_hyper(tree)
     return tree
 
 

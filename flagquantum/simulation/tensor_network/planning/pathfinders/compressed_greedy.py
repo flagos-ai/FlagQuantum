@@ -15,12 +15,12 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from .compressed_tree import ContractionTreeCompressed
-from .greedy import optimize_greedy, ssa_to_linear
-from .hyper import BadTrial
-from .hypergraph import get_hypergraph
-from .registry import register_hyper_function
-from .utils import GumbelBatchedGenerator, get_rng, oset
+from ..compressed_tree import ContractionTreeCompressed
+from ..greedy import optimize_greedy, ssa_to_linear
+from ..hyper import BadTrial
+from ..hypergraph import get_hypergraph
+from ..registry import register_hyper_function
+from ..utils import GumbelBatchedGenerator, get_rng, oset
 
 
 def _binary_combine(func: str, x: float, y: float) -> float:

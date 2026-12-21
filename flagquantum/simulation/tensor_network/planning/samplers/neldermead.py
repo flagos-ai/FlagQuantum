@@ -11,6 +11,8 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
+from ..optlib import HyperOptLib, register_hyper_optlib
+from ..utils import get_rng
 from ._param_mapping import (
     LCBOptimizer,
     build_params,
@@ -18,8 +20,6 @@ from ._param_mapping import (
     generate_lhs_points,
     num_params,
 )
-from .optlib import HyperOptLib, register_hyper_optlib
-from .utils import get_rng
 
 # state constants
 _INIT = "init"

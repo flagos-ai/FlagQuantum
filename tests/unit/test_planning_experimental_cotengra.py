@@ -5,9 +5,11 @@ import math
 import pytest
 
 from flagquantum.simulation.tensor_network import array_examples, planning
-from flagquantum.simulation.tensor_network.planning.hyper_de import HyperDESampler
-from flagquantum.simulation.tensor_network.planning.hyper_pe import HyperPESampler
-from flagquantum.simulation.tensor_network.planning.hyper_scipy import HyperScipySampler
+from flagquantum.simulation.tensor_network.planning.samplers.de import HyperDESampler
+from flagquantum.simulation.tensor_network.planning.samplers.pe import HyperPESampler
+from flagquantum.simulation.tensor_network.planning.samplers.scipy import (
+    HyperScipySampler,
+)
 
 SPACE = {
     "x": {"type": "FLOAT", "min": -1.0, "max": 1.0},

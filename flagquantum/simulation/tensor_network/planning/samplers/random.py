@@ -14,8 +14,8 @@ import random
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from .optlib import HyperOptLib, register_hyper_optlib
-from .utils import get_rng as _get_rng
+from ..optlib import HyperOptLib, register_hyper_optlib
+from ..utils import get_rng as _get_rng
 
 
 def sample_bool(rng: Any) -> bool:

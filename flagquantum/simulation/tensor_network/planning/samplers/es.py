@@ -12,14 +12,14 @@ import bisect
 import math
 from typing import Any
 
+from ..optlib import HyperOptLib, register_hyper_optlib
+from ..utils import get_rng
 from ._param_mapping import (
     LCBOptimizer,
     build_params,
     convert_raw,
     num_params,
 )
-from .optlib import HyperOptLib, register_hyper_optlib
-from .utils import get_rng
 
 # E[|N(0,1)|] = sqrt(2/pi), used for CSA path length expectation.
 _CHI1 = math.sqrt(2.0 / math.pi)

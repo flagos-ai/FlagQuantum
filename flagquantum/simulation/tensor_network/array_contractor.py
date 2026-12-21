@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from contextvars import ContextVar
 from typing import Any
 
-from autoray import get_namespace, infer_backend_multi
+from autoray import get_lib_fn, infer_backend_multi
 
 from .array_ops import einsum, tensordot
 
@@ -214,7 +214,9 @@ class Contractor:
             raise ValueError("Expected at least one operand")
         if backend is None:
             backend = infer_backend_multi(*arrays)
-        xp = get_namespace(backend)
+        # Older autoray releases share one namespace cache entry for all
+        # string backend names. Resolve operations by backend and function
+        # so a preceding NumPy call cannot redirect a tensor with gradients.
 
         if implementation == "auto":
             if backend == "numpy":
@@ -232,13 +234,13 @@ class Contractor:
             _tensordot = pytblis.tensordot
         elif implementation == "autoray":
             try:
-                _einsum = xp.einsum
+                _einsum = get_lib_fn(backend, "einsum")
             except ImportError:
                 # use local (matmul) implementation
                 _einsum = einsum
 
             try:
-                _tensordot = xp.tensordot
+                _tensordot = get_lib_fn(backend, "tensordot")
             except ImportError:
                 # use local (matmul) implementation
                 _tensordot = tensordot
@@ -287,29 +289,33 @@ class Contractor:
                         if da == 1:
                             dims = list(l_array.shape)
                             dims[a_axis] = db
-                            l_array = xp.broadcast_to(l_array, tuple(dims))
+                            l_array = get_lib_fn(backend, "broadcast_to")(
+                                l_array, tuple(dims)
+                            )
                         else:
                             dims = list(r_array.shape)
                             dims[b_axis] = da
-                            r_array = xp.broadcast_to(r_array, tuple(dims))
+                            r_array = get_lib_fn(backend, "broadcast_to")(
+                                r_array, tuple(dims)
+                            )
                 p_array = _tensordot(l_array, r_array, arg)
                 if perm:
-                    p_array = xp.transpose(p_array, perm)
+                    p_array = get_lib_fn(backend, "transpose")(p_array, perm)
             else:
                 p_array = _einsum(arg, l_array, r_array)
 
             if exponent is not None:
-                factor = xp.max(xp.abs(p_array))
+                factor = get_lib_fn(backend, "max")(get_lib_fn(backend, "abs")(p_array))
 
                 if check_zero and float(factor) == 0.0:
                     # exact zero, skip scaling
                     # XXX: to produce a compatible output just keep contracting
                     is_zero = True
                 else:
-                    exponent = exponent + xp.log10(factor)
+                    exponent = exponent + get_lib_fn(backend, "log10")(factor)
 
                     if backend == "tensorflow":
-                        factor = xp.astype(factor, p_array.dtype)
+                        factor = get_lib_fn(backend, "astype")(factor, p_array.dtype)
                         # TODO: currently special case tensorflow, autoray
                         # needs fix for autojit and astype to use generally
 

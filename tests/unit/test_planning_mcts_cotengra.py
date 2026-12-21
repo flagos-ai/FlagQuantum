@@ -11,7 +11,7 @@ from flagquantum.simulation.tensor_network import planning
 from flagquantum.simulation.tensor_network.planning.branchbound import (
     CompressedTreeRefiner,
 )
-from flagquantum.simulation.tensor_network.planning.path_compressed_mcts import (
+from flagquantum.simulation.tensor_network.planning.pathfinders.compressed_mcts import (
     MCTS,
     Node,
 )

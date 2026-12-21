@@ -25,41 +25,21 @@ from importlib.util import find_spec
 from typing import Any
 
 from .cost import Objective, get_score_fn
-from .hyper_cmaes import CMAESOptLib as CMAESOptLib
-from .hyper_de import DEOptLib as DEOptLib
 from .hyper_defaults import (
     TrialTables,
     get_default_hq_methods,
     get_default_optlib,
     progress_description,
 )
-from .hyper_es import ESOptLib as ESOptLib
-from .hyper_neldermead import NelderMeadOptLib as NelderMeadOptLib
-from .hyper_nevergrad import NevergradOptLib as NevergradOptLib
-from .hyper_optuna import OptunaOptLib as OptunaOptLib
 from .hyper_parallel import pool_results
 from .hyper_parallel import run_trial as _run_trial
-from .hyper_pe import PEOptLib as PEOptLib
-from .hyper_pymoo import PymooOptLib as PymooOptLib
-from .hyper_random import LHSRandomSpace, RandomOptLib, RandomSampler, RandomSpace
-from .hyper_sbplx import SbplxOptLib as SbplxOptLib
-from .hyper_scipy import ScipyOptLib as ScipyOptLib
-from .hyper_skopt import SkoptOptLib as SkoptOptLib
-from .hyper_smac import SMACOptLib as SMACOptLib
 from .oe import PathOptimizer
 from .optlib import _OPTLIB_DEFAULTS, _OPTLIB_FNS, HyperOptLib, register_hyper_optlib
 from .parallel import get_n_workers, parse_parallel_arg, should_nest
 from .partition import jitter, jitter_dict
-from .path_greedy import trial_greedy
-from .path_labels import LABELS_AGGLOM_SPACE, LABELS_SPACE, labels_to_tree
-from .path_random import trial_random
-from .plot import (
-    plot_parameters_parallel,
-    plot_scatter,
-    plot_scatter_alt,
-    plot_trials,
-    plot_trials_alt,
-)
+from .pathfinders.greedy import trial_greedy
+from .pathfinders.labels import LABELS_AGGLOM_SPACE, LABELS_SPACE, labels_to_tree
+from .pathfinders.random import trial_random
 from .registry import (
     _HYPER_CONSTANTS,
     _PATH_FNS,
@@ -68,6 +48,19 @@ from .registry import (
     list_hyper_functions,
     register_hyper_function,
 )
+from .samplers.cmaes import CMAESOptLib as CMAESOptLib
+from .samplers.de import DEOptLib as DEOptLib
+from .samplers.es import ESOptLib as ESOptLib
+from .samplers.neldermead import NelderMeadOptLib as NelderMeadOptLib
+from .samplers.nevergrad import NevergradOptLib as NevergradOptLib
+from .samplers.optuna import OptunaOptLib as OptunaOptLib
+from .samplers.pe import PEOptLib as PEOptLib
+from .samplers.pymoo import PymooOptLib as PymooOptLib
+from .samplers.random import LHSRandomSpace, RandomOptLib, RandomSampler, RandomSpace
+from .samplers.sbplx import SbplxOptLib as SbplxOptLib
+from .samplers.scipy import ScipyOptLib as ScipyOptLib
+from .samplers.skopt import SkoptOptLib as SkoptOptLib
+from .samplers.smac import SMACOptLib as SMACOptLib
 from .tree import ContractionTree
 from .trial import (
     CompressedReconfTrial,
@@ -82,6 +75,13 @@ from .trial import (
 from .utils import BadTrial
 from .utils import BadTrialError as BadTrialError
 from .utils import get_rng as _get_rng
+from .visualization.plot import (
+    plot_parameters_parallel,
+    plot_scatter,
+    plot_scatter_alt,
+    plot_trials,
+    plot_trials_alt,
+)
 
 register_hyper_function("labels", labels_to_tree.trial_fn, LABELS_SPACE, {})
 register_hyper_function(

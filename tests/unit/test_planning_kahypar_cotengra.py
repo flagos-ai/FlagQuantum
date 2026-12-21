@@ -9,7 +9,7 @@ from flagquantum.simulation.tensor_network.planning import (
     kahypar_subgraph_find_membership,
 )
 from flagquantum.simulation.tensor_network.planning.hyper import base_trial_fn
-from flagquantum.simulation.tensor_network.planning.path_compressed_greedy import (
+from flagquantum.simulation.tensor_network.planning.pathfinders.compressed_greedy import (
     GreedyCompressed,
 )
 from flagquantum.simulation.tensor_network.planning.reconfigure import find_path

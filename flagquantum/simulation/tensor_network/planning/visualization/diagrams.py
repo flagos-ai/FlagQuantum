@@ -12,8 +12,8 @@ import collections
 import math
 from typing import Any
 
-from .plot_styles import show_and_close, use_neutral_style
-from .plot_tree import (
+from .styles import show_and_close, use_neutral_style
+from .tree import (
     get_nice_pos,
     hypergraph_compute_plot_info_g,
 )

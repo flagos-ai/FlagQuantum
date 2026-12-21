@@ -18,16 +18,6 @@ from .compressed import CompressionStats
 from .cost import DEFAULT_COMBO_FACTOR, get_score_fn
 from .forest import ForestRefinement
 from .nodeops import get_nodeops
-from .plot import (
-    plot_contractions,
-    plot_contractions_alt,
-    plot_tree_circuit,
-    plot_tree_flat,
-    plot_tree_ring,
-    plot_tree_rubberband,
-    plot_tree_span,
-    plot_tree_tent,
-)
 from .tree_meta import (
     SliceInfo as SliceInfo,
 )
@@ -57,6 +47,16 @@ from .utils import (
     inputs_output_to_eq,
     oset,
     prod,
+)
+from .visualization.plot import (
+    plot_contractions,
+    plot_contractions_alt,
+    plot_tree_circuit,
+    plot_tree_flat,
+    plot_tree_ring,
+    plot_tree_rubberband,
+    plot_tree_span,
+    plot_tree_tent,
 )
 
 _Tree = TypeVar("_Tree", bound="ContractionTree")

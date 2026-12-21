@@ -6,10 +6,12 @@ import pytest
 
 from flagquantum.simulation.tensor_network.planning import (
     HyperGraph,
-    path_kahypar,
-    plot,
+)
+from flagquantum.simulation.tensor_network.planning.pathfinders import (
+    kahypar as path_kahypar,
 )
 from flagquantum.simulation.tensor_network.planning.utils import DiskDict
+from flagquantum.simulation.tensor_network.planning.visualization import plot
 
 
 @pytest.mark.parametrize("persist", [False, True])
@@ -54,7 +56,9 @@ def test_separate_files_and_transaction(tmp_path):
 
 def test_bundled_profile_directory(monkeypatch):
     kahypar = pytest.importorskip("kahypar")
-    from flagquantum.simulation.tensor_network.planning.kahypar_profiles import PROFILES
+    from flagquantum.simulation.tensor_network.planning.pathfinders.kahypar_profiles import (
+        PROFILES,
+    )
 
     for version, prefix in [("1.1.6", "old/"), ("1.3.7", ""), ("source", "")]:
         monkeypatch.setattr(kahypar, "__version__", version)

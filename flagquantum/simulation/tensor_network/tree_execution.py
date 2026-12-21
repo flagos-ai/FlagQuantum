@@ -58,7 +58,7 @@ class AdderWithMaybeExponentStripped:
             from autoray import get_namespace, infer_backend
 
             self.backend = infer_backend(xm)
-            self.namespace = get_namespace(self.backend)
+            self.namespace = get_namespace(xm)
             self.need_to_cast = self.backend == "tensorflow"
 
         if self.check_zero:

@@ -11,8 +11,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from .greedy import PathOptimizer
-from .tree import ContractionTree
+from ..greedy import PathOptimizer
+from ..tree import ContractionTree
 
 
 class EdgeSortOptimizer(PathOptimizer):

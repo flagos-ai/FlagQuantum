@@ -86,7 +86,9 @@ def test_slicing_plot(render, slicer):
 def test_charts(search, slicer):
     pytest.importorskip("altair")
     pytest.importorskip("pandas")
-    from flagquantum.simulation.tensor_network.planning.plot import tree_to_df
+    from flagquantum.simulation.tensor_network.planning.visualization.plot import (
+        tree_to_df,
+    )
 
     tree = examples.rand_tree(8, 3, seed=42)
     assert sorted(tree_to_df(tree)["stage"]) == sorted(

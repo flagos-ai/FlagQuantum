@@ -31,7 +31,9 @@ def test_real_feedback(library):
 
 def test_optuna_logging():
     optuna = pytest.importorskip("optuna")
-    from flagquantum.simulation.tensor_network.planning.hyper_optuna import OptunaOptLib
+    from flagquantum.simulation.tensor_network.planning.samplers.optuna import (
+        OptunaOptLib,
+    )
 
     before = optuna.logging.get_verbosity()
     sampler = OptunaOptLib()
@@ -45,7 +47,9 @@ def test_optuna_logging():
 
 def test_cmaes_recovery():
     pytest.importorskip("cmaes")
-    from flagquantum.simulation.tensor_network.planning.hyper_cmaes import CMAESOptLib
+    from flagquantum.simulation.tensor_network.planning.samplers.cmaes import (
+        CMAESOptLib,
+    )
 
     sampler = CMAESOptLib()
     sampler.setup(["greedy"], tn.get_hyper_space(), seed=173)

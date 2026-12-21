@@ -26,15 +26,15 @@ from .hyper_defaults import (
 )
 from .oe import get_path_fn, opt_einsum_installed, register_path_fn
 from .parallel import copy_search_options
-from .path_compressed_greedy import (
+from .pathfinders.compressed_greedy import (
     greedy_compressed,
     greedy_span,
     trial_greedy_compressed,
     trial_greedy_span,
 )
-from .path_edgesort import EdgeSortOptimizer
-from .path_random import RandomOptimizer
-from .path_solvers import FlowCutterOptimizer, QuickBBOptimizer
+from .pathfinders.edgesort import EdgeSortOptimizer
+from .pathfinders.random import RandomOptimizer
+from .pathfinders.solvers import FlowCutterOptimizer, QuickBBOptimizer
 from .reusable import ReusableHyperOptimizer
 from .search import RandomGreedyOptimizer
 from .tree import ContractionTree

@@ -84,19 +84,34 @@ leaving lock files and unrelated data in place.
 
 ## Module Layout
 
+Use the public imports in `planning/__init__.py` from application code.
+The subpackages below contain implementation details. Import optional
+dependencies inside the operation that needs them.
+
+| Package | Role |
+| --- | --- |
+| `pathfinders/` | Build candidate contraction paths, including optional graph solvers. |
+| `samplers/` | Propose parameters for trials scored by `hyper.py`. |
+| `visualization/` | Draw a tree or search history after planning. |
+| `rust/` | Accelerate selected CPU planning operations when the extension is available. |
+
+The bridge in `../planner_backend.py` selects a planner and applies slicing
+settings. `../planner_metadata.py` normalizes tensor shapes and scalar dtypes
+without allocating tensor storage. Both stay outside the Torch-free core.
+
 | Module | Responsibility |
 | --- | --- |
 | `graph.py` | `ContractionProblem` and shape-free input validation |
 | `cost.py` | Leg arithmetic, contraction costs, and slicing objectives |
 | `greedy.py` | Greedy and optimal search, processor, and path conversion |
-| `path_kahypar.py`, `kahypar_profiles.py` | Sparse hypergraph partitioning and SEA20 configuration |
-| `path_compressed_greedy.py` | Compressed greedy and spanning paths |
+| `pathfinders/kahypar.py`, `pathfinders/kahypar_profiles.py` | Sparse hypergraph partitioning and SEA20 configuration |
+| `pathfinders/compressed_greedy.py` | Compressed greedy and spanning paths |
 | `compressed.py`, `compressed_cost.py`, `compressed_tree.py` | Compression simulation, scoring and traversal |
-| `partition.py`, `path_labels.py` | Recursive and agglomerative label partitioning |
-| `path_edgesort.py`, `path_random.py` | Edge elimination and random pairs |
+| `partition.py`, `pathfinders/labels.py` | Recursive and agglomerative label partitioning |
+| `pathfinders/edgesort.py`, `pathfinders/random.py` | Edge elimination and random pairs |
 | `search.py` | Random-greedy multi-start search and optimizer state |
-| `registry.py`, `path_igraph.py`, `path_solvers.py`, `treedecomp.py` | Driver registration and optional graph solvers |
-| `hyper.py` | Serial hyper-optimization, sampling, and trial scoring |
+| `registry.py`, `pathfinders/igraph.py`, `pathfinders/solvers.py`, `treedecomp.py` | Driver registration and optional graph solvers |
+| `hyper.py` | Serial and parallel trial scheduling and scoring |
 | `reusable.py`, `cache.py` | Reusable tree search and atomic plan records |
 | `hypergraph.py` | Hypergraph and line-graph helpers |
 | `nodeops.py` | Frozenset, bitset, and SSA node operations |
@@ -346,7 +361,7 @@ tokens at generation boundaries.
 
 ## Experimental compressed path search
 
-`path_compressed_mcts.MCTS(chi, max_rollouts=...)` scores aggregate peak
+`pathfinders.compressed_mcts.MCTS(chi, max_rollouts=...)` scores aggregate peak
 elements with late compression. It supports stochastic and optimizer-guided
 rollouts. Without a limit it explores until the frontier is exhausted or
 pruned. Small graphs can be enumerated with `prune=False`. The native
@@ -389,5 +404,5 @@ isolated cleanup. It does not open upstream cache files or share storage with
 the JSON plan cache. Cached objects are local to a mapping instance. Reopen
 the mapping to observe another writer's changes.
 
-`path_kahypar.get_kahypar_profile_dir()` exposes the four bundled profiles
+`pathfinders.kahypar.get_kahypar_profile_dir()` exposes the four bundled profiles
 matching the installed KaHyPar version in a process-owned temporary directory.

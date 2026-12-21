@@ -11,7 +11,7 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
-from .optlib import HyperOptLib, register_hyper_optlib
+from ..optlib import HyperOptLib, register_hyper_optlib
 
 
 def make_getter(name: Any, param: Any) -> Any:

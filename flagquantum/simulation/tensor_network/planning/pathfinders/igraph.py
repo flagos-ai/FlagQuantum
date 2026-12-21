@@ -13,11 +13,11 @@ from collections import defaultdict
 from collections.abc import Callable
 from typing import Any
 
-from .hypergraph import calc_edge_weight_float, calc_node_weight_float
-from .partition import PartitionTreeBuilder, jitter_dict
-from .registry import register_hyper_function
-from .tree import ContractionTree
-from .utils import get_rng
+from ..hypergraph import calc_edge_weight_float, calc_node_weight_float
+from ..partition import PartitionTreeBuilder, jitter_dict
+from ..registry import register_hyper_function
+from ..tree import ContractionTree
+from ..utils import get_rng
 
 
 def oe_to_igraph(

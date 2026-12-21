@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from .utils import get_rng
+from ..utils import get_rng
 
 
 class LCBOptimizer:

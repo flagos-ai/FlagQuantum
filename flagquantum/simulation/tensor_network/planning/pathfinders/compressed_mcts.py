@@ -13,11 +13,11 @@ from collections.abc import Callable
 from itertools import combinations
 from typing import Any
 
-from .compressed_cost import CompressedPeakObjective
-from .compressed_tree import ContractionTreeCompressed
-from .greedy import ssa_to_linear
-from .hypergraph import get_hypergraph
-from .utils import GumbelBatchedGenerator
+from ..compressed_cost import CompressedPeakObjective
+from ..compressed_tree import ContractionTreeCompressed
+from ..greedy import ssa_to_linear
+from ..hypergraph import get_hypergraph
+from ..utils import GumbelBatchedGenerator
 
 
 class Node:

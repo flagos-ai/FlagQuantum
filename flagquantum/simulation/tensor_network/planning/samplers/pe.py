@@ -11,14 +11,14 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from ..optlib import HyperOptLib, register_hyper_optlib
+from ..utils import get_rng
 from ._param_mapping import (
     LCBOptimizer,
     build_params,
     convert_raw,
     num_params,
 )
-from .optlib import HyperOptLib, register_hyper_optlib
-from .utils import get_rng
 
 
 class HyperPESampler:

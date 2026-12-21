@@ -3,7 +3,12 @@
 import pytest
 
 from flagquantum.simulation.tensor_network import planning as p
-from flagquantum.simulation.tensor_network.planning import path_basic, path_solvers
+from flagquantum.simulation.tensor_network.planning.pathfinders import (
+    basic as path_basic,
+)
+from flagquantum.simulation.tensor_network.planning.pathfinders import (
+    solvers as path_solvers,
+)
 
 SIZES = dict.fromkeys("abcde", 2)
 

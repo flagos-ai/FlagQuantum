@@ -15,8 +15,8 @@ import math
 from collections.abc import Hashable, Iterator
 from typing import Any
 
-from .plot import plot_hypergraph
 from .utils import compute_size_by_dict, prod, unique
+from .visualization.plot import plot_hypergraph
 
 
 class HyperGraph:

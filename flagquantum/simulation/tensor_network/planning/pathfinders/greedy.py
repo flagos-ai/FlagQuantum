@@ -12,10 +12,10 @@ import functools
 import random
 from collections.abc import Hashable, Mapping, Sequence
 
-from .greedy import optimize_greedy
-from .partition import jitter_dict
-from .registry import register_hyper_function
-from .tree import ContractionTree
+from ..greedy import optimize_greedy
+from ..partition import jitter_dict
+from ..registry import register_hyper_function
+from ..tree import ContractionTree
 
 ssa_greedy_optimize = functools.partial(optimize_greedy, use_ssa=True)
 

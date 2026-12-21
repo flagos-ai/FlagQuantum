@@ -9,7 +9,7 @@ from flagquantum.simulation.tensor_network.planning import (
     HyperOptimizer,
     RandomOptimizer,
 )
-from flagquantum.simulation.tensor_network.planning.path_labels import (
+from flagquantum.simulation.tensor_network.planning.pathfinders.labels import (
     labels_partition,
     labels_to_tree,
 )

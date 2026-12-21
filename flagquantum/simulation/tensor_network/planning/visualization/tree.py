@@ -13,7 +13,7 @@ import importlib.util
 import math
 from typing import Any
 
-from .plot_styles import show_and_close, use_neutral_style
+from .styles import show_and_close, use_neutral_style
 
 
 def tree_to_networkx(tree: Any) -> Any:

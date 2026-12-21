@@ -95,3 +95,20 @@ def test_torch_gradient():
     target = torch.autograd.grad(expected.square().sum(), arrays)
     for x, y in zip(actual, target, strict=True):
         torch.testing.assert_close(x, y)
+
+
+def test_reuse_contractor_across_array_backends():
+    torch = pytest.importorskip("torch")
+    tree = tn.einsum_tree("ij,jk->ik", (2, 3), (3, 4))
+    contract = tree.get_contractor(implementation="autoray")
+    a = np.arange(6.0).reshape(2, 3)
+    b = np.arange(12.0).reshape(3, 4)
+    x = torch.tensor(a, requires_grad=True)
+    y = torch.tensor(b, requires_grad=True)
+    np.testing.assert_allclose(contract(a, b), a @ b)
+    result = contract(x, y)
+    torch.testing.assert_close(result, x @ y)
+    actual = torch.autograd.grad(result.sum(), (x, y))
+    expected = torch.autograd.grad((x @ y).sum(), (x, y))
+    torch.testing.assert_close(actual, expected)
+    np.testing.assert_allclose(contract(a, b), a @ b)

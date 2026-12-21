@@ -11,8 +11,10 @@ from flagquantum.simulation.tensor_network.planning import (
     list_hyper_functions,
 )
 from flagquantum.simulation.tensor_network.planning.hyper import base_trial_fn
-from flagquantum.simulation.tensor_network.planning.path_igraph import oe_to_igraph
-from flagquantum.simulation.tensor_network.planning.path_solvers import _run
+from flagquantum.simulation.tensor_network.planning.pathfinders.igraph import (
+    oe_to_igraph,
+)
+from flagquantum.simulation.tensor_network.planning.pathfinders.solvers import _run
 from flagquantum.simulation.tensor_network.planning.treedecomp import (
     td_str_to_tree_decomposition,
     td_to_eo,

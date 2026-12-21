@@ -18,12 +18,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .greedy import PathOptimizer
-from .hypergraph import LineGraph
-from .registry import register_hyper_function
-from .tree import ContractionTree
-from .treedecomp import td_str_to_tree_decomposition, td_to_eo
-from .utils import get_rng
+from ..greedy import PathOptimizer
+from ..hypergraph import LineGraph
+from ..registry import register_hyper_function
+from ..tree import ContractionTree
+from ..treedecomp import td_str_to_tree_decomposition, td_to_eo
+from ..utils import get_rng
 
 
 def _run(args: list[str], timeout: float, file: Any = None) -> tuple[str, str]:

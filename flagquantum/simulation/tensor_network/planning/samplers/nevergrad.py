@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .optlib import HyperOptLib, register_hyper_optlib
+from ..optlib import HyperOptLib, register_hyper_optlib
 
 
 def convert_param_to_nevergrad(param: Any) -> Any:
