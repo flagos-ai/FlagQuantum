@@ -399,12 +399,14 @@ def audit(
     parallel_retry=False,
     group_bonds=False,
     shared_jacobi=False,
+    parallel_compile=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
     raw = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
     ]
+    require(not parallel_compile or shared_jacobi, "parallel compile policy")
     require(not (wide and cap16), "mixed wide suites")
     require(not (wide or cap16) or (not controls and gesvdr), "wide protocol")
     cases = control_cases() if controls else PAIRS + GRID
@@ -443,6 +445,10 @@ def audit(
         )
         require(data.get("group_bonds", False) is group_bonds, "bond grouping protocol")
         require(data.get("shared_jacobi", False) is shared_jacobi, "shared Jacobi protocol")
+        require(
+            data.get("parallel_compile", False) is parallel_compile,
+            "parallel compile protocol",
+        )
         require(data.get("overlap_probe", False) is overlap_probe, "probe protocol")
         require(data.get("gesvdr", False) is gesvdr, "driver protocol")
         require(data.get("wide", False) is wide, "wide suite")
@@ -556,6 +562,7 @@ def audit(
         parallel_retry=parallel_retry,
         group_bonds=group_bonds,
         shared_jacobi=shared_jacobi,
+        parallel_compile=parallel_compile,
         overlap_probe=overlap_probe,
         preview_suffix=preview_suffix,
         release_gate_allowed=False,
@@ -580,6 +587,7 @@ if __name__ == "__main__":
     parser.add_argument("--cap16", action="store_true")
     parser.add_argument("--group-bonds", action="store_true")
     parser.add_argument("--shared-jacobi", action="store_true")
+    parser.add_argument("--parallel-compile", action="store_true")
     args = parser.parse_args()
     result = audit(
         args.folder,
@@ -595,6 +603,7 @@ if __name__ == "__main__":
         parallel_retry=args.parallel_retry,
         group_bonds=args.group_bonds,
         shared_jacobi=args.shared_jacobi,
+        parallel_compile=args.parallel_compile,
         overlap_probe=args.overlap_probe,
         preview_suffix=args.preview_suffix,
     )

@@ -179,6 +179,7 @@ def capture_case(
     parallel_retry=False,
     group_bonds=False,
     shared_jacobi=False,
+    parallel_compile=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
@@ -233,6 +234,7 @@ def capture_case(
                         case.cap,
                         group_bonds=group_bonds,
                         shared_jacobi=shared_jacobi,
+                        parallel_compile=parallel_compile,
                         overlap_probe=overlap_probe,
                         screen_tails=screen_tails,
                         skip_rejected=retry_interval == 1,
@@ -304,6 +306,7 @@ def capture_case(
             parallel_retry=parallel_retry,
             group_bonds=group_bonds,
             shared_jacobi=shared_jacobi,
+            parallel_compile=parallel_compile,
             overlap_probe=overlap_probe,
             preview_suffix=preview_suffix,
             screen_tails=screen_tails,
@@ -340,11 +343,14 @@ def capture(
     parallel_retry=False,
     group_bonds=False,
     shared_jacobi=False,
+    parallel_compile=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
     if type(retry_interval) is not int or retry_interval < 1:
         raise ValueError("Expected positive retry interval")
+    if parallel_compile and not shared_jacobi:
+        raise ValueError("Parallel compilation requires shared Jacobi")
     if (wide or cap16) and (controls or not gesvdr or (wide and cap16)):
         raise ValueError("Choose one wide suite with four fixed drivers")
     configure()
@@ -370,6 +376,7 @@ def capture(
                 parallel_retry=parallel_retry,
                 group_bonds=group_bonds,
                 shared_jacobi=shared_jacobi,
+                parallel_compile=parallel_compile,
                 overlap_probe=overlap_probe,
                 preview_suffix=preview_suffix,
                 screen_tails=screen_tails,
@@ -396,6 +403,7 @@ if __name__ == "__main__":
     parser.add_argument("--cap16", action="store_true")
     parser.add_argument("--group-bonds", action="store_true")
     parser.add_argument("--shared-jacobi", action="store_true")
+    parser.add_argument("--parallel-compile", action="store_true")
     args = parser.parse_args()
     capture(
         args.folder,
@@ -410,6 +418,7 @@ if __name__ == "__main__":
         parallel_retry=args.parallel_retry,
         group_bonds=args.group_bonds,
         shared_jacobi=args.shared_jacobi,
+        parallel_compile=args.parallel_compile,
         overlap_probe=args.overlap_probe,
         preview_suffix=args.preview_suffix,
         screen_tails=args.screen_tails,

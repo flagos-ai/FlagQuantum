@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from typing import TYPE_CHECKING, Literal
 
 import torch
@@ -305,6 +307,67 @@ def balanced_jacobi_bucket(
     return _launch(x, rank)
 
 
+def _tile(rows: int, cols: int, *, edge: bool = False) -> tuple[int, int, bool]:
+    height = max(8, 1 << (max(rows, cols) - 1).bit_length())
+    # Orthogonalize only the short dimension. For a wide input split
+    # its transpose, then write the two transposed factors in reverse
+    # order directly into the original layouts.
+    # Keep the separate spatial bucket policy unchanged. Only the
+    # single-pair launcher admits full-width 64 by 16/32 rectangles.
+    narrow = edge or (16 <= height <= 32 and min(rows, cols) * 2 <= height)
+    transpose = narrow and rows < cols
+    size = max(8, 1 << (min(rows, cols) - 1).bit_length()) if narrow else height
+    return height, size, transpose
+
+
+@lru_cache(maxsize=128)
+def _warm_tiles(device: int, tiles: tuple[tuple[int, int], ...], key: str) -> None:
+    # Create the device binder on the caller before worker threads share it.
+    # The JIT source key is part of the memoization key. Evicting a compiled
+    # binary remains safe: the ordinary launch always performs its own lookup.
+    _ = _shared_jacobi.device_caches[device]
+
+    def compile_tile(tile: tuple[int, int]) -> None:
+        height, size = tile
+        with torch.cuda.device(device):
+            _shared_jacobi.warmup(
+                torch.float64,
+                torch.float64,
+                torch.float64,
+                torch.float64,
+                height,
+                size,
+                min(size, 16),
+                size,
+                12,
+                height,
+                0,
+                0,
+                1,
+                grid=(1,),
+                num_warps=4 if size == 32 else 1,
+            )
+
+    # At most six tile shapes for complex128 graph ranks through 16.
+    # Join and surface all compilation errors before CUDA graph capture.
+    with ThreadPoolExecutor(max_workers=len(tiles)) as pool:
+        list(pool.map(compile_tile, tiles))
+
+
+def warm_shared_jacobi(shapes: set[tuple[int, int]], device: torch.device) -> None:
+    """Compile the shared graph variants without allocating or launching tensors."""
+    if device.type != "cuda" or device.index is None:
+        raise ValueError("Expected an indexed CUDA device")
+    if any(not (1 <= min(m, n) <= max(m, n) <= 32) for m, n in shapes):
+        raise ValueError("Unsupported shared Jacobi dimensions")
+    tiles = {_tile(m, n)[:2] for m, n in shapes}
+    if len(tiles) > 1:
+        with torch.cuda.device(device):
+            _warm_tiles(
+                device.index, tuple(sorted(tiles, reverse=True)), _shared_jacobi.cache_key
+            )
+
+
 def _launch_device(
     x: torch.Tensor,
     rank: int,
@@ -315,16 +378,8 @@ def _launch_device(
 ) -> _DeviceSplit:
     rows, cols = x.shape[-2:]
     bonds = x.shape[0]
-    height = max(8, 1 << (max(rows, cols) - 1).bit_length())
-    # Orthogonalize only the short dimension. For a wide input split
-    # its transpose, then write the two transposed factors in reverse
-    # order directly into the original layouts.
-    # Keep the separate spatial bucket policy unchanged. Only the
-    # single-pair launcher admits full-width 64 by 16/32 rectangles.
-    edge = x.ndim == 3 and height == 64
-    narrow = edge or (16 <= height <= 32 and min(rows, cols) * 2 <= height)
-    transpose = narrow and rows < cols
-    size = max(8, 1 << (min(rows, cols) - 1).bit_length()) if narrow else height
+    edge = x.ndim == 3 and max(rows, cols) > 32
+    height, size, transpose = _tile(rows, cols, edge=edge)
     # One program owns both factors. Use more warps for larger
     # tiles to limit spills of the FP64 working set.
     warps = 4 if edge else {8: 1, 16: 1, 32: 4, 64: 8}[size]

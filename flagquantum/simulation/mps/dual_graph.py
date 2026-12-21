@@ -101,6 +101,38 @@ def _adjacent_end(sites, gates, begin, closure):
     return end
 
 
+def _split_shapes(
+    n: int, wires: tuple[tuple[int, ...], ...], cap: int, closure: int | None
+) -> set[tuple[int, int]]:
+    """Predict matrix dimensions without running either numerical trajectory.
+
+    Grouping disjoint gates preserves each bond's incoming dimensions.
+    A product SWAP may shrink only the strict leg, so trace both legs.
+    The result is only a compilation hint. Replay still uses actual shapes.
+    """
+    shapes = set()
+    for product in (False, True):
+        dims = [1] * (n + 1)
+        free = set(range(n)) if product else set()
+        for index, w in enumerate(wires):
+            if len(w) == 1:
+                continue
+            lo, hi = sorted(w)
+            mid = (lo + hi) // 2
+            route = (*range(lo, mid), *range(hi - 1, mid, -1))
+            limit = min(cap, 4) if index == closure else cap
+            for i in (*route, mid, *reversed(route)):
+                left, middle, right = dims[i : i + 3]
+                shapes.add((2 * left, 2 * right))
+                rank = min(2 * left, 2 * right, limit)
+                if i == mid:
+                    free.difference_update((i, i + 1))
+                elif free:
+                    rank = product_swap_rank(free, i, left, middle, right, rank)
+                dims[i + 1] = rank
+    return shapes
+
+
 def _trajectory(
     n: int,
     gates: list[Gate],
@@ -296,9 +328,12 @@ class DualGraph:
         overlap_probe: bool = False,
         group_bonds: bool = False,
         shared_jacobi: bool = False,
+        parallel_compile: bool = False,
     ):
         if type(retry_interval) is not int or retry_interval < 1:
             raise ValueError("retry_interval must be a positive integer")
+        if parallel_compile and not shared_jacobi:
+            raise ValueError("Parallel compilation requires shared Jacobi")
         self._routed = routed
         self._screen = screen_tails
         self._overlap_probe = overlap_probe
@@ -346,6 +381,11 @@ class DualGraph:
             ]
             self._stop = _checkpoint(self._wires) if early_check else 0
             self._graph = None
+            if parallel_compile:
+                from ..kernels.triton.mps.jacobi import warm_shared_jacobi
+
+                shapes = _split_shapes(self._n, self._wires, cap, self._closure)
+                warm_shared_jacobi(shapes, self._device)
             if self._stop:
                 self._capture_prefix()
             else:

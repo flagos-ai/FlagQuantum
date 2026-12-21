@@ -1826,3 +1826,19 @@ TRITON_CACHE_DIR="$PWD/static-cache" python -m benchmarks.mps_mutable_forward st
 TRITON_CACHE_DIR="$PWD/shared-cache" python -m benchmarks.mps_mutable_forward shared "${flags[@]}" --shared-jacobi
 python -m benchmarks.mps_mutable_regression static shared > shared-regression.json
 ```
+
+For cold starts, add `--parallel-compile` together with
+`--shared-jacobi` on both capture and audit. Before any CUDA graph
+capture, the planner traces both sets of bond dimensions on the host.
+It accounts for SWAP routing, product labels and cycle rank limits.
+Disjoint gates can share a grid without changing the shape set. The
+warmup compiles one kernel per distinct tile, with up to six threads
+for the supported caps. The ordinary launch still checks its cache.
+
+The option is off by default. A single tile needs no thread pool.
+The plan may compile tiles from a suffix that the prefix check later
+rejects. Reserve CPU capacity when using this on multiple ranks.
+Include planning and compilation in the build timer. For an A/B test
+use the flags above and `--shared-jacobi` in both arms. Enable
+`--parallel-compile` only in the second arm, with a separate empty
+Triton cache for each process.
