@@ -155,7 +155,7 @@ def _check_host_phases(phases: Any, times: list[float]) -> None:
             raise ValueError("MPS timing phases do not match the rank sample")
 
 
-def _rank_checks(row: Row, cpu: bool) -> None:
+def _rank_checks(row: Row, cpu: bool, *, parity_only: bool = False) -> None:
     ranks = row["rank_ownership"]
     hosts: dict[int, str] = {}
     devices: set[str] = set()
@@ -177,9 +177,9 @@ def _rank_checks(row: Row, cpu: bool) -> None:
             if (
                 gpu is not None
                 or row["device_model"] != "cpu"
-                or row["node_count"] != 1
+                or (row["node_count"] != 1 and not parity_only)
             ):
-                raise ValueError("Expected single-host Gloo diagnostics")
+                raise ValueError("Invalid Gloo device or multi-host timing claim")
         else:
             if not gpu or gpu in devices or row["device_model"] == "cpu":
                 raise ValueError("Missing or repeated device identity")
@@ -868,7 +868,7 @@ def _check(
         or cpu_diagnostic
         or any("host_token" in rank or "samples_ms" in rank for rank in ranks)
     ):
-        _rank_checks(row, cpu_diagnostic)
+        _rank_checks(row, cpu_diagnostic, parity_only=parity_only)
     sizes = row["memory"]["tensor_bytes_by_rank"]
     peaks = row["memory"]["torch_peak_allocated_bytes_by_rank"]
     if (

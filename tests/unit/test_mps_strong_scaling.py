@@ -593,3 +593,17 @@ def test_frozen_rank_inputs(bad: str) -> None:
         base = deepcopy(row)
     with pytest.raises(ValueError, match="MPS input"):
         scaling._check(row, case, 1, base)
+
+
+def test_multihost_cpu_parity_only() -> None:
+    shared = dict(device_model="cpu", torch_version="test", samples_ms=[1.0])
+    ranks = [dict(shared, node_rank=i, host_token=str(i)) for i in range(2)]
+    row = dict(
+        shared, rank_ownership=ranks, node_count=2, benchmark_evidence_class="local"
+    )
+    scaling._rank_checks(row, True, parity_only=True)
+    with pytest.raises(ValueError, match="multi-host"):
+        scaling._rank_checks(row, True)
+    ranks[1]["host_token"] = "0"
+    with pytest.raises(ValueError, match="distinct hosts"):
+        scaling._rank_checks(row, True, parity_only=True)
