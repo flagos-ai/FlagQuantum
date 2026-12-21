@@ -44,6 +44,8 @@ _OPTIONAL_MODES = (
     "narrow_jacobi",
     "controlled_projection",
     "fast_sweep",
+    "long_sweep",
+    "compact_gates",
     "gram_graphs",
     "full_balance",
     "chain_graphs",

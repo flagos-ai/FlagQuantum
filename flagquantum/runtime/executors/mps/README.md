@@ -180,6 +180,14 @@ CUDA, `--check-cuquantum` and at least five repeats to alternate the
 two policies. The `fast_sweep` field records the request, including
 circuits that never reach an eligible site.
 
+Use `--long-sweep` with `--fast-sweep` to raise the grouping limit from
+eight to twelve sites for planned inward CUDA execution. Planning and
+replay share the same limit. The extra sites can remove a singleton QR
+at a group boundary. Set `FQ_MPS_LONG_SWEEP=1` alongside fast sweep and
+chain graphs when calling the executor directly. The default is off.
+Use `--compare-long-sweep` with `--fast-sweep` to measure this change
+alone. Only one comparison switch may be active at a time.
+
 The benchmark reports the requested mode as `chain_graphs` and counts
 graph submissions (including rejected groups) in each rank's
 `chain_replays` for the last forward pass. A count of zero is possible

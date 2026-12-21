@@ -117,6 +117,8 @@ def test_real_validation_required() -> None:
         "narrow_jacobi",
         "controlled_projection",
         "fast_sweep",
+        "long_sweep",
+        "compact_gates",
         "gram_graphs",
         "refine_projection",
     ],
@@ -143,6 +145,8 @@ def test_comparison_is_explicit_and_fixes_every_other_mode(monkeypatch, switch):
             compare_narrow_jacobi=switch == "narrow_jacobi",
             compare_controlled_projection=switch == "controlled_projection",
             compare_fast_sweep=switch == "fast_sweep",
+            compare_long_sweep=switch == "long_sweep",
+            compare_compact_gates=switch == "compact_gates",
             compare_gram_graphs=switch == "gram_graphs",
             compare_full_balance=switch == "full_balance",
         )

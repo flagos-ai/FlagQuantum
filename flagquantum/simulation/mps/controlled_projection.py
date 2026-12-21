@@ -23,20 +23,20 @@ class _Prepared(NamedTuple):
 def _prepare(left: torch.Tensor, right: torch.Tensor, gate: torch.Tensor) -> _Prepared:
     """For a control-diagonal gate, A = diag(X0, X1) Z up to row order.
 
-    If Xj^H Xj = Rj^H Rj, the 64 rows of B = diag(R0, R1) Z
+    If Xj^H Xj = Rj^H Rj, the retained rows of B = diag(R0, R1) Z
     determine the entire nonzero right singular subspace of A.
     """
-    count = left.shape[0]
+    count, width = left.shape[:2]
     g = gate.reshape(-1, 4, 4).cdouble()
     controlled = (g[:, :2, 2:] == 0).all((-1, -2)) & (g[:, 2:, :2] == 0).all((-1, -2))
     blocks = torch.stack((g[:, :2, :2], g[:, 2:, 2:]), 1)
     x = left.cdouble().transpose(1, 2)
     z = (blocks.unsqueeze(2) @ right.cdouble().unsqueeze(1)).flatten(3)
-    pair = (x @ z).transpose(1, 2).reshape(count, 128, 128)
+    pair = (x @ z).transpose(1, 2).reshape(count, 2 * width, 2 * width)
     energy = _energy(pair)
     safe = torch.nan_to_num(x, posinf=0.0, neginf=0.0)
     upper, info = torch.linalg.cholesky_ex(safe.mH @ safe, upper=True)
-    reduced = (upper @ z).reshape(count, 64, 128)
+    reduced = (upper @ z).reshape(count, width, 2 * width)
     gram = reduced @ reduced.mH
     valid = (
         controlled
@@ -93,7 +93,7 @@ class _Replay(NamedTuple):
 
 class _Cache(local):
     def __init__(self) -> None:
-        self.entries: dict[tuple[torch.device, int, int], _Replay] = {}
+        self.entries: dict[tuple[torch.device, int, int, int], _Replay] = {}
 
 
 _cache = _Cache()
@@ -113,11 +113,12 @@ def _capture(inputs: tuple[torch.Tensor, ...]) -> _Replay:
 def _run(
     left: torch.Tensor, right: torch.Tensor, gate: torch.Tensor
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None:
-    key = (left.device, left.shape[0], gate.shape[0])
+    width = left.shape[1]
+    key = (left.device, width, left.shape[0], gate.shape[0])
     inputs = (left, right, gate)
     entry = _cache.entries.get(key)
     if entry is None:
-        if len(_cache.entries) >= 6:
+        if sum(k[1] == width for k in _cache.entries) >= 6:
             return None
         entry = _capture(inputs)
         _cache.entries[key] = entry
@@ -139,10 +140,15 @@ def try_controlled_projection(
     left: torch.Tensor, right: torch.Tensor, gate: torch.Tensor, config: MPSConfig
 ) -> tuple[_Split, ...] | None:
     """Called only for ordered pairs of a single sharded forward."""
+    if left.ndim != 4:
+        return None
+    width = left.shape[1]
     if (
-        left.shape[1:] != (64, 2, 32)
+        width not in (16, 32, 64)
+        or (width != 64 and not _opt_in_environment_flag("FQ_MPS_COMPACT_GATES"))
+        or left.shape[1:] != (width, 2, width // 2)
         or not 1 <= left.shape[0] <= 5
-        or right.shape != (left.shape[0], 32, 2, 64)
+        or right.shape != (left.shape[0], width // 2, 2, width)
         or gate.shape not in ((4, 4), (1, 4, 4), (left.shape[0], 4, 4))
         or not left.is_cuda
         or any(
@@ -151,7 +157,7 @@ def try_controlled_projection(
         )
         or torch.is_grad_enabled()
         or torch.is_inference_mode_enabled()
-        or config.max_bond != 64
+        or config.max_bond != width
         or config.cutoff != 0
         or config.svd_driver != "gesvd"
         or not config.allow_wide_projection
@@ -178,16 +184,16 @@ def try_controlled_projection(
             return None
         # The reported gap is the last retained singular value. The
         # remaining directions vanish by the two-block rank bound.
-        u = a.clone().reshape(-1, 64, 2, 64)
-        v = b.clone().reshape(-1, 64, 2, 64)
+        u = a.clone().reshape(-1, width, 2, width)
+        v = b.clone().reshape(-1, width, 2, width)
         return tuple(
             (
                 u[i : i + 1],
                 v[i : i + 1],
                 MpsSplitInfo(
                     method="svd",
-                    rank=64,
-                    original_rank=128,
+                    rank=width,
+                    original_rank=2 * width,
                     discarded_weight=0.0,
                     singular_value_gap=gap,
                     gradient_method="none",

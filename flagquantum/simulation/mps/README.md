@@ -202,12 +202,17 @@ The calculation uses complex128 until final storage. It checks Cholesky
 status, energy, eigenpair residual, ordering, both factor Grams and
 reconstruction before and after rounding. If any member fails, retry the
 original contraction and split for the entire group. Each thread caches
-at most six graph pairs keyed by device, group size and number of gate
+at most six graph pairs per width keyed by device, group size and number of gate
 matrices. Full caches keep the existing path for unseen signatures.
 Outputs have independent storage across calls.
 
 Use `--controlled-projection` with `--streams` or replace case selection
 with `--compare-controlled-projection` for the fixed four-round test.
+Add `--compact-gates` (`FQ_MPS_COMPACT_GATES=1`) to extend this solve to
+outer width and cap W of 16 or 32 with incoming bond W/2. Replace 64
+by W, 32 by W/2 and 128 by 2W in the argument above. This requires
+controlled projection and retains all numerical checks. To isolate this
+extension use `--compare-compact-gates` with `--controlled-projection`.
 The reported policy does not imply the circuit had eligible pairs.
 
 ### Narrow edge splits on sharded forwards
@@ -256,7 +261,8 @@ site unfolding can use an identity isometry and pass its entire matrix
 to the next site. This does not require an inverse, even at deficient
 rank. The standard positive-diagonal QR helpers remain unchanged.
 
-For runs of two to eight full-width sites, let A be the current site
+For runs of two to eight full-width sites (up to twelve with long sweep),
+let A be the current site
 unfolded with physical index on the row axis and G the previous transfer's
 Gram matrix. The next metric is Aᴴ (G ⊗ I₂) A. With G initially equal
 to the identity, all metrics can be formed before one batched Cholesky

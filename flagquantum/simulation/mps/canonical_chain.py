@@ -138,6 +138,15 @@ def fast_sweep_enabled() -> bool:
     )
 
 
+def chain_limit() -> int:
+    """Allow longer local runs only on the checked prefix path."""
+    return (
+        12
+        if fast_sweep_enabled() and _opt_in_environment_flag("FQ_MPS_LONG_SWEEP")
+        else 8
+    )
+
+
 def square_transfer(
     site: torch.Tensor, *, right: bool
 ) -> tuple[torch.Tensor, torch.Tensor] | None:
@@ -259,7 +268,7 @@ def try_canonical_chain(
     sites: list[torch.Tensor], *, right: bool
 ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
     """Reject unsupported groups without modifying any input site."""
-    if not 2 <= len(sites) <= 8 or not chain_enabled(sites[0]):
+    if not 2 <= len(sites) <= chain_limit() or not chain_enabled(sites[0]):
         return None
     if any(
         x.shape != (1, 64, 2, 64)

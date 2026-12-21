@@ -390,6 +390,20 @@ def _check(
         or (fast_sweep and (cpu_diagnostic or not row.get("chain_graphs")))
     ):
         raise ValueError("Mismatched or unsupported fast_sweep")
+    long_sweep = row.get("long_sweep", False)
+    if (
+        type(long_sweep) is not bool
+        or long_sweep is not baseline.get("long_sweep", False)
+        or (long_sweep and (cpu_diagnostic or not row.get("fast_sweep")))
+    ):
+        raise ValueError("Mismatched or unsupported long_sweep")
+    compact_gates = row.get("compact_gates", False)
+    if (
+        type(compact_gates) is not bool
+        or compact_gates is not baseline.get("compact_gates", False)
+        or (compact_gates and (cpu_diagnostic or not row.get("controlled_projection")))
+    ):
+        raise ValueError("Mismatched or unsupported compact_gates")
     gram_graphs = row.get("gram_graphs", False)
     if (
         type(gram_graphs) is not bool
@@ -658,6 +672,8 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "narrow_jacobi",
         "controlled_projection",
         "fast_sweep",
+        "long_sweep",
+        "compact_gates",
         "gram_graphs",
         "full_balance",
         "chain_graphs",

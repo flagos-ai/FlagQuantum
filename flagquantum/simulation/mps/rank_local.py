@@ -107,7 +107,7 @@ def _apply_rank_bucket(
     right = torch.cat([pair[1] for pair in sites])
     count, rows, _, bond = left.shape
     cols = right.shape[-1]
-    if (rows, bond, cols) == (64, 32, 64):
+    if rows == cols == 2 * bond and rows in (16, 32, 64):
         compact = try_controlled_projection(left, right, gates, config)
         if compact is not None:
             return compact
@@ -192,7 +192,9 @@ def apply_two_mps_tensors_with_info(
             and matrix.shape in ((4, 4), (1, 4, 4))
             and max(left.shape[1], left.shape[3], right.shape[3]) <= 64
         ):
-            if left.shape[1:] == (64, 2, 32) and right.shape[3] == 64:
+            if left.shape[1] == right.shape[3] == 2 * left.shape[3] and left.shape[
+                1
+            ] in (16, 32, 64):
                 compact = try_controlled_projection(left, right, matrix, config)
                 if compact is not None:
                     return compact[0]

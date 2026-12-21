@@ -11,28 +11,38 @@ from flagquantum.simulation.mps.models import MPSConfig
 pytestmark = pytest.mark.unit
 
 
-def _example(count, seed=56):
+def _example(count, seed=56, width=64):
     rng = torch.Generator().manual_seed(seed)
-    left = torch.randn(count, 64, 2, 32, dtype=torch.complex64, generator=rng) / 8
-    right = torch.randn(count, 32, 2, 64, dtype=torch.complex64, generator=rng) / 8
+    left = (
+        torch.randn(count, width, 2, width // 2, dtype=torch.complex64, generator=rng)
+        / 8
+    )
+    right = (
+        torch.randn(count, width // 2, 2, width, dtype=torch.complex64, generator=rng)
+        / 8
+    )
     gate = torch.eye(4, dtype=torch.complex64)[[0, 1, 3, 2]]
     return left, right, gate
 
 
 def _reference(left, right, gate):
     pair = left.cdouble().flatten(1, 2) @ right.cdouble().flatten(2)
-    pair = pair.reshape(-1, 64, 4, 64)
-    return (gate.cdouble().reshape(-1, 1, 4, 4) @ pair).reshape(-1, 128, 128)
+    n = left.shape[1]
+    pair = pair.reshape(-1, n, 4, n)
+    return (gate.cdouble().reshape(-1, 1, 4, 4) @ pair).reshape(-1, 2 * n, 2 * n)
 
 
 def _check(a, b, gaps, pair):
     a, b = a.cpu().cdouble(), b.cpu().cdouble()
     s = torch.linalg.svdvals(pair.cpu())
-    diagonal = torch.diag_embed(s[:, :64]).cdouble()
+    n = a.shape[-1]
+    diagonal = torch.diag_embed(s[:, :n]).cdouble()
     torch.testing.assert_close(a @ b, pair.cpu(), atol=2e-7, rtol=2e-6)
     for gram in (a.mH @ a, b @ b.mH):
         torch.testing.assert_close(gram, diagonal, atol=2e-7, rtol=2e-6)
-    torch.testing.assert_close(gaps.cpu(), s[:, 63] - s[:, 64], atol=1e-10, rtol=1e-10)
+    torch.testing.assert_close(
+        gaps.cpu(), s[:, n - 1] - s[:, n], atol=1e-10, rtol=1e-10
+    )
 
 
 def _evaluate(left, right, gate):
@@ -119,3 +129,46 @@ def test_graph_refresh_and_guards(count, monkeypatch):
             ),
             pair,
         )
+
+
+@pytest.mark.parametrize("width", [16, 32])
+def test_smaller_reduction(width):
+    inputs = _example(3, width=width)
+    a, b, d = _evaluate(*inputs)
+    assert d[:, 0].all()
+    _check(a, b, d[:, 1], _reference(*inputs))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@torch.no_grad()
+def test_cache_separates_reduced_widths(monkeypatch):
+    monkeypatch.setattr(cp, "_cache", cp._Cache())
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_PROJECTION", "1")
+    for seed, width in enumerate([16, 32, 64, 16, 32]):
+        x = _example(2, seed, width)
+        a, b, g = (t.cuda() for t in x)
+        cfg = MPSConfig(max_bond=width)
+        run = cp.try_controlled_projection
+        if width < 64:
+            monkeypatch.setenv("FQ_MPS_COMPACT_GATES", "0")
+            assert run(a, b, g, cfg) is None
+        monkeypatch.setenv("FQ_MPS_COMPACT_GATES", "1")
+        assert run(a, b, g, replace(cfg, max_bond=width // 2)) is None
+        assert run(a, b, g.roll(2, 0), cfg) is None
+        result = run(a, b, g, cfg)
+        assert result is not None
+        lsites, rsites, info = zip(*result, strict=True)
+        assert all(
+            r["rank"] == width
+            and r["original_rank"] == 2 * width
+            and r["discarded_weight"] == 0
+            for r in info
+        )
+        _check(
+            torch.cat(lsites).flatten(1, 2),
+            torch.cat(rsites).flatten(2),
+            torch.tensor([r["singular_value_gap"] for r in info], dtype=torch.float64),
+            _reference(*x),
+        )
+    assert len(cp._cache.entries) == 3

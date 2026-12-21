@@ -199,7 +199,7 @@ def test_chain_cache_is_thread_local_and_bounded(
 
 
 @pytest.mark.parametrize("right", [False, True])
-@pytest.mark.parametrize("length", [2, 5, 8])
+@pytest.mark.parametrize("length", [2, 5, 8, 9, 12])
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
 @torch.no_grad()
 def test_prefix_chain_matches_qr(right, length, device):
@@ -285,3 +285,33 @@ def test_prefix_graph_switch_and_rejection(right, monkeypatch):
     assert chain.try_canonical_chain([x * 2 for x in xs], right=right) is not None
     for before, after in zip(copies, (*prior[0], prior[1]), strict=True):
         torch.testing.assert_close(after, before, atol=0, rtol=0)
+
+
+def test_extended_sweep_requires_all_switches(monkeypatch):
+    for mask in range(8):
+        for i, key in enumerate(
+            ("FQ_MPS_LONG_SWEEP", "FQ_MPS_FAST_SWEEP", "FQ_MPS_CHAIN_GRAPHS")
+        ):
+            monkeypatch.setenv(key, str((mask >> i) & 1))
+        assert chain.chain_limit() == (12 if mask == 7 else 8)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@torch.no_grad()
+@pytest.mark.parametrize("right", [False, True])
+def test_extended_sweep_replay_boundary(monkeypatch, right):
+    for key in ("FQ_MPS_FAST_SWEEP", "FQ_MPS_CHAIN_GRAPHS", "FQ_MPS_SHARD_STREAMS"):
+        monkeypatch.setenv(key, "1")
+    monkeypatch.setattr(chain, "_cache", chain._ChainCache())
+    xs = [
+        torch.randn(1, 64, 2, 64, device="cuda", dtype=torch.complex64) / 12
+        for _ in range(13)
+    ]
+    monkeypatch.setenv("FQ_MPS_LONG_SWEEP", "0")
+    assert chain.try_canonical_chain(xs[:9], right=right) is None
+    monkeypatch.setenv("FQ_MPS_LONG_SWEEP", "1")
+    assert chain.try_canonical_chain(xs, right=right) is None
+    for n in (9, 12):
+        assert chain.try_canonical_chain(xs[:n], right=right) is not None
+        assert chain.try_canonical_chain(xs[: n - 1] + [xs[0] * 0], right=right) is None
+    assert chain.chain_replays() == 4

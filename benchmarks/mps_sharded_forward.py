@@ -645,6 +645,8 @@ def measure(
                 "FQ_MPS_CONTROLLED_PROJECTION"
             ),
             fast_sweep=_opt_in_environment_flag("FQ_MPS_FAST_SWEEP"),
+            long_sweep=_opt_in_environment_flag("FQ_MPS_LONG_SWEEP"),
+            compact_gates=_opt_in_environment_flag("FQ_MPS_COMPACT_GATES"),
             gram_graphs=_opt_in_environment_flag("FQ_MPS_GRAM_GRAPHS"),
             full_balance=_opt_in_environment_flag("FQ_MPS_FULL_BALANCE"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
@@ -767,6 +769,26 @@ def main() -> None:
         "--fast-sweep",
         action="store_true",
         help="Batch prefix factorizations and pass square edges inward.",
+    )
+    selection.add_argument(
+        "--compare-long-sweep",
+        action="store_true",
+        help="Compare long sweep policies on the fixed suite.",
+    )
+    parser.add_argument(
+        "--long-sweep",
+        action="store_true",
+        help="Extend prefix sweeps to twelve sites.",
+    )
+    selection.add_argument(
+        "--compare-compact-gates",
+        action="store_true",
+        help="Compare compact gates policies on the fixed suite.",
+    )
+    parser.add_argument(
+        "--compact-gates",
+        action="store_true",
+        help="Try control-diagonal reduction at bond widths 16 and 32.",
     )
     selection.add_argument(
         "--compare-gram-graphs",
@@ -919,6 +941,8 @@ def main() -> None:
             "compact",
         ),
         (args.compare_fast_sweep, "fast_sweep", "serial", "prefix"),
+        (args.compare_long_sweep, "long_sweep", "eight", "twelve"),
+        (args.compare_compact_gates, "compact_gates", "wide", "reduced"),
         (args.compare_gram_graphs, "gram_graphs", "eager", "captured"),
         (args.compare_full_balance, "full_balance", "gap", "balance"),
         (args.compare_fused_report, "fused_report", "separate", "fused"),
@@ -1027,6 +1051,16 @@ def main() -> None:
         parser.error("Fast sweep requires --chain-graphs")
     if args.fast_sweep:
         os.environ["FQ_MPS_FAST_SWEEP"] = "1"
+    if (args.long_sweep or args.compare_long_sweep) and not args.fast_sweep:
+        parser.error("--long-sweep requires --fast-sweep")
+    if args.long_sweep:
+        os.environ["FQ_MPS_LONG_SWEEP"] = "1"
+    if (
+        args.compact_gates or args.compare_compact_gates
+    ) and not args.controlled_projection:
+        parser.error("--compact-gates requires --controlled-projection")
+    if args.compact_gates:
+        os.environ["FQ_MPS_COMPACT_GATES"] = "1"
     if args.gram_graphs:
         if not args.streams:
             parser.error("--gram-graphs requires --streams")
@@ -1114,6 +1148,10 @@ def main() -> None:
                     modes["controlled_projection"] = True
                 if args.fast_sweep:
                     modes["fast_sweep"] = True
+                if args.long_sweep:
+                    modes["long_sweep"] = True
+                if args.compact_gates:
+                    modes["compact_gates"] = True
                 if args.gram_graphs:
                     modes["gram_graphs"] = True
                 if args.full_balance:
