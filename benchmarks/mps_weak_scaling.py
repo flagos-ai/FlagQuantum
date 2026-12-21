@@ -166,6 +166,8 @@ def weak_series(
                     gram_graphs=row.get("gram_graphs", False),
                     full_balance=row.get("full_balance", False),
                     partial_projection=row.get("partial_projection", False),
+                    half_projection=row.get("half_projection", False),
+                    half_projection_active=row.get("half_projection_active", False),
                     balanced_reference_norm2=row.get("balanced_reference_norm2"),
                     stream_ordered=row.get("stream_ordered", False),
                     planned_exchange=row.get("planned_exchange", False),

@@ -202,3 +202,35 @@ def test_chain_replay_evidence() -> None:
                 row,
                 False,
             )
+
+
+def test_half_projection_evidence_preserves_long_chain_limit() -> None:
+    from benchmarks.mps_strong_scaling import _check_projection_policy
+
+    row = dict(
+        device="cuda:0",
+        sharded_triton=True,
+        shard_streams=True,
+        shard_buckets=True,
+        partial_projection=True,
+        wide_projection_allowed=True,
+        half_projection=True,
+        half_projection_active=True,
+    )
+    case = weak.weak_cases(8)[1]
+    _check_projection_policy(row, case)
+    longer = weak.weak_cases(16)[1]
+    _check_projection_policy(dict(row, half_projection_active=False), longer)
+    with pytest.raises(ValueError, match="half_projection"):
+        _check_projection_policy(row, longer)
+    for key in (
+        "shard_buckets",
+        "sharded_triton",
+        "shard_streams",
+        "half_projection",
+        "half_projection_active",
+        "partial_projection",
+    ):
+        for value in (False, 1):
+            with pytest.raises(ValueError, match="half_projection"):
+                _check_projection_policy({**row, key: value}, case)

@@ -673,6 +673,8 @@ def measure(
             direct_p2p=_opt_in_environment_flag("FQ_MPS_DIRECT_P2P"),
             wide_projection_allowed=state.config.allow_wide_projection,
             partial_projection=state.config.limit_shard_projection,
+            half_projection=_opt_in_environment_flag("FQ_MPS_HALF_PROJECTION"),
+            half_projection_active=state.config.half_shard_projection,
             chain_graphs=_opt_in_environment_flag("FQ_MPS_CHAIN_GRAPHS"),
             projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             batch_single_eigh=_opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
@@ -987,6 +989,11 @@ def main() -> None:
         help="Replay checked wide split postprocessing on CUDA.",
     )
     parser.add_argument(
+        "--half-projection",
+        action="store_true",
+        help="Project half of eligible spatial buckets at 257 through 512 sites.",
+    )
+    parser.add_argument(
         "--partial-projection",
         action="store_true",
         help="Limit projection to a prefix of wide spatial buckets on long chains.",
@@ -1170,6 +1177,12 @@ def main() -> None:
                 "--chain-graphs requires --streams --inward --planned-exchange"
             )
         os.environ["FQ_MPS_CHAIN_GRAPHS"] = "1"
+    if args.half_projection:
+        if not (args.partial_projection and args.buckets and args.triton):
+            parser.error(
+                "--half-projection requires --partial-projection --buckets --triton"
+            )
+        os.environ["FQ_MPS_HALF_PROJECTION"] = "1"
     if args.partial_projection:
         if not args.streams:
             parser.error("--partial-projection requires --streams")
@@ -1303,6 +1316,8 @@ def main() -> None:
                     modes["stream_ordered"] = True
                 if args.chain_graphs:
                     modes["chain_graphs"] = True
+                if args.half_projection:
+                    modes["half_projection"] = True
                 if args.projection_graphs:
                     modes["projection_graphs"] = True
                 if args.batch_single_eigh:

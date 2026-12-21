@@ -32,6 +32,7 @@ from ....simulation.mps.rank_local import (
 from ....simulation.mps.state import MPSState, _balanced_forward
 from ....simulation.mps.wide_projection import (
     allow_shard_projection,
+    half_shard_projection,
     limit_shard_projection,
 )
 from .canonicalization import canonicalize_rank_owned_mps
@@ -228,6 +229,8 @@ def execute_torch_distributed_mps_forward(
             allow_wide_projection=limited
             or allow_shard_projection(ir.n_wires, max_bond),
             limit_shard_projection=limited,
+            half_shard_projection=limited
+            and half_shard_projection(ir.n_wires, max_bond),
             cutoff=cutoff,
             # The policy this executor already declares authorizes the rule: a
             # split that discarded weight cannot serve an exact gradient, so

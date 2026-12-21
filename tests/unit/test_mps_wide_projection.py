@@ -616,3 +616,22 @@ def test_linked_refresh_and_group_retry(
     monkeypatch.setenv("FQ_MPS_LINKED_PROJECTION", "0")
     assert project(base) is not None
     assert len(wp._cache.entries) == 2
+
+
+@pytest.mark.parametrize("sites", [256, 257, 512, 513, 1024, 1025])
+def test_half_shard_policy(monkeypatch: pytest.MonkeyPatch, sites: int) -> None:
+    half = wide_projection.half_shard_projection
+    keys = (
+        "FQ_MPS_WIDE_PROJECTION",
+        "FQ_MPS_SHARD_STREAMS",
+        "FQ_MPS_SHARD_PARTIAL_PROJECTION",
+        "FQ_MPS_HALF_PROJECTION",
+    )
+    for key in keys:
+        monkeypatch.setenv(key, "1")
+    assert half(sites, 64) is (256 < sites <= 512)
+    assert not half(sites, 32)
+    for key in keys:
+        monkeypatch.setenv(key, "0")
+        assert not half(sites, 64)
+        monkeypatch.setenv(key, "1")

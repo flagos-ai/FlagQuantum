@@ -640,6 +640,17 @@ faster solver. It does not establish an error bound. The option is off
 by default. The benchmark reports `partial_projection` for policy
 selection, even if no eligible projection succeeds.
 
+To test an equal split, add `--half-projection` to `--partial-projection`
+with Triton, shard buckets and streams enabled. All ranks must agree on
+`FQ_MPS_HALF_PROJECTION=1`. For 257 through 512 sites at cap 64, the
+eligible prefix becomes floor(N/2). An odd extra pair stays on direct
+SVD. Buckets with fewer than six pairs remain ineligible. At 513 through
+1024 sites the prefix remains floor(N/6). The benchmark reports the
+requested flag as `half_projection` and the size-dependent policy as
+`half_projection_active`. Neither field counts successful projections.
+Keep this experiment out of automatic routing until the local, cuQuantum
+and independent capped-reference checks all pass on the target workloads.
+
 Example on eight allocated GPUs from the repository root:
 
 ```bash

@@ -303,6 +303,28 @@ def _check_balanced_reference(row: Row, case: Case) -> None:
 def _check_projection_policy(row: Row, case: Case) -> None:
     """Older reports predate the long-chain policy. Validate new evidence."""
     _check_balanced_reference(row, case)
+    half = row.get("half_projection", False)
+    active = row.get("half_projection_active", False)
+    if (
+        type(half) is not bool
+        or (
+            half
+            and not (
+                row.get("sharded_triton") is True
+                and row.get("shard_buckets") is True
+                and row.get("shard_streams") is True
+                and row.get("device") in ("cuda", "cuda:0")
+            )
+        )
+        or active is not (half and case.cap == 64 and 256 < case.wires <= 512)
+        or (
+            half
+            and case.cap == 64
+            and 256 < case.wires <= 1024
+            and row.get("partial_projection") is not True
+        )
+    ):
+        raise ValueError("Inconsistent half_projection policy")
     if "partial_projection" not in row:
         return
     partial = row["partial_projection"]
@@ -356,6 +378,8 @@ def _check(
             raise ValueError(f"Mismatched {key}")
         enabled = mode
     _check_projection_policy(row, case)
+    if row.get("half_projection", False) is not baseline.get("half_projection", False):
+        raise ValueError("Mismatched half_projection")
     _check_chain_graphs(row, baseline, cpu_diagnostic)
     planned = row.get("planned_exchange", False)
     if type(planned) is not bool or planned is not baseline.get(
@@ -774,6 +798,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "packed_sites",
         "bucket_graphs",
         "linked_projection",
+        "half_projection",
         "defer_sends",
         "direct_p2p",
         "gram_graphs",

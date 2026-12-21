@@ -179,7 +179,8 @@ def _apply_rank_bucket(
         and config.cutoff == 0
         and config.svd_driver == "gesvd"
     ):
-        prefix = count // 6
+        # Keep the odd bond on direct SVD and preserve spatial order.
+        prefix = count // (2 if config.half_shard_projection else 6)
         projected = _split_pair_matrix_bucket(
             matrices[:prefix],
             left_dim=rows,

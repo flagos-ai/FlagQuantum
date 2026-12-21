@@ -126,11 +126,21 @@ def test_cuda_small_shard_orientation(
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize(
-    "count,allowed,prefix", [(5, True, 0), (13, True, 2), (12, False, 0)]
+    "count,allowed,half,prefix",
+    [
+        (5, True, False, 0),
+        (13, True, False, 2),
+        (12, False, False, 0),
+        (5, True, True, 0),
+        (13, True, True, 6),
+        (12, True, True, 6),
+        (6, True, True, 3),
+        (12, False, True, 0),
+    ],
 )
 @torch.no_grad()
 def test_partial_projection_preserves_shard_order(
-    monkeypatch: pytest.MonkeyPatch, count: int, allowed: bool, prefix: int
+    monkeypatch: pytest.MonkeyPatch, count: int, allowed: bool, half: bool, prefix: int
 ) -> None:
     from flagquantum.simulation.mps import rank_local, wide_projection
 
@@ -156,7 +166,10 @@ def test_partial_projection_preserves_shard_order(
 
     sites = [(site(), site()) for _ in instructions]
     config = MPSConfig(
-        max_bond=64, allow_wide_projection=allowed, limit_shard_projection=True
+        max_bond=64,
+        allow_wide_projection=allowed,
+        limit_shard_projection=True,
+        half_shard_projection=half,
     )
     actual = rank_local._apply_rank_bucket(instructions, sites, config)
     assert calls == ([prefix] if prefix else [])

@@ -45,6 +45,7 @@ _SETTINGS = (
     "packed_sites",
     "bucket_graphs",
     "linked_projection",
+    "half_projection",
     "defer_sends",
     "direct_p2p",
     "gram_graphs",

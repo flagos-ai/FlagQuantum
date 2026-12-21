@@ -494,6 +494,15 @@ def limit_shard_projection(sites: int, max_bond: int | None) -> bool:
     )
 
 
+def half_shard_projection(sites: int, max_bond: int | None) -> bool:
+    """Keep the conservative one-sixth prefix above 512 sites."""
+    return (
+        sites <= 512
+        and limit_shard_projection(sites, max_bond)
+        and _opt_in_environment_flag("FQ_MPS_HALF_PROJECTION")
+    )
+
+
 def try_wide_projection(
     matrix: torch.Tensor,
     config: MPSConfig,

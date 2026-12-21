@@ -64,6 +64,8 @@ class MPSConfig:
     # Only a bounded prefix of a spatial bucket may opt into projection.
     limit_shard_projection: bool = False
     refine_projection: bool = False
+    # Only consulted by the restricted spatial bucket path.
+    half_shard_projection: bool = False
 
 
 if TYPE_CHECKING:
