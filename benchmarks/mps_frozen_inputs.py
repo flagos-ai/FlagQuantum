@@ -73,6 +73,7 @@ def _materialize(case: Case, records: dict[str, bytes]) -> list[Gate]:
     return gates
 
 
+RECEIVE_SHA256 = "9547efd6c270b771d9aa63afbfc4f109a0bdb73d520f707f8ac085a1a5d8c4f8"
 POLAR_SHA256 = "43eae22bd3192638dfc901e4ffde6b4d760e74e2b03d25f91e1e75aa46861b09"
 
 
@@ -89,7 +90,11 @@ def trial_gates(case: Case) -> list[Gate]:
 def sharded_gates(case: Case) -> tuple[list[Gate], dict[str, str]]:
     from benchmarks.mps_forward_parity import gate_digest
 
-    if case.name == "brickwork-512-10-32-303":
+    if case.name == "brickwork-1024-10-16-303":
+        archive = RECEIVE_SHA256
+        packed = FIXTURE.with_name("mps_receive_303.zlib").read_bytes()
+        gates = _materialize(case, _decode(packed, archive))
+    elif case.name == "brickwork-512-10-32-303":
         archive = POLAR_SHA256
         packed = FIXTURE.with_name("mps_polar_303.zlib").read_bytes()
         gates = _materialize(case, _decode(packed, archive))

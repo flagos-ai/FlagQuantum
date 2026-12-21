@@ -204,6 +204,27 @@ def compare(rows: list[dict[str, Any]]) -> tuple[list[list[int]], list[float]]:
 
 def check_receive_stream(rows: list[dict[str, Any]]) -> list[int]:
     """Audit paired NCCL and TLE trials. Return local overlapped receives per final pass."""
+    from dataclasses import asdict
+
+    from benchmarks.mps_frozen_inputs import audit_sharded_inputs
+    from benchmarks.mps_strong_scaling import (
+        Case,
+        _check_balanced_reference,
+        _check_cuquantum,
+        _check_packed_reports,
+        _check_schedule,
+    )
+
+    _require(len(rows) == 6)
+    version = rows[0]["cuquantum_mps"]["version"]
+    for i, row in enumerate(rows):
+        case = Case("brickwork", 1024, 10, 16, 302 + i // 3)
+        _require(row["case"] == asdict(case))
+        audit_sharded_inputs(case, row, rows[0], same_case=False)
+        _check_cuquantum(row, case, version)
+        _check_balanced_reference(row, case)
+        _check_packed_reports(row, row["world_size"], True)
+        _check_schedule(row, True)
     return _paired(rows, polar=False)
 
 

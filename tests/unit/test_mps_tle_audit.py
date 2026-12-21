@@ -136,8 +136,7 @@ def test_cross_node_transfer_cannot_be_local() -> None:
         compare(rows)
 
 
-def test_receive_stream_trial_counts_only_local_receives() -> None:
-    from benchmarks.mps_tle_audit import check_receive_stream
+def _receive_rows() -> list[dict[str, Any]]:
 
     rows = []
     for i, mode in enumerate(
@@ -145,7 +144,18 @@ def test_receive_stream_trial_counts_only_local_receives() -> None:
     ):
         active = mode == "hybrid"
         b = _row("hybrid" if active else "nccl")
-        b["case"]["seed"] = 302 ^ int(i >= 3)
+        b["case"] = dict(
+            family="brickwork", wires=1024, depth=10, cap=16, seed=302 + i // 3
+        )
+        b["cuquantum_mps"] = dict(
+            version="test",
+            passed=True,
+            metrics=dict(
+                gesvd=dict(norm2=1.0, reference=0.5, strict=1.0, balanced=1.0),
+                sharded=dict(norm2=1.0, reference=0.5, strict=1.0),
+            ),
+        )
+        b["fidelity_vs_untruncated"] = 0.5
         b.update(
             planned_transport=mode,
             overlap_boundary_work=mode != "scheduled",
@@ -156,10 +166,26 @@ def test_receive_stream_trial_counts_only_local_receives() -> None:
         )
         b["samples_ms"] *= 3
         b["all_rank_tle_calls"] = 224 if active else 0
-        for rank in b["rank_ownership"]:
+        for j, rank in enumerate(b["rank_ownership"]):
+            rank.update(
+                sites=list(range(256 * j, 256 * (j + 1))),
+                schedule_builds=1,
+                schedule_hits=27,
+                packed_rows=28,
+                packed_decodes=112,
+                report_payload_bytes=512,
+                report_collective_input_bytes=1024,
+            )
             rank["samples_ms"] *= 3
             rank["p2p"]["local_overlap_count"] = int(active)
         rows.append(b)
+    return rows
+
+
+def test_receive_stream_trial_counts_only_local_receives() -> None:
+    from benchmarks.mps_tle_audit import check_receive_stream
+
+    rows = _receive_rows()
     assert check_receive_stream(rows) == [0, 0, 4, 4, 0, 0]
     for index, count in ((0, 1), (1, 1), (2, 2), (2, True), (3, -1)):
         stats = rows[index]["rank_ownership"][1]["p2p"]
@@ -362,3 +388,35 @@ def test_polar_frozen_seeds():
         entry["gate_sha256"] = rows[0]["gate_sha256"]
     with pytest.raises(ValueError, match="Invalid frozen"):
         check_polar_exchange(rows)
+
+
+def test_receive_trial_authenticates_each_seed_and_gpu_comparison() -> None:
+    from benchmarks.mps_forward_parity import Case
+    from benchmarks.mps_frozen_inputs import sharded_gates
+    from benchmarks.mps_tle_audit import check_receive_stream
+
+    rows = _receive_rows()
+    for seed in (302, 303):
+        _, identity = sharded_gates(Case("brickwork", 1024, 10, 16, seed))
+        for row in rows:
+            if row["case"]["seed"] == seed:
+                row.update(identity)
+                for rank in row["rank_ownership"]:
+                    rank.update(identity)
+    assert rows[0]["gate_sha256"] != rows[-1]["gate_sha256"]
+    assert (
+        rows[-1]["gate_sha256"]
+        == "25152535ff2be08646ca7eba888b3f0a58afa6250658016351ef33c728cfde77"
+    )
+    assert check_receive_stream(rows) == [0, 0, 4, 4, 0, 0]
+    rows[1]["rank_ownership"][1]["gate_sha256"] = rows[4]["gate_sha256"]
+    with pytest.raises(ValueError, match="input"):
+        check_receive_stream(rows)
+    invalid = _receive_rows()
+    invalid[2]["cuquantum_mps"]["metrics"]["gesvd"]["balanced"] = 0.95
+    with pytest.raises(ValueError, match="capped"):
+        check_receive_stream(invalid)
+    invalid = _receive_rows()
+    invalid[1]["cuquantum_mps"]["metrics"]["sharded"]["strict"] = 0.9
+    with pytest.raises(ValueError, match="cuQuantum"):
+        check_receive_stream(invalid)

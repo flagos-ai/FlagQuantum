@@ -198,6 +198,12 @@ def main() -> None:
     frozen = os.environ.get("POLAR_EXCHANGE_FROZEN") == "1"
     if frozen and not polar:
         raise ValueError("Frozen exchange requires polar mode")
+    if os.environ.get("RECEIVE_STREAM_FROZEN") == "1":
+        if polar or os.environ.get("RECEIVE_STREAM") != "1":
+            raise ValueError(
+                "Frozen receive stream requires the non-polar receive trial"
+            )
+        frozen = True
     if forecast and not delayed:
         raise ValueError("Forecast comparison requires async exchange")
     if delayed and not early:

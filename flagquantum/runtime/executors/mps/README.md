@@ -912,6 +912,14 @@ second seed reverses the order. Use `check_receive_stream` from
 number of local receives with independent work in the last forward.
 A submission count does not measure concurrent device execution.
 
+Set `RECEIVE_STREAM_FROZEN=1` together with `RECEIVE_STREAM=1` on
+every worker to replay the 1024-site width-16 input for seed 302
+from the v1 archive and seed 303 from `mps_receive_303.zlib`.
+Keep polar exchange disabled. The audit checks every rank against
+the appropriate frozen gate bytes, the GESVD comparison, independent
+capped accuracy, schedule counters and packed report traffic. It
+rejects mixing frozen and generated rows within a paired trial.
+
 ```bash
 export FLAGCX_USE_HETERO_COMM=1 FLAGCX_MEM_ENABLE=1 FLAGCX_VMM_ENABLE=0
 SMOKE=1 RESULT_FILE=tle.json torchrun --standalone --nproc-per-node=8 \
