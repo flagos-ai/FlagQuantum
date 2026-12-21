@@ -480,6 +480,8 @@ def regression(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, An
     ):
         if report[key] != baseline[key]:
             raise ValueError(f"Baseline mismatch: {key}")
+    if report.get("input_archive_sha256") != baseline.get("input_archive_sha256"):
+        raise ValueError("Baseline mismatch: input archive")
     if report.get("check_capped", False) is not baseline.get("check_capped", False):
         raise ValueError("Baseline mismatch: capped reference")
     # Older snapshots have only the model name. Keep those comparisons
@@ -556,6 +558,11 @@ def main() -> None:
         action="store_true",
         help="Bound the first diagonal cycle closure. Requires --check-capped.",
     )
+    parser.add_argument(
+        "--frozen-inputs",
+        action="store_true",
+        help="Use the checked-in complex64 gates with --check-capped instead of regenerating angles.",
+    )
     parser.add_argument("--suite", choices=tuple(SUITES), default="core")
     parser.add_argument(
         "--triton-controlled",
@@ -568,6 +575,8 @@ def main() -> None:
         help="Bound balanced splits for adjacent native controls.",
     )
     args = parser.parse_args()
+    if args.frozen_inputs and not args.check_capped:
+        parser.error("--frozen-inputs requires --check-capped")
     if args.cycle_rank and (not args.check_capped or args.defaults):
         parser.error("--cycle-rank requires --check-capped and tuned execution")
     if args.structural_rank and not args.native_controlled:
@@ -639,11 +648,17 @@ def main() -> None:
         norm_squared_tolerance=NORM_TOL,
         results=results,
     )
+    inputs = gates_for
+    if args.frozen_inputs:
+        from benchmarks.mps_frozen_inputs import SHA256, frozen_gates
+
+        report["input_archive_sha256"] = SHA256
+        inputs = frozen_gates
     for case in suite:
         try:
             result = evaluate(
                 case,
-                gates_for(case),
+                inputs(case),
                 args.repeats,
                 native_controlled=args.native_controlled,
                 check_capped=args.check_capped,

@@ -16,6 +16,7 @@ from benchmarks.mps_forward_parity import (
     NORM_TOL,
     SUITES,
     capped_evidence,
+    gate_digest,
     gates_for,
     qualifies,
     regression,
@@ -44,6 +45,17 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
     results = report["results"]
     if len(results) != len(cases):
         raise ValueError(f"{name} incomplete")
+    inputs = gates_for
+    frozen = "input_archive_sha256" in report
+    if frozen:
+        from benchmarks.mps_frozen_inputs import SHA256, frozen_gates
+
+        if (
+            report["input_archive_sha256"] != SHA256
+            or report.get("check_capped") is not True
+        ):
+            raise ValueError("Invalid frozen input archive or missing capped checks")
+        inputs = frozen_gates
     rejected = {}
     cycle = report["flags"].get("FQ_MPS_CYCLE_RANK", "0")
     if cycle not in ("0", "1") or (
@@ -51,10 +63,13 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
     ):
         raise ValueError("Cycle rank requires independent capped evidence")
     for case, row in zip(cases, results, strict=True):
+        gates = inputs(case)
+        if frozen and row.get("gate_sha256") != gate_digest(gates):
+            raise ValueError(f"{case.name} incorrect frozen gate digest")
         if (
             row["case"] != asdict(case)
             or row.get("error")
-            or row["gates"] != len(gates_for(case))
+            or row["gates"] != len(gates)
         ):
             raise ValueError(f"{case.name} invalid case or gate count")
         # For the fixed suite only the capped QAOA cycle needs this
@@ -151,6 +166,10 @@ def audit_suite_set(
     verified = {}
     for name, (current, baseline) in pairs.items():
         for report in (current, baseline):
+            if report.get("input_archive_sha256") != reference.get(
+                "input_archive_sha256"
+            ):
+                raise ValueError("Inconsistent combined input archive")
             if report.get("check_capped", False) is not reference.get(
                 "check_capped", False
             ):

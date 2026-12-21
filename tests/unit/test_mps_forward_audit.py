@@ -208,3 +208,25 @@ def test_cycle_evidence_requires_capped_check_and_actual_splits(report):
         invalid["results"][index]["fq_validation"]["cycle_splits"] = count
         with pytest.raises(ValueError, match="cycle rank"):
             audit(invalid, report, "stress")
+
+
+def test_archive_requires_canonical_gate_bytes(report):
+    from benchmarks.mps_forward_parity import gate_digest
+    from benchmarks.mps_frozen_inputs import SHA256, frozen_gates
+
+    report.update(check_capped=True, input_archive_sha256=SHA256)
+    for case, row in zip(STRESS, report["results"], strict=True):
+        row.update(gate_sha256=gate_digest(frozen_gates(case)), capped_norm2=1.0)
+        for metric in row["metrics"].values():
+            metric["capped"] = 1.0
+    assert audit(report, report, "stress")["passed"]
+    other = deepcopy(report)
+    del other["input_archive_sha256"]
+    with pytest.raises(ValueError, match="input archive"):
+        audit(report, other, "stress")
+    other["input_archive_sha256"] = "a" * 64
+    with pytest.raises(ValueError, match="input archive"):
+        audit(report, other, "stress")
+    report["results"][0]["gate_sha256"] = "a" * 64
+    with pytest.raises(ValueError, match="frozen gate"):
+        audit(report, report, "stress")

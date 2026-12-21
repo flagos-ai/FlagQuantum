@@ -665,3 +665,25 @@ at the structural bound. In the current fixed suites, only the capped
 QAOA case should record these splits. The audit checks this independently
 of the accuracy and timing checks. A better overlap with the independent
 reference alone does not qualify a result against cuQuantum.
+
+#### Cross-host input replay
+
+Use `--frozen-inputs --check-capped` for byte-identical inputs with
+`python -m benchmarks.mps_forward_parity` on different hosts. Select the
+same flags for each suite and baseline. This loads the exact CPU
+complex64 matrices from `benchmarks/fixtures/mps_forward_v1.zlib`.
+Seeds alone can yield different rounded trigonometric functions across
+platforms. The ordered gate digest and archive digest are recorded and
+verified by `benchmarks.mps_forward_audit`. An invalid archive or
+unlisted case cannot fall back to regeneration.
+
+The archive was built from `gates_for` with CPU PyTorch 2.14.1 on
+macOS. It contains core, stress and long in suite order followed by
+three additional QAOA controls (seeds 124 through 126). The controls do
+not enter the 19-case geometric mean. The zlib stream starts with ASCII
+`FQMPS1` and a zero byte. Each record stores a one-byte case name
+length, a little-endian uint32 gate count, and the ASCII name. Each gate
+stores two little-endian uint16 wire indices (65535 in the second slot
+for one-site operators) and the row-major little-endian complex64 matrix.
+The input path is a local benchmark option. It does not freeze other
+runners or establish GPU speed or distributed scaling.
