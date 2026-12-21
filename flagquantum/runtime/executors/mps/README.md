@@ -283,6 +283,19 @@ set `FQ_MPS_POLAR_PIPELINE=1` on all ranks. The trial avoids a host read
 of the decision at each rank boundary. A retry still uses polar refinement,
 with the usual short-group and QR fallbacks.
 
+Direct callers can set `FQ_MPS_BOUNDARY_TRIAL=1` on every rank for a
+diagnostic with the deferred polar pipeline. Only the ranks one quarter
+of the world size from each end are candidates (rounded down with a
+minimum distance of one). An interior shard with at
+least 13 sites and a uniform outgoing window of 12 complex64 width-32
+sites may send a predicted triangular factor before receiving its input.
+The ordinary sweep still runs. A relative matrix check and triangular
+change-of-basis check gate acceptance. The metrics gather carries positive
+scale corrections to the center. Any rejection retries the entire sweep
+from the saved shards. This can double traffic. Local checks do not bound
+global fidelity. Validate against an independent reference for every case.
+Strong scaling certification excludes this experimental mode.
+
 For an experimental split of the polar pipeline, set
 `FQ_MPS_EARLY_TRANSFER=1` on all ranks. At a width-32 outgoing boundary,
 the first CUDA graph computes the prefix factors and submits the rounded

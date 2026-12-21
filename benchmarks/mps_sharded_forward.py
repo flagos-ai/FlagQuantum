@@ -759,6 +759,7 @@ def measure(
             long_sweep=_opt_in_environment_flag("FQ_MPS_LONG_SWEEP"),
             extended_prefix=_opt_in_environment_flag("FQ_MPS_EXTENDED_PREFIX"),
             wide_prefix=_opt_in_environment_flag("FQ_MPS_WIDE_PREFIX"),
+            boundary_trial=_opt_in_environment_flag("FQ_MPS_BOUNDARY_TRIAL"),
             polar_pipeline=_opt_in_environment_flag("FQ_MPS_POLAR_PIPELINE"),
             polar_sweep=_opt_in_environment_flag("FQ_MPS_POLAR_SWEEP"),
             long_polar=_opt_in_environment_flag("FQ_MPS_LONG_POLAR"),

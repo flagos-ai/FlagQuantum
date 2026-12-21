@@ -619,6 +619,8 @@ def _check(
         )
     ):
         raise ValueError("Mismatched or unsupported long_polar")
+    if any(r.get("boundary_trial", False) is not False for r in (row, baseline)):
+        raise ValueError("Diagnostic boundary_trial cannot certify strong scaling")
     pipeline = row.get("polar_pipeline", False)
     if (
         type(pipeline) is not bool

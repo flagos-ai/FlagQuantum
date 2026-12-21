@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -10,6 +11,7 @@ import torch
 import torch.distributed as dist
 
 from ....simulation.kernels.dispatch import _opt_in_environment_flag
+from ....simulation.mps.boundary_trial import predict_transfer, verify_transfer
 from ....simulation.mps.canonical_chain import (
     chain_enabled,
     chain_limit,
@@ -54,11 +56,57 @@ def _reference(state: RankOwnedMPSState) -> torch.Tensor:
     return next(iter(state.local_tensors.values()))
 
 
+@dataclass
+class _BoundaryTrial:
+    transfer: torch.Tensor
+    right: bool
+    scale: torch.Tensor | None = None
+    valid: torch.Tensor | None = None
+
+    def verify(self, actual: torch.Tensor) -> None:
+        self.valid, self.scale = verify_transfer(
+            actual, self.transfer, right=self.right
+        )
+
+
+def _send_trial(
+    state: RankOwnedMPSState, first: int, last: int, target: int, plan: ForwardExchange
+) -> _BoundaryTrial | None:
+    """Send before receiving only on an interior, uniform window."""
+    if (
+        first == 0
+        or last == state.n_qubits - 1
+        or first <= target <= last
+        or last - first < 12
+    ):
+        return None
+    # Limit speculative boundaries to one per side. Every additional
+    # forecast is another opportunity for a global retry.
+    offset = max(1, state.world_size // 4)
+    if state.rank not in (offset, state.world_size - 1 - offset):
+        return None
+    right = first > target
+    edge = first if right else last
+    step = -1 if right else 1
+    shape = (plan.right_sweep if right else plan.left_sweep).get(edge)
+    if shape != (1, 32, 32, 1):
+        return None
+    sites = [state.local_tensors[edge - step * i] for i in range(11, -1, -1)]
+    if any(t.shape != (1, 32, 2, 32) or t.dtype != torch.complex64 for t in sites):
+        return None
+    transfer = predict_transfer(sites, right=right)
+    _send_tensor_p2p(
+        transfer.unsqueeze(-1), dst=_owner(state, edge + step), planned=shape
+    )
+    return _BoundaryTrial(transfer, right)
+
+
 def _left_step(
     state: RankOwnedMPSState,
     wire: int,
     planned: tuple[int, ...] | None = None,
     ready: tuple[torch.Tensor, torch.Tensor] | None = None,
+    trial: _BoundaryTrial | None = None,
 ) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire), _owner(state, wire + 1)
     messages = communicated = temporary = 0
@@ -75,7 +123,12 @@ def _left_step(
             state.local_tensors[wire + 1] = updated
             temporary += tensor_nbytes(updated)
         else:
-            _send_tensor_p2p(transfer.unsqueeze(-1), dst=right_owner, planned=planned)
+            if trial is None:
+                _send_tensor_p2p(
+                    transfer.unsqueeze(-1), dst=right_owner, planned=planned
+                )
+            else:
+                trial.verify(transfer)
             messages = 1
             communicated = tensor_nbytes(transfer)
     elif state.rank == right_owner:
@@ -96,6 +149,7 @@ def _right_step(
     wire: int,
     planned: tuple[int, ...] | None = None,
     ready: tuple[torch.Tensor, torch.Tensor] | None = None,
+    trial: _BoundaryTrial | None = None,
 ) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire - 1), _owner(state, wire)
     messages = communicated = temporary = 0
@@ -112,7 +166,12 @@ def _right_step(
             state.local_tensors[wire - 1] = updated
             temporary += tensor_nbytes(updated)
         else:
-            _send_tensor_p2p(transfer.unsqueeze(-1), dst=left_owner, planned=planned)
+            if trial is None:
+                _send_tensor_p2p(
+                    transfer.unsqueeze(-1), dst=left_owner, planned=planned
+                )
+            else:
+                trial.verify(transfer)
             messages = 1
             communicated = tensor_nbytes(transfer)
     elif state.rank == left_owner:
@@ -336,12 +395,24 @@ def _canonicalize_once(
         and (plan is not None or (local_only and polar))
         and chain_enabled(_reference(state))
     )
+    parallel = (
+        checks is not None
+        and polar
+        and state.bsz == 1
+        and _opt_in_environment_flag("FQ_MPS_BOUNDARY_TRIAL")
+    )
+    trial = (
+        _send_trial(state, first, last, target, plan)
+        if parallel and plan is not None
+        else None
+    )
     left_wires = range(max(0, first - 1), min(last + 1, left_stop))
     for wire, ready, extra in _steps(state, left_wires, grouped, checks, polar):
         messages, byte_count, temporary = _left_step(
             state,
             wire,
             ready=ready,
+            trial=trial,
             planned=plan.left_sweep.get(wire) if plan is not None else None,
         )
         local_messages += messages
@@ -353,6 +424,7 @@ def _canonicalize_once(
             state,
             wire,
             ready=ready,
+            trial=trial,
             planned=plan.right_sweep.get(wire) if plan is not None else None,
         )
         local_messages += messages
@@ -385,6 +457,15 @@ def _canonicalize_once(
             if state.rank == center_owner
             else torch.zeros(state.bsz, dtype=torch.float64, device=device)
         )
+        if trial is not None:
+            assert (
+                checks is not None
+                and trial.valid is not None
+                and trial.scale is not None
+            )
+            checks.append(trial.valid)
+            norms = trial.scale
+            local_temporary += tensor_nbytes(trial.transfer)
         local_bytes += (4 + state.bsz) * 8
         local_temporary += retained
         if checks:
@@ -398,7 +479,7 @@ def _canonicalize_once(
         counters = torch.stack(
             (
                 scalar * (-messages if checks is not None else messages),
-                scalar * local_bytes,
+                scalar * (-local_bytes if parallel else local_bytes),
                 scalar * local_temporary,
             )
         )
@@ -421,12 +502,30 @@ def _canonicalize_once(
         if any((count < 0) != (checks is not None) for count in counts):
             raise RuntimeError("Inconsistent deferred MPS sweep across ranks")
         rejected = checks is not None and bool((values[:, 0] < 0).any())
+        byte_counts = results[:, 1].tolist()
+        center_norms = values[center_owner, 1:]
+        if any((b < 0) != parallel for b in byte_counts):
+            raise RuntimeError("Inconsistent MPS boundary trial across ranks")
+        if parallel and not rejected:
+            # Non-center norm fields are otherwise unused. A zero means
+            # ordinary transport. Positive ratios commute through all sites.
+            factor = math.prod(
+                v
+                for i, v in enumerate(values[:, 1].tolist())
+                if i != center_owner and v != 0
+            )
+            if not math.isfinite(factor) or not 0.99 < factor < 1.01:
+                rejected = True
+            elif factor != 1.0:
+                if state.rank == center_owner:
+                    state.local_tensors[target] = state.local_tensors[target] * factor
+                center_norms = center_norms * factor**2
         return MPSCanonicalizationMetrics(
             center=target,
             residual=-1.0 if rejected else float(values[:, 0].amax()),
-            state_norms=tuple(values[center_owner, 1:].tolist()),
+            state_norms=tuple(center_norms.tolist()),
             messages_by_rank=tuple(abs(count) for count in counts),
-            bytes_by_rank=tuple(results[:, 1].tolist()),
+            bytes_by_rank=tuple(abs(b) for b in byte_counts),
             temporary_bytes_by_rank=tuple(results[:, 2].tolist()),
         )
     # Account for the metrics all-gather, norm broadcast and residual all-reduce.
