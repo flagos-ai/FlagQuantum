@@ -22,6 +22,7 @@ from collections.abc import Callable, Hashable, Mapping, Sequence
 from importlib import import_module
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -1051,9 +1052,11 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             get_hypergraph(inputs, output, size_dict, accel="auto"),
             HyperGraph,
         )
-        with self.assertRaisesRegex(
-            NotImplementedError,
-            "accelerated hypergraph",
+        from flagquantum.simulation.tensor_network.planning import _accelerate
+
+        with (
+            patch.object(_accelerate, "kernels", None),
+            self.assertRaisesRegex(NotImplementedError, "accelerated hypergraph"),
         ):
             get_hypergraph(inputs, output, size_dict, accel=True)
         with self.assertRaisesRegex(ValueError, "Unrecognized value"):
@@ -1264,12 +1267,18 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             except BaseException as error:
                 return ("error", exception_signature(error))
 
-        # cotengra 0.8.3's large-set __iter__ returns an ndarray, which is
-        # iterable but not an iterator. Compare the exact observable outcome.
-        self.assertEqual(
-            iteration_outcome(native_large),
-            iteration_outcome(reference_large),
-        )
+        # Upstream returns an ndarray directly when NumPy is installed.
+        # Preserve the reference observation and require a working iterator.
+        try:
+            import numpy
+        except ImportError:
+            self.assertEqual(iteration_outcome(reference_large), ("ok", missing_one))
+        else:
+            self.assertIsInstance(reference_large.iter_numpy(), numpy.ndarray)
+            status, error = iteration_outcome(reference_large)
+            self.assertEqual((status, error[0]), ("error", "TypeError"))
+            self.assertIn("non-iterator", error[-1])
+        self.assertEqual(iteration_outcome(native_large), ("ok", missing_one))
         self.assertEqual(
             list(native_large.iter_sparse()),
             list(reference_large.iter_sparse()),
@@ -1523,7 +1532,12 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             graph_snapshot(native_hg),
             graph_snapshot(reference_hg),
         )
-        with self.assertRaises(NotImplementedError):
+        from flagquantum.simulation.tensor_network.planning import _accelerate
+
+        with (
+            patch.object(_accelerate, "kernels", None),
+            self.assertRaises(NotImplementedError),
+        ):
             native.get_hypergraph(accel=True)
         with self.assertRaisesRegex(ValueError, "Unrecognized value"):
             native.get_hypergraph(accel="invalid")
@@ -1830,21 +1844,11 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             )
 
         native, reference, _, _, _, _ = greedy_tree_pair(3, 3)
-        native_error = capture_exception(
-            lambda: native.subtree_reconfigure(progbar=True)
+        self.assertTrue(
+            native.subtree_reconfigure_forest(
+                num_trees=2, num_restarts=1, parallel=False, subtree_maxiter=2, seed=5
+            ).is_complete()
         )
-        self.assertIsInstance(native_error, NotImplementedError)
-        for method_name in (
-            "subtree_reconfigure_forest",
-            "subtree_reconfigure_forest_",
-        ):
-            error = capture_exception(
-                lambda method_name=method_name: getattr(
-                    native,
-                    method_name,
-                )()
-            )
-            self.assertIsInstance(error, NotImplementedError)
 
     def test_slice_and_reconfigure_semantics_and_rng(self) -> None:
         native, reference, _, _, _, _ = greedy_tree_pair(3, 3)
@@ -1984,36 +1988,10 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             tree_snapshot(reference_inplace),
         )
 
-        for method_name in (
-            "slice_and_reconfigure_forest",
-            "slice_and_reconfigure_forest_",
-        ):
-            self.assertIsInstance(
-                capture_exception(
-                    lambda method_name=method_name: getattr(
-                        native,
-                        method_name,
-                    )()
-                ),
-                NotImplementedError,
-            )
-        self.assertIsInstance(
-            capture_exception(
-                lambda: native.slice_and_reconfigure(
-                    target_size=1,
-                    progbar=True,
-                )
-            ),
-            NotImplementedError,
-        )
-        self.assertIsInstance(
-            capture_exception(
-                lambda: native.slice_and_reconfigure(
-                    target_size=1,
-                    reconf_opts={"forested": True},
-                )
-            ),
-            NotImplementedError,
+        self.assertTrue(
+            native.slice_and_reconfigure_forest(
+                target_size=native.max_size(), parallel=False, num_trees=2
+            ).is_complete()
         )
 
     def test_boundary_label_keyerror_parity(self) -> None:
@@ -2301,7 +2279,7 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             native_auto.optimal_cutoff,
             reference_auto.optimal_cutoff,
         )
-        self.assertEqual(native_auto.kwargs["optlib"], "sses")
+        self.assertEqual(native_auto.kwargs["optlib"], reference_auto.kwargs["optlib"])
         self.assertEqual(native_auto.kwargs["methods"], ("random-greedy",))
         self.assertEqual(native_auto.kwargs["max_repeats"], 128)
         self.assertEqual(native_auto.kwargs["max_time"], "rate:1e9")
@@ -2318,7 +2296,9 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
                 else normalize_value(native_auto.kwargs["reconf_opts"])
             ),
         )
-        self.assertIsNone(native_auto._optimizer_hyper_cls)
+        self.assertEqual(
+            native_auto._optimizer_hyper_cls.__name__, "ReusableHyperOptimizer"
+        )
 
         inputs, output, size_dict = grid_2x2
         for minimize in ("flops", "combo", "size"):
@@ -2339,14 +2319,11 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
 
         hardness = estimate_optimal_hardness(grid_3x4[0])
         self.assertGreater(hardness, 250)
-        over_native = AutoOptimizer(optimal_cutoff=hardness)
-        over_native.kwargs["parallel"] = False
-        with self.assertRaises(NotImplementedError):
-            over_native(*grid_3x4)
-        over_native = AutoOptimizer(optimal_cutoff=hardness)
-        over_native.kwargs["parallel"] = False
-        with self.assertRaises(NotImplementedError):
-            over_native.search(*grid_3x4)
+        over_native = AutoOptimizer(optimal_cutoff=hardness, parallel=False)
+        path = over_native(*grid_3x4)
+        tree = over_native.search(*grid_3x4)
+        self.assertTrue(tree.is_complete())
+        self.assertEqual(tree.get_path(), path)
 
         inputs, output, size_dict = grid_2x2
         for preset in (
@@ -2357,6 +2334,8 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
             "greedy",
             "eager",
             "opportunistic",
+            "edgesort",
+            "ncon",
         ):
             self.assertEqual(
                 normalize_path(find_path(inputs, output, size_dict, optimize=preset)),
@@ -2368,19 +2347,6 @@ class PlanningReconfigureCotengraParityTests(unittest.TestCase):
                         optimize=preset,
                     )
                 ),
-            )
-
-        for rejected in ("auto-hq", "edgesort", "ncon"):
-            self.assertIsInstance(
-                capture_exception(
-                    lambda preset=rejected: find_path(
-                        inputs,
-                        output,
-                        size_dict,
-                        optimize=preset,
-                    )
-                ),
-                NotImplementedError,
             )
 
         explicit = [(0, 1), (0, 1), (0, 1)]

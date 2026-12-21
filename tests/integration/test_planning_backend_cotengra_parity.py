@@ -401,22 +401,24 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                 "native:planning",
             )
 
-            auto_reference = self.run_plan(
-                nodes,
-                output,
-                backend="auto",
-                params={
-                    "target_peak_elements": 512,
-                    "max_repeats": 4,
-                    "methods": ("random",),
-                    "parallel": False,
-                    "seed": 3,
-                },
-            )
-            self.assertEqual(
-                auto_reference.contraction_path_source,
-                "cotengra:0.8.3",
-            )
+            with mock.patch.object(
+                self.planner_backend,
+                "_load_reference_backend",
+                side_effect=AssertionError,
+            ):
+                planned = self.run_plan(
+                    nodes,
+                    output,
+                    backend="auto",
+                    params={
+                        "target_peak_elements": 512,
+                        "max_repeats": 4,
+                        "methods": ("greedy-compressed",),
+                        "parallel": False,
+                        "seed": 3,
+                    },
+                )
+            self.assertEqual(planned.contraction_path_source, "native:planning")
 
     def test_native_and_auto_native_never_import_cotengra(self) -> None:
         script = textwrap.dedent("""\
@@ -893,7 +895,7 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
                         msg=(f"{workload_name}: plan field {field.name!r} " "mismatch"),
                     )
 
-    def test_native_refusal_boundaries_and_auto_fallback(self) -> None:
+    def test_native_and_auto_boundaries_and_pool_dispatch(self) -> None:
         nodes, output = self.make_nodes("chain")
         pb = self.planner_backend
 
@@ -912,81 +914,43 @@ class PlannerBackendCotengraParityTests(unittest.TestCase):
         self.assert_exception_message(
             ValueError,
             "FlagQuantum's native HyperOptimizer does not support methods "
-            "['random']; supported methods are 'greedy' and 'random-greedy'.",
+            f"['unknown']; supported methods are {pb.list_hyper_functions()!r}.",
             lambda: pb.search_contraction_plan(
                 nodes,
                 output,
                 target_peak_elements=512,
-                methods=("random",),
+                methods=("unknown",),
                 parallel=False,
                 planner_backend="native",
             ),
         )
-        for parallel in (True, "auto"):
-            with self.subTest(parallel=parallel):
-                self.assert_exception_message(
-                    NotImplementedError,
-                    "FlagQuantum's native planner backend supports serial or process-based "
-                    "hyper-optimization with parallel=False or a positive worker count; "
-                    f"got parallel={parallel!r}.",
-                    lambda parallel=parallel: pb.search_contraction_plan(
-                        nodes,
-                        output,
-                        target_peak_elements=512,
-                        methods=("greedy", "random-greedy"),
-                        parallel=parallel,
-                        planner_backend="native",
-                    ),
-                )
-
-        unsupported_auto = pb.search_contraction_plan(
-            nodes,
-            output,
-            target_peak_elements=512,
-            max_repeats=4,
-            methods=("random",),
-            parallel=False,
-            planner_backend="auto",
-        )
-        self.assertEqual(unsupported_auto.planner_backend, "reference")
-        self.assertEqual(
-            unsupported_auto.contraction_path_source,
-            "cotengra:0.8.3",
-        )
-
-        original_hyper = ctg.HyperOptimizer
-        captured: dict[str, Any] = {}
-
-        class SerialReferenceProxy:
-            def __init__(self, *args: Any, **kwargs: Any) -> None:
-                captured["parallel"] = kwargs.get("parallel")
-                serial_kwargs = dict(kwargs)
-                serial_kwargs["parallel"] = False
-                self._inner = original_hyper(*args, **serial_kwargs)
-
-            def search(self, *args: Any, **kwargs: Any) -> Any:
-                return self._inner.search(*args, **kwargs)
-
         with mock.patch.object(
-            ctg,
-            "HyperOptimizer",
-            SerialReferenceProxy,
+            pb, "_load_reference_backend", side_effect=AssertionError
         ):
-            parallel_auto = pb.search_contraction_plan(
-                nodes,
-                output,
-                target_peak_elements=512,
-                max_repeats=4,
-                methods=("greedy", "random-greedy"),
-                parallel="auto",
-                planner_backend="auto",
-            )
-        self.assertEqual(captured["parallel"], "auto")
-        self.assertEqual(parallel_auto.planner_backend, "reference")
-        self.assertEqual(
-            parallel_auto.contraction_path_source,
-            "cotengra:0.8.3",
-        )
+            with self.assertRaisesRegex(ValueError, "unknown"):
+                pb.search_contraction_plan(
+                    nodes,
+                    output,
+                    target_peak_elements=512,
+                    methods=("unknown",),
+                    planner_backend="auto",
+                )
+            for parallel in (True, "auto", "threads"):
+                for backend in ("native", "auto"):
+                    with self.subTest(parallel=parallel, backend=backend):
+                        plan = pb.search_contraction_plan(
+                            nodes,
+                            output,
+                            target_peak_elements=512,
+                            max_repeats=4,
+                            methods=("greedy", "random-greedy"),
+                            parallel=parallel,
+                            planner_backend=backend,
+                        )
+                        self.assertEqual(plan.planner_backend, "native")
+                        self.assertEqual(
+                            plan.contraction_path_source, "native:planning"
+                        )
 
     def test_optimal_dispatch_preserves_objective(self) -> None:
         nodes, output = self.make_nodes("chain")

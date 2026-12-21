@@ -14,25 +14,20 @@ from collections.abc import Hashable
 from typing import Any
 
 from .cost import ContractionCosts, get_slice_objective
-from .tree import ContractionTree
-
-
-def _get_rng(seed: int | random.Random | None = None) -> Any:
-    if seed is None:
-        return random
-    if seed is random:
-        return random
-    if isinstance(seed, random.Random):
-        return seed
-    return random.Random(seed)
+from .plot import plot_slicings, plot_slicings_alt
+from .tree_meta import TreeState
+from .utils import get_rng
 
 
 class SliceFinder:
     """Search for indices whose removal meets memory/cost targets."""
 
+    plot_slicings = plot_slicings
+    plot_slicings_alt = plot_slicings_alt
+
     def __init__(
         self,
-        tree: ContractionTree,
+        tree_or_info: Any = None,
         target_size: int | None = None,
         target_overhead: float | None = None,
         target_slices: int | None = None,
@@ -40,6 +35,8 @@ class SliceFinder:
         minimize: str | Any = "flops",
         allow_outer: bool | str = True,
         seed: int | random.Random | None = None,
+        *,
+        tree: TreeState | None = None,
     ) -> None:
         if all(
             target is None for target in (target_size, target_overhead, target_slices)
@@ -49,23 +46,32 @@ class SliceFinder:
                 "`target_overhead` or `target_slices`."
             )
 
-        self.tree = tree
-        self.cost0 = ContractionCosts(
-            tree.contraction_cost_rows(),
-            tree.size_dict,
-        )
+        if tree is not None:
+            if tree_or_info is not None:
+                raise TypeError("Specify only one of tree and tree_or_info")
+            tree_or_info = tree
+        if tree_or_info is None:
+            raise TypeError("A contraction tree or PathInfo is required")
+        self.info = tree_or_info
+        if hasattr(tree_or_info, "contraction_cost_rows"):
+            self.tree = tree_or_info
+        else:
+            from .tree import ContractionTree
+
+            self.tree = ContractionTree.from_info(tree_or_info)
+        self.cost0 = ContractionCosts.from_contraction_tree(self.tree)
         if allow_outer == "only":
-            self.forbidden: Any = set(self.cost0.size_dict) - set(tree.output)
+            self.forbidden: Any = set(self.cost0.size_dict) - set(self.tree.output)
         elif allow_outer:
             self.forbidden = ()
         else:
-            self.forbidden = set(tree.output)
+            self.forbidden = set(self.tree.output)
 
         self.costs: dict[frozenset[Hashable], ContractionCosts] = {
             frozenset(): self.cost0
         }
         self.temperature = temperature
-        self.rng = _get_rng(seed)
+        self.rng = get_rng(seed)
         self.target_size = target_size
         self.target_overhead = target_overhead
         self.target_slices = target_slices
@@ -109,7 +115,7 @@ class SliceFinder:
 
         else:
 
-            def best_score(item: Any) -> tuple[int | float, int, int]:
+            def best_score(item: Any) -> tuple[int | float, int, int | float]:
                 return (
                     item[1].size,
                     item[1].total_flops,
@@ -190,8 +196,9 @@ class SliceFinder:
                 target_size=target_size,
                 temperature=temperature,
             )
-        return self.best(
+        result: tuple[frozenset[Hashable], ContractionCosts] = self.best(
             target_overhead=target_overhead,
             target_slices=target_slices,
             target_size=target_size,
         )
+        return result

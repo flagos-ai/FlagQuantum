@@ -3,9 +3,10 @@
 Phases 1, 2A, 2B, and 3 mirror cotengra 0.8.3 for pure-Python greedy,
 random-greedy, serial greedy hyper-optimization, optimal dynamic programming,
 tree accounting, slicing, subtree reconfiguration, and slice-and-reconfigure.
-Compressed contraction remains outside this native planning surface.
+Compressed trees model costs and path ordering without allocating tensors.
 """
 
+from .compressed_tree import ContractionTreeCompressed
 from .cost import (
     ComboObjective,
     ContractionCosts,
@@ -28,16 +29,23 @@ from .greedy import (
     optimize_optimal,
     parse_minimize_for_optimal,
 )
+from .hashing import hash_contraction
 from .hyper import (
     BadTrial,
     ComputeScore,
+    HyperCompressedOptimizer,
     HyperOptimizer,
+    HyperOptLib,
     LHSRandomSpace,
     RandomOptLib,
     RandomSampler,
     RandomSpace,
+    UniformOptimizer,
     get_hyper_constants,
     get_hyper_space,
+    list_hyper_functions,
+    register_hyper_function,
+    register_hyper_optlib,
     trial_greedy,
 )
 from .hypergraph import (
@@ -50,6 +58,15 @@ from .hypergraph import (
     dict_affine_renorm,
     get_hypergraph,
 )
+from .interface import array_contract_path, array_contract_tree, einsum_tree, find_tree
+from .multi import ContractionTreeMulti
+from .multi_cost import (
+    MultiObjective,
+    MultiObjectiveDense,
+    MultiObjectiveLinear,
+    MultiObjectiveUniform,
+)
+from .multi_optimizer import HyperMultiOptimizer
 from .nodeops import (
     BitSetInt,
     NodeOpsBitSetInt,
@@ -57,13 +74,68 @@ from .nodeops import (
     NodeOpsSSA,
     get_nodeops,
 )
+from .partition import PartitionTreeBuilder
+from .path_basic import (
+    PathOptimizer,
+    edge_path_to_linear,
+    edge_path_to_ssa,
+    linear_to_ssa,
+    optimize_simplify,
+    ssa_to_linear,
+)
+from .path_compressed_greedy import GreedyCompressed, GreedySpan
+from .path_edgesort import EdgeSortOptimizer
+from .path_igraph import igraph_subgraph_find_membership
+from .path_kahypar import kahypar_subgraph_find_membership
+from .path_random import RandomOptimizer
+from .path_solvers import (
+    FlowCutterOptimizer,
+    QuickBBOptimizer,
+    optimize_flowcutter,
+    optimize_quickbb,
+)
 from .planner import ContractionPlan, SlicingConfig, plan_greedy
+from .plot import (
+    plot_contractions,
+    plot_contractions_alt,
+    plot_hypergraph,
+    plot_parameters_parallel,
+    plot_scatter,
+    plot_scatter_alt,
+    plot_slicings,
+    plot_slicings_alt,
+    plot_tree,
+    plot_tree_circuit,
+    plot_tree_flat,
+    plot_tree_ring,
+    plot_tree_rubberband,
+    plot_tree_span,
+    plot_tree_tent,
+    plot_trials,
+    plot_trials_alt,
+)
 from .reconfigure import (
+    AutoHQOptimizer,
     AutoOptimizer,
+    auto_hq_optimize,
+    auto_optimize,
     estimate_optimal_hardness,
     find_path,
+    greedy_optimize,
+    hyper_compressed_optimize,
+    hyper_optimize,
+    optimal_optimize,
+    optimal_outer_optimize,
+    preset_to_optimizer,
+    random_greedy_optimize,
+    register_preset,
 )
-from .reusable import ReusableHyperOptimizer
+from .reusable import (
+    ReusableHyperCompressedOptimizer,
+    ReusableHyperMultiOptimizer,
+    ReusableHyperOptimizer,
+    ReusableRandomGreedyOptimizer,
+)
 from .search import (
     RandomGreedyOptimizer,
     optimize_random_greedy_track_flops,
@@ -75,9 +147,13 @@ from .tree import (
     TreeStats,
     get_slice_strides,
 )
+from .utils import get_symbol, get_symbol_map
 
 __all__ = [
     "AutoOptimizer",
+    "AutoHQOptimizer",
+    "auto_optimize",
+    "auto_hq_optimize",
     "BadTrial",
     "BitSetInt",
     "ComboObjective",
@@ -87,12 +163,26 @@ __all__ = [
     "ContractionProblem",
     "ContractionProcessor",
     "ContractionTree",
+    "ContractionTreeMulti",
+    "HyperMultiOptimizer",
+    "MultiObjective",
+    "MultiObjectiveDense",
+    "MultiObjectiveLinear",
+    "MultiObjectiveUniform",
     "ExactObjective",
     "FlopsObjective",
     "GreedyOptimizer",
     "HyperGraph",
     "HyperOptimizer",
+    "HyperCompressedOptimizer",
+    "ContractionTreeCompressed",
+    "GreedyCompressed",
+    "GreedySpan",
     "ReusableHyperOptimizer",
+    "ReusableHyperMultiOptimizer",
+    "ReusableRandomGreedyOptimizer",
+    "ReusableHyperCompressedOptimizer",
+    "hash_contraction",
     "LHSRandomSpace",
     "LineGraph",
     "LimitObjective",
@@ -102,6 +192,8 @@ __all__ = [
     "Objective",
     "OptimalOptimizer",
     "RandomOptLib",
+    "HyperOptLib",
+    "register_hyper_optlib",
     "RandomGreedyOptimizer",
     "RandomSampler",
     "RandomSpace",
@@ -118,6 +210,46 @@ __all__ = [
     "dict_affine_renorm",
     "estimate_optimal_hardness",
     "find_path",
+    "plot_tree",
+    "plot_tree_ring",
+    "plot_tree_tent",
+    "plot_tree_span",
+    "plot_hypergraph",
+    "plot_tree_rubberband",
+    "plot_tree_flat",
+    "plot_tree_circuit",
+    "plot_trials_alt",
+    "plot_scatter",
+    "plot_trials",
+    "plot_scatter_alt",
+    "plot_parameters_parallel",
+    "plot_contractions",
+    "plot_contractions_alt",
+    "plot_slicings",
+    "plot_slicings_alt",
+    "edge_path_to_linear",
+    "edge_path_to_ssa",
+    "linear_to_ssa",
+    "ssa_to_linear",
+    "PathOptimizer",
+    "optimize_simplify",
+    "get_symbol",
+    "get_symbol_map",
+    "greedy_optimize",
+    "optimal_optimize",
+    "optimal_outer_optimize",
+    "optimize_flowcutter",
+    "optimize_quickbb",
+    "UniformOptimizer",
+    "hyper_optimize",
+    "hyper_compressed_optimize",
+    "array_contract_path",
+    "array_contract_tree",
+    "einsum_tree",
+    "find_tree",
+    "register_preset",
+    "preset_to_optimizer",
+    "random_greedy_optimize",
     "get_hypergraph",
     "get_hyper_constants",
     "get_hyper_space",
@@ -132,4 +264,13 @@ __all__ = [
     "parse_minimize_for_optimal",
     "plan_greedy",
     "trial_greedy",
+    "igraph_subgraph_find_membership",
+    "kahypar_subgraph_find_membership",
+    "list_hyper_functions",
+    "register_hyper_function",
+    "FlowCutterOptimizer",
+    "QuickBBOptimizer",
+    "PartitionTreeBuilder",
+    "RandomOptimizer",
+    "EdgeSortOptimizer",
 ]

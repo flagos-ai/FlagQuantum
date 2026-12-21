@@ -555,3 +555,39 @@ The reported peak is incremental PyTorch allocation during execution,
 including the output and excluding input storage, planning and validation.
 Search time is reported separately. The 200 ms searches use seed zero and
 soft deadlines, so the number of completed trials can vary.
+
+## Executing a planned array contraction
+
+The optional array execution layer uses autoray for backend operations
+(tested with 0.11.0). Planning alone does not load it. For example, with
+NumPy and autoray installed:
+
+```python
+import numpy as np
+from flagquantum.simulation.tensor_network.planning import einsum_tree
+
+a = np.arange(6.).reshape(2, 3)
+b = np.ones((3, 4))
+tree = einsum_tree("ab,bc->ac", a.shape, b.shape)
+np.testing.assert_allclose(tree.remove_ind("b").contract([a, b]), a @ b)
+```
+
+`tree.get_contractor()` caches the operations for **one slice**. Use
+`tree.contract(arrays)` to slice and combine an entire network. For large
+dynamic ranges, `strip_exponent=True, check_zero=True` returns a mantissa
+and base-10 exponent. The implementation names `native` and `cotengra`
+both select the local batch-matmul code. Compressed trees only estimate
+costs and order, matching the reference restriction on numerical execution.
+
+For direct evaluation import `einsum`, `einsum_expression`, `array_contract`,
+`array_contract_expression` or `ncon` from `array_interface`. The expression
+builders accept shapes or constant operands and reuse up to 4096 expressions
+for hashable paths and presets. Pass `cache=False` to rebuild an expression.
+Constant operands are bound outside that cache. Lazy constant folding uses
+autoray. Exponent-stripped expressions bind constants at execution time so
+that zero checks and the separate exponent remain available.
+
+`array_examples` supplies seeded random, tree, regular graph, repeated-index
+and lattice equations. Each `Contraction` contains inputs, output, shapes
+and sizes. Use `.eq`, `.make_arrays()` and `.get_hypergraph()` to reproduce
+a problem. JSON interchange follows the upstream schema for string labels.

@@ -189,11 +189,22 @@ def test_default_slicing_avoids_optional_backend(
         torch.testing.assert_close(
             plan.contract_slicing_plan(default), torch.tensor(4.0)
         )
+        for method in ("random", "labels", "labels-agglom"):
+            native = plan.cotengra_slicing_plan(
+                target_peak_elements=2,
+                methods=method,
+                planner_backend="auto",
+                max_repeats=2,
+            )
+            assert native.contraction_path_source == "native:planning"
+            torch.testing.assert_close(
+                plan.contract_slicing_plan(native), torch.tensor(4.0)
+            )
         with pytest.raises(ValueError, match="does not support methods"):
-            plan.cotengra_slicing_plan(target_peak_elements=2, methods="random")
-        with pytest.raises(ImportError, match="reference requested"):
+            plan.cotengra_slicing_plan(target_peak_elements=2, methods="unregistered")
+        with pytest.raises(ValueError, match="does not support methods"):
             plan.cotengra_slicing_plan(
-                target_peak_elements=2, methods="random", planner_backend="auto"
+                target_peak_elements=2, methods="unregistered", planner_backend="auto"
             )
 
         monkeypatch.setenv(backend.PLANNER_BACKEND_ENV, "reference")

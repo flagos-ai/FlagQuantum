@@ -8,7 +8,7 @@ See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from functools import reduce
 from operator import or_
 from typing import Any
@@ -19,7 +19,7 @@ class NodeOpsFrozenset:
 
     __slots__ = ()
 
-    def copy(self):
+    def copy(self) -> NodeOpsFrozenset:
         return self
 
     node_type = frozenset
@@ -28,23 +28,23 @@ class NodeOpsFrozenset:
     new_node_for_seq = node_from_seq
 
     @staticmethod
-    def node_from_single(x):
+    def node_from_single(x: int) -> frozenset[int]:
         return frozenset((x,))
 
     @staticmethod
-    def node_supremum(size):
+    def node_supremum(size: int) -> frozenset[int]:
         return frozenset(range(size))
 
     @staticmethod
-    def node_get_single_el(node):
+    def node_get_single_el(node: frozenset[int]) -> int:
         return next(iter(node))
 
     @staticmethod
-    def node_tie_breaker(x):
+    def node_tie_breaker(x: frozenset[int]) -> int:
         return -min(x)
 
     @staticmethod
-    def is_valid_node(node):
+    def is_valid_node(node: object) -> bool:
         try:
             if not isinstance(node, frozenset):
                 return False
@@ -56,26 +56,26 @@ class NodeOpsFrozenset:
             return False
 
     @staticmethod
-    def node_union(x, y):
+    def node_union(x: frozenset[int], y: frozenset[int]) -> frozenset[int]:
         return x | y
 
     @staticmethod
-    def node_union_it(bs):
+    def node_union_it(bs: Iterable[frozenset[int]]) -> frozenset[int]:
         b0, *bs = bs
         return b0.union(*bs)
 
     new_node_for_union = node_union_it
 
     @staticmethod
-    def node_issubset(x, y):
+    def node_issubset(x: frozenset[int], y: frozenset[int]) -> bool:
         return x.issubset(y)
 
     @staticmethod
-    def is_leaf(node):
+    def is_leaf(node: frozenset[int]) -> bool:
         return len(node) == 1
 
     @staticmethod
-    def is_supremum(node, n_inputs):
+    def is_supremum(node: frozenset[int], n_inputs: int) -> bool:
         return len(node) == n_inputs
 
 
@@ -84,38 +84,38 @@ class BitSetInt(int):
 
     __slots__ = ()
 
-    def __new__(cls, it=0):
+    def __new__(cls, it: Any = 0) -> BitSetInt:
         if isinstance(it, int):
             i = it
         else:
             i = reduce(or_, (1 << i for i in it), 0)
         return super().__new__(cls, i)
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return self ^ self.bit_length()
 
     @classmethod
-    def infimum(cls):
+    def infimum(cls) -> BitSetInt:
         return super().__new__(cls, 0)
 
     @classmethod
-    def supremum(cls, size):
+    def supremum(cls, size: int) -> BitSetInt:
         return super().__new__(cls, (1 << size) - 1)
 
-    def __len__(self):
+    def __len__(self) -> int:
         return self.bit_count()
 
-    def iter_sparse(self):
-        x = self
+    def iter_sparse(self) -> Iterator[int]:
+        x: int = self
         while x:
             i = x.bit_length() - 1
             yield i
             x ^= 1 << i
 
-    def iter_dense(self):
+    def iter_dense(self) -> Iterator[int]:
         return (x for x, b in enumerate(bin(self)[:1:-1]) if b == "1")
 
-    def iter_numpy(self):
+    def iter_numpy(self) -> Any:
         import numpy as np
 
         bits = np.frombuffer(
@@ -137,35 +137,35 @@ class BitSetInt(int):
             return self.iter_sparse()
 
         try:
-            return self.iter_numpy()
+            return map(int, self.iter_numpy())
         except ImportError:
             return self.iter_dense()
 
-    def __contains__(self, i):
+    def __contains__(self, i: int) -> bool:
         return bool(self & (1 << i))
 
-    def __sub__(self, i):
+    def __sub__(self, i: int) -> BitSetInt:
         return BitSetInt(int.__and__(self, ~i))
 
-    def difference(self, i):
+    def difference(self, i: int) -> BitSetInt:
         return self - i
 
-    def __and__(self, i):
+    def __and__(self, i: int) -> BitSetInt:
         return BitSetInt(int.__and__(self, i))
 
-    def intersection(self, i):
+    def intersection(self, i: int) -> BitSetInt:
         return self & i
 
-    def __or__(self, i):
+    def __or__(self, i: int) -> BitSetInt:
         return BitSetInt(int.__or__(self, i))
 
-    def union(*it):
-        return BitSetInt(reduce(int.__or__, it))
+    def union(*it: Any) -> BitSetInt:
+        return BitSetInt(reduce(or_, it, 0))
 
-    def issubset(self, other):
+    def issubset(self, other: int) -> bool:
         return (self & other) == self
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"BitSetInt({list(self.iter_dense())})"
 
 
@@ -174,7 +174,7 @@ class NodeOpsBitSetInt:
 
     __slots__ = ()
 
-    def copy(self):
+    def copy(self) -> NodeOpsBitSetInt:
         return self
 
     node_type = BitSetInt
@@ -183,49 +183,49 @@ class NodeOpsBitSetInt:
     new_node_for_seq = node_from_seq
 
     @staticmethod
-    def node_from_single(x):
+    def node_from_single(x: int) -> BitSetInt:
         return BitSetInt(1 << x)
 
     @staticmethod
-    def node_supremum(size):
+    def node_supremum(size: int) -> BitSetInt:
         return BitSetInt.supremum(size)
 
     @staticmethod
-    def node_get_single_el(node):
+    def node_get_single_el(node: BitSetInt) -> int:
         return node.bit_length() - 1
 
     @staticmethod
-    def node_tie_breaker(x):
+    def node_tie_breaker(x: BitSetInt) -> int:
         return -x
 
     @staticmethod
-    def is_valid_node(node):
+    def is_valid_node(node: object) -> bool:
         try:
             return isinstance(node, BitSetInt)
         except TypeError:
             return False
 
     @staticmethod
-    def node_union(x, y):
+    def node_union(x: BitSetInt, y: BitSetInt) -> BitSetInt:
         return BitSetInt(int.__or__(x, y))
 
     @staticmethod
-    def node_union_it(bs):
+    def node_union_it(bs: Iterable[BitSetInt]) -> BitSetInt:
         b0, *bs = bs
         return b0.union(*bs)
 
     new_node_for_union = node_union_it
 
     @staticmethod
-    def node_issubset(x, y):
+    def node_issubset(x: BitSetInt, y: BitSetInt) -> bool:
         return (x & y) == x
 
     @staticmethod
-    def is_leaf(node):
+    def is_leaf(node: BitSetInt) -> bool:
         return node.bit_count() == 1
 
     @staticmethod
-    def is_supremum(node, n_inputs):
+    def is_supremum(node: BitSetInt, n_inputs: int) -> bool:
         return node == BitSetInt.supremum(n_inputs)
 
 
@@ -234,63 +234,63 @@ class NodeOpsSSA:
 
     __slots__ = ("ssa", "N")
 
-    def __init__(self, n_inputs):
+    def __init__(self, n_inputs: int) -> None:
         self.ssa = n_inputs + 1
         self.N = n_inputs
 
-    def copy(self):
+    def copy(self) -> NodeOpsSSA:
         new = object.__new__(NodeOpsSSA)
         new.ssa = self.ssa
         new.N = self.N
         return new
 
-    def get_next_ssa(self):
+    def get_next_ssa(self) -> int:
         p = self.ssa
         self.ssa += 1
         return p
 
     node_type = int
 
-    def node_size(self, node):
+    def node_size(self, node: int) -> int:
         raise NotImplementedError
 
-    def node_from_single(self, x):
+    def node_from_single(self, x: int) -> int:
         return x
 
-    def node_supremum(self, size):
+    def node_supremum(self, size: int) -> int:
         return size
 
-    def node_get_single_el(self, node):
+    def node_get_single_el(self, node: int) -> int:
         return node
 
-    def node_tie_breaker(self, x):
+    def node_tie_breaker(self, x: int) -> int:
         return -x
 
-    def is_valid_node(self, node):
+    def is_valid_node(self, node: int) -> bool:
         return isinstance(node, int)
 
-    def node_union(self, x, y):
+    def node_union(self, x: int, y: int) -> int:
         raise NotImplementedError
 
-    def node_union_it(self, bs):
+    def node_union_it(self, bs: Iterable[int]) -> int:
         raise NotImplementedError
 
-    def new_node_for_union(self, nodes):
+    def new_node_for_union(self, nodes: Any) -> int:
         return self.get_next_ssa()
 
-    def node_from_seq(self, seq):
+    def node_from_seq(self, seq: Any) -> int:
         raise NotImplementedError
 
-    def new_node_for_seq(self, seq):
+    def new_node_for_seq(self, seq: Any) -> int:
         return self.get_next_ssa()
 
-    def node_issubset(self, x, y):
+    def node_issubset(self, x: int, y: int) -> bool:
         raise NotImplementedError
 
-    def is_leaf(self, node):
+    def is_leaf(self, node: int) -> bool:
         return 0 <= node < self.N
 
-    def is_supremum(self, node, n_inputs):
+    def is_supremum(self, node: int, n_inputs: int) -> bool:
         return node == n_inputs
 
 
@@ -309,6 +309,8 @@ def get_nodeops(node_type_str: str, n_inputs: int | None = None) -> Any:
     if node_type_str == "BitSetInt":
         return nodeops_bitsetint
     if node_type_str == "ssa":
+        if n_inputs is None:
+            raise TypeError("SSA nodes require n_inputs")
         return NodeOpsSSA(n_inputs)
     raise ValueError(f"Unknown node type: {node_type_str}")
 

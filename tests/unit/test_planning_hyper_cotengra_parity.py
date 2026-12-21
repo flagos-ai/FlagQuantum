@@ -1238,7 +1238,7 @@ class HyperCotengraParityTests(unittest.TestCase):
             return 1.0
 
         self.assertIs(get_score_fn(custom), custom)
-        for invalid in ("bad", "flops-compressed", "", None, 1):
+        for invalid in ("bad", "invalid-compressed", "", None, 1):
             with self.subTest(invalid=invalid):
                 native_error = capture_exception(
                     lambda invalid=invalid: get_score_fn(invalid)
@@ -1403,53 +1403,39 @@ class HyperCotengraParityTests(unittest.TestCase):
             "reconf_opts": None,
         }
         invalid_arguments = [
-            ("default-constructor", {}),
-            ("methods-none", {"methods": None}),
             ("methods-empty", {"methods": ()}),
-            ("method-unsupported", {"methods": "labels"}),
+            ("method-unsupported", {"methods": "not-registered"}),
             (
                 "method-list-unsupported",
-                {"methods": ("greedy", "labels")},
+                {"methods": ("greedy", "not-registered")},
             ),
-            ("optlib-none", {"optlib": None}),
-            ("optlib-unsupported", {"optlib": "sses"}),
-            ("parallel-true", {"parallel": True}),
+            ("optlib-unsupported", {"optlib": "unregistered"}),
             ("parallel-zero", {"parallel": 0}),
             ("parallel-negative", {"parallel": -1}),
-            ("parallel-name", {"parallel": "threads"}),
-            ("progress", {"progbar": True}),
+            ("parallel-name", {"parallel": "invalid"}),
             (
                 "annealing-refinement",
-                {"simulated_annealing_opts": {}},
+                {"simulated_annealing_opts": "invalid"},
             ),
             ("slicing-refinement", {"slicing_opts": {}}),
             (
                 "slicing-reconf-refinement",
                 {"slicing_reconf_opts": {}},
             ),
-            ("reconf-refinement", {"reconf_opts": {}}),
-            ("auto-refinement", {"reconf_opts": "auto"}),
             (
-                "compressed-objective",
-                {"minimize": "flops-compressed"},
+                "invalid-compressed-objective",
+                {"minimize": "invalid-compressed"},
             ),
         ]
         for label, overrides in invalid_arguments:
             with self.subTest(case=label):
-                kwargs = (
-                    {}
-                    if label == "default-constructor"
-                    else {
-                        **valid,
-                        **overrides,
-                    }
-                )
+                kwargs = {**valid, **overrides}
                 error = capture_exception(
                     lambda kwargs=kwargs: HyperOptimizer(**kwargs)
                 )
                 self.assertIsInstance(error, (ValueError, TypeError))
 
-        for parallel in (False, None, "auto"):
+        for parallel in (False, None):
             with self.subTest(allowed_parallel=parallel):
                 optimizer = HyperOptimizer(**{**valid, "parallel": parallel})
                 self.assertIsNone(optimizer._pool)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 from importlib import import_module
 from types import ModuleType
 from typing import TYPE_CHECKING
@@ -30,6 +30,30 @@ def _load() -> ModuleType | None:
 kernels = _load()
 
 
+def incidence(terms: Sequence[Sequence[int]]) -> list[list[int]]:
+    """Invert first-seen dense labels, preserving duplicate incidences."""
+    if kernels is None or not hasattr(kernels, "incidence"):
+        raise NotImplementedError(
+            "The accelerated hypergraph builder requires rebuilding with FQ_BUILD_TN_RUST=1"
+        )
+    rows: list[list[int]] = kernels.incidence(terms)
+    return rows
+
+
+def graph_edges(
+    nodes: Mapping[int, Sequence[Hashable]],
+) -> dict[Hashable, tuple[int, ...]]:
+    labels: dict[Hashable, int] = {}
+    ids = tuple(nodes)
+    terms = [
+        [labels.setdefault(ix, len(labels)) for ix in term] for term in nodes.values()
+    ]
+    return {
+        ix: tuple(map(ids.__getitem__, row))
+        for ix, row in zip(labels, incidence(terms), strict=True)
+    }
+
+
 def greedy_path(
     processor: ContractionProcessor, max_neighbors: int
 ) -> list[tuple[int, int]] | None:
@@ -39,13 +63,14 @@ def greedy_path(
     if any(type(dim) is not int or dim < 1 for dim in processor.sizes):
         return None
     try:
-        return kernels.greedy_path(
+        result: list[tuple[int, int]] = kernels.greedy_path(
             [processor.nodes.get(i) for i in range(processor.ssa)],
             processor.sizes,
             processor.appearances,
             list(processor.edges),
             max_neighbors,
         )
+        return result
     except OverflowError:
         return None
 

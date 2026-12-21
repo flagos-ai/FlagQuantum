@@ -3,13 +3,14 @@
 Derived from ``cotengra/pathfinders/path_basic.py`` in cotengra 0.8.3,
 Copyright (c) 2018-2025 Johnnie Gray and contributors, licensed under
 Apache-2.0. Modifications: reduced to the CPU planning surface, fixed to the
-pure-Python serial implementation, adapted to FlagQuantum's package layout and
+pure-Python implementation, adapted to FlagQuantum's package layout and
 type annotations, and kept free of tensor execution dependencies. See
 ``docs/reference/UPSTREAM_SOFTWARE.md``.
 """
 
 from __future__ import annotations
 
+import functools
 import math
 import random
 from collections.abc import Hashable, Mapping, Sequence
@@ -20,13 +21,10 @@ from .greedy import (
     ContractionProcessor,
     ssa_to_linear,
 )
+from .oe import PathOptimizer
+from .parallel import get_n_workers, parse_parallel_arg, submit
 from .tree import ContractionTree
-
-
-def _get_rng(seed: int | random.Random | None = None) -> Any:
-    if seed is None or seed is random or isinstance(seed, random.Random):
-        return random if seed is None else seed
-    return random.Random(seed)
+from .utils import get_rng as _get_rng
 
 
 def optimize_random_greedy_track_flops(
@@ -40,7 +38,9 @@ def optimize_random_greedy_track_flops(
     max_neighbors: int = DEFAULT_MAX_NEIGHBORS,
     simplify: bool = True,
     use_ssa: bool = False,
-):
+    *,
+    _accelerated: bool = False,
+) -> tuple[Any, float]:
     """Run random greedy trials and return the best path and ``log10(flops)``.
 
     Random draws, early flop-limit stopping, and tie breaking match
@@ -48,7 +48,7 @@ def optimize_random_greedy_track_flops(
     """
 
     rng = _get_rng(seed)
-    best_path = None
+    best_path: Any = None
     best_flops = float("inf")
 
     cp0 = ContractionProcessor(
@@ -56,6 +56,7 @@ def optimize_random_greedy_track_flops(
         output,
         size_dict,
         track_flops=True,
+        _accelerated=_accelerated,
     )
     if simplify:
         cp0.simplify()
@@ -68,7 +69,7 @@ def optimize_random_greedy_track_flops(
     else:
 
         def next_costmod() -> float:
-            return rng.uniform(*costmod)
+            return float(rng.uniform(*costmod))
 
     if isinstance(temperature, float):
 
@@ -107,12 +108,19 @@ def optimize_random_greedy_track_flops(
     return best_path, best_flops
 
 
-class RandomGreedyOptimizer:
+def get_optimize_random_greedy_track_flops(accel: bool | str = "auto") -> Any:
+    if accel is True:
+        return functools.partial(optimize_random_greedy_track_flops, _accelerated=True)
+    if accel is False or accel == "auto":
+        return optimize_random_greedy_track_flops
+    raise ValueError(f"Unrecognized value for `accel`: {accel}.")
+
+
+class RandomGreedyOptimizer(PathOptimizer):
     """Stateful random-greedy optimizer matching cotengra 0.8.3 serial results.
 
-    The optional ``cotengrust`` accelerator and process/thread pools are outside
-    FlagQuantum's native planning scope. ``accel="auto"`` resolves to the
-    pure-Python implementation, while ``parallel="auto"`` remains serial.
+    The optional ``cotengrust`` accelerator is not required. ``accel="auto"`` resolves to the
+    pure-Python implementation. Explicit workers split trials into seeded batches.
     """
 
     minimize = "flops"
@@ -126,10 +134,12 @@ class RandomGreedyOptimizer:
         seed: int | random.Random | None = None,
         simplify: bool = True,
         accel: bool | str = False,
-        parallel: bool | str = False,
+        parallel: bool | str | int = False,
     ) -> None:
         self.max_repeats = max_repeats
 
+        self.costmod: tuple[float, ...]
+        self.temperature: tuple[float, ...]
         if isinstance(costmod, float):
             self.costmod = (costmod, costmod)
         else:
@@ -146,18 +156,12 @@ class RandomGreedyOptimizer:
         self.best_ssa_path = None
         self.best_flops = float("inf")
         self.tree: ContractionTree | None = None
-        self._optimize_fn = optimize_random_greedy_track_flops
+        self._optimize_fn = get_optimize_random_greedy_track_flops(accel)
 
-        if not (accel is False or accel == "auto"):
-            raise ValueError(f"Unrecognized value for `accel`: {accel}.")
-        if not (parallel is False or parallel == "auto"):
-            raise ValueError(
-                "FlagQuantum's native RandomGreedyOptimizer supports only "
-                "serial execution (`parallel=False`)."
-            )
-
-        self._pool = None
-        self._nworkers = 1
+        if isinstance(parallel, int) and type(parallel) is not bool and parallel < 1:
+            raise ValueError("Worker count must be positive")
+        self._pool = parse_parallel_arg(parallel)
+        self._nworkers = 1 if self._pool is None else get_n_workers(self._pool)
 
     def maybe_update_defaults(self, **kwargs: Any) -> dict[str, Any]:
         options = {
@@ -175,16 +179,40 @@ class RandomGreedyOptimizer:
         output: Sequence[Hashable],
         size_dict: Mapping[Hashable, int],
         **kwargs: Any,
-    ):
-        ssa_path, flops = self._optimize_fn(
-            inputs,
-            output,
-            size_dict,
-            use_ssa=True,
-            ntrials=self.max_repeats,
-            seed=self.rng.randint(0, 2**32 - 1),
-            **self.maybe_update_defaults(**kwargs),
-        )
+    ) -> Any:
+        if self._pool is None:
+            ssa_path, flops = self._optimize_fn(
+                inputs,
+                output,
+                size_dict,
+                use_ssa=True,
+                ntrials=self.max_repeats,
+                seed=self.rng.randint(0, 2**32 - 1),
+                **self.maybe_update_defaults(**kwargs),
+            )
+        else:
+            # XXX: just use small batchsize if can't find num_workers?
+            nbatches = self._nworkers
+            batchsize = self.max_repeats // nbatches
+            batchremainder = self.max_repeats % nbatches
+            each_ntrials = [batchsize + (i < batchremainder) for i in range(nbatches)]
+
+            fs = [
+                submit(
+                    self._pool,
+                    self._optimize_fn,
+                    inputs,
+                    output,
+                    size_dict,
+                    use_ssa=True,
+                    ntrials=ntrials,
+                    seed=self.rng.randint(0, 2**32 - 1),
+                    **self.maybe_update_defaults(**kwargs),
+                )
+                for ntrials in each_ntrials
+                if (ntrials > 0)
+            ]
+            ssa_path, flops = min((f.result() for f in fs), key=lambda x: x[1])
 
         if flops < self.best_flops:
             self.best_ssa_path = ssa_path
@@ -218,8 +246,9 @@ class RandomGreedyOptimizer:
         inputs: Sequence[Sequence[Hashable]],
         output: Sequence[Hashable],
         size_dict: Mapping[Hashable, int],
+        memory_limit: Any = None,
         **kwargs: Any,
-    ):
+    ) -> Any:
         ssa_path = self.ssa_path(
             inputs,
             output,
