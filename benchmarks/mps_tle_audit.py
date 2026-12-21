@@ -10,11 +10,13 @@ def _require(ok: object) -> None:
         raise ValueError("Invalid diagnostic evidence")
 
 
-def _traffic(b: dict[str, Any]) -> list[list[int]]:
+def _traffic(b: dict[str, Any], *, stream_trial: bool = False) -> list[list[int]]:
     ranks = b["rank_ownership"]
     w = b["world_size"]
     width = b["local_world_size"]
     modes = {"hybrid": 9, "fused": 9, "nccl": 9, "prime": 1}
+    if stream_trial:
+        modes = {"overlap": 27, "scheduled": 27, "hybrid": 27}
     mode = b["planned_transport"]
     _require(
         mode in modes
@@ -46,10 +48,11 @@ def _traffic(b: dict[str, Any]) -> list[list[int]]:
                 "release_gate_allowed",
                 "defer_sends",
                 "direct_p2p",
-                "overlap_boundary_work",
             )
         )
     )
+    overlap = stream_trial and mode != "scheduled"
+    _require(b["overlap_boundary_work"] is overlap)
     _require(
         b["backend"] == "nccl" and b["distribution_semantics"] == "sharded_across_ranks"
     )
@@ -65,6 +68,7 @@ def _traffic(b: dict[str, Any]) -> list[list[int]]:
     local = [0] * w
     size = [0] * w
     count = [0] * w
+    local_receives = [0] * w
     traffic = [[0, 0], [0, 0]]
     for i, r in enumerate(ranks):
         _require(
@@ -88,6 +92,8 @@ def _traffic(b: dict[str, Any]) -> list[list[int]]:
             cross = int(r["host_token"] != ranks[j]["host_token"])
             traffic[cross][0] += c
             traffic[cross][1] += s
+            if hybrid and not cross:
+                local_receives[j] += c
             for k in (i, j):
                 count[k] += c
                 if hybrid and not cross:
@@ -95,6 +101,15 @@ def _traffic(b: dict[str, Any]) -> list[list[int]]:
                     size[k] += s
     for i, r in enumerate(ranks):
         p = r["p2p"]
+        submitted = (
+            p["local_overlap_count"]
+            if stream_trial
+            else p.get("local_overlap_count", 0)
+        )
+        _require(
+            type(submitted) is int
+            and 0 <= submitted <= (local_receives[i] if overlap else 0)
+        )
         _require(p["physical_message_count"] == p["stream_ordered_count"] == count[i])
         _require(
             (p["local_exchange_count"], p["local_exchange_bytes"])
@@ -166,3 +181,66 @@ def compare(rows: list[dict[str, Any]]) -> tuple[list[list[int]], list[float]]:
         for mode in ("nccl", "hybrid", "fused")
     ]
     return traffic, times
+
+
+def check_receive_stream(rows: list[dict[str, Any]]) -> list[int]:
+    """Audit paired NCCL and TLE trials. Return local overlapped receives per final pass."""
+    modes = ["overlap", "scheduled", "hybrid"]
+    _require([r["planned_transport"] for r in rows] == modes + modes[::-1])
+    reference = rows[0]
+    # Paired seeds change numerical outputs but never the execution policy.
+    variable = {
+        "planned_transport",
+        "all_rank_tle_calls",
+        "median_ms",
+        "norm2",
+        "norm2_delta",
+        "center_norm2",
+        "canonical_residual",
+        "balanced_reference_norm2",
+        "balanced_reference_fidelity",
+        "fidelity_vs_local",
+        "fidelity_vs_untruncated",
+        "overlap_boundary_work",
+        "local_norm2",
+        "reference_norm2",
+        "local_fidelity_vs_untruncated",
+    }
+    counts = []
+    traffic = None
+    for index, row in enumerate(rows):
+        _require(reference.keys() == row.keys())
+        for name, value in reference.items():
+            if name not in variable and isinstance(value, (int, float, str, bool)):
+                _require(type(row[name]) is type(value) and row[name] == value)
+        _require(
+            row["case"]
+            == {
+                **reference["case"],
+                "seed": reference["case"]["seed"] ^ int(index >= 3),
+            }
+        )
+        for key in (
+            "wide_prefix",
+            "extended_prefix",
+            "reuse_forward_schedule",
+            "packed_forward_reports",
+        ):
+            _require(row[key] is True)
+        current = _traffic(row, stream_trial=True)
+        if traffic is None:
+            traffic = current
+        _require(current == traffic)
+        for a, b in zip(
+            reference["rank_ownership"], row["rank_ownership"], strict=True
+        ):
+            _require(
+                all(
+                    a[k] == b[k]
+                    for k in ("sites", "sends_by_peer", "host_token", "device_token")
+                )
+            )
+        counts.append(
+            sum(r["p2p"]["local_overlap_count"] for r in row["rank_ownership"])
+        )
+    return counts

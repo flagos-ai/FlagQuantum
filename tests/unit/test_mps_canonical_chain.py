@@ -377,7 +377,7 @@ def test_narrow_graph_width_isolation(
 
 @pytest.mark.parametrize("right", [False, True])
 def test_width16_prefix_extension(monkeypatch, right):
-    for mask in range(32):
+    for mask in range(64):
         for i, name in enumerate(
             (
                 "CHAIN_GRAPHS",
@@ -385,13 +385,17 @@ def test_width16_prefix_extension(monkeypatch, right):
                 "LONG_SWEEP",
                 "NARROW_SWEEP",
                 "EXTENDED_PREFIX",
+                "WIDE_PREFIX",
             )
         ):
             monkeypatch.setenv("FQ_MPS_" + name, str((mask >> i) & 1))
         standard = 12 if mask & 7 == 7 else 8
-        assert chain.chain_limit(16) == (24 if mask == 31 else standard)
+        expected = {31: 24, 63: 64}.get(mask, standard)
+        assert chain.chain_limit(16) == expected
         for width in (None, 8, 32, 64):
             assert chain.chain_limit(width) == standard
+    test_prefix_chain_matches_qr(right, 64, "cpu", 16)
+    monkeypatch.setenv("FQ_MPS_WIDE_PREFIX", "0")
     test_prefix_chain_matches_qr(right, 24, "cpu", 16)
     local = {i: torch.randn(1, 16, 2, 16, dtype=torch.complex64) for i in range(51)}
     lengths = []
@@ -404,12 +408,21 @@ def test_width16_prefix_extension(monkeypatch, right):
     steps = list(sweep._steps(SimpleNamespace(local_tensors=local), order, True))
     assert lengths == [24, 24, 3]
     assert steps == [(i, None, 0) for i in order]
+    monkeypatch.setenv("FQ_MPS_WIDE_PREFIX", "1")
+    lengths.clear()
+    local.update(dict.fromkeys(range(51, 131), local[0]))
+    order = range(131)[::-1] if right else range(131)
+    steps = list(sweep._steps(SimpleNamespace(local_tensors=local), order, True))
+    assert lengths == [64, 64, 3]
+    assert steps == [(i, None, 0) for i in order]
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("right", [False, True])
 @torch.no_grad()
-def test_width16_extended_graph_guard(monkeypatch, right):
+@pytest.mark.parametrize("length", [24, 64])
+def test_width16_extended_graph_guard(monkeypatch, right, length):
+    monkeypatch.setenv("FQ_MPS_WIDE_PREFIX", str(int(length == 64)))
     for name in (
         "CHAIN_GRAPHS",
         "FAST_SWEEP",
@@ -420,10 +433,10 @@ def test_width16_extended_graph_guard(monkeypatch, right):
     ):
         monkeypatch.setenv("FQ_MPS_" + name, "1")
     monkeypatch.setattr(chain, "_cache", chain._ChainCache())
-    test_prefix_chain_matches_qr(right, 24, "cuda", 16)
+    test_prefix_chain_matches_qr(right, length, "cuda", 16)
     xs = [
         torch.randn(1, 16, 2, 16, device="cuda", dtype=torch.complex64) / 6
-        for _ in range(24)
+        for _ in range(length)
     ]
     assert chain.try_canonical_chain([*xs, xs[0]], right=right) is None
     result = chain.try_canonical_chain(xs, right=right)

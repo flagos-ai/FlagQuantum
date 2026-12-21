@@ -52,6 +52,7 @@ _OPTIONAL_MODES = (
     "narrow_sweep",
     "long_sweep",
     "extended_prefix",
+    "wide_prefix",
     "compact_gates",
     "edge_graphs",
     "edge_layers",

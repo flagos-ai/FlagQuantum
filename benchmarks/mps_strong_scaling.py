@@ -216,7 +216,11 @@ def _check_exchange(
         sent = stats["logical_tensor_count"]
         if any(
             stats.get(key, 0) != 0
-            for key in ("local_exchange_count", "local_exchange_bytes")
+            for key in (
+                "local_exchange_count",
+                "local_exchange_bytes",
+                "local_overlap_count",
+            )
         ):
             raise ValueError("Diagnostic local exchange cannot certify NCCL scaling")
         ordered_count = stats.get("stream_ordered_count", 0)
@@ -554,6 +558,13 @@ def _check(
         or (extended and not (long_sweep and row.get("narrow_sweep")))
     ):
         raise ValueError("Mismatched or unsupported extended_prefix")
+    wide = row.get("wide_prefix", False)
+    if (
+        type(wide) is not bool
+        or wide is not baseline.get("wide_prefix", False)
+        or (wide and not extended)
+    ):
+        raise ValueError("Mismatched or unsupported wide_prefix")
     narrow_sweep = row.get("narrow_sweep", False)
     if (
         type(narrow_sweep) is not bool
@@ -905,6 +916,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "narrow_sweep",
         "long_sweep",
         "extended_prefix",
+        "wide_prefix",
         "compact_gates",
         "edge_graphs",
         "edge_layers",

@@ -161,6 +161,7 @@ def weak_series(
                     narrow_sweep=row.get("narrow_sweep", False),
                     long_sweep=row.get("long_sweep", False),
                     extended_prefix=row.get("extended_prefix", False),
+                    wide_prefix=row.get("wide_prefix", False),
                     compact_gates=row.get("compact_gates", False),
                     edge_graphs=row.get("edge_graphs", False),
                     edge_layers=row.get("edge_layers", False),

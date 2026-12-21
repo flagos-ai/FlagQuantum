@@ -207,6 +207,11 @@ shape `(1, 16, 2, 16)` only. Widths 32 and 64 keep the twelve-site limit.
 A group stops at any change of shape or ownership. Both the scheduler
 and the CUDA graph entry point check the width-dependent limit.
 
+Add `--wide-prefix` to this configuration to increase that limit from 24
+to 64. Direct calls also require `FQ_MPS_WIDE_PREFIX=1`. The option is
+off by default. Scaling reports track `wide_prefix` separately so that
+24-site and 64-site runs cannot be paired.
+
 The same finite-value, Cholesky, orthogonality and reconstruction checks
 apply. Longer products can fail these checks, so validate each input
 regime and measure retry costs. `extended_prefix` records the request,
@@ -729,7 +734,21 @@ Run `benchmarks.mps_tle_exchange` only in fresh workers with the FlagTree
 0.7.0 Triton distribution, its FlagCX allocator and CUDA peer access.
 This experiment uses private FlagTree communicator state and assumes
 contiguous groups of 2, 4 or 8 ranks per host on one or two hosts.
+A diagnostic provider can pass a dedicated CUDA `receive_stream` to
+`_LocalExchange` to overlap planned receives with independent pair work.
+The receive waits for the producer, then the producer joins the receive
+even when submission or the independent work raises. Local sends and
+receives without independent work stay on the current stream.
 It has no effect on the default runtime. Use a new result path per run.
+
+Set `RECEIVE_STREAM=1` for a separate 1024-site experiment with cuQuantum
+installed on rank zero. This selects the two-seed trial regardless of
+the legacy smoke, order and length switches. Each seed runs NCCL with
+and without overlap and fused node-local exchange with overlap. The
+second seed reverses the order. Use `check_receive_stream` from
+`benchmarks.mps_tle_audit` to verify the link counts and inspect the
+number of local receives with independent work in the last forward.
+A submission count does not measure concurrent device execution.
 
 ```bash
 export FLAGCX_USE_HETERO_COMM=1 FLAGCX_MEM_ENABLE=1 FLAGCX_VMM_ENABLE=0

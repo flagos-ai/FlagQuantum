@@ -134,3 +134,40 @@ def test_cross_node_transfer_cannot_be_local() -> None:
     rows[2]["rank_ownership"][2]["host_token"] = "0"
     with pytest.raises(ValueError):
         compare(rows)
+
+
+def test_receive_stream_trial_counts_only_local_receives() -> None:
+    from benchmarks.mps_tle_audit import check_receive_stream
+
+    rows = []
+    for i, mode in enumerate(
+        ["overlap", "scheduled", "hybrid", "hybrid", "scheduled", "overlap"]
+    ):
+        active = mode == "hybrid"
+        b = _row("hybrid" if active else "nccl")
+        b["case"]["seed"] = 302 ^ int(i >= 3)
+        b.update(
+            planned_transport=mode,
+            overlap_boundary_work=mode != "scheduled",
+            wide_prefix=True,
+            extended_prefix=True,
+            reuse_forward_schedule=True,
+            packed_forward_reports=True,
+        )
+        b["samples_ms"] *= 3
+        b["all_rank_tle_calls"] = 224 if active else 0
+        for rank in b["rank_ownership"]:
+            rank["samples_ms"] *= 3
+            rank["p2p"]["local_overlap_count"] = int(active)
+        rows.append(b)
+    assert check_receive_stream(rows) == [0, 0, 4, 4, 0, 0]
+    for index, count in ((0, 1), (1, 1), (2, 2), (2, True), (3, -1)):
+        stats = rows[index]["rank_ownership"][1]["p2p"]
+        old = stats["local_overlap_count"]
+        stats["local_overlap_count"] = count
+        with pytest.raises(ValueError):
+            check_receive_stream(rows)
+        stats["local_overlap_count"] = old
+    rows[1]["stream_ordered"] = False
+    with pytest.raises(ValueError):
+        check_receive_stream(rows)

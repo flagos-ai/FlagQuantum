@@ -278,7 +278,7 @@ def test_stream_ordered_exchange_requires_every_operation() -> None:
         for i in range(2)
     ]
     scaling._check_exchange(ranks, True, stream_ordered=True)
-    for key in ("local_exchange_count", "local_exchange_bytes"):
+    for key in ("local_exchange_count", "local_exchange_bytes", "local_overlap_count"):
         ranks[1]["p2p"][key] = 1
         with pytest.raises(ValueError, match="Diagnostic local exchange"):
             scaling._check_exchange(ranks, True, stream_ordered=True)
@@ -462,6 +462,7 @@ def test_fused_reports_require_shared_planned_exchange(mode):
         "narrow_sweep",
         "long_sweep",
         "extended_prefix",
+        "wide_prefix",
         "compact_gates",
         "edge_graphs",
         "edge_layers",

@@ -154,7 +154,7 @@ def chain_limit(width: int | None = None) -> int:
         and _opt_in_environment_flag("FQ_MPS_NARROW_SWEEP")
         and _opt_in_environment_flag("FQ_MPS_EXTENDED_PREFIX")
     ):
-        return 24
+        return 64 if _opt_in_environment_flag("FQ_MPS_WIDE_PREFIX") else 24
     return 12
 
 

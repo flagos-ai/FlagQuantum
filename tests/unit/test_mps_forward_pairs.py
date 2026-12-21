@@ -572,3 +572,49 @@ def test_local_exchange_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
         ):
             pass
         assert transport._LOCAL_EXCHANGE.get() is None
+
+
+@pytest.mark.parametrize("failure", [None, "submit", "work"])
+def test_local_receive_stream_joins_on_error(
+    monkeypatch: pytest.MonkeyPatch, failure: str | None
+) -> None:
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    events: list[str] = []
+    tensor = torch.empty(1)
+    main = SimpleNamespace(
+        device=tensor.device, wait_stream=lambda s: events.append("joined")
+    )
+    side = SimpleNamespace(
+        device=tensor.device, wait_stream=lambda s: events.append("ready")
+    )
+    monkeypatch.setattr(torch.cuda, "current_stream", lambda device: main)
+    monkeypatch.setattr(torch.cuda, "stream", lambda stream: nullcontext())
+    monkeypatch.setattr(transport, "_MPS_P2P_STATS", transport.mps_p2p_stats())
+
+    def submit(t: torch.Tensor, peer: int, receive: bool) -> None:
+        assert t is tensor and peer == 1 and receive
+        events.append("submit")
+        if failure == "submit":
+            raise RuntimeError("submit")
+
+    def work() -> None:
+        events.append("work")
+        if failure == "work":
+            raise RuntimeError("work")
+
+    provider = transport._LocalExchange(frozenset({1}), submit, lambda: None)
+    for invalid in (None, main, SimpleNamespace(device=torch.device("cuda"))):
+        with pytest.raises(RuntimeError, match="receive stream"):
+            transport._overlap_local_receive(
+                provider._replace(receive_stream=invalid), tensor, 1, work
+            )
+    with pytest.raises(RuntimeError, match=failure) if failure else nullcontext():
+        transport._overlap_local_receive(
+            provider._replace(receive_stream=side), tensor, 1, work
+        )
+    expected = ["ready", "submit"]
+    if failure != "submit":
+        expected.append("work")
+    assert events == [*expected, "joined"]

@@ -42,6 +42,7 @@ class _LocalExchange(NamedTuple):
     peers: frozenset[int]
     submit: Callable[[torch.Tensor, int, bool], None]
     finish: Callable[[], None]
+    receive_stream: torch.cuda.Stream | None = None
 
 
 _LOCAL_EXCHANGE: ContextVar[_LocalExchange | None] = ContextVar(
@@ -128,6 +129,32 @@ def stream_ordered_mps_p2p(
                 local_exchange.finish()
 
 
+def _overlap_local_receive(
+    exchange: _LocalExchange,
+    tensor: torch.Tensor,
+    peer: int,
+    work: Callable[[], object],
+) -> None:
+    """Join the peer stream before either the payload or window can be reused."""
+    stream = exchange.receive_stream
+    if stream is None or stream.device != tensor.device:
+        raise RuntimeError("Local overlap requires a matching receive stream")
+    producer = torch.cuda.current_stream(tensor.device)
+    if stream == producer:
+        raise RuntimeError("Local overlap requires a separate receive stream")
+    stream.wait_stream(producer)
+    try:
+        with torch.cuda.stream(stream):
+            exchange.submit(tensor, peer, True)
+        started = time.perf_counter()
+        try:
+            work()
+        finally:
+            _MPS_P2P_STATS["overlap_work_seconds"] += time.perf_counter() - started
+    finally:
+        producer.wait_stream(stream)
+
+
 def _enqueue_planned(
     operations: list[dist.P2POp],
     diagnostic: str,
@@ -144,9 +171,15 @@ def _enqueue_planned(
             raise RuntimeError("Local exchange requires one planned operation")
         op = operations[0]
         if op.peer in local.peers:
-            if overlap_work is not None or op.op not in (dist.isend, dist.irecv):
+            if op.op not in (dist.isend, dist.irecv):
                 raise RuntimeError("Unsupported local exchange operation")
-            local.submit(op.tensor, op.peer, op.op == dist.irecv)
+            if overlap_work is None:
+                local.submit(op.tensor, op.peer, op.op == dist.irecv)
+            else:
+                if op.op != dist.irecv:
+                    raise RuntimeError("Local overlap requires a receive")
+                _overlap_local_receive(local, op.tensor, op.peer, overlap_work)
+                _MPS_P2P_STATS["local_overlap_count"] += 1
             _MPS_P2P_STATS["physical_message_count"] += 1
             _MPS_P2P_STATS["stream_ordered_count"] += 1
             _MPS_P2P_STATS["local_exchange_count"] += 1
@@ -270,6 +303,7 @@ _MPS_P2P_STATS: dict[str, float | int] = {
     "deferred_send_count": 0,
     "direct_message_count": 0,
     "local_exchange_count": 0,
+    "local_overlap_count": 0,
     "local_exchange_bytes": 0,
     "physical_message_count": 0,
     "stream_ordered_count": 0,

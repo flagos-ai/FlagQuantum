@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+from contextlib import nullcontext
 from datetime import timedelta
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from triton.experimental.tle.language import communication as comm
 
 from benchmarks.mps_sharded_forward import Case, measure
 from flagquantum.runtime.executors.mps import transport as p2p
+from flagquantum.runtime.executors.mps.metadata_transport import _forward_report_stats
+from flagquantum.runtime.executors.mps.schedule import _reuse_forward_schedule
 
 
 @triton.jit
@@ -255,7 +258,10 @@ def main() -> None:
     finish()
     if rank == 0:
         print("Link checks passed", world, flush=True)
-    route = p2p._LocalExchange(peers, submit, finish)
+    trial = os.environ.get("RECEIVE_STREAM") == "1"
+    route = p2p._LocalExchange(
+        peers, submit, finish, torch.cuda.Stream(device=device) if trial else None
+    )
     for k in list(os.environ):
         if k.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[k]
@@ -273,25 +279,47 @@ def main() -> None:
         cases = cases[:1]
     if os.environ.get("LONG") == "1":
         cases = ((1024, 10, 16, 302),)
+    order = ("prime", *modes)
+    if trial:
+        order = ("overlap", "scheduled", "hybrid", "hybrid", "scheduled", "overlap")
+        cases = ((1024, 10, 16, 302),)
+        os.environ["FQ_MPS_BALANCED_SVD"] = "auto"
+        os.environ["FQ_TRITON_MPS_CONTROLLED"] = "1"
+        flags = (
+            "EXTENDED_PREFIX WIDE_PREFIX HALF_PROJECTION SHARD_PARTIAL_PROJECTION "
+            "REFINE_PROJECTION NARROW_JACOBI CONTROLLED_PROJECTION COMPACT_GATES "
+            "PACKED_SITES BUCKET_GRAPHS EDGE_GRAPHS GRAM_GRAPHS FULL_BALANCE "
+            "BATCH_SINGLE_EIGH PROJECTION_GRAPHS GROUPED_RESIDUAL"
+        )
+        for key in flags.split():
+            os.environ["FQ_MPS_" + key] = "1"
     try:
         for spec in cases:
-            case = Case("brickwork", *spec)
-            for mode in ("prime", *modes):
-                kernel = fused if mode == "fused" else transfer
+            for index, mode in enumerate(order):
+                seed = spec[-1] ^ int(trial and index >= 3)
+                case = Case("brickwork", *spec[:3], seed)
+                kernel = fused if trial or mode == "fused" else transfer
                 start = sum(epochs.values())
-                row = measure(
-                    case,
-                    device,
-                    1 if mode == "prime" else 9,
-                    weighted=True,
-                    waves=True,
-                    inward=True,
-                    stream_ordered=True,
-                    local_exchange=route if mode in ("hybrid", "fused") else None,
-                    balanced_reference=True,
-                    stagger_cuts=True,
-                    cost_floor=0.35,
-                )
+                with (
+                    _forward_report_stats(packed=True) if trial else nullcontext(),
+                    _reuse_forward_schedule() if trial else nullcontext(),
+                ):
+                    row = measure(
+                        case,
+                        device,
+                        27 if trial else (1 if mode == "prime" else 9),
+                        weighted=True,
+                        waves=True,
+                        inward=True,
+                        stream_ordered=True,
+                        local_exchange=route if mode in ("hybrid", "fused") else None,
+                        exact_controls=trial,
+                        overlap=trial and mode != "scheduled",
+                        check_cuquantum=trial,
+                        balanced_reference=True,
+                        stagger_cuts=True,
+                        cost_floor=0.35,
+                    )
                 calls = torch.tensor(sum(epochs.values()) - start, device=device)
                 dist.all_reduce(calls)
                 if rank == 0:

@@ -424,12 +424,12 @@ def measure(
 ) -> dict[str, Any] | None:
     if local_exchange is not None and (
         not stream_ordered
-        or overlap
+        or (overlap and local_exchange.receive_stream is None)
         or device.type != "cuda"
         or not _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
     ):
         raise ValueError(
-            "Local exchange requires planned stream-ordered CUDA without overlap"
+            "Local exchange requires planned stream-ordered CUDA and a receive stream for overlap"
         )
     if balanced_reference and case.family != "brickwork":
         raise ValueError("Balanced reference requires brickwork")
@@ -742,6 +742,7 @@ def measure(
             narrow_sweep=_opt_in_environment_flag("FQ_MPS_NARROW_SWEEP"),
             long_sweep=_opt_in_environment_flag("FQ_MPS_LONG_SWEEP"),
             extended_prefix=_opt_in_environment_flag("FQ_MPS_EXTENDED_PREFIX"),
+            wide_prefix=_opt_in_environment_flag("FQ_MPS_WIDE_PREFIX"),
             compact_gates=_opt_in_environment_flag("FQ_MPS_COMPACT_GATES"),
             edge_graphs=_opt_in_environment_flag("FQ_MPS_EDGE_GRAPHS"),
             edge_layers=_opt_in_environment_flag("FQ_MPS_EDGE_LAYERS"),
@@ -897,6 +898,11 @@ def main() -> None:
         "--extended-prefix",
         action="store_true",
         help="Allow up to 24 equal-width sites in checked width-16 prefix groups.",
+    )
+    parser.add_argument(
+        "--wide-prefix",
+        action="store_true",
+        help="Raise the checked width-16 prefix limit from 24 to 64 sites.",
     )
     parser.add_argument(
         "--narrow-sweep",
@@ -1329,6 +1335,10 @@ def main() -> None:
         if not (args.narrow_sweep and args.long_sweep):
             parser.error("--extended-prefix requires --long-sweep and --narrow-sweep")
         os.environ["FQ_MPS_EXTENDED_PREFIX"] = "1"
+    if args.wide_prefix:
+        if not args.extended_prefix:
+            parser.error("--wide-prefix requires --extended-prefix")
+        os.environ["FQ_MPS_WIDE_PREFIX"] = "1"
     if args.narrow_sweep:
         os.environ["FQ_MPS_NARROW_SWEEP"] = "1"
     if (
@@ -1456,6 +1466,8 @@ def main() -> None:
                     modes["long_sweep"] = True
                 if args.extended_prefix:
                     modes["extended_prefix"] = True
+                if args.wide_prefix:
+                    modes["wide_prefix"] = True
                 if args.narrow_sweep:
                     modes["narrow_sweep"] = True
                 if args.compact_gates:
