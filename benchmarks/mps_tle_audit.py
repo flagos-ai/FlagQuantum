@@ -1,4 +1,4 @@
-"""Audit a three-way MPS peer exchange experiment without importing FlagTree."""
+"""Audit MPS peer exchange experiments without importing FlagTree."""
 
 from math import isfinite
 from statistics import median
@@ -29,7 +29,7 @@ def _traffic(
     if delayed:
         modes = {"nccl": 27, "push": 27, "async": 27}
     if bridge:
-        modes = {"overlap": 27, "hybrid": 27, "flagcx": 27}
+        modes = {"overlap": 27, "hybrid": 27, "flagcx": 27, "remote_only": 27}
     mode = b["planned_transport"]
     _require(
         mode in modes
@@ -140,7 +140,7 @@ def _traffic(
     remote = [[0, 0, 0, 0] for _ in ranks]
     if bridge:
         _require(w == 2 * width and b["flagcx_probe_steps"] == 32 and traffic[1][0] > 0)
-        if mode == "flagcx":
+        if mode in ("flagcx", "remote_only"):
             for src, dst in ((width - 1, width), (width, width - 1)):
                 sent, payload = ranks[src]["sends_by_peer"][str(dst)]
                 remote[src][:2] = [sent, payload]
@@ -238,6 +238,7 @@ def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Verify both seeds and report the slowest-rank median and nearest-rank P90."""
     from statistics import geometric_mean
 
+    _require(len(rows) in (6, 8))
     _receive(rows, bridge=True)
     blocks = []
     for row in rows:
@@ -248,20 +249,33 @@ def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 mode=row["planned_transport"],
                 median_ms=median(samples),
                 p90_ms=samples[24],
+                max_ms=samples[-1],
             )
         )
 
-    def ratio(a: int, b: int) -> float:
-        return geometric_mean(
-            blocks[i]["median_ms"] / blocks[j]["median_ms"]
-            for i, j in ((a, b), (5 - a, 5 - b))
+    def effects(key: str) -> dict[str, float]:
+        def ratio(a: int, b: int) -> float:
+            return geometric_mean(
+                blocks[i][key] / blocks[j][key] for i, j in ((a, b), (-1 - a, -1 - b))
+            )
+
+        result = dict(
+            tle_speedup=ratio(0, 1),
+            flagcx_incremental_speedup=ratio(1, 2),
+            combined_speedup=ratio(0, 2),
         )
+        if len(rows) == 8:
+            result.update(
+                flagcx_only_speedup=ratio(0, 3),
+                tle_with_flagcx_speedup=ratio(3, 2),
+                interaction_ratio=ratio(1, 2) / ratio(0, 3),
+            )
+        return result
 
     return dict(
         blocks=blocks,
-        tle_speedup=ratio(0, 1),
-        flagcx_incremental_speedup=ratio(1, 2),
-        combined_speedup=ratio(0, 2),
+        **effects("median_ms"),
+        p90=effects("p90_ms"),
         diagnostic_only=True,
     )
 
@@ -278,10 +292,10 @@ def _receive(rows: list[dict[str, Any]], *, bridge: bool) -> list[int]:
         _check_schedule,
     )
 
-    _require(len(rows) == 6)
+    _require(len(rows) == 6 or (bridge and len(rows) == 8))
     version = rows[0]["cuquantum_mps"]["version"]
     for i, row in enumerate(rows):
-        case = Case("brickwork", 1024, 10, 16, 302 + i // 3)
+        case = Case("brickwork", 1024, 10, 16, 302 + i // (len(rows) // 2))
         _require(row["case"] == asdict(case))
         gates = audit_sharded_inputs(case, row, rows[0], same_case=False)
         _require(not bridge or gates is not None)
@@ -386,6 +400,8 @@ def _paired(
     modes = ["nccl", "pull", "push"] if polar else ["overlap", "scheduled", "hybrid"]
     if bridge:
         modes = ["overlap", "hybrid", "flagcx"]
+        if len(rows) == 8:
+            modes.append("remote_only")
     if delayed:
         modes = ["nccl", "push", "async"]
     _require([r["planned_transport"] for r in rows] == modes + modes[::-1])
@@ -421,7 +437,7 @@ def _paired(
             row["case"]
             == {
                 **reference["case"],
-                "seed": reference["case"]["seed"] ^ int(index >= 3),
+                "seed": reference["case"]["seed"] ^ int(index >= len(modes)),
             }
         )
         for key in (

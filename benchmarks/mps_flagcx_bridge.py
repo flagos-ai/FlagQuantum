@@ -78,6 +78,16 @@ class FlagCXBridge:
             self.fx.flagcxCommDestroy(self.comm)
             self.comm = None
 
+    def remote_only(self, route: _LocalExchange) -> _LocalExchange:
+        """Keep intra-host traffic on NCCL and reuse the same receive stream."""
+        return _LocalExchange(
+            frozenset({self.peer}),
+            self.submit,
+            self.finish,
+            route.receive_stream,
+            frozenset({self.peer}),
+        )
+
     def attach(self, route: _LocalExchange) -> _LocalExchange:
         if self.peer in route.peers:
             raise ValueError("FlagCX bridge overlaps local TLE peers")

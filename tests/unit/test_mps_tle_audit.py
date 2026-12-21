@@ -471,3 +471,33 @@ def test_flagcx_bridge_matched_frozen_endpoints() -> None:
         with pytest.raises(ValueError):
             check_flagcx_bridge(rows)
         obj[key] = old
+
+    assert "interaction_ratio" not in result
+    controls = []
+    for base, combined in ((rows[0], rows[2]), (rows[5], rows[3])):
+        control = deepcopy(base)
+        control["planned_transport"] = "remote_only"
+        control["flagcx_rank_traffic"] = deepcopy(combined["flagcx_rank_traffic"])
+        for rank, src in zip(
+            control["rank_ownership"], combined["rank_ownership"], strict=True
+        ):
+            rank["p2p"].update(
+                {k: v for k, v in src["p2p"].items() if k.startswith("remote_")}
+            )
+            rank["samples_ms"] = [4.0] * 24 + [6.0] * 3
+        control["samples_ms"] = [4.0] * 24 + [6.0] * 3
+        control["median_ms"] = 4.0
+        controls.append(control)
+    full = rows[:3] + controls + rows[3:]
+    report = check_flagcx_bridge(full)
+    assert report["flagcx_only_speedup"] == pytest.approx(1.25)
+    assert report["tle_with_flagcx_speedup"] == pytest.approx(1)
+    assert report["interaction_ratio"] == pytest.approx(0.8)
+    assert report["p90"]["flagcx_only_speedup"] == pytest.approx(5 / 6)
+    assert report["blocks"][4]["max_ms"] == 6
+    for invalid in (full[:7], full[:3] + controls[::-1] + full[5:]):
+        with pytest.raises(ValueError):
+            check_flagcx_bridge(invalid)
+    controls[0]["all_rank_tle_calls"] = 1
+    with pytest.raises(ValueError):
+        check_flagcx_bridge(full)

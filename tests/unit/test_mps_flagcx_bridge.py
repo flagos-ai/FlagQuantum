@@ -103,3 +103,13 @@ def test_reject_failed_probe(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(RuntimeError, match="probe failed"):
         module.open_bridge(fx, 2, torch.device("cpu"))
     fx.flagcxCommDestroy.assert_called_once()
+
+
+def test_remote_only_preserves_receive_stream_and_excludes_local_peers() -> None:
+    route = transport._LocalExchange(frozenset({0}), Mock(), Mock(), Mock())
+    bridge = FlagCXBridge(Mock(), 19, 2, 0, torch.device("cpu"))
+    remote = bridge.remote_only(route)
+    assert remote.peers == remote.remote_peers == frozenset({2})
+    assert remote.receive_stream is route.receive_stream
+    assert remote.submit == bridge.submit
+    assert remote.finish == bridge.finish

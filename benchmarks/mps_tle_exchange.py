@@ -436,11 +436,12 @@ def main() -> None:
     bridge = None
     try:
         if cross:
-            order = ("overlap", "hybrid", "flagcx", "flagcx", "hybrid", "overlap")
+            modes = ("overlap", "hybrid", "flagcx", "remote_only")
+            order = modes + modes[::-1]
             bridge = open_bridge(fx, width, device)
         for spec in cases:
             for index, mode in enumerate(order):
-                seed = spec[-1] ^ int(trial and index >= 3)
+                seed = spec[-1] ^ int(trial and index >= len(order) // 2)
                 case = Case("brickwork", *spec[:3], seed)
                 kernel = fused if trial or mode == "fused" else transfer
                 deferred = mode == "async"
@@ -456,6 +457,8 @@ def main() -> None:
                     bridge.counters = [0, 0, 0, 0]
                     if mode == "flagcx":
                         exchange = bridge.attach(route)
+                    elif mode == "remote_only":
+                        exchange = bridge.remote_only(route)
                 with (
                     _reuse_forward_reports() if delayed else nullcontext(),
                     _forward_report_stats(packed=True) if trial else nullcontext(),

@@ -866,6 +866,30 @@ even when submission or the independent work raises. Local sends and
 receives without independent work stay on the current stream.
 It has no effect on the default runtime. Use a new result path per run.
 
+For the two-host transport experiment, set `RECEIVE_STREAM=1`,
+`RECEIVE_STREAM_FROZEN=1` and `MPS_FLAGCX_BRIDGE=1` together in fresh
+workers with cuQuantum on rank zero. Bound the job with an external
+timeout because the NCCL watchdog does not cover native FlagCX calls.
+Each worker participates in one sharded 1024-site forward per iteration.
+Only the two owners of the inter-host cut join the extra communicator.
+Collectives always use NCCL.
+
+| Mode | Planned intra-host transfers | Planned inter-host transfers |
+| --- | --- | --- |
+| overlap | NCCL | NCCL |
+| hybrid | TLE | NCCL |
+| flagcx | TLE | FlagCX |
+| remote_only | NCCL | FlagCX |
+
+Seed 302 follows the table order and 303 reverses it. Pass the eight
+rank-zero records to `benchmarks.mps_tle_audit.check_flagcx_bridge`.
+Each speedup divides baseline time by candidate time, using the slowest
+rank each iteration and the geometric mean of the two seed ratios.
+The interaction ratio divides the FlagCX speedup with TLE by its speedup
+with local NCCL. A ratio above one indicates a larger relative benefit
+with TLE. The audit also accepts older six-block trials and omits
+statistics requiring the missing remote_only control.
+
 Set `POLAR_EXCHANGE=1` and install cuQuantum on rank zero to compare
 NCCL, TLE remote reads (pull) and TLE remote writes (push) on a 512-site
 width-32 exact expansion. This takes precedence over other trial switches.
