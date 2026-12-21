@@ -32,6 +32,7 @@ from benchmarks.mps_forward_parity import (
     expanded,
     fidelity,
     flatten,
+    gate_digest,
     gates_for,
     inner,
     qualifies,
@@ -86,7 +87,8 @@ PRECISION_CASES = (
     Case("brickwork", 512, 12, 32, 777),
     Case("brickwork", 512, 12, 64, 777),
 )
-CASES = {c.name: c for c in (*SUITE, *STRESS, *PRECISION_CASES)}
+POLAR_CONTROL = Case("brickwork", 512, 10, 32, 303)
+CASES = {c.name: c for c in (*SUITE, *STRESS, *PRECISION_CASES, POLAR_CONTROL)}
 
 
 def weak_cases(world: int) -> tuple[Case, Case]:
@@ -410,6 +412,31 @@ def _peak_allocated_bytes(device: torch.device) -> int:
     return int(stats.get("allocated_bytes", {}).get("all", {}).get("peak", 0))
 
 
+def _agree_inputs(case: Case, frozen: bool) -> tuple[list[Gate], dict[str, str]]:
+    # Every rank participates even if a local archive is absent or corrupt.
+    try:
+        if frozen:
+            from benchmarks.mps_frozen_inputs import sharded_gates
+
+            original, metadata = sharded_gates(case)
+        else:
+            original, metadata = gates_for(case), {}
+        identity = dict(
+            case=case.name,
+            frozen=frozen,
+            digest=metadata.get("gate_sha256") or gate_digest(original),
+        )
+    except Exception as exc:
+        identity = dict(error=f"{type(exc).__name__}: {exc}")
+    peers = all_gather_json(identity)
+    for rank, peer in enumerate(peers):
+        if "error" in peer:
+            raise ValueError(f"MPS input failure on rank {rank}: {peer['error']}")
+    if any(peer != identity for peer in peers):
+        raise ValueError("MPS input disagreement across ranks")
+    return original, metadata
+
+
 @torch.no_grad()
 def measure(
     case: Case,
@@ -424,6 +451,7 @@ def measure(
     local_exchange: _LocalExchange | None = None,
     check_cuquantum: bool = False,
     balanced_reference: bool = False,
+    frozen_inputs: bool = False,
     exact_controls: bool = False,
     cost_floor: float = 0.0,
     stagger_cuts: bool = False,
@@ -464,7 +492,7 @@ def measure(
         or not _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
     ):
         raise ValueError("Report reuse needs a fresh scope with fused planned exchange")
-    original = gates_for(case)
+    original, input_metadata = _agree_inputs(case, frozen_inputs)
     source = make_circuit(case, original, device)
     centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
     gates = routed(original, centered=centered)
@@ -574,6 +602,7 @@ def measure(
         all_gather_json(
             dict(
                 rank=state.rank,
+                **input_metadata,
                 **_rank_identity(device),
                 samples_ms=rank_samples,
                 schedule_builds=schedule.builds if schedule else 0,
@@ -726,6 +755,9 @@ def measure(
         info = result.summary()
         return dict(
             case=asdict(case),
+            cpu_double_svd=device.type == "cpu"
+            and os.getenv("FQ_MPS_CPU_DOUBLE_SVD") == "1",
+            **input_metadata,
             boundary_waves=waves,
             cost_floor=cost_floor,
             stagger_cuts=stagger_cuts,
@@ -1197,7 +1229,13 @@ def main() -> None:
     )
     parser.add_argument("--weighted", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--frozen-inputs", action="store_true")
+    parser.add_argument("--cpu-double-svd", action="store_true")
     args = parser.parse_args()
+    if args.cpu_double_svd and args.device != "cpu":
+        parser.error("--cpu-double-svd requires CPU")
+    if args.weak and args.frozen_inputs:
+        parser.error("--weak has no fixed archive")
     if args.outward_splits and not (args.saturated_cuts and args.planned_exchange):
         parser.error("--outward-splits requires --saturated-cuts --planned-exchange")
     if args.saturated_cuts and (not args.stagger_cuts or args.sweep_edges):
@@ -1323,6 +1361,8 @@ def main() -> None:
     for key in list(os.environ):
         if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[key]
+    if args.cpu_double_svd:
+        os.environ["FQ_MPS_CPU_DOUBLE_SVD"] = "1"
     os.environ["FQ_MPS_BALANCED_SVD"] = "auto"
     if (args.defer_sends or args.compare_defer_sends) and not args.stream_ordered:
         parser.error("Deferred sends require --stream-ordered")
@@ -1704,6 +1744,7 @@ def main() -> None:
                         stream_ordered=args.stream_ordered,
                         check_cuquantum=args.check_cuquantum,
                         balanced_reference=args.balanced_reference,
+                        frozen_inputs=args.frozen_inputs,
                         exact_controls=args.exact_controls,
                         cost_floor=floor,
                         stagger_cuts=args.stagger_cuts,

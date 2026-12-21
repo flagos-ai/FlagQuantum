@@ -46,3 +46,35 @@ def test_mutation_does_not_contaminate_replay() -> None:
     a[0][1].zero_()
     assert gate_digest(a) != expected
     assert gate_digest(frozen_gates(case)) == expected
+
+
+def test_frozen_shard_controls() -> None:
+    from benchmarks.mps_frozen_inputs import sharded_gates
+    from benchmarks.mps_sharded_forward import POLAR_CONTROL, PRECISION_CASES
+
+    for small, large in zip(PRECISION_CASES[::2], PRECISION_CASES[1::2], strict=True):
+        assert gate_digest(gates_for(small)) == gate_digest(gates_for(large))
+        assert sharded_gates(small)[1] == sharded_gates(large)[1]
+    assert (
+        sharded_gates(POLAR_CONTROL)[1]["gate_sha256"]
+        == "a8f5f15dae0fc56a1d3c2e933bc8263a5b7ca6579b6b6af47402f918680432e1"
+    )
+    with pytest.raises(ValueError, match="No frozen"):
+        sharded_gates(replace(POLAR_CONTROL, cap=64))
+
+
+@pytest.mark.parametrize("failure", ["digest", "frozen", "case", "error", "local"])
+def test_shard_input_disagreement(monkeypatch, failure) -> None:
+    from benchmarks import mps_sharded_forward as shard
+
+    def gather(identity):
+        return identity, {**identity, failure: "wrong"}
+
+    monkeypatch.setattr(shard, "all_gather_json", gather)
+    with pytest.raises(
+        ValueError,
+        match="input failure" if failure in ("local", "error") else "disagreement",
+    ):
+        shard._agree_inputs(
+            Case("bad", 1, 1, 1, 1) if failure == "local" else shard.SUITE[0], True
+        )

@@ -231,10 +231,13 @@ def _check_polar(rows: list[dict[str, Any]], *, forecast: bool | None) -> list[i
     )
 
     _require(len(rows) == 6)
+    from benchmarks.mps_frozen_inputs import audit_sharded_inputs
+
     version = rows[0]["cuquantum_mps"]["version"]
     for i, row in enumerate(rows):
         case = Case("brickwork", 512, 10, 32, 302 ^ int(i >= 3))
         _require(row["case"] == asdict(case))
+        audit_sharded_inputs(case, row, rows[0], same_case=False)
         _require(row["controlled_expansions"] == 2555)
         _require(
             all(
@@ -298,6 +301,8 @@ def _paired(
     reference = rows[0]
     # Paired seeds change numerical outputs but never the execution policy.
     variable = {
+        "gate_sha256",
+        "input_archive_sha256",
         "planned_transport",
         "all_rank_tle_calls",
         "median_ms",

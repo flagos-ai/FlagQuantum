@@ -229,11 +229,12 @@ def test_stream_routes_initialized_before_circuit_work(
         events.append(target)
         return 0.01
 
-    def stop(case: Case) -> None:
+    def stop(case: Case, frozen: bool) -> None:
+        assert not torch.is_grad_enabled()
         raise RuntimeError("circuit setup")
 
     monkeypatch.setattr(bench, "warmup_mps_neighbor_communicators", prepare)
-    monkeypatch.setattr(bench, "gates_for", stop)
+    monkeypatch.setattr(bench, "_agree_inputs", stop)
     with pytest.raises(RuntimeError, match="circuit setup"):
         bench.measure(Case("ghz", 4, 1, 2, 302), device, 5, stream_ordered=enabled)
     assert events == ([device] if enabled else [])

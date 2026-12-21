@@ -344,3 +344,21 @@ def test_async_publications(forecast: bool) -> None:
         with pytest.raises(ValueError):
             check_async_exchange(rows, forecast=forecast)
         obj[key] = saved
+
+
+def test_polar_frozen_seeds():
+    from benchmarks.mps_forward_parity import Case
+    from benchmarks.mps_frozen_inputs import sharded_gates
+    from benchmarks.mps_tle_audit import check_polar_exchange
+
+    rows = _polar_rows()
+    for row in rows:
+        _, metadata = sharded_gates(Case(**row["case"]))
+        row.update(metadata)
+        for rank in row["rank_ownership"]:
+            rank.update(metadata)
+    assert check_polar_exchange(rows) == [0, 4, 4, 4, 4, 0]
+    for entry in (rows[-1], *rows[-1]["rank_ownership"]):
+        entry["gate_sha256"] = rows[0]["gate_sha256"]
+    with pytest.raises(ValueError, match="Invalid frozen"):
+        check_polar_exchange(rows)

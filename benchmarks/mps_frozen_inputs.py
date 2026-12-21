@@ -19,9 +19,9 @@ FIXTURE = Path(__file__).parent / "fixtures" / "mps_forward_v1.zlib"
 SHA256 = "94996935517936c14ce7c9f63e095b96cc4efaa79e6682540777168e1e3a28cb"
 
 
-def _decode(packed: bytes) -> dict[str, bytes]:
+def _decode(packed: bytes, expected: str = SHA256) -> dict[str, bytes]:
     # Authenticate the checked-in archive before decoding lengths or inflating.
-    if hashlib.sha256(packed).hexdigest() != SHA256:
+    if hashlib.sha256(packed).hexdigest() != expected:
         raise ValueError("Unexpected frozen MPS input archive")
     raw = zlib.decompress(packed)
     if not raw.startswith(b"FQMPS1\0"):
@@ -50,7 +50,11 @@ def _records() -> dict[str, bytes]:
 
 def frozen_gates(case: Case) -> list[Gate]:
     """Materialize fresh, writable complex64 operators outside timing."""
-    raw = _records().get(case.name)
+    return _materialize(case, _records())
+
+
+def _materialize(case: Case, records: dict[str, bytes]) -> list[Gate]:
+    raw = records.get(case.name)
     if raw is None:
         raise ValueError(f"No frozen input for {case.name}")
     gates: list[Gate] = []
@@ -66,4 +70,49 @@ def frozen_gates(case: Case) -> list[Gate]:
             values.astype(np.complex64, copy=True).reshape(side, side)
         )
         gates.append((wires, matrix))
+    return gates
+
+
+POLAR_SHA256 = "43eae22bd3192638dfc901e4ffde6b4d760e74e2b03d25f91e1e75aa46861b09"
+
+
+def sharded_gates(case: Case) -> tuple[list[Gate], dict[str, str]]:
+    from dataclasses import replace
+
+    from benchmarks.mps_forward_parity import gate_digest
+
+    # Only these exact controls differ from archived cases by cap alone.
+    caps = {"brickwork-512-10-32-302": 16, "brickwork-512-12-64-777": 32}
+    if case.name == "brickwork-512-10-32-303":
+        archive = POLAR_SHA256
+        packed = FIXTURE.with_name("mps_polar_303.zlib").read_bytes()
+        gates = _materialize(case, _decode(packed, archive))
+    else:
+        archive = SHA256
+        gates = frozen_gates(replace(case, cap=caps.get(case.name, case.cap)))
+    return gates, dict(input_archive_sha256=archive, gate_sha256=gate_digest(gates))
+
+
+def audit_sharded_inputs(
+    case: Case, row: dict, baseline: dict, *, same_case: bool = True
+) -> list[Gate] | None:
+    """Validate each rank and return archived gates, or None for legacy rows."""
+
+    keys = {"gate_sha256", "input_archive_sha256"}
+
+    def metadata(r: dict) -> dict:
+        return {k: r[k] for k in keys if k in r}
+
+    actual = metadata(row)
+    if bool(actual) != bool(metadata(baseline)) or (
+        same_case and actual != metadata(baseline)
+    ):
+        raise ValueError("Mismatched MPS input baseline")
+    if any(metadata(rank) != actual for rank in row["rank_ownership"]):
+        raise ValueError("Mismatched MPS input on rank")
+    if not actual:
+        return None
+    gates, expected = sharded_gates(case)
+    if actual != expected:
+        raise ValueError("Invalid frozen MPS input")
     return gates

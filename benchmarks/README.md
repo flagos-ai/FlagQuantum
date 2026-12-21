@@ -687,3 +687,21 @@ stores two little-endian uint16 wire indices (65535 in the second slot
 for one-site operators) and the row-major little-endian complex64 matrix.
 The input path is a local benchmark option. It does not freeze other
 runners or establish GPU speed or distributed scaling.
+
+### Frozen sharded forward inputs
+
+Use `--frozen-inputs` with fixed cases in `benchmarks.mps_sharded_forward`.
+The two larger-cap 512-site precision controls share the operators of the
+corresponding smaller-cap cases. The second polar trial seed (303) uses
+`fixtures/mps_polar_303.zlib` in the same format as the v1 archive.
+Set `POLAR_EXCHANGE_FROZEN=1` with `POLAR_EXCHANGE=1` for the TLE transport
+comparison. All ranks agree on the input mode, case and ordered gate digest
+before timed work. Frozen rows also record archive and gate digests on each
+rank. Keep generated and frozen series separate. Weak scaling uses generated
+cases only.
+
+For CPU diagnostics, `--cpu-double-svd` sets `FQ_MPS_CPU_DOUBLE_SVD=1` to
+solve complex64 CPU SVDs in complex128 under no-grad and convert the factors
+back before validation. This applies to both shard and local solves. It
+leaves GPU kernels and accuracy thresholds unchanged. Compare only runs
+with the same precision policy.

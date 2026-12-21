@@ -195,6 +195,9 @@ def main() -> None:
     early = os.environ.get("POLAR_EXCHANGE_EARLY") == "1"
     delayed = os.environ.get("POLAR_EXCHANGE_ASYNC") == "1"
     forecast = os.environ.get("POLAR_EXCHANGE_FORECAST") == "1"
+    frozen = os.environ.get("POLAR_EXCHANGE_FROZEN") == "1"
+    if frozen and not polar:
+        raise ValueError("Frozen exchange requires polar mode")
     if forecast and not delayed:
         raise ValueError("Forecast comparison requires async exchange")
     if delayed and not early:
@@ -433,6 +436,7 @@ def main() -> None:
                         overlap=trial and mode != "scheduled",
                         check_cuquantum=trial,
                         balanced_reference=True,
+                        frozen_inputs=frozen,
                         stagger_cuts=True,
                         cost_floor=0.35,
                         edge_sites=16 if pipeline else 0,

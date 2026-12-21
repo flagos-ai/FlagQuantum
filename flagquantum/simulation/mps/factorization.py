@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 
 import torch
@@ -213,6 +214,12 @@ def _checked_svd(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     # Promote only the small solve. Check the factors after conversion to
     # the storage dtype, including on isolated solver retries.
+    promote = promote or (
+        matrix.device.type == "cpu"
+        and matrix.dtype == torch.complex64
+        and not torch.is_grad_enabled()
+        and os.getenv("FQ_MPS_CPU_DOUBLE_SVD") == "1"
+    )
     source = matrix.to(torch.complex128) if promote else matrix
     factors = _streamed_svd(source, driver, shard_streams=shard_streams)
     if factors is None:

@@ -143,3 +143,22 @@ def test_failed_reconstruction_after_retry_is_an_error(monkeypatch):
         mps_factorization._cuda_svd(
             torch.zeros(1, 64, 8, dtype=torch.complex64), driver=None
         )
+
+
+@pytest.mark.parametrize("enabled,grad", [(True, True), (True, False), (False, False)])
+def test_cpu_double_svd_preserves_storage(monkeypatch, enabled, grad):
+    monkeypatch.setenv("FQ_MPS_CPU_DOUBLE_SVD", str(int(enabled)))
+    svd = torch.linalg.svd
+    seen = []
+
+    def trace(source, **kwargs):
+        seen.append(source.dtype)
+        return svd(source, **kwargs)
+
+    monkeypatch.setattr(torch.linalg, "svd", trace)
+    x = torch.eye(4, dtype=torch.complex64)
+    with torch.set_grad_enabled(grad):
+        u, s, vh = mps_factorization._checked_svd(x, driver=None)
+    assert seen == [torch.complex128 if enabled and not grad else x.dtype]
+    assert u.dtype == vh.dtype == x.dtype and s.dtype == x.real.dtype
+    torch.testing.assert_close((u * s) @ vh, x)

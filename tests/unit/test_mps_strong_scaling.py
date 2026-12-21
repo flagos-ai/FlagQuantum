@@ -566,3 +566,30 @@ def test_precision_profile_requires_complete_independent_evidence() -> None:
         scaling.precision_series([[_single()] for _ in range(3)])
     with pytest.raises(ValueError, match="Incomplete precision"):
         scaling.precision_series([[_single() for _ in range(4)] for _ in range(3)])
+
+
+@pytest.mark.parametrize("bad", ["rank", "baseline", "archive", "digest"])
+def test_frozen_rank_inputs(bad: str) -> None:
+    from copy import deepcopy
+
+    from benchmarks.mps_frozen_inputs import sharded_gates
+
+    row = _single()
+    case = scaling.CASES[0]
+    _, metadata = sharded_gates(case)
+    row.update(metadata)
+    row["rank_ownership"][0].update(metadata)
+    base = deepcopy(row)
+    scaling._check(row, case, 1, base)
+    if bad == "rank":
+        del row["rank_ownership"][0]["gate_sha256"]
+    elif bad == "baseline":
+        base = _single()
+    else:
+        for entry in (row, row["rank_ownership"][0]):
+            entry["gate_sha256" if bad == "digest" else "input_archive_sha256"] = (
+                "0" * 64
+            )
+        base = deepcopy(row)
+    with pytest.raises(ValueError, match="MPS input"):
+        scaling._check(row, case, 1, base)

@@ -450,6 +450,13 @@ def _check(
     ):
         if row[key] != baseline[key]:
             raise ValueError(f"Mismatched {key}")
+    double_svd = row.get("cpu_double_svd", False)
+    if (
+        type(double_svd) is not bool
+        or double_svd is not baseline.get("cpu_double_svd", False)
+        or (double_svd and not cpu_diagnostic)
+    ):
+        raise ValueError("Invalid CPU SVD precision")
     enabled = True
     for key in ("sharded_triton", "shard_buckets", "shard_streams"):
         mode = row.get(key, False)
@@ -788,7 +795,11 @@ def _check(
         or statistics.median(samples) != row["median_ms"]
     ):
         raise ValueError("Invalid timing samples")
-    original = gates_for(case)
+    from benchmarks.mps_frozen_inputs import audit_sharded_inputs
+
+    original = audit_sharded_inputs(case, row, baseline)
+    if original is None:
+        original = gates_for(case)
     gates = original
     if any(len(w) == 2 and abs(w[0] - w[1]) != 1 for w, _ in original):
         source = make_circuit(case, original, torch.device("cpu"))
