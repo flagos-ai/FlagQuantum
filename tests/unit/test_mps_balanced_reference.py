@@ -106,3 +106,45 @@ def test_same_norm_orthogonal_state_rejected():
             ),
             case,
         )
+
+
+def test_balanced_audit_identifies_reference_disagreement() -> None:
+    from dataclasses import asdict
+
+    from benchmarks.mps_balanced_audit import diagnose
+
+    actual, local = 0.71225, 0.71218
+    row = dict(
+        case=asdict(Case("brickwork", 512, 14, 64, 777)),
+        passed=False,
+        norm2=actual,
+        local_norm2=local,
+        norm2_delta=abs(actual - local),
+        fidelity_vs_local=1.0,
+        balanced_reference_norm2=0.71233,
+        balanced_reference_fidelity=1.0,
+        fidelity_vs_untruncated=0.76,
+        cuquantum_mps=dict(
+            passed=True,
+            metrics=dict(
+                sharded=dict(norm2=actual, reference=0.76, strict=1.0),
+                gesvd=dict(norm2=0.71217, reference=0.76, strict=1.0, balanced=1.0),
+            ),
+        ),
+    )
+    result = diagnose(row)
+    assert result["failures"] == ["gesvd_vs_capped"]
+    assert not result["passed"] and not result["release_gate_allowed"]
+    assert not diagnose(dict(row, passed=True))["passed"]
+    assert diagnose(dict(row, cuquantum_mps=None))["failures"] == ["other_source_check"]
+    assert diagnose(dict(row, cuquantum_mps={"error": "unavailable"}))["failures"] == [
+        "cuquantum_unavailable"
+    ]
+    assert diagnose(dict(row, cuquantum_mps=None, passed=True))["passed"]
+    for key, value in (
+        ("norm2_delta", 0),
+        ("norm2", True),
+        ("balanced_reference_fidelity", float("nan")),
+    ):
+        with pytest.raises(ValueError):
+            diagnose({**row, key: value})

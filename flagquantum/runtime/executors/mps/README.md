@@ -630,6 +630,14 @@ under `cuquantum_mps`. This isolates solver disagreement along a balanced
 truncation trajectory. The separate untruncated reference still measures
 physical fidelity. The direct comparison and local checks still apply.
 
+To diagnose a capped comparison offline, run
+`python -m benchmarks.mps_balanced_audit report.json` on raw sharded rows
+from `--balanced-reference`. It reports separate squared-norm differences
+and normalized fidelities against the local and capped references. With
+`--check-cuquantum` it also separates the sharded versus GESVD comparison
+from GESVD versus the capped reference. An original failure always yields
+a nonzero exit status, even when the individual comparisons pass.
+
 For experimental forward runs with shard streams, `--partial-projection`
 sets `FQ_MPS_SHARD_PARTIAL_PROJECTION=1`. At cap 64 and 257 through 1024
 sites it allows the existing checked projector on the first floor(N/6)
