@@ -1434,3 +1434,44 @@ For these reports prefix and checkpoint identify the one-based
 instruction containing the handoff. Other reports retain the previous
 whole-instruction convention. The mutable audit checks the declared
 policy, location and both acceptance conditions.
+
+### Auditing periodic graph probes and total forward cost
+
+Use the same positive retry interval on capture and audit. An interval
+greater than one disables the separate unchanged-input bypass in the
+benchmark, so a repeated parameter set cannot postpone a scheduled
+probe. The default interval is one. The runtime API retains both options.
+
+```bash
+python -m benchmarks.mps_mutable_forward periodic --routed --early-check --retry-interval 11
+python -m benchmarks.mps_mutable_audit periodic --routed --early-check --retry-interval 11 > periodic.json
+```
+
+The audit reconstructs consecutive failures and skipped probes across
+both variants in actual invocation order. It checks exact agreement with
+a fresh guard output on each skipped or rejected probe. Rows include
+each decision and the steady-state median. Jobs include every timed
+call, including warmups and delayed capture, with and without initial
+setup. A job ratio requires one common eligible cuQuantum driver for
+both variants. Each driver is charged only its own setup. The internal
+guard ratios are diagnostics, separate from a certified historical
+regression baseline. Outputs with incomplete strict coverage retain the
+missing cases and do not report a full geometric mean.
+
+### Alternate preparations for missing reference cases
+
+```bash
+python -m benchmarks.mps_frame_diagnostic frame
+python -m benchmarks.mps_frame_audit frame > frame.json
+```
+
+This separate accuracy experiment covers the eight configurations with
+missing GESVD anchors in the P126 resident trial. It assumes the zero
+input. For random circuits the first disjoint pairs use local Schmidt
+bases and the next rotation layer restores the frames. For QAOA the
+parity basis adds a final Hadamard layer. The cycle drivers instead
+use the original gates with a rank-four bound on the first diagonal
+cycle and a second NetworkState for the remaining gates. The audit checks
+the untruncated transformed state against the original dense state and
+measures each capped result against the original capped reference.
+These alternate preparations do not enter the fixed-input speed score.

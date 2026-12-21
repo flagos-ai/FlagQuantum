@@ -107,3 +107,118 @@ def test_suffix_policy_requires_monotonic_capture():
     data["records"].insert(0, (0, 0, "graph", 1.0, dict(suffix_pending=False), []))
     with pytest.raises(ValueError, match="prefix rejection"):
         check_policy(data, inputs, True)
+
+
+def test_retry_schedule_across_variants():
+    from benchmarks.mps_mutable_audit import verify_retries
+
+    def row(i, reason):
+        report = dict(
+            reason=reason,
+            invalid=int(reason == "invalid"),
+            infidelity=None,
+            norm_delta=None,
+        )
+        if reason == "accepted":
+            report.update(infidelity=0.0, norm_delta=0.0)
+        return (i // 2, i % 2, "graph", 1.0, report, [])
+
+    rows = [
+        row(i, name)
+        for i, name in enumerate(
+            [
+                "invalid",
+                "invalid",
+                "backoff",
+                "backoff",
+                "invalid",
+                "backoff",
+                "backoff",
+                "invalid",
+            ]
+        )
+    ]
+    verify_retries(rows, 3)
+    with pytest.raises(ValueError):
+        verify_retries(rows, 2)
+    for i, name in ((0, "backoff"), (2, "invalid"), (4, "backoff"), (7, "accepted")):
+        with pytest.raises(ValueError):
+            verify_retries(rows[:i] + [row(i, name)] + rows[i + 1 :], 3)
+    verify_retries([row(i, r) for i, r in enumerate(["invalid", "accepted"] * 4)], 3)
+    for value in [0, False, 1.0]:
+        with pytest.raises(ValueError):
+            verify_retries([], value)
+
+
+def test_job_requires_common_driver_and_charges_warmups():
+    from benchmarks.mps_mutable_audit import job
+
+    data = dict(
+        name="pair",
+        builds=dict(graph=3.0, gesvd=1.0, gesvdj=2.0),
+        records=[
+            (j, v, k, t, None, [])
+            for j in (0, 1)
+            for v in (0, 1)
+            for k, t in (
+                ("graph", 3.0 if j == 0 else 1.0),
+                ("guard", 4.0),
+                ("gesvd", 4.0),
+                ("gesvdj", 2.0),
+            )
+        ],
+    )
+    a = dict(qualified=["graph", "gesvd"])
+    b = dict(qualified=["graph", "gesvdj"])
+    assert job(data, [a, b])["speedup"] is None
+    b["qualified"].append("gesvd")
+    result = job(data, [a, b])
+    assert result["speedup"] == 17 / 11 and result["best"] == "gesvd"
+    assert result["guard_calls_ratio"] == 2 and result["guard_job_ratio"] == 16 / 11
+
+
+def test_unbuilt_suffix_during_backoff():
+    from benchmarks.mps_mutable_audit import check_policy
+
+    inputs = [[((0, 1), None)] * 128]
+    report = dict(
+        reason="backoff",
+        invalid=0,
+        infidelity=None,
+        norm_delta=None,
+        suffix_pending=True,
+    )
+    data = dict(
+        errors={},
+        early_check=True,
+        checkpoint=64,
+        records=[(0, 0, "graph", 1.0, report, [])],
+        suffix_pending=True,
+    )
+    check_policy(data, inputs, True)
+    report["suffix_pending"] = False
+    with pytest.raises(ValueError, match="backoff capture"):
+        check_policy(data, inputs, True)
+
+
+def test_frame_preserves_zero_input_state():
+    from benchmarks.mps_forward_parity import dense
+    from benchmarks.mps_frame_diagnostic import CASES, GRID, schmidt, transform
+
+    seen = set()
+    for source, case in PAIRS + GRID:
+        if case.name not in CASES:
+            continue
+        seen.add(case.name)
+        for original in variants(source):
+            changed = transform(case, original)
+            torch.testing.assert_close(
+                dense(case.wires, changed),
+                dense(case.wires, original),
+                atol=1e-12,
+                rtol=1e-12,
+            )
+    assert seen == set(CASES)
+    ops = [((i,), torch.eye(2, dtype=torch.complex128)) for i in range(3)]
+    with pytest.raises(ValueError, match="disjoint"):
+        schmidt(3, ops + [((0, 1), torch.eye(4, dtype=torch.complex128))] * 2)

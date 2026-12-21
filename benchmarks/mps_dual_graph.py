@@ -110,6 +110,27 @@ def capture(folder: Path, *, skip_rejected: bool = False) -> None:
             print(case.name, row["errors"], row["reports"]["graph"][:1], flush=True)
 
 
+def _graph_reason(r):
+    from benchmarks.mps_small_bonds_audit import require
+
+    f, n, bad = r["infidelity"], r["norm_delta"], r["invalid"]
+    require(type(bad) is int and bad >= 0, "invalid splits")
+    if f is None or n is None:
+        require(f is n is None and r["reason"] == "invalid", "invalid metrics")
+    else:
+        require(
+            all(type(v) is float and 0 <= v < math.inf for v in (f, n)),
+            "graph metrics",
+        )
+        reason = (
+            "invalid"
+            if bad
+            else "disagreement" if f > 2.5e-6 or n > 2.5e-5 else "accepted"
+        )
+        require(r["reason"] == reason, "graph path")
+    return r["reason"]
+
+
 def _graph_report(reports, *, skip_rejected: bool = False, warmups: int = 2):
     from benchmarks.mps_small_bonds_audit import require
 
@@ -123,19 +144,7 @@ def _graph_report(reports, *, skip_rejected: bool = False, warmups: int = 2):
                 "rejection bypass",
             )
             continue
-        if f is None or n is None:
-            require(f is n is None and r["reason"] == "invalid", "invalid metrics")
-        else:
-            require(
-                all(type(v) is float and 0 <= v < math.inf for v in (f, n)),
-                "graph metrics",
-            )
-            reason = (
-                "invalid"
-                if bad
-                else "disagreement" if f > 2.5e-6 or n > 2.5e-5 else "accepted"
-            )
-            require(r["reason"] == reason, "graph path")
+        _graph_reason(r)
         require(r["reason"] == reports[0]["reason"], "unstable replay")
     return reports[0]["reason"]
 

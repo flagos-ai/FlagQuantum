@@ -74,7 +74,9 @@ def schedule():
 
 
 @torch.no_grad()
-def capture_case(folder, source, case, *, early_check=False, routed=False):
+def capture_case(
+    folder, source, case, *, early_check=False, routed=False, retry_interval=1
+):
     import cuquantum
 
     device = torch.device("cuda:0")
@@ -102,7 +104,8 @@ def capture_case(folder, source, case, *, early_check=False, routed=False):
                     graph = DualGraph(
                         circuits[1],
                         case.cap,
-                        skip_rejected=True,
+                        skip_rejected=retry_interval == 1,
+                        retry_interval=retry_interval,
                         early_check=early_check,
                         routed=routed,
                     )
@@ -152,6 +155,7 @@ def capture_case(folder, source, case, *, early_check=False, routed=False):
             records=records,
             errors=errors,
             builds=builds,
+            retry_interval=retry_interval,
             early_check=early_check,
             routed=routed,
             checkpoint=graph._stop if "graph" not in errors else None,
@@ -168,14 +172,21 @@ def capture_case(folder, source, case, *, early_check=False, routed=False):
     )
 
 
-def capture(folder, *, early_check=False, routed=False):
+def capture(folder, *, early_check=False, routed=False, retry_interval=1):
+    if type(retry_interval) is not int or retry_interval < 1:
+        raise ValueError("Expected positive retry interval")
     configure()
     os.environ.update(FQ_MPS_PRODUCT_SWAP_RANK="1", FQ_TRITON_MPS_JACOBI_DOUBLE="1")
     folder.mkdir()
     with (folder / "rows.jsonl").open("x") as f:
         for source, case in PAIRS + GRID:
             row = capture_case(
-                folder, source, case, early_check=early_check, routed=routed
+                folder,
+                source,
+                case,
+                early_check=early_check,
+                routed=routed,
+                retry_interval=retry_interval,
             )
             f.write(json.dumps(row) + "\n")
             f.flush()
@@ -187,5 +198,11 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--early-check", action="store_true")
     parser.add_argument("--routed", action="store_true")
+    parser.add_argument("--retry-interval", type=int, default=1)
     args = parser.parse_args()
-    capture(args.folder, early_check=args.early_check, routed=args.routed)
+    capture(
+        args.folder,
+        early_check=args.early_check,
+        routed=args.routed,
+        retry_interval=args.retry_interval,
+    )

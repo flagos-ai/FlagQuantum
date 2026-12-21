@@ -13,7 +13,7 @@ from pathlib import Path
 import torch
 
 from benchmarks.mps_balanced_reference import checked_sites
-from benchmarks.mps_dual_graph import METHODS, _graph_report
+from benchmarks.mps_dual_graph import METHODS, _graph_reason
 from benchmarks.mps_forward_parity import (
     DRIVERS,
     FIDELITY_TOL,
@@ -62,10 +62,57 @@ def validate(data, case, inputs):
     )
 
 
+def verify_retries(records, interval):
+    """Reconstruct the schedule before separating the parameter variants."""
+    require(type(interval) is int and interval >= 1, "retry interval")
+    remaining = failures = 0
+    reasons = {}
+    for _, v, k, _, r, _ in records:
+        if k != "graph":
+            continue
+        if remaining:
+            require(
+                r["reason"] == "backoff"
+                and type(r["invalid"]) is int
+                and r["invalid"] == 0
+                and r["infidelity"] is r["norm_delta"] is None,
+                "retry backoff",
+            )
+            remaining -= 1
+            continue
+        reason = _graph_reason(r)
+        require(reasons.setdefault(v, reason) == reason, "unstable probe")
+        if reason == "accepted":
+            failures = 0
+        else:
+            failures += 1
+            if failures >= 2:
+                remaining = interval - 1
+
+
+def job(data, variants):
+    """Charge setup once and every call including initial and periodic probes."""
+    totals = {k: math.fsum(r[3] for r in data["records"] if r[2] == k) for k in METHODS}
+    costs = {k: t + data["builds"].get(k, 0.0) for k, t in totals.items()}
+    common = set.intersection(*(set(row["qualified"]) for row in variants))
+    best = min((k for k in DRIVERS if k in common), key=costs.get, default=None)
+    ratio = costs[best] / costs["graph"] if best and "graph" in common else None
+    return dict(
+        case=data["name"],
+        calls_ms=totals,
+        with_build_ms=costs,
+        guard_calls_ratio=totals["guard"] / totals["graph"],
+        guard_job_ratio=costs["guard"] / costs["graph"],
+        best=best,
+        speedup=ratio,
+    )
+
+
 def score(case, gates, ref, records, *, routed=False):
     groups = {k: [r for r in records if r[2] == k] for k in METHODS}
     times = {k: latency([r[3] for r in group[1:]]) for k, group in groups.items()}
-    reason = _graph_report([r[4] for r in groups["graph"]], warmups=1)
+    decisions = [r[4]["reason"] for r in groups["graph"]]
+    reason = decisions[0]
     guard_route(
         [r[4] for r in groups["guard"]],
         gates,
@@ -82,7 +129,7 @@ def score(case, gates, ref, records, *, routed=False):
     independent = set(METHODS)
     for turn in zip(*groups.values(), strict=True):
         sites = {r[2]: r[5] for r in turn}
-        if reason != "accepted":
+        if decisions[len(checks)] != "accepted":
             require(same(sites["graph"], sites["guard"]), "retry")
         if first is not None and all(same(first[k], sites[k]) for k in METHODS):
             checks.append(checks[0])
@@ -105,6 +152,7 @@ def score(case, gates, ref, records, *, routed=False):
     ratio = times[best] / times["graph"] if best and "graph" in valid else None
     return dict(
         reason=reason,
+        decisions=decisions,
         passed="graph" in independent,
         independent=sorted(independent),
         qualified=sorted(valid),
@@ -128,6 +176,9 @@ def check_policy(data, inputs, early_check):
     for _, _, k, _, report, _ in data["records"]:
         if k != "graph":
             continue
+        if report.get("reason") == "backoff":
+            require(report["suffix_pending"] is pending, "backoff capture")
+            continue
         if report["suffix_pending"] is True:
             require(
                 pending
@@ -143,7 +194,7 @@ def check_policy(data, inputs, early_check):
     require(data["suffix_pending"] is pending, "lazy suffix")
 
 
-def audit(folder, reference=None, *, early_check=False, routed=False):
+def audit(folder, reference=None, *, early_check=False, routed=False, retry_interval=1):
     raw = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
     ]
@@ -162,6 +213,7 @@ def audit(folder, reference=None, *, early_check=False, routed=False):
         all(env.values()) and env["device_model"].startswith("NVIDIA A800"),
         "environment",
     )
+    jobs = []
     rows = []
     for (source, case), row in zip(PAIRS + GRID, raw, strict=True):
         require(
@@ -174,9 +226,18 @@ def audit(folder, reference=None, *, early_check=False, routed=False):
         require(data["errors"] == row["errors"], "errors")
         inputs = variants(source)
         require(data.get("routed", False) is routed, "routed precision")
+        interval = data.get("retry_interval", 1)
+        require(
+            type(interval) is int
+            and interval == retry_interval
+            and type(retry_interval) is int
+            and interval >= 1,
+            "retry interval",
+        )
         check_policy(data, inputs, early_check)
         if not data["errors"]:
             validate(data, case, inputs)
+            verify_retries(data["records"], interval)
             if reference is not None:
                 ref = reference(case, inputs[0])
             elif (source, case) in PAIRS:
@@ -186,6 +247,7 @@ def audit(folder, reference=None, *, early_check=False, routed=False):
             if ref is None:
                 data["errors"]["reference"] = "unresolved"
         if data["errors"]:
+            jobs.append(dict(case=case.name, errors=data["errors"], speedup=None))
             rows.extend(
                 dict(
                     case=case.name,
@@ -219,6 +281,7 @@ def audit(folder, reference=None, *, early_check=False, routed=False):
                     **result,
                 )
             )
+        jobs.append(job(data, rows[-2:]))
     mean = (
         statistics.geometric_mean(r["speedup"] for r in rows)
         if all(r["speedup"] for r in rows)
@@ -228,6 +291,8 @@ def audit(folder, reference=None, *, early_check=False, routed=False):
         environment=env,
         early_check=early_check,
         routed=routed,
+        retry_interval=retry_interval,
+        jobs=jobs,
         rows=rows,
         strict_speedup=mean,
         release_gate_allowed=False,
@@ -240,8 +305,14 @@ if __name__ == "__main__":
     torch.set_num_threads(1)
     parser.add_argument("--early-check", action="store_true")
     parser.add_argument("--routed", action="store_true")
+    parser.add_argument("--retry-interval", type=int, default=1)
     args = parser.parse_args()
-    result = audit(args.folder, early_check=args.early_check, routed=args.routed)
+    result = audit(
+        args.folder,
+        early_check=args.early_check,
+        routed=args.routed,
+        retry_interval=args.retry_interval,
+    )
     print(json.dumps(result, allow_nan=False))
     if (result["strict_speedup"] or 0) < 1.5:
         raise SystemExit(1)
