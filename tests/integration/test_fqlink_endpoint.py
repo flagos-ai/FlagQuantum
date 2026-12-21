@@ -96,3 +96,12 @@ def test_external_control_hooks_with_gpu_stand_in(rpc: bool) -> None:
             else:
                 tx.send(b"test")
             assert rt.read_request(result.result())[1] == b"test"
+
+
+def test_uc_preposted_batches() -> None:
+    with GpuSender(_endpoint("CLIENT"), _endpoint("SERVER"), qp_type="uc") as tx:
+        for count in (5, 256, 1, 251, 17):
+            slots = [(tx.completed + i).to_bytes(64, "little") for i in range(count)]
+            tx.send_slots(slots)
+            assert [row.slot for row in tx.peer_samples] == slots
+        assert tx.completed == 530

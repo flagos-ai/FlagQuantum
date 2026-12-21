@@ -25,6 +25,7 @@ using namespace fqlink;
 using Clock = std::chrono::steady_clock;
 namespace {
 constexpr Word width = 64, warmup = 64;
+constexpr Word uc_capacity = 256;
 struct Buffers {
     Byte tx[width], rx[width];
     Word errors;
@@ -96,7 +97,8 @@ struct Endpoint {
         if (context) ibv_close_device(context);
     }
 
-    void open(const char *device, bool direct, bool vram, bool raw) {
+    void open(const char *device, bool direct, bool vram, bool raw, bool uc = false) {
+        const size_t bytes = sizeof(Buffers) * (uc ? uc_capacity : 1);
         int n = 0;
         auto devices = ibv_get_device_list(&n);
         check(devices, "cannot list verbs devices");
@@ -121,31 +123,32 @@ struct Endpoint {
         if (direct) {
             gpu(cudaSetDevice(0));
             Buffers *ptr = nullptr;
-            gpu(cudaMalloc(&ptr, sizeof(Buffers)));
+            gpu(cudaMalloc(&ptr, bytes));
             buf = ptr;
             unsigned one = 1;
             check(cuPointerSetAttribute(&one, CU_POINTER_ATTRIBUTE_SYNC_MEMOPS,
                   reinterpret_cast<CUdeviceptr>(buf)) == CUDA_SUCCESS, "SYNC_MEMOPS failed");
-            gpu(cudaMemset(buf, 0, sizeof(Buffers)));
+            gpu(cudaMemset(buf, 0, bytes));
             gpu(cudaDeviceSynchronize());
         }
-        mr = ibv_reg_mr(pd, buf, sizeof(Buffers), IBV_ACCESS_LOCAL_WRITE);
+        mr = ibv_reg_mr(pd, buf, bytes, IBV_ACCESS_LOCAL_WRITE);
         check(mr, direct ? "GPU MR registration failed; check peer memory support"
                          : "host MR registration failed");
         if (vram) return;
-        cq = ibv_create_cq(context, 8, nullptr, nullptr, 0);
+        cq = ibv_create_cq(context, uc ? uc_capacity : 8, nullptr, nullptr, 0);
         check(cq, "cannot create completion queue");
         ibv_qp_init_attr init{};
         init.send_cq = init.recv_cq = cq;
-        init.qp_type = IBV_QPT_RC;
-        init.cap.max_send_wr = init.cap.max_recv_wr = 2;
+        init.qp_type = uc ? IBV_QPT_UC : IBV_QPT_RC;
+        init.cap.max_send_wr = 2;
+        init.cap.max_recv_wr = uc ? uc_capacity : 2;
         init.cap.max_send_sge = init.cap.max_recv_sge = 1;
         if (raw) {
             init.cap.max_send_wr = 16;
             init.cap.max_inline_data = width;
         }
         qp = ibv_create_qp(pd, &init);
-        check(qp, "cannot create RC queue pair");
+        check(qp, uc ? "cannot create UC queue pair" : "cannot create RC queue pair");
     }
 
     static void announce(ibv_context *context, int index, Word number) {
@@ -188,14 +191,17 @@ struct Endpoint {
         check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_PKEY_INDEX |
               IBV_QP_PORT | IBV_QP_ACCESS_FLAGS), "QP INIT failed");
         a = peer ? *peer : exchange(index, qp->qp_num);
+        const bool uc = qp->qp_type == IBV_QPT_UC;
+        const int rc_rtr = IBV_QP_MAX_DEST_RD_ATOMIC | IBV_QP_MIN_RNR_TIMER;
+        const int rc_rts = IBV_QP_TIMEOUT | IBV_QP_RETRY_CNT | IBV_QP_RNR_RETRY |
+                           IBV_QP_MAX_QP_RD_ATOMIC;
         check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_AV | IBV_QP_PATH_MTU |
-              IBV_QP_DEST_QPN | IBV_QP_RQ_PSN | IBV_QP_MAX_DEST_RD_ATOMIC |
-              IBV_QP_MIN_RNR_TIMER), "QP RTR failed; check RoCE routing");
+              IBV_QP_DEST_QPN | IBV_QP_RQ_PSN | (uc ? 0 : rc_rtr)), "QP RTR failed; check RoCE routing");
         a.qp_state = IBV_QPS_RTS;
         a.timeout = 14;
         a.retry_cnt = a.rnr_retry = 5;
-        check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_TIMEOUT | IBV_QP_RETRY_CNT |
-              IBV_QP_RNR_RETRY | IBV_QP_SQ_PSN | IBV_QP_MAX_QP_RD_ATOMIC), "QP RTS failed");
+        check(!ibv_modify_qp(qp, &a, IBV_QP_STATE | IBV_QP_SQ_PSN |
+              (uc ? 0 : rc_rts)), "QP RTS failed");
     }
 
     void receive() {
@@ -334,10 +340,11 @@ int main(int argc, char **argv) try {
     if (device) gpu(cudaSetDeviceFlags(cudaDeviceScheduleBlockingSync));
 #endif
 #ifdef FQLINK_MLX5
-    if (argc == 9 && bench == "endpoint") {
+    if (argc == 9 && (bench == "endpoint" || bench == "endpoint_uc")) {
         check(memory == "device" && index >= 0 && index <= 255 && count == 1,
               "bad endpoint parameters");
-        endpoint_session(argv[3], index, {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3}, role);
+        endpoint_session(argv[3], index, {Word(std::stoul(argv[6])), Word(std::stoul(argv[7])), 3},
+                         role, bench == "endpoint_uc");
         return 0;
     }
 #endif

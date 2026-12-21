@@ -1,4 +1,4 @@
-// Persistent RC connection with a bounded device loop per user batch.
+// Persistent RC or UC connection with a bounded device loop per user batch.
 // Control messages use stdin/stdout. Only the GPU touches live WQEs and CQEs.
 #pragma once
 
@@ -11,12 +11,21 @@ struct Sample {
 };
 static_assert(sizeof(Sample) == 80);
 
-__global__ void arm_batch(DeviceQueue q, Buffers *buf, Word first) {
-    post_receive(q, buf, first);
+__global__ void arm_batch(DeviceQueue q, Buffers *buf, Word first, Word credits) {
+    if (!credits) {
+        post_receive(q, buf, first);
+        return;
+    }
+    // UC has no receiver-not-ready retry. Arm distinct slots before READY.
+    for (Word i = 0; i < credits; ++i) {
+        auto wqe = reinterpret_cast<volatile Word *>(q.rq + ((first + i) % q.rq_count) * 16);
+        segment(wqe, q.key, buf[i].rx);
+    }
+    publish(q.db, (first + credits) & 0xffff);
 }
 
 __global__ void transfer_batch(DeviceQueue q, Buffers *buf, Table table, Direction mode,
-                               Sample *rows, Word count, Progress *state) {
+                               Sample *rows, Word count, Progress *state, bool uc) {
     Progress p = *state;
     for (Word i = 0; i < count; ++i) {
         Sample &row = rows[i];
@@ -34,13 +43,13 @@ __global__ void transfer_batch(DeviceQueue q, Buffers *buf, Table table, Directi
             if (!drain(q, p, expected, p.received + 1)) break;
             row.start = device_time();
         }
-        for (Word j = 0; j < width; ++j) row.slot[j] = buf->rx[j];
+        for (Word j = 0; j < width; ++j) row.slot[j] = buf[uc ? i : 0].rx[j];
         if (mode == Direction::rpc) continue;
         if (mode == Direction::serve && !dispatch(row.slot, buf->tx, width, table)) {
             p.error = 6;
             break;
         }
-        if (i + 1 < count) post_receive(q, buf, p.received);
+        if (!uc && i + 1 < count) post_receive(q, buf, p.received);
         if (mode == Direction::serve) {
             post_send(q, buf, p.sent);
             if (i + 1 == count && !drain(q, p, p.sent + 1, p.received)) break;
@@ -51,7 +60,8 @@ __global__ void transfer_batch(DeviceQueue q, Buffers *buf, Table table, Directi
 }
 
 static void endpoint_session(const char *device, int index, Table table,
-                             const std::string &role) {
+                             const std::string &role, bool uc) {
+    check(!uc || role == "send" || role == "receive", "UC supports one-way SEND only");
     check(role == "send" || role == "receive" || role == "rpc" || role == "serve",
           "unknown endpoint role");
     const auto mode = role == "send" ? Direction::send : role == "receive" ?
@@ -60,7 +70,7 @@ static void endpoint_session(const char *device, int index, Table table,
     Endpoint ep;
     Mappings maps;
     maps.validate();
-    ep.open(device, true, false, false);
+    ep.open(device, true, false, false, uc);
     ep.connect(index, false);
     auto q = maps.bind(ep);
     constexpr Word capacity = 65536;
@@ -72,7 +82,7 @@ static void endpoint_session(const char *device, int index, Table table,
     std::cout << "connected" << std::endl;
     Word total = 0, count = 0;
     while (std::cin >> count && count) {
-        check(count <= capacity && total <= 0x7fffffff - count && std::cin.get() == '\n',
+        check(count <= (uc ? uc_capacity : capacity) && total <= 0x7fffffff - count && std::cin.get() == '\n',
               "invalid endpoint batch");
         std::vector<Sample> rows(count);
         if (source) {
@@ -81,12 +91,12 @@ static void endpoint_session(const char *device, int index, Table table,
                       "truncated input slot");
             gpu(cudaMemcpy(data, rows.data(), count * sizeof(Sample), cudaMemcpyHostToDevice));
         } else {
-            arm_batch<<<1, 1>>>(q, ep.buf, total);
+            arm_batch<<<1, 1>>>(q, ep.buf, total, uc ? count : 0);
             gpu(cudaGetLastError());
             gpu(cudaDeviceSynchronize());
         }
         start_barrier();
-        transfer_batch<<<1, 1>>>(q, ep.buf, table, mode, data, count, state);
+        transfer_batch<<<1, 1>>>(q, ep.buf, table, mode, data, count, state, uc);
         gpu(cudaGetLastError());
         Progress progress{};
         gpu(cudaMemcpy(&progress, state, sizeof(progress), cudaMemcpyDeviceToHost));
