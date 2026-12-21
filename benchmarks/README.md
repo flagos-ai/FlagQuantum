@@ -1604,3 +1604,35 @@ resident protocol. These controls change the baseline execution policy.
 The audit checks the per-case protocol against both input sequences,
 reports control_speedup separately, leaves strict_speedup unset and
 disallows release scoring. Keep the fixed protocol results visible.
+
+### Optional native retry for small resident MPS plans
+
+Build the CPU helper from the project root with C++17 and GMP development
+headers. Use only a trusted local build. No library is loaded by default.
+
+```bash
+c++ -std=c++17 -O3 -fPIC -shared flagquantum/simulation/mps/native_prefix.cpp -lgmp -o prefix.so
+FQ_TEST_NATIVE_PREFIX="$PWD/prefix.so" python -m pytest -q tests/unit/test_mps_native_prefix.py
+python -m benchmarks.mps_mutable_forward trial --controls --native-library "$PWD/prefix.so" --early-check --routed --retry-interval 11
+python -m benchmarks.mps_mutable_audit trial --controls --native --early-check --routed --retry-interval 11
+```
+
+For the original fixed-cap comparison omit --controls from both commands
+and use a new folder. NativePrefixGraph takes the same arguments as
+DualGraph plus library, and requires routed=True. It saves only the gate
+index and route position of a successful ordinary precision retry. A
+later rejection can try that cut on new operands. Ordered product
+preparations and a disjoint first matching allow complex128 Schmidt
+frames. Both high-precision trajectories share these frames and the
+complex128 suffix, so agreement cannot prove accuracy. The CPU helper
+uses GMP with 176 and 336 requested bits and one-sided complex Jacobi
+rotations. The convergence tolerance controls rotations. No singular
+value threshold is applied to the returned factors.
+
+A missed hint, unsupported preparation, failure to converge, disagreement
+between precisions or failed sensitivity check returns to the regular
+guard. All attempts, host transfers and restoring the result to the GPU
+are timed. The ordinary guard can also use CPU precision retries. The audit verifies
+the previously established cut, compares the new result with the ordinary
+guard within tolerance and checks each output against the independent
+capped reference. Ordinary retries still require identical tensors.

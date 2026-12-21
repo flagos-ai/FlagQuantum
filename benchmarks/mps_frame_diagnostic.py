@@ -17,6 +17,7 @@ from benchmarks.mps_forward_parity import (
     run_cuquantum,
 )
 from benchmarks.mps_mutable_forward import GRID, PAIRS, configure, variants
+from flagquantum.simulation.mps.native_prefix import schmidt
 from flagquantum.simulation.mps.precision_frames import parity_gates
 
 # Keep the failures from the original double-precision protocol visible.
@@ -27,46 +28,6 @@ CASES = (
     "random-12-8-5-934",
     *(f"qaoa-12-5-{k}-123" for k in range(5, 9)),
 )
-
-
-def schmidt(n, gates):
-    """Change first-layer local frames on a zero-input disjoint matching."""
-    if [w for w, _ in gates[:n]] != [(j,) for j in range(n)]:
-        raise ValueError("Expected ordered preparation")
-    result = list(gates)
-    frames = {}
-    stop = n
-    for w, m in gates[n:]:
-        if len(w) == 1:
-            break
-        a, b = w
-        if a == b or a in frames or b in frames:
-            raise ValueError("Expected disjoint pairs")
-        # Those sites are still product states. The first column alone is
-        # occupied. Use Schmidt weights in that column and complete a
-        # scaled unitary on the unoccupied columns.
-        state = m @ torch.kron(gates[a][1][:, 0], gates[b][1][:, 0])
-        u, s, vh = torch.linalg.svd(state.reshape(2, 2))
-        frames[a], frames[b] = u, vh.T
-        for q in w:
-            result[q] = ((q,), torch.eye(2, dtype=m.dtype))
-        op = torch.eye(4, dtype=m.dtype) * torch.linalg.vector_norm(s)
-        op[0, 0] = op[3, 3] = s[0]
-        op[0, 3] = -s[1]
-        op[3, 0] = s[1]
-        result[stop] = (w, op)
-        stop += 1
-    for j in range(stop, len(gates)):
-        if not frames:
-            break
-        w, m = gates[j]
-        if len(w) != 1:
-            raise ValueError("Missing local frame restoration")
-        if w[0] in frames:
-            result[j] = (w, m @ frames.pop(w[0]))
-    if frames or stop == n:
-        raise ValueError("Incomplete matching")
-    return result
 
 
 def transform(c, g):

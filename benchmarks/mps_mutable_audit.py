@@ -113,7 +113,39 @@ def job(data, variants):
     )
 
 
-def score(case, gates, ref, records, *, routed=False):
+def verify_native(records, native):
+    """Only a previous ordinary retry can establish a reusable route."""
+    guard = {(j, v): r for j, v, k, _, r, _ in records if k == "guard"}
+    hint = None
+    for j, v, k, _, r, _ in records:
+        if k != "graph":
+            continue
+        require(("native" in r) == native, "native evidence")
+        hit = r.get("native")
+        if hit is not None:
+            require(
+                r["reason"] != "accepted" and type(hit) is tuple and len(hit) == 4,
+                "native hit",
+            )
+            stop, cut, f, norm = hit
+            require(type(stop) is int and (stop, cut) == hint, "unlearned cut")
+            require(
+                type(f) is float
+                and 0 <= f <= 2.5e-6
+                and type(norm) is float
+                and 0 <= norm <= 2.5e-5,
+                "native agreement",
+            )
+        elif r["reason"] != "accepted":
+            probe = guard[j, v]
+            hint = (
+                (probe["prefix"], probe["route_cut"])
+                if probe.get("route_cut")
+                else None
+            )
+
+
+def score(case, gates, ref, records, *, routed=False, native=False):
     groups = {k: [r for r in records if r[2] == k] for k in METHODS}
     times = {k: latency([r[3] for r in group[1:]]) for k, group in groups.items()}
     decisions = [r[4]["reason"] for r in groups["graph"]]
@@ -134,7 +166,18 @@ def score(case, gates, ref, records, *, routed=False):
     independent = set(METHODS)
     for turn in zip(*groups.values(), strict=True):
         sites = {r[2]: r[5] for r in turn}
-        if decisions[len(checks)] != "accepted":
+        if native and turn[0][4].get("native") is not None:
+            require(turn[0][2] == "graph", "native order")
+            require(
+                abs(1 - fidelity(sites["graph"], sites["guard"])) <= FIDELITY_TOL
+                and abs(
+                    inner(sites["graph"], sites["graph"]).real
+                    - inner(sites["guard"], sites["guard"]).real
+                )
+                <= NORM_TOL,
+                "native retry",
+            )
+        elif decisions[len(checks)] != "accepted":
             require(same(sites["graph"], sites["guard"]), "retry")
         if first is not None and all(same(first[k], sites[k]) for k in METHODS):
             checks.append(checks[0])
@@ -207,6 +250,7 @@ def audit(
     routed=False,
     retry_interval=1,
     controls=False,
+    native=False,
 ):
     raw = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
@@ -240,6 +284,10 @@ def audit(
         require(data["errors"] == row["errors"], "errors")
         inputs = variants(source)
         require(
+            data.get("native", False) is native and (not native or routed),
+            "native policy",
+        )
+        require(
             data.get("control", {}) == (control_spec(case, inputs) if controls else {}),
             "control protocol",
         )
@@ -256,6 +304,7 @@ def audit(
         if not data["errors"]:
             validate(data, case, inputs)
             verify_retries(data["records"], interval)
+            verify_native(data["records"], native)
             if reference is not None:
                 ref = reference(case, inputs[0])
             elif (source, case) in PAIRS:
@@ -289,6 +338,7 @@ def audit(
                 other if v else ref,
                 [r for r in data["records"] if r[1] == v],
                 routed=routed,
+                native=native,
             )
             rows.append(
                 dict(
@@ -315,6 +365,7 @@ def audit(
         strict_speedup=None if controls else mean,
         control_speedup=mean if controls else None,
         controls=controls,
+        native=native,
         release_gate_allowed=False,
     )
 
@@ -327,6 +378,7 @@ if __name__ == "__main__":
     parser.add_argument("--routed", action="store_true")
     parser.add_argument("--retry-interval", type=int, default=1)
     parser.add_argument("--controls", action="store_true")
+    parser.add_argument("--native", action="store_true")
     args = parser.parse_args()
     result = audit(
         args.folder,
@@ -334,6 +386,7 @@ if __name__ == "__main__":
         routed=args.routed,
         retry_interval=args.retry_interval,
         controls=args.controls,
+        native=args.native,
     )
     print(json.dumps(result, allow_nan=False))
     if (result["control_speedup" if args.controls else "strict_speedup"] or 0) < 1.5:

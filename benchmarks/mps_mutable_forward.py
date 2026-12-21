@@ -127,6 +127,7 @@ def capture_case(
     routed=False,
     retry_interval=1,
     controls=False,
+    native_library=None,
 ):
     import cuquantum
 
@@ -155,7 +156,16 @@ def capture_case(
             try:
                 t = stamp()
                 if k == "graph":
-                    graph = DualGraph(
+                    factory = DualGraph
+                    if native_library is not None:
+                        from functools import partial
+
+                        from flagquantum.simulation.mps.native_prefix import (
+                            NativePrefixGraph,
+                        )
+
+                        factory = partial(NativePrefixGraph, library=native_library)
+                    graph = factory(
                         circuits[1],
                         case.cap,
                         skip_rejected=retry_interval == 1,
@@ -200,6 +210,8 @@ def capture_case(
                         elapsed = stamp() - start
                         sites = [x[0].cpu() for x in state.tensors]
                         report = vars(r)
+                        if k == "graph" and native_library is not None:
+                            report["native"] = graph.native_report
                         if k == "graph" and early_check:
                             report["suffix_pending"] = graph._graph is None
                         del state
@@ -216,6 +228,7 @@ def capture_case(
             errors=errors,
             builds=builds,
             control=spec,
+            native=native_library is not None,
             retry_interval=retry_interval,
             early_check=early_check,
             routed=routed,
@@ -234,7 +247,13 @@ def capture_case(
 
 
 def capture(
-    folder, *, early_check=False, routed=False, retry_interval=1, controls=False
+    folder,
+    *,
+    early_check=False,
+    routed=False,
+    retry_interval=1,
+    controls=False,
+    native_library=None,
 ):
     if type(retry_interval) is not int or retry_interval < 1:
         raise ValueError("Expected positive retry interval")
@@ -251,6 +270,7 @@ def capture(
                 routed=routed,
                 retry_interval=retry_interval,
                 controls=controls,
+                native_library=native_library,
             )
             f.write(json.dumps(row) + "\n")
             f.flush()
@@ -264,6 +284,7 @@ if __name__ == "__main__":
     parser.add_argument("--routed", action="store_true")
     parser.add_argument("--retry-interval", type=int, default=1)
     parser.add_argument("--controls", action="store_true")
+    parser.add_argument("--native-library", type=Path)
     args = parser.parse_args()
     capture(
         args.folder,
@@ -271,4 +292,5 @@ if __name__ == "__main__":
         routed=args.routed,
         retry_interval=args.retry_interval,
         controls=args.controls,
+        native_library=args.native_library,
     )
