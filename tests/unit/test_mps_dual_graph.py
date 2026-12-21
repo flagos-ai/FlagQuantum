@@ -417,8 +417,9 @@ def test_physical_contraction_handles_unequal_bonds(stride):
 def test_overlap_on_nondefault_stream():
     with torch.cuda.stream(torch.cuda.Stream()):
         n = 5
-        gates = [gates_for(Case("random", n, 3, 4, seed)) for seed in (765, 766)]
-        inputs = [circuit(g, n, "cuda:0") for g in gates]
+        gates = gates_for(Case("random", n, 3, 4, 765))
+        changed = [(w, m.conj_physical()) for w, m in gates]
+        inputs = [circuit(g, n, "cuda:0") for g in (gates, changed)]
         baseline = DualGraph(inputs[0], 4)
         concurrent = DualGraph(inputs[0], 4, overlap_probe=True)
         for j in range(10):
@@ -430,3 +431,20 @@ def test_overlap_on_nondefault_stream():
             assert all(
                 torch.equal(u, v) for u, v in zip(a.tensors, b.tensors, strict=True)
             )
+
+
+def test_capture_probe_stream_reuses_workspace(monkeypatch):
+    from types import SimpleNamespace
+
+    from flagquantum.simulation.mps import wide_projection as wp
+
+    main = SimpleNamespace(device="cuda:0")
+    other = SimpleNamespace(device="cuda:1")
+    side = object()
+    second = object()
+    streams = iter([main, side, second])
+    monkeypatch.setattr(wp._cache, "probes", {})
+    monkeypatch.setattr(torch.cuda, "Stream", lambda *, device: next(streams))
+    assert wp._capture_probe_stream(main) is side
+    assert wp._capture_probe_stream(other) is second
+    assert wp._capture_probe_stream(main) is side

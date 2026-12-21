@@ -153,8 +153,9 @@ def test_host_suffix_advances_without_altering_prefix():
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
+@pytest.mark.parametrize("parallel", [False, True])
 @torch.no_grad()
-def test_preview_changes_inputs_before_capture(monkeypatch):
+def test_preview_changes_inputs_before_capture(monkeypatch, parallel):
     import flagquantum as fq
     from benchmarks.mps_forward_parity import fidelity, inner
     from benchmarks.mps_mutable_forward import control_cases, variants
@@ -181,6 +182,8 @@ def test_preview_changes_inputs_before_capture(monkeypatch):
         base,
         case.cap,
         library=library,
+        parallel_retry=parallel,
+        overlap_probe=parallel,
         preview_suffix=True,
         screen_tails=True,
         early_check=True,
@@ -211,3 +214,65 @@ def test_preview_changes_inputs_before_capture(monkeypatch):
         z = flatten([t[0].cpu() for t in state.tensors])
         assert abs(z[0] - 1) < 1e-10 and z[1:].norm() < 1e-10
     assert r.reason == "accepted" and plan._graph is not None
+
+
+@pytest.mark.parametrize("precomputed", [False, True])
+@pytest.mark.parametrize("index", [0, 1])
+def test_parallel_retry_matches_serial(index, precomputed):
+    from benchmarks.mps_mutable_forward import control_cases, variants
+
+    library = os.getenv("FQ_TEST_NATIVE_PREFIX")
+    if not library:
+        pytest.skip("Set FQ_TEST_NATIVE_PREFIX to a trusted native build")
+    source, case = control_cases()[index]
+    graph = object.__new__(native.NativePrefixGraph)
+    graph._n, graph._cap = case.wires, case.cap
+    graph._solve = native._load(library)
+    for gates in variants(source):
+        host = native._host_gates(gates)
+        graph._hint = native.route_hint(case.wires, host)
+        shadow = native._shadow(host, case.wires, case.cap) if precomputed else None
+        graph._parallel_retry = False
+        expected = graph._attempt(host, shadow=shadow)
+        report = graph.native_report
+        graph._parallel_retry = True
+        actual = graph._attempt(host, shadow=shadow)
+        assert (
+            actual is not None
+            and expected is not None
+            and report == graph.native_report
+        )
+        assert actual.truncation_records == expected.truncation_records
+        assert all(
+            torch.equal(a, b)
+            for a, b in zip(actual.tensors, expected.tensors, strict=True)
+        )
+
+
+def test_parallel_retry_joins_failed_probe(monkeypatch):
+    import threading
+
+    plan = object.__new__(native.NativePrefixGraph)
+    plan._hint = (2, "left")
+    plan._n = 4
+    plan._cap = 3
+    plan._parallel_retry = True
+    plan._solve = None
+    arrived = threading.Barrier(3, timeout=10)
+    finished = set()
+
+    def solve(*args, **kwargs):
+        assert not torch.is_grad_enabled()
+        arrived.wait()
+        finished.add(args[5])
+
+    def fail(*args):
+        arrived.wait()
+        raise ArithmeticError("failed probe")
+
+    monkeypatch.setattr(native, "_run_native", solve)
+    monkeypatch.setattr(native, "_shadow", fail)
+    monkeypatch.setattr(native, "schmidt", lambda n, g: g)
+    with pytest.raises(ArithmeticError, match="failed probe"):
+        plan._attempt([])
+    assert finished == {48, 96}

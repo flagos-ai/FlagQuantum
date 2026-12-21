@@ -29,6 +29,7 @@ def _protocol(folder):
         "routed",
         "native",
         "screen_tails",
+        "parallel_retry",
         "overlap_probe",
         "preview_suffix",
         "gesvdr",

@@ -2,6 +2,7 @@
 
 import ctypes as ct
 import math
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
@@ -237,9 +238,21 @@ class NativePrefixGraph(DualGraph):
     default initial call uses the usual guard. An optional host preview
     can propose a cut before suffix capture. Only a fully checked native
     result may bypass the ordinary guard. No output or factor is cached.
+    With parallel_retry two CPU workers solve independent precisions
+    while the caller computes any outstanding sensitivity reference.
     """
 
-    def __init__(self, circuit, cap, *, library, preview_suffix=False, **kwargs):
+    def __init__(
+        self,
+        circuit,
+        cap,
+        *,
+        library,
+        preview_suffix=False,
+        parallel_retry=False,
+        **kwargs,
+    ):
+        self._parallel_retry = parallel_retry
         if preview_suffix and not (
             kwargs.get("early_check") and kwargs.get("screen_tails")
         ):
@@ -309,12 +322,28 @@ class NativePrefixGraph(DualGraph):
     def _attempt(self, host, *, hint=None, shadow=None):
         stop, cut = hint or self._hint
         prepared = schmidt(self._n, host)
-        low, high = (
-            _run_native(
-                self._solve, self._n, prepared, self._cap, stop, d, route_cut=cut
+
+        @torch.no_grad()
+        def solve(digits):
+            return _run_native(
+                self._solve, self._n, prepared, self._cap, stop, digits, route_cut=cut
             )
-            for d in (48, 96)
-        )
+
+        if self._parallel_retry:
+            # The native solver uses per-call buffers and per-scalar GMP
+            # precision. Workers read the same host gates and never use CUDA.
+            # Join both on every path, including a failed sensitivity probe.
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                high_task = pool.submit(solve, 96)
+                if shadow is None:
+                    low_task = pool.submit(solve, 48)
+                    shadow = _shadow(host, self._n, self._cap)
+                    low = low_task.result()
+                else:
+                    low = solve(48)
+                high = high_task.result()
+        else:
+            low, high = solve(48), solve(96)
         if not _agree(low, high):
             return None
         if shadow is None:

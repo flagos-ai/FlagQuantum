@@ -1744,3 +1744,25 @@ Check the final states against independent references. Replay speed and
 peak allocator use can vary with device scheduling and concurrent work.
 This option only affects the GPU graph. The serial CPU retry still
 dominates some unstable inputs.
+
+### Parallel native retry
+
+For a trusted build of native_prefix.cpp add `--parallel-retry` to
+both resident commands with native retries enabled. The corresponding
+NativePrefixGraph argument is `parallel_retry=True`. This CPU option is
+independent of `overlap_probe` and defaults to false. On each native
+attempt the two precision solves can run concurrently with the host
+sensitivity trajectory. A precomputed sensitivity state needs only one
+additional worker. The workers use CPU operands and per-call GMP
+buffers. The caller waits for both results before checking agreement.
+Neither precision path nor the final guard is skipped. Include worker
+creation and joins in the measurement. Keep BLAS threads bounded and
+account for up to two extra CPU workers per active plan, especially
+on shared hosts.
+
+The capture helper reuses a side stream on each host thread and CUDA
+device. This limits stream-specific workspace growth across plans.
+When reporting memory, separate the process and stream warmup cost,
+active per-plan allocation and memory still allocated after plan
+destruction. Report the process workspace configuration with the
+results and hold it fixed in any cuQuantum comparison.

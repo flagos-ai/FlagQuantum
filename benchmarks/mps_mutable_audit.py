@@ -376,6 +376,7 @@ def audit(
     native=False,
     screen_tails=False,
     gesvdr=False,
+    parallel_retry=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
@@ -409,6 +410,11 @@ def audit(
         require(hashlib.sha256(blob).hexdigest() == row["sha256"], "digest")
         data = torch.load(io.BytesIO(blob), weights_only=True, map_location="cpu")
         require(data["errors"] == row["errors"], "errors")
+        require(
+            data.get("parallel_retry", False) is parallel_retry
+            and (not parallel_retry or native),
+            "parallel retry protocol",
+        )
         require(data.get("overlap_probe", False) is overlap_probe, "probe protocol")
         require(data.get("gesvdr", False) is gesvdr, "driver protocol")
         inputs = variants(source)
@@ -515,6 +521,7 @@ def audit(
         native=native,
         screen_tails=screen_tails,
         gesvdr=gesvdr,
+        parallel_retry=parallel_retry,
         overlap_probe=overlap_probe,
         preview_suffix=preview_suffix,
         release_gate_allowed=False,
@@ -534,6 +541,7 @@ if __name__ == "__main__":
     parser.add_argument("--preview-suffix", action="store_true")
     parser.add_argument("--gesvdr", action="store_true")
     parser.add_argument("--overlap-probe", action="store_true")
+    parser.add_argument("--parallel-retry", action="store_true")
     args = parser.parse_args()
     result = audit(
         args.folder,
@@ -544,6 +552,7 @@ if __name__ == "__main__":
         native=args.native,
         screen_tails=args.screen_tails,
         gesvdr=args.gesvdr,
+        parallel_retry=args.parallel_retry,
         overlap_probe=args.overlap_probe,
         preview_suffix=args.preview_suffix,
     )

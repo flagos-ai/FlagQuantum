@@ -19,7 +19,7 @@ from .precision_guard import run_guarded_mps
 from .precision_prefix import Gate, _prefix_end
 from .state import MPSState
 from .svd_dispatch import _jacobi_launcher
-from .wide_projection import _capture_graph
+from .wide_projection import _capture_graph, _capture_probe_stream
 
 
 @dataclass(frozen=True)
@@ -328,9 +328,7 @@ class DualGraph:
             nonlocal probe
             main = torch.cuda.current_stream(self._device)
             if self._overlap_probe and probe is None:
-                probe = torch.cuda.Stream(device=self._device)
-                if probe == main:
-                    probe = torch.cuda.Stream(device=self._device)
+                probe = _capture_probe_stream(main)
             if self._frame is not None and not self._stop:
                 self._frame.refresh(self._packed)
             # Record the fork after any frame refresh, before the strict

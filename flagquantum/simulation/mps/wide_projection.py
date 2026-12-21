@@ -276,9 +276,26 @@ class _ProjectionCache(local):
             tuple[torch.device, torch.Size, tuple[int, ...]], _GramReplay
         ] = {}
         self.streams: dict[torch.device, torch.cuda.Stream] = {}
+        self.probes: dict[torch.device, torch.cuda.Stream] = {}
 
 
 _cache = _ProjectionCache()
+
+
+def _capture_probe_stream(main: torch.cuda.Stream) -> torch.cuda.Stream:
+    """Reuse one side stream per device and thread across graph warmups.
+
+    BLAS may retain a separate workspace for every distinct stream.
+    The graph contains the fork and join, so replay needs no stream cache.
+    """
+    device = main.device
+    probe = _cache.probes.get(device)
+    if probe is None or probe == main:
+        probe = torch.cuda.Stream(device=device)
+        if probe == main:
+            probe = torch.cuda.Stream(device=device)
+        _cache.probes[device] = probe
+    return probe
 
 
 def _capture_graph(

@@ -142,9 +142,12 @@ def capture_case(
     native_library=None,
     screen_tails=False,
     gesvdr=False,
+    parallel_retry=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
+    if parallel_retry and native_library is None:
+        raise ValueError("Parallel retry requires a native library")
     if preview_suffix and native_library is None:
         raise ValueError("Preview requires a native library")
     import cuquantum
@@ -186,6 +189,7 @@ def capture_case(
                         factory = partial(
                             NativePrefixGraph,
                             library=native_library,
+                            parallel_retry=parallel_retry,
                             preview_suffix=preview_suffix,
                         )
                     graph = factory(
@@ -257,6 +261,7 @@ def capture_case(
             builds=builds,
             control=spec,
             gesvdr=gesvdr,
+            parallel_retry=parallel_retry,
             overlap_probe=overlap_probe,
             preview_suffix=preview_suffix,
             screen_tails=screen_tails,
@@ -288,6 +293,7 @@ def capture(
     native_library=None,
     screen_tails=False,
     gesvdr=False,
+    parallel_retry=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
@@ -308,6 +314,7 @@ def capture(
                 controls=controls,
                 native_library=native_library,
                 gesvdr=gesvdr,
+                parallel_retry=parallel_retry,
                 overlap_probe=overlap_probe,
                 preview_suffix=preview_suffix,
                 screen_tails=screen_tails,
@@ -329,6 +336,7 @@ if __name__ == "__main__":
     parser.add_argument("--preview-suffix", action="store_true")
     parser.add_argument("--gesvdr", action="store_true")
     parser.add_argument("--overlap-probe", action="store_true")
+    parser.add_argument("--parallel-retry", action="store_true")
     args = parser.parse_args()
     capture(
         args.folder,
@@ -338,6 +346,7 @@ if __name__ == "__main__":
         controls=args.controls,
         native_library=args.native_library,
         gesvdr=args.gesvdr,
+        parallel_retry=args.parallel_retry,
         overlap_probe=args.overlap_probe,
         preview_suffix=args.preview_suffix,
         screen_tails=args.screen_tails,
