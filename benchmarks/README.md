@@ -1548,3 +1548,14 @@ epsilon relative to the retained singular value restarts in the original
 basis, as does disagreement. If that path still fails to converge, report
 the failure. Record how often a trial actually requests the full retry.
 A speedup of the retry alone cannot establish a speedup of graph replay.
+
+### CUDA graph sensitivity to common rounding errors
+
+The second, discarded trajectory multiplies the packed gate buffer by
+a unit complex phase on every replay. Exact contraction changes only by
+an overall phase. The normalized absolute overlap is invariant to this
+change, while floating point rounding can differ even when both solvers
+retain every singular value. This diagnostic can still miss common errors.
+Validate the returned states against independent capped references and
+charge all rejected probes and retries to the forward time. The tests in
+`test_mps_dual_graph.py` include sensitive QAOA cases with cap three.

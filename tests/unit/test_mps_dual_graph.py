@@ -314,3 +314,63 @@ def test_lazy_suffix_after_bad_prefix():
     assert all(
         torch.equal(x, y) for x, y in zip(out.tensors, out2.tensors, strict=True)
     )
+
+
+@pytest.mark.parametrize("family", ["random", "qaoa", "tfim"])
+def test_phase_probe_tracks_packed_updates_without_mutating_inputs(family):
+    from flagquantum.simulation.mps.dual_graph import _phase_probe
+
+    n = 5
+    gates = [(w, m.cdouble()) for w, m in gates_for(Case(family, n, 3, 4, 218))]
+    packed = torch.cat([m.flatten() for _, m in gates])
+    views = [
+        (w, x.view_as(m))
+        for (w, m), x in zip(
+            gates, packed.split([m.numel() for _, m in gates]), strict=True
+        )
+    ]
+    for conjugate in (False, True):
+        if conjugate:
+            packed.conj_physical_()
+        before = packed.clone()
+        probe = _phase_probe(packed, views)
+        assert torch.equal(before, packed)
+        assert [w for w, _ in probe] == [w for w, _ in gates]
+        assert not torch.equal(probe[0][1], views[0][1])
+        torch.testing.assert_close(
+            dense(n, probe),
+            dense(n, views) * (0.6 + 0.8j) ** len(gates),
+            atol=1e-12,
+            rtol=1e-12,
+        )
+        probe[-1][1].zero_()
+        assert torch.equal(before, packed)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
+@pytest.mark.parametrize("seed", [28125, 28144, 28147])
+@torch.no_grad()
+def test_phase_probe_sensitive_qaoa(seed, monkeypatch):
+    pytest.importorskip("mpmath")
+    from benchmarks.mps_forward_parity import fidelity, inner
+    from benchmarks.mps_layer_parity import reference
+
+    monkeypatch.setenv("FQ_MPS_PRODUCT_SWAP_RANK", "1")
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "1")
+    case = Case("qaoa", 9 + seed % 2, 6, 3, seed)
+    gates = gates_for(case)
+    ref, _ = reference(case, gates)
+    assert ref is not None
+    base = circuit(gates, case.wires, "cuda:0")
+    plan = DualGraph(base, case.cap, early_check=True, routed=True, retry_interval=11)
+    conjugate = circuit(
+        [(w, m.conj_physical()) for w, m in gates], case.wires, "cuda:0"
+    )
+    for current, expected in (
+        (base, ref),
+        (conjugate, [x.conj_physical() for x in ref]),
+    ):
+        state, _ = plan(current)
+        actual = [x[0].cpu() for x in state.tensors]
+        assert abs(1 - fidelity(actual, expected)) <= 1e-5
+        assert abs(inner(actual, actual).real - inner(expected, expected).real) <= 1e-4

@@ -142,6 +142,18 @@ def _trajectory(
     return sites, torch.cat(reports), splits
 
 
+def _phase_probe(packed: torch.Tensor, views: list[Gate]) -> list[Gate]:
+    """Change rounding in the discarded trajectory, never in the returned one.
+
+    Multiplying each gate by a unit complex scalar changes the exact state
+    by a global phase. The absolute overlap ignores it. A non-axis-aligned
+    phase also perturbs arithmetic when neither solver drops tiny values.
+    """
+    phased = packed * (0.6 + 0.8j)
+    chunks = phased.split([m.numel() for _, m in views])
+    return [(w, x.view_as(m)) for (w, m), x in zip(views, chunks, strict=True)]
+
+
 def _metrics(
     x: list[torch.Tensor], y: list[torch.Tensor], one: torch.Tensor
 ) -> torch.Tensor:
@@ -288,7 +300,7 @@ class DualGraph:
             self._splits = splits
             y, s, _ = _trajectory(
                 self._n,
-                self._views,
+                _phase_probe(self._packed, self._views),
                 self._cap,
                 self._zero,
                 perturbed,
