@@ -22,7 +22,9 @@ import torch.distributed as dist
 import flagquantum as fq
 from benchmarks.mps_forward_parity import (
     FIDELITY_TOL,
+    LONG,
     NORM_TOL,
+    PRECISION_CASES,
     STRESS,
     SUITE,
     Case,
@@ -80,15 +82,8 @@ from flagquantum.simulation.mps.factorization import (
 from flagquantum.simulation.mps.forward_plan import cap_may_bind
 from flagquantum.simulation.mps.svd_dispatch import shard_svd_diagnostics
 
-# Each pair changes only the cap. The larger cap holds every CX expansion.
-PRECISION_CASES = (
-    Case("brickwork", 512, 10, 16, 302),
-    Case("brickwork", 512, 10, 32, 302),
-    Case("brickwork", 512, 12, 32, 777),
-    Case("brickwork", 512, 12, 64, 777),
-)
 POLAR_CONTROL = Case("brickwork", 512, 10, 32, 303)
-CASES = {c.name: c for c in (*SUITE, *STRESS, *PRECISION_CASES, POLAR_CONTROL)}
+CASES = {c.name: c for c in (*SUITE, *STRESS, *LONG, *PRECISION_CASES, POLAR_CONTROL)}
 
 
 def weak_cases(world: int) -> tuple[Case, Case]:
@@ -468,8 +463,6 @@ def measure(
         raise ValueError(
             "Local exchange requires planned stream-ordered CUDA and a receive stream for overlap"
         )
-    if balanced_reference and case.family != "brickwork":
-        raise ValueError("Balanced reference requires brickwork")
     if saturated_cuts and not stagger_cuts:
         raise ValueError("saturated_cuts requires stagger_cuts")
     if stagger_cuts and not weighted:
@@ -602,6 +595,7 @@ def measure(
         all_gather_json(
             dict(
                 rank=state.rank,
+                cycle_splits=state.cycle_splits,
                 **input_metadata,
                 **_rank_identity(device),
                 samples_ms=rank_samples,
@@ -689,9 +683,9 @@ def measure(
         local_score = _reference_score(baseline, ref, local_norm, ref_norm)
         capped = None
         if balanced_reference:
-            from benchmarks.mps_balanced_reference import balanced_sites
+            from benchmarks.mps_balanced_reference import checked_sites
 
-            capped = balanced_sites(case, original)
+            capped = checked_sites(case, original)
         comparison = (
             _cuquantum_check(case, original, actual, ref, norm, score, ref_norm, capped)
             if check_cuquantum
@@ -809,6 +803,8 @@ def measure(
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
             planned_exchange=_opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE"),
             structural_rank=structural_rank,
+            cycle_rank=_opt_in_environment_flag("FQ_MPS_CYCLE_RANK"),
+            local_cycle_splits=local.cycle_rank_count,
             structural_rank_active=native,
             exact_controls=exact_controls,
             controlled_expansions=expansions,
@@ -1156,7 +1152,7 @@ def main() -> None:
     parser.add_argument(
         "--balanced-reference",
         action="store_true",
-        help="Check state fidelity and norm against an untimed capped complex128 CPU solve (brickwork only).",
+        help="Check state fidelity and norm against an untimed high-precision capped CPU solve.",
     )
     parser.add_argument("--boundary-buckets", action="store_true")
     parser.add_argument(
@@ -1231,7 +1227,18 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--frozen-inputs", action="store_true")
     parser.add_argument("--cpu-double-svd", action="store_true")
+    parser.add_argument("--cycle-rank", action="store_true")
     args = parser.parse_args()
+    if args.cycle_rank and (
+        not args.balanced_reference
+        or args.planned_exchange
+        or args.overlap
+        or args.waves
+        or args.buckets
+    ):
+        parser.error(
+            "--cycle-rank requires --balanced-reference and unmodified, unbucketed routing without planned exchange or overlap"
+        )
     if args.cpu_double_svd and args.device != "cpu":
         parser.error("--cpu-double-svd requires CPU")
     if args.weak and args.frozen_inputs:
@@ -1361,6 +1368,8 @@ def main() -> None:
     for key in list(os.environ):
         if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[key]
+    if args.cycle_rank:
+        os.environ["FQ_MPS_CYCLE_RANK"] = "1"
     if args.cpu_double_svd:
         os.environ["FQ_MPS_CPU_DOUBLE_SVD"] = "1"
     os.environ["FQ_MPS_BALANCED_SVD"] = "auto"

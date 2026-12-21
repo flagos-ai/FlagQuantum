@@ -11,7 +11,7 @@ import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import CircuitIR
 
-from ....simulation.mps.controlled import controlled_split_config
+from ....simulation.mps.controlled import controlled_split_config, cycle_split_config
 from ....simulation.mps.models import MPSConfig, TruncatedGradient
 from ....simulation.mps.rank_local import tensor_nbytes as _tensor_nbytes
 from .errors import MPSFullMaterializationError, MPSReverseContractError
@@ -35,10 +35,19 @@ class RankOwnedMPSState:
     ownership: tuple[tuple[int, ...], ...]
 
     structural_rank: bool = False
+    cycle_rank: bool = False
+    cycle_splits: int = 0
 
     def split_config(
         self, left: torch.Tensor, right: torch.Tensor | None = None
     ) -> MPSConfig:
+        if (
+            self.cycle_rank
+            and right is not None
+            and min(left.shape[1], right.shape[3]) > 2
+        ):
+            self.cycle_splits += 1
+            return cycle_split_config(self.config)
         if self.structural_rank and right is not None:
             return controlled_split_config(
                 self.config, left.shape[3], left.shape[1], right.shape[3]

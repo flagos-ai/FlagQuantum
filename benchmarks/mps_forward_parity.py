@@ -66,6 +66,15 @@ LONG = (
     Case("brickwork", 1024, 10, 16, 302),
 )
 SUITES = {"core": SUITE, "stress": STRESS, "long": LONG}
+# Each pair changes only the cap. The larger cap holds every CX expansion.
+PRECISION_CASES = (
+    Case("brickwork", 512, 10, 16, 302),
+    Case("brickwork", 512, 10, 32, 302),
+    Case("brickwork", 512, 12, 32, 777),
+    Case("brickwork", 512, 12, 64, 777),
+)
+# The precision pairs overlap LONG. Keep them outside the pooled cohort.
+TRIALS = {**SUITES, "precision": PRECISION_CASES}
 DRIVERS = ("gesvd", "gesvdj", "gesvdp")
 FIDELITY_TOL = 1e-5
 NORM_TOL = 1e-4
@@ -497,9 +506,9 @@ def regression(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, An
     if identified and current != previous:
         raise ValueError("Baseline mismatch: physical device")
     name = report.get("suite", "core")
-    if name not in SUITES:
+    if name not in TRIALS:
         raise ValueError("Unknown baseline suite")
-    suite = SUITES[name]
+    suite = TRIALS[name]
     if report.get("suite", "core") != baseline.get("suite", "core"):
         raise ValueError("Baseline suite mismatch")
     ratios = {}
@@ -563,7 +572,7 @@ def main() -> None:
         action="store_true",
         help="Use the checked-in complex64 gates with --check-capped instead of regenerating angles.",
     )
-    parser.add_argument("--suite", choices=tuple(SUITES), default="core")
+    parser.add_argument("--suite", choices=tuple(TRIALS), default="core")
     parser.add_argument(
         "--triton-controlled",
         action="store_true",
@@ -575,6 +584,8 @@ def main() -> None:
         help="Bound balanced splits for adjacent native controls.",
     )
     args = parser.parse_args()
+    if args.suite == "precision" and not args.frozen_inputs:
+        parser.error("Precision pairs require --frozen-inputs")
     if args.frozen_inputs and not args.check_capped:
         parser.error("--frozen-inputs requires --check-capped")
     if args.cycle_rank and (not args.check_capped or args.defaults):
@@ -585,7 +596,7 @@ def main() -> None:
         parser.error("--triton-controlled requires --native-controlled")
     if args.defaults and args.native_controlled:
         parser.error("--defaults requires unmodified matrix gates and no tuning flags")
-    suite = SUITES[args.suite]
+    suite = TRIALS[args.suite]
     if args.baseline and args.baseline.resolve() == args.output.resolve():
         parser.error("Use separate baseline and output files")
     baseline = (
@@ -650,10 +661,10 @@ def main() -> None:
     )
     inputs = gates_for
     if args.frozen_inputs:
-        from benchmarks.mps_frozen_inputs import SHA256, frozen_gates
+        from benchmarks.mps_frozen_inputs import SHA256, trial_gates
 
         report["input_archive_sha256"] = SHA256
-        inputs = frozen_gates
+        inputs = trial_gates
     for case in suite:
         try:
             result = evaluate(

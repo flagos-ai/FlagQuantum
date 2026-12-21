@@ -18,6 +18,7 @@ from ....simulation.kernels.dispatch import _opt_in_environment_flag
 from ....simulation.mps.controlled import (
     controlled_fits,
     expand_controlled_site,
+    routed_cycle_window,
     structural_rank_enabled,
 )
 from ....simulation.mps.expansion_graph import ExpansionGraph
@@ -383,6 +384,23 @@ def execute_torch_distributed_mps_forward(
         and _opt_in_environment_flag("FQ_MPS_SHARD_BUCKETS")
     )
     combine_boundary = buckets and _opt_in_environment_flag("FQ_MPS_BOUNDARY_BUCKETS")
+    cycle = range(0)
+    if (
+        _opt_in_environment_flag("FQ_MPS_CYCLE_RANK")
+        and balanced
+        and not torch.is_grad_enabled()
+        and not compile_site_kernels
+        and not buckets
+        and not overlap_boundary_work
+        and exchange is None
+        and not state.structural_rank
+        and bsz == 1
+        and cutoff == 0
+        and max_bond is not None
+        and max_bond > 4
+        and rebalance_threshold == float("inf")
+    ):
+        cycle = routed_cycle_window(tuple(ir.instructions), ir.n_wires)
     boundary_count = remote_boundaries
     bucket_end = -1
     indices = local_indices if fixed_owners is not None else range(len(ir.instructions))
@@ -404,6 +422,8 @@ def execute_torch_distributed_mps_forward(
             [ir.instructions[i] for i in indices], state.local_tensors
         )
     for offset, instruction_index in enumerate(indices):
+        if cycle:
+            state.cycle_rank = instruction_index in cycle
         if refine_start is not None and instruction_index >= refine_start:
             state.config = replace(state.config, refine_projection=True)
             refine_start = None
@@ -655,6 +675,7 @@ def execute_torch_distributed_mps_forward(
         layer_start=len(ir.instructions),
         layer_end=len(ir.instructions),
     )
+    state.cycle_rank = False
     if expansion_sites:
         raise MPSForwardLifetimeError("Unconsumed controlled expansion sites")
     if phase_observer is not None:

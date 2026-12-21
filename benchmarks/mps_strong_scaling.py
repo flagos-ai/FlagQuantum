@@ -15,6 +15,7 @@ import torch
 
 from benchmarks.mps_forward_parity import (
     FIDELITY_TOL,
+    LONG,
     NORM_TOL,
     STRESS,
     SUITE,
@@ -50,6 +51,7 @@ def _expected_sends(
     structural_rank: bool = False,
     expanded_cx: bool = False,
     solve_last_on_right: bool = False,
+    cycle_counts: list[int] | None = None,
 ) -> tuple[list[dict[str, list[int]]], int]:
     """Replay zero-cutoff shapes, independently of measured traffic counters."""
     owners = {q: r for r, sites in enumerate(plan) for q in sites}
@@ -67,7 +69,11 @@ def _expected_sends(
         return 8 * elements
 
     boundary = 0
-    for wires, _ in gates:
+    # In the fixed QAOA input the first n rotations and n-1 ZZs precede
+    # the inward SWAPs, central ZZ and reversed SWAPs.
+    start = 2 * case.wires - 1
+    stop = start + 2 * (case.wires - 2) + 1
+    for index, (wires, _) in enumerate(gates):
         if len(wires) == 1:
             continue
         left, right = sorted(wires)
@@ -83,6 +89,13 @@ def _expected_sends(
         boundary += send(peer, solver, widths[right] * side)
         # Only opt in for proven adjacent native controls on balanced SVD.
         cap = min(case.cap, 2 * widths[right]) if structural_rank else case.cap
+        if (
+            cycle_counts is not None
+            and start <= index < stop
+            and min(widths[left], widths[right + 1]) > 2
+        ):
+            cycle_counts[solver] += 1
+            cap = 4
         widths[right] = min(cap, 2 * widths[left], outer)
         boundary += send(solver, peer, widths[right] * side)
     # Each inward QR sends its reduced triangular transfer across the cut.
@@ -303,7 +316,7 @@ def _check_balanced_reference(row: Row, case: Case) -> None:
     if "balanced_reference_norm2" in row:
         norm = row["balanced_reference_norm2"]
         if (
-            case.family != "brickwork"
+            (case.family != "brickwork" and "balanced_reference_fidelity" not in row)
             or type(norm) not in (float, int)
             or not 0 < norm < math.inf
         ):
@@ -797,7 +810,12 @@ def _check(
         raise ValueError("Invalid timing samples")
     from benchmarks.mps_frozen_inputs import audit_sharded_inputs
 
-    original = audit_sharded_inputs(case, row, baseline)
+    original = audit_sharded_inputs(
+        case,
+        row,
+        baseline,
+        same_case=not parity_only or row["case"] == baseline["case"],
+    )
     if original is None:
         original = gates_for(case)
     gates = original
@@ -898,6 +916,24 @@ def _check(
     )
     if row.get("structural_rank_active", False) is not active:
         raise ValueError("Invalid structural rank selection")
+    cycle = row.get("cycle_rank", False)
+    if (
+        type(cycle) is not bool
+        or cycle is not baseline.get("cycle_rank", False)
+        or (
+            cycle
+            and (
+                planned
+                or row["boundary_waves"]
+                or row["overlap_boundary_work"]
+                or row.get("shard_buckets")
+                or "balanced_reference_fidelity" not in row
+            )
+        )
+    ):
+        raise ValueError("Invalid cycle rank execution mode")
+    counts = [0] * world
+    tight = cycle and case.family == "qaoa" and 4 < case.cap < 2 ** (case.wires // 2)
     expected, boundary_bytes = _expected_sends(
         case,
         gates,
@@ -906,7 +942,16 @@ def _check(
         structural_rank=active,
         expanded_cx=expand,
         solve_last_on_right=solve_right,
+        cycle_counts=counts if tight else None,
     )
+    splits = [r.get("cycle_splits", None if cycle else 0) for r in ranks]
+    local_count = row.get("local_cycle_splits", None if cycle else 0)
+    if (
+        any(type(v) is not int for v in (*splits, local_count))
+        or splits != counts
+        or local_count != sum(counts)
+    ):
+        raise ValueError("Invalid cycle rank split counts")
     comm = row["communication"]
     if (
         expected != [r["sends_by_peer"] for r in ranks]
@@ -975,7 +1020,11 @@ def _check(
 
 
 def _check_forward_modes(rows: list[Row]) -> None:
+    if len({"gate_sha256" in row for row in rows}) > 1:
+        raise ValueError("Mixed frozen and generated inputs")
     for key in (
+        "cpu_double_svd",
+        "cycle_rank",
         "planned_exchange",
         "exact_controls",
         "structural_rank",
@@ -1115,6 +1164,50 @@ def precision_series(reports: list[list[Row]]) -> list[Row]:
     return results
 
 
+def cpu_parity(rows: list[Row], long: list[Row] | None = None) -> list[Row]:
+    """Check distributed frozen CPU results without producing speed ratios."""
+    cases = (*SUITE, *STRESS)
+    if len(rows) != len(cases) or rows[0]["world_size"] < 2:
+        raise ValueError("Expected complete distributed core and stress sets")
+    if long is not None:
+        if len(long) != len(LONG):
+            raise ValueError("Expected complete long suite")
+        rows = [*rows, *long]
+        cases = (*cases, *LONG)
+    _check_forward_modes(rows)
+    results = []
+    for case, row in zip(cases, rows, strict=True):
+        if (
+            row.get("cuquantum_mps") is not None
+            or not row.get("gate_sha256")
+            or "balanced_reference_fidelity" not in row
+            or row["node_count"] != rows[0]["node_count"]
+            or row["local_world_size"] != rows[0]["local_world_size"]
+        ):
+            raise ValueError("Expected frozen CPU parity with capped references")
+        _check(
+            row,
+            case,
+            rows[0]["world_size"],
+            rows[0],
+            parity_only=True,
+            cpu_diagnostic=True,
+        )
+        results.append(
+            dict(
+                case=case.name,
+                world_size=row["world_size"],
+                node_count=row["node_count"],
+                capped_fidelity=row["balanced_reference_fidelity"],
+                untruncated_fidelity=row["fidelity_vs_untruncated"],
+                capped_norm_delta=abs(row["balanced_reference_norm2"] - row["norm2"]),
+                scalability_claim_allowed=False,
+                release_gate_allowed=False,
+            )
+        )
+    return results
+
+
 def direct_parity(rows: list[Row]) -> list[Row]:
     """Validate the full accuracy set without making timing claims."""
     cases = (*SUITE, *STRESS)
@@ -1148,12 +1241,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--direct-parity", action="store_true")
+    mode.add_argument("--cpu-parity", action="store_true")
     mode.add_argument("--precision-series", action="store_true")
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args()
     reports = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
     if args.precision_series:
         rows = precision_series(reports)
+    elif args.cpu_parity:
+        if len(reports) > 2:
+            parser.error("Supply core and stress together, then optionally long")
+        rows = cpu_parity(*reports)
     elif args.direct_parity:
         rows = [item for report in reports for item in direct_parity(report)]
     else:

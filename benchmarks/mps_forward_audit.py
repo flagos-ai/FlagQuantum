@@ -15,6 +15,7 @@ from benchmarks.mps_forward_parity import (
     FIDELITY_TOL,
     NORM_TOL,
     SUITES,
+    TRIALS,
     capped_evidence,
     gate_digest,
     gates_for,
@@ -29,7 +30,7 @@ def _positive(value: object) -> bool:
 
 
 def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
-    cases = SUITES[name]
+    cases = TRIALS[name]
     for key, value in dict(
         schema="mps-forward-parity-v1",
         suite=name,
@@ -47,15 +48,17 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
         raise ValueError(f"{name} incomplete")
     inputs = gates_for
     frozen = "input_archive_sha256" in report
+    if name == "precision" and not frozen:
+        raise ValueError("Precision pairs require frozen inputs")
     if frozen:
-        from benchmarks.mps_frozen_inputs import SHA256, frozen_gates
+        from benchmarks.mps_frozen_inputs import SHA256, trial_gates
 
         if (
             report["input_archive_sha256"] != SHA256
             or report.get("check_capped") is not True
         ):
             raise ValueError("Invalid frozen input archive or missing capped checks")
-        inputs = frozen_gates
+        inputs = trial_gates
     rejected = {}
     cycle = report["flags"].get("FQ_MPS_CYCLE_RANK", "0")
     if cycle not in ("0", "1") or (
@@ -218,9 +221,14 @@ def audit_suite_set(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--precision",
+        type=Path,
+        help="Audit a standalone frozen precision-pair report.",
+    )
     for name in ("core", "stress"):
-        parser.add_argument("--" + name, type=Path, required=True)
-        parser.add_argument("--" + name + "-baseline", type=Path, required=True)
+        parser.add_argument("--" + name, type=Path)
+        parser.add_argument("--" + name + "-baseline", type=Path)
     parser.add_argument(
         "--combined",
         action="store_true",
@@ -229,6 +237,21 @@ def main() -> None:
     parser.add_argument("--long", type=Path)
     parser.add_argument("--long-baseline", type=Path)
     args = vars(parser.parse_args())
+    precision = args.pop("precision")
+    if precision:
+        if any(args.values()):
+            parser.error("--precision is a standalone audit")
+        verified = _verify(
+            json.loads(precision.read_text(encoding="utf-8")), "precision"
+        )
+        print(json.dumps(verified, indent=2, allow_nan=False))
+        if not verified["target_met"]:
+            raise SystemExit(1)
+        return
+    if not all(
+        args[key] for key in ("core", "core_baseline", "stress", "stress_baseline")
+    ):
+        parser.error("Supply core and stress reports and both baselines")
     if bool(args["long"]) != bool(args["long_baseline"]):
         parser.error("Supply both --long and --long-baseline")
     result: dict[str, Any] = {}

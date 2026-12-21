@@ -230,3 +230,41 @@ def test_archive_requires_canonical_gate_bytes(report):
     report["results"][0]["gate_sha256"] = "a" * 64
     with pytest.raises(ValueError, match="frozen gate"):
         audit(report, report, "stress")
+
+
+def test_cap_pair_trial_is_separate_and_fails_closed(report: dict[str, Any]) -> None:
+    from benchmarks.mps_forward_parity import PRECISION_CASES, SUITES, gate_digest
+    from benchmarks.mps_frozen_inputs import SHA256, trial_gates
+
+    assert "precision" not in SUITES
+    rows = report["results"][:4]
+    for case, row in zip(PRECISION_CASES, rows, strict=True):
+        gates = trial_gates(case)
+        row.update(
+            case=asdict(case),
+            gates=len(gates),
+            gate_sha256=gate_digest(gates),
+            capped_norm2=1.0,
+        )
+        for metrics in row["metrics"].values():
+            metrics["capped"] = 1.0
+    report.update(
+        results=rows,
+        suite="precision",
+        check_capped=True,
+        input_archive_sha256=SHA256,
+        summary=summary(rows, PRECISION_CASES),
+    )
+    assert audit(report, report, "precision")["passed"]
+    assert (
+        rows[0]["gate_sha256"]
+        == rows[1]["gate_sha256"]
+        != rows[2]["gate_sha256"]
+        == rows[3]["gate_sha256"]
+    )
+    rows[3]["metrics"]["gesvd"]["norm2"] = 1 - 1.00287e-4
+    with pytest.raises(ValueError, match="eligibility"):
+        audit(report, report, "precision")
+    del report["input_archive_sha256"]
+    with pytest.raises(ValueError, match="frozen inputs"):
+        audit(report, report, "precision")

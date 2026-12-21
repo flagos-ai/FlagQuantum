@@ -607,3 +607,30 @@ def test_multihost_cpu_parity_only() -> None:
     ranks[1]["host_token"] = "0"
     with pytest.raises(ValueError, match="distinct hosts"):
         scaling._rank_checks(row, True, parity_only=True)
+
+
+def test_frozen_mixed_cases_and_reference_checks() -> None:
+    case = scaling.SUITE[1]
+    row = dict(norm2=1.0, balanced_reference_norm2=1.0, balanced_reference_fidelity=1.0)
+    scaling._check_balanced_reference(row, case)
+    row["balanced_reference_fidelity"] = 0.99
+    with pytest.raises(ValueError, match="capped state"):
+        scaling._check_balanced_reference(row, case)
+    del row["balanced_reference_fidelity"]
+    with pytest.raises(ValueError, match="balanced reference"):
+        scaling._check_balanced_reference(row, case)
+    with pytest.raises(ValueError, match="Mixed frozen"):
+        scaling._check_forward_modes([dict(gate_sha256="a"), {}])
+    with pytest.raises(ValueError, match="complete distributed"):
+        scaling.cpu_parity([_single()])
+
+
+def test_routed_cycle_expected_traffic() -> None:
+    case = scaling.STRESS[-2]
+    gates = scaling.routed(gates_for(case), centered=True)
+    plan = (tuple(range(6)), tuple(range(6, 12)))
+    counts = [0, 0]
+    sends, payload = scaling._expected_sends(case, gates, plan, 6, cycle_counts=counts)
+    assert counts == [4, 3]
+    assert payload == 15536 and sends == [{"1": [11, 8480]}, {"0": [10, 7568]}]
+    assert scaling._expected_sends(case, gates, plan, 6)[1] == 17072

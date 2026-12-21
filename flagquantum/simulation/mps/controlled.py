@@ -192,6 +192,66 @@ def diagonal_cycle_closure(instructions: tuple[Instruction, ...], n: int) -> int
     return None
 
 
+def routed_cycle_window(instructions: tuple[Instruction, ...], n: int) -> range:
+    """Prove a centered, fully routed first diagonal ring from a product state.
+
+    Only accept the full path followed by the exact SWAP permutation, its
+    diagonal closure, and the inverse permutation. Reconstitute the original
+    edge to reuse the unpermuted proof. Any deviation keeps the normal cap.
+    """
+    if n < 6:
+        return range(0)
+    prefix = next(
+        (i for i, g in enumerate(instructions) if len(g.wires) != 1), len(instructions)
+    )
+    start = prefix + n - 1
+    pivot = (n - 1) // 2
+    path = [*range(pivot), *range(n - 2, pivot, -1)]
+    middle = start + len(path)
+    stop = middle + 1 + len(path)
+    if stop > len(instructions):
+        return range(0)
+    center = instructions[middle]
+    if sorted(center.wires) != [pivot, pivot + 1]:
+        return range(0)
+    original = (*instructions[:start], replace(center, wires=(0, n - 1)))
+    if diagonal_cycle_closure(original, n) != start:
+        return range(0)
+    swaps = []
+    for i, gate in zip(
+        path + path[::-1],
+        (*instructions[start:middle], *instructions[middle + 1 : stop]),
+        strict=True,
+    ):
+        m = gate.matrix
+        if (
+            gate.name != "prebuilt"
+            or tuple(gate.wires) != (i, i + 1)
+            or gate.params
+            or gate.metadata
+            or getattr(gate, "parameter_slots", ())
+            or not isinstance(m, torch.Tensor)
+            or m.shape != (4, 4)
+            or m.layout != torch.strided
+            or not m.is_complex()
+            or m.device.type not in ("cpu", "cuda")
+            or (m.is_cuda and torch.cuda.is_current_stream_capturing())
+            or (swaps and (m.device != swaps[0].device or m.dtype != swaps[0].dtype))
+        ):
+            return range(0)
+        swaps.append(m)
+    packed = torch.stack(swaps)
+    swap = (
+        torch.eye(4, device=packed.device, dtype=packed.dtype)
+        .reshape(2, 2, 4)
+        .transpose(0, 1)
+        .reshape(4, 4)
+    )
+    return (
+        range(start, stop) if torch.equal(packed, swap.expand_as(packed)) else range(0)
+    )
+
+
 def cycle_split_config(config: MPSConfig) -> MPSConfig:
     """Preserve all caller settings except the proven width bound."""
     return _with_cap(config, 4)

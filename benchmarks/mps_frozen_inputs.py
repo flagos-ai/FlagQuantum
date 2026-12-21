@@ -76,20 +76,26 @@ def _materialize(case: Case, records: dict[str, bytes]) -> list[Gate]:
 POLAR_SHA256 = "43eae22bd3192638dfc901e4ffde6b4d760e74e2b03d25f91e1e75aa46861b09"
 
 
-def sharded_gates(case: Case) -> tuple[list[Gate], dict[str, str]]:
-    from dataclasses import replace
+def trial_gates(case: Case) -> list[Gate]:
+    """Replay the v1 archive including controls that change only the cap."""
+    from benchmarks.mps_forward_parity import PRECISION_CASES
 
+    for small, large in zip(PRECISION_CASES[::2], PRECISION_CASES[1::2], strict=True):
+        if case == large:
+            return frozen_gates(small)
+    return frozen_gates(case)
+
+
+def sharded_gates(case: Case) -> tuple[list[Gate], dict[str, str]]:
     from benchmarks.mps_forward_parity import gate_digest
 
-    # Only these exact controls differ from archived cases by cap alone.
-    caps = {"brickwork-512-10-32-302": 16, "brickwork-512-12-64-777": 32}
     if case.name == "brickwork-512-10-32-303":
         archive = POLAR_SHA256
         packed = FIXTURE.with_name("mps_polar_303.zlib").read_bytes()
         gates = _materialize(case, _decode(packed, archive))
     else:
         archive = SHA256
-        gates = frozen_gates(replace(case, cap=caps.get(case.name, case.cap)))
+        gates = trial_gates(case)
     return gates, dict(input_archive_sha256=archive, gate_sha256=gate_digest(gates))
 
 

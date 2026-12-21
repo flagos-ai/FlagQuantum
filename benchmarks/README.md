@@ -705,3 +705,30 @@ solve complex64 CPU SVDs in complex128 under no-grad and convert the factors
 back before validation. This applies to both shard and local solves. It
 leaves GPU kernels and accuracy thresholds unchanged. Compare only runs
 with the same precision policy.
+
+### Distributed capped parity and precision controls
+
+The standalone `mps_forward_parity --suite precision --frozen-inputs
+--check-capped` trial measures two independent 512-site inputs, each with
+two caps. Use the same solver eligibility and median ranking as the main
+benchmark. Audit a complete single-device trial with
+`python -m benchmarks.mps_forward_audit --precision REPORT.json`. A failed
+GESVD comparison blocks the speedup even when FlagQuantum independently
+matches the capped reference. These cases overlap the long suite and never
+enter its pooled geometric mean a second time.
+
+For sharded execution, `--balanced-reference` validates the gathered state
+against a high-precision CPU solve outside timing. The small truncated cases
+require mpmath. With `--cycle-rank`, the eager no-gradient path can restrict
+the first diagonal ring closure to rank four. It verifies the entire centered
+SWAP sequence before applying the bound and restores the original cap after
+the inverse permutation. Planned exchange, overlap and spatial buckets
+remain outside this path. Keep site ownership fixed and gate order unchanged.
+
+Use `python -m benchmarks.mps_strong_scaling --cpu-parity CORE_STRESS.json
+LONG.json` to check two frozen CPU reports in the order of SUITE followed
+by STRESS in the first file and LONG in the second. The second file is
+optional. Use the same modes, topology, and repeat count in both. The
+diagnostic checks partitioning, split counts, point-to-point messages,
+and agreement at the specified cap. It also shows fidelity relative to
+the untruncated reference. CPU parity produces no GPU scaling claims.

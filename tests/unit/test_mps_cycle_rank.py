@@ -148,3 +148,33 @@ def test_scope_restored_on_exception(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(RuntimeError, match="injected"):
         run_local_mps(ring().to_ir(), m)
     assert not m._cycle_rank and m.config.max_bond == 8
+
+
+@pytest.mark.parametrize("n", [6, 7, 8, 12])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_routed_ring_requires_complete_exact_permutation(n: int, reverse: bool) -> None:
+    from dataclasses import replace
+
+    from benchmarks.mps_forward_parity import Case
+    from benchmarks.mps_sharded_forward import make_circuit, routed
+    from flagquantum.simulation.mps.controlled import routed_cycle_window
+
+    case = Case("qaoa", n, 2, 8)
+    gates = gates_for(case)
+    if reverse:
+        gates[2 * n - 1] = ((n - 1, 0), gates[2 * n - 1][1])
+    circuit = make_circuit(case, routed(gates, centered=True), torch.device("cpu"))
+    ops = tuple(circuit.to_ir().instructions)
+    start = 2 * n - 1
+    stop = start + 2 * (n - 2) + 1
+    assert routed_cycle_window(ops, n) == range(start, stop)
+    assert not routed_cycle_window(ops[: stop - 1], n)
+    for i in (n, start, start + n - 2, stop - 1):
+        matrix = ops[i].matrix.clone()
+        matrix[0, 1] = 1e-12
+        bad = replace(ops[i], matrix=matrix)
+        assert not routed_cycle_window((*ops[:i], bad, *ops[i + 1 :]), n)
+    assert not routed_cycle_window(
+        (*ops[:start], ops[start + 1], ops[start], *ops[start + 2 :]), n
+    )
+    assert not routed_cycle_window((*ops[:start], ops[0], *ops[start:]), n)
