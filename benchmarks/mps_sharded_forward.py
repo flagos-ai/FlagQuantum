@@ -1079,6 +1079,11 @@ def main() -> None:
     sweep = parser.add_mutually_exclusive_group()
     sweep.add_argument("--sweep-placement", action="store_true")
     sweep.add_argument(
+        "--sweep-exact-edges",
+        action="store_true",
+        help="Compare shorter end shards for width-32 exact expansions in both orders.",
+    )
+    sweep.add_argument(
         "--sweep-edges",
         action="store_true",
         help="Include fixed end widths in checkerboard placement calibration.",
@@ -1174,7 +1179,17 @@ def main() -> None:
         parser.error("Use --cost-floor in [0,1] with --weighted")
     if args.compare_placement and not args.placement_plan:
         parser.error("--compare-placement requires --placement-plan")
-    calibrating = args.sweep_placement or args.sweep_edges
+    if args.sweep_exact_edges and not (
+        args.long_polar
+        and args.stagger_cuts
+        and args.balanced_reference
+        and not args.saturated_cuts
+        and args.expansion_buckets
+    ):
+        parser.error(
+            "--sweep-exact-edges requires --long-polar, --stagger-cuts, --balanced-reference and --expansion-buckets without --saturated-cuts"
+        )
+    calibrating = args.sweep_placement or args.sweep_edges or args.sweep_exact_edges
     if args.sweep_edges and not args.stagger_cuts:
         parser.error("--sweep-edges requires --stagger-cuts")
     if (args.fused_report or args.compare_fused_report) and not args.planned_exchange:
@@ -1544,9 +1559,15 @@ def main() -> None:
                 if args.placement_plan:
                     from benchmarks.mps_shard_placement import replay_placements
 
-                    placements = replay_placements(
-                        json.loads(content), list(identities), modes
-                    )
+                    plan = json.loads(content)
+                    placements = replay_placements(plan, list(identities), modes)
+                    if plan["version"] == 3 and (
+                        not args.balanced_reference
+                        or not set(args.cases) <= placements.keys()
+                    ):
+                        raise ValueError(
+                            "Exact edge replay requires calibrated cases and --balanced-reference"
+                        )
                 else:
                     args.cases = replay_names(
                         json.loads(content),
@@ -1567,6 +1588,11 @@ def main() -> None:
             if args.weak
             else tuple(CASES[name] for name in args.cases)
         )
+        if args.sweep_exact_edges:
+            from benchmarks.mps_shard_placement import check_exact_edges
+
+            for case in selected:
+                check_exact_edges(case.name, dist.get_world_size())
         for case in selected:
             default = (args.cost_floor, 0)
             chosen = placements.get(case.name, default)
@@ -1574,7 +1600,7 @@ def main() -> None:
             if calibrating:
                 from benchmarks.mps_shard_placement import placement_sweep
 
-                levels = placement_sweep(args.sweep_edges)
+                levels = placement_sweep(args.sweep_edges, exact=args.sweep_exact_edges)
             elif args.compare_placement:
                 levels = (default, chosen, chosen, default)
             elif comparison:
@@ -1627,6 +1653,15 @@ def main() -> None:
                             if comparison:
                                 key, off, on = comparison
                                 row["implementation"] = on if row[key] else off
+                            if args.sweep_exact_edges:
+                                print(
+                                    case.name,
+                                    "edge",
+                                    edge,
+                                    row["median_ms"],
+                                    row["passed"],
+                                    flush=True,
+                                )
                             blocks.append(row)
             # Rank zero may fail to write or format a report. Propagate that
             # failure before peers enter the next circuit's timed barriers.
@@ -1636,6 +1671,8 @@ def main() -> None:
                         row["route_plan_sha256"] = digest
                     if calibrating:
                         row = dict(blocks[-1], series=blocks)
+                        if args.sweep_exact_edges:
+                            row["exact_edge_sweep"] = True
                     if args.compare_placement or comparison:
                         row = dict(blocks[1], paired=blocks)
                     if args.placement_plan:

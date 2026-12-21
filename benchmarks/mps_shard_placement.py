@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -21,21 +22,46 @@ from benchmarks.mps_forward_routing import (
     _matching_modes,
     _validate,
 )
-from benchmarks.mps_sharded_forward import CASES, make_circuit, plan_sites, routed
+from benchmarks.mps_sharded_forward import (
+    CASES,
+    exact_cx_widths,
+    make_circuit,
+    plan_sites,
+    routed,
+)
 from flagquantum.simulation.mps.forward_plan import cap_may_bind
 
 LEVELS = (0.35, 0.5, 0.7, 0.8)
 SWEEP = LEVELS + LEVELS[::-1]
 Placement = tuple[float, int]
 _EDGES = (3, 5, 7)
+_EXACT_EDGES = (8, 16, 24)
 
 
-def placement_sweep(edges: bool) -> tuple[Placement, ...]:
+def placement_sweep(edges: bool, *, exact: bool = False) -> tuple[Placement, ...]:
     """In edge trials the fixed width replaces the weighted cut calculation."""
     levels = tuple((floor, 0) for floor in LEVELS)
+    if exact:
+        if edges:
+            raise ValueError("Choose one end shard sweep")
+        levels = tuple((LEVELS[0], width) for width in (0, *_EXACT_EDGES))
     if edges:
         levels += tuple((LEVELS[0], width) for width in _EDGES)
     return levels + levels[::-1]
+
+
+def check_exact_edges(name: str, world: int) -> None:
+    """Check every candidate is feasible before any process starts timing."""
+    case = CASES[name]
+    if (
+        world < 4
+        or case.cap != 32
+        or case.family != "brickwork"
+        or case.wires < 2 * max(_EXACT_EDGES) + world - 2
+        or (case.wires - world) % 2
+        or not exact_cx_widths(gates_for(case), case.cap)
+    ):
+        raise ValueError("Unsupported exact edge calibration")
 
 
 def choose_floor(samples: list[list[float]], layouts: list) -> float:
@@ -70,15 +96,34 @@ def _select(name: str, samples: list, world: int, modes: Row) -> float:
 
 
 def _select_placement(
-    name: str, samples: list, world: int, modes: Row, edges: bool
+    name: str,
+    samples: list,
+    world: int,
+    modes: Row,
+    edges: bool,
+    *,
+    exact: bool = False,
 ) -> Placement:
     case = CASES[name]
     gates = gates_for(case)
+    if exact:
+        check_exact_edges(name, world)
+        if modes.get("saturated_cuts") or not all(
+            modes.get(k) is True
+            for k in (
+                "stagger_cuts",
+                "exact_controls",
+                "expansion_buckets",
+                "polar_sweep",
+                "long_polar",
+            )
+        ):
+            raise ValueError("Unsupported exact edge calibration")
     if any(len(w) == 2 and abs(w[0] - w[1]) != 1 for w, _ in gates):
         source = make_circuit(case, gates, torch.device("cpu"))
         centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
         gates = routed(gates, centered=centered)
-    sweep = placement_sweep(edges)
+    sweep = placement_sweep(edges and not exact, exact=exact)
     levels = sweep[: len(sweep) // 2]
     layouts = [
         plan_sites(
@@ -124,25 +169,34 @@ def compile_placement(groups: list[Row]) -> Row:
     modes.update({k: True for k in _OPTIONAL_MODES if first.get(k, False)})
     if modes["placement"] != "factorization" or modes["cost_floor"] != LEVELS[0]:
         raise ValueError("Expected weighted calibration starting at 0.35")
-    edges = len(first["series"]) != len(SWEEP)
-    sweep = placement_sweep(edges)
+    exact = first.get("exact_edge_sweep") is True
+    edges = exact or len(first["series"]) != len(SWEEP)
+    sweep = placement_sweep(edges and not exact, exact=exact)
     plan = dict(
-        version=2 if edges else 1,
-        levels=list(LEVELS),
+        version=3 if exact else (2 if edges else 1),
+        levels=[LEVELS[0]] if exact else list(LEVELS),
         modes=modes,
         identities=_identity(first),
         choices={},
     )
     if edges:
-        plan["edge_widths"] = list(_EDGES)
+        plan["edge_widths"] = list(_EXACT_EDGES if exact else _EDGES)
     for name, group in _index(groups, world).items():
         series = group["series"]
-        if len(series) != len(sweep) or group != dict(series[-1], series=series):
+        marker = {"exact_edge_sweep": True} if exact else {}
+        if len(series) != len(sweep) or group != dict(
+            series[-1], series=series, **marker
+        ):
             raise ValueError("Incomplete or inconsistent calibration")
         for row, (floor, edge) in zip(series, sweep, strict=True):
+            if exact and (
+                not row.get("controlled_expansions")
+                or "balanced_reference_fidelity" not in row
+            ):
+                raise ValueError("Missing exact expansion or balanced reference")
             validate_block(row, name, series[0], plan, floor, edge)
         samples = [row["samples_ms"] for row in series]
-        floor, edge = _select_placement(name, samples, world, modes, edges)
+        floor, edge = _select_placement(name, samples, world, modes, edges, exact=exact)
         plan["choices"][name] = dict(
             fingerprint=_fingerprint(name),
             samples=samples,
@@ -165,17 +219,19 @@ def replay_floors(plan: Row, identities: list[Row], modes: Row) -> dict[str, flo
 def replay_placements(
     plan: Row, identities: list[Row], modes: Row
 ) -> dict[str, Placement]:
-    edges = plan["version"] == 2
+    exact = plan["version"] == 3
+    edges = exact or plan["version"] == 2
     if (
         type(plan["version"]) is not int
-        or plan["version"] not in (1, 2)
+        or plan["version"] not in (1, 2, 3)
         or (
             edges
             and (
-                plan.get("edge_widths") != list(_EDGES) or not modes.get("stagger_cuts")
+                plan.get("edge_widths") != list(_EXACT_EDGES if exact else _EDGES)
+                or not modes.get("stagger_cuts")
             )
         )
-        or plan["levels"] != list(LEVELS)
+        or plan["levels"] != ([LEVELS[0]] if exact else list(LEVELS))
         or not plan["choices"]
         or plan["identities"] != identities
         or plan["modes"] != modes
@@ -188,7 +244,7 @@ def replay_placements(
         if name not in CASES or entry["fingerprint"] != _fingerprint(name):
             raise ValueError("Changed circuit")
         floor, edge = _select_placement(
-            name, entry["samples"], len(identities), modes, edges
+            name, entry["samples"], len(identities), modes, edges, exact=exact
         )
         recorded = entry["edge_sites"] if edges else entry.get("edge_sites", 0)
         if type(recorded) is not int or recorded != edge or floor != entry["floor"]:
@@ -197,12 +253,63 @@ def replay_placements(
     return placements
 
 
+def verify_exact_replay(groups: list[Row], plan_bytes: bytes) -> dict[str, Row]:
+    """Validate a fresh ABBA replay against the exact bytes distributed to ranks."""
+    plan = json.loads(plan_bytes)
+    if plan["version"] != 3:
+        raise ValueError("Expected an exact edge plan")
+    ids = plan["identities"]
+    choices = replay_placements(plan, ids, plan["modes"])
+    rows = _index(groups, len(ids))
+    if set(rows) != set(choices):
+        raise ValueError("Incomplete exact edge replay")
+    results = {}
+    for name, group in rows.items():
+        blocks = group["paired"]
+        if len(blocks) != 4 or group != dict(
+            blocks[1],
+            paired=blocks,
+            placement_plan_sha256=hashlib.sha256(plan_bytes).hexdigest(),
+            requested_cost_floor=LEVELS[0],
+            placement_calibrated=True,
+        ):
+            raise ValueError("Changed replay plan or block summary")
+        floor, edge = choices[name]
+        for block, width in zip(blocks, (0, edge, edge, 0), strict=True):
+            if (
+                "balanced_reference_fidelity" not in block
+                or not block.get("controlled_expansions")
+                or len(block["samples_ms"]) != len(blocks[0]["samples_ms"])
+            ):
+                raise ValueError("Incomplete exact edge block")
+            validate_block(block, name, blocks[0], plan, floor, width)
+        timings = [median(b["samples_ms"]) for b in blocks]
+        ratios = [timings[1] / timings[0], timings[2] / timings[3]]
+        results[name] = dict(
+            edge_sites=edge,
+            medians_ms=timings,
+            relative_latency=ratios,
+            confirmed=bool(edge) and max(ratios) <= 0.95,
+        )
+    return results
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--verify-exact-plan",
+        type=Path,
+        help="Audit an independent --compare-placement report against a frozen exact edge plan.",
+    )
     args = parser.parse_args()
-    plan = compile_placement(json.loads(args.report.read_bytes()))
+    groups = json.loads(args.report.read_bytes())
+    plan = (
+        verify_exact_replay(groups, args.verify_exact_plan.read_bytes())
+        if args.verify_exact_plan
+        else compile_placement(groups)
+    )
     with args.output.open("x", encoding="utf-8") as out:
         json.dump(plan, out, indent=2, allow_nan=False)
         out.write("\n")

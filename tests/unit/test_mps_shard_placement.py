@@ -1,5 +1,7 @@
 """Placement decisions must survive both orders and exact replay."""
 
+import hashlib
+import json
 from dataclasses import asdict
 
 import pytest
@@ -160,3 +162,95 @@ def test_saturated_policy_is_frozen_even_when_all_floors_match(calibration):
         placement.replay_floors(
             plan, ids, {k: v for k, v in modes.items() if k != "saturated_cuts"}
         )
+
+
+def test_exact_edges_require_wins_in_both_orders(calibration):
+    name = "brickwork-512-10-32-302"
+    levels = placement.placement_sweep(False, exact=True)
+    assert [e for _, e in levels] == [0, 8, 16, 24, 24, 16, 8, 0]
+    series = [
+        dict(
+            calibration[0]["series"][0],
+            case=asdict(placement.CASES[name]),
+            cost_floor=floor,
+            edge_sites=edge,
+            exact_controls=True,
+            polar_sweep=True,
+            long_polar=True,
+            expansion_buckets=True,
+            controlled_expansions=2555,
+            balanced_reference_fidelity=1.0,
+            samples_ms=[t] * 5,
+        )
+        for (floor, edge), t in zip(
+            levels, (100, 70, 85, 90, 96, 87, 98, 100), strict=True
+        )
+    ]
+    group = dict(series[-1], series=series, exact_edge_sweep=True)
+    plan = placement.compile_placement([group])
+    ids, modes = plan["identities"], plan["modes"]
+    assert plan["version"] == 3
+    assert placement.replay_placements(plan, ids, modes) == {name: (0.35, 16)}
+    raw = json.dumps(plan).encode()
+    blocks = [
+        dict(series[i], samples_ms=[t] * 7)
+        for i, t in zip((0, 2, 5, 7), (100, 89, 94, 100), strict=True)
+    ]
+    report = dict(
+        blocks[1],
+        paired=blocks,
+        placement_calibrated=True,
+        requested_cost_floor=0.35,
+        placement_plan_sha256=hashlib.sha256(raw).hexdigest(),
+    )
+    assert placement.verify_exact_replay([report], raw)[name]["confirmed"]
+    blocks[2]["samples_ms"] = [96] * 7
+    assert not placement.verify_exact_replay([report], raw)[name]["confirmed"]
+    with pytest.raises(ValueError, match="Changed replay"):
+        placement.verify_exact_replay([report], raw + b" ")
+    blocks[2]["edge_sites"] = 8
+    with pytest.raises(ValueError, match="order"):
+        placement.verify_exact_replay([report], raw)
+    for change in (
+        dict(version=2),
+        dict(edge_widths=[8, 24, 16]),
+        dict(levels=[0.35, 0.5]),
+    ):
+        with pytest.raises(ValueError):
+            placement.replay_placements(dict(plan, **change), ids, modes)
+    with pytest.raises(ValueError):
+        placement.replay_floors(plan, ids, modes)
+    with pytest.raises(ValueError):
+        placement.replay_placements(plan, ids, dict(modes, long_polar=False))
+    plan["choices"][name]["samples"][2] = [99] * 5
+    with pytest.raises(ValueError, match="decision"):
+        placement.replay_placements(plan, ids, modes)
+    series[2]["samples_ms"] = [99] * 5
+    assert placement.replay_placements(
+        placement.compile_placement([group]), ids, modes
+    ) == {name: (0.35, 0)}
+    del series[1]["balanced_reference_fidelity"]
+    with pytest.raises(ValueError, match="balanced"):
+        placement.compile_placement([group])
+
+
+def test_exact_edge_policy_rejects_truncation_and_nonstandard_modes():
+    modes = dict.fromkeys(
+        (
+            "exact_controls",
+            "polar_sweep",
+            "long_polar",
+            "stagger_cuts",
+            "expansion_buckets",
+        ),
+        True,
+    )
+    with pytest.raises(ValueError):
+        placement.placement_sweep(True, exact=True)
+    for case, world, flags in (
+        ("brickwork-512-12-32-777", 16, modes),
+        ("brickwork-512-10-32-302", 2, modes),
+        ("brickwork-512-10-32-302", 16, dict(modes, polar_sweep=False)),
+    ):
+        with pytest.raises(ValueError, match="Unsupported exact edge"):
+            placement._select_placement(case, samples(), world, flags, True, exact=True)

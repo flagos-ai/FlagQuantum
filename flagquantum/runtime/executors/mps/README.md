@@ -449,6 +449,36 @@ This heuristic changes only site ownership. It does not ensure that
 general circuits have disjoint boundary work or lower latency. Calibrate
 and replay with matching placement flags.
 
+For a width-32 brickwork circuit eligible for exact controlled expansion,
+`--sweep-exact-edges` compares the weighted baseline with 8, 16 and 24
+sites at each end, then repeats in reverse order. Shorter end shards can
+start the inward transfer earlier but increase work on the interior ranks.
+This opt-in benchmark requires at least four ranks, sufficient sites for
+each layout, the long polar sweep, expansion buckets, staggered cuts,
+a cost floor of 0.35, and both balanced and cuQuantum checks. Each
+candidate must save at least 5% in both orders. Selection minimizes the
+worse of its two relative latencies. If no candidate qualifies, the
+planner keeps the baseline layout.
+
+Compile the calibration report in the same environment that generated
+the gates and distribute the identical plan file to every rank. The
+fingerprint covers the raw gate bytes. A different CPU math library can
+change complex64 rounding even with identical seeds. Rebuild the plan
+on the calibration host if the fingerprint differs. If replay ranks
+disagree, resolve the generator mismatch before rerunning. The version 3 plan records the circuit fingerprint,
+rank identities, modes, sample arrays, candidate widths and chosen width.
+Use fresh workers with the same settings. Replace `--sweep-exact-edges`
+with `--placement-plan plan.json --compare-placement` for a separate
+baseline, chosen, chosen, baseline replay of the same cases. Check the
+`confirmed` field for each circuit before adopting the plan. A failed
+confirmation is a valid result. Malformed or mismatched evidence raises.
+
+```bash
+python -m benchmarks.mps_shard_placement calibration.json --output plan.json
+python -m benchmarks.mps_shard_placement replay.json \
+  --verify-exact-plan plan.json --output confirmation.json
+```
+
 With `--weighted --stagger-cuts --saturated-cuts`, the planner can choose
 the last narrow bond before a width-64 interior without a timing sweep.
 This opt-in placement applies when the estimated bonds double from one
