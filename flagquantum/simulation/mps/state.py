@@ -30,6 +30,7 @@ from .models import MPSConfig, MPSTruncationRecord
 from .one_site_dispatch import _apply_mps_one_site, _mps_two_site_rollout_enabled
 from .planning import MPSPlanningMixin
 from .qr_dispatch import _allow_pair_qr, _try_gate_qr
+from .svd_dispatch import _jacobi_dtype_enabled
 from .swap_reports import try_swap_run
 from .training_policy import _auto_enabled, _training_mode
 from .two_site_dispatch import (
@@ -1316,13 +1317,13 @@ class MPSState(MPSPlanningMixin):
             and self.config.max_bond is not None
             and 1 <= self.config.max_bond <= 8
             and self.device.type == "cuda"
-            and self.dtype == torch.complex64
+            and _jacobi_dtype_enabled(self.dtype)
             and self.bsz == 1
             and self.config.svd_driver == "gesvd"
             and not self._structural_rank
             and _balanced_forward(self.config, self._cap_may_bind)
             and (
-                (self.config.max_bond in (6, 8) and _auto_enabled(self.device))
+                (self.config.max_bond >= 2 and _auto_enabled(self.device))
                 if os.getenv("FQ_MPS_GROUP_SWAP_REPORTS", "auto") == "auto"
                 else _opt_in_environment_flag("FQ_MPS_GROUP_SWAP_REPORTS")
             )

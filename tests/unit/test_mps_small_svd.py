@@ -507,3 +507,38 @@ def test_narrow_split_precedence(monkeypatch, sharded, accepted):
     assert info["discarded_weight"] == 0.0
     assert "singular_value_gap" not in info
     torch.testing.assert_close(a.reshape(1, 16, 16) @ b.reshape(1, 16, 64), x)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@cuda
+@torch.no_grad()
+@pytest.mark.parametrize("rows,cols,rank", [(6, 10, 3), (14, 8, 7), (16, 16, 8)])
+def test_double_jacobi_dispatch(
+    monkeypatch: pytest.MonkeyPatch, rows: int, cols: int, rank: int
+) -> None:
+    rng = torch.Generator().manual_seed(421)
+    x = torch.randn(1, cols, rows, dtype=torch.complex128, generator=rng).cuda().mH
+    config = MPSConfig(max_bond=rank)
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI", "1")
+    monkeypatch.delenv("FQ_TRITON_MPS_JACOBI_DOUBLE", raising=False)
+    assert svd_dispatch._try_jacobi(x, config) is None
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "1")
+    assert svd_dispatch._try_jacobi(x, config, sharded=True) is None
+    result = svd_dispatch._try_jacobi(x, config)
+    assert result is not None
+    a, b, _, tail = result
+    u, s, vh = torch.linalg.svd(x.contiguous(), full_matrices=False, driver="gesvd")
+    target = (u[:, :, :rank] * s[:, None, :rank]) @ vh[:, :rank]
+    torch.testing.assert_close(a @ b, target, rtol=1e-10, atol=1e-11)
+    assert tail == pytest.approx(float(s[:, rank:].square().sum()), rel=1e-10)
+    assert svd_dispatch._try_jacobi(x.repeat(1, 4, 1), config) is None
+
+
+def test_double_jacobi_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FQ_TRITON_MPS_JACOBI_DOUBLE", raising=False)
+    assert svd_dispatch._jacobi_dtype_enabled(torch.complex64)
+    assert not svd_dispatch._jacobi_dtype_enabled(torch.complex128)
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "1")
+    assert svd_dispatch._jacobi_dtype_enabled(torch.complex128)
+    assert not svd_dispatch._jacobi_dtype_enabled(torch.float64)

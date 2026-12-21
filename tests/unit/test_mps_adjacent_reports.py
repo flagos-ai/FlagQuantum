@@ -124,7 +124,7 @@ def test_overlapping_cuda_gates(monkeypatch: pytest.MonkeyPatch) -> None:
     _equal(actual, expected)
 
 
-@pytest.mark.parametrize("cap", [5, 6, 7, 8])
+@pytest.mark.parametrize("cap", [1, 2, 3, 4, 5, 6, 7, 8, 9])
 @torch.no_grad()
 def test_automatic_group_report_caps(monkeypatch: pytest.MonkeyPatch, cap: int) -> None:
     state = _state("cpu")
@@ -142,6 +142,6 @@ def test_automatic_group_report_caps(monkeypatch: pytest.MonkeyPatch, cap: int) 
     )
     monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
     monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "NVIDIA A800")
-    assert local._group_adjacent_enabled(state) is (cap in (6, 8))
+    assert local._group_adjacent_enabled(state) is (2 <= cap <= 8)
     monkeypatch.setenv("FQ_MPS_GROUP_ADJACENT_REPORTS", "0")
     assert not local._group_adjacent_enabled(state)

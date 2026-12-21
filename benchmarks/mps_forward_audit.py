@@ -146,7 +146,7 @@ def _verify(
                 pairs
                 and (
                     adjacent == "0"
-                    or case.cap not in (6, 8)
+                    or case.cap not in range(2, 9)
                     or not report["device"].startswith("NVIDIA A800")
                 )
             )
@@ -182,7 +182,7 @@ def _verify(
                 grouped
                 and (
                     grouping == "0"
-                    or case.cap not in (6, 8)
+                    or case.cap not in range(2, 9)
                     or not report["device"].startswith("NVIDIA A800")
                 )
             )

@@ -256,6 +256,7 @@ def run_cuquantum(
     *,
     initial: Sites | None = None,
     abs_cutoff: float | None = None,
+    double: bool = False,
 ) -> tuple[float, Sites]:
     """Compute NetworkState MPS on visible device zero from prebuilt gates."""
     from cuquantum import tensornet
@@ -271,7 +272,7 @@ def run_cuquantum(
         options["device_id"] = 0
     network = NetworkState(
         [2] * case.wires,
-        dtype="complex64",
+        dtype="complex128" if double else "complex64",
         config=MPSConfig(
             max_extent=case.cap,
             algorithm=name,

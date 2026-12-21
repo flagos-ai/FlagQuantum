@@ -24,6 +24,7 @@ from .models import CompiledMPSProgram
 from .one_site_dispatch import _apply_mps_one_site
 from .state import MPSState, _balanced_forward
 from .swap_reports import try_adjacent_run
+from .svd_dispatch import _jacobi_dtype_enabled
 from .training_policy import _auto_enabled, _training_mode
 from .training_rotations import _training_rotations
 
@@ -34,7 +35,9 @@ def _cycle_rank_enabled(
     """Respect explicit overrides before consulting the measured A800 policy."""
     if os.getenv("FQ_MPS_CYCLE_RANK", "auto") != "auto":
         return _opt_in_environment_flag("FQ_MPS_CYCLE_RANK")
-    return dtype == torch.complex64 and svd_driver == "gesvd" and _auto_enabled(device)
+    return (
+        _jacobi_dtype_enabled(dtype) and svd_driver == "gesvd" and _auto_enabled(device)
+    )
 
 
 def _compose_one_qubit_matrices(
@@ -473,9 +476,9 @@ def _apply_spatial_one_sites(
 def _group_adjacent_enabled(mps: MPSState) -> bool:
     """Restrict deferred reports to the measured short-bond Jacobi path."""
     return (
-        mps.config.max_bond in (6, 8)
+        mps.config.max_bond in range(2, 9)
         and mps.device.type == "cuda"
-        and mps.dtype == torch.complex64
+        and _jacobi_dtype_enabled(mps.dtype)
         and mps.bsz == 1
         and mps.config.svd_driver == "gesvd"
         and not mps._structural_rank

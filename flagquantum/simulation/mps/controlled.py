@@ -192,6 +192,43 @@ def diagonal_cycle_closure(instructions: tuple[Instruction, ...], n: int) -> int
     return None
 
 
+def simple_pair_topology(instructions: tuple[Instruction, ...], n: int) -> bool:
+    """Limit automatic double Jacobi to chains and diagonal endpoint cycles.
+
+    Unstructured SWAP sequences can amplify roundoff across repeated
+    balanced splits. Use the library solver throughout those circuits.
+    """
+    remote = []
+    for gate in instructions:
+        if len(gate.wires) == 1:
+            continue
+        if len(gate.wires) != 2:
+            return False
+        a, b = sorted(gate.wires)
+        if b == a + 1:
+            continue
+        if (
+            (a, b) != (0, n - 1)
+            or gate.metadata
+            or gate.params
+            or gate.name != "prebuilt"
+        ):
+            return False
+        m = gate.matrix
+        if (
+            not isinstance(m, torch.Tensor)
+            or m.shape != (4, 4)
+            or m.layout != torch.strided
+            or not m.is_complex()
+        ):
+            return False
+        remote.append(m)
+    return not remote or (
+        diagonal_cycle_closure(instructions, n) is not None
+        and _diagonal_matrices(remote)
+    )
+
+
 def routed_cycle_window(instructions: tuple[Instruction, ...], n: int) -> range:
     """Prove a centered, fully routed first diagonal ring from a product state.
 

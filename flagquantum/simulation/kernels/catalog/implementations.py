@@ -418,6 +418,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         "mps.jacobi",
         "balanced_jacobi",
         layouts=("mps_pair_matrix",),
+        dtypes=("complex64", "complex128"),
     ),
     _triton(
         "FQKI-TRITON-MPS-015-A",

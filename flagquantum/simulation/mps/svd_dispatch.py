@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
+from contextvars import ContextVar
 from functools import lru_cache
 from typing import Literal, Protocol, cast, overload
 
@@ -37,12 +39,25 @@ class _Jacobi(Protocol):
     ) -> _DeviceSplit | None: ...
 
 
-@lru_cache(maxsize=1)
-def _jacobi_launcher() -> _Jacobi:
+_DOUBLE_JACOBI_SCOPE: ContextVar[bool] = ContextVar(
+    "mps_double_jacobi_scope", default=False
+)
+
+
+def _jacobi_dtype_enabled(dtype: torch.dtype) -> bool:
+    """Keep extended precision opt-in for local balanced forward splits."""
+    if dtype != torch.complex128:
+        return dtype == torch.complex64
+    policy = os.getenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "0")
+    return policy == "1" or (policy == "auto" and _DOUBLE_JACOBI_SCOPE.get())
+
+
+@lru_cache(maxsize=2)
+def _jacobi_launcher(dtype: str = "complex64") -> _Jacobi:
     request = KernelRequest(
         semantic_id="mps.factorization.balanced_jacobi.local",
         device="cuda",
-        dtype="complex64",
+        dtype=dtype,
         layout="mps_pair_matrix",
         direction="forward",
         addressing=("local",),
@@ -149,7 +164,8 @@ def _try_jacobi(
 ) -> _BalancedSplit | None:
     if (
         not matrix.is_cuda
-        or matrix.dtype != torch.complex64
+        or not _jacobi_dtype_enabled(matrix.dtype)
+        or (sharded and matrix.dtype != torch.complex64)
         or matrix.requires_grad
         or torch.is_grad_enabled()
         or matrix.ndim != 3
@@ -166,7 +182,12 @@ def _try_jacobi(
     ):
         return None
     with torch.profiler.record_function("flagquantum::mps::balanced_jacobi"):
-        return _jacobi_launcher()(matrix, min(config.max_bond, *matrix.shape[-2:]))
+        solve = (
+            _jacobi_launcher("complex128")
+            if matrix.dtype == torch.complex128
+            else _jacobi_launcher()
+        )
+        return solve(matrix, min(config.max_bond, *matrix.shape[-2:]))
 
 
 @lru_cache(maxsize=1)

@@ -64,13 +64,18 @@ def timings(row: dict[str, Any], index: int) -> dict[str, float]:
 
 
 def metric(
-    case: Case, sites: Sites, ref: Sites, ideal: torch.Tensor
+    case: Case,
+    sites: Sites,
+    ref: Sites,
+    ideal: torch.Tensor,
+    *,
+    dtype: torch.dtype = torch.complex64,
 ) -> dict[str, float]:
     left = 1
     require(len(sites) == case.wires, "length")
     for x in sites:
         require(
-            x.dtype == torch.complex64
+            x.dtype == dtype
             and x.layout == torch.strided
             and x.ndim == 3
             and tuple(x.shape[:2]) == (left, 2)

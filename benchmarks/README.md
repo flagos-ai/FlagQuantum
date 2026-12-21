@@ -1080,8 +1080,53 @@ evaluation, validation and snapshots are outside all timed calls.
 
 For balanced no-grad complex64 A800 forwards with automatic Jacobi
 dispatch, deferred validation of adjacent and routing splits now covers
-bond caps 6 and 8. To disable the optimization for an ablation, set both
+bond caps 2 through 8. To disable the optimization for an ablation, set both
 `FQ_MPS_GROUP_ADJACENT_REPORTS=0` and `FQ_MPS_GROUP_SWAP_REPORTS=0`
 after the trial environment is configured. The trial resets inherited
 MPS overrides. The optimization preserves split order and falls back
 to the original sequence if validation rejects any split.
+
+### Small bond cap regression and double precision
+
+The 28-case grid reuses the frozen random, QAOA and TFIM stress
+circuits plus the 10-site sweep with seed 4101. Each gate stream is
+held constant at caps 2 through 8. These cases overlap earlier suites
+and were used for tuning. Keep their results separate.
+
+Use one visible A800 with PyTorch, Triton and cuQuantum installed.
+Run the audits with CPU PyTorch, NumPy and mpmath. Add
+`--require-pass` to either audit for a nonzero status on a failed gate.
+Inspect the JSON even if this exits nonzero.
+
+```bash
+python -m benchmarks.mps_small_bonds results
+python -m benchmarks.mps_small_bonds_audit results > audit.json
+python -m benchmarks.mps_small_bonds matched --double
+python -m benchmarks.mps_small_bonds_audit matched --double > matched.json
+```
+
+The complex64 experiment compares the prior grouping policy (caps 6 and
+8 only) against automatic grouping in ABBA order. Each block has one
+validation call, one warmup and seven samples. Compare geometric means
+of the two block medians. Any per-case latency increase above 5% fails.
+Caps 6 and 8 are unchanged controls. The audit requires equality of
+validation sites and truncation records across all four blocks. The
+three cuTensorNet drivers run between the two middle blocks.
+
+The double experiment promotes the same gate values to complex128 on
+both backends. It rotates all four methods after validation and warmup,
+with seven timed calls each. For standalone local runs, set
+`FQ_MPS_AUTO=1` and `FQ_TRITON_MPS_JACOBI_DOUBLE=auto` with no gradients,
+complex128 storage and zero cutoff. This mode enables small balanced
+Jacobi splits for chains and diagonal endpoint cycles. Other remote
+patterns retain the library solver, which can cost more time. The
+automatic decision is limited to the current forward call. The explicit
+value `1` bypasses the topology check for diagnostics and has produced
+an inaccurate result on the random circuit at cap 5. Leave the option
+unset to keep the earlier double path. Sharded double dispatch is unchanged.
+
+Each precision uses fixed-cap zero-cutoff NetworkState MPS. A comparison
+requires the GESVD anchor and candidate to pass independent capped checks
+and the existing parity gates. Select the fastest qualified median.
+Missing comparisons preclude a full-suite speedup. Both reports are
+diagnostic and carry no historical certification or scaling credit.

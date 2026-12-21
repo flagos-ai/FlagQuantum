@@ -9,12 +9,14 @@ import torch
 
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
-from .controlled import structural_rank_enabled
+from .controlled import simple_pair_topology, structural_rank_enabled
 from .forward_plan import cap_may_bind
 from .local import run_local_mps
 from .models import MPSAdaptiveRunResult, MPSConfig, TruncatedGradient
 from .noisy import run_local_noisy_mps_trajectory
 from .state import MPSState, _balanced_forward
+from .svd_dispatch import _DOUBLE_JACOBI_SCOPE
+from .training_policy import _auto_enabled
 
 _TRUNCATED_GRADIENT_POLICIES = frozenset({"refuse", "projected_stop_subspace"})
 
@@ -112,6 +114,19 @@ def run_mps(
     mps._structural_rank = _balanced_forward(
         mps.config, mps._cap_may_bind
     ) and structural_rank_enabled(ir)
+    token = None
+    if (
+        mps.dtype == torch.complex128
+        and os.getenv("FQ_TRITON_MPS_JACOBI_DOUBLE") == "auto"
+    ):
+        token = _DOUBLE_JACOBI_SCOPE.set(
+            max_bond in range(2, 9)
+            and _balanced_forward(mps.config, mps._cap_may_bind)
+            and mps.bsz == 1
+            and _auto_enabled(mps.device)
+            and all(d == 1 for d in mps.bond_dims)
+            and simple_pair_topology(tuple(ir.instructions), ir.n_wires)
+        )
     try:
         return run_local_mps(
             ir,
@@ -122,6 +137,8 @@ def run_mps(
             spatial_bucket=spatial_bucket,
         )
     finally:
+        if token is not None:
+            _DOUBLE_JACOBI_SCOPE.reset(token)
         # A returned state may receive gates outside this circuit.
         mps._cap_may_bind = True
         mps._structural_rank = False

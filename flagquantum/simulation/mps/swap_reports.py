@@ -35,7 +35,11 @@ def _try_pair_run(
     cap = state.config.max_bond
     if cap is None or not route:
         return False
-    solve = _jacobi_launcher()
+    solve = (
+        _jacobi_launcher("complex128")
+        if state.dtype == torch.complex128
+        else _jacobi_launcher()
+    )
     sites: dict[int, torch.Tensor] = {}
     reports = []
     splits = []

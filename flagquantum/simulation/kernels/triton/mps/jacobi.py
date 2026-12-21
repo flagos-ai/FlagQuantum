@@ -149,9 +149,10 @@ def balanced_jacobi(
     """
     if (
         not x.is_cuda
-        or x.dtype != torch.complex64
+        or x.dtype not in (torch.complex64, torch.complex128)
         or x.requires_grad
         or x.ndim != 3
+        or (x.dtype == torch.complex128 and max(x.shape[-2:]) > 16)
         or x.shape[0] != 1
         or not 1 <= rank <= min(32, *x.shape[-2:])
         or (
