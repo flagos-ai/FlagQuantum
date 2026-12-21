@@ -479,3 +479,25 @@ def test_projection_modes_require_matching_cuda_streams(mode, key):
         scaling._check(row, scaling.CASES[0], 1, _single())
     with pytest.raises(ValueError, match=key):
         scaling._check(row, scaling.CASES[0], 1, row)
+
+
+@pytest.mark.parametrize("mode", [True, None, 1])
+def test_report_reuse_requires_consistent_fused_reports(mode):
+    row = dict(_single(), reuse_forward_reports=mode)
+    for baseline in (_single(), row):
+        with pytest.raises(ValueError, match="reuse_forward_reports"):
+            scaling._check(row, scaling.CASES[0], 1, baseline)
+
+
+@pytest.mark.parametrize(
+    ("calls", "hits"), [(9, 7), (10, 9), (10, -1), (10, True), (10.0, 8)]
+)
+def test_cold_report_decoder_counts(calls, hits):
+    rank = dict(report_decoder_calls=10, report_decoder_hits=8)
+    row = dict(samples_ms=[1] * 4, rank_ownership=[rank, rank.copy()])
+    scaling._check_report_decoder(row, 2, True)
+    with pytest.raises(ValueError, match="decoder"):
+        scaling._check_report_decoder(row, 2, False)
+    rank.update(report_decoder_calls=calls, report_decoder_hits=hits)
+    with pytest.raises(ValueError, match="decoder"):
+        scaling._check_report_decoder(row, 2, True)

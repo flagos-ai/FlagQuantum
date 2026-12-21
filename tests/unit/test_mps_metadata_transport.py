@@ -204,3 +204,79 @@ def test_fused_report_invalid_capacity(capacity):
         metadata_transport._gather_forward_report(
             torch.ones(2, dtype=torch.int64), [], capacity=capacity, contiguous=False
         )
+
+
+def test_fused_decoder_is_scoped_and_copies_mutable_fields():
+    payload = bytearray(b'[[4,7],96,[{"bond":0,"discarded_weight":1e-20},{}]]')
+    with metadata_transport._reuse_forward_reports() as outer:
+        first = outer.decode(0, payload)
+        first[0][0] = 99
+        first[2][0]["bond"] = 4
+        first[2].pop()
+        with metadata_transport._reuse_forward_reports() as nested:
+            assert nested.decode(0, payload) == json.loads(payload)
+            assert nested.hits == 0
+            assert metadata_transport._REPORT_DECODER.get() is nested
+        assert metadata_transport._REPORT_DECODER.get() is outer
+        second = outer.decode(0, payload)
+        second[2][1]["source"] = "new"
+        assert outer.decode(0, payload) == json.loads(payload)
+        assert outer.decode(1, payload) == json.loads(payload)
+        assert (outer.calls, outer.hits) == (4, 2)
+        payload[2] = ord("5")
+        assert outer.decode(0, payload)[0][0] == 5
+        assert outer.hits == 2
+    assert metadata_transport._REPORT_DECODER.get() is None
+    assert not outer._slots
+
+
+@pytest.mark.parametrize(
+    "rank,record",
+    [(32, {}), (0, {"key": []}), (0, {"key": {}}), (0, {"key": "x" * 65536})],
+)
+def test_fused_decoder_bypasses_nested_and_large_payloads(rank, record):
+    raw = bytearray(json.dumps([[1], 8, [record]]).encode())
+    with metadata_transport._reuse_forward_reports() as decoder:
+        for _ in range(2):
+            assert decoder.decode(rank, raw) == json.loads(raw)
+        assert decoder.hits == 0 and not decoder._slots
+
+
+def test_fused_decoder_does_not_hide_invalid_json_or_leak_scope():
+    with (
+        pytest.raises(json.JSONDecodeError),
+        metadata_transport._reuse_forward_reports() as decoder,
+    ):
+        decoder.decode(0, bytearray(b"[[1],8,[]]"))
+        decoder.decode(0, bytearray(b"[[1],8,[]!"))
+    assert metadata_transport._REPORT_DECODER.get() is None
+    assert not decoder._slots
+
+
+@pytest.mark.parametrize("capacity", [8, 512])
+def test_report_reuse_always_gathers_current_metric_bits_and_tail(
+    monkeypatch, capacity
+):
+    monkeypatch.setattr(metadata_transport.dist, "get_world_size", lambda: 1)
+    transfers = []
+
+    def gather(table, packet, *, contiguous):
+        assert contiguous
+        transfers.append(packet.numel())
+        table[0].copy_(packet)
+
+    monkeypatch.setattr(metadata_transport, "_gather_metadata_rows", gather)
+    with metadata_transport._reuse_forward_reports() as decoder:
+        for i, weight in enumerate((0.0, 0.0, -0.0, 1e-32, 1e-32)):
+            metrics = torch.tensor([i, 2**56 + i], dtype=torch.int64)
+            payload = [[2, 3], 64, [{"bond": 1, "discarded_weight": weight}]]
+            bits, records = metadata_transport._gather_forward_report(
+                metrics, payload, capacity=capacity, contiguous=True
+            )
+            assert torch.equal(bits[0], metrics)
+            assert json.dumps(records[0], sort_keys=True) == json.dumps(
+                payload, sort_keys=True
+            )
+            records[0][2][0].clear()
+        assert (decoder.calls, decoder.hits) == (5, 2)
+    assert len(transfers) == (10 if capacity == 8 else 5)

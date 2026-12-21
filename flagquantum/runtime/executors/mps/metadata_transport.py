@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import struct
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 import torch
@@ -12,6 +15,66 @@ import torch.distributed as dist
 from flagquantum.compute.local import resolve_platform_device
 
 from ...distributed.flagos_runtime import current_flagos_device
+
+
+class _ReportDecoder:
+    """Reuse decoding only after a full byte comparison, never across scopes.
+
+    A slot retains one payload (at most 64 KiB) and its private decoded
+    template. No more than 32 sources are cached. Nested mutable values
+    bypass the cache so every returned container belongs to its caller.
+    """
+
+    def __init__(self) -> None:
+        self._slots: dict[int, tuple[bytes, list[Any]]] = {}
+        self.hits = 0
+        self.calls = 0
+
+    def decode(self, rank: int, payload: bytearray) -> Any:
+        self.calls += 1
+        if not 0 <= rank < 32 or len(payload) > 65536:
+            return json.loads(payload)
+        cached = self._slots.get(rank)
+        if cached is not None and cached[0] == payload:
+            self.hits += 1
+            parsed = cached[1]
+        else:
+            parsed = json.loads(payload)
+            if not (
+                isinstance(parsed, list)
+                and len(parsed) == 3
+                and isinstance(parsed[0], list)
+                and all(type(width) is int for width in parsed[0])
+                and type(parsed[1]) is int
+                and isinstance(parsed[2], list)
+                and all(
+                    isinstance(record, dict)
+                    and all(
+                        not isinstance(value, (dict, list)) for value in record.values()
+                    )
+                    for record in parsed[2]
+                )
+            ):
+                return parsed
+            self._slots[rank] = (bytes(payload), parsed)
+        return [parsed[0].copy(), parsed[1], list(map(dict.copy, parsed[2]))]
+
+
+_REPORT_DECODER: ContextVar[_ReportDecoder | None] = ContextVar(
+    "mps_forward_report_decoder", default=None
+)
+
+
+@contextmanager
+def _reuse_forward_reports() -> Iterator[_ReportDecoder]:
+    """Scope an exact decoder to repeated forward calls on the same worker."""
+    decoder = _ReportDecoder()
+    token = _REPORT_DECODER.set(decoder)
+    try:
+        yield decoder
+    finally:
+        _REPORT_DECODER.reset(token)
+        decoder._slots.clear()
 
 
 def _collective_device() -> torch.device:
@@ -113,11 +176,14 @@ def _gather_forward_report(
         tail = bytearray(extra)
         tail[: max(0, len(encoded) - capacity)] = encoded[capacity:]
         remote, _ = gather(torch.frombuffer(tail, dtype=torch.uint8).to(metrics.device))
+    decoder = _REPORT_DECODER.get()
     reports = []
     for rank, length in enumerate(lengths):
         offset = rank * stride + start
         payload = data[offset : offset + min(length, capacity)]
         if length > capacity:
             payload.extend(remote[rank * extra : rank * extra + length - capacity])
-        reports.append(json.loads(payload))
+        reports.append(
+            json.loads(payload) if decoder is None else decoder.decode(rank, payload)
+        )
     return fields[:, :-1], tuple(reports)

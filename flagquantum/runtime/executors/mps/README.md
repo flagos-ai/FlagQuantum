@@ -760,3 +760,36 @@ complex64 state on one CUDA device per rank, physical dimension two and
 bond dimensions at most 64. Other shards retain the scalar checks.
 The recorded `grouped_residual` field describes the requested policy.
 All ranks and all sizes in a scaling series must request the same policy.
+
+### Repeated forward report decoding
+
+For repeated forward calls, add `--reuse-forward-reports` to
+`--planned-exchange --fused-report`. The measurement block starts cold,
+including its ordinary warmup. Senders still transmit every report, and
+receivers still gather fresh metric bits and reconstruct the entire
+payload including any overflow. Each receiver compares all payload bytes
+with the most recent eligible report from that source. A match saves JSON
+decoding. No circuit result, tensor, error budget decision or collective
+is reused. A changed payload gets decoded normally.
+
+Each rank retains at most 32 source slots. A slot holds at most 64 KiB of
+encoded data plus its private decoded template. Only lists of integer
+widths, an integer footprint and flat records qualify. Returned widths,
+record lists and individual dictionaries are fresh, including relocated
+boundary placeholders. The scope releases its slots on normal or exceptional
+exit. `rank_ownership` records `report_decoder_calls` and
+`report_decoder_hits`, including the warmup. A run without the optimization
+reports zero for both. The single-rank fast path has no peer reports.
+
+For a CPU smoke test with two workers, run
+
+```bash
+torchrun --standalone --nproc-per-node=2 -m benchmarks.mps_sharded_forward \
+  --device cpu --cases ghz-64-1-2-302 brickwork-32-14-16-302 \
+  --planned-exchange --fused-report --reuse-forward-reports \
+  --repeats 4 --output reports.json
+```
+
+Check `passed` on each row and expect ten decode calls per worker.
+Eight hits are possible when the payloads repeat exactly. A positive hit
+count alone does not establish faster execution or lower tail latency.

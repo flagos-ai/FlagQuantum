@@ -42,7 +42,11 @@ from flagquantum.runtime.executors.mps.forward import (
     execute_torch_distributed_mps_forward,
     gather_mps_for_validation,
 )
-from flagquantum.runtime.executors.mps.metadata_transport import all_gather_json
+from flagquantum.runtime.executors.mps.metadata_transport import (
+    _REPORT_DECODER,
+    _reuse_forward_reports,
+    all_gather_json,
+)
 from flagquantum.runtime.executors.mps.state import (
     gate_aligned_cost_aware_mps_ownership,
     initial_mps_ownership,
@@ -432,6 +436,13 @@ def measure(
     # Establish both directions on every cut before ranks diverge into
     # circuit-specific ordering. Record setup separately from steady state.
     setup = warmup_mps_neighbor_communicators(device) if stream_ordered else 0.0
+    decoder = _REPORT_DECODER.get()
+    if decoder is not None and (
+        decoder.calls
+        or not _opt_in_environment_flag("FQ_MPS_FUSED_REPORT")
+        or not _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
+    ):
+        raise ValueError("Report reuse needs a fresh scope with fused planned exchange")
     original = gates_for(case)
     source = make_circuit(case, original, device)
     centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
@@ -542,6 +553,8 @@ def measure(
                 rank=state.rank,
                 **_rank_identity(device),
                 samples_ms=rank_samples,
+                report_decoder_calls=decoder.calls if decoder else 0,
+                report_decoder_hits=decoder.hits if decoder else 0,
                 chain_replays=chain_replays() - replay_start,
                 host_phases_ms=phases,
                 neighbor_setup_seconds=setup,
@@ -691,6 +704,7 @@ def measure(
             projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             batch_single_eigh=_opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
             grouped_residual=_opt_in_environment_flag("FQ_MPS_GROUPED_RESIDUAL"),
+            reuse_forward_reports=decoder is not None,
             fused_report=_opt_in_environment_flag("FQ_MPS_FUSED_REPORT"),
             refine_projection=_opt_in_environment_flag("FQ_MPS_REFINE_PROJECTION"),
             packed_sites=_opt_in_environment_flag("FQ_MPS_PACKED_SITES"),
@@ -971,6 +985,11 @@ def main() -> None:
         help="Batch canonical residual Gram matrices by orientation and shape on CUDA.",
     )
     parser.add_argument(
+        "--reuse-forward-reports",
+        action="store_true",
+        help="Reuse exact fused report decoding within each measurement block.",
+    )
+    parser.add_argument(
         "--fused-report",
         action="store_true",
         help="Gather canonical metrics and forward reports together.",
@@ -1187,6 +1206,8 @@ def main() -> None:
         if args.device != "cuda":
             parser.error("--grouped-residual requires CUDA")
         os.environ["FQ_MPS_GROUPED_RESIDUAL"] = "1"
+    if args.reuse_forward_reports and not args.fused_report:
+        parser.error("--reuse-forward-reports requires --fused-report")
     if args.fused_report:
         os.environ["FQ_MPS_FUSED_REPORT"] = "1"
     if args.planned_exchange:
@@ -1362,6 +1383,8 @@ def main() -> None:
                     modes["batch_single_eigh"] = True
                 if args.grouped_residual:
                     modes["grouped_residual"] = True
+                if args.reuse_forward_reports:
+                    modes["reuse_forward_reports"] = True
                 if args.fused_report:
                     modes["fused_report"] = True
                 if args.refine_projection:
@@ -1444,24 +1467,29 @@ def main() -> None:
                     os.environ["FQ_MPS_" + comparison[0].upper()] = (
                         "1" if index in (1, 2) else "0"
                     )
-                row = measure(
-                    case,
-                    device,
-                    args.repeats,
-                    weighted=args.weighted,
-                    waves=args.waves,
-                    overlap=args.overlap,
-                    inward=args.inward,
-                    stream_ordered=args.stream_ordered,
-                    check_cuquantum=args.check_cuquantum,
-                    balanced_reference=args.balanced_reference,
-                    exact_controls=args.exact_controls,
-                    cost_floor=floor,
-                    stagger_cuts=args.stagger_cuts,
-                    saturated_cuts=args.saturated_cuts,
-                    outward_splits=args.outward_splits,
-                    edge_sites=edge,
-                )
+                with (
+                    _reuse_forward_reports()
+                    if args.reuse_forward_reports
+                    else nullcontext()
+                ):
+                    row = measure(
+                        case,
+                        device,
+                        args.repeats,
+                        weighted=args.weighted,
+                        waves=args.waves,
+                        overlap=args.overlap,
+                        inward=args.inward,
+                        stream_ordered=args.stream_ordered,
+                        check_cuquantum=args.check_cuquantum,
+                        balanced_reference=args.balanced_reference,
+                        exact_controls=args.exact_controls,
+                        cost_floor=floor,
+                        stagger_cuts=args.stagger_cuts,
+                        saturated_cuts=args.saturated_cuts,
+                        outward_splits=args.outward_splits,
+                        edge_sites=edge,
+                    )
                 if len(levels) > 1:
                     with _validation_phase():
                         if row is not None:

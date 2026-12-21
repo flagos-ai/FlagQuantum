@@ -350,6 +350,21 @@ def _check_projection_policy(row: Row, case: Case) -> None:
         raise ValueError("Inconsistent partial_projection policy")
 
 
+def _check_report_decoder(row: Row, world: int, reuse: bool) -> None:
+    """Require a cold scope and account for each source on every forward."""
+    expected = world * (len(row["samples_ms"]) + 1) if reuse and world > 1 else 0
+    for rank in row["rank_ownership"]:
+        calls = rank.get("report_decoder_calls", 0)
+        hits = rank.get("report_decoder_hits", 0)
+        if (
+            type(calls) is not int
+            or calls != expected
+            or type(hits) is not int
+            or not 0 <= hits <= max(0, expected - world)
+        ):
+            raise ValueError("Inconsistent MPS report decoder counts")
+
+
 def _check(
     row: Row,
     case: Case,
@@ -560,6 +575,14 @@ def _check(
         or (fused and not planned)
     ):
         raise ValueError("Mismatched or unsupported fused_report")
+    reuse = row.get("reuse_forward_reports", False)
+    if (
+        type(reuse) is not bool
+        or reuse is not baseline.get("reuse_forward_reports", False)
+        or (reuse and not fused)
+    ):
+        raise ValueError("Mismatched or unsupported reuse_forward_reports")
+    _check_report_decoder(row, world, reuse)
     stagger = row.get("stagger_cuts", False)
     if type(stagger) is not bool or stagger is not baseline.get("stagger_cuts", False):
         raise ValueError("Mismatched stagger_cuts")
@@ -805,6 +828,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "projection_graphs",
         "batch_single_eigh",
         "grouped_residual",
+        "reuse_forward_reports",
         "fused_report",
         "refine_projection",
         "narrow_jacobi",
