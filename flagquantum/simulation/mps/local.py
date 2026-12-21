@@ -473,7 +473,7 @@ def _apply_spatial_one_sites(
 def _group_adjacent_enabled(mps: MPSState) -> bool:
     """Restrict deferred reports to the measured short-bond Jacobi path."""
     return (
-        mps.config.max_bond == 8
+        mps.config.max_bond in (6, 8)
         and mps.device.type == "cuda"
         and mps.dtype == torch.complex64
         and mps.bsz == 1

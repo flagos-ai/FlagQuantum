@@ -255,6 +255,7 @@ def run_cuquantum(
     check: bool,
     *,
     initial: Sites | None = None,
+    abs_cutoff: float | None = None,
 ) -> tuple[float, Sites]:
     """Compute NetworkState MPS on visible device zero from prebuilt gates."""
     from cuquantum import tensornet
@@ -275,7 +276,7 @@ def run_cuquantum(
             max_extent=case.cap,
             algorithm=name,
             canonical_center=None,
-            abs_cutoff=None,
+            abs_cutoff=abs_cutoff,
             rel_cutoff=None,
             discarded_weight_cutoff=None,
         ),

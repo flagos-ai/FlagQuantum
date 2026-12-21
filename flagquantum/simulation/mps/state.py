@@ -1322,7 +1322,7 @@ class MPSState(MPSPlanningMixin):
             and not self._structural_rank
             and _balanced_forward(self.config, self._cap_may_bind)
             and (
-                (self.config.max_bond == 8 and _auto_enabled(self.device))
+                (self.config.max_bond in (6, 8) and _auto_enabled(self.device))
                 if os.getenv("FQ_MPS_GROUP_SWAP_REPORTS", "auto") == "auto"
                 else _opt_in_environment_flag("FQ_MPS_GROUP_SWAP_REPORTS")
             )

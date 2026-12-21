@@ -1041,3 +1041,47 @@ count and received bytes against the ownership data for all 28 passes.
 The API counters establish calls at the wrapper boundary only. They do
 not identify which underlying network plugin or hardware path FlagCX
 used. These diagnostics cannot certify scaling or change the default.
+
+### Fixed-cap QAOA validation
+
+Run the following on one visible GPU with cuQuantum, Triton and PyTorch.
+The audit needs PyTorch, NumPy and mpmath on CPU.
+
+```bash
+python -m benchmarks.mps_ring_trial results
+python -m benchmarks.mps_ring_audit results > audit.json
+```
+
+The original stress case is a separate control. The 12 new frozen
+circuits pair bond caps 6 and 8 at depth 4, widths 8, 10 and 12, and
+seeds 8121 and 8122. Each pair reuses identical complex64 gate bytes.
+The CPU audit rebuilds each balanced trajectory at 50 and 90 decimal
+digits and checks convergence. It also computes the dense untruncated
+state to expose physical truncation error. All output snapshots come
+from a validation call before one warmup and seven timed repetitions.
+Timings rotate through every method, including ineligible methods.
+Only eligible methods enter ratios. Report failures with the run.
+
+Each protocol independently requires its own GESVD anchor, the existing
+fidelity and squared norm gates, and the fastest qualifying median of
+GESVD, GESVDJ and GESVDP. FlagQuantum always uses the original cap and
+zero cutoff. The fixed NetworkState MPS baseline has no extra cutoff.
+The absolute diagnostic uses one NetworkState at the same cap with
+an absolute SVD cutoff of 1e-5 selected from the earlier control study.
+The cycle diagnostic uses cap 4 through the first diagonal closure and
+then the original cap, with no extra cutoff. The two diagnostics cannot
+replace a failed fixed baseline. Incomplete protocols have no pooled
+speedup. A complete geometric mean covers only the new cap pairs.
+
+Time synchronized run_mps and compute_output_state calls. The cycle
+diagnostic adds both compute times and excludes intermediate copying,
+state handoff and second network setup. Input preparation, reference
+evaluation, validation and snapshots are outside all timed calls.
+
+For balanced no-grad complex64 A800 forwards with automatic Jacobi
+dispatch, deferred validation of adjacent and routing splits now covers
+bond caps 6 and 8. To disable the optimization for an ablation, set both
+`FQ_MPS_GROUP_ADJACENT_REPORTS=0` and `FQ_MPS_GROUP_SWAP_REPORTS=0`
+after the trial environment is configured. The trial resets inherited
+MPS overrides. The optimization preserves split order and falls back
+to the original sequence if validation rejects any split.
