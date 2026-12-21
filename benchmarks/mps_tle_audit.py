@@ -1,6 +1,6 @@
 """Audit MPS peer exchange experiments without importing FlagTree."""
 
-from math import isfinite
+from math import fsum, isfinite
 from statistics import median
 from typing import Any
 
@@ -261,7 +261,7 @@ def check_receive_stream(rows: list[dict[str, Any]]) -> list[int]:
 
 
 def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    """Verify both seeds and report the slowest-rank median and nearest-rank P90."""
+    """Verify both seeds and compare latency, tails and total slowest-rank time."""
     from statistics import geometric_mean
 
     _require(len(rows) in (6, 8, 16))
@@ -276,6 +276,7 @@ def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 median_ms=median(samples),
                 p90_ms=samples[24],
                 max_ms=samples[-1],
+                total_ms=fsum(samples),
             )
         )
 
@@ -315,6 +316,8 @@ def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
         blocks=blocks,
         **effects("median_ms"),
         p90=effects("p90_ms"),
+        worst=effects("max_ms"),
+        total=effects("total_ms"),
         diagnostic_only=True,
     )
 

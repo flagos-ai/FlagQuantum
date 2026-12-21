@@ -1074,8 +1074,11 @@ Use the same audit command. A speedup above one favors the candidate.
 `deferred_flagcx_incremental_speedup` holds local deferred writes fixed.
 `deferred_vs_push_with_flagcx` holds cross-host FlagCX fixed.
 `deferred_interaction_ratio` divides the incremental FlagCX speedup with
-deferred writes by its speedup with local NCCL. The P90 section uses the
-same ratios on per-block P90s. These trials use the existing receive stream
+deferred writes by its speedup with local NCCL. The p90, worst and total sections use the
+same ratios on each block's nearest-rank P90, maximum and sum of the 27
+slowest-rank times, respectively. A ratio below one indicates a slowdown
+for a direct comparison. Inspect the individual blocks for seed effects.
+The sum excludes warmup and does not measure process launch time. These trials use the existing receive stream
 and measure transport policies without changing the contraction kernels.
 
 ### Fixed-cap QAOA validation

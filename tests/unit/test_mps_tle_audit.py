@@ -611,3 +611,19 @@ def test_write_bridge_rejects_incomplete_evidence(change):
         rows[-1]["bridge_writes"] = False
     with pytest.raises(ValueError):
         check_flagcx_bridge(rows)
+
+
+def test_bridge_slow_rank_spike_changes_total_without_changing_p90():
+    from benchmarks.mps_tle_audit import check_flagcx_bridge
+
+    rows = _write_rows()
+    # Only one worker stalls in the first seed's deferred FlagCX block.
+    rows[6]["samples_ms"][-1] = 909
+    rows[6]["rank_ownership"][1]["samples_ms"][-1] = 909
+    report = check_flagcx_bridge(rows)
+    key = "deferred_combined_speedup"
+    assert report[key] > 3
+    assert report["p90"][key] == pytest.approx(1)
+    assert report["blocks"][6]["total_ms"] == 975
+    assert report["total"][key] == pytest.approx(219 / (975 * 99) ** 0.5)
+    assert report["worst"][key] == pytest.approx((9 / 909) ** 0.5)
