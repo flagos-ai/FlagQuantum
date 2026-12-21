@@ -10,6 +10,7 @@ import torch
 
 from .dual_graph import GraphReport, _inputs
 from .models import MPSConfig, MPSTruncationRecord
+from .precision_frames import candidate, parity_gates
 from .precision_guard import _host_gates, _probe, _shadow, _simulate, run_guarded_mps
 from .precision_prefix import Gate
 from .state import MPSState
@@ -60,10 +61,19 @@ class ShortForward:
             raise ValueError("Circuit topology or device changed")
         host = _host_gates(gates)
         try:
-            state = _host_forward(host, n, self._cap)
-            shifted = [(w, m * (0.6 + 0.8j)) for w, m in host]
+            # A phase perturbation in the original basis can reproduce the
+            # same roundoff-induced mixing of parity sectors in both runs.
+            # Preserve the disconnected support on the strict trajectory.
+            parity = parity_gates(n, host)
+            if parity is None:
+                state = _host_forward(host, n, self._cap)
+                sequence = host
+            else:
+                state = candidate(n, parity, self._cap, schmidt=False)
+                sequence = parity
+            shifted = [(w, m * (0.6 + 0.8j)) for w, m in sequence]
             shadow = _shadow(shifted, n, self._cap)
-            diff, norm = _probe(host, state, self._cap, shadow)
+            diff, norm = _probe(sequence, state, self._cap, shadow)
             if not math.isfinite(diff) or not math.isfinite(norm):
                 raise ArithmeticError("Invalid overlap")
         except (ArithmeticError, np.linalg.LinAlgError):

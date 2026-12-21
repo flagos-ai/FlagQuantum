@@ -65,3 +65,38 @@ def test_retry(inputs, monkeypatch, diff, reason):
 def test_reject_grad():
     with torch.enable_grad(), pytest.raises(ValueError, match="no_grad"):
         sf.ShortForward(None, 2)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda:0"])
+@torch.no_grad()
+def test_qaoa_cap_three_against_independent_reference(monkeypatch, device):
+    """An unframed phase check can accept two wrong truncations together."""
+    if device != "cpu" and not torch.cuda.is_available():
+        pytest.skip("Requires CUDA")
+    import flagquantum as fq
+    from benchmarks.mps_forward_parity import fidelity, inner
+    from benchmarks.mps_layer_parity import reference
+    from benchmarks.mps_mutable_forward import GRID, PAIRS, variants
+
+    source, case = next(
+        (s, c) for s, c in PAIRS + GRID if c.name == "qaoa-12-5-3-123"
+    )
+    inputs = variants(source)
+    target, _ = reference(case, inputs[0])
+    assert target is not None
+    if device == "cpu":
+        # Bypass only the CUDA input restriction for the host calculation.
+        monkeypatch.setattr(sf, "_inputs", lambda x, cap: (case.wires, current))
+    for index, current in enumerate(inputs):
+        circuit = fq.Circuit(
+            case.wires, device=torch.device(device), dtype=torch.complex128
+        )
+        for wires, op in current:
+            circuit.any(*wires, matrix=op.cdouble().to(device), name="prebuilt")
+        if not index:
+            plan = sf.ShortForward(circuit, case.cap)
+        state, _ = plan(circuit)
+        sites = [a[0].cpu() for a in state.tensors]
+        ref = [x.conj_physical() for x in target] if index else target
+        assert abs(1 - fidelity(sites, ref)) <= 1e-5
+        assert abs(inner(sites, sites).real - inner(ref, ref).real) <= 1e-4
