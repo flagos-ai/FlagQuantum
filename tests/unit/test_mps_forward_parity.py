@@ -345,6 +345,15 @@ def test_network_state_device_selection(monkeypatch, explicit_execution):
                 assert "execution" not in kwargs
                 assert kwargs["options"].device_id == 0
 
+        def set_initial_mps(self, sites):
+            assert [tuple(site.shape) for site in sites] == [
+                (2, 2),
+                (2, 2, 2),
+                (2, 2, 2),
+                (2, 2),
+            ]
+            events.append("initial")
+
         def compute_output_state(self):
             events.append("compute")
             return []
@@ -364,3 +373,12 @@ def test_network_state_device_selection(monkeypatch, explicit_execution):
     monkeypatch.setattr(parity, "stamp", lambda: 0.0)
     parity.run_cuquantum(Case("ghz", 4, 1, 2), [], "gesvd", False)
     assert events == ["compute", "free"]
+    events.clear()
+    sites = [
+        torch.zeros(1, 2, 2),
+        torch.zeros(2, 2, 2),
+        torch.zeros(2, 2, 2),
+        torch.zeros(2, 2, 1),
+    ]
+    parity.run_cuquantum(Case("ghz", 4, 1, 2), [], "gesvd", False, initial=sites)
+    assert events == ["initial", "compute", "free"]

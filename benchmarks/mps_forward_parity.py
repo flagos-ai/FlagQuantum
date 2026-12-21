@@ -218,7 +218,12 @@ def stamp() -> float:
 
 @torch.no_grad()
 def run_cuquantum(
-    case: Case, operands: list[tuple[list[int], torch.Tensor]], name: str, check: bool
+    case: Case,
+    operands: list[tuple[list[int], torch.Tensor]],
+    name: str,
+    check: bool,
+    *,
+    initial: Sites | None = None,
 ) -> tuple[float, Sites]:
     """Compute NetworkState MPS on visible device zero from prebuilt gates."""
     from cuquantum import tensornet
@@ -247,6 +252,10 @@ def run_cuquantum(
         **execution,
     )
     try:
+        if initial is not None:
+            network.set_initial_mps(
+                [initial[0].squeeze(0), *initial[1:-1], initial[-1].squeeze(-1)]
+            )
         for targets, matrix in operands:
             network.apply_tensor_operator(targets, matrix, unitary=True, gradient=False)
         start = stamp()

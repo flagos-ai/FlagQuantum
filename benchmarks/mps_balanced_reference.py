@@ -7,7 +7,7 @@ a fixed bond cap. It does not replace any accuracy or performance gate.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import numpy as np
 import torch
@@ -68,7 +68,11 @@ def balanced_norm2(case: Case, gates: Sequence[Gate]) -> float:
 
 
 def capped_sites(
-    case: Case, gates: Sequence[Gate], *, digits: int | None = None
+    case: Case,
+    gates: Sequence[Gate],
+    *,
+    digits: int | None = None,
+    observe: Callable[[int, Sites], None] | None = None,
 ) -> Sites:
     """Independent balanced trajectory including each centered routing SWAP.
 
@@ -77,6 +81,8 @@ def capped_sites(
     uses the same cap, including the swaps that restore the original order.
     """
     if case.family == "brickwork":
+        if observe is not None:
+            raise ValueError("Brickwork does not support prefix traces")
         if digits is not None:
             raise ValueError("Brickwork uses the specialized complex128 reference")
         return balanced_sites(case, gates)
@@ -127,7 +133,12 @@ def capped_sites(
         sites[i] = (u[:, :r] * scale).reshape(a, 2, r)
         sites[i + 1] = (scale[:, None] * vh[:r]).reshape(r, 2, b)
 
-    for wires, gate in gates:
+    def snapshot() -> Sites:
+        return [
+            torch.from_numpy(site.astype(np.complex128, copy=True)) for site in sites
+        ]
+
+    for index, (wires, gate) in enumerate(gates, 1):
         if (
             len(wires) not in (1, 2)
             or len(set(wires)) != len(wires)
@@ -145,16 +156,18 @@ def capped_sites(
         if len(wires) == 1:
             i = wires[0]
             sites[i] = matrix @ sites[i]
-            continue
-        left, right = sorted(wires)
-        middle = (left + right) // 2
-        route = [*range(left, middle), *range(right - 1, middle, -1)]
-        for i in route:
-            apply(i, swap)
-        apply(middle, matrix if wires[0] == left else swap @ matrix @ swap)
-        for i in reversed(route):
-            apply(i, swap)
-    return [torch.from_numpy(site.astype(np.complex128, copy=False)) for site in sites]
+        else:
+            left, right = sorted(wires)
+            middle = (left + right) // 2
+            route = [*range(left, middle), *range(right - 1, middle, -1)]
+            for i in route:
+                apply(i, swap)
+            apply(middle, matrix if wires[0] == left else swap @ matrix @ swap)
+            for i in reversed(route):
+                apply(i, swap)
+        if observe is not None:
+            observe(index, snapshot())
+    return snapshot()
 
 
 def checked_sites(case: Case, gates: Sequence[Gate]) -> Sites:
