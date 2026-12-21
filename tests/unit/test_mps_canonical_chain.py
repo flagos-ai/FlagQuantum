@@ -100,7 +100,8 @@ def test_runs_respect_incoming_edges_and_center(
     order = range(12, 1, -1) if right else range(11)
     seen = []
 
-    def attempt(sites: list[torch.Tensor], *, right: bool):
+    def attempt(sites: list[torch.Tensor], *, right: bool, checks=None):
+        assert checks is None
         seen.append((len(sites), right))
         return None if reject else (tuple(sites), torch.eye(64).unsqueeze(0))
 

@@ -645,6 +645,7 @@ def measure(
                 "FQ_MPS_CONTROLLED_PROJECTION"
             ),
             fast_sweep=_opt_in_environment_flag("FQ_MPS_FAST_SWEEP"),
+            deferred_sweep=_opt_in_environment_flag("FQ_MPS_DEFERRED_SWEEP"),
             long_sweep=_opt_in_environment_flag("FQ_MPS_LONG_SWEEP"),
             compact_gates=_opt_in_environment_flag("FQ_MPS_COMPACT_GATES"),
             edge_graphs=_opt_in_environment_flag("FQ_MPS_EDGE_GRAPHS"),
@@ -770,6 +771,16 @@ def main() -> None:
         "--fast-sweep",
         action="store_true",
         help="Batch prefix factorizations and pass square edges inward.",
+    )
+    selection.add_argument(
+        "--compare-deferred-sweep",
+        action="store_true",
+        help="Compare immediate and collective sweep validation on the fixed suite.",
+    )
+    parser.add_argument(
+        "--deferred-sweep",
+        action="store_true",
+        help="Validate provisional sweep groups in the existing rank report.",
     )
     selection.add_argument(
         "--compare-long-sweep",
@@ -952,6 +963,7 @@ def main() -> None:
             "compact",
         ),
         (args.compare_fast_sweep, "fast_sweep", "serial", "prefix"),
+        (args.compare_deferred_sweep, "deferred_sweep", "immediate", "deferred"),
         (args.compare_long_sweep, "long_sweep", "eight", "twelve"),
         (args.compare_compact_gates, "compact_gates", "wide", "reduced"),
         (args.compare_edge_graphs, "edge_graphs", "eager", "captured"),
@@ -1063,6 +1075,10 @@ def main() -> None:
         parser.error("Fast sweep requires --chain-graphs")
     if args.fast_sweep:
         os.environ["FQ_MPS_FAST_SWEEP"] = "1"
+    if (args.deferred_sweep or args.compare_deferred_sweep) and not args.fast_sweep:
+        parser.error("--deferred-sweep requires --fast-sweep")
+    if args.deferred_sweep:
+        os.environ["FQ_MPS_DEFERRED_SWEEP"] = "1"
     if (args.long_sweep or args.compare_long_sweep) and not args.fast_sweep:
         parser.error("--long-sweep requires --fast-sweep")
     if args.long_sweep:
@@ -1164,6 +1180,8 @@ def main() -> None:
                     modes["controlled_projection"] = True
                 if args.fast_sweep:
                     modes["fast_sweep"] = True
+                if args.deferred_sweep:
+                    modes["deferred_sweep"] = True
                 if args.long_sweep:
                     modes["long_sweep"] = True
                 if args.compact_gates:

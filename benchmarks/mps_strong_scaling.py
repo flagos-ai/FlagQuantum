@@ -390,6 +390,13 @@ def _check(
         or (fast_sweep and (cpu_diagnostic or not row.get("chain_graphs")))
     ):
         raise ValueError("Mismatched or unsupported fast_sweep")
+    deferred_sweep = row.get("deferred_sweep", False)
+    if (
+        type(deferred_sweep) is not bool
+        or deferred_sweep is not baseline.get("deferred_sweep", False)
+        or (deferred_sweep and (cpu_diagnostic or not row.get("fast_sweep")))
+    ):
+        raise ValueError("Mismatched or unsupported deferred_sweep")
     long_sweep = row.get("long_sweep", False)
     if (
         type(long_sweep) is not bool
@@ -679,6 +686,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "narrow_jacobi",
         "controlled_projection",
         "fast_sweep",
+        "deferred_sweep",
         "long_sweep",
         "compact_gates",
         "edge_graphs",

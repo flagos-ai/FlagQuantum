@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.distributed as dist
 
+from ....simulation.kernels.dispatch import _opt_in_environment_flag
 from ....simulation.mps.canonical_chain import (
     chain_enabled,
     chain_limit,
@@ -126,7 +127,10 @@ def _right_step(
 
 
 def _steps(
-    state: RankOwnedMPSState, wires: range, enabled: bool
+    state: RankOwnedMPSState,
+    wires: range,
+    enabled: bool,
+    checks: list[torch.Tensor] | None = None,
 ) -> Iterator[tuple[int, tuple[torch.Tensor, torch.Tensor] | None, int]]:
     """Factor only local runs, after the preceding transfer has been consumed."""
     local = state.local_tensors
@@ -152,7 +156,9 @@ def _steps(
             run.append(wire)
         size = max(1, len(run))
         result = (
-            try_canonical_chain([local[w] for w in run], right=wires.step < 0)
+            try_canonical_chain(
+                [local[w] for w in run], right=wires.step < 0, checks=checks
+            )
             if size >= 2
             else None
         )
@@ -181,12 +187,86 @@ def canonicalize_rank_owned_mps(
 ) -> MPSCanonicalizationMetrics:
     """Move a sharded MPS center using local QR and boundary transfer matrices."""
 
+    # This is a collective policy. Ranks with no eligible groups must also
+    # participate in the decision and retain their original shard.
+    deferred = (
+        inward
+        and plan is not None
+        and not local_only
+        and state.world_size > 1
+        and _opt_in_environment_flag("FQ_MPS_DEFERRED_SWEEP")
+        and fast_sweep_enabled()
+        and chain_enabled(_reference(state))
+    )
+    original = state.local_tensors.copy() if deferred else None
+    first = _canonicalize_once(
+        state,
+        center=center,
+        inward=inward,
+        plan=plan,
+        local_only=local_only,
+        gather_metrics=gather_metrics,
+        phase_observer=phase_observer,
+        checks=[] if deferred else None,
+    )
+    if original is None or first.residual >= 0:
+        return first
+    # Steps assign new tensors and never write through the saved references.
+    # A second gather replaces the first fused report on every rank.
+    state.local_tensors.update(original)
+    original.clear()
+    retry = _canonicalize_once(
+        state,
+        center=center,
+        inward=inward,
+        plan=plan,
+        local_only=False,
+        gather_metrics=gather_metrics,
+        phase_observer=None,
+        checks=None,
+    )
+    return replace(
+        retry,
+        messages_by_rank=tuple(
+            a + b
+            for a, b in zip(first.messages_by_rank, retry.messages_by_rank, strict=True)
+        ),
+        bytes_by_rank=tuple(
+            a + b for a, b in zip(first.bytes_by_rank, retry.bytes_by_rank, strict=True)
+        ),
+        temporary_bytes_by_rank=tuple(
+            max(a, b)
+            for a, b in zip(
+                first.temporary_bytes_by_rank,
+                retry.temporary_bytes_by_rank,
+                strict=True,
+            )
+        ),
+    )
+
+
+def _canonicalize_once(
+    state: RankOwnedMPSState,
+    *,
+    center: int | None,
+    inward: bool,
+    plan: ForwardExchange | None,
+    local_only: bool,
+    gather_metrics: Callable[[torch.Tensor], torch.Tensor] | None,
+    phase_observer: Callable[[str], None] | None,
+    checks: list[torch.Tensor] | None,
+) -> MPSCanonicalizationMetrics:
     if local_only and state.world_size != 1:
         raise ValueError("Local canonical metrics require a single rank")
     target = state.n_qubits - 1 if center is None else int(center)
     if not 0 <= target < state.n_qubits:
         raise ValueError(f"canonical center must be in [0, {state.n_qubits - 1}]")
     local_messages = local_bytes = local_temporary = 0
+    retained = (
+        sum(tensor_nbytes(x) for x in state.local_tensors.values())
+        if checks is not None
+        else 0
+    )
     # An inward sweep never touches the far side of the center. Ranks
     # there can immediately start the opposite sweep. Only the center
     # consumes both transfers, in deterministic left-then-right order.
@@ -196,7 +276,7 @@ def canonicalize_rank_owned_mps(
     first, last = min(state.local_tensors), max(state.local_tensors)
     grouped = inward and plan is not None and chain_enabled(_reference(state))
     left_wires = range(max(0, first - 1), min(last + 1, left_stop))
-    for wire, ready, extra in _steps(state, left_wires, grouped):
+    for wire, ready, extra in _steps(state, left_wires, grouped, checks):
         messages, byte_count, temporary = _left_step(
             state,
             wire,
@@ -207,7 +287,7 @@ def canonicalize_rank_owned_mps(
         local_bytes += byte_count
         local_temporary = max(local_temporary, temporary + extra)
     right_wires = range(min(state.n_qubits - 1, last + 1), max(first - 1, target), -1)
-    for wire, ready, extra in _steps(state, right_wires, grouped):
+    for wire, ready, extra in _steps(state, right_wires, grouped, checks):
         messages, byte_count, temporary = _right_step(
             state,
             wire,
@@ -245,10 +325,18 @@ def canonicalize_rank_owned_mps(
             else torch.zeros(state.bsz, dtype=torch.float64, device=device)
         )
         local_bytes += (4 + state.bsz) * 8
+        local_temporary += retained
+        if checks:
+            # Residuals are nonnegative. Reserve -1 in the existing report
+            # to request an all-rank retry without an extra collective.
+            residual = torch.where(torch.stack(checks).all(), residual, -1.0)
+        # Every rank sends at least one message. Its sign advertises the
+        # trial so a mixed configuration fails before any rank can retry.
+        messages = local_messages + 1
         scalar = torch.ones((), dtype=torch.int64, device=device)
         counters = torch.stack(
             (
-                scalar * (local_messages + 1),
+                scalar * (-messages if checks is not None else messages),
                 scalar * local_bytes,
                 scalar * local_temporary,
             )
@@ -268,11 +356,15 @@ def canonicalize_rank_owned_mps(
             )
             results = blocks.cpu()
         values = results[:, 3:].view(torch.float64)
+        counts = results[:, 0].tolist()
+        if any((count < 0) != (checks is not None) for count in counts):
+            raise RuntimeError("Inconsistent deferred MPS sweep across ranks")
+        rejected = checks is not None and bool((values[:, 0] < 0).any())
         return MPSCanonicalizationMetrics(
             center=target,
-            residual=float(values[:, 0].amax()),
+            residual=-1.0 if rejected else float(values[:, 0].amax()),
             state_norms=tuple(values[center_owner, 1:].tolist()),
-            messages_by_rank=tuple(results[:, 0].tolist()),
+            messages_by_rank=tuple(abs(count) for count in counts),
             bytes_by_rank=tuple(results[:, 1].tolist()),
             temporary_bytes_by_rank=tuple(results[:, 2].tolist()),
         )

@@ -188,6 +188,28 @@ chain graphs when calling the executor directly. The default is off.
 Use `--compare-long-sweep` with `--fast-sweep` to measure this change
 alone. Only one comparison switch may be active at a time.
 
+Use `--deferred-sweep` with `--fast-sweep` to defer replay validation in
+a planned inward multi-rank sweep. Direct callers set
+`FQ_MPS_DEFERRED_SWEEP=1` consistently on all ranks. The policy defaults
+to off. For the fixed suite, `--compare-deferred-sweep` alternates
+`immediate` and `deferred` with the same fast sweep settings. Single-rank
+execution retains immediate checks.
+
+Each rank keeps the original local tensor references through the metric
+gather. Sweep steps replace tensors without modifying their storage.
+Every replay retains a private validity bit. Invalid results are masked
+to zero on device before transfer. All provisional outputs are discarded
+if any rank reports failure. The existing packed report uses the sign of
+the positive message count to detect inconsistent modes and a negative
+residual to request a retry. No extra collective is needed on success.
+
+A retry restores every shard, repeats the sweep with immediate checks
+and replaces the gathered report. The returned metrics count communication
+from both attempts. Temporary storage includes the original shard during
+the trial. A retry contributes to the time after the first sweep mark and
+fails the benchmark's single-pass communication gate. Compare end-to-end
+latency because device waits can move from the sweep to the report.
+
 The benchmark reports the requested mode as `chain_graphs` and counts
 graph submissions (including rejected groups) in each rank's
 `chain_replays` for the last forward pass. A count of zero is possible

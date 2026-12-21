@@ -433,6 +433,7 @@ def test_outward_splits_keep_at_least_three_interior_sites(world, n, expected):
         ("narrow-jacobi", "narrow-jacobi", "standard", "narrow"),
         ("controlled-projection", "controlled-projection", "full", "compact"),
         ("fast-sweep", "fast-sweep", "serial", "prefix"),
+        ("deferred-sweep", "deferred-sweep", "immediate", "deferred"),
         ("long-sweep", "long-sweep", "eight", "twelve"),
         ("compact-gates", "compact-gates", "wide", "reduced"),
         ("edge-graphs", "edge-graphs", "eager", "captured"),
@@ -459,6 +460,7 @@ def test_abba_runs_full_fixed_suite(monkeypatch, tmp_path, switch, direct, a, b)
             narrow_jacobi=env.get("FQ_MPS_NARROW_JACOBI") == "1",
             controlled_projection=env.get("FQ_MPS_CONTROLLED_PROJECTION") == "1",
             fast_sweep=env.get("FQ_MPS_FAST_SWEEP") == "1",
+            deferred_sweep=env.get("FQ_MPS_DEFERRED_SWEEP") == "1",
             long_sweep=env.get("FQ_MPS_LONG_SWEEP") == "1",
             compact_gates=env.get("FQ_MPS_COMPACT_GATES") == "1",
             edge_graphs=env.get("FQ_MPS_EDGE_GRAPHS") == "1",
@@ -494,12 +496,12 @@ def test_abba_runs_full_fixed_suite(monkeypatch, tmp_path, switch, direct, a, b)
         "5",
     ]
     monkeypatch.setattr("sys.argv", args)
-    if switch in ("long-sweep", "compact-gates"):
+    if switch in ("long-sweep", "deferred-sweep", "compact-gates"):
         with pytest.raises(SystemExit):
             bench.main()
         args.extend(
             ["--fast-sweep", "--chain-graphs", "--inward"]
-            if switch == "long-sweep"
+            if switch in ("long-sweep", "deferred-sweep")
             else ["--controlled-projection"]
         )
     if switch == "fast-sweep":

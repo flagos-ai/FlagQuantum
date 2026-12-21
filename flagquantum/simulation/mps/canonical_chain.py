@@ -228,7 +228,7 @@ def _capture(sites: list[torch.Tensor], right: bool, fast: bool) -> _Entry:
 
 
 def _replay(
-    sites: list[torch.Tensor], right: bool
+    sites: list[torch.Tensor], right: bool, checks: list[torch.Tensor] | None = None
 ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
     fast = fast_sweep_enabled()
     key = (sites[0].device, len(sites), right, fast)
@@ -244,6 +244,13 @@ def _replay(
     entry.graph.replay()
     _cache.replays += 1
     valid, canonical, transfer = entry.outputs
+    if checks is not None:
+        # All three graph outputs can be overwritten by the next group.
+        # Keep a private decision and never propagate a failed factor.
+        checks.append(valid.clone())
+        return torch.where(valid, canonical, 0).split(1), torch.where(
+            valid, transfer, 0
+        )
     if not bool(valid):
         return None
     # The next bucket may overwrite both graph outputs immediately.
@@ -265,9 +272,9 @@ def chain_enabled(site: torch.Tensor) -> bool:
 
 
 def try_canonical_chain(
-    sites: list[torch.Tensor], *, right: bool
+    sites: list[torch.Tensor], *, right: bool, checks: list[torch.Tensor] | None = None
 ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
-    """Reject unsupported groups without modifying any input site."""
+    """Return independent factors. With checks, all outputs remain provisional."""
     if not 2 <= len(sites) <= chain_limit() or not chain_enabled(sites[0]):
         return None
     if any(
@@ -281,5 +288,5 @@ def try_canonical_chain(
     if _opt_in_environment_flag("FQ_MPS_CHAIN_GRAPHS"):
         with torch.cuda.device(sites[0].device):
             if torch.cuda.current_stream() == torch.cuda.default_stream():
-                return _replay(sites, right)
+                return _replay(sites, right, checks)
     return _factor_chain(sites, right=right)

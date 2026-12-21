@@ -421,6 +421,7 @@ def test_fused_reports_require_shared_planned_exchange(mode):
         "narrow_jacobi",
         "controlled_projection",
         "fast_sweep",
+        "deferred_sweep",
         "long_sweep",
         "compact_gates",
         "edge_graphs",
