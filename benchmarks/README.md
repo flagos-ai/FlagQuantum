@@ -723,7 +723,7 @@ require mpmath. With `--cycle-rank`, the eager no-gradient path can restrict
 the first diagonal ring closure to rank four. It verifies the entire centered
 SWAP sequence before applying the bound and restores the original cap after
 the inverse permutation. Keep site ownership fixed and gate order unchanged.
-Overlap and spatial buckets remain outside this path.
+Communication overlap is supported without spatial buckets.
 
 Add `--planned-exchange` to compute both directions of each gate transfer
 and the final QR shapes in advance. Both ranks must use the same input and
@@ -742,3 +742,23 @@ optional. Use the same modes, topology, and repeat count in both. The
 diagnostic checks partitioning, split counts, point-to-point messages,
 and agreement at the specified cap. It also shows fidelity relative to
 the untruncated reference. CPU parity produces no GPU scaling claims.
+
+
+### Overlapping independent gates with planned receives
+
+Use `--planned-exchange --overlap --wire-lookahead` on the sharded forward
+benchmark. The optional executor flag is `FQ_MPS_WIRE_LOOKAHEAD=1` and
+requires fixed ownership, planned exchange and boundary overlap. For each
+outstanding boundary result the receiving rank scans at most 32 following
+instructions. Any wire touched by a skipped operation is unavailable.
+The receiver prepares the first independent local pair or falls back to
+the first independent local single-site gate. It retains at most one output
+and consumes it in program order. The split uses the future gate's rank
+bound even when it lies across a ring-window boundary.
+
+This experimental mode excludes spatial buckets and the benchmark
+excludes projection refinement. Exact controlled expansions bypass the
+gate exchange. The rank reports contain the original routed instruction
+indices prepared by this mode. The audit reconstructs them from previous
+wire uses. A nonzero count shows that work was issued while a receive was
+pending. It does not establish how much communication latency was hidden.

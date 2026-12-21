@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import torch
@@ -37,12 +37,17 @@ class RankOwnedMPSState:
     structural_rank: bool = False
     cycle_rank: bool = False
     cycle_splits: int = 0
+    lookahead_indices: list[int] = field(default_factory=list)
 
     def split_config(
-        self, left: torch.Tensor, right: torch.Tensor | None = None
+        self,
+        left: torch.Tensor,
+        right: torch.Tensor | None = None,
+        *,
+        cycle_rank: bool | None = None,
     ) -> MPSConfig:
         if (
-            self.cycle_rank
+            (self.cycle_rank if cycle_rank is None else cycle_rank)
             and right is not None
             and min(left.shape[1], right.shape[3]) > 2
         ):

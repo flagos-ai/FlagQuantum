@@ -361,6 +361,35 @@ def boundary_bucket(
     return first, len(sites)
 
 
+def _independent_gate(
+    instructions: Sequence[Instruction],
+    index: int,
+    state: RankOwnedMPSState,
+    refine_start: int | None,
+) -> _MPSLayerItem | None:
+    """Find one ready local gate, preferring a split over a rotation.
+
+    Every intervening gate blocks its wires, including skipped and remote
+    gates. Stop before a change of the solver policy. A future output is
+    consumed at its original position and cannot replace a live input.
+    """
+    blocked = set(instructions[index].wires)
+    stop = min(len(instructions), index + 33)
+    if refine_start is not None:
+        stop = min(stop, refine_start)
+    single = None
+    for position in range(index + 1, stop):
+        gate = instructions[position]
+        wires = gate.wires
+        if blocked.isdisjoint(wires) and all(q in state.local_tensors for q in wires):
+            if len(wires) == 2:
+                return position, gate, wires
+            if single is None:
+                single = position, gate, wires
+        blocked.update(wires)
+    return single
+
+
 def independent_pair_work(
     instructions: Sequence[Instruction],
     index: int,
@@ -370,24 +399,47 @@ def independent_pair_work(
     *,
     buckets: bool = False,
     solve_right: bool = False,
+    cycle: range = range(0),
+    wire_lookahead: bool = False,
+    refine_start: int | None = None,
 ) -> Callable[[], None] | None:
     """Prepare independent local work for an eager forward step."""
     peer_wire = (min if solve_right else max)(instructions[index].wires)
     if cache or peer_wire not in state.local_tensors:
         return None
-    layer = collect_compiled_mps_layer(instructions, index)
-    candidate = next(
-        (
-            item
-            for item in layer[1:]
-            if len(item[2]) == 2 and all(q in state.local_tensors for q in item[2])
-        ),
-        None,
-    )
+    if wire_lookahead and not buckets:
+        candidate = _independent_gate(instructions, index, state, refine_start)
+    else:
+        layer = collect_compiled_mps_layer(instructions, index)
+        candidate = next(
+            (
+                item
+                for item in layer[1:]
+                if len(item[2]) == 2
+                and all(q in state.local_tensors for q in item[2])
+                and (refine_start is None or item[0] < refine_start)
+            ),
+            None,
+        )
     if candidate is None:
         return None
     position, gate, wires = candidate
     left = min(wires)
+    if len(wires) == 1:
+
+        def prepare_single() -> None:
+            site = state.local_tensors[left]
+            cache[position], _ = apply_rank_local_mps_instruction(
+                gate,
+                (site,),
+                state.config,
+                bsz=state.bsz,
+                device=site.device,
+                dtype=site.dtype,
+            )
+            state.lookahead_indices.append(position)
+
+        return prepare_single
     pair = (state.local_tensors[left], state.local_tensors[left + 1])
 
     def prepare() -> None:
@@ -398,7 +450,7 @@ def independent_pair_work(
         tensors, info = apply_rank_local_mps_instruction(
             gate,
             pair,
-            state.split_config(*pair),
+            state.split_config(*pair, cycle_rank=position in cycle),
             bsz=state.bsz,
             device=pair[0].device,
             dtype=pair[0].dtype,
@@ -406,5 +458,7 @@ def independent_pair_work(
         )
         assert info is not None
         cache[position] = (tensors[0], tensors[1], info)
+        if wire_lookahead:
+            state.lookahead_indices.append(position)
 
     return prepare

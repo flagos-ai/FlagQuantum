@@ -596,6 +596,7 @@ def measure(
             dict(
                 rank=state.rank,
                 cycle_splits=state.cycle_splits,
+                lookahead_indices=state.lookahead_indices,
                 **input_metadata,
                 **_rank_identity(device),
                 samples_ms=rank_samples,
@@ -805,6 +806,7 @@ def measure(
             structural_rank=structural_rank,
             cycle_rank=_opt_in_environment_flag("FQ_MPS_CYCLE_RANK"),
             local_cycle_splits=local.cycle_rank_count,
+            wire_lookahead=_opt_in_environment_flag("FQ_MPS_WIRE_LOOKAHEAD"),
             structural_rank_active=native,
             exact_controls=exact_controls,
             controlled_expansions=expansions,
@@ -1228,12 +1230,20 @@ def main() -> None:
     parser.add_argument("--frozen-inputs", action="store_true")
     parser.add_argument("--cpu-double-svd", action="store_true")
     parser.add_argument("--cycle-rank", action="store_true")
+    parser.add_argument("--wire-lookahead", action="store_true")
     args = parser.parse_args()
-    if args.cycle_rank and (
-        not args.balanced_reference or args.overlap or args.waves or args.buckets
+    if args.wire_lookahead and (
+        not args.planned_exchange
+        or not args.overlap
+        or args.buckets
+        or args.refine_projection
     ):
         parser.error(
-            "--cycle-rank requires --balanced-reference and unmodified, unbucketed routing without overlap"
+            "--wire-lookahead requires planned exchange and overlap without buckets or projection refinement"
+        )
+    if args.cycle_rank and (not args.balanced_reference or args.waves or args.buckets):
+        parser.error(
+            "--cycle-rank requires --balanced-reference and unmodified, unbucketed routing"
         )
     if args.cpu_double_svd and args.device != "cpu":
         parser.error("--cpu-double-svd requires CPU")
@@ -1364,6 +1374,8 @@ def main() -> None:
     for key in list(os.environ):
         if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[key]
+    if args.wire_lookahead:
+        os.environ["FQ_MPS_WIRE_LOOKAHEAD"] = "1"
     if args.cycle_rank:
         os.environ["FQ_MPS_CYCLE_RANK"] = "1"
     if args.cpu_double_svd:

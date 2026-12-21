@@ -634,3 +634,36 @@ def test_routed_cycle_expected_traffic() -> None:
     assert counts == [4, 3]
     assert payload == 15536 and sends == [{"1": [11, 8480]}, {"0": [10, 7568]}]
     assert scaling._expected_sends(case, gates, plan, 6)[1] == 17072
+
+
+def test_wire_lookahead_audit() -> None:
+    import torch
+
+    gates = [
+        (w, torch.empty(0)) for w in [(1, 2), (2, 3), (3, 4), (5,), (5, 6), (7, 8)]
+    ]
+    plan = ((0, 1), tuple(range(2, 9)))
+    ranks = [
+        dict(lookahead_indices=indices, p2p=dict(overlap_work_seconds=wait))
+        for indices, wait in [([], 0.0), ([5], 0.1)]
+    ]
+    row = dict(
+        wire_lookahead=True,
+        rank_ownership=ranks,
+        planned_exchange=True,
+        overlap_boundary_work=True,
+        boundary_waves=False,
+    )
+
+    def audit():
+        scaling._check_lookahead(row, gates, plan, expanded=False, solve_right=False)
+
+    audit()
+    for bad in ([3], [4], [True], [], [5, 5]):
+        ranks[1]["lookahead_indices"] = bad
+        with pytest.raises(ValueError, match="indices"):
+            audit()
+    ranks[1]["lookahead_indices"] = [5]
+    ranks[1]["p2p"]["overlap_work_seconds"] = 0
+    with pytest.raises(ValueError, match="timing"):
+        audit()

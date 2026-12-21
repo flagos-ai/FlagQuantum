@@ -28,6 +28,7 @@ from benchmarks.mps_forward_parity import (
 from benchmarks.mps_sharded_forward import (
     HOST_PHASES,
     PRECISION_CASES,
+    boundary_waves,
     make_circuit,
     ownership_check,
     peer_totals,
@@ -210,6 +211,73 @@ def _rank_checks(row: Row, cpu: bool, *, parity_only: bool = False) -> None:
         raise ValueError(
             "Reported times must equal the slowest rank for each iteration"
         )
+
+
+def _check_lookahead(
+    row: Row,
+    gates: list[Gate],
+    plan: tuple[tuple[int, ...], ...],
+    *,
+    expanded: bool,
+    solve_right: bool,
+) -> None:
+    """Rebuild readiness from each wire's previous use in the routed IR."""
+    enabled = row.get("wire_lookahead", False)
+    if type(enabled) is not bool or (
+        enabled
+        and (
+            not row["planned_exchange"]
+            or not row["overlap_boundary_work"]
+            or row.get("shard_buckets")
+            or row.get("refine_projection")
+        )
+    ):
+        raise ValueError("Invalid wire lookahead mode")
+    expected: list[list[int]] = [[] for _ in plan]
+    if enabled and not expanded and len(plan) > 1:
+        owners = {q: r for r, sites in enumerate(plan) for q in sites}
+        sequence = boundary_waves(gates, plan) if row["boundary_waves"] else gates
+        previous: dict[int, int] = {}
+        local = []
+        boundaries = []
+        for index, (wires, _) in enumerate(sequence):
+            ranks = {owners[q] for q in wires}
+            last = max(previous.get(q, -1) for q in wires)
+            local.append(
+                (next(iter(ranks)) if len(ranks) == 1 else None, last, len(wires))
+            )
+            previous.update(dict.fromkeys(wires, index))
+            if len(ranks) > 1:
+                peer = (
+                    min(ranks)
+                    if solve_right and max(wires) == plan[-1][0]
+                    else max(ranks)
+                )
+                boundaries.append((index, peer))
+        for index, peer in boundaries:
+            if expected[peer] and expected[peer][-1] > index:
+                continue
+            ready = [
+                (-arity, pos)
+                for pos, (owner, last, arity) in enumerate(
+                    local[index + 1 : index + 33], index + 1
+                )
+                if owner == peer and last < index
+            ]
+            if ready:
+                expected[peer].append(min(ready)[1])
+    for rank, indices in zip(row["rank_ownership"], expected, strict=True):
+        actual = rank.get("lookahead_indices", None if enabled else [])
+        if actual != indices or any(type(i) is not int for i in actual):
+            raise ValueError("Invalid wire lookahead indices")
+        if enabled:
+            seconds = rank["p2p"].get("overlap_work_seconds")
+            if (
+                type(seconds) not in (int, float)
+                or not 0 <= seconds < math.inf
+                or bool(seconds) != bool(indices)
+            ):
+                raise ValueError("Invalid wire lookahead timing")
 
 
 def _check_exchange(
@@ -924,13 +992,15 @@ def _check(
             cycle
             and (
                 row["boundary_waves"]
-                or row["overlap_boundary_work"]
                 or row.get("shard_buckets")
                 or "balanced_reference_fidelity" not in row
             )
         )
     ):
         raise ValueError("Invalid cycle rank execution mode")
+    if row.get("wire_lookahead", False) is not baseline.get("wire_lookahead", False):
+        raise ValueError("Mismatched wire lookahead")
+    _check_lookahead(row, gates, plan, expanded=expand, solve_right=solve_right)
     counts = [0] * world
     tight = cycle and case.family == "qaoa" and 4 < case.cap < 2 ** (case.wires // 2)
     expected, boundary_bytes = _expected_sends(
@@ -1024,6 +1094,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
     for key in (
         "cpu_double_svd",
         "cycle_rank",
+        "wire_lookahead",
         "planned_exchange",
         "exact_controls",
         "structural_rank",

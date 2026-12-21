@@ -206,7 +206,6 @@ def execute_torch_distributed_mps_forward(
         and not torch.is_grad_enabled()
         and not compile_site_kernels
         and not can_bucket
-        and not overlap_boundary_work
         and bsz == 1
         and cutoff == 0
         and max_bond is not None
@@ -404,6 +403,12 @@ def execute_torch_distributed_mps_forward(
     layer_sequence = 0
     outputs: tuple[torch.Tensor, ...]
     split_info: Mapping[str, Any] | None
+    wire_lookahead = (
+        overlap_boundary_work
+        and not buckets
+        and exchange is not None
+        and _opt_in_environment_flag("FQ_MPS_WIRE_LOOKAHEAD")
+    )
     boundary_count = remote_boundaries
     bucket_end = -1
     indices = local_indices if fixed_owners is not None else range(len(ir.instructions))
@@ -623,6 +628,9 @@ def execute_torch_distributed_mps_forward(
                     balanced,
                     buckets=buckets,
                     solve_right=solve_right,
+                    cycle=cycle,
+                    wire_lookahead=wire_lookahead,
+                    refine_start=refine_start,
                 )
                 if overlap_boundary_work
                 else None,

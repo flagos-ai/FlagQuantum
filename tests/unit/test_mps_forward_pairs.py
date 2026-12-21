@@ -713,3 +713,74 @@ def test_expansion_site_limits() -> None:
     assert not prepare_expansion_sites(gates, indices, 0, local)
     gates[0] = Instruction("rzz", (0, 1), params={"theta": 0.2})
     assert not prepare_expansion_sites(gates, indices, 0, local)
+
+
+@pytest.mark.parametrize("in_cycle", [True, False])
+@torch.no_grad()
+def test_early_pair_uses_its_own_rank_bound(in_cycle: bool) -> None:
+    rank = _rank()
+    rank.config = MPSConfig(max_bond=8)
+    rank.cycle_rank = not in_cycle
+    rank.local_tensors[4] = torch.ones((1, 4, 2, 4), dtype=torch.complex64)
+    rank.local_tensors[5] = torch.ones((1, 4, 2, 4), dtype=torch.complex64)
+    gates = (
+        Instruction("cx", (1, 2)),
+        Instruction("cx", (2, 3)),
+        Instruction("cz", (4, 5)),
+    )
+    cache: dict[int, Any] = {}
+    work = independent_pair_work(
+        gates,
+        0,
+        rank,
+        cache,
+        True,
+        wire_lookahead=True,
+        cycle=range(2, 3) if in_cycle else range(1),
+    )
+    assert work is not None and not cache
+    work()
+    assert rank.lookahead_indices == [2] and rank.cycle_splits == int(in_cycle)
+    assert cache[2][0].shape[-1] == (4 if in_cycle else 8)
+    assert rank.cycle_rank is not in_cycle
+
+
+@torch.no_grad()
+def test_extended_lookahead_bound_and_blocked_single() -> None:
+    rank = _rank()
+    first = Instruction("cx", (1, 2))
+    blocked = Instruction("cx", (2, 3))
+    single = Instruction("x", (4,))
+    pair = Instruction("cx", (4, 5))
+    cache: dict[int, Any] = {}
+    for gates in (
+        (first, blocked, Instruction("cx", (3, 4)), pair),
+        (first, *([blocked] * 32), pair),
+    ):
+        assert (
+            independent_pair_work(gates, 0, rank, cache, True, wire_lookahead=True)
+            is None
+        )
+    assert (
+        independent_pair_work(
+            (first, blocked, pair),
+            0,
+            rank,
+            cache,
+            True,
+            wire_lookahead=True,
+            refine_start=2,
+        )
+        is None
+    )
+    work = independent_pair_work(
+        (first, blocked, single, pair), 0, rank, cache, True, wire_lookahead=True
+    )
+    assert work is not None
+    work()
+    assert rank.lookahead_indices == [2] and list(cache) == [2] and len(cache[2]) == 1
+    torch.testing.assert_close(cache[2][0], rank.local_tensors[4].flip(2))
+    assert (
+        independent_pair_work((first, pair), 0, rank, cache, True, wire_lookahead=True)
+        is None
+    )
