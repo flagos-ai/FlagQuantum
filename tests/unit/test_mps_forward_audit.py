@@ -444,3 +444,17 @@ def test_frozen_cohort_requires_all_cases_and_no_baseline_credit(
     partial = diagnose_cohort(reports)
     assert partial["geomean"] is None and partial["geomean_without_fastest"] is None
     assert not partial["target_met"] and partial["qualified_cases"] == 18
+
+
+def test_grouped_swap_accounting(report: dict[str, Any]) -> None:
+    report["flags"].update(FQ_MPS_AUTO="1", FQ_MPS_GROUP_SWAP_REPORTS="auto")
+    report["device"] = "NVIDIA A800"
+    for row in report["results"]:
+        row["fq_validation"] = dict(grouped_swaps=0, swaps=0)
+    validation = report["results"][-3]["fq_validation"]
+    validation.update(grouped_swaps=180, swaps=198)
+    assert audit(report, report, "stress")["passed"]
+    for bad in (True, -1, 1, 199, None):
+        validation["grouped_swaps"] = bad
+        with pytest.raises(ValueError, match="grouped SWAP"):
+            audit(report, report, "stress")

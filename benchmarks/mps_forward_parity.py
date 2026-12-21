@@ -343,6 +343,7 @@ def evaluate(
                     triton_one_site_regions=state.triton_one_site_regions,
                     spatial_buckets=state.spatial_two_site_bucket_count,
                     swaps=state.local_swap_count,
+                    grouped_swaps=state.grouped_swap_count,
                     controlled_expansions=state.controlled_expansion_count,
                     structural_splits=state.structural_rank_count,
                     cycle_splits=state.cycle_rank_count,
@@ -712,6 +713,7 @@ def main() -> None:
     if not args.defaults:
         os.environ.update(
             FQ_MPS_AUTO="1",
+            FQ_MPS_GROUP_SWAP_REPORTS="auto",
             FQ_TRITON_MPS_TWO_SITE="1",
             FQ_MPS_BALANCED_SVD="auto",
             FQ_TRITON_MPS_QR="1",
@@ -751,6 +753,7 @@ def main() -> None:
             if k
             in {
                 "FQ_MPS_AUTO",
+                "FQ_MPS_GROUP_SWAP_REPORTS",
                 "FQ_TRITON_MPS_TWO_SITE",
                 "FQ_MPS_BALANCED_SVD",
                 "FQ_TRITON_MPS_QR",

@@ -412,3 +412,21 @@ routing and applying the closure. See `cycle_rank_count` and the
 Set `FQ_MPS_CYCLE_RANK=0` to disable this bound or `1` to request it
 explicitly under the existing structural guards. Unset or `auto`
 uses the device policy. Sharded execution retains its separate opt-in.
+
+### Grouped short-bond SWAP reports
+
+In local no-grad balanced forwards, an A800 with `FQ_MPS_AUTO=1` and
+a bond cap of eight can validate a sequence of 2 to 64 routing SWAPs
+in one host read. This requires complex64, batch size one, zero cutoff,
+the GESVD policy and the Triton Jacobi implementation. The two halves
+of a remote gate are validated separately, in their original order.
+Every split still uses its own rank bound and discarded tail. Intermediate
+sites remain private until all reports are valid. On rejection, replay
+the entire affected half using the ordinary per-bond checks.
+
+Set `FQ_MPS_GROUP_SWAP_REPORTS=0` to disable grouping or `1` to opt in
+for eligible CUDA runs with a cap from one to eight. Unset or `auto`
+uses the A800 policy. The returned state's `grouped_swap_count` counts
+committed SWAPs, excluding rejected attempts. The forward benchmark
+records both this count and the total SWAP count. The option does not
+change distributed communication, training, or CUDA graph replay.

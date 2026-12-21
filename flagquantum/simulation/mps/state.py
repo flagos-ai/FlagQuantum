@@ -30,7 +30,8 @@ from .models import MPSConfig, MPSTruncationRecord
 from .one_site_dispatch import _apply_mps_one_site, _mps_two_site_rollout_enabled
 from .planning import MPSPlanningMixin
 from .qr_dispatch import _allow_pair_qr, _try_gate_qr
-from .training_policy import _auto_enabled
+from .swap_reports import try_swap_run
+from .training_policy import _auto_enabled, _training_mode
 from .two_site_dispatch import (
     _apply_cataloged_mps_two_site,
     _mps_two_site_implementation,
@@ -66,6 +67,7 @@ class MPSState(MPSPlanningMixin):
         self.config = config or MPSConfig()
         self._cap_may_bind = True
         self.local_swap_count = 0
+        self.grouped_swap_count = 0
         self.truncation_errors: list[float] = []
         self.truncation_records: list[MPSTruncationRecord] = []
         self.orthogonality_center: int | None = None
@@ -1307,6 +1309,31 @@ class MPSState(MPSPlanningMixin):
             if _balanced_forward(self.config, self._cap_may_bind)
             else left
         )
+        grouped = (
+            3 <= right - left <= 65
+            and self.config.max_bond is not None
+            and 1 <= self.config.max_bond <= 8
+            and self.device.type == "cuda"
+            and self.dtype == torch.complex64
+            and self.bsz == 1
+            and self.config.svd_driver == "gesvd"
+            and not self._structural_rank
+            and _balanced_forward(self.config, self._cap_may_bind)
+            and (
+                (self.config.max_bond == 8 and _auto_enabled(self.device))
+                if os.getenv("FQ_MPS_GROUP_SWAP_REPORTS", "auto") == "auto"
+                else _opt_in_environment_flag("FQ_MPS_GROUP_SWAP_REPORTS")
+            )
+            and _training_mode("FQ_TRITON_MPS_JACOBI", self.device) == "1"
+            and not torch.cuda.is_current_stream_capturing()
+            and 0 <= left < right < self.n_qubits
+        )
+        if grouped:
+            route = (*range(left, pivot), *range(right - 1, pivot, -1))
+            self._apply_swap_run(route)
+            self.apply_two(matrix, pivot, reverse=first > second)
+            self._apply_swap_run(route[::-1])
+            return
         for qubit in range(left, pivot):
             self.apply_swap(qubit)
         for qubit in range(right - 1, pivot, -1):
@@ -1316,6 +1343,11 @@ class MPSState(MPSPlanningMixin):
             self.apply_swap(qubit)
         for qubit in range(pivot - 1, left - 1, -1):
             self.apply_swap(qubit)
+
+    def _apply_swap_run(self, route: tuple[int, ...]) -> None:
+        if not try_swap_run(self, route):
+            for bond in route:
+                self.apply_swap(bond)
 
     def apply_swap(self, left_qubit: int) -> None:
         if (

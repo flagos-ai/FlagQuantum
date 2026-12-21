@@ -71,6 +71,11 @@ def _verify(
         raise ValueError("Diagnostics require frozen capped inputs")
     independent: dict[str, dict[str, bool]] = {}
     rejected = {}
+    grouping = report["flags"].get("FQ_MPS_GROUP_SWAP_REPORTS", "0")
+    if grouping not in ("0", "auto") or (
+        grouping == "auto" and report["flags"].get("FQ_MPS_AUTO") != "1"
+    ):
+        raise ValueError("Invalid automatic SWAP report policy")
     cycle = report["flags"].get("FQ_MPS_CYCLE_RANK", "0")
     if cycle == "auto" and report["flags"].get("FQ_MPS_AUTO") != "1":
         raise ValueError("Automatic cycle rank requires the auto policy")
@@ -118,6 +123,22 @@ def _verify(
             and 4 < case.cap < 2 ** (case.wires // 2)
         )
         expected = case.wires - 5 if active else 0
+        grouped = validation.get("grouped_swaps", 0 if grouping == "0" else None)
+        if (
+            type(grouped) is not int
+            or grouped < 0
+            or grouped == 1
+            or grouped > validation.get("swaps", 0)
+            or (
+                grouped
+                and (
+                    grouping == "0"
+                    or case.cap != 8
+                    or not report["device"].startswith("NVIDIA A800")
+                )
+            )
+        ):
+            raise ValueError(f"{case.name} invalid grouped SWAP count")
         splits = validation.get("cycle_splits", None if cycle != "0" else 0)
         if type(splits) is not int or splits != expected:
             raise ValueError(f"{case.name} incorrect cycle rank count")

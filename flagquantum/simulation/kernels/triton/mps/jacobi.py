@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import torch
 import triton.language as tl
@@ -139,12 +139,13 @@ _DeviceSplit = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
 
 
 def balanced_jacobi(
-    x: torch.Tensor, rank: int, *, device_report: bool = False
+    x: torch.Tensor, rank: int, *, device_report: bool | Literal["routing"] = False
 ) -> tuple[torch.Tensor, torch.Tensor, float, float] | _DeviceSplit | None:
     """Split a pair, optionally deferring exact-split validation for graph replay.
 
     With device_report the caller must check the first report column on
-    every replay before publishing either factor. No truncation is allowed.
+    every replay before publishing either factor. Only the routing caller
+    may request truncated reports and must account for every discarded tail.
     """
     if (
         not x.is_cuda
@@ -165,7 +166,7 @@ def balanced_jacobi(
         return None
 
     if device_report:
-        if rank != min(x.shape[-2:]):
+        if device_report != "routing" and rank != min(x.shape[-2:]):
             return None
         return _launch_device(x, rank)
     result = _launch(x, rank)
