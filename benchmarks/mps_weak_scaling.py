@@ -157,6 +157,7 @@ def weak_series(
                     long_sweep=row.get("long_sweep", False),
                     compact_gates=row.get("compact_gates", False),
                     edge_graphs=row.get("edge_graphs", False),
+                    edge_layers=row.get("edge_layers", False),
                     gram_graphs=row.get("gram_graphs", False),
                     full_balance=row.get("full_balance", False),
                     partial_projection=row.get("partial_projection", False),

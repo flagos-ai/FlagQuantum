@@ -418,6 +418,13 @@ def _check(
         or (edge_graphs and (cpu_diagnostic or not row.get("shard_streams")))
     ):
         raise ValueError("Mismatched or unsupported edge_graphs")
+    edge_layers = row.get("edge_layers", False)
+    if (
+        type(edge_layers) is not bool
+        or edge_layers is not baseline.get("edge_layers", False)
+        or (edge_layers and not edge_graphs)
+    ):
+        raise ValueError("Mismatched or unsupported edge_layers")
     gram_graphs = row.get("gram_graphs", False)
     if (
         type(gram_graphs) is not bool
@@ -690,6 +697,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "long_sweep",
         "compact_gates",
         "edge_graphs",
+        "edge_layers",
         "gram_graphs",
         "full_balance",
         "chain_graphs",

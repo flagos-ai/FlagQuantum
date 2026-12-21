@@ -425,6 +425,7 @@ def test_fused_reports_require_shared_planned_exchange(mode):
         "long_sweep",
         "compact_gates",
         "edge_graphs",
+        "edge_layers",
         "gram_graphs",
         "refine_projection",
     ],

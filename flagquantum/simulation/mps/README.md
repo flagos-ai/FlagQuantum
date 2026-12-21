@@ -237,6 +237,19 @@ An invalid report, unsupported shape or full cache for a new key keeps
 the original contraction and split available. This path never reuses a previous gate value or performs a truncated solve.
 
 
+With `--edge-graphs`, the experimental `--edge-layers` switch
+(`FQ_MPS_EDGE_LAYERS=1`) can group two to four disjoint local pairs
+of different shapes sharing the native CX operator. Equal-shape batches,
+reversed pairs, modified operators and truncated splits keep their existing
+paths. Each thread retains up to twelve additional graphs keyed by device
+and ordered bond sizes. The graph checks every pair and returns one
+combined report. If any pair fails, no output from that graph enters
+the forward cache and normal per-pair execution resumes. To isolate this
+change, use `--compare-edge-layers` with `--edge-graphs` and the same
+comparison prerequisites above. The four blocks are labeled `individual`,
+`grouped`, `grouped`, `individual`. Policy metadata describes the
+requested mode even if the circuit has no eligible groups.
+
 ### Narrow edge splits on sharded forwards
 
 With shard streams enabled, `FQ_MPS_NARROW_JACOBI=1` tries a four-warp

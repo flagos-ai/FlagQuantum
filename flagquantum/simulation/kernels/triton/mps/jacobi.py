@@ -219,6 +219,9 @@ def _launch_device(x: torch.Tensor, rank: int) -> _DeviceSplit:
     # One program owns both factors. Use more warps for larger
     # tiles to limit spills of the FP64 working set.
     warps = 4 if edge else {8: 1, 16: 1, 32: 4, 64: 8}[size]
+    # Rank-deficient pairs with 32 active columns can still rotate near-null directions
+    # after twelve sweeps. Keep the early exit and validation unchanged.
+    sweeps = 16 if x.ndim != 3 or min(rows, cols) == rank == 32 else 12
     with torch.cuda.device(x.device):
         left = x.new_empty((*x.shape[:-2], rows, rank))
         right = x.new_empty((*x.shape[:-2], rank, cols))
@@ -232,7 +235,7 @@ def _launch_device(x: torch.Tensor, rank: int) -> _DeviceSplit:
             rows if transpose else cols,
             rank,
             size,
-            12 if x.ndim == 3 else 16,
+            sweeps,
             height,
             transpose,
             num_warps=warps,

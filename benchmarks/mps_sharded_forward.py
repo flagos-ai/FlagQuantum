@@ -649,6 +649,7 @@ def measure(
             long_sweep=_opt_in_environment_flag("FQ_MPS_LONG_SWEEP"),
             compact_gates=_opt_in_environment_flag("FQ_MPS_COMPACT_GATES"),
             edge_graphs=_opt_in_environment_flag("FQ_MPS_EDGE_GRAPHS"),
+            edge_layers=_opt_in_environment_flag("FQ_MPS_EDGE_LAYERS"),
             gram_graphs=_opt_in_environment_flag("FQ_MPS_GRAM_GRAPHS"),
             full_balance=_opt_in_environment_flag("FQ_MPS_FULL_BALANCE"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
@@ -813,6 +814,16 @@ def main() -> None:
         help="Replay exact edge splits for small CUDA shard groups.",
     )
     selection.add_argument(
+        "--compare-edge-layers",
+        action="store_true",
+        help="Compare independent and grouped edge replay.",
+    )
+    parser.add_argument(
+        "--edge-layers",
+        action="store_true",
+        help="Group independent CUDA edge splits with a shared native CX.",
+    )
+    selection.add_argument(
         "--compare-gram-graphs",
         action="store_true",
         help="Compare eager and captured Gram preparation on the fixed suite.",
@@ -967,6 +978,7 @@ def main() -> None:
         (args.compare_long_sweep, "long_sweep", "eight", "twelve"),
         (args.compare_compact_gates, "compact_gates", "wide", "reduced"),
         (args.compare_edge_graphs, "edge_graphs", "eager", "captured"),
+        (args.compare_edge_layers, "edge_layers", "individual", "grouped"),
         (args.compare_gram_graphs, "gram_graphs", "eager", "captured"),
         (args.compare_full_balance, "full_balance", "gap", "balance"),
         (args.compare_fused_report, "fused_report", "separate", "fused"),
@@ -1089,6 +1101,10 @@ def main() -> None:
         parser.error("--compact-gates requires --controlled-projection")
     if args.compact_gates:
         os.environ["FQ_MPS_COMPACT_GATES"] = "1"
+    if (args.edge_layers or args.compare_edge_layers) and not args.edge_graphs:
+        parser.error("Edge layers require --edge-graphs")
+    if args.edge_layers:
+        os.environ["FQ_MPS_EDGE_LAYERS"] = "1"
     if args.edge_graphs:
         if not args.streams:
             parser.error("--edge-graphs requires --streams")
@@ -1188,6 +1204,8 @@ def main() -> None:
                     modes["compact_gates"] = True
                 if args.edge_graphs:
                     modes["edge_graphs"] = True
+                if args.edge_layers:
+                    modes["edge_layers"] = True
                 if args.gram_graphs:
                     modes["gram_graphs"] = True
                 if args.full_balance:

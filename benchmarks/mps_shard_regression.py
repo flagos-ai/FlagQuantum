@@ -41,6 +41,7 @@ _SETTINGS = (
     "long_sweep",
     "compact_gates",
     "edge_graphs",
+    "edge_layers",
     "gram_graphs",
     "full_balance",
     "structural_rank",
@@ -83,6 +84,7 @@ def paired_regression(
     compare_long_sweep: bool = False,
     compare_compact_gates: bool = False,
     compare_edge_graphs: bool = False,
+    compare_edge_layers: bool = False,
     compare_gram_graphs: bool = False,
     compare_full_balance: bool = False,
 ) -> Row:
@@ -104,6 +106,7 @@ def paired_regression(
             ("long_sweep", compare_long_sweep),
             ("compact_gates", compare_compact_gates),
             ("edge_graphs", compare_edge_graphs),
+            ("edge_layers", compare_edge_layers),
             ("gram_graphs", compare_gram_graphs),
             ("full_balance", compare_full_balance),
         )
@@ -184,6 +187,7 @@ def main() -> None:
     parser.add_argument("--compare-long-sweep", action="store_true")
     parser.add_argument("--compare-compact-gates", action="store_true")
     parser.add_argument("--compare-edge-graphs", action="store_true")
+    parser.add_argument("--compare-edge-layers", action="store_true")
     parser.add_argument("--compare-gram-graphs", action="store_true")
     parser.add_argument("--compare-full-balance", action="store_true")
     args = parser.parse_args()
@@ -203,6 +207,7 @@ def main() -> None:
         compare_long_sweep=args.compare_long_sweep,
         compare_compact_gates=args.compare_compact_gates,
         compare_edge_graphs=args.compare_edge_graphs,
+        compare_edge_layers=args.compare_edge_layers,
         compare_gram_graphs=args.compare_gram_graphs,
         compare_full_balance=args.compare_full_balance,
     )

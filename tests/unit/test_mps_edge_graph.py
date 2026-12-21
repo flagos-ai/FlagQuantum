@@ -105,3 +105,35 @@ def test_edge_refresh(rows: int, cols: int, monkeypatch: pytest.MonkeyPatch) -> 
     torch.testing.assert_close(
         x.reshape(rows, -1) @ y.reshape(-1, cols), ref, atol=2e-4, rtol=3e-5
     )
+
+
+@cuda
+@pytest.mark.parametrize("seed", [1, 42, 43, 50, 58, 62, 77, 83])
+@torch.no_grad()
+@pytest.mark.parametrize("rows,cols", [(32, 32), (32, 64), (64, 32)])
+def test_rank_deficient_replay(
+    rows: int, cols: int, seed: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A small middle bond can delay Jacobi convergence in the null space."""
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    monkeypatch.setenv("FQ_MPS_NARROW_JACOBI", "1")
+    rng = torch.Generator().manual_seed(seed)
+
+    def rand(*shape: int) -> torch.Tensor:
+        return torch.randn(shape, dtype=torch.complex64, generator=rng).cuda()
+
+    a, b, g = rand(1, rows // 2, 2, 4), rand(1, 4, 2, cols // 2), rand(4, 4).T
+    ref = rank_local._contract_shard_pair(a, b, g).reshape(rows, cols)
+    result = edge_graph.try_edge_graph(
+        a,
+        b,
+        g,
+        MPSConfig(max_bond=64, allow_wide_projection=True),
+        rank_local._contract_shard_pair,
+    )
+    assert result is not None
+    x, y, info = result
+    assert info["rank"] == 32
+    torch.testing.assert_close(
+        x.reshape(rows, 32) @ y.reshape(32, cols), ref, rtol=3e-5, atol=2e-4
+    )

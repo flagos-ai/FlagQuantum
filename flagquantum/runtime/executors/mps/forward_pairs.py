@@ -12,9 +12,12 @@ import torch
 from flagquantum.core.ir.circuit import Instruction
 
 from ....simulation.kernels.dispatch import _opt_in_environment_flag
+from ....simulation.mps.edge_graph import eligible_edge, replay_edge_layer
 from ....simulation.mps.models import MPSConfig, MpsSplitInfo
 from ....simulation.mps.rank_local import (
     _apply_rank_bucket,
+    _contract_shard_pair,
+    _shard_gate_matrices,
     apply_rank_local_mps_instruction,
 )
 from .compiled_layers import (
@@ -188,6 +191,31 @@ def prepare_local_buckets(
             continue
         key = tuple(tuple(state.local_tensors[w].shape) for w in wires)
         groups.setdefault(key, []).append(position)
+    if (
+        instructions[index].name == "cx"
+        and len(groups) >= 2
+        and _opt_in_environment_flag("FQ_MPS_EDGE_LAYERS")
+        and _opt_in_environment_flag("FQ_MPS_EDGE_GRAPHS")
+    ):
+        singles = [ps[0] for ps in groups.values() if len(ps) == 1]
+        if 2 <= len(singles) <= 4:
+            gates = [instructions[pos] for pos in singles]
+            matrix = _shard_gate_matrices(
+                gates, state.local_tensors[gates[0].wires[0]], None
+            )
+            if matrix.shape == (4, 4):
+                candidates = {}
+                for pos in singles:
+                    i, j = instructions[pos].wires
+                    a, b = state.local_tensors[i], state.local_tensors[j]
+                    if eligible_edge(a, b, matrix, state.split_config(a, b)):
+                        candidates[pos] = (a, b)
+                if len(candidates) >= 2:
+                    results = replay_edge_layer(
+                        tuple(candidates.values()), matrix, _contract_shard_pair
+                    )
+                    if results is not None:
+                        cache.update(zip(candidates, results, strict=True))
     for positions in groups.values():
         for start in range(0, len(positions), 32):
             chunk = positions[start : start + 32]

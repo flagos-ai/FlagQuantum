@@ -224,3 +224,69 @@ def test_restored_boundary_keeps_original_error_budget_order():
     assert left == [a, b, c] and right == [d]
     with pytest.raises(forward.MPSForwardLifetimeError, match="Inconsistent"):
         forward._restore_boundary_records([{}], right, 3)
+
+
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=pytest.mark.skipif(
+                not torch.cuda.is_available(), reason="CUDA required"
+            ),
+        ),
+    ],
+)
+@torch.no_grad()
+def test_disjoint_edge_layer(device: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.mps import forward_pairs as pairs
+    from flagquantum.simulation.mps import edge_graph, rank_local
+
+    for name in ("SHARD_STREAMS", "EDGE_GRAPHS", "EDGE_LAYERS"):
+        monkeypatch.setenv("FQ_MPS_" + name, "1")
+    monkeypatch.setattr(edge_graph._cache, "layers", {})
+    state = _rank(device)
+    gates = (Instruction("cx", (2, 3)), Instruction("cx", (4, 5)))
+    cx = torch.eye(4, dtype=torch.complex64, device=device)[[0, 1, 3, 2]]
+    saved = []
+    for _ in range(2):
+        for i, (rows, r) in enumerate(((1, 2), (2, 2), (2, 4), (4, 1)), 2):
+            state.local_tensors[i] = torch.randn(
+                (1, rows, 2, r), device=device, dtype=torch.complex64
+            )
+        cache: dict[int, Any] = {}
+        pairs.prepare_local_buckets(gates, 0, state, cache)
+        if device == "cpu":
+            assert not cache
+            continue
+        assert set(cache) == {0, 1}
+        for pos, (x, y, info) in cache.items():
+            a, b = (state.local_tensors[q] for q in gates[pos].wires)
+            expected = rank_local._contract_shard_pair(a, b, cx).reshape(
+                2 * a.shape[1], -1
+            )
+            assert info["rank"] == 2 and info["discarded_weight"] == 0
+            saved.append((x, y, expected))
+    if device == "cuda":
+        assert len(edge_graph._cache.layers) == 1
+        state.local_tensors[4].fill_(float("nan"))
+        rejected: dict[int, Any] = {}
+        pairs.prepare_local_buckets(gates, 0, state, rejected)
+        assert not rejected
+        for x, y, expected in saved:
+            torch.testing.assert_close(
+                x.reshape(-1, 2) @ y.reshape(2, -1), expected, rtol=3e-5, atol=2e-4
+            )
+
+    def unexpected(*args: Any) -> None:
+        pytest.fail("non-native or dependent gates cannot share a graph")
+
+    monkeypatch.setattr(pairs, "replay_edge_layer", unexpected)
+    monkeypatch.setattr(pairs, "eligible_edge", lambda *args: True)
+    for last in (
+        Instruction("cx", (4, 5), matrix=cx),
+        Instruction("cx", (5, 4)),
+        Instruction("cx", (3, 4)),
+    ):
+        pairs.prepare_local_buckets((gates[0], last), 0, state, {})
