@@ -463,6 +463,7 @@ def test_fused_reports_require_shared_planned_exchange(mode):
         "long_sweep",
         "extended_prefix",
         "wide_prefix",
+        "expansion_buckets",
         "compact_gates",
         "edge_graphs",
         "edge_layers",
@@ -539,3 +540,25 @@ def test_packed_accounting(field):
     rank[field] = 0
     with pytest.raises(ValueError, match="packed report"):
         scaling._check_packed_reports(row, 2, True)
+
+
+def test_precision_profile_distinguishes_truncation_and_exact_controls() -> None:
+    from benchmarks.mps_sharded_forward import CASES, exact_cx_widths
+
+    for low, high in zip(
+        scaling.PRECISION_CASES[::2], scaling.PRECISION_CASES[1::2], strict=True
+    ):
+        assert CASES[low.name] == low and CASES[high.name] == high
+        assert asdict(low) == {**asdict(high), "cap": high.cap // 2}
+        assert not scaling.requires_unit_fidelity(low)
+        assert scaling.requires_unit_fidelity(high)
+        gates = gates_for(high)
+        assert not exact_cx_widths(gates, low.cap)
+        assert max(exact_cx_widths(gates, high.cap).values()) == high.cap
+
+
+def test_precision_profile_requires_complete_independent_evidence() -> None:
+    with pytest.raises(ValueError, match="all four"):
+        scaling.precision_series([[_single()] for _ in range(3)])
+    with pytest.raises(ValueError, match="Incomplete precision"):
+        scaling.precision_series([[_single() for _ in range(4)] for _ in range(3)])

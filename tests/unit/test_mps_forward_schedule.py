@@ -127,3 +127,54 @@ def test_audit_schedule_counts(counts):
     r["schedule_builds"], r["schedule_hits"] = counts
     with pytest.raises(ValueError, match="schedule"):
         _check_schedule(row, True)
+
+
+@torch.no_grad()
+def test_exact_expansion_buckets_preserve_records_and_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if dist.is_initialized():
+        pytest.skip("needs an isolated singleton process group")
+    for name in (
+        "FQ_MPS_PLANNED_EXCHANGE",
+        "FQ_TRITON_MPS_SHARDED",
+        "FQ_MPS_SHARD_BUCKETS",
+    ):
+        monkeypatch.setenv(name, "1")
+    dist.init_process_group(
+        backend="gloo", store=dist.HashStore(), rank=0, world_size=1
+    )
+    try:
+        circuit = fq.Circuit(10, dtype=torch.complex64)
+        for wire in range(10):
+            circuit.ry(wire, (wire + 1) * 0.19)
+        for wire in range(0, 10, 2):
+            circuit.cx(wire, wire + 1)
+        for wire in range(10):
+            circuit.h(wire)
+        for wire in range(1, 9, 2):
+            circuit.cz(wire + 1, wire)
+        circuit.cx(3, 4).rzz(5, 6, 0.2).cx(0, 1).cx(8, 9)
+        for enabled in ("0", "1"):
+            monkeypatch.setenv("FQ_MPS_EXPANSION_BUCKETS", enabled)
+            out = execute_torch_distributed_mps_forward(
+                circuit,
+                device="cpu",
+                max_bond=8,
+                rebalance_threshold=float("inf"),
+                controlled_expansion=True,
+                inward_canonicalization=True,
+            )
+            assert len(out.truncation_records) == 13
+            assert all(
+                r["method"] == "controlled_expansion" for r in out.truncation_records
+            )
+            state = out.shard_state.local_tensors
+            vector = state[0][0]
+            for i in range(1, 10):
+                vector = torch.tensordot(vector, state[i][0], dims=([-1], [0]))
+            torch.testing.assert_close(
+                vector.flatten(), circuit.state().flatten(), atol=3e-6, rtol=1e-5
+            )
+    finally:
+        dist.destroy_process_group()

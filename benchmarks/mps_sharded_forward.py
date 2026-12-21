@@ -77,7 +77,14 @@ from flagquantum.simulation.mps.factorization import (
 from flagquantum.simulation.mps.forward_plan import cap_may_bind
 from flagquantum.simulation.mps.svd_dispatch import shard_svd_diagnostics
 
-CASES = {c.name: c for c in (*SUITE, *STRESS)}
+# Each pair changes only the cap. The larger cap holds every CX expansion.
+PRECISION_CASES = (
+    Case("brickwork", 512, 10, 16, 302),
+    Case("brickwork", 512, 10, 32, 302),
+    Case("brickwork", 512, 12, 32, 777),
+    Case("brickwork", 512, 12, 64, 777),
+)
+CASES = {c.name: c for c in (*SUITE, *STRESS, *PRECISION_CASES)}
 
 
 def weak_cases(world: int) -> tuple[Case, Case]:
@@ -743,6 +750,7 @@ def measure(
             long_sweep=_opt_in_environment_flag("FQ_MPS_LONG_SWEEP"),
             extended_prefix=_opt_in_environment_flag("FQ_MPS_EXTENDED_PREFIX"),
             wide_prefix=_opt_in_environment_flag("FQ_MPS_WIDE_PREFIX"),
+            expansion_buckets=_opt_in_environment_flag("FQ_MPS_EXPANSION_BUCKETS"),
             compact_gates=_opt_in_environment_flag("FQ_MPS_COMPACT_GATES"),
             edge_graphs=_opt_in_environment_flag("FQ_MPS_EDGE_GRAPHS"),
             edge_layers=_opt_in_environment_flag("FQ_MPS_EDGE_LAYERS"),
@@ -898,6 +906,11 @@ def main() -> None:
         "--extended-prefix",
         action="store_true",
         help="Allow up to 24 equal-width sites in checked width-16 prefix groups.",
+    )
+    parser.add_argument(
+        "--expansion-buckets",
+        action="store_true",
+        help="Batch disjoint exact controlled expansions and single-site layers.",
     )
     parser.add_argument(
         "--wide-prefix",
@@ -1383,6 +1396,12 @@ def main() -> None:
         if not args.buckets:
             parser.error("--streams requires --buckets")
         os.environ["FQ_MPS_SHARD_STREAMS"] = "1"
+    if args.expansion_buckets:
+        if not (args.buckets and args.exact_controls and args.planned_exchange):
+            parser.error(
+                "--expansion-buckets requires --buckets, --exact-controls and --planned-exchange"
+            )
+        os.environ["FQ_MPS_EXPANSION_BUCKETS"] = "1"
     if args.buckets:
         if not args.triton:
             parser.error("--buckets requires --triton")
@@ -1466,6 +1485,8 @@ def main() -> None:
                     modes["long_sweep"] = True
                 if args.extended_prefix:
                     modes["extended_prefix"] = True
+                if args.expansion_buckets:
+                    modes["expansion_buckets"] = True
                 if args.wide_prefix:
                     modes["wide_prefix"] = True
                 if args.narrow_sweep:

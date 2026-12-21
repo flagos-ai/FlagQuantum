@@ -12,6 +12,7 @@ import torch
 from flagquantum.core.ir.circuit import Instruction
 
 from ....simulation.kernels.dispatch import _opt_in_environment_flag
+from ....simulation.mps.controlled import expand_controlled_site
 from ....simulation.mps.edge_graph import eligible_edge, replay_edge_layer
 from ....simulation.mps.models import MPSConfig, MpsSplitInfo
 from ....simulation.mps.rank_local import (
@@ -166,6 +167,50 @@ def _layer_bucket(
         edge[1].record_stream(caller)
         cache[position] = edge
         return result
+
+
+def prepare_expansion_sites(
+    instructions: Sequence[Instruction],
+    indices: Sequence[int],
+    offset: int,
+    local: dict[int, torch.Tensor],
+) -> dict[int, torch.Tensor]:
+    """Pack disjoint native controls along the bond that does not expand.
+
+    The caller has proved that the entire circuit fits the cap. Every
+    returned endpoint is consumed once, in instruction order. Both wires
+    participate in dependency checks even if the peer owns one of them.
+    """
+    groups: dict[tuple[bool, bool, torch.Size], list[int]] = {}
+    used: set[int] = set()
+    name = instructions[indices[offset]].name
+    if name not in ("cx", "cz"):
+        return {}
+    for position in range(offset, min(len(indices), offset + 32)):
+        gate = instructions[indices[position]]
+        wires = gate.wires
+        if gate.name != name or len(wires) != 2 or not used.isdisjoint(wires):
+            break
+        used.update(wires)
+        first = min(wires)
+        for wire in wires:
+            if wire in local:
+                key = (wire == wires[0], wire == first, local[wire].shape)
+                groups.setdefault(key, []).append(wire)
+
+    outputs: dict[int, torch.Tensor] = {}
+    for (control, left, shape), wires_in_group in groups.items():
+        # Keep singletons on the regular path. A missing endpoint must
+        # still be evaluated even when its partner came from a bucket.
+        if len(wires_in_group) == 1:
+            continue
+        axis = 1 if left else 3
+        packed = torch.cat([local[q] for q in wires_in_group], dim=axis)
+        result = expand_controlled_site(packed, control=control, left=left, gate=name)
+        outputs.update(
+            zip(wires_in_group, result.split(shape[axis], dim=axis), strict=True)
+        )
+    return outputs
 
 
 def _one_site_layer(

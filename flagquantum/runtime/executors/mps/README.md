@@ -104,6 +104,36 @@ crosses the cut. The strong-scaling audit recomputes eligibility, reduced
 QR transfer shapes and directional byte counts. Recalibrate placement
 and world-size plans if the policy changes.
 
+### Exact expansion buckets and precision scaling
+
+Add `--expansion-buckets` to `--exact-controls --buckets --triton
+--planned-exchange` for a single-sample complex64 forward. Direct calls
+set `FQ_MPS_EXPANSION_BUCKETS=1` with the corresponding prerequisites.
+After the complete circuit passes the width check, equal-shape endpoints
+of up to 32 disjoint CX or CZ gates share an expansion along the unchanged
+bond. Each rank packs only its own sites. Gate order, orientation, ownership
+and per-gate accounting stay unchanged. RZZ and unmatched endpoints use
+individual expansion. Independent single-site gates use the existing
+local buckets. The option defaults to off and cannot change the cap.
+
+Use the following ordered cases together with `--balanced-reference`,
+`--check-cuquantum` and `--exact-controls` for the precision diagnostic.
+
+```bash
+--cases brickwork-512-10-16-302 brickwork-512-10-32-302 \
+        brickwork-512-12-32-777 brickwork-512-12-64-777
+```
+
+Collect all four at each of 1, 8 and 16 ranks. Use the same flags and
+sample count across all three runs, with eight ranks per multi-GPU node.
+Run `python -m benchmarks.mps_strong_scaling --precision-series one.json
+eight.json sixteen.json` to audit them. Each pair uses the same rotations
+and changes only the bond cap. The upper cap must reproduce the independent
+untruncated reference. Both caps also require agreement with the complex128
+balanced reference and cuTensorNet GESVD, including squared norms.
+A failed comparison invalidates the series. Keep failed JSON rows for
+diagnosis. The original three-case scaling gate remains separate.
+
 For a conventional split each boundary participant reports both payloads. The benchmark divides
 their sum by two and checks send counters including the final left-to-right
 canonicalization sweep. Payload totals exclude descriptors and collectives.
@@ -224,7 +254,10 @@ a planned inward multi-rank sweep. Direct callers set
 `FQ_MPS_DEFERRED_SWEEP=1` consistently on all ranks. The policy defaults
 to off. For the fixed suite, `--compare-deferred-sweep` alternates
 `immediate` and `deferred` with the same fast sweep settings. Single-rank
-execution retains immediate checks.
+execution retains immediate checks. Exact controlled expansion also
+keeps immediate checks on every rank, even with deferred mode requested.
+Redundant bond directions can make the prefix Gram matrix singular.
+Local fallback to QR before a transfer avoids resending the entire sweep.
 
 Each rank keeps the original local tensor references through the metric
 gather. Sweep steps replace tensors without modifying their storage.

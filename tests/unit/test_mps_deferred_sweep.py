@@ -13,7 +13,7 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.parametrize("right", [False, True])
-@pytest.mark.parametrize("reject", ["none", "local", "peer", "mixed"])
+@pytest.mark.parametrize("reject", ["none", "local", "peer", "mixed", "expanded"])
 @torch.no_grad()
 def test_collective_decision(
     right: bool, reject: str, monkeypatch: pytest.MonkeyPatch
@@ -69,6 +69,7 @@ def test_collective_decision(
             plan=ForwardExchange(),
             gather_metrics=gather,
             phase_observer=phases.append,
+            expanded_controls=reject == "expanded",
         )
 
     if reject == "mixed":
@@ -76,8 +77,9 @@ def test_collective_decision(
             run()
         return
     result = run()
-    attempts = 1 if reject == "none" else 2
-    assert seen == [True, False][:attempts] and len(calls) == attempts
+    attempts = 1 if reject in ("none", "expanded") else 2
+    expected = [False] if reject == "expanded" else [True, False][:attempts]
+    assert seen == expected and len(calls) == attempts
     assert phases == ["sweep"]
     assert result.messages_by_rank == (2 * attempts,) * 2
     assert result.bytes_by_rank == ((64 * 64 * 8 + 40) * attempts,) * 2

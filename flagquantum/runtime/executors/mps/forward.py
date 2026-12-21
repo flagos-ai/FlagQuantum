@@ -57,7 +57,12 @@ from .factorization import (
     MemoryProvider,
     cuda_factorization_memory_snapshot,
 )
-from .forward_pairs import boundary_bucket, independent_pair_work, prepare_local_buckets
+from .forward_pairs import (
+    boundary_bucket,
+    independent_pair_work,
+    prepare_expansion_sites,
+    prepare_local_buckets,
+)
 from .metadata_transport import _gather_forward_report, all_gather_json
 from .records import TorchDistributedMPSForwardResult
 from .schedule import _SCHEDULE, _Schedule, _schedule_key
@@ -357,8 +362,14 @@ def execute_torch_distributed_mps_forward(
     layer_sequence = 0
     outputs: tuple[torch.Tensor, ...]
     split_info: Mapping[str, Any] | None
+    batch_expansion = (
+        expand_controls
+        and (fixed_owners is not None or singleton)
+        and _opt_in_environment_flag("FQ_MPS_EXPANSION_BUCKETS")
+    )
+    expansion_sites: dict[int, torch.Tensor] = {}
     buckets = (
-        balanced
+        (balanced or batch_expansion)
         and not torch.is_grad_enabled()
         and bsz == 1
         and rebalance_threshold == float("inf")
@@ -376,7 +387,7 @@ def execute_torch_distributed_mps_forward(
     if phase_observer is not None:
         phase_observer("setup")
     refine_start = exchange.refine_start if exchange is not None else None
-    for instruction_index in indices:
+    for offset, instruction_index in enumerate(indices):
         if refine_start is not None and instruction_index >= refine_start:
             state.config = replace(state.config, refine_projection=True)
             refine_start = None
@@ -434,8 +445,14 @@ def execute_torch_distributed_mps_forward(
                 diagonal = instruction_matrix_for_mps(
                     instruction, bsz=bsz, device=resolved_device, dtype=resolved_dtype
                 ).diagonal(dim1=-2, dim2=-1)
+            if buckets and not expansion_sites and instruction.name in ("cx", "cz"):
+                expansion_sites = prepare_expansion_sites(
+                    ir.instructions, indices, offset, state.local_tensors
+                )
             for wire in wires:
-                if wire in state.local_tensors:
+                if wire in expansion_sites:
+                    state.local_tensors[wire] = expansion_sites.pop(wire)
+                elif wire in state.local_tensors:
                     state.local_tensors[wire] = expand_controlled_site(
                         state.local_tensors[wire],
                         control=wire == wires[0],
@@ -612,6 +629,8 @@ def execute_torch_distributed_mps_forward(
         layer_start=len(ir.instructions),
         layer_end=len(ir.instructions),
     )
+    if expansion_sites:
+        raise MPSForwardLifetimeError("Unconsumed controlled expansion sites")
     if phase_observer is not None:
         phase_observer("gates")
     contiguous = (
@@ -648,6 +667,7 @@ def execute_torch_distributed_mps_forward(
         inward=inward_canonicalization,
         plan=exchange,
         local_only=singleton,
+        expanded_controls=expand_controls,
         gather_metrics=gather_metrics if fused else None,
         phase_observer=phase_observer,
     )

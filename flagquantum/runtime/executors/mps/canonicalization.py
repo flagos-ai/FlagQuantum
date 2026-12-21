@@ -187,6 +187,7 @@ def canonicalize_rank_owned_mps(
     inward: bool = False,
     plan: ForwardExchange | None = None,
     local_only: bool = False,
+    expanded_controls: bool = False,
     gather_metrics: Callable[[torch.Tensor], torch.Tensor] | None = None,
     phase_observer: Callable[[str], None] | None = None,
 ) -> MPSCanonicalizationMetrics:
@@ -194,8 +195,11 @@ def canonicalize_rank_owned_mps(
 
     # This is a collective policy. Ranks with no eligible groups must also
     # participate in the decision and retain their original shard.
+    # Exact expansion may carry redundant bond directions. A failed
+    # Cholesky check must fall back locally before sending a transfer.
     deferred = (
-        inward
+        not expanded_controls
+        and inward
         and plan is not None
         and not local_only
         and state.world_size > 1

@@ -660,3 +660,56 @@ def test_local_scan_stops_after_covering_the_shard() -> None:
     gates = Guarded(Instruction("h", (i,)) for i in (0, 2, 5, 3, 4, 1))
     layer = pairs._one_site_layer(gates, 1, state)
     assert [pos for pos, _, _ in layer] == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("gate", ["cx", "cz"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@torch.no_grad()
+def test_expansion_sites_match_scalar_endpoints(
+    gate: str, reverse: bool, device: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.mps.forward_pairs import prepare_expansion_sites
+    from flagquantum.simulation.mps.controlled import expand_controlled_site
+
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "1")
+    wires = [(i, i + 1) for i in range(0, 10, 2)]
+    if reverse:
+        wires = [pair[::-1] for pair in wires]
+    # The overlapping gate blocks the last pair even with a remote endpoint.
+    wires.insert(4, (6, 7))
+    gates = [Instruction(gate, pair) for pair in wires]
+    local = {
+        i: torch.randn(1, 3, 2, 10, dtype=torch.complex64, device=device)[
+            ..., ::2
+        ].conj()
+        for i in range(1, 10)
+    }
+    out = prepare_expansion_sites(gates, range(len(gates)), 0, local)
+    assert set(out) == set(range(1, 8))
+    for wire, value in out.items():
+        expected = expand_controlled_site(
+            local[wire],
+            control=wire == wires[wire // 2][0],
+            left=wire % 2 == 0,
+            gate=gate,
+        )
+        torch.testing.assert_close(value, expected, rtol=0, atol=0)
+
+
+def test_expansion_site_limits() -> None:
+    from flagquantum.runtime.executors.mps.forward_pairs import prepare_expansion_sites
+
+    gates = [Instruction("cx", (i, i + 1)) for i in range(0, 70, 2)]
+    local = {i: torch.ones(1, 1, 2, 1, dtype=torch.complex64) for i in range(70)}
+    local[3] = torch.zeros(1, 1, 2, 2, dtype=torch.complex64)
+    indices = range(len(gates))
+    assert set(prepare_expansion_sites(gates, indices, 1, local)) == set(
+        range(2, 66)
+    ) - {3}
+    gates[1] = Instruction("cz", (2, 3))
+    assert not prepare_expansion_sites(gates, indices, 0, local)
+    gates[0] = Instruction("rzz", (0, 1), params={"theta": 0.2})
+    assert not prepare_expansion_sites(gates, indices, 0, local)

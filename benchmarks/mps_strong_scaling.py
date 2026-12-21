@@ -26,6 +26,7 @@ from benchmarks.mps_forward_parity import (
 )
 from benchmarks.mps_sharded_forward import (
     HOST_PHASES,
+    PRECISION_CASES,
     make_circuit,
     ownership_check,
     peer_totals,
@@ -558,6 +559,23 @@ def _check(
         or (extended and not (long_sweep and row.get("narrow_sweep")))
     ):
         raise ValueError("Mismatched or unsupported extended_prefix")
+    expansion = row.get("expansion_buckets", False)
+    if (
+        type(expansion) is not bool
+        or expansion is not baseline.get("expansion_buckets", False)
+        or (
+            expansion
+            and (
+                cpu_diagnostic
+                or not (
+                    row.get("exact_controls")
+                    and row.get("shard_buckets")
+                    and row.get("planned_exchange")
+                )
+            )
+        )
+    ):
+        raise ValueError("Mismatched or unsupported expansion_buckets")
     wide = row.get("wide_prefix", False)
     if (
         type(wide) is not bool
@@ -917,6 +935,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "long_sweep",
         "extended_prefix",
         "wide_prefix",
+        "expansion_buckets",
         "compact_gates",
         "edge_graphs",
         "edge_layers",
@@ -975,6 +994,58 @@ def strong_series(reports: list[list[Row]]) -> list[Row]:
     return output
 
 
+def precision_series(reports: list[list[Row]]) -> list[Row]:
+    """Compare cap pairs with exact controls at one, eight and sixteen ranks."""
+    worlds = (1, 8, 16)
+    if len(reports) != len(worlds) or any(
+        len(rows) != len(PRECISION_CASES) for rows in reports
+    ):
+        raise ValueError("Expected all four precision cases at 1, 8 and 16 ranks")
+    flat = [row for report in reports for row in report]
+    _check_forward_modes(flat)
+    version = (flat[0].get("cuquantum_mps") or {}).get("version")
+    results = []
+    for world, rows in zip(worlds, reports, strict=True):
+        for index, (case, row, base) in enumerate(
+            zip(PRECISION_CASES, rows, reports[0], strict=True)
+        ):
+            if (
+                not version
+                or (row.get("cuquantum_mps") or {}).get("version") != version
+                or row.get("exact_controls") is not True
+                or row.get("local_world_size") != min(world, 8)
+                or "balanced_reference_fidelity" not in row
+                or "reference_norm2" not in row
+                or len(row["samples_ms"]) != len(flat[0]["samples_ms"])
+                or any("host_token" not in r for r in row["rank_ownership"])
+            ):
+                raise ValueError("Incomplete precision or placement evidence")
+            _check(row, case, world, base)
+            speedup = base["median_ms"] / row["median_ms"]
+            efficiency = speedup / world
+            target = _THRESHOLDS.get(world)
+            low = rows[index - 1] if index % 2 else row
+            results.append(
+                dict(
+                    row,
+                    scaling="precision_diagnostic",
+                    exact_required=requires_unit_fidelity(case),
+                    speedup=speedup,
+                    efficiency=efficiency,
+                    efficiency_target=target,
+                    target_met=None if target is None else efficiency >= target,
+                    time_ratio_to_lower_cap=row["median_ms"] / low["median_ms"],
+                    peak_allocated_bytes=max(
+                        row["memory"]["torch_peak_allocated_bytes_by_rank"]
+                    ),
+                    blockers=[
+                        "Paired cap diagnostics do not replace the fixed scaling series."
+                    ],
+                )
+            )
+    return results
+
+
 def direct_parity(rows: list[Row]) -> list[Row]:
     """Validate the full accuracy set without making timing claims."""
     cases = (*SUITE, *STRESS)
@@ -1006,15 +1077,18 @@ def direct_parity(rows: list[Row]) -> list[Row]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--direct-parity", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--direct-parity", action="store_true")
+    mode.add_argument("--precision-series", action="store_true")
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args()
     reports = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
-    rows = (
-        [item for report in reports for item in direct_parity(report)]
-        if args.direct_parity
-        else strong_series(reports)
-    )
+    if args.precision_series:
+        rows = precision_series(reports)
+    elif args.direct_parity:
+        rows = [item for report in reports for item in direct_parity(report)]
+    else:
+        rows = strong_series(reports)
     print(json.dumps(rows, indent=2, allow_nan=False))
 
 

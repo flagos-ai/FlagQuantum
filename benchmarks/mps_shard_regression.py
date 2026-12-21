@@ -46,6 +46,7 @@ _SETTINGS = (
     "long_sweep",
     "extended_prefix",
     "wide_prefix",
+    "expansion_buckets",
     "compact_gates",
     "edge_graphs",
     "edge_layers",
