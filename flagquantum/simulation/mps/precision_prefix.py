@@ -377,8 +377,13 @@ def run_precision_prefix(
     not an error bound on the shared complex128 suffix. No state is cached.
     """
 
-    if type(n) is not int or n < 2 or type(cap) is not int or not 2 <= cap <= 8:
-        raise ValueError("Expected two or more sites and a cap from 2 to 8")
+    if (
+        type(n) is not int
+        or n < 2
+        or type(cap) is not int
+        or not (2 <= cap <= 8 or cap == 16)
+    ):
+        raise ValueError("Expected two or more sites and a cap in 2–8 or 16")
     if (
         not _balanced_forward(MPSConfig(max_bond=cap))
         or os.getenv("FQ_TRITON_MPS_JACOBI_DOUBLE") == "roundoff"

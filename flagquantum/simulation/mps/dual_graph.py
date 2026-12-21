@@ -36,7 +36,7 @@ def _inputs(circuit: Any, cap: int) -> tuple[int, list[Gate]]:
         torch.is_grad_enabled()
         or torch.is_inference_mode_enabled()
         or type(cap) is not int
-        or not 2 <= cap <= 8
+        or not (2 <= cap <= 8 or cap == 16)
         or getattr(circuit, "_inputs", None) is not None
         or getattr(circuit, "bsz", 1) != 1
         or getattr(circuit, "dtype", None) != torch.complex128

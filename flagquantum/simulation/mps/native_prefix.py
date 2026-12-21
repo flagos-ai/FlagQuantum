@@ -43,7 +43,7 @@ def _run_native(solve, n, gates, cap, end, digits, *, route_cut):
         type(n) is int
         and 2 <= n <= 1024
         and type(cap) is int
-        and 2 <= cap <= 8
+        and (2 <= cap <= 8 or cap == 16)
         and type(end) is int
         and 0 < end <= min(len(gates), 65536)
         and digits in (48, 96)

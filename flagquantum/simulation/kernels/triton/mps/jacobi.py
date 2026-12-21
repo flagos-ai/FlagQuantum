@@ -184,7 +184,15 @@ def balanced_jacobi(
         or x.dtype not in (torch.complex64, torch.complex128)
         or x.requires_grad
         or x.ndim != 3
-        or (x.dtype == torch.complex128 and max(x.shape[-2:]) > 16)
+        or (
+            x.dtype == torch.complex128
+            and max(x.shape[-2:]) > 16
+            and (
+                device_report not in ("routing", "screened")
+                or max(x.shape[-2:]) > 32
+                or rank > 16
+            )
+        )
         or (
             independent_bonds
             and (

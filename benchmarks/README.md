@@ -1796,3 +1796,14 @@ python -m benchmarks.mps_mutable_audit grouped --wide --gesvdr --group-bonds --o
 # Capture wide with the same flags except --group-bonds.
 python -m benchmarks.mps_mutable_regression wide grouped > wide-regression.json
 ```
+
+For the separate cap-16 resident cohort, replace `--wide` with `--cap16`
+on both commands and use fresh capture directories. Keep all four
+drivers. Rebuild the optional GMP library before running this cohort.
+The 24- and 32-site circuits use depths 8 and 9. Depth 8 must pass the
+untruncated check as well. Depth 9 tests truncation. Compare only
+captures from the same cohort.
+
+The complex128 graph accepts caps 2 through 8 and 16. Larger tiles up
+to 32 by 32 are enabled only for routed splits with per-bond device
+reports and a retained rank up to 16. The eager solver policy is unchanged.

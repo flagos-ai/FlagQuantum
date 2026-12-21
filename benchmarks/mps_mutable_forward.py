@@ -43,10 +43,19 @@ WIDE_PAIRS = tuple(
 )
 
 
+# Separate cohort so existing cap-8 captures retain their identity.
+CAP16_PAIRS = tuple(
+    (source, replace(source, depth=depth, cap=16))
+    for source, original in WIDE_PAIRS
+    if original.depth == 8 and original.wires in (24, 32)
+    for depth in (8, 9)
+)
+
+
 def variants(source, *, prefix=None):
     base = trial_gates(source)
     if prefix is not None:
-        if (source, prefix) not in WIDE_PAIRS:
+        if (source, prefix) not in WIDE_PAIRS + CAP16_PAIRS:
             raise ValueError("Unexpected wide circuit prefix")
         n = source.wires
         stop = sum(n + (n - layer % 2) // 2 for layer in range(prefix.depth))
@@ -163,6 +172,7 @@ def capture_case(
     retry_interval=1,
     controls=False,
     wide=False,
+    cap16=False,
     native_library=None,
     screen_tails=False,
     gesvdr=False,
@@ -178,7 +188,7 @@ def capture_case(
     import cuquantum
 
     device = torch.device("cuda:0")
-    inputs = variants(source, prefix=case if wide else None)
+    inputs = variants(source, prefix=case if wide or cap16 else None)
     spec = control_spec(case, inputs) if controls else {}
     stop = spec.get("stop")
     network_case = replace(case, cap=4) if stop else case
@@ -287,6 +297,7 @@ def capture_case(
             builds=builds,
             control=spec,
             wide=wide,
+            cap16=cap16,
             gesvdr=gesvdr,
             parallel_retry=parallel_retry,
             group_bonds=group_bonds,
@@ -319,6 +330,7 @@ def capture(
     retry_interval=1,
     controls=False,
     wide=False,
+    cap16=False,
     native_library=None,
     screen_tails=False,
     gesvdr=False,
@@ -329,13 +341,15 @@ def capture(
 ):
     if type(retry_interval) is not int or retry_interval < 1:
         raise ValueError("Expected positive retry interval")
-    if wide and (controls or not gesvdr):
-        raise ValueError("Wide suite requires four fixed drivers")
+    if (wide or cap16) and (controls or not gesvdr or (wide and cap16)):
+        raise ValueError("Choose one wide suite with four fixed drivers")
     configure()
     os.environ.update(FQ_MPS_PRODUCT_SWAP_RANK="1", FQ_TRITON_MPS_JACOBI_DOUBLE="1")
     folder.mkdir()
     with (folder / "rows.jsonl").open("x") as f:
-        cases = WIDE_PAIRS if wide else (control_cases() if controls else PAIRS + GRID)
+        cases = control_cases() if controls else PAIRS + GRID
+        if wide or cap16:
+            cases = CAP16_PAIRS if cap16 else WIDE_PAIRS
         for source, case in cases:
             row = capture_case(
                 folder,
@@ -346,6 +360,7 @@ def capture(
                 retry_interval=retry_interval,
                 controls=controls,
                 wide=wide,
+                cap16=cap16,
                 native_library=native_library,
                 gesvdr=gesvdr,
                 parallel_retry=parallel_retry,
@@ -373,6 +388,7 @@ if __name__ == "__main__":
     parser.add_argument("--overlap-probe", action="store_true")
     parser.add_argument("--parallel-retry", action="store_true")
     parser.add_argument("--wide", action="store_true")
+    parser.add_argument("--cap16", action="store_true")
     parser.add_argument("--group-bonds", action="store_true")
     args = parser.parse_args()
     capture(
@@ -382,6 +398,7 @@ if __name__ == "__main__":
         retry_interval=args.retry_interval,
         controls=args.controls,
         wide=args.wide,
+        cap16=args.cap16,
         native_library=args.native_library,
         gesvdr=args.gesvdr,
         parallel_retry=args.parallel_retry,

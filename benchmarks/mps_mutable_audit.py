@@ -27,6 +27,7 @@ from benchmarks.mps_forward_parity import (
 )
 from benchmarks.mps_layer_parity import reference as random_ref
 from benchmarks.mps_mutable_forward import (
+    CAP16_PAIRS,
     WIDE_PAIRS,
     control_cases,
     control_spec,
@@ -391,6 +392,7 @@ def audit(
     retry_interval=1,
     controls=False,
     wide=False,
+    cap16=False,
     native=False,
     screen_tails=False,
     gesvdr=False,
@@ -402,8 +404,11 @@ def audit(
     raw = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
     ]
-    require(not wide or (not controls and gesvdr), "wide protocol")
-    cases = WIDE_PAIRS if wide else (control_cases() if controls else PAIRS + GRID)
+    require(not (wide and cap16), "mixed wide suites")
+    require(not (wide or cap16) or (not controls and gesvdr), "wide protocol")
+    cases = control_cases() if controls else PAIRS + GRID
+    if wide or cap16:
+        cases = CAP16_PAIRS if cap16 else WIDE_PAIRS
     require(len(raw) == len(cases), "coverage")
     env = {
         k: raw[0][k]
@@ -439,7 +444,8 @@ def audit(
         require(data.get("overlap_probe", False) is overlap_probe, "probe protocol")
         require(data.get("gesvdr", False) is gesvdr, "driver protocol")
         require(data.get("wide", False) is wide, "wide suite")
-        inputs = variants(source, prefix=case if wide else None)
+        require(data.get("cap16", False) is cap16, "cap16 suite")
+        inputs = variants(source, prefix=case if wide or cap16 else None)
         require(
             data.get("preview_suffix", False) is preview_suffix
             and (
@@ -481,7 +487,7 @@ def audit(
             )
             if reference is not None:
                 ref = reference(case, inputs[0])
-            elif wide or (source, case) in PAIRS:
+            elif wide or cap16 or (source, case) in PAIRS:
                 ref = random_ref(case, inputs[0])[0]
             else:
                 ref = checked_sites(case, inputs[0])
@@ -541,6 +547,7 @@ def audit(
         control_speedup=mean if controls else None,
         controls=controls,
         wide=wide,
+        cap16=cap16,
         native=native,
         screen_tails=screen_tails,
         gesvdr=gesvdr,
@@ -567,6 +574,7 @@ if __name__ == "__main__":
     parser.add_argument("--overlap-probe", action="store_true")
     parser.add_argument("--parallel-retry", action="store_true")
     parser.add_argument("--wide", action="store_true")
+    parser.add_argument("--cap16", action="store_true")
     parser.add_argument("--group-bonds", action="store_true")
     args = parser.parse_args()
     result = audit(
@@ -576,6 +584,7 @@ if __name__ == "__main__":
         retry_interval=args.retry_interval,
         controls=args.controls,
         wide=args.wide,
+        cap16=args.cap16,
         native=args.native,
         screen_tails=args.screen_tails,
         gesvdr=args.gesvdr,

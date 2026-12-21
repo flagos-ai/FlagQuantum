@@ -214,7 +214,8 @@ int run(int n, int cap, int end, const int *ws, const double *ops, int cut,
 extern "C" int fq_prefix_v1(int n, int cap, int end, const int *ws,
                             const double *ops, int cut, double *out, int *dims,
                             double *tails, int digits) {
-  if (n < 2 || n > 1024 || end < 1 || end > 65536 || cap < 2 || cap > 8 ||
+  if (n < 2 || n > 1024 || end < 1 || end > 65536 || cap < 2 ||
+      (cap > 8 && cap != 16) ||
       (cut != 1 && cut != 2) || (digits != 48 && digits != 96))
     return -1;
   for (int j = 0; j < end; j++) {

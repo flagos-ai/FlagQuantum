@@ -159,7 +159,7 @@ def run_guarded_mps(
     """
     if (
         type(cap) is not int
-        or not 2 <= cap <= 8
+        or not (2 <= cap <= 8 or cap == 16)
         or torch.is_grad_enabled()
         or getattr(circuit, "_inputs", None) is not None
         or getattr(circuit, "bsz", 1) != 1
