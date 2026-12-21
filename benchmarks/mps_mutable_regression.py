@@ -36,6 +36,7 @@ def _protocol(folder):
         "screen_tails",
         "parallel_retry",
         "group_bonds",
+        "shared_jacobi",
         "overlap_probe",
         "preview_suffix",
         "gesvdr",

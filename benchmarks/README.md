@@ -1807,3 +1807,22 @@ captures from the same cohort.
 The complex128 graph accepts caps 2 through 8 and 16. Larger tiles up
 to 32 by 32 are enabled only for routed splits with per-bond device
 reports and a retained rank up to 16. The eager solver policy is unchanged.
+
+Use `--shared-jacobi` on capture and audit to reuse the complex128
+Jacobi binary across transpose orientations, ranks, and both trajectories
+with the same tile and sweep count. Each split still has its own device
+report. This option is independent of `--group-bonds`. The default
+keeps the statically specialized kernels.
+
+For compilation-sensitive comparisons use a fresh process and an empty
+Triton cache for each mode. Include build time and the first calls, since
+a deferred suffix may compile during replay. Check steady latency separately.
+For example, with an already built native library on an idle A800:
+
+```bash
+flags=(--cap16 --gesvdr --group-bonds --overlap-probe --parallel-retry --routed --early-check --retry-interval 11 --native-library "$PWD/prefix.so" --screen-tails --preview-suffix)
+mkdir static-cache shared-cache
+TRITON_CACHE_DIR="$PWD/static-cache" python -m benchmarks.mps_mutable_forward static "${flags[@]}"
+TRITON_CACHE_DIR="$PWD/shared-cache" python -m benchmarks.mps_mutable_forward shared "${flags[@]}" --shared-jacobi
+python -m benchmarks.mps_mutable_regression static shared > shared-regression.json
+```

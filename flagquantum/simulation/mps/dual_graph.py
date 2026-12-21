@@ -6,6 +6,7 @@ import math
 import threading
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 import torch
@@ -294,6 +295,7 @@ class DualGraph:
         screen_tails: bool = False,
         overlap_probe: bool = False,
         group_bonds: bool = False,
+        shared_jacobi: bool = False,
     ):
         if type(retry_interval) is not int or retry_interval < 1:
             raise ValueError("retry_interval must be a positive integer")
@@ -301,6 +303,7 @@ class DualGraph:
         self._screen = screen_tails
         self._overlap_probe = overlap_probe
         self._group_bonds = group_bonds
+        self._shared_jacobi = shared_jacobi
         self._retry_interval = retry_interval
         self._failures = 0
         self._remaining = 0
@@ -348,8 +351,12 @@ class DualGraph:
             else:
                 self._capture_rest()
 
+    def _solver(self, *, roundoff: bool = False):
+        solve = _jacobi_launcher("complex128", roundoff=roundoff)
+        return partial(solve, shared_jacobi=True) if self._shared_jacobi else solve
+
     def _capture_prefix(self):
-        strict = _jacobi_launcher("complex128")
+        strict = self._solver()
 
         def compute():
             if self._frame is not None:
@@ -380,8 +387,8 @@ class DualGraph:
         return self._frame.buffers() if self._frame is not None else ()
 
     def _capture_rest(self):
-        strict = _jacobi_launcher("complex128")
-        perturbed = _jacobi_launcher("complex128", roundoff=True)
+        strict = self._solver()
+        perturbed = self._solver(roundoff=True)
         frozen = (self._packed, self._zero, self._one, *self._frame_buffers())
         if self._stop:
             frozen = (*frozen, *self._prefix[0], self._prefix[1])

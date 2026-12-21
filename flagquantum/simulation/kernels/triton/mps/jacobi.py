@@ -157,6 +157,41 @@ def _jacobi(
     tl.store(report + 3 * bond + 2, tail)
 
 
+@jit(do_not_specialize=["rows", "cols", "rank", "transpose", "roundoff", "screen"])
+def _shared_jacobi(
+    x: tl.tensor,
+    left: tl.tensor,
+    right: tl.tensor,
+    report: tl.tensor,
+    rows: tl.tensor,
+    cols: tl.tensor,
+    rank: tl.tensor,
+    size: tl.constexpr,
+    sweeps: tl.constexpr,
+    height: tl.constexpr,
+    transpose: tl.tensor,
+    roundoff: tl.tensor,
+    screen: tl.tensor,
+) -> None:
+    # These flags are uniform across the grid. Keep the per-sweep loop
+    # specialized to its tile but reuse it for both legs and orientations.
+    _jacobi(
+        x,
+        left,
+        right,
+        report,
+        rows,
+        cols,
+        rank,
+        size,
+        sweeps,
+        height,
+        transpose != 0,
+        roundoff != 0,
+        screen != 0,
+    )
+
+
 _DeviceSplit = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
 
 
@@ -167,6 +202,7 @@ def balanced_jacobi(
     device_report: bool | Literal["routing", "screened"] = False,
     roundoff: bool = False,
     independent_bonds: bool = False,
+    shared_jacobi: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, float, float] | _DeviceSplit | None:
     """Split a pair, optionally deferring exact-split validation for graph replay.
 
@@ -180,6 +216,13 @@ def balanced_jacobi(
     """
     if (
         not x.is_cuda
+        or (
+            shared_jacobi
+            and (
+                x.dtype != torch.complex128
+                or device_report not in ("routing", "screened")
+            )
+        )
         or (roundoff and (x.dtype != torch.complex128 or device_report is True))
         or x.dtype not in (torch.complex64, torch.complex128)
         or x.requires_grad
@@ -218,10 +261,10 @@ def balanced_jacobi(
         if device_report == "screened":
             if roundoff or x.dtype != torch.complex128:
                 return None
-            return _launch_device(x, rank, screen=True)
+            return _launch_device(x, rank, screen=True, shared=shared_jacobi)
         if device_report != "routing" and rank != min(x.shape[-2:]):
             return None
-        return _launch_device(x, rank, roundoff=roundoff)
+        return _launch_device(x, rank, roundoff=roundoff, shared=shared_jacobi)
     result = _launch(x, rank, roundoff=roundoff)
     # On wide tiles the null space can delay column orthogonalization.
     # Retry the adjoint with fewer active columns under the same validity checks.
@@ -263,7 +306,12 @@ def balanced_jacobi_bucket(
 
 
 def _launch_device(
-    x: torch.Tensor, rank: int, *, roundoff: bool = False, screen: bool = False
+    x: torch.Tensor,
+    rank: int,
+    *,
+    roundoff: bool = False,
+    screen: bool = False,
+    shared: bool = False,
 ) -> _DeviceSplit:
     rows, cols = x.shape[-2:]
     bonds = x.shape[0]
@@ -287,7 +335,8 @@ def _launch_device(
         left = x.new_empty((*x.shape[:-2], rows, rank))
         right = x.new_empty((*x.shape[:-2], rank, cols))
         info = torch.empty((bonds, 3), device=x.device, dtype=torch.float64)
-        _jacobi[(bonds,)](
+        kernel = _shared_jacobi if shared else _jacobi
+        kernel[(bonds,)](
             torch.view_as_real(x.resolve_conj().resolve_neg().contiguous()),
             torch.view_as_real(right if transpose else left),
             torch.view_as_real(left if transpose else right),
@@ -298,9 +347,9 @@ def _launch_device(
             size,
             sweeps,
             height,
-            transpose,
-            roundoff=roundoff,
-            screen=screen,
+            int(transpose) if shared else transpose,
+            roundoff=int(roundoff) if shared else roundoff,
+            screen=int(screen) if shared else screen,
             num_warps=warps,
         )
         return left, right, info

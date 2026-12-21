@@ -41,6 +41,7 @@ class _Jacobi(Protocol):
         *,
         device_report: Literal[True, "routing", "screened"],
         independent_bonds: bool = False,
+        shared_jacobi: bool = False,
     ) -> _DeviceSplit | None: ...
 
 

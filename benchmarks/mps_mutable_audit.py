@@ -398,6 +398,7 @@ def audit(
     gesvdr=False,
     parallel_retry=False,
     group_bonds=False,
+    shared_jacobi=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
@@ -441,6 +442,7 @@ def audit(
             "parallel retry protocol",
         )
         require(data.get("group_bonds", False) is group_bonds, "bond grouping protocol")
+        require(data.get("shared_jacobi", False) is shared_jacobi, "shared Jacobi protocol")
         require(data.get("overlap_probe", False) is overlap_probe, "probe protocol")
         require(data.get("gesvdr", False) is gesvdr, "driver protocol")
         require(data.get("wide", False) is wide, "wide suite")
@@ -553,6 +555,7 @@ def audit(
         gesvdr=gesvdr,
         parallel_retry=parallel_retry,
         group_bonds=group_bonds,
+        shared_jacobi=shared_jacobi,
         overlap_probe=overlap_probe,
         preview_suffix=preview_suffix,
         release_gate_allowed=False,
@@ -576,6 +579,7 @@ if __name__ == "__main__":
     parser.add_argument("--wide", action="store_true")
     parser.add_argument("--cap16", action="store_true")
     parser.add_argument("--group-bonds", action="store_true")
+    parser.add_argument("--shared-jacobi", action="store_true")
     args = parser.parse_args()
     result = audit(
         args.folder,
@@ -590,6 +594,7 @@ if __name__ == "__main__":
         gesvdr=args.gesvdr,
         parallel_retry=args.parallel_retry,
         group_bonds=args.group_bonds,
+        shared_jacobi=args.shared_jacobi,
         overlap_probe=args.overlap_probe,
         preview_suffix=args.preview_suffix,
     )

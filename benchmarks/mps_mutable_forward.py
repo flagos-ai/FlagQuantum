@@ -178,6 +178,7 @@ def capture_case(
     gesvdr=False,
     parallel_retry=False,
     group_bonds=False,
+    shared_jacobi=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
@@ -231,6 +232,7 @@ def capture_case(
                         circuits[1],
                         case.cap,
                         group_bonds=group_bonds,
+                        shared_jacobi=shared_jacobi,
                         overlap_probe=overlap_probe,
                         screen_tails=screen_tails,
                         skip_rejected=retry_interval == 1,
@@ -301,6 +303,7 @@ def capture_case(
             gesvdr=gesvdr,
             parallel_retry=parallel_retry,
             group_bonds=group_bonds,
+            shared_jacobi=shared_jacobi,
             overlap_probe=overlap_probe,
             preview_suffix=preview_suffix,
             screen_tails=screen_tails,
@@ -336,6 +339,7 @@ def capture(
     gesvdr=False,
     parallel_retry=False,
     group_bonds=False,
+    shared_jacobi=False,
     overlap_probe=False,
     preview_suffix=False,
 ):
@@ -365,6 +369,7 @@ def capture(
                 gesvdr=gesvdr,
                 parallel_retry=parallel_retry,
                 group_bonds=group_bonds,
+                shared_jacobi=shared_jacobi,
                 overlap_probe=overlap_probe,
                 preview_suffix=preview_suffix,
                 screen_tails=screen_tails,
@@ -390,6 +395,7 @@ if __name__ == "__main__":
     parser.add_argument("--wide", action="store_true")
     parser.add_argument("--cap16", action="store_true")
     parser.add_argument("--group-bonds", action="store_true")
+    parser.add_argument("--shared-jacobi", action="store_true")
     args = parser.parse_args()
     capture(
         args.folder,
@@ -403,6 +409,7 @@ if __name__ == "__main__":
         gesvdr=args.gesvdr,
         parallel_retry=args.parallel_retry,
         group_bonds=args.group_bonds,
+        shared_jacobi=args.shared_jacobi,
         overlap_probe=args.overlap_probe,
         preview_suffix=args.preview_suffix,
         screen_tails=args.screen_tails,
