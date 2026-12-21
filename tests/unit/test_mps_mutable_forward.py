@@ -47,7 +47,8 @@ def test_coverage():
         validate(data, c, inputs)
 
 
-def test_late_stale_state():
+@pytest.mark.parametrize("gesvdr", [False, True])
+def test_late_stale_state(gesvdr):
     case = Case("random", 2, 1, 2)
     x = torch.tensor([1, 1j], dtype=torch.complex128) / 2**0.5
     y = torch.tensor([1, 0], dtype=torch.complex128)
@@ -69,16 +70,28 @@ def test_late_stale_state():
     )
     records = [
         (j, v, k, 1.0, {"graph": graph, "guard": guard}.get(k), ref)
-        for j, v, order in schedule()
+        for j, v, order in schedule(gesvdr)
         if v == 0
         for k in order
     ]
-    assert score(case, gates, ref, records)["speedup"] == 1
+    assert score(case, gates, ref, records, gesvdr=gesvdr)["speedup"] == 1
+    if gesvdr:
+        broken = [
+            (
+                (*r[:-1], [t.conj() for t in ref])
+                if r[2] == "gesvd" and r[0] == REPEATS
+                else r
+            )
+            for r in records
+        ]
+        extra = score(case, gates, ref, broken, gesvdr=True)
+        assert extra["speedup"] is None
+        assert extra["direct"]["best"] == "gesvdj" and extra["direct"]["speedup"] == 1
     index = next(
         i for i, r in enumerate(records) if r[0] == REPEATS and r[2] == "graph"
     )
     records[index] = (*records[index][:-1], [t.conj() for t in ref])
-    result = score(case, gates, ref, records)
+    result = score(case, gates, ref, records, gesvdr=gesvdr)
     assert not result["passed"] and result["speedup"] is None
 
 
@@ -298,3 +311,52 @@ def test_control_protocol_mismatch_precedes_scoring(tmp_path, monkeypatch, contr
     (tmp_path / "rows.jsonl").write_text(json.dumps(row))
     with pytest.raises(ValueError, match="control protocol"):
         audit.audit(tmp_path, controls=controls)
+
+
+@pytest.mark.parametrize("variant", [0, 1])
+def test_four_driver_rotation(variant):
+    from benchmarks.mps_mutable_forward import methods
+
+    orders = [order for j, v, order in schedule(True) if j and v == variant]
+    assert len(orders) == REPEATS
+    for method in methods(True):
+        assert {order.index(method) for order in orders} == set(range(6))
+    assert methods(True) == (*methods(False), "gesvdr")
+
+
+def test_four_driver_evidence_is_not_interchangeable():
+    source, c = PAIRS[0]
+    inputs = variants(source)
+    data = dict(
+        name=c.name,
+        digests=[gate_digest(g) for g in inputs],
+        builds=dict.fromkeys(("graph", *DRIVERS, "gesvdr"), 1.0),
+        records=[
+            (j, v, k, 1.0, None, []) for j, v, order in schedule(True) for k in order
+        ],
+    )
+    validate(data, c, inputs, gesvdr=True)
+    with pytest.raises(ValueError, match="build"):
+        validate(data, c, inputs)
+    data["records"].pop()
+    with pytest.raises(ValueError, match="order"):
+        validate(data, c, inputs, gesvdr=True)
+
+
+def test_direct_driver_selection_cannot_hide_disagreement():
+    from benchmarks.mps_mutable_audit import direct_comparison
+
+    common = dict(norm2=0.7, reference=0.8, vs_graph=1.0)
+    times = dict(graph=2.0, gesvd=1.0, gesvdj=6.0, gesvdr=4.0)
+    check = dict.fromkeys(("graph", "gesvdj", "gesvdr"), common)
+    late = dict(check, gesvdr=dict(common, vs_graph=0.999))
+    row = dict(independent=list(check), checks=[check, late])
+    result = direct_comparison([row], times)
+    assert result["best"] == "gesvdr" and result["speedup"] is None
+    other = dict(independent=["graph", "gesvdj"], checks=[check])
+    assert direct_comparison([row, other], times)["speedup"] == 3
+    other["independent"] = ["graph"]
+    assert direct_comparison([row, other], times)["best"] is None
+    row["independent"].remove("graph")
+    row["checks"] = [check]
+    assert direct_comparison([row], times)["speedup"] is None

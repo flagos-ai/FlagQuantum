@@ -13,7 +13,7 @@ from pathlib import Path
 import torch
 
 import flagquantum as fq
-from benchmarks.mps_dual_graph import METHODS, DualGraph, configure
+from benchmarks.mps_dual_graph import DualGraph, configure
 from benchmarks.mps_forward_parity import (
     DRIVERS,
     cycle_stop,
@@ -110,11 +110,23 @@ def cycle_update(net, ids, operands, case, driver, stop):
     return result
 
 
-def schedule():
+def drivers_for(gesvdr):
+    return (*DRIVERS, "gesvdr") if gesvdr else DRIVERS
+
+
+def methods(gesvdr):
+    return ("graph", "guard", *drivers_for(gesvdr))
+
+
+def schedule(gesvdr=False):
+    order = methods(gesvdr)
     for j in range(REPEATS + 1):
         for variant in (0, 1):
-            off = (2 * j + variant) % len(METHODS)
-            yield j, variant, METHODS[off:] + METHODS[:off]
+            # With six methods a stride of two would never visit half the
+            # positions for a given variant. Keep the old five-way rotation.
+            start = j + 3 * variant if gesvdr else 2 * j + variant
+            off = start % len(order)
+            yield j, variant, order[off:] + order[:off]
 
 
 @torch.no_grad()
@@ -129,6 +141,7 @@ def capture_case(
     controls=False,
     native_library=None,
     screen_tails=False,
+    gesvdr=False,
     preview_suffix=False,
 ):
     if preview_suffix and native_library is None:
@@ -151,12 +164,13 @@ def capture_case(
             operands.append((w, a.reshape([2] * 2 * len(w))))
         circuits.append(circuit)
         ops.append(operands)
+    drivers = drivers_for(gesvdr)
     records = []
     errors = {}
     builds = {}
     with ExitStack() as stack:
         nets = {}
-        for k in ("graph", *DRIVERS):
+        for k in ("graph", *drivers):
             try:
                 t = stamp()
                 if k == "graph":
@@ -189,13 +203,13 @@ def capture_case(
                 builds[k] = stamp() - t
             except (RuntimeError, ValueError, TypeError) as e:
                 errors[k] = str(e)
-        for j, v, order in schedule():
+        for j, v, order in schedule(gesvdr):
             for k in order:
                 if k in errors:
                     continue
                 try:
                     start = stamp()
-                    if k in DRIVERS:
+                    if k in drivers:
                         out = (
                             cycle_update(*nets[k], ops[v], case, k, stop)
                             if stop
@@ -240,6 +254,7 @@ def capture_case(
             errors=errors,
             builds=builds,
             control=spec,
+            gesvdr=gesvdr,
             preview_suffix=preview_suffix,
             screen_tails=screen_tails,
             native=native_library is not None,
@@ -269,6 +284,7 @@ def capture(
     controls=False,
     native_library=None,
     screen_tails=False,
+    gesvdr=False,
     preview_suffix=False,
 ):
     if type(retry_interval) is not int or retry_interval < 1:
@@ -287,6 +303,7 @@ def capture(
                 retry_interval=retry_interval,
                 controls=controls,
                 native_library=native_library,
+                gesvdr=gesvdr,
                 preview_suffix=preview_suffix,
                 screen_tails=screen_tails,
             )
@@ -305,6 +322,7 @@ if __name__ == "__main__":
     parser.add_argument("--native-library", type=Path)
     parser.add_argument("--screen-tails", action="store_true")
     parser.add_argument("--preview-suffix", action="store_true")
+    parser.add_argument("--gesvdr", action="store_true")
     args = parser.parse_args()
     capture(
         args.folder,
@@ -313,6 +331,7 @@ if __name__ == "__main__":
         retry_interval=args.retry_interval,
         controls=args.controls,
         native_library=args.native_library,
+        gesvdr=args.gesvdr,
         preview_suffix=args.preview_suffix,
         screen_tails=args.screen_tails,
     )

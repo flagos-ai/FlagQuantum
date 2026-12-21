@@ -13,9 +13,8 @@ from pathlib import Path
 import torch
 
 from benchmarks.mps_balanced_reference import checked_sites
-from benchmarks.mps_dual_graph import METHODS, _graph_reason
+from benchmarks.mps_dual_graph import _graph_reason
 from benchmarks.mps_forward_parity import (
-    DRIVERS,
     FIDELITY_TOL,
     NORM_TOL,
     dense,
@@ -28,6 +27,8 @@ from benchmarks.mps_layer_parity import reference as random_ref
 from benchmarks.mps_mutable_forward import (
     control_cases,
     control_spec,
+    drivers_for,
+    methods,
     schedule,
     variants,
 )
@@ -42,7 +43,7 @@ def same(a, b):
     )
 
 
-def validate(data, case, inputs):
+def validate(data, case, inputs, *, gesvdr=False):
     digests = [gate_digest(g) for g in inputs]
     require(
         data["name"] == case.name
@@ -51,14 +52,14 @@ def validate(data, case, inputs):
         "input identity",
     )
     require(
-        set(data["builds"]) == {"graph", *DRIVERS}
+        set(data["builds"]) == {"graph", *drivers_for(gesvdr)}
         and all(type(t) is float and 0 < t < math.inf for t in data["builds"].values()),
         "build",
     )
     records = data["records"]
     require(
         [(j, v, k) for j, v, k, *_ in records]
-        == [(j, v, k) for j, v, order in schedule() for k in order],
+        == [(j, v, k) for j, v, order in schedule(gesvdr) for k in order],
         "order",
     )
     require(
@@ -95,14 +96,54 @@ def verify_retries(records, interval):
                 remaining = interval - 1
 
 
-def job(data, variants):
+def direct_comparison(variants, times):
+    """Select by independent accuracy before testing graph-to-driver parity.
+
+    Keep the fixed gesvd anchor and all release decisions separate. A
+    faster eligible driver that disagrees cannot be replaced by a slower one.
+    """
+    common = set.intersection(*(set(row["independent"]) for row in variants))
+    best = min(
+        (k for k in drivers_for(True) if k in common), key=times.get, default=None
+    )
+    if best is None:
+        return dict(best=None, aligned=None, speedup=None)
+    checks = [check for row in variants for check in row["checks"]]
+    infidelity = max(abs(1 - c[best]["vs_graph"]) for c in checks)
+    norm_delta = max(abs(c["graph"]["norm2"] - c[best]["norm2"]) for c in checks)
+    reference_delta = max(
+        abs(c["graph"]["reference"] - c[best]["reference"]) for c in checks
+    )
+    aligned = (
+        "graph" in common
+        and infidelity <= FIDELITY_TOL
+        and norm_delta <= NORM_TOL
+        and reference_delta <= FIDELITY_TOL
+    )
+    return dict(
+        best=best,
+        aligned=aligned,
+        infidelity=infidelity,
+        norm_delta=norm_delta,
+        reference_delta=reference_delta,
+        speedup=times[best] / times["graph"] if aligned else None,
+    )
+
+
+def job(data, variants, *, gesvdr=False):
     """Charge setup once and every call including initial and periodic probes."""
-    totals = {k: math.fsum(r[3] for r in data["records"] if r[2] == k) for k in METHODS}
+    totals = {
+        k: math.fsum(r[3] for r in data["records"] if r[2] == k)
+        for k in methods(gesvdr)
+    }
     costs = {k: t + data["builds"].get(k, 0.0) for k, t in totals.items()}
     common = set.intersection(*(set(row["qualified"]) for row in variants))
-    best = min((k for k in DRIVERS if k in common), key=costs.get, default=None)
+    best = min(
+        (k for k in drivers_for(gesvdr) if k in common), key=costs.get, default=None
+    )
     ratio = costs[best] / costs["graph"] if best and "graph" in common else None
     return dict(
+        **({"direct": direct_comparison(variants, costs)} if gesvdr else {}),
         case=data["name"],
         calls_ms=totals,
         with_build_ms=costs,
@@ -209,8 +250,8 @@ def verify_native(records, native, *, preview=False, proposal=None):
             )
 
 
-def score(case, gates, ref, records, *, routed=False, native=False):
-    groups = {k: [r for r in records if r[2] == k] for k in METHODS}
+def score(case, gates, ref, records, *, routed=False, native=False, gesvdr=False):
+    groups = {k: [r for r in records if r[2] == k] for k in methods(gesvdr)}
     times = {k: latency([r[3] for r in group[1:]]) for k, group in groups.items()}
     decisions = [r[4]["reason"] for r in groups["graph"]]
     reason = decisions[0]
@@ -226,8 +267,8 @@ def score(case, gates, ref, records, *, routed=False, native=False):
     norm = inner(ref, ref).real
     checks = []
     first = None
-    valid = set(METHODS)
-    independent = set(METHODS)
+    valid = set(groups)
+    independent = set(groups)
     for turn in zip(*groups.values(), strict=True):
         sites = {r[2]: r[5] for r in turn}
         if native and turn[0][4].get("native") is not None:
@@ -243,7 +284,7 @@ def score(case, gates, ref, records, *, routed=False, native=False):
             )
         elif decisions[len(checks)] != "accepted":
             require(same(sites["graph"], sites["guard"]), "retry")
-        if first is not None and all(same(first[k], sites[k]) for k in METHODS):
+        if first is not None and all(same(first[k], sites[k]) for k in groups):
             checks.append(checks[0])
             continue
         metrics = {
@@ -252,6 +293,8 @@ def score(case, gates, ref, records, *, routed=False, native=False):
         }
         for k, x in sites.items():
             metrics[k]["strict"] = fidelity(x, sites["gesvd"])
+            if gesvdr and k in drivers_for(True):
+                metrics[k]["vs_graph"] = fidelity(x, sites["graph"])
         for k, m in metrics.items():
             if abs(1 - m["capped"]) > FIDELITY_TOL or m["norm_delta"] > NORM_TOL:
                 independent.discard(k)
@@ -260,9 +303,11 @@ def score(case, gates, ref, records, *, routed=False, native=False):
         checks.append(metrics)
         if first is None:
             first = sites
-    best = min((k for k in DRIVERS if k in valid), key=times.get, default=None)
+    best = min(
+        (k for k in drivers_for(gesvdr) if k in valid), key=times.get, default=None
+    )
     ratio = times[best] / times["graph"] if best and "graph" in valid else None
-    return dict(
+    result = dict(
         reason=reason,
         decisions=decisions,
         passed="graph" in independent,
@@ -274,6 +319,9 @@ def score(case, gates, ref, records, *, routed=False, native=False):
         medians_ms=times,
         checks=checks,
     )
+    if gesvdr:
+        result["direct"] = direct_comparison([result], times)
+    return result
 
 
 def check_policy(data, inputs, early_check):
@@ -327,6 +375,7 @@ def audit(
     controls=False,
     native=False,
     screen_tails=False,
+    gesvdr=False,
     preview_suffix=False,
 ):
     raw = [
@@ -359,6 +408,7 @@ def audit(
         require(hashlib.sha256(blob).hexdigest() == row["sha256"], "digest")
         data = torch.load(io.BytesIO(blob), weights_only=True, map_location="cpu")
         require(data["errors"] == row["errors"], "errors")
+        require(data.get("gesvdr", False) is gesvdr, "driver protocol")
         inputs = variants(source)
         require(
             data.get("preview_suffix", False) is preview_suffix
@@ -388,7 +438,7 @@ def audit(
         )
         check_policy(data, inputs, early_check)
         if not data["errors"]:
-            validate(data, case, inputs)
+            validate(data, case, inputs, gesvdr=gesvdr)
             verify_screening(data["records"], inputs[0], screen_tails)
             verify_retries(data["records"], interval)
             proposal = None
@@ -433,6 +483,7 @@ def audit(
                 [r for r in data["records"] if r[1] == v],
                 routed=routed,
                 native=native,
+                gesvdr=gesvdr,
             )
             rows.append(
                 dict(
@@ -443,7 +494,7 @@ def audit(
                     **result,
                 )
             )
-        jobs.append(job(data, rows[-2:]))
+        jobs.append(job(data, rows[-2:], gesvdr=gesvdr))
     mean = (
         statistics.geometric_mean(r["speedup"] for r in rows)
         if all(r["speedup"] for r in rows)
@@ -461,6 +512,7 @@ def audit(
         controls=controls,
         native=native,
         screen_tails=screen_tails,
+        gesvdr=gesvdr,
         preview_suffix=preview_suffix,
         release_gate_allowed=False,
     )
@@ -477,6 +529,7 @@ if __name__ == "__main__":
     parser.add_argument("--native", action="store_true")
     parser.add_argument("--screen-tails", action="store_true")
     parser.add_argument("--preview-suffix", action="store_true")
+    parser.add_argument("--gesvdr", action="store_true")
     args = parser.parse_args()
     result = audit(
         args.folder,
@@ -486,6 +539,7 @@ if __name__ == "__main__":
         controls=args.controls,
         native=args.native,
         screen_tails=args.screen_tails,
+        gesvdr=args.gesvdr,
         preview_suffix=args.preview_suffix,
     )
     print(json.dumps(result, allow_nan=False))

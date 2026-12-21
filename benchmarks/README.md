@@ -1689,3 +1689,42 @@ preview. The separate native report describes the returned state. Audit
 the preview decision, cut, retry sequence and final state independently.
 Include host copies, simulation, both native trajectories and failed
 attempts in timed calls. Measure total job time as well as steady latency.
+
+### Four-driver resident comparison and regression checks
+
+Add `--gesvdr` to both resident commands to include randomized SVD at
+the installed cuQuantum defaults. The standard driver set remains
+`gesvd`, `gesvdj`, `gesvdp`. Four-driver runs rotate six methods through
+every execution position for each input, refreshing all operands on
+each call. Audit rejects a missing build, a missing pass, or a different
+driver schedule. Keep the protocol constant when comparing timings.
+
+```bash
+python -m benchmarks.mps_mutable_forward run4 --gesvdr --routed --early-check --retry-interval 11 --native-library "$PWD/prefix.so" --screen-tails --preview-suffix
+python -m benchmarks.mps_mutable_audit run4 --gesvdr --routed --early-check --retry-interval 11 --native --screen-tails --preview-suffix > run4.json
+python -m benchmarks.mps_mutable_regression baseline4 run4 > regression.json
+```
+
+The primary score still requires the fixed gesvd anchor. Four-driver
+reports also contain a separate `direct` diagnostic. First select the
+fastest driver meeting the independent capped fidelity and norm
+thresholds on every call, including warmup. For a job, use a single
+driver passing both inputs and include setup and all calls. Then check
+the returned graph states against the same reference and directly
+against that driver, including differences in fidelity to the dense
+state. A missing eligible driver yields a null best driver. Disagreement
+with the fastest eligible driver yields a null speedup. Neither case
+can be filled by a slower driver. The diagnostic never replaces the
+primary score.
+
+The regression command takes two complete raw fixed capture directories
+from the same device and software environment. It reads each graph policy
+from its snapshots and independently replays the audit, sharing converged
+references by case and gate digest. It rejects alternative controls, mixed
+driver sets and reused snapshots. It reports per-input median latency and
+per-job total latency ratios (candidate divided by baseline), including
+unscored cases. Exit status is nonzero for any execution or accuracy
+failure, missing strict comparison, ratio above 1.05 or candidate strict
+geometric mean below 1.5. In four-driver mode direct alignment must
+also hold throughout and its full steady mean must reach 1.5. A subset mean is descriptive only. This check
+cannot certify the provenance or cache state of a baseline.
