@@ -145,13 +145,17 @@ def chain_widths() -> tuple[int, ...]:
     return (64,)
 
 
-def chain_limit() -> int:
+def chain_limit(width: int | None = None) -> int:
     """Allow longer local runs only on the checked prefix path."""
-    return (
-        12
-        if fast_sweep_enabled() and _opt_in_environment_flag("FQ_MPS_LONG_SWEEP")
-        else 8
-    )
+    if not (fast_sweep_enabled() and _opt_in_environment_flag("FQ_MPS_LONG_SWEEP")):
+        return 8
+    if (
+        width == 16
+        and _opt_in_environment_flag("FQ_MPS_NARROW_SWEEP")
+        and _opt_in_environment_flag("FQ_MPS_EXTENDED_PREFIX")
+    ):
+        return 24
+    return 12
 
 
 def square_transfer(
@@ -282,9 +286,14 @@ def try_canonical_chain(
     sites: list[torch.Tensor], *, right: bool, checks: list[torch.Tensor] | None = None
 ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
     """Return independent factors. With checks, all outputs remain provisional."""
-    if not 2 <= len(sites) <= chain_limit() or not chain_enabled(sites[0]):
+    if (
+        len(sites) < 2
+        or sites[0].ndim != 4
+        or len(sites) > chain_limit(sites[0].shape[1])
+        or not chain_enabled(sites[0])
+    ):
         return None
-    if sites[0].ndim != 4 or (width := sites[0].shape[1]) not in chain_widths():
+    if (width := sites[0].shape[1]) not in chain_widths():
         return None
     if any(
         x.shape != (1, width, 2, width)

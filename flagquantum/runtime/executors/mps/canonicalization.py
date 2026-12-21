@@ -141,6 +141,7 @@ def _steps(
         return
     fast = fast_sweep_enabled()
     limit = chain_limit()
+    narrow_limit = chain_limit(16)
     shapes = {(1, width, 2, width) for width in chain_widths()}
     offset = 0
     while offset < len(wires):
@@ -153,7 +154,8 @@ def _steps(
                 continue
         run = []
         if first in local and (shape := local[first].shape) in shapes:
-            for wire in wires[offset : offset + limit]:
+            group_size = narrow_limit if shape[1] == 16 else limit
+            for wire in wires[offset : offset + group_size]:
                 if wire not in local or local[wire].shape != shape:
                     break
                 run.append(wire)

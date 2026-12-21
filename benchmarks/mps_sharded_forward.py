@@ -741,6 +741,7 @@ def measure(
             deferred_sweep=_opt_in_environment_flag("FQ_MPS_DEFERRED_SWEEP"),
             narrow_sweep=_opt_in_environment_flag("FQ_MPS_NARROW_SWEEP"),
             long_sweep=_opt_in_environment_flag("FQ_MPS_LONG_SWEEP"),
+            extended_prefix=_opt_in_environment_flag("FQ_MPS_EXTENDED_PREFIX"),
             compact_gates=_opt_in_environment_flag("FQ_MPS_COMPACT_GATES"),
             edge_graphs=_opt_in_environment_flag("FQ_MPS_EDGE_GRAPHS"),
             edge_layers=_opt_in_environment_flag("FQ_MPS_EDGE_LAYERS"),
@@ -891,6 +892,11 @@ def main() -> None:
         "--compare-narrow-sweep",
         action="store_true",
         help="Compare narrow sweep policies on the fixed suite.",
+    )
+    parser.add_argument(
+        "--extended-prefix",
+        action="store_true",
+        help="Allow up to 24 equal-width sites in checked width-16 prefix groups.",
     )
     parser.add_argument(
         "--narrow-sweep",
@@ -1319,6 +1325,10 @@ def main() -> None:
         os.environ["FQ_MPS_LONG_SWEEP"] = "1"
     if (args.narrow_sweep or args.compare_narrow_sweep) and not args.fast_sweep:
         parser.error("--narrow-sweep requires --fast-sweep")
+    if args.extended_prefix:
+        if not (args.narrow_sweep and args.long_sweep):
+            parser.error("--extended-prefix requires --long-sweep and --narrow-sweep")
+        os.environ["FQ_MPS_EXTENDED_PREFIX"] = "1"
     if args.narrow_sweep:
         os.environ["FQ_MPS_NARROW_SWEEP"] = "1"
     if (
@@ -1444,6 +1454,8 @@ def main() -> None:
                     modes["deferred_sweep"] = True
                 if args.long_sweep:
                     modes["long_sweep"] = True
+                if args.extended_prefix:
+                    modes["extended_prefix"] = True
                 if args.narrow_sweep:
                     modes["narrow_sweep"] = True
                 if args.compact_gates:

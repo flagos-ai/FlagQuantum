@@ -354,3 +354,22 @@ def test_large_mps_circuit_ir_uses_symbolic_amplitude_shape():
         "amplitude_exponent": 16_384,
     }
     assert len(ir.content_hash) == 64
+
+
+@pytest.mark.parametrize("owner", ["instruction", "observable", "measurement"])
+def test_ir_range_error_preserves_all_wires_and_index(owner):
+    def node(wires):
+        if owner == "instruction":
+            return Instruction("cx", wires)
+        if owner == "observable":
+            return ObservableNode("pauli_z", wires)
+        return MeasurementNode("sample", wires, shots=2)
+
+    args = dict(instructions=())
+    args[owner + "s"] = (node((0, 1)), node((5, 3)), node((4, 6)))
+    with pytest.raises(IRValidationError) as exc:
+        CircuitIR(n_wires=2, **args)
+    assert (
+        str(exc.value)
+        == f"{owner} 1 references qubit(s) (5, 3) outside circuit range [0, 1]"
+    )

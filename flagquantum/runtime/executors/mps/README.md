@@ -199,6 +199,21 @@ chain graphs when calling the executor directly. The default is off.
 Use `--compare-long-sweep` with `--fast-sweep` to measure this change
 alone. Only one comparison switch may be active at a time.
 
+For repeated width-16 sites, add `--extended-prefix` to
+`--long-sweep --narrow-sweep --fast-sweep` and their prerequisites.
+Direct calls use `FQ_MPS_EXTENDED_PREFIX=1` alongside the corresponding
+environment switches. This opt-in raises the limit to 24 for groups of
+shape `(1, 16, 2, 16)` only. Widths 32 and 64 keep the twelve-site limit.
+A group stops at any change of shape or ownership. Both the scheduler
+and the CUDA graph entry point check the width-dependent limit.
+
+The same finite-value, Cholesky, orthogonality and reconstruction checks
+apply. Longer products can fail these checks, so validate each input
+regime and measure retry costs. `extended_prefix` records the request,
+while `chain_replays` counts actual graph submissions on each rank for
+the final forward. Compare runs with identical modes at all rank counts.
+The default remains off.
+
 Use `--deferred-sweep` with `--fast-sweep` to defer replay validation in
 a planned inward multi-rank sweep. Direct callers set
 `FQ_MPS_DEFERRED_SWEEP=1` consistently on all ranks. The policy defaults

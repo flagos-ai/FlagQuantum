@@ -44,6 +44,7 @@ _SETTINGS = (
     "deferred_sweep",
     "narrow_sweep",
     "long_sweep",
+    "extended_prefix",
     "compact_gates",
     "edge_graphs",
     "edge_layers",

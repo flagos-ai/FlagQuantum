@@ -547,6 +547,13 @@ def _check(
         or (long_sweep and (cpu_diagnostic or not row.get("fast_sweep")))
     ):
         raise ValueError("Mismatched or unsupported long_sweep")
+    extended = row.get("extended_prefix", False)
+    if (
+        type(extended) is not bool
+        or extended is not baseline.get("extended_prefix", False)
+        or (extended and not (long_sweep and row.get("narrow_sweep")))
+    ):
+        raise ValueError("Mismatched or unsupported extended_prefix")
     narrow_sweep = row.get("narrow_sweep", False)
     if (
         type(narrow_sweep) is not bool
@@ -897,6 +904,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "deferred_sweep",
         "narrow_sweep",
         "long_sweep",
+        "extended_prefix",
         "compact_gates",
         "edge_graphs",
         "edge_layers",

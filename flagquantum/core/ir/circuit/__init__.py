@@ -646,10 +646,17 @@ class CircuitIR:
         ):
             for index, raw_node in enumerate(nodes):
                 node: Any = raw_node
-                outside = tuple(wire for wire in node.wires if wire >= self.n_wires)
-                if outside:
+                # Avoid a generator and tuple per valid gate. Retain every
+                # offending wire, in order, in the first invalid node.
+                outside: list[int] | None = None
+                for wire in node.wires:
+                    if wire >= self.n_wires:
+                        if outside is None:
+                            outside = []
+                        outside.append(wire)
+                if outside is not None:
                     raise IRValidationError(
-                        f"{owner} {index} references qubit(s) {outside} outside "
+                        f"{owner} {index} references qubit(s) {tuple(outside)} outside "
                         f"circuit range [0, {self.n_wires - 1}]"
                     )
         return self

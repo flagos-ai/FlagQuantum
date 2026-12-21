@@ -373,3 +373,68 @@ def test_narrow_graph_width_isolation(
         )
     assert len(cache.entries) == 3 and chain.chain_replays() == 8
     assert torch.stack(checks).all()
+
+
+@pytest.mark.parametrize("right", [False, True])
+def test_width16_prefix_extension(monkeypatch, right):
+    for mask in range(32):
+        for i, name in enumerate(
+            (
+                "CHAIN_GRAPHS",
+                "FAST_SWEEP",
+                "LONG_SWEEP",
+                "NARROW_SWEEP",
+                "EXTENDED_PREFIX",
+            )
+        ):
+            monkeypatch.setenv("FQ_MPS_" + name, str((mask >> i) & 1))
+        standard = 12 if mask & 7 == 7 else 8
+        assert chain.chain_limit(16) == (24 if mask == 31 else standard)
+        for width in (None, 8, 32, 64):
+            assert chain.chain_limit(width) == standard
+    test_prefix_chain_matches_qr(right, 24, "cpu", 16)
+    local = {i: torch.randn(1, 16, 2, 16, dtype=torch.complex64) for i in range(51)}
+    lengths = []
+
+    def reject(sites, *, right, checks):
+        lengths.append(len(sites))
+
+    monkeypatch.setattr(sweep, "try_canonical_chain", reject)
+    order = range(51)[::-1] if right else range(51)
+    steps = list(sweep._steps(SimpleNamespace(local_tensors=local), order, True))
+    assert lengths == [24, 24, 3]
+    assert steps == [(i, None, 0) for i in order]
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("right", [False, True])
+@torch.no_grad()
+def test_width16_extended_graph_guard(monkeypatch, right):
+    for name in (
+        "CHAIN_GRAPHS",
+        "FAST_SWEEP",
+        "LONG_SWEEP",
+        "NARROW_SWEEP",
+        "EXTENDED_PREFIX",
+        "SHARD_STREAMS",
+    ):
+        monkeypatch.setenv("FQ_MPS_" + name, "1")
+    monkeypatch.setattr(chain, "_cache", chain._ChainCache())
+    test_prefix_chain_matches_qr(right, 24, "cuda", 16)
+    xs = [
+        torch.randn(1, 16, 2, 16, device="cuda", dtype=torch.complex64) / 6
+        for _ in range(24)
+    ]
+    assert chain.try_canonical_chain([*xs, xs[0]], right=right) is None
+    result = chain.try_canonical_chain(xs, right=right)
+    assert result is not None
+    copies = [x.clone() for x in (*result[0], result[1])]
+    checks = []
+    broken = chain.try_canonical_chain(
+        [*xs[:-1], torch.zeros_like(xs[-1])], right=right, checks=checks
+    )
+    assert len(checks) == 1 and not checks[0]
+    assert broken is not None and not torch.count_nonzero(broken[1])
+    assert chain.chain_replays() == 2
+    for x, y in zip(copies, (*result[0], result[1]), strict=True):
+        torch.testing.assert_close(x, y, atol=0, rtol=0)
