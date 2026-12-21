@@ -33,6 +33,7 @@ def plan_exchange(
     inward: bool,
     refine: bool = False,
     right_solve_cut: int | None = None,
+    cycle: range = range(0),
 ) -> ForwardExchange:
     """Replay reduced factor sizes from product input, including rectangular QR.
 
@@ -66,6 +67,10 @@ def plan_exchange(
             kept = min(kept, cap)
         if structural:
             kept = min(kept, 2 * old)
+        # Apply the same verified window on *every* bond. Narrowing a
+        # local split can change a later remote payload and the QR sweep.
+        if cycle and index in cycle:
+            kept = min(kept, 4)
         # Newly saturated cuts often have poorly separated small modes.
         # Use global gate indices so all ranks switch at the same point.
         if (

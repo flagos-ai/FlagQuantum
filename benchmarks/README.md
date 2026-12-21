@@ -722,8 +722,18 @@ against a high-precision CPU solve outside timing. The small truncated cases
 require mpmath. With `--cycle-rank`, the eager no-gradient path can restrict
 the first diagonal ring closure to rank four. It verifies the entire centered
 SWAP sequence before applying the bound and restores the original cap after
-the inverse permutation. Planned exchange, overlap and spatial buckets
-remain outside this path. Keep site ownership fixed and gate order unchanged.
+the inverse permutation. Keep site ownership fixed and gate order unchanged.
+Overlap and spatial buckets remain outside this path.
+
+Add `--planned-exchange` to compute both directions of each gate transfer
+and the final QR shapes in advance. Both ranks must use the same input and
+settings. The planner propagates the verified rank bound through local and
+remote updates before forming the next message. With
+`--reuse-forward-schedule`, prebuilt two-qubit matrices are eligible for
+shape reuse. Their values stay outside the cache. Each forward rechecks
+the ring permutation and diagonality before looking up the schedule. A
+change in the proven range forces a new plan. A change in a numerical
+parameter alone does not invalidate an otherwise identical topology.
 
 Use `python -m benchmarks.mps_strong_scaling --cpu-parity CORE_STRESS.json
 LONG.json` to check two frozen CPU reports in the order of SUITE followed

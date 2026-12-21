@@ -1230,14 +1230,10 @@ def main() -> None:
     parser.add_argument("--cycle-rank", action="store_true")
     args = parser.parse_args()
     if args.cycle_rank and (
-        not args.balanced_reference
-        or args.planned_exchange
-        or args.overlap
-        or args.waves
-        or args.buckets
+        not args.balanced_reference or args.overlap or args.waves or args.buckets
     ):
         parser.error(
-            "--cycle-rank requires --balanced-reference and unmodified, unbucketed routing without planned exchange or overlap"
+            "--cycle-rank requires --balanced-reference and unmodified, unbucketed routing without overlap"
         )
     if args.cpu_double_svd and args.device != "cpu":
         parser.error("--cpu-double-svd requires CPU")

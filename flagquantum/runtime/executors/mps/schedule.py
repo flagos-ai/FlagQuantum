@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+import torch
+
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.simulation.mps.expansion_graph import ExpansionGraph
 
@@ -65,16 +67,34 @@ def _schedule_key(
     center: int | None,
     inward: bool,
     solve_right: bool,
+    *,
+    cycle: range = range(0),
 ) -> tuple[object, ...] | None:
     """Recheck mutable attributes before reuse. CX and CZ have identical shapes."""
     if len(instructions) > 65536 or sum(map(len, ownership)) > 16384:
         return None
     topology = []
+    prebuilt = False
     for gate in instructions:
         if type(gate) is not Instruction or gate.metadata.get("is_channel"):
             return None
         wires = gate.wires
-        if len(wires) != 1 and (
+        # With any prebuilt pair neither controlled expansion nor native
+        # structural rank can apply. Other than the verified cycle, shapes
+        # then depend only on wire order. Never retain the operand itself.
+        if len(wires) == 2 and gate.name == "prebuilt":
+            if (
+                gate.params
+                or gate.metadata
+                or getattr(gate, "parameter_slots", ())
+                or not isinstance(gate.matrix, torch.Tensor)
+                or gate.matrix.shape != (4, 4)
+                or gate.matrix.layout != torch.strided
+                or not gate.matrix.is_complex()
+            ):
+                return None
+            prebuilt = True
+        elif len(wires) != 1 and (
             len(wires) != 2
             or gate.name not in ("cx", "cz")
             or gate.matrix is not None
@@ -86,6 +106,8 @@ def _schedule_key(
         topology.append(wires)
     return (
         tuple(topology),
+        prebuilt,
+        cycle,
         ownership,
         rank,
         batch,

@@ -114,3 +114,41 @@ def test_refinement_switch_preserves_traffic():
         assert 13 * 31 <= candidate.refine_start < 14 * 32
         candidate.refine_start = None
         assert candidate == base
+
+
+@pytest.mark.parametrize("right", [True, False])
+@pytest.mark.parametrize(
+    "cut,index,next_index", [(3, 41, 58), (6, 33, 61), (9, 36, 64)]
+)
+def test_planned_ring_shapes_recover_after_closure(cut, index, next_index, right):
+    from benchmarks.mps_sharded_forward import STRESS, gates_for, make_circuit, routed
+    from flagquantum.simulation.mps.controlled import routed_cycle_window
+
+    case = STRESS[-2]
+    ops = (
+        make_circuit(case, routed(gates_for(case), centered=True), torch.device("cpu"))
+        .to_ir()
+        .instructions
+    )
+    cycle = routed_cycle_window(ops, 12)
+    owners = {i: int(i >= cut) for i in range(12)}
+    args = dict(
+        batch=1,
+        cap=8,
+        structural=False,
+        expand=False,
+        center=6,
+        inward=True,
+        right_solve_cut=cut if right else None,
+    )
+    left, peer = (plan_exchange(ops, owners, i, cycle=cycle, **args) for i in range(2))
+    assert left == peer
+    ordinary = plan_exchange(ops, owners, 0, **args)
+    assert {k for k, v in left.gates.items() if ordinary.gates[k] != v} == {
+        index,
+        next_index,
+    }
+    dim = 3 if right else 1
+    assert left.gates[index][1] == (1, 4, 2, 4)
+    assert left.gates[next_index][0][dim] == 4
+    assert left.gates[next_index][1][dim] == 8

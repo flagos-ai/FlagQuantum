@@ -187,6 +187,33 @@ def execute_torch_distributed_mps_forward(
         and cutoff == 0
         and _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
     )
+    can_bucket = (
+        not torch.is_grad_enabled()
+        and bsz == 1
+        and rebalance_threshold == float("inf")
+        and resolved_dtype == torch.complex64
+        and max_bond is not None
+        and 1 <= max_bond <= 64
+        and cutoff == 0
+        and _opt_in_environment_flag("FQ_TRITON_MPS_SHARDED")
+        and _opt_in_environment_flag("FQ_MPS_SHARD_BUCKETS")
+    )
+    # Check the actual operators before any cache lookup. A mutable gate
+    # may no longer implement the same permutation or diagonal closure.
+    cycle = range(0)
+    if (
+        _opt_in_environment_flag("FQ_MPS_CYCLE_RANK")
+        and not torch.is_grad_enabled()
+        and not compile_site_kernels
+        and not can_bucket
+        and not overlap_boundary_work
+        and bsz == 1
+        and cutoff == 0
+        and max_bond is not None
+        and max_bond > 4
+        and rebalance_threshold == float("inf")
+    ):
+        cycle = routed_cycle_window(tuple(ir.instructions), ir.n_wires)
     cache = _SCHEDULE.get()
     key = (
         _schedule_key(
@@ -199,6 +226,7 @@ def execute_torch_distributed_mps_forward(
             canonical_center,
             inward_canonicalization,
             solve_last_on_right,
+            cycle=cycle,
         )
         if cache is not None
         and (fixed_owners is not None or singleton)
@@ -315,6 +343,16 @@ def execute_torch_distributed_mps_forward(
         if solve_last_on_right and world_size > 1 and not expand_controls
         else None
     )
+    batch_expansion = (
+        expand_controls
+        and (fixed_owners is not None or singleton)
+        and _opt_in_environment_flag("FQ_MPS_EXPANSION_BUCKETS")
+    )
+    expansion_sites: dict[int, torch.Tensor] = {}
+    buckets = can_bucket and (balanced or batch_expansion)
+    combine_boundary = buckets and _opt_in_environment_flag("FQ_MPS_BOUNDARY_BUCKETS")
+    if not balanced or state.structural_rank:
+        cycle = range(0)
     exchange = None
     if schedule is not None:
         exchange = schedule.exchange
@@ -335,6 +373,7 @@ def execute_torch_distributed_mps_forward(
             inward=inward_canonicalization,
             refine=_opt_in_environment_flag("FQ_MPS_REFINE_PROJECTION"),
             right_solve_cut=right_cut,
+            cycle=cycle,
         )
     if right_cut is not None and exchange is None:
         raise ValueError("Right boundary solve requires fixed planned forward exchange")
@@ -365,42 +404,6 @@ def execute_torch_distributed_mps_forward(
     layer_sequence = 0
     outputs: tuple[torch.Tensor, ...]
     split_info: Mapping[str, Any] | None
-    batch_expansion = (
-        expand_controls
-        and (fixed_owners is not None or singleton)
-        and _opt_in_environment_flag("FQ_MPS_EXPANSION_BUCKETS")
-    )
-    expansion_sites: dict[int, torch.Tensor] = {}
-    buckets = (
-        (balanced or batch_expansion)
-        and not torch.is_grad_enabled()
-        and bsz == 1
-        and rebalance_threshold == float("inf")
-        and resolved_dtype == torch.complex64
-        and max_bond is not None
-        and 1 <= max_bond <= 64
-        and cutoff == 0
-        and _opt_in_environment_flag("FQ_TRITON_MPS_SHARDED")
-        and _opt_in_environment_flag("FQ_MPS_SHARD_BUCKETS")
-    )
-    combine_boundary = buckets and _opt_in_environment_flag("FQ_MPS_BOUNDARY_BUCKETS")
-    cycle = range(0)
-    if (
-        _opt_in_environment_flag("FQ_MPS_CYCLE_RANK")
-        and balanced
-        and not torch.is_grad_enabled()
-        and not compile_site_kernels
-        and not buckets
-        and not overlap_boundary_work
-        and exchange is None
-        and not state.structural_rank
-        and bsz == 1
-        and cutoff == 0
-        and max_bond is not None
-        and max_bond > 4
-        and rebalance_threshold == float("inf")
-    ):
-        cycle = routed_cycle_window(tuple(ir.instructions), ir.n_wires)
     boundary_count = remote_boundaries
     bucket_end = -1
     indices = local_indices if fixed_owners is not None else range(len(ir.instructions))

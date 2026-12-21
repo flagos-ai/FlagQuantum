@@ -923,8 +923,7 @@ def _check(
         or (
             cycle
             and (
-                planned
-                or row["boundary_waves"]
+                row["boundary_waves"]
                 or row["overlap_boundary_work"]
                 or row.get("shard_buckets")
                 or "balanced_reference_fidelity" not in row

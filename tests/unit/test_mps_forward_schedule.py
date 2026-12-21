@@ -178,3 +178,44 @@ def test_exact_expansion_buckets_preserve_records_and_state(
             )
     finally:
         dist.destroy_process_group()
+
+
+@torch.no_grad()
+def test_cache_rechecks_prebuilt_ring_after_in_place_edit(monkeypatch):
+    from benchmarks.mps_sharded_forward import STRESS, gates_for, make_circuit, routed
+
+    if dist.is_initialized():
+        pytest.skip("needs an isolated singleton process group")
+    for key in ("FQ_MPS_CYCLE_RANK", "FQ_MPS_PLANNED_EXCHANGE"):
+        monkeypatch.setenv(key, "1")
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "auto")
+    case = STRESS[-2]
+    gates = [(w, g.clone()) for w, g in routed(gates_for(case), centered=True)]
+    ir = make_circuit(case, gates, torch.device("cpu")).to_ir()
+    swap = ir.instructions[23].matrix
+    original = swap.clone()
+    dist.init_process_group(
+        backend="gloo", store=dist.HashStore(), rank=0, world_size=1
+    )
+    try:
+
+        def execute():
+            return execute_torch_distributed_mps_forward(
+                ir, max_bond=8, rebalance_threshold=float("inf")
+            ).shard_state
+
+        with _reuse_forward_schedule() as scope:
+            assert execute().cycle_splits == 7
+            assert execute().cycle_splits == 7
+            assert (scope.builds, scope.hits) == (1, 1)
+            swap.copy_(torch.eye(4))
+            assert execute().cycle_splits == 0
+            assert (scope.builds, scope.hits) == (2, 1)
+            swap.copy_(original)
+            assert execute().cycle_splits == 7
+            assert (scope.builds, scope.hits) == (3, 1)
+            monkeypatch.setenv("FQ_MPS_CYCLE_RANK", "0")
+            assert execute().cycle_splits == 0
+            assert (scope.builds, scope.hits) == (4, 1)
+    finally:
+        dist.destroy_process_group()
