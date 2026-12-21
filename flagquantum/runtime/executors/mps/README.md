@@ -707,3 +707,44 @@ local work may use refinement, starting at that global instruction.
 Already prepared work keeps its original solver. The threshold avoids
 early splits with clustered small singular values. It does not affect
 message shapes, ownership, or the order of communication.
+
+### Experimental TLE peer exchange
+
+Run `benchmarks.mps_tle_exchange` only in fresh workers with the FlagTree
+0.7.0 Triton distribution, its FlagCX allocator and CUDA peer access.
+This experiment uses private FlagTree communicator state and assumes
+contiguous groups of 2, 4 or 8 ranks per host on one or two hosts.
+It has no effect on the default runtime. Use a new result path per run.
+
+```bash
+export FLAGCX_USE_HETERO_COMM=1 FLAGCX_MEM_ENABLE=1 FLAGCX_VMM_ENABLE=0
+SMOKE=1 RESULT_FILE=tle.json torchrun --standalone --nproc-per-node=8 \
+  -m benchmarks.mps_tle_exchange
+python - <<'PY'
+import json
+from pathlib import Path
+from benchmarks.mps_tle_audit import compare
+
+print(compare(json.loads(Path("tle.json").read_text())))
+PY
+```
+
+The smoke test reports message counts and bytes for local and remote
+links, then median forward milliseconds for NCCL, staged TLE and fused
+TLE. Remove `SMOKE` to collect three brickwork circuits. Call `compare`
+on each consecutive group of seven rows. Repeat in fresh workers with
+`REVERSE=1` and then `ROTATE=1` to rotate all three paths through the
+inner and outer positions of the symmetric comparison. Use the same
+settings on every rank. All paths use NCCL across hosts and for collectives.
+
+The staged sender first copies its contiguous complex64 payload to a
+registered window, then participates in two rendezvous. The fused sender
+copies the payload and signals readiness in one kernel. The receiver
+waits for that epoch, reads the remote window and acknowledges completion.
+Each link uses a distinct pair of flags per rank. All submissions are
+serialized on the current stream, so only one payload window per rank is
+needed. The sender must observe the acknowledgement before reusing it.
+A failed mapping check, payload mismatch or bounded polling timeout
+invalidates the run. The 64 KiB payload limit applies to each transfer.
+Only the exchange is fused. Gate computation and factorization remain
+separate. This diagnostic does not qualify as scaling or release evidence.

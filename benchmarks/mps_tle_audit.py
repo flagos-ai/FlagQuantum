@@ -1,0 +1,168 @@
+"""Audit a three-way MPS peer exchange experiment without importing FlagTree."""
+
+from math import isfinite
+from statistics import median
+from typing import Any
+
+
+def _require(ok: object) -> None:
+    if not ok:
+        raise ValueError("Invalid diagnostic evidence")
+
+
+def _traffic(b: dict[str, Any]) -> list[list[int]]:
+    ranks = b["rank_ownership"]
+    w = b["world_size"]
+    width = b["local_world_size"]
+    modes = {"hybrid": 9, "fused": 9, "nccl": 9, "prime": 1}
+    mode = b["planned_transport"]
+    _require(
+        mode in modes
+        and b["link_checks_per_edge"] == 32
+        and b["window_bytes_per_rank"] == 65792
+    )
+    n = modes[mode]
+    hybrid = mode in ("hybrid", "fused")
+    _require(
+        all(
+            b[k] is True
+            for k in (
+                "passed",
+                "ownership_ok",
+                "canonical_ok",
+                "transport_ok",
+                "diagnostic_only",
+                "stream_ordered",
+                "planned_exchange",
+                "sharded_triton",
+            )
+        )
+    )
+    _require(
+        all(
+            b[k] is False
+            for k in (
+                "scalability_claim_allowed",
+                "release_gate_allowed",
+                "defer_sends",
+                "direct_p2p",
+                "overlap_boundary_work",
+            )
+        )
+    )
+    _require(
+        b["backend"] == "nccl" and b["distribution_semantics"] == "sharded_across_ranks"
+    )
+    _require(b["blockers"] and b["memory"] and b["validation_full_gathers"] == 1)
+    _require(len(ranks) == w and width in (2, 4, 8) and w in (width, 2 * width))
+    _require(len(set(r["host_token"] for r in ranks)) == b["node_count"] == w // width)
+    _require(len(set((r["host_token"], r["device_token"]) for r in ranks)) == w)
+    _require([s for r in ranks for s in r["sites"]] == list(range(b["case"]["wires"])))
+    for key in ("balanced_reference_fidelity", "fidelity_vs_local"):
+        _require(abs(1 - b[key]) <= 1e-5)
+    for key in ("balanced_reference_norm2", "local_norm2"):
+        _require(abs(b[key] - b["norm2"]) <= 1e-4)
+    local = [0] * w
+    size = [0] * w
+    count = [0] * w
+    traffic = [[0, 0], [0, 0]]
+    for i, r in enumerate(ranks):
+        _require(
+            (r["rank"], r["node_rank"], r["local_rank"]) == (i, i // width, i % width)
+        )
+        _require(r["host_token"] == ranks[i - i % width]["host_token"])
+        _require(
+            len(r["samples_ms"]) == n
+            and all(isfinite(t) and t > 0 for t in r["samples_ms"])
+        )
+        _require(r["sites"])
+        sends = r["sends_by_peer"]
+        _require(set(sends) == {str(j) for j in (i - 1, i + 1) if 0 <= j < w})
+        _require(
+            [sum(z) for z in zip(*sends.values(), strict=True)]
+            == [r["p2p"]["logical_tensor_count"], r["p2p"]["logical_payload_bytes"]]
+        )
+        for peer, (c, s) in sends.items():
+            j = int(peer)
+            _require(type(c) is type(s) is int and min(c, s) > 0)
+            cross = int(r["host_token"] != ranks[j]["host_token"])
+            traffic[cross][0] += c
+            traffic[cross][1] += s
+            for k in (i, j):
+                count[k] += c
+                if hybrid and not cross:
+                    local[k] += c
+                    size[k] += s
+    for i, r in enumerate(ranks):
+        p = r["p2p"]
+        _require(p["physical_message_count"] == p["stream_ordered_count"] == count[i])
+        _require(
+            (p["local_exchange_count"], p["local_exchange_bytes"])
+            == (local[i], size[i])
+        )
+    _require(sum(local) * (1 + n) == b["all_rank_tle_calls"])
+    _require(
+        b["samples_ms"]
+        == list(map(max, zip(*(r["samples_ms"] for r in ranks), strict=True)))
+    )
+    _require(b["median_ms"] == median(b["samples_ms"]))
+    summary = b["communication"]["p2p_by_scope"]
+    for key, (messages, payload) in zip(
+        ("intra_node", "inter_node"), traffic, strict=True
+    ):
+        _require(summary[key] == dict(sends=messages, payload_bytes=payload))
+    return traffic
+
+
+def compare(rows: list[dict[str, Any]]) -> tuple[list[list[int]], list[float]]:
+    """Check one primed circuit and return link totals and three medians in ms.
+
+    The first result reports local and cross-host (messages, bytes) per
+    forward pass. Medians are for NCCL, staged TLE and fused TLE, in order.
+    Evidence is diagnostic only. Incomplete data raises ValueError or KeyError.
+    """
+    _require(len(rows) == 7)
+    modes = [b["planned_transport"] for b in rows]
+    _require(
+        modes
+        in (
+            ["prime", "nccl", "hybrid", "fused", "fused", "hybrid", "nccl"],
+            ["prime", "fused", "nccl", "hybrid", "hybrid", "nccl", "fused"],
+            ["prime", "hybrid", "fused", "nccl", "nccl", "fused", "hybrid"],
+        )
+    )
+    traffic = _traffic(rows[0])
+    # Compare all scalar knobs, including the selected shard and sweep policies.
+    varying = {
+        "planned_transport",
+        "all_rank_tle_calls",
+        "median_ms",
+        "norm2",
+        "norm2_delta",
+        "center_norm2",
+        "canonical_residual",
+        "balanced_reference_norm2",
+        "balanced_reference_fidelity",
+        "fidelity_vs_local",
+        "fidelity_vs_untruncated",
+    }
+    for b in rows[1:]:
+        _require(b.keys() == rows[0].keys())
+        for key, value in rows[0].items():
+            if key not in varying and isinstance(value, (int, float, str, bool)):
+                _require(b[key] == value)
+        _require(_traffic(b) == traffic)
+        for a, r in zip(rows[0]["rank_ownership"], b["rank_ownership"], strict=True):
+            _require(
+                all(
+                    a[k] == r[k]
+                    for k in ("sites", "sends_by_peer", "host_token", "device_token")
+                )
+            )
+    times = [
+        median(
+            t for b in rows if b["planned_transport"] == mode for t in b["samples_ms"]
+        )
+        for mode in ("nccl", "hybrid", "fused")
+    ]
+    return traffic, times
