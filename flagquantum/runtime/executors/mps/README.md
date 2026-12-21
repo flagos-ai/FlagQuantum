@@ -259,6 +259,15 @@ still gate acceptance, with QR fallback on rejection. Refined and ordinary
 graphs have separate cache entries. Local checks do not guarantee agreement
 with a different solver's final state norm on long chains.
 
+Add `--long-polar` (`FQ_MPS_LONG_POLAR=1`) to `--polar-sweep`,
+`--narrow-sweep` and `--long-sweep` to try up to 64 adjacent width-32
+sites per graph. A failed long group leaves the current transfer intact
+and retries the same interval in groups of up to 12 before falling back
+to site QR. The retry consumes each updated boundary tensor in sweep order.
+Width 64 keeps the shorter limit. The option is off by default. Count
+replays separately from elapsed time since a rejected group can replay
+more than once at different sizes.
+
 Use `--deferred-sweep` with `--fast-sweep` to defer replay validation in
 a planned inward multi-rank sweep. Direct callers set
 `FQ_MPS_DEFERRED_SWEEP=1` consistently on all ranks. The policy defaults

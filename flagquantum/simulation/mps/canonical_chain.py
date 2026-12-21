@@ -153,10 +153,17 @@ def chain_widths() -> tuple[int, ...]:
     return (64,)
 
 
-def chain_limit(width: int | None = None) -> int:
+def chain_limit(width: int | None = None, *, polar: bool = False) -> int:
     """Allow longer local runs only on the checked prefix path."""
     if not (fast_sweep_enabled() and _opt_in_environment_flag("FQ_MPS_LONG_SWEEP")):
         return 8
+    if (
+        polar
+        and width == 32
+        and _opt_in_environment_flag("FQ_MPS_NARROW_SWEEP")
+        and _opt_in_environment_flag("FQ_MPS_LONG_POLAR")
+    ):
+        return 64
     if (
         width == 16
         and _opt_in_environment_flag("FQ_MPS_NARROW_SWEEP")
@@ -262,6 +269,8 @@ def _replay(
     entry = _cache.entries.get(key)
     if entry is None:
         if len(_cache.entries) >= 8:
+            if polar and sites[0].shape[1] == 32 and len(sites) > chain_limit():
+                return None  # Retry smaller groups without growing the cache.
             return _factor_chain(sites, right=right)
         entry = _capture(sites, right, fast, polar)
         _cache.entries[key] = entry
@@ -309,7 +318,7 @@ def try_canonical_chain(
     if (
         len(sites) < 2
         or sites[0].ndim != 4
-        or len(sites) > chain_limit(sites[0].shape[1])
+        or len(sites) > chain_limit(sites[0].shape[1], polar=polar)
         or not chain_enabled(sites[0])
     ):
         return None

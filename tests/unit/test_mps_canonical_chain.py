@@ -502,3 +502,82 @@ def test_polar_prefix_reconstructs_weak_directions(
         assert chain.try_canonical_chain(sites, right=right, polar=True) is not None
         assert len(cache.entries) == 2
         assert chain.try_canonical_chain(broken, right=right, polar=True) is None
+
+
+@pytest.mark.parametrize("right", [False, True])
+@torch.no_grad()
+def test_long_polar_retries_after_absorption(monkeypatch, right):
+    for name in (
+        "FAST_SWEEP",
+        "CHAIN_GRAPHS",
+        "LONG_SWEEP",
+        "NARROW_SWEEP",
+        "LONG_POLAR",
+    ):
+        monkeypatch.setenv("FQ_MPS_" + name, "1")
+    assert chain.chain_limit(32, polar=True) == 64
+    assert chain.chain_limit(32) == chain.chain_limit(64, polar=True) == 12
+    order = range(67)[::-1] if right else range(67)
+    local = {i: torch.randn(1, 32, 2, 32, dtype=torch.complex64) for i in order}
+    state = SimpleNamespace(local_tensors=local)
+    calls = []
+    incoming = local[order[0]]
+
+    def attempt(sites, *, right, checks, polar):
+        assert sites[0] is incoming and polar and checks is None
+        calls.append(len(sites))
+        if len(sites) == 64:
+            return None
+        return tuple(sites), torch.eye(32, dtype=torch.complex64).unsqueeze(0)
+
+    monkeypatch.setattr(sweep, "try_canonical_chain", attempt)
+    ends = []
+    for wire, ready, _ in sweep._steps(state, order, True, polar=True):
+        assert ready is not None
+        ends.append(order.index(wire))
+        if wire != order[-1]:
+            incoming = local[wire + order.step] = torch.zeros_like(incoming)
+    assert calls == [64, 12, 12, 12, 12, 12, 4, 3]
+    assert ends == [11, 23, 35, 47, 59, 63, 66]
+    for key in (
+        "FAST_SWEEP",
+        "CHAIN_GRAPHS",
+        "LONG_SWEEP",
+        "NARROW_SWEEP",
+        "LONG_POLAR",
+    ):
+        with monkeypatch.context() as patch:
+            patch.setenv("FQ_MPS_" + key, "0")
+            assert chain.chain_limit(32, polar=True) <= 12
+
+
+@pytest.mark.parametrize("right", [False, True])
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@torch.no_grad()
+def test_long_polar_prefix(right, device, monkeypatch):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    gen = torch.Generator().manual_seed(83)
+    sites = [
+        (torch.randn(1, 32, 2, 32, dtype=torch.complex64, generator=gen) / 8).to(device)
+        for _ in range(64)
+    ]
+    result = chain._prefix_chain(sites, right=right, polar=True)
+    assert result.valid
+    broken = [*sites[:-1], torch.zeros_like(sites[-1])]
+    assert not chain._prefix_chain(broken, right=right, polar=True).valid
+    if device == "cuda":
+        for name in (
+            "FAST_SWEEP",
+            "CHAIN_GRAPHS",
+            "LONG_SWEEP",
+            "NARROW_SWEEP",
+            "LONG_POLAR",
+            "SHARD_STREAMS",
+        ):
+            monkeypatch.setenv("FQ_MPS_" + name, "1")
+        monkeypatch.setattr(chain, "_cache", chain._ChainCache())
+        assert chain.try_canonical_chain(sites, right=right) is None
+        assert chain.try_canonical_chain(sites, right=right, polar=True) is not None
+        assert chain.try_canonical_chain(broken, right=right, polar=True) is None
+        assert chain.chain_replays() == 2

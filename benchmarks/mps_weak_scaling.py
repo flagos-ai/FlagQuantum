@@ -163,6 +163,7 @@ def weak_series(
                     extended_prefix=row.get("extended_prefix", False),
                     wide_prefix=row.get("wide_prefix", False),
                     polar_sweep=row.get("polar_sweep", False),
+                    long_polar=row.get("long_polar", False),
                     expansion_buckets=row.get("expansion_buckets", False),
                     compact_gates=row.get("compact_gates", False),
                     edge_graphs=row.get("edge_graphs", False),

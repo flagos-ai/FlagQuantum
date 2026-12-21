@@ -133,6 +133,8 @@ def _steps(
     enabled: bool,
     checks: list[torch.Tensor] | None = None,
     polar: bool = False,
+    *,
+    short: bool = False,
 ) -> Iterator[tuple[int, tuple[torch.Tensor, torch.Tensor] | None, int]]:
     """Factor only local runs, after the preceding transfer has been consumed."""
     local = state.local_tensors
@@ -142,7 +144,7 @@ def _steps(
         return
     fast = fast_sweep_enabled()
     limit = chain_limit()
-    narrow_limit = chain_limit(16)
+    limits = {16: chain_limit(16), 32: limit if short else chain_limit(32, polar=polar)}
     shapes = {(1, width, 2, width) for width in chain_widths()}
     offset = 0
     while offset < len(wires):
@@ -155,7 +157,7 @@ def _steps(
                 continue
         run = []
         if first in local and (shape := local[first].shape) in shapes:
-            group_size = narrow_limit if shape[1] == 16 else limit
+            group_size = limits.get(shape[1], limit)
             for wire in wires[offset : offset + group_size]:
                 if wire not in local or local[wire].shape != shape:
                     break
@@ -171,7 +173,13 @@ def _steps(
             if size >= 2
             else None
         )
-        if result is None:
+        if result is None and polar and size > limit and local[first].shape[1] == 32:
+            # Keep the incoming transfer intact. Each smaller group consumes
+            # the previous result only after the caller absorbs it.
+            yield from _steps(
+                state, wires[offset : offset + size], enabled, checks, polar, short=True
+            )
+        elif result is None:
             for wire in wires[offset : offset + size]:
                 yield wire, None, 0
         else:

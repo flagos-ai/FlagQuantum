@@ -593,6 +593,16 @@ def _check(
         )
     ):
         raise ValueError("Mismatched or unsupported polar_sweep")
+    long_polar = row.get("long_polar", False)
+    if (
+        type(long_polar) is not bool
+        or long_polar is not baseline.get("long_polar", False)
+        or (
+            long_polar
+            and not (polar and row.get("long_sweep") and row.get("narrow_sweep"))
+        )
+    ):
+        raise ValueError("Mismatched or unsupported long_polar")
     wide = row.get("wide_prefix", False)
     if (
         type(wide) is not bool
@@ -953,6 +963,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "extended_prefix",
         "wide_prefix",
         "polar_sweep",
+        "long_polar",
         "expansion_buckets",
         "compact_gates",
         "edge_graphs",
