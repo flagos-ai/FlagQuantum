@@ -193,6 +193,7 @@ def assess_double(
         and set(outputs) == set(row["samples"]) == set(methods),
         "double coverage",
     )
+    require(row.get("roundoff", False) is False, "strict policy")
     ring = case.family == "qaoa"
     expected = dict(
         swaps=2 * (case.wires - 2) * case.depth if ring else 0,
@@ -256,6 +257,7 @@ def audit(directory: Path, *, double: bool = False) -> dict[str, Any]:
         json.loads(line) for line in (directory / "rows.jsonl").read_text().splitlines()
     ]
     require(len(raw) == len(PAIRS), "coverage")
+    require(all(r.get("roundoff", False) is False for r in raw), "strict policy")
     layer = raw[0].get("layer", False)
     require(
         type(layer) is bool

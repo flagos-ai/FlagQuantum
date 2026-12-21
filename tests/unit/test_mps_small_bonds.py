@@ -206,7 +206,7 @@ def test_layer_switch_is_scoped(monkeypatch: pytest.MonkeyPatch, enabled: bool) 
     assert not svd_dispatch._jacobi_dtype_enabled(torch.complex128)
 
 
-@pytest.mark.parametrize("level", [90, 180, 360, None])
+@pytest.mark.parametrize("level", [90, 180, 360, 720, 1100, None])
 def test_reference_escalation(
     monkeypatch: pytest.MonkeyPatch, level: int | None
 ) -> None:
@@ -218,12 +218,31 @@ def test_reference_escalation(
     def solve(case, gates, *, digits):
         calls.append(digits)
         x = torch.tensor([1, 0], dtype=torch.complex128)
-        if digits in (90, 180, 360) and digits != level:
+        if digits in (90, 180, 360, 720, 1100) and digits != level:
             x = x.flip(0)
         return [x.reshape(1, 2, 1)]
 
     monkeypatch.setattr(layer, "capped_sites", solve)
     ref, digits = layer.reference(layer.PAIRS[0][1], [])
-    assert digits == (level or 360)
+    assert digits == (level or 1100)
     assert (ref is None) == (level is None)
-    assert calls == [d for d in (50, 90, 130, 180, 260, 360) if d <= digits]
+    assert calls == [
+        d for d in (50, 90, 130, 180, 260, 360, 520, 720, 900, 1100) if d <= digits
+    ]
+
+
+def test_strict_comparison_rejects_roundoff() -> None:
+    from benchmarks.mps_forward_parity import DRIVERS
+    from benchmarks.mps_small_bonds_audit import assess_double
+
+    methods = ("fq", *DRIVERS)
+    row = dict(
+        dtype="complex128",
+        errors={},
+        roundoff=True,
+        samples={key: [2.0] * REPEATS for key in methods},
+    )
+    with pytest.raises(ValueError, match="strict policy"):
+        assess_double(
+            PAIRS[0][1], [], [], row, dict(outputs=dict.fromkeys(methods, []))
+        )

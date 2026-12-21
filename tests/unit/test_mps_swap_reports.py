@@ -88,3 +88,25 @@ def test_swap_reports_on_cuda(
     assert actual.svd_gradient_method == expected.svd_gradient_method
     for a, b in zip(actual.tensors, expected.tensors, strict=True):
         assert torch.equal(a, b)
+
+
+@torch.no_grad()
+def test_roundoff_full_width_weight(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = MPSState(
+        [x.cdouble() for x in _state("cpu").tensors], config=MPSConfig(max_bond=8)
+    )
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "roundoff")
+
+    def solve(pair, rank, *, device_report):
+        assert rank == min(pair.shape[-2:])
+        return (
+            pair.new_zeros((1, pair.shape[1], rank)),
+            pair.new_zeros((1, rank, pair.shape[2])),
+            torch.tensor([[1.0, 0.0, 1e-30]], dtype=torch.float64),
+        )
+
+    monkeypatch.setattr(swap_reports, "_double_jacobi_launcher", lambda: solve)
+    assert swap_reports.try_swap_run(state, (1,))
+    assert state.truncation_errors == [1e-30]
+    (record,) = state.truncation_records
+    assert record.kept_rank == record.original_rank

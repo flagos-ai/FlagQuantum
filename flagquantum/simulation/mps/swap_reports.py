@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
+import os
 from typing import TYPE_CHECKING
 
 import torch
 
 from .models import MPSTruncationRecord
-from .svd_dispatch import _jacobi_launcher
+from .svd_dispatch import _double_jacobi_launcher, _jacobi_launcher
 
 if TYPE_CHECKING:
     from .state import MPSState
@@ -35,8 +36,12 @@ def _try_pair_run(
     cap = state.config.max_bond
     if cap is None or not route:
         return False
+    roundoff = (
+        state.dtype == torch.complex128
+        and os.getenv("FQ_TRITON_MPS_JACOBI_DOUBLE") == "roundoff"
+    )
     solve = (
-        _jacobi_launcher("complex128")
+        _double_jacobi_launcher()
         if state.dtype == torch.complex128
         else _jacobi_launcher()
     )
@@ -78,7 +83,7 @@ def _try_pair_run(
     ):
         if valid != 1 or not math.isfinite(gap) or not math.isfinite(tail) or tail < 0:
             return False
-        if rank < full:
+        if rank < full or (roundoff and tail > 0):
             records.append(
                 MPSTruncationRecord(
                     bond=bond,

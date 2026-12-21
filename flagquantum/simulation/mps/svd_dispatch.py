@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from contextvars import ContextVar
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Literal, Protocol, cast, overload
 
 import torch
@@ -49,11 +49,13 @@ def _jacobi_dtype_enabled(dtype: torch.dtype) -> bool:
     if dtype != torch.complex128:
         return dtype == torch.complex64
     policy = os.getenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "0")
-    return policy == "1" or (policy == "auto" and _DOUBLE_JACOBI_SCOPE.get())
+    return policy in ("1", "roundoff") or (
+        policy == "auto" and _DOUBLE_JACOBI_SCOPE.get()
+    )
 
 
-@lru_cache(maxsize=2)
-def _jacobi_launcher(dtype: str = "complex64") -> _Jacobi:
+@lru_cache(maxsize=3)
+def _jacobi_launcher(dtype: str = "complex64", *, roundoff: bool = False) -> _Jacobi:
     request = KernelRequest(
         semantic_id="mps.factorization.balanced_jacobi.local",
         device="cuda",
@@ -68,7 +70,14 @@ def _jacobi_launcher(dtype: str = "complex64") -> _Jacobi:
         implementation_id="FQKI-TRITON-MPS-014-A",
         description="MPS balanced Jacobi split",
     )
-    return cast(_Jacobi, _load_cataloged_kernel(implementation))
+    kernel = _load_cataloged_kernel(implementation)
+    return cast(_Jacobi, partial(kernel, roundoff=True) if roundoff else kernel)
+
+
+def _double_jacobi_launcher() -> _Jacobi:
+    if os.getenv("FQ_TRITON_MPS_JACOBI_DOUBLE") == "roundoff":
+        return _jacobi_launcher("complex128", roundoff=True)
+    return _jacobi_launcher("complex128")
 
 
 _BucketSplit = tuple[torch.Tensor, torch.Tensor, list[tuple[float, float]]]
@@ -183,7 +192,7 @@ def _try_jacobi(
         return None
     with torch.profiler.record_function("flagquantum::mps::balanced_jacobi"):
         solve = (
-            _jacobi_launcher("complex128")
+            _double_jacobi_launcher()
             if matrix.dtype == torch.complex128
             else _jacobi_launcher()
         )

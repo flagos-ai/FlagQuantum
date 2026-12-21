@@ -438,6 +438,21 @@ def _split_pair_matrix(
         retained = retained.detach()
         right = _project_through_frozen_subspace(retained, matrix, config=config)
     elif balanced:
+        if (
+            matrix.dtype == torch.complex128
+            and not sharded
+            and not torch.is_grad_enabled()
+            and config.max_bond in range(1, 9)
+            and max(matrix.shape[-2:]) <= 16
+            and matrix.shape[0] == 1
+            and config.svd_driver == "gesvd"
+            and os.getenv("FQ_TRITON_MPS_JACOBI_DOUBLE") == "roundoff"
+        ):
+            limit = 1e-14 * torch.linalg.vector_norm(batched_s, dim=-1, keepdim=True)
+            tiny = batched_s <= limit
+            removed = torch.where(tiny, batched_s, 0.0)[..., :rank]
+            step_error += float(removed.square().sum())
+            batched_s = batched_s.masked_fill(tiny, 0.0)
         retained, right = _balanced_factors(batched_u, batched_s, batched_vh, rank)
     else:
         right = batched_s[:, :rank, None] * batched_vh[:, :rank, :]

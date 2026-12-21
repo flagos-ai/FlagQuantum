@@ -1154,3 +1154,27 @@ python -m benchmarks.mps_small_bonds_audit layer-results --double
 python -m benchmarks.mps_layer_parity extra
 python -m benchmarks.mps_layer_parity extra --audit
 ```
+
+### Double-precision roundoff diagnostic
+
+Use `FQ_TRITON_MPS_JACOBI_DOUBLE=roundoff` only for local balanced
+complex128 forward experiments. The policy enables small Jacobi splits
+without a matching prefix. For eligible pairs it zeros singular values
+at or below 1e-14 times the Frobenius norm before taking square roots.
+This can remove small physical components. It preserves the allocated
+bond width and counts the squared removed singular values in discarded
+weight, including full-width splits. The same rule applies on eligible
+single-pair library fallback. It is off by default.
+
+```bash
+python -m benchmarks.mps_roundoff roundoff-results
+python -m benchmarks.mps_roundoff roundoff-results --audit > roundoff.json
+```
+
+The trial uses the independent capped trajectory without suppression
+as the numerical target. The first 15 random inputs use escalating
+precision, up to 900 and 1100 decimal digits when necessary. The next
+28 cases reuse the small-bond grid. NetworkState MPS keeps its normal
+zero-cutoff settings for all three drivers. Record absolute timings and
+independent accuracy separately. The relative floor disqualifies these
+rows from strict speedup and regression certification.

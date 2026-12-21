@@ -126,7 +126,9 @@ def measure(directory: Path, source: Case, case: Case) -> dict[str, Any]:
 
 
 @torch.no_grad()
-def measure_double(directory: Path, source: Case, case: Case) -> dict[str, Any]:
+def measure_double(
+    directory: Path, source: Case, case: Case, *, roundoff: bool = False
+) -> dict[str, Any]:
     """Time matched complex128 storage, using the frozen complex64 gate values."""
     import cuquantum
 
@@ -138,7 +140,7 @@ def measure_double(directory: Path, source: Case, case: Case) -> dict[str, Any]:
         gate = matrix.to(device=device, dtype=torch.complex128).contiguous()
         circuit.any(*wires, matrix=gate, name="prebuilt")
         operands.append((list(wires), gate.reshape([2] * (2 * len(wires)))))
-    os.environ["FQ_TRITON_MPS_JACOBI_DOUBLE"] = "auto"
+    os.environ["FQ_TRITON_MPS_JACOBI_DOUBLE"] = "roundoff" if roundoff else "auto"
     outputs: dict[str, Sites] = {}
     methods = ("fq", *DRIVERS)
     samples: dict[str, list[float]] = {key: [] for key in methods}
@@ -185,6 +187,7 @@ def measure_double(directory: Path, source: Case, case: Case) -> dict[str, Any]:
         dtype="complex128",
         counts=counts,
         layer=layer,
+        roundoff=roundoff,
         samples=samples,
         errors=errors,
         snapshot_sha256=hashlib.sha256(target.read_bytes()).hexdigest(),

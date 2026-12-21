@@ -27,8 +27,6 @@ from benchmarks.mps_forward_parity import (
 )
 from benchmarks.mps_frozen_inputs import trial_gates
 from benchmarks.mps_prefix_audit import configure
-from benchmarks.mps_ring_audit import metric
-from benchmarks.mps_small_bonds_audit import layer_swaps, require
 from flagquantum.simulation.mps import run_mps
 
 PAIRS = tuple((s, replace(s, cap=3 + 2 * (s.seed - 933))) for s in ROUTING_CASES)
@@ -56,7 +54,7 @@ def capture(folder: Path) -> None:
 
 def reference(case: Case, gates: list[Gate]) -> tuple[Sites | None, int]:
     """Increase precision using only disagreement between independent runs."""
-    for low, high in ((50, 90), (130, 180), (260, 360)):
+    for low, high in ((50, 90), (130, 180), (260, 360), (520, 720), (900, 1100)):
         a = capped_sites(case, gates, digits=low)
         b = capped_sites(case, gates, digits=high)
         if (
@@ -64,10 +62,13 @@ def reference(case: Case, gates: list[Gate]) -> tuple[Sites | None, int]:
             and abs(1 - fidelity(a, b)) <= 1e-9
         ):
             return b, high
-    return None, 360
+    return None, 1100
 
 
 def audit(folder: Path) -> dict[str, Any]:
+    from benchmarks.mps_ring_audit import metric
+    from benchmarks.mps_small_bonds_audit import layer_swaps, require
+
     rows = []
     for source, case in PAIRS:
         gates = trial_gates(source)

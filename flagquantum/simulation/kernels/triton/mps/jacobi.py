@@ -43,6 +43,7 @@ def _jacobi(
     sweeps: tl.constexpr,
     height: tl.constexpr,
     transpose: tl.constexpr,
+    roundoff: tl.constexpr = False,
 ) -> None:
     bond = tl.program_id(0)
     idx = tl.arange(0, size)
@@ -98,7 +99,15 @@ def _jacobi(
         (s[:, None] == s[None, :]) & (idx[:, None] < j)
     )
     pos = tl.sum(prior.to(tl.int32), axis=0)
-    root = tl.sqrt(s)
+    # Keep the allocated width. Suppress numerical null directions before
+    # the square root can amplify them across successive balanced splits.
+    discard = pos >= rank
+    if roundoff:
+        tiny = s <= 1e-14 * tl.sqrt(energy)
+        discard = discard | tiny
+        root = tl.sqrt(tl.where(tiny, 0.0, s))
+    else:
+        root = tl.sqrt(s)
     inv = tl.where(root > 0, 1.0 / tl.where(root > 0, root, 1.0), 0.0)
     if transpose:
         lo = 2 * ((bond * rank + pos[None, :]) * rows + i)
@@ -113,7 +122,7 @@ def _jacobi(
     tl.store(right + ro + 1, -vi * root[None, :], keep & (i < cols))
     last = tl.sum(tl.where(pos == rank - 1, s, 0.0), axis=0)
     first = tl.sum(tl.where(pos == rank, s, 0.0), axis=0)
-    tail = tl.sum(tl.where(pos >= rank, s * s, 0.0), axis=0)
+    tail = tl.sum(tl.where(discard, s * s, 0.0), axis=0)
     valid = (
         (energy < float("inf"))
         & (peak <= energy * energy * 1e-24)
@@ -139,7 +148,11 @@ _DeviceSplit = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
 
 
 def balanced_jacobi(
-    x: torch.Tensor, rank: int, *, device_report: bool | Literal["routing"] = False
+    x: torch.Tensor,
+    rank: int,
+    *,
+    device_report: bool | Literal["routing"] = False,
+    roundoff: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, float, float] | _DeviceSplit | None:
     """Split a pair, optionally deferring exact-split validation for graph replay.
 
@@ -149,6 +162,7 @@ def balanced_jacobi(
     """
     if (
         not x.is_cuda
+        or (roundoff and (x.dtype != torch.complex128 or device_report is True))
         or x.dtype not in (torch.complex64, torch.complex128)
         or x.requires_grad
         or x.ndim != 3
@@ -169,8 +183,8 @@ def balanced_jacobi(
     if device_report:
         if device_report != "routing" and rank != min(x.shape[-2:]):
             return None
-        return _launch_device(x, rank)
-    result = _launch(x, rank)
+        return _launch_device(x, rank, roundoff=roundoff)
+    result = _launch(x, rank, roundoff=roundoff)
     # On wide tiles the null space can delay column orthogonalization.
     # Retry the adjoint with fewer active columns under the same validity checks.
     if result is None and x.shape[-2] < x.shape[-1] and 16 < x.shape[-1] <= 32:
@@ -210,7 +224,9 @@ def balanced_jacobi_bucket(
     return _launch(x, rank)
 
 
-def _launch_device(x: torch.Tensor, rank: int) -> _DeviceSplit:
+def _launch_device(
+    x: torch.Tensor, rank: int, *, roundoff: bool = False
+) -> _DeviceSplit:
     rows, cols = x.shape[-2:]
     bonds = x.shape[0]
     height = max(8, 1 << (max(rows, cols) - 1).bit_length())
@@ -245,22 +261,27 @@ def _launch_device(x: torch.Tensor, rank: int) -> _DeviceSplit:
             sweeps,
             height,
             transpose,
+            roundoff=roundoff,
             num_warps=warps,
         )
         return left, right, info
 
 
-def _launch(x: torch.Tensor, rank: int) -> _Bucket | None:
+def _launch(x: torch.Tensor, rank: int, *, roundoff: bool = False) -> _Bucket | None:
     with torch.cuda.device(x.device):
         if torch.cuda.is_current_stream_capturing():
             return None
-        left, right, info = _launch_device(x, rank)
+        left, right, info = _launch_device(x, rank, roundoff=roundoff)
         values = info.tolist()
     rows, cols = x.shape[-2:]
     if any(not valid for valid, _, _ in values):
         return None
     truncated = rank < min(rows, cols)
-    return left, right, [(gap, tail if truncated else 0.0) for _, gap, tail in values]
+    return (
+        left,
+        right,
+        [(gap, tail if truncated or roundoff else 0.0) for _, gap, tail in values],
+    )
 
 
 __all__ = ["balanced_jacobi", "balanced_jacobi_bucket"]

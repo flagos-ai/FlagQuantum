@@ -1407,7 +1407,9 @@ class MPSState(MPSPlanningMixin):
         self._canonical_center_valid = canonical_split and not balanced
         discarded_weight = float(split_info["discarded_weight"])
         if split_info["method"] == "svd" and not (
-            balanced and split_info["rank"] == split_info["original_rank"]
+            balanced
+            and split_info["rank"] == split_info["original_rank"]
+            and discarded_weight == 0
         ):
             self.svd_gradient_method = str(split_info.get("gradient_method", "exact"))
             self.truncation_records.append(

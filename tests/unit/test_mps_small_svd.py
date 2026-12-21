@@ -542,3 +542,49 @@ def test_double_jacobi_policy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "1")
     assert svd_dispatch._jacobi_dtype_enabled(torch.complex128)
     assert not svd_dispatch._jacobi_dtype_enabled(torch.float64)
+
+
+@pytest.mark.parametrize("policy", ["auto", "1", "roundoff"])
+@pytest.mark.parametrize("rank", [3, 4])
+@torch.no_grad()
+def test_roundoff_fallback(
+    monkeypatch: pytest.MonkeyPatch, policy: str, rank: int
+) -> None:
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", policy)
+    x = torch.diag(torch.tensor([1.0, 2e-14, 3e-15, 1e-15], dtype=torch.complex128))[
+        None
+    ]
+    a, b, info = factorization._split_pair_matrix(
+        x, left_dim=2, right_dim=2, config=MPSConfig(max_bond=rank), balanced=True
+    )
+    restored = a.reshape(4, rank) @ b.reshape(rank, 4)
+    kept = 2 if policy == "roundoff" else rank
+    expected = x[0].clone()
+    expected[kept:] = 0
+    assert info["rank"] == rank
+    torch.testing.assert_close(restored, expected, atol=1e-30, rtol=1e-13)
+    lost = float(x[0, kept:].abs().square().sum())
+    assert info["discarded_weight"] == pytest.approx(lost, abs=1e-42, rel=1e-12)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@cuda
+@torch.no_grad()
+@pytest.mark.parametrize("rank", [3, 4])
+def test_roundoff_weight(monkeypatch: pytest.MonkeyPatch, rank: int) -> None:
+    x = torch.diag(
+        torch.tensor([1.0, 2e-14, 3e-15, 1e-15], dtype=torch.complex128, device="cuda")
+    )[None]
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI", "1")
+    for mode in ("1", "roundoff", "1"):
+        monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", mode)
+        result = svd_dispatch._try_jacobi(x, MPSConfig(max_bond=rank))
+        assert result is not None
+        a, b, _, tail = result
+        kept = 2 if mode == "roundoff" else rank
+        expected = x.clone()
+        expected[:, kept:] = 0
+        torch.testing.assert_close(a @ b, expected, rtol=1e-12, atol=1e-30)
+        lost = float(x[:, kept:].abs().square().sum())
+        assert tail == pytest.approx(lost, rel=1e-12, abs=1e-42)
