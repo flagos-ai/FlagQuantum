@@ -178,6 +178,11 @@ def main() -> None:
     width = int(os.environ["LOCAL_WORLD_SIZE"])
     rank = int(os.environ["RANK"])
     world = int(os.environ["WORLD_SIZE"])
+    pipeline = os.environ.get("POLAR_EXCHANGE_PIPELINE") == "1"
+    if pipeline and not (polar and width == 8 and world == 16):
+        raise ValueError(
+            "Pipeline comparison requires POLAR_EXCHANGE and two 8-GPU nodes"
+        )
     base = rank - local
     if (
         width not in (2, 4, 8)
@@ -342,6 +347,8 @@ def main() -> None:
         order = ("nccl", "pull", "push", "push", "pull", "nccl")
         for key in ("POLAR_SWEEP", "LONG_POLAR", "EXPANSION_BUCKETS"):
             os.environ["FQ_MPS_" + key] = "1"
+    if pipeline:
+        os.environ["FQ_MPS_POLAR_PIPELINE"] = "1"
     try:
         for spec in cases:
             for index, mode in enumerate(order):
@@ -372,6 +379,7 @@ def main() -> None:
                         balanced_reference=True,
                         stagger_cuts=True,
                         cost_floor=0.35,
+                        edge_sites=16 if pipeline else 0,
                     )
                 calls = torch.tensor(sum(epochs.values()) - start, device=device)
                 dist.all_reduce(calls)

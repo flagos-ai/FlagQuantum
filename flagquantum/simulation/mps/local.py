@@ -262,6 +262,61 @@ def _packed_rotations(
     return dict(zip(indices, combined.unbind(), strict=True))
 
 
+def _expand_adjacent_run(
+    instructions: tuple[Instruction, ...], start: int, mps: MPSState
+) -> int:
+    """Batch endpoint maps of a proven exact adjacent CX/CZ run.
+
+    The virtual branch is appended independently at each endpoint.
+    Preserve each site's gate order even when successive gates share
+    a wire. Only pack along the virtual axis the map leaves unchanged.
+    """
+    layers: list[list[tuple[int, bool, bool, str]]] = []
+    depths: dict[int, int] = {}
+    end = start
+    while end < len(instructions):
+        gate = instructions[end]
+        if gate.name not in ("cx", "cz") or len(gate.wires) != 2:
+            break
+        a, b = gate.wires
+        if abs(a - b) != 1:
+            break
+        for wire in (a, b):
+            depth = depths.get(wire, 0)
+            if depth == len(layers):
+                layers.append([])
+            layers[depth].append((wire, wire == a, wire == min(a, b), gate.name))
+            depths[wire] = depth + 1
+        end += 1
+    if end - start < 4:
+        return start
+    for wire in depths:
+        mps._validate_qubit(wire)
+    for layer in layers:
+        groups: dict[tuple[bool, bool, str, torch.Size], list[int]] = {}
+        for wire, control, left, name in layer:
+            key = (control, left, name, mps.tensors[wire].shape)
+            groups.setdefault(key, []).append(wire)
+        for (control, left, name, shape), wires in groups.items():
+            axis = 1 if left else 3
+            for pos in range(0, len(wires), 32):
+                batch = wires[pos : pos + 32]
+                sites = [mps.tensors[q] for q in batch]
+                packed = sites[0] if len(batch) == 1 else torch.cat(sites, dim=axis)
+                result = expand_controlled_site(
+                    packed, control=control, left=left, gate=name
+                )
+                for q, site in zip(
+                    batch, result.split(shape[axis], dim=axis), strict=True
+                ):
+                    mps.tensors[q] = site
+    mps.eager_two_site_regions += end - start
+    mps.controlled_expansion_count += end - start
+    mps._canonical_center_valid = False
+    mps.orthogonality_center = None
+    return end
+
+
 def run_local_mps(
     ir: CircuitIR,
     mps: MPSState,
@@ -324,9 +379,19 @@ def run_local_mps(
         packed.update(
             _training_rotations(instructions, program, mps, mode, parameter_bindings)
         )
+    batch_controls = (
+        expand_controls
+        and spatial_bucket
+        and _opt_in_environment_flag("FQ_TRITON_MPS_CONTROLLED")
+    )
+    consumed = 0
     warned_dense_fallback = False
     for operation in program.operations:
         group = operation.instruction_indices
+        if group[0] < consumed:
+            group = tuple(i for i in group if i >= consumed)
+            if not group:
+                continue
         instruction = instructions[group[0]]
         if group[0] in packed:
             mps.apply_one(packed[group[0]], int(instruction.wires[0]))
@@ -364,6 +429,12 @@ def run_local_mps(
             mps.orthogonality_center = None
             continue
         if expand_controls and len(instruction.wires) == 2:
+            if batch_controls and instruction.name in ("cx", "cz"):
+                consumed = _expand_adjacent_run(instructions, group[0], mps)
+                if consumed > group[0]:
+                    group = tuple(i for i in group if i >= consumed)
+                    if not group:
+                        continue
             for index in group:
                 gate = instructions[index]
                 left, right = sorted(gate.wires)

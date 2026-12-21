@@ -276,3 +276,66 @@ def test_left_sweep_reduces_wide_bond_after_expansion(monkeypatch):
     assert out.tensors[0].shape[-1] == out.tensors[1].shape[1] == 2
     assert out.orthogonality_center == 3
     torch.testing.assert_close(out.to_statevector(), c.state(), atol=1e-11, rtol=1e-11)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("reverse", [False, True])
+@torch.no_grad()
+def test_batched_endpoints_preserve_wire_order(monkeypatch, device, reverse):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA required")
+    from flagquantum.simulation.mps import local
+
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    c = fq.Circuit(10, device=device, dtype=torch.complex64)
+    for q in range(10):
+        c.ry(q, 0.13 * (q + 1))
+    for q in range(9):
+        pair = (q + 1, q) if reverse else (q, q + 1)
+        (c.cz if q % 3 == 2 else c.cx)(*pair)
+    c.h(4).cx(0, 1).cx(2, 3).cx(4, 5).cx(6, 7).rzz(8, 9, 0.2).cx(3, 6)
+    calls = []
+
+    def track(*args, **kwargs):
+        calls.append(args[0].shape)
+        return expand_controlled_site(*args, **kwargs)
+
+    monkeypatch.setattr(local, "expand_controlled_site", track)
+    monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "0")
+    original = run_mps(c, max_bond=16, device=device)
+    count = len(calls)
+    calls.clear()
+    monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "1")
+    result = run_mps(c, max_bond=16, device=device)
+    assert 0 < len(calls) < count
+    assert (
+        result.controlled_expansion_count == original.controlled_expansion_count == 15
+    )
+    assert result.eager_two_site_regions == original.eager_two_site_regions
+    torch.testing.assert_close(
+        result.to_statevector(), original.to_statevector(), rtol=1e-5, atol=1e-6
+    )
+    torch.testing.assert_close(result.to_statevector(), c.state(), rtol=1e-5, atol=1e-6)
+
+
+@torch.no_grad()
+def test_batch_splits_large_layer_and_stops_before_single(monkeypatch):
+    from flagquantum.simulation.mps import local
+
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    monkeypatch.setenv("FQ_TRITON_MPS_CONTROLLED", "1")
+    c = fq.Circuit(70).h(0)
+    for q in range(69):
+        c.cx(q, q + 1)
+    c.x(4)
+    calls = []
+
+    def track(*args, **kwargs):
+        calls.append(args[0].shape)
+        return expand_controlled_site(*args, **kwargs)
+
+    monkeypatch.setattr(local, "expand_controlled_site", track)
+    state = run_mps(c, max_bond=2)
+    assert state.controlled_expansion_count == 69
+    assert len(calls) == 7
+    assert max(max(s) for s in calls) <= 64

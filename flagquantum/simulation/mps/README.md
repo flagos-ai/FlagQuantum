@@ -38,6 +38,16 @@ evidence.
   facade.
 - Run `python -m pytest tests/test_mps.py -q` after a typical local change.
 
+## Exact controlled gates
+
+With spatial bucketing, `FQ_MPS_CONTROLLED_EXPANSION=1` and
+`FQ_TRITON_MPS_CONTROLLED=1`, the local forward loop can batch runs of four
+or more adjacent CX/CZ gates after the whole circuit passes the exact bond
+capacity check. Each site appends its virtual branch independently, in wire
+order. Up to 32 matching sites share one map along the unchanged virtual
+axis. Other gates and nonadjacent pairs end the run. This optimization does
+not change the truncation policy or the sharded execution schedule.
+
 ## Batched truncation
 
 Samples share tensor shapes, so each bond retains the largest rank required
