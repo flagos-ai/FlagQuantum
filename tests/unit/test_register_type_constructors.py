@@ -17,6 +17,12 @@ OMITTED = object()
 N = sympy.Symbol("n", integer=True, positive=True)
 
 
+def test_quantum_width_preserves_the_declared_symbol() -> None:
+    # Equivalent assumptions can create separate objects sharing an addition cache.
+    for width in (sympy.Symbol("width"), sympy.Symbol("width", commutative=True)):
+        assert RegisterType("uint", width).num_bits is width
+
+
 def source_factory(kind, width=OMITTED, bound=OMITTED):
     from qualtran import (
         BCUInt,

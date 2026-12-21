@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import oe
 from ..cost import (
     compute_contracted,
     compute_flops,
@@ -22,7 +23,6 @@ from ..greedy import (
     ContractionProcessor,
     GreedyOptimizer,
     OptimalOptimizer,
-    PathOptimizer,
     compute_con_cost_combo,
     compute_con_cost_flops,
     compute_con_cost_limit,
@@ -69,6 +69,9 @@ class EnsureInputsOutputAreSequence:
         if not isinstance(output, (tuple, list)):
             output = tuple(output)
         return self.f(inputs, output, *args, **kwargs)
+
+
+PathOptimizer = oe.PathOptimizer
 
 
 __all__ = [

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import shlex
 import subprocess
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TypedDict
@@ -65,12 +65,16 @@ def observe_svd_splits(max_bond: int) -> Iterator[list[SplitObservation]]:
     calls = 0
 
     def observe(
-        matrix: torch.Tensor, *, driver: str | None
+        matrix: torch.Tensor,
+        *,
+        driver: str | None,
+        validate: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool]
+        | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         nonlocal calls
         if matrix.shape[-3] != 1:
             raise ValueError("the SVD observer supports circuit batch one only")
-        result = original(matrix, driver=driver)
+        result = original(matrix, driver=driver, validate=validate)
         singular = result[1].detach().reshape(-1, result[1].shape[-1])
         for index, values in enumerate(singular):
             rank = min(max_bond, values.numel())

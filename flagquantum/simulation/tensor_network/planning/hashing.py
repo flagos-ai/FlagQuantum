@@ -8,6 +8,7 @@ See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 
 from __future__ import annotations
 
+# SHA-1 identifies upstream cache entries and never authenticates data.
 # Use pickle only to produce upstream-compatible bytes. Cache records are
 # always JSON and never decoded with pickle.
 import collections
@@ -43,7 +44,8 @@ def hash_contraction_a(inputs: Any, output: Any, size_dict: Any) -> str:
                 sortedtuple(output),
                 sortedtuple(size_dict.items()),
             )
-        )
+        ),
+        usedforsecurity=False,
     ).hexdigest()
 
 
@@ -60,7 +62,8 @@ def hash_contraction_b(inputs: Any, output: Any, size_dict: Any) -> str:
     canonical_edges = sortedtuple(map(sortedtuple, edges.values()))
 
     return hashlib.sha1(
-        pickle.dumps((canonical_edges, sortedtuple(size_dict.items())))
+        pickle.dumps((canonical_edges, sortedtuple(size_dict.items()))),
+        usedforsecurity=False,
     ).hexdigest()
 
 
@@ -77,4 +80,4 @@ def hash_contraction(
 
 def options_hash(options: dict[str, Any], defaults: tuple[tuple[str, Any], ...]) -> str:
     key = tuple((k, make_hashable(options.get(k, v))) for k, v in defaults)
-    return hashlib.sha1(pickle.dumps(key)).hexdigest()
+    return hashlib.sha1(pickle.dumps(key), usedforsecurity=False).hexdigest()
