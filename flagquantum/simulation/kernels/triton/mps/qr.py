@@ -126,7 +126,7 @@ def reduced_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] |
     r = matrix.new_empty((*matrix.shape[:-2], rank, cols))
     count = matrix.numel() // (rows * cols)
     invalid = torch.empty(count, device=matrix.device, dtype=torch.int32)
-    with torch.cuda.device(matrix.device):
+    with torch.accelerator.device_index(matrix.device.index):
         _pair_qr_kernel[(count,)](
             torch.view_as_real(matrix.resolve_conj().resolve_neg().contiguous()),
             torch.view_as_real(q),

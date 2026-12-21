@@ -14,7 +14,7 @@ from ..kernels.dispatch import _opt_in_environment_flag
 from ..matrices import ry_mat, rz_mat
 from .models import CompiledMPSProgram
 from .state import MPSState
-from .training_policy import _training_mode
+from .training_policy import _training_mode, cuda_stream_is_capturing
 from .training_rotations import _training_rotations
 
 
@@ -72,7 +72,7 @@ def _packed_rotations(
         or mps.bsz != 1
         or mps.dtype != torch.complex64
         or not _opt_in_environment_flag("FQ_MPS_PACK_ROTATIONS")
-        or torch.cuda.is_current_stream_capturing()
+        or cuda_stream_is_capturing(mps.device)
     ):
         return {}
     indices = []

@@ -78,7 +78,7 @@ def test_cuda_pair_qr_recovery(monkeypatch, bucketed: bool, failure: str) -> Non
     from flagquantum.simulation.mps import factorization
 
     monkeypatch.setattr(factorization, "_is_cuda_tensor", lambda _: True)
-    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
+    monkeypatch.setattr(factorization, "cuda_stream_is_capturing", lambda device: False)
     original = torch.linalg.qr
     calls = []
 

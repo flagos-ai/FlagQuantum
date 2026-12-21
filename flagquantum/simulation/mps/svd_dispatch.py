@@ -17,7 +17,7 @@ from ..kernels.dispatch import (
     _select_cataloged_kernel,
 )
 from .models import MPSConfig
-from .training_policy import _projection_mode
+from .training_policy import _projection_mode, cuda_stream_is_capturing
 
 _Stats = Callable[
     [torch.Tensor, torch.Tensor, torch.Tensor, int, float], list[list[float]]
@@ -59,7 +59,7 @@ def _svd_validator(
         or matrix.shape[0] > 65535
         or not matrix.numel()
         or max(matrix.shape[-2:]) > 64
-        or torch.cuda.is_current_stream_capturing()
+        or cuda_stream_is_capturing(matrix.device)
         or (config.max_bond is not None and config.max_bond < 1)
     ):
         return None
@@ -125,7 +125,7 @@ def _bucket_projection(
         and max(matrices.shape[-2:]) <= 32
         and rank <= 16
         and matrices.shape[0] * matrices.shape[1] <= 65535
-        and not torch.cuda.is_current_stream_capturing()
+        and not cuda_stream_is_capturing(matrices.device)
     ):
         projected = _projection_launcher()(basis, matrices)
     else:

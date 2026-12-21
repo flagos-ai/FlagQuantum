@@ -23,7 +23,9 @@ def test_auto_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     assert not training_policy._auto_enabled(device)
     monkeypatch.setenv("FQ_MPS_AUTO", "1")
     assert not training_policy._auto_enabled(torch.device("cpu"))
-    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
+    monkeypatch.setattr(
+        training_policy, "cuda_stream_is_capturing", lambda device: False
+    )
     monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "NVIDIA H100")
     assert not training_policy._auto_enabled(device)
     monkeypatch.setattr(
@@ -32,7 +34,9 @@ def test_auto_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     assert training_policy._auto_enabled(device)
     with torch.inference_mode():
         assert not training_policy._auto_enabled(device)
-    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: True)
+    monkeypatch.setattr(
+        training_policy, "cuda_stream_is_capturing", lambda device: True
+    )
     assert not training_policy._auto_enabled(device)
 
 

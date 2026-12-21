@@ -9,8 +9,6 @@ import torch
 import triton
 import triton.language as tl
 
-from ....matrices import ry_mat, rz_mat
-
 if TYPE_CHECKING:
     from .._jit import jit
 else:
@@ -83,7 +81,7 @@ class _Rotations(torch.autograd.Function):
     def forward(ctx: _RotationContext, angles: torch.Tensor) -> torch.Tensor:
         count = angles.numel() // 2
         result = angles.new_empty((*angles.shape[:-1], 2, 2), dtype=torch.complex64)
-        with torch.cuda.device(angles.device):
+        with torch.accelerator.device_index(angles.device.index):
             _rotation_forward[(triton.cdiv(count, 128),)](
                 angles.resolve_neg().contiguous(),
                 torch.view_as_real(result),
@@ -97,8 +95,17 @@ class _Rotations(torch.autograd.Function):
     def backward(ctx: _RotationContext, grad: torch.Tensor) -> torch.Tensor:
         (angles,) = ctx.saved_tensors
         rows = angles.reshape(-1, 2)
-        ry = ry_mat(rows[:, :1])
-        rz = rz_mat(rows[:, 1:])
+        # Reconstruct the real-angle factors in the forward gate order.
+        y = rows[:, :1] / 2
+        c, sine = torch.cos(y), torch.sin(y)
+        ry = (
+            torch.cat((c, -sine, sine, c), dim=-1).reshape(-1, 2, 2).to(torch.complex64)
+        )
+        z = rows[:, 1:] * 0.5
+        neg = torch.complex(torch.cos(-z), torch.sin(-z))
+        pos = torch.complex(torch.cos(z), torch.sin(z))
+        zero = torch.zeros_like(neg)
+        rz = torch.cat((neg, zero, zero, pos), dim=-1).reshape(-1, 2, 2)
         upstream = grad.reshape(-1, 2, 2)
         if torch.is_grad_enabled():
             return torch.autograd.grad(
@@ -109,7 +116,7 @@ class _Rotations(torch.autograd.Function):
         rz_grad = torch.bmm(upstream, ry.mH)
         count = rows.shape[0]
         result = torch.empty_like(angles, memory_format=torch.contiguous_format)
-        with torch.cuda.device(angles.device):
+        with torch.accelerator.device_index(angles.device.index):
             _rotation_backward[(triton.cdiv(count, 128),)](
                 angles.resolve_neg().contiguous(),
                 torch.view_as_real(ry_grad),

@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
 import torch
 
-from .training_policy import _training_mode
+from .training_policy import _training_mode, cuda_stream_is_capturing
 
 _Factors = tuple[torch.Tensor, torch.Tensor, torch.Tensor]
 
@@ -20,10 +19,11 @@ def _workers() -> ThreadPoolExecutor:
 
 def _solve(
     part: torch.Tensor,
-    stream: torch.cuda.Stream,
+    stream: torch.Stream,
     outputs: _Factors,
 ) -> None:
-    with torch.cuda.device(part.device), torch.cuda.stream(stream), torch.no_grad():
+    backend = torch.get_device_module(part.device)
+    with backend.device(part.device), backend.stream(stream), torch.no_grad():
         try:
             torch.linalg.svd(part, full_matrices=False, driver="gesvd", out=outputs)
         finally:
@@ -46,17 +46,17 @@ def _streamed_svd(matrix: torch.Tensor, driver: str | None) -> _Factors | None:
         or _training_mode("FQ_MPS_SVD_STREAMS", matrix.device) != "1"
     ):
         return None
-    with torch.cuda.device(matrix.device):
-        if torch.cuda.is_current_stream_capturing():
+    backend = torch.get_device_module(matrix.device)
+    with backend.device(matrix.device):
+        if cuda_stream_is_capturing(matrix.device):
             return None
-        caller = torch.cuda.current_stream()
+        caller = backend.current_stream(matrix.device)
         # Allocate all factors on the caller stream. The worker threads
         # write disjoint slices and finish before any buffer can be reused.
         chunks = min(8, matrix.shape[0] // 2)
         u = torch.empty_like(matrix, memory_format=torch.contiguous_format).mT
         vh = torch.empty_like(u)
         singular = matrix.real.new_empty(matrix.shape[:-1])
-        make_stream: Callable[[], torch.cuda.Stream] = torch.cuda.Stream
         pending = []
         try:
             for part, left, values, right in zip(
@@ -66,7 +66,7 @@ def _streamed_svd(matrix: torch.Tensor, driver: str | None) -> _Factors | None:
                 vh.tensor_split(chunks),
                 strict=True,
             ):
-                stream = make_stream()
+                stream = backend.Stream(device=matrix.device)
                 stream.wait_stream(caller)
                 pending.append(
                     _workers().submit(_solve, part, stream, (left, values, right))

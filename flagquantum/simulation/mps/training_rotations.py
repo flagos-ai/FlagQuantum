@@ -12,6 +12,7 @@ from ..gate_matrix import _PARAMETER_BATCH_WINDOW
 from ..kernels.catalog import KernelRequest
 from ..kernels.dispatch import _load_cataloged_tensor_kernel, _select_cataloged_kernel
 from ..matrices import ry_mat, rz_mat
+from .training_policy import cuda_stream_is_capturing
 
 if TYPE_CHECKING:
     from ...core.ir.circuit import Instruction
@@ -73,7 +74,7 @@ def _training_rotations(
             )
         )
         or _PARAMETER_BATCH_WINDOW.get() is not None
-        or torch.cuda.is_current_stream_capturing()
+        or cuda_stream_is_capturing(mps.device)
     ):
         return {}
     indices = []

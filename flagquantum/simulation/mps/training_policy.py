@@ -8,14 +8,23 @@ from importlib.util import find_spec
 import torch
 
 
+def cuda_stream_is_capturing(device: torch.device) -> bool:
+    """Check capture on the tensor's device even when a different GPU is current."""
+    backend = torch.get_device_module(device)
+    with backend.device(device):
+        return bool(backend.is_current_stream_capturing())
+
+
 def _auto_enabled(device: torch.device) -> bool:
     """Keep unmeasured devices and graph capture on their existing paths."""
     return (
         os.getenv("FQ_MPS_AUTO") == "1"
         and device.type == "cuda"
         and not torch.is_inference_mode_enabled()
-        and not torch.cuda.is_current_stream_capturing()
-        and torch.cuda.get_device_name(device).startswith("NVIDIA A800")
+        and not cuda_stream_is_capturing(device)
+        and str(torch.get_device_module(device).get_device_name(device)).startswith(
+            "NVIDIA A800"
+        )
     )
 
 

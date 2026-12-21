@@ -15,6 +15,7 @@ from ..kernels.dispatch import (
     _require_cataloged_kernel,
 )
 from .models import MPSConfig
+from .training_policy import cuda_stream_is_capturing
 
 _QR = Callable[[torch.Tensor], tuple[torch.Tensor, torch.Tensor] | None]
 
@@ -60,7 +61,7 @@ def _try_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] | No
             max(matrix.shape[-2:]) > 32
             and matrix.numel() == matrix.shape[-2] * matrix.shape[-1]
         )
-        or torch.cuda.is_current_stream_capturing()
+        or cuda_stream_is_capturing(matrix.device)
     ):
         return None
     with torch.profiler.record_function("flagquantum::mps::triton_qr"):
@@ -120,7 +121,7 @@ def _try_gate_qr(
             x.device != left.device or x.dtype != torch.complex64 or x.requires_grad
             for x in (left, gate, right)
         )
-        or torch.cuda.is_current_stream_capturing()
+        or cuda_stream_is_capturing(left.device)
     ):
         return None
     with torch.profiler.record_function("flagquantum::mps::gate_qr"):

@@ -108,7 +108,7 @@ def fused_gate_qr(
     q = left.new_empty((batch, outer, 2, size))
     r = left.new_empty((batch, size, 2, outer))
     invalid = torch.empty(batch, device=left.device, dtype=torch.int32)
-    with torch.cuda.device(left.device):
+    with torch.accelerator.device_index(left.device.index):
         parts = tuple(
             torch.view_as_real(t.resolve_conj().resolve_neg().contiguous())
             for t in (left, gate, right)

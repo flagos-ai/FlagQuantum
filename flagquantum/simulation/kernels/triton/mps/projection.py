@@ -69,7 +69,7 @@ class _Projection(torch.autograd.Function):
         rows, rank = basis.shape[-2:]
         cols = grad.shape[-1]
         result = grad.new_empty((*grad.shape[:-2], rows, cols))
-        with torch.cuda.device(grad.device):
+        with torch.accelerator.device_index(grad.device.index):
             _pullback[(triton.cdiv(rows * cols, 128), grad.shape[0] * grad.shape[1])](
                 torch.view_as_real(basis.resolve_conj().resolve_neg().contiguous()),
                 torch.view_as_real(grad.resolve_conj().resolve_neg().contiguous()),

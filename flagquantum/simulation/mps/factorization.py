@@ -12,6 +12,7 @@ from .models import MPSConfig, MpsSplitInfo
 from .qr_dispatch import _try_pair_qr
 from .svd_dispatch import _bucket_projection, _svd_validator
 from .svd_streams import _streamed_svd
+from .training_policy import cuda_stream_is_capturing
 
 _TRUNCATED_GRADIENT_REFUSAL = (
     "a truncated MPS bond split cannot supply an exact gradient: the split keeps "
@@ -210,7 +211,7 @@ def _pair_qr(
         return q, r
 
     # Reading a device flag is illegal while capturing a CUDA graph.
-    capturing = torch.cuda.is_current_stream_capturing()
+    capturing = cuda_stream_is_capturing(matrix.device)
     if not capturing:
         # For a few small matrices, isolated QR avoids the unstable batched
         # solver and usually costs less than a failed launch followed by retry.

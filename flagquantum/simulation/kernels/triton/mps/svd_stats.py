@@ -83,7 +83,7 @@ def svd_bond_statistics(
     out = s.new_empty(count, 3)
     u_count = 2 * rows * width
     v_count = 2 * cols * width
-    with torch.cuda.device(s.device):
+    with torch.accelerator.device_index(s.device.index):
         _svd_stats_kernel[(count,)](
             parts(u),
             s.contiguous(),
