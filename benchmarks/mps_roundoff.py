@@ -88,6 +88,7 @@ def guard_route(
     framed: bool = False,
     wires: int | None = None,
     warmups: int = 2,
+    routed: bool = False,
 ) -> int:
     """Replay the decision for validation, warmup and every timed sample."""
     from benchmarks.mps_small_bonds import REPEATS
@@ -126,6 +127,16 @@ def guard_route(
         end, digits = probe["prefix"], probe["digits"]
         require(type(end) is int and type(digits) is int, "retry fields")
         accepted = False
+        cut = probe.get("route_cut", "")
+        require(
+            cut in ("", "left", "center") and cut == probes[0].get("route_cut", ""),
+            "route cut",
+        )
+        if cut:
+            require(
+                routed and wires is not None and retry and basis == "schmidt",
+                "unexpected route cut",
+            )
         if wires is not None or "checkpoint" in probe:
             checkpoint = probe["checkpoint"]
             agreed = probe["checkpoint_agreed"]
@@ -141,6 +152,16 @@ def guard_route(
                     if len(pair) == 2 and 2 * abs(pair[0] - pair[1]) >= wires:
                         expected = index + 1
                         break
+            if cut:
+                require(cut == ("left" if expected else "center"), "cut position")
+                expected = expected or ends[1]
+                w = gates[expected - 1][0]
+                require(
+                    len(w) == 2
+                    and abs(w[0] - w[1]) >= 2
+                    and 2 * abs(w[0] - w[1]) >= wires,
+                    "cut gate",
+                )
             require(checkpoint == expected, "checkpoint location")
             if checkpoint:
                 require(
@@ -152,6 +173,7 @@ def guard_route(
                 accepted = agreed and values[0] <= 2.5e-6 and values[1] <= 2.5e-5
             else:
                 require(not agreed and values == (None, None), "unexpected checkpoint")
+        require(not cut or accepted, "unverified route cut")
         if accepted:
             require(end == checkpoint and digits == 96, "checkpoint route")
         elif retry and basis == "parity":

@@ -82,7 +82,14 @@ def _block_split(ctx: Any, x: Any, cap: int) -> tuple[Any, Any, list[Any]]:
 
 
 def _run(
-    n: int, gates: Sequence[Gate], cap: int, end: int, digits: int, device: torch.device
+    n: int,
+    gates: Sequence[Gate],
+    cap: int,
+    end: int,
+    digits: int,
+    device: torch.device,
+    *,
+    route_cut: str = "",
 ) -> MPSState:
     from mpmath import mp
 
@@ -140,7 +147,19 @@ def _run(
         splits += 1
         center = i + 1
 
-    for wires, matrix in gates[:end]:
+    # Resume the final remote gate at its original balanced pivot. Moving
+    # frames with the physical axes is necessary until routing is restored.
+    pending: tuple[int, ...] = ()
+    incoming: tuple[int, ...] = ()
+    central = None
+    if route_cut and (
+        route_cut not in ("left", "center")
+        or not 0 < end <= len(gates)
+        or len(gates[end - 1][0]) != 2
+        or abs(gates[end - 1][0][0] - gates[end - 1][0][1]) < 2
+    ):
+        raise ValueError("Expected a remote gate for a precision cut")
+    for index, (wires, matrix) in enumerate(gates[:end], 1):
         op = ctx.matrix(matrix.detach().cpu().tolist())
         if len(wires) == 1:
             i = wires[0]
@@ -158,6 +177,17 @@ def _run(
             sites[i] = [op[p, 0] * a + op[p, 1] * b for p in range(2)]
             continue
         a, b = wires
+        lo, hi = sorted(wires)
+        mid = (lo + hi) // 2
+        route = (*range(lo, mid), *range(hi - 1, mid, -1))
+        if index == end and route_cut == "left":
+            for i in range(lo, mid):
+                pair(i)
+                frames[i], frames[i + 1] = frames[i + 1], frames[i]
+            incoming = route[mid - lo :]
+            pending = route[::-1]
+            central = (matrix, mid, a > b)
+            break
         # Fold local frames into the next physical operator. Routing SWAPs
         # merely carry these frames along and restore the logical order.
         basis = ctx.matrix(4, 4)
@@ -177,12 +207,14 @@ def _run(
         else:
             frames[a], frames[b] = ctx.eye(2), ctx.eye(2)
         free.difference_update(wires)
-        lo, hi = sorted(wires)
-        mid = (lo + hi) // 2
-        route = (*range(lo, mid), *range(hi - 1, mid, -1))
         for i in route:
             pair(i)
         pair(mid, op, wires[0] != lo)
+        if index == end and route_cut == "center":
+            for i in route:
+                frames[i], frames[i + 1] = frames[i + 1], frames[i]
+            pending = route[::-1]
+            break
         for i in reversed(route):
             pair(i)
 
@@ -208,6 +240,15 @@ def _run(
         r.discarded_weight for r in records if r.discarded_weight > 0
     )
     state.svd_gradient_method = "none"
+    if central is not None:
+        for bond in incoming:
+            state.apply_swap(bond)
+        matrix, pivot, reverse = central
+        state.apply_two(
+            matrix.to(dtype=torch.complex128, device=device), pivot, reverse=reverse
+        )
+    for bond in pending:
+        state.apply_swap(bond)
     for wires, matrix in gates[end:]:
         op = matrix.to(dtype=torch.complex128, device=device)
         if len(wires) == 1:

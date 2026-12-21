@@ -333,3 +333,70 @@ def test_host_gates_materialize_views():
     assert not host[0][1].is_conj() and not host[1][1].is_conj()
     torch.testing.assert_close(host[0][1], m.H.cdouble())
     torch.testing.assert_close(host[1][1], m[:2, :2].conj().cdouble())
+
+
+@pytest.mark.parametrize("cut", ["left", "center"])
+@pytest.mark.parametrize("n,reverse", [(4, True), (5, False), (6, True), (6, False)])
+@torch.no_grad()
+def test_route_cut_frames_and_restoration(cut, n, reverse):
+    rng = torch.Generator().manual_seed(420 + n)
+    wires = (n - 1, 0) if reverse else (0, n - 1)
+    gates = []
+    for w in [*((i,) for i in range(n)), (1, 2), wires, (1,), (n - 1, 2)]:
+        size = 2 ** len(w)
+        m = torch.randn((size, size), dtype=torch.complex128, generator=rng)
+        gates.append((w, torch.linalg.qr(m).Q))
+    args = (n, gates, 2 ** (n // 2), n + 2, 60, torch.device("cpu"))
+    state = p._run(*args, route_cut=cut)
+    full = p._run(*args)
+    torch.testing.assert_close(
+        flatten([t[0] for t in state.tensors]), dense(n, gates), atol=1e-11, rtol=1e-11
+    )
+    assert state.local_swap_count == full.local_swap_count
+    assert state.eager_two_site_regions == full.eager_two_site_regions
+    assert state.orthogonality_center == full.orthogonality_center
+    assert [(x.bond, x.kept_rank) for x in state.truncation_records] == [
+        (x.bond, x.kept_rank) for x in full.truncation_records
+    ]
+
+
+@pytest.mark.parametrize("terminal", [False, True])
+@pytest.mark.parametrize("accept,agree", [(True, True), (False, True), (True, False)])
+@torch.no_grad()
+def test_route_cut_checks_before_return(monkeypatch, terminal, accept, agree):
+    import flagquantum as fq
+    from benchmarks.mps_roundoff import guard_route
+    from benchmarks.mps_small_bonds import REPEATS
+    from flagquantum.simulation.mps import precision_guard as guard
+
+    c = fq.Circuit(5, dtype=torch.complex128)
+    gates = []
+    for w in [(0, 1), (2,), (4, 0)] + ([] if terminal else [(1, 2)]) + [(3,), (0, 1)]:
+        op = torch.eye(2 ** len(w), dtype=torch.complex128)
+        gates.append((w, op))
+        c.any(*w, matrix=op, name="prebuilt")
+    calls = iter([1e-3, 1e-3, 0.0 if accept else 1e-3, 0.0])
+    monkeypatch.setattr(guard, "_probe", lambda *args: (next(calls), 0.0))
+    agreements = iter([agree, True])
+    monkeypatch.setattr(guard, "_agree", lambda *args: next(agreements))
+    _, r = guard.run_guarded_mps(c, 3, framed=True, routed=True)
+    expected = "center" if terminal else "left"
+    assert r.route_cut == (expected if accept and agree else "")
+    records = [vars(r)] * (REPEATS + 2)
+    assert guard_route(records, gates, framed=True, wires=5, routed=True) == r.prefix
+    if r.route_cut:
+        with pytest.raises(ValueError):
+            guard_route(records, gates, framed=True, wires=5)
+        for change in [
+            dict(checkpoint_agreed=False),
+            dict(route_cut="left" if terminal else "center"),
+            dict(checkpoint_norm_delta=1.0),
+        ]:
+            with pytest.raises(ValueError):
+                guard_route(
+                    [dict(vars(r), **change)] * len(records),
+                    gates,
+                    framed=True,
+                    wires=5,
+                    routed=True,
+                )

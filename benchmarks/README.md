@@ -1409,3 +1409,28 @@ Construction time in this mode covers the initial capture only.
 For a short job add the measured build and all calls including warmups,
 which can contain the first suffix capture. The audit validates the
 checkpoint position and the transition out of the pending state.
+
+### Precision handoff inside a remote gate
+
+The opt-in `--routed` flag on both mutable commands tests an additional
+retry in the framed guard. It can be combined with `--early-check`.
+Use `run_guarded_mps(circuit, cap, framed=True, routed=True)` or
+`DualGraph(circuit, cap, routed=True)` for a prebuilt zero-input
+complex128 circuit under no_grad. The default stays disabled.
+
+After a failed Schmidt-frame candidate, try a high-precision prefix
+ending inside a remote gate spanning at least half the chain. For the
+existing early crossing, hand off after routing the left endpoint.
+For a terminal crossing at the second layer boundary, hand off just
+after the central gate. Remaining SWAPs execute in complex128, with
+the original wire order restored before the next gate. The two prefix
+precisions (48 and 96 decimal digits) must agree on the final state.
+The result must also pass the original shadow check. A failed check
+continues through the existing retry sequence. This can add latency
+when the extra attempt fails.
+
+A successful guard report uses route_cut equal to left or center.
+For these reports prefix and checkpoint identify the one-based
+instruction containing the handoff. Other reports retain the previous
+whole-instruction convention. The mutable audit checks the declared
+policy, location and both acceptance conditions.

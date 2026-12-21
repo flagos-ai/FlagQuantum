@@ -194,9 +194,11 @@ class DualGraph:
         skip_rejected: bool = False,
         retry_interval: int = 1,
         early_check: bool = False,
+        routed: bool = False,
     ):
         if type(retry_interval) is not int or retry_interval < 1:
             raise ValueError("retry_interval must be a positive integer")
+        self._routed = routed
         self._retry_interval = retry_interval
         self._failures = 0
         self._remaining = 0
@@ -300,6 +302,9 @@ class DualGraph:
 
         self._graph, self._out = _capture_graph(frozen, compute)
 
+    def _guard(self, circuit: Any):
+        return run_guarded_mps(circuit, self._cap, framed=True, routed=self._routed)
+
     def _reject(
         self, circuit: Any, decision: GraphReport
     ) -> tuple[MPSState, GraphReport]:
@@ -307,7 +312,7 @@ class DualGraph:
         self._failures = min(self._failures + 1, 2)
         if self._failures == 2:
             self._remaining = self._retry_interval - 1
-        return run_guarded_mps(circuit, self._cap, framed=True)[0], decision
+        return self._guard(circuit)[0], decision
 
     def __call__(self, circuit: Any) -> tuple[MPSState, GraphReport]:
         n, gates = _inputs(circuit, self._cap)
@@ -323,7 +328,7 @@ class DualGraph:
             if torch.cuda.is_current_stream_capturing():
                 raise ValueError("Nested CUDA capture")
             if self._remaining:
-                state, _ = run_guarded_mps(circuit, self._cap, framed=True)
+                state, _ = self._guard(circuit)
                 self._remaining -= 1
                 return state, GraphReport("backoff", 0, None, None)
             if (
@@ -333,16 +338,14 @@ class DualGraph:
                 )
                 != self._closure
             ):
-                return run_guarded_mps(circuit, self._cap, framed=True)[0], GraphReport(
-                    "structure", 0, None, None
-                )
+                return self._guard(circuit)[0], GraphReport("structure", 0, None, None)
             buffers = [m.reshape(-1) for _, m in gates]
             if self._skip_rejected and self._rejected:
                 fresh = torch.cat(buffers)
                 if torch.equal(self._packed, fresh):
-                    return run_guarded_mps(circuit, self._cap, framed=True)[
-                        0
-                    ], GraphReport("prior_rejection", 0, None, None)
+                    return self._guard(circuit)[0], GraphReport(
+                        "prior_rejection", 0, None, None
+                    )
                 self._packed.copy_(fresh)
             else:
                 torch.cat(buffers, out=self._packed)

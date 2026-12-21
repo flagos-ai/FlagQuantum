@@ -30,6 +30,7 @@ class GuardReport:
     checkpoint_agreed: bool = False
     checkpoint_infidelity: float | None = None
     checkpoint_norm_delta: float | None = None
+    route_cut: str = ""
 
 
 def _checkpoint(n: int, gates: list[Gate]) -> int:
@@ -138,7 +139,7 @@ def _probe(
 
 
 def run_guarded_mps(
-    circuit: Any, cap: int, *, framed: bool = False
+    circuit: Any, cap: int, *, framed: bool = False, routed: bool = False
 ) -> tuple[MPSState, GuardReport]:
     """Run a static, zero-input circuit and retry on numerical disagreement.
 
@@ -159,6 +160,8 @@ def run_guarded_mps(
         raise ValueError(
             "Requires single zero-state complex128 balanced no-grad forward"
         )
+    if routed and not framed:
+        raise ValueError("Routed precision requires framed screening")
     ir = ensure_circuit_ir(circuit)
     gates = []
     for g in ir.instructions:
@@ -197,6 +200,41 @@ def run_guarded_mps(
             return trial, GuardReport(diff, norm, 0, 0, basis, second_diff, second_norm)
         if parity is None:
             checkpoint = _checkpoint(ir.n_wires, host)
+            if routed:
+                # For a crossing inside the layer try the first routing arm.
+                # At the layer boundary keep the central gate in high precision.
+                stop = checkpoint or _prefix_end(ir.n_wires, host)
+                w = host[stop - 1][0]
+                if (
+                    len(w) == 2
+                    and abs(w[0] - w[1]) >= 2
+                    and 2 * abs(w[0] - w[1]) >= ir.n_wires
+                ):
+                    cut = "left" if checkpoint else "center"
+                    mixed = host[:stop] + gates[stop:]
+                    low, high = (
+                        _run(
+                            ir.n_wires, mixed, cap, stop, d, state.device, route_cut=cut
+                        )
+                        for d in (48, 96)
+                    )
+                    if _agree(low, high):
+                        f, norm_delta = _probe(host, high, cap, shadow)
+                        if f <= 2.5e-6 and norm_delta <= 2.5e-5:
+                            return high, GuardReport(
+                                diff,
+                                norm,
+                                stop,
+                                96,
+                                basis,
+                                second_diff,
+                                second_norm,
+                                stop,
+                                True,
+                                f,
+                                norm_delta,
+                                cut,
+                            )
             if checkpoint:
                 # Keep the suffix on its original device. Both checks compare
                 # final states, including the same low precision suffix.

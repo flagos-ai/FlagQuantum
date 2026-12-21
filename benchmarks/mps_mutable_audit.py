@@ -62,12 +62,17 @@ def validate(data, case, inputs):
     )
 
 
-def score(case, gates, ref, records):
+def score(case, gates, ref, records, *, routed=False):
     groups = {k: [r for r in records if r[2] == k] for k in METHODS}
     times = {k: latency([r[3] for r in group[1:]]) for k, group in groups.items()}
     reason = _graph_report([r[4] for r in groups["graph"]], warmups=1)
     guard_route(
-        [r[4] for r in groups["guard"]], gates, framed=True, wires=case.wires, warmups=1
+        [r[4] for r in groups["guard"]],
+        gates,
+        framed=True,
+        wires=case.wires,
+        warmups=1,
+        routed=routed,
     )
     ideal = dense(case.wires, gates)
     norm = inner(ref, ref).real
@@ -138,7 +143,7 @@ def check_policy(data, inputs, early_check):
     require(data["suffix_pending"] is pending, "lazy suffix")
 
 
-def audit(folder, reference=None, *, early_check=False):
+def audit(folder, reference=None, *, early_check=False, routed=False):
     raw = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
     ]
@@ -168,6 +173,7 @@ def audit(folder, reference=None, *, early_check=False):
         data = torch.load(io.BytesIO(blob), weights_only=True, map_location="cpu")
         require(data["errors"] == row["errors"], "errors")
         inputs = variants(source)
+        require(data.get("routed", False) is routed, "routed precision")
         check_policy(data, inputs, early_check)
         if not data["errors"]:
             validate(data, case, inputs)
@@ -198,7 +204,11 @@ def audit(folder, reference=None, *, early_check=False):
         require(separation > 10 * FIDELITY_TOL, "indistinguishable states")
         for v, g in enumerate(inputs):
             result = score(
-                case, g, other if v else ref, [r for r in data["records"] if r[1] == v]
+                case,
+                g,
+                other if v else ref,
+                [r for r in data["records"] if r[1] == v],
+                routed=routed,
             )
             rows.append(
                 dict(
@@ -217,6 +227,7 @@ def audit(folder, reference=None, *, early_check=False):
     return dict(
         environment=env,
         early_check=early_check,
+        routed=routed,
         rows=rows,
         strict_speedup=mean,
         release_gate_allowed=False,
@@ -228,8 +239,9 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     torch.set_num_threads(1)
     parser.add_argument("--early-check", action="store_true")
+    parser.add_argument("--routed", action="store_true")
     args = parser.parse_args()
-    result = audit(args.folder, early_check=args.early_check)
+    result = audit(args.folder, early_check=args.early_check, routed=args.routed)
     print(json.dumps(result, allow_nan=False))
     if (result["strict_speedup"] or 0) < 1.5:
         raise SystemExit(1)

@@ -74,7 +74,7 @@ def schedule():
 
 
 @torch.no_grad()
-def capture_case(folder, source, case, *, early_check=False):
+def capture_case(folder, source, case, *, early_check=False, routed=False):
     import cuquantum
 
     device = torch.device("cuda:0")
@@ -104,6 +104,7 @@ def capture_case(folder, source, case, *, early_check=False):
                         case.cap,
                         skip_rejected=True,
                         early_check=early_check,
+                        routed=routed,
                     )
                 else:
                     nets[k] = network(stack, case, k, ops[1])
@@ -129,7 +130,9 @@ def capture_case(folder, source, case, *, early_check=False):
                         state, r = (
                             graph(circuits[v])
                             if k == "graph"
-                            else run_guarded_mps(circuits[v], case.cap, framed=True)
+                            else run_guarded_mps(
+                                circuits[v], case.cap, framed=True, routed=routed
+                            )
                         )
                         elapsed = stamp() - start
                         sites = [x[0].cpu() for x in state.tensors]
@@ -150,6 +153,7 @@ def capture_case(folder, source, case, *, early_check=False):
             errors=errors,
             builds=builds,
             early_check=early_check,
+            routed=routed,
             checkpoint=graph._stop if "graph" not in errors else None,
             suffix_pending=graph._graph is None if "graph" not in errors else None,
         ),
@@ -164,13 +168,15 @@ def capture_case(folder, source, case, *, early_check=False):
     )
 
 
-def capture(folder, *, early_check=False):
+def capture(folder, *, early_check=False, routed=False):
     configure()
     os.environ.update(FQ_MPS_PRODUCT_SWAP_RANK="1", FQ_TRITON_MPS_JACOBI_DOUBLE="1")
     folder.mkdir()
     with (folder / "rows.jsonl").open("x") as f:
         for source, case in PAIRS + GRID:
-            row = capture_case(folder, source, case, early_check=early_check)
+            row = capture_case(
+                folder, source, case, early_check=early_check, routed=routed
+            )
             f.write(json.dumps(row) + "\n")
             f.flush()
             print(case.name, row["errors"], flush=True)
@@ -180,5 +186,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     parser.add_argument("--early-check", action="store_true")
+    parser.add_argument("--routed", action="store_true")
     args = parser.parse_args()
-    capture(args.folder, early_check=args.early_check)
+    capture(args.folder, early_check=args.early_check, routed=args.routed)
