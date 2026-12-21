@@ -1287,3 +1287,31 @@ The 48- and 96-digit runs must agree after that suffix (infidelity at most
 also pass the original screen. Otherwise restart the regular prefix policy.
 No intermediate check applies to parity retries. The audit accepts older
 reports without checkpoints separately and rejects mixed report formats.
+
+### First failing complex128 MPS prefixes
+
+These diagnostics cover the eight frozen small-bond inputs without a
+qualifying GESVD anchor. Rebuild every prefix separately. Replays can
+take minutes. Use new capture directories, and run the GPU commands on
+a free A800. The two CPU commands that evaluate references require
+mpmath. All captures use the original gate order and caps.
+
+```bash
+python -m benchmarks.mps_prefix_diagnostics refs --references
+python -m benchmarks.mps_prefix_diagnostics capture
+python -m benchmarks.mps_prefix_diagnostics flag --flag
+python -m benchmarks.mps_prefix_diagnostics capture --audit refs > cu.json
+python -m benchmarks.mps_prefix_diagnostics flag --flag --audit refs > fq.json
+python -m benchmarks.mps_prefix_restart capture refs > restart.json
+```
+
+The first failing index is one-based and requires complete earlier
+coverage. Keep missing prefixes separate from numerical failures. The
+FlagQuantum diagnostic compares unguarded product-rank dispatch and a
+perturbed path that disables the structural product bound and enables
+the relative numerical floor. The latter is ineligible for strict
+benchmarks. Prefix-specific dispatch can differ from that of a longer
+circuit. The CPU restart preserves the supplied tensors, including their
+gauge, and replays one gate plus its routing at 50 and 90 decimal digits.
+The reference input is rounded to complex128 at restart. This experiment
+cannot isolate a unique cause or substitute for timed full forwards.

@@ -73,6 +73,7 @@ def capped_sites(
     *,
     digits: int | None = None,
     observe: Callable[[int, Sites], None] | None = None,
+    initial: Sites | None = None,
 ) -> Sites:
     """Independent balanced trajectory including each centered routing SWAP.
 
@@ -81,6 +82,8 @@ def capped_sites(
     uses the same cap, including the swaps that restore the original order.
     """
     if case.family == "brickwork":
+        if initial is not None:
+            raise ValueError("Brickwork requires zero input")
         if observe is not None:
             raise ValueError("Brickwork does not support prefix traces")
         if digits is not None:
@@ -101,6 +104,32 @@ def capped_sites(
             np.array([ctx.mpc(1), ctx.mpc(0)], dtype=object).reshape(1, 2, 1)
         ] * case.wires
         swap = np.eye(4, dtype=object)[[0, 2, 1, 3]]
+
+    if initial is not None:
+        # Preserve the supplied balanced factors. Canonicalization here
+        # would change the local singular spectra before truncation.
+        if len(initial) != case.wires:
+            raise ValueError("Initial site count mismatch")
+        previous = 1
+        sites = []
+        for t in initial:
+            if (
+                t.ndim != 3
+                or t.shape[:2] != (previous, 2)
+                or not 1 <= t.shape[2] <= case.cap
+                or t.dtype != torch.complex128
+                or not torch.isfinite(t).all()
+            ):
+                raise ValueError("Invalid initial site")
+            previous = t.shape[2]
+            x = t.detach().cpu().resolve_conj().resolve_neg().numpy()
+            if ctx is not None:
+                x = np.array([ctx.mpc(z) for z in x.flat], dtype=object).reshape(
+                    x.shape
+                )
+            sites.append(x)
+        if previous != 1:
+            raise ValueError("Invalid initial right boundary")
 
     def apply(i: int, matrix: np.ndarray) -> None:
         x, y = sites[i : i + 2]
