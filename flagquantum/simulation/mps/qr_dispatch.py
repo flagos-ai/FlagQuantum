@@ -20,11 +20,13 @@ from .training_policy import cuda_stream_is_capturing
 _QR = Callable[[torch.Tensor], tuple[torch.Tensor, torch.Tensor] | None]
 
 
-def _allow_pair_qr(config: MPSConfig, wires: int) -> bool:
+def _allow_pair_qr(config: MPSConfig, n_qubits: int) -> bool:
     """A change of basis must not feed a later truncated split."""
     return (
         config.cutoff <= 0
-        and (config.max_bond is None or int(config.max_bond).bit_length() > wires // 2)
+        and (
+            config.max_bond is None or int(config.max_bond).bit_length() > n_qubits // 2
+        )
         and _opt_in_environment_flag("FQ_TRITON_MPS_QR")
     )
 
@@ -97,14 +99,14 @@ def _try_gate_qr(
     gate: torch.Tensor,
     right: torch.Tensor,
     config: MPSConfig,
-    wires: int,
+    n_qubits: int,
 ) -> tuple[torch.Tensor, torch.Tensor] | None:
     """Limit the fused path to small, untruncated forward contractions."""
     if (
         not left.is_cuda
         or not _opt_in_environment_flag("FQ_TRITON_MPS_GATE_QR")
         or not _opt_in_environment_flag("FQ_TRITON_MPS_TWO_SITE")
-        or not _allow_pair_qr(config, wires)
+        or not _allow_pair_qr(config, n_qubits)
         or left.ndim != 4
     ):
         return None
