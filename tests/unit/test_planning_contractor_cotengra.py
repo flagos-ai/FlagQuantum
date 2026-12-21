@@ -1,12 +1,12 @@
 """Numerical execution of native contraction trees."""
 
-import numpy as np
 import pytest
 
 from flagquantum.simulation.tensor_network import planning as tn
 from flagquantum.simulation.tensor_network.array_examples import make_arrays_from_eq
 
 pytest.importorskip("autoray")
+np = pytest.importorskip("numpy")
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,6 @@
 
 import itertools
 
-import numpy as np
 import pytest
 
 from flagquantum.simulation.tensor_network import planning as tn
@@ -41,6 +40,7 @@ def test_stats(name):
 
 def test_shared_intermediates(monkeypatch):
     pytest.importorskip("autoray")
+    np = pytest.importorskip("numpy")
     from flagquantum.simulation.tensor_network import array_ops
 
     tree = tn.ContractionTreeMulti.from_path(*PROBLEM, path=PATH, sliced_inds="ae")
@@ -67,6 +67,7 @@ def test_shared_intermediates(monkeypatch):
 
 def test_multi_search_and_reuse(tmp_path):
     pytest.importorskip("autoray")
+    np = pytest.importorskip("numpy")
     options = dict(
         varmults="ae",
         numconfigs=6,
@@ -94,6 +95,7 @@ def test_multi_search_and_reuse(tmp_path):
 
 def test_inner_variable_and_trace():
     pytest.importorskip("autoray")
+    np = pytest.importorskip("numpy")
     arrays = [np.arange(18.0).reshape(2, 3, 3), np.arange(8.0).reshape(2, 4)]
     tree = tn.ContractionTreeMulti.from_path(
         ("abb", "ac"), "c", dict(a=2, b=3, c=4), sliced_inds="a", path=((0, 1),)
@@ -104,6 +106,7 @@ def test_inner_variable_and_trace():
 
 def test_unary_and_complete_equation():
     pytest.importorskip("autoray")
+    np = pytest.importorskip("numpy")
     x = np.arange(6.0).reshape((2, 3))
     t = tn.ContractionTreeMulti.from_path(
         ("ab",), "b", dict(a=2, b=3), path=(), sliced_inds="a"

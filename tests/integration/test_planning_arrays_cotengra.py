@@ -2,12 +2,12 @@
 
 from importlib import import_module
 
-import numpy as np
 import pytest
 
 from flagquantum.simulation.tensor_network import planning
 
 pytest.importorskip("autoray")
+np = pytest.importorskip("numpy")
 ops = import_module("flagquantum.simulation.tensor_network.array_interface")
 
 

@@ -1,6 +1,5 @@
 """Reproducible network generators and equation interchange."""
 
-import numpy as np
 import pytest
 
 from flagquantum.simulation.tensor_network import array_examples as ex
@@ -18,6 +17,7 @@ from flagquantum.simulation.tensor_network import array_examples as ex
 )
 def test_generators(name, args, options):
     ref = pytest.importorskip("cotengra.utils")
+    np = pytest.importorskip("numpy")
     if name == "randreg_equation":
         pytest.importorskip("networkx")
     native = getattr(ex, name)(*args, seed=736, **options)
