@@ -666,6 +666,7 @@ def measure(
             batch_single_eigh=_opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
             fused_report=_opt_in_environment_flag("FQ_MPS_FUSED_REPORT"),
             refine_projection=_opt_in_environment_flag("FQ_MPS_REFINE_PROJECTION"),
+            linked_projection=_opt_in_environment_flag("FQ_MPS_LINKED_PROJECTION"),
             narrow_jacobi=_opt_in_environment_flag("FQ_MPS_NARROW_JACOBI"),
             controlled_projection=_opt_in_environment_flag(
                 "FQ_MPS_CONTROLLED_PROJECTION"
@@ -860,6 +861,16 @@ def main() -> None:
         help="Submit individual planned NCCL operations directly.",
     )
     selection.add_argument(
+        "--compare-linked-projection",
+        action="store_true",
+        help="Compare separate and linked refinement graphs.",
+    )
+    parser.add_argument(
+        "--linked-projection",
+        action="store_true",
+        help="Share Gram storage and try two checked basis updates on wide pairs.",
+    )
+    selection.add_argument(
         "--compare-gram-graphs",
         action="store_true",
         help="Compare eager and captured Gram preparation on the fixed suite.",
@@ -1015,6 +1026,7 @@ def main() -> None:
         (args.compare_compact_gates, "compact_gates", "wide", "reduced"),
         (args.compare_edge_graphs, "edge_graphs", "eager", "captured"),
         (args.compare_edge_layers, "edge_layers", "individual", "grouped"),
+        (args.compare_linked_projection, "linked_projection", "separate", "linked"),
         (args.compare_direct_p2p, "direct_p2p", "batched", "direct"),
         (args.compare_gram_graphs, "gram_graphs", "eager", "captured"),
         (args.compare_full_balance, "full_balance", "gap", "balance"),
@@ -1114,6 +1126,12 @@ def main() -> None:
         parser.error(
             "Refinement requires --planned-exchange --projection-graphs --structural-rank"
         )
+    if (args.linked_projection or args.compare_linked_projection) and not (
+        args.refine_projection and args.gram_graphs
+    ):
+        parser.error("Linked projection requires --refine-projection and --gram-graphs")
+    if args.linked_projection:
+        os.environ["FQ_MPS_LINKED_PROJECTION"] = "1"
     if args.refine_projection:
         os.environ["FQ_MPS_REFINE_PROJECTION"] = "1"
     if args.narrow_jacobi:
@@ -1247,6 +1265,8 @@ def main() -> None:
                     modes["edge_graphs"] = True
                 if args.edge_layers:
                     modes["edge_layers"] = True
+                if args.linked_projection:
+                    modes["linked_projection"] = True
                 if args.direct_p2p:
                     modes["direct_p2p"] = True
                 if args.gram_graphs:

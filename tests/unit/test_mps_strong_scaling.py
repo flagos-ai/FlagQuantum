@@ -435,6 +435,7 @@ def test_fused_reports_require_shared_planned_exchange(mode):
         "compact_gates",
         "edge_graphs",
         "edge_layers",
+        "linked_projection",
         "direct_p2p",
         "gram_graphs",
         "refine_projection",

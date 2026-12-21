@@ -158,6 +158,7 @@ def weak_series(
                     compact_gates=row.get("compact_gates", False),
                     edge_graphs=row.get("edge_graphs", False),
                     edge_layers=row.get("edge_layers", False),
+                    linked_projection=row.get("linked_projection", False),
                     direct_p2p=row.get("direct_p2p", False),
                     gram_graphs=row.get("gram_graphs", False),
                     full_balance=row.get("full_balance", False),

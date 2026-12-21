@@ -438,6 +438,7 @@ def test_outward_splits_keep_at_least_three_interior_sites(world, n, expected):
         ("compact-gates", "compact-gates", "wide", "reduced"),
         ("edge-graphs", "edge-graphs", "eager", "captured"),
         ("edge-layers", "edge-layers", "individual", "grouped"),
+        ("linked-projection", "linked-projection", "separate", "linked"),
         ("direct-p2p", "direct-p2p", "batched", "direct"),
         ("gram-graphs", "gram-graphs", "eager", "captured"),
         ("full-balance", "full-balance", "gap", "balance"),
@@ -467,6 +468,7 @@ def test_abba_runs_full_fixed_suite(monkeypatch, tmp_path, switch, direct, a, b)
             compact_gates=env.get("FQ_MPS_COMPACT_GATES") == "1",
             edge_graphs=env.get("FQ_MPS_EDGE_GRAPHS") == "1",
             edge_layers=env.get("FQ_MPS_EDGE_LAYERS") == "1",
+            linked_projection=env.get("FQ_MPS_LINKED_PROJECTION") == "1",
             direct_p2p=env.get("FQ_MPS_DIRECT_P2P") == "1",
             gram_graphs=env.get("FQ_MPS_GRAM_GRAPHS") == "1",
             full_balance=env.get("FQ_MPS_FULL_BALANCE") == "1",
@@ -516,6 +518,13 @@ def test_abba_runs_full_fixed_suite(monkeypatch, tmp_path, switch, direct, a, b)
         with pytest.raises(SystemExit):
             bench.main()
         args.append("--stream-ordered")
+    if switch == "linked-projection":
+        with pytest.raises(SystemExit):
+            bench.main()
+        args.append("--refine-projection")
+        with pytest.raises(SystemExit):
+            bench.main()
+        args.append("--gram-graphs")
     if switch == "fast-sweep":
         with pytest.raises(SystemExit):
             bench.main()

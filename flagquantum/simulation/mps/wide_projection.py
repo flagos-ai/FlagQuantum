@@ -87,15 +87,16 @@ def _fuse(seed: torch.Tensor) -> bool:
 
 
 def _refine_basis(
-    gram: torch.Tensor, energy: torch.Tensor, seed: torch.Tensor
+    gram: torch.Tensor, energy: torch.Tensor, seed: torch.Tensor, *, short: bool = False
 ) -> torch.Tensor:
     """Resolve the 64 retained directions and their nearest competitor."""
+    tolerances = (1e-7, 1e-11) if short else (1e-7, 1e-11, 1e-11)
     if _fuse(seed):
         # Group both (batch, 1, n, n) buckets and single splits for baddbmm.
         correction = _correction_launcher()
         v = seed.cdouble().reshape(-1, 128, 128)
         g = gram.reshape_as(v)
-        for tolerance in (1e-7, 1e-11, 1e-11):
+        for tolerance in tolerances:
             delta = correction(v.mH @ (g @ v), v.mH @ v, energy, tolerance)
             v = torch.baddbmm(v, v, delta)
         identity = torch.eye(128, device=v.device, dtype=v.dtype)
@@ -107,7 +108,7 @@ def _refine_basis(
     # Avoid dividing by small gaps inside the discarded block. For a
     # poorly separated pair, only correct the orthogonality defect.
     resolve = (index[:, None] >= 63) | (index[None, :] >= 63)
-    for tolerance in (1e-7, 1e-11, 1e-11):
+    for tolerance in tolerances:
         h = v.mH @ (gram @ v)
         overlap = v.mH @ v
         rayleigh = (
@@ -161,11 +162,13 @@ def _finish(
     transpose: bool,
     dtype: torch.dtype,
     check_balance: bool = False,
+    *,
+    short: bool = False,
 ) -> _Factors:
     a, energy, gram, values, vectors = inputs
     refining = vectors.dtype == torch.complex64 and gram.dtype == torch.complex128
     if refining:
-        vectors = _refine_basis(gram, energy, vectors)
+        vectors = _refine_basis(gram, energy, vectors, short=short)
     # Measure singular values and discarded weight in the original space.
     # In particular, do not take square roots of noisy null eigenvalues.
     coefficients = vectors.mH @ a
@@ -252,6 +255,15 @@ class _Replay(NamedTuple):
     outputs: _Factors
 
 
+class _Linked(NamedTuple):
+    source: torch.Tensor
+    prepare: torch.cuda.CUDAGraph
+    normalized: torch.Tensor
+    inputs: _Inputs
+    finish: torch.cuda.CUDAGraph
+    outputs: _Factors
+
+
 class _ProjectionCache(local):
     """Keep mutable CUDA storage private to the calling thread."""
 
@@ -259,6 +271,7 @@ class _ProjectionCache(local):
         self.entries: dict[
             tuple[torch.device, torch.Size, int, bool, bool, torch.dtype, bool], _Replay
         ] = {}
+        self.linked: dict[tuple[torch.device, torch.Size, bool, bool], _Linked] = {}
         self.grams: dict[
             tuple[torch.device, torch.Size, tuple[int, ...]], _GramReplay
         ] = {}
@@ -352,6 +365,39 @@ def _replay(
     return _Factors(left.clone(), right.clone(), report)
 
 
+def _linked_projection(matrix: torch.Tensor, batch_single: bool) -> _Factors | None:
+    """Keep the full Gram and energy in place across the host eigensolve."""
+    key = (matrix.device, matrix.shape, batch_single, _fuse(matrix))
+    entry = _cache.linked.get(key)
+    if entry is None:
+        if len(_cache.linked) >= 6:
+            return None
+        source = matrix.contiguous().clone()
+
+        def prepare() -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+            a, energy, gram = _prepare(source)
+            scale = torch.where(energy > 0, energy, 1.0)
+            return a, energy, gram, (gram / scale[..., None, None]).cfloat()
+
+        first, (a, energy, gram, normalized) = _capture_graph((source,), prepare)
+        first.replay()
+        values, vectors = _bounded_eigh(normalized, batch_single=batch_single)
+        inputs = _Inputs(a, energy, gram, values, vectors)
+        second, outputs = _capture_graph(
+            inputs, lambda: _finish(inputs, 64, False, torch.complex64, short=True)
+        )
+        entry = _Linked(source, first, normalized, inputs, second, outputs)
+        _cache.linked[key] = entry
+    else:
+        entry.source.copy_(matrix)
+        entry.prepare.replay()
+        values, vectors = _bounded_eigh(entry.normalized, batch_single=batch_single)
+        entry.inputs.values.copy_(values)
+        entry.inputs.vectors.copy_(vectors)
+    entry.finish.replay()
+    return entry.outputs
+
+
 def _project(
     matrix: torch.Tensor,
     cap: int = 64,
@@ -367,8 +413,30 @@ def _project(
     if transpose:
         matrix = matrix.mH
     start = max(0, matrix.shape[-2] - cap)
-    a, energy, gram = _replay_gram(matrix) if gram_graphs else _prepare(matrix)
     refine = refine and start == 64 and matrix.shape[-2:] == (128, 128)
+    if (
+        refine
+        and replay
+        and gram_graphs
+        and matrix.is_cuda
+        and _opt_in_environment_flag("FQ_MPS_LINKED_PROJECTION")
+    ):
+        try:
+            linked = _linked_projection(matrix, batch_single)
+        except torch.linalg.LinAlgError:
+            refine = False
+        else:
+            if linked is not None:
+                report = linked.diagnostics.tolist()
+                if all(ok for ok, _, _ in report):
+                    return (
+                        linked.left.clone(),
+                        linked.right.clone(),
+                        [(g, t) for _, g, t in report],
+                    )
+                # Discard the entire provisional batch. Retry in complex128.
+                refine = False
+    a, energy, gram = _replay_gram(matrix) if gram_graphs else _prepare(matrix)
     for mixed in (True, False) if refine else (False,):
         source = gram
         if mixed:

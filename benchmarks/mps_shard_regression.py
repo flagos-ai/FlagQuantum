@@ -42,6 +42,7 @@ _SETTINGS = (
     "compact_gates",
     "edge_graphs",
     "edge_layers",
+    "linked_projection",
     "direct_p2p",
     "gram_graphs",
     "full_balance",
@@ -86,6 +87,7 @@ def paired_regression(
     compare_compact_gates: bool = False,
     compare_edge_graphs: bool = False,
     compare_edge_layers: bool = False,
+    compare_linked_projection: bool = False,
     compare_direct_p2p: bool = False,
     compare_gram_graphs: bool = False,
     compare_full_balance: bool = False,
@@ -109,6 +111,7 @@ def paired_regression(
             ("compact_gates", compare_compact_gates),
             ("edge_graphs", compare_edge_graphs),
             ("edge_layers", compare_edge_layers),
+            ("linked_projection", compare_linked_projection),
             ("direct_p2p", compare_direct_p2p),
             ("gram_graphs", compare_gram_graphs),
             ("full_balance", compare_full_balance),
@@ -191,6 +194,7 @@ def main() -> None:
     parser.add_argument("--compare-compact-gates", action="store_true")
     parser.add_argument("--compare-edge-graphs", action="store_true")
     parser.add_argument("--compare-edge-layers", action="store_true")
+    parser.add_argument("--compare-linked-projection", action="store_true")
     parser.add_argument("--compare-direct-p2p", action="store_true")
     parser.add_argument("--compare-gram-graphs", action="store_true")
     parser.add_argument("--compare-full-balance", action="store_true")
@@ -212,6 +216,7 @@ def main() -> None:
         compare_compact_gates=args.compare_compact_gates,
         compare_edge_graphs=args.compare_edge_graphs,
         compare_edge_layers=args.compare_edge_layers,
+        compare_linked_projection=args.compare_linked_projection,
         compare_direct_p2p=args.compare_direct_p2p,
         compare_gram_graphs=args.compare_gram_graphs,
         compare_full_balance=args.compare_full_balance,

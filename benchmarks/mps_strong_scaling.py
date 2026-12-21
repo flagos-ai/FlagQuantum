@@ -406,6 +406,13 @@ def _check(
         )
     ):
         raise ValueError("Mismatched or unsupported refine_projection")
+    linked = row.get("linked_projection", False)
+    if (
+        type(linked) is not bool
+        or linked is not baseline.get("linked_projection", False)
+        or (linked and (not refine or not row.get("gram_graphs")))
+    ):
+        raise ValueError("Mismatched or unsupported linked_projection")
     narrow_jacobi = row.get("narrow_jacobi", False)
     if (
         type(narrow_jacobi) is not bool
@@ -735,6 +742,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "compact_gates",
         "edge_graphs",
         "edge_layers",
+        "linked_projection",
         "direct_p2p",
         "gram_graphs",
         "full_balance",

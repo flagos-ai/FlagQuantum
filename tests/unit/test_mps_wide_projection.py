@@ -544,3 +544,75 @@ def test_refinement_reference_and_invalid_inputs():
     for value in (0.0, 1.0, float("nan")):
         matrix = torch.eye(128, dtype=torch.complex64)[None] * value
         assert wide_projection._project(matrix, refine=True) is None
+
+
+@pytest.mark.parametrize("short", [False, True])
+def test_refinement_certificate_with_short_schedule(short: bool) -> None:
+    wp = wide_projection
+    matrix = torch.diag(torch.arange(1, 129).cfloat())[None]
+    a, e, g = wp._prepare(matrix)
+    w, v = wp._bounded_eigh((g / e[:, None, None]).cfloat())
+
+    def solve(v: torch.Tensor):
+        return wp._finish(
+            wp._Inputs(a, e, g, w, v), 64, False, torch.complex64, short=short
+        )
+
+    good = solve(v)
+    assert good.diagnostics[0, 0] == 1
+    torch.testing.assert_close(
+        good.left @ good.right, matrix * (torch.arange(128) >= 64)
+    )
+    v[..., [0, 127]] = v[..., [127, 0]]
+    assert solve(v).diagnostics[0, 0] == 0
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("count", [1, 3, 5])
+@torch.no_grad()
+def test_linked_refresh_and_group_retry(
+    monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    wp = wide_projection
+    monkeypatch.setattr(wp, "_cache", wp._ProjectionCache())
+    monkeypatch.setenv("FQ_TRITON_MPS_SHARDED", "1")
+    monkeypatch.setenv("FQ_MPS_LINKED_PROJECTION", "1")
+    solve = wp._bounded_eigh
+    calls = []
+    corrupt = False
+
+    def observe(g, **kw):
+        calls.append(g.dtype)
+        w, v = solve(g, **kw)
+        if corrupt and g.dtype == torch.complex64:
+            v[-1, ..., [0, 127]] = v[-1, ..., [127, 0]]
+        return w, v
+
+    monkeypatch.setattr(wp, "_bounded_eigh", observe)
+    project = partial(
+        wp._project, refine=True, replay=True, gram_graphs=True, batch_single=count == 1
+    )
+    seed = torch.arange(1, 129, device="cuda")
+    base = torch.diag(seed.cfloat()).expand(count, -1, -1)
+    if count > 1:
+        base = base.unsqueeze(1)
+    saved = []
+    for scale, corrupt in [(1, False), (2, True), (3, False)]:
+        calls.clear()
+        matrix = (base * scale).mH
+        result = project(matrix)
+        assert result is not None
+        x, y, diagnostics = result
+        assert len(diagnostics) == count
+        assert calls == (
+            [torch.complex64, torch.complex128] if corrupt else [torch.complex64]
+        )
+        saved.append((x, y, matrix * (seed > 64)))
+    assert len(wp._cache.linked) == 1
+    assert project(torch.full_like(base, float("nan"))) is None
+    assert project(base) is not None
+    for x, y, expected in saved:
+        torch.testing.assert_close(x @ y, expected)
+    monkeypatch.setenv("FQ_MPS_LINKED_PROJECTION", "0")
+    assert project(base) is not None
+    assert len(wp._cache.entries) == 2

@@ -288,6 +288,15 @@ in one Triton launch. The projected matrices and the acceptance checks
 still use complex128 arithmetic.
 These local checks do not bound accumulated circuit error.
 
+With refinement and Gram graph replay enabled, the additional opt-in
+`FQ_MPS_LINKED_PROJECTION=1` (`--linked-projection` in the sharding
+benchmark) shares the input, energy and Gram storage across two CUDA
+graphs. The eigensolve runs between them. The second graph tries two
+corrections with the same acceptance checks and whole-group retry.
+Each thread caches up to six graph pairs across devices, shapes and
+solver policies. Further keys use the separate graphs. Use
+`--compare-linked-projection` to measure both paths in ABBA order.
+
 ### Experimental prefix factorization for the inward sweep
 
 `FQ_MPS_FAST_SWEEP=1` with chain graphs enabled changes the local
