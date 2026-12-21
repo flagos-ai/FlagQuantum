@@ -546,6 +546,13 @@ def _check(
         or (full_balance and (cpu_diagnostic or not row.get("shard_streams")))
     ):
         raise ValueError("Mismatched or unsupported full_balance")
+    grouped = row.get("grouped_residual", False)
+    if (
+        type(grouped) is not bool
+        or grouped is not baseline.get("grouped_residual", False)
+        or (grouped and cpu_diagnostic)
+    ):
+        raise ValueError("Mismatched or unsupported grouped_residual")
     fused = row.get("fused_report", False)
     if (
         type(fused) is not bool
@@ -797,6 +804,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "outward_splits",
         "projection_graphs",
         "batch_single_eigh",
+        "grouped_residual",
         "fused_report",
         "refine_projection",
         "narrow_jacobi",

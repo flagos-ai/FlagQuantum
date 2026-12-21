@@ -690,6 +690,7 @@ def measure(
             chain_graphs=_opt_in_environment_flag("FQ_MPS_CHAIN_GRAPHS"),
             projection_graphs=_opt_in_environment_flag("FQ_MPS_PROJECTION_GRAPHS"),
             batch_single_eigh=_opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
+            grouped_residual=_opt_in_environment_flag("FQ_MPS_GROUPED_RESIDUAL"),
             fused_report=_opt_in_environment_flag("FQ_MPS_FUSED_REPORT"),
             refine_projection=_opt_in_environment_flag("FQ_MPS_REFINE_PROJECTION"),
             packed_sites=_opt_in_environment_flag("FQ_MPS_PACKED_SITES"),
@@ -965,6 +966,11 @@ def main() -> None:
         help="Run separate/fused/fused/separate final reports on the fixed suite.",
     )
     parser.add_argument(
+        "--grouped-residual",
+        action="store_true",
+        help="Batch canonical residual Gram matrices by orientation and shape on CUDA.",
+    )
+    parser.add_argument(
         "--fused-report",
         action="store_true",
         help="Gather canonical metrics and forward reports together.",
@@ -1177,6 +1183,10 @@ def main() -> None:
         os.environ["FQ_MPS_DIRECT_P2P"] = "1"
     if args.stream_ordered and (not args.planned_exchange or args.device != "cuda"):
         parser.error("--stream-ordered requires --planned-exchange and CUDA")
+    if args.grouped_residual:
+        if args.device != "cuda":
+            parser.error("--grouped-residual requires CUDA")
+        os.environ["FQ_MPS_GROUPED_RESIDUAL"] = "1"
     if args.fused_report:
         os.environ["FQ_MPS_FUSED_REPORT"] = "1"
     if args.planned_exchange:
@@ -1350,6 +1360,8 @@ def main() -> None:
                     modes["projection_graphs"] = True
                 if args.batch_single_eigh:
                     modes["batch_single_eigh"] = True
+                if args.grouped_residual:
+                    modes["grouped_residual"] = True
                 if args.fused_report:
                     modes["fused_report"] = True
                 if args.refine_projection:

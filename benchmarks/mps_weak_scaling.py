@@ -148,6 +148,7 @@ def weak_series(
                     chain_graphs=row.get("chain_graphs", False),
                     projection_graphs=row.get("projection_graphs", False),
                     batch_single_eigh=row.get("batch_single_eigh", False),
+                    grouped_residual=row.get("grouped_residual", False),
                     fused_report=row.get("fused_report", False),
                     refine_projection=row.get("refine_projection", False),
                     narrow_jacobi=row.get("narrow_jacobi", False),

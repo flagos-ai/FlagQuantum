@@ -32,6 +32,7 @@ _SETTINGS = (
     "edge_sites",
     "projection_graphs",
     "batch_single_eigh",
+    "grouped_residual",
     "fused_report",
     "refine_projection",
     "narrow_jacobi",

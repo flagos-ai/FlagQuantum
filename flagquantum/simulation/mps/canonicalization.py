@@ -6,6 +6,7 @@ from collections.abc import Mapping
 
 import torch
 
+from ..kernels.dispatch import _opt_in_environment_flag
 from .canonical_transfer_dispatch import (
     absorb_left_canonical_transfer,
     absorb_right_canonical_transfer,
@@ -48,6 +49,31 @@ def factor_right_canonical_site(
     return transfer, right.reshape(bsz, right.shape[1], physical_dim, right_dim)
 
 
+def _grouped_residual(tensors: Mapping[int, torch.Tensor], center: int) -> torch.Tensor:
+    """Check the same Gram matrices in bounded batches by side and shape."""
+    groups: dict[tuple[bool, torch.Size], list[torch.Tensor]] = {}
+    reference = next(iter(tensors.values()))
+    for wire, t in tensors.items():
+        if wire != center:
+            groups.setdefault((wire < center, t.shape), []).append(t)
+    maxima = []
+    for (left, _), sites in groups.items():
+        for start in range(0, len(sites), 32):
+            part = sites[start : start + 32]
+            block = torch.cat(part, dim=0) if len(part) > 1 else part[0]
+            if left:
+                matrix = block.flatten(1, 2)
+                gram = torch.bmm(matrix.mH, matrix)
+            else:
+                matrix = block.flatten(2, 3)
+                gram = torch.bmm(matrix, matrix.mH)
+            eye = torch.eye(gram.shape[-1], device=gram.device, dtype=gram.dtype)
+            maxima.append((gram - eye).abs().amax())
+    if not maxima:
+        return reference.new_zeros((), dtype=torch.float64)
+    return torch.stack(maxima).amax().double()
+
+
 def local_mixed_canonical_residual(
     tensors: Mapping[int, torch.Tensor],
     center: int,
@@ -57,6 +83,24 @@ def local_mixed_canonical_residual(
     if not tensors:
         raise ValueError("MPS canonical residual requires at least one local tensor")
     reference = next(iter(tensors.values()))
+
+    if (
+        reference.is_cuda
+        and reference.dtype == torch.complex64
+        and len(tensors) >= 4
+        and not torch.is_grad_enabled()
+        and _opt_in_environment_flag("FQ_MPS_GROUPED_RESIDUAL")
+        and all(
+            t.ndim == 4
+            and t.shape[0] == 1
+            and t.shape[2] == 2
+            and max(t.shape) <= 64
+            and t.dtype == reference.dtype
+            and t.device == reference.device
+            for t in tensors.values()
+        )
+    ):
+        return _grouped_residual(tensors, center)
     residual = torch.zeros((), dtype=torch.float64, device=reference.device)
     for wire, tensor in tensors.items():
         if wire == center:

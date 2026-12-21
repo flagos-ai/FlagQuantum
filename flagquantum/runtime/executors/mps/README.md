@@ -748,3 +748,15 @@ A failed mapping check, payload mismatch or bounded polling timeout
 invalidates the run. The 64 KiB payload limit applies to each transfer.
 Only the exchange is fused. Gate computation and factorization remain
 separate. This diagnostic does not qualify as scaling or release evidence.
+
+### Optional grouped residual checks
+
+Use `--grouped-residual` with the CUDA sharded forward benchmark to
+request `FQ_MPS_GROUPED_RESIDUAL=1`. This groups up to 32 local sites of
+the same shape and canonical orientation in one batched Gram product.
+It checks every non-center site and still returns the maximum residual.
+The path requires disabled gradients, at least four local sites, a single
+complex64 state on one CUDA device per rank, physical dimension two and
+bond dimensions at most 64. Other shards retain the scalar checks.
+The recorded `grouped_residual` field describes the requested policy.
+All ranks and all sizes in a scaling series must request the same policy.

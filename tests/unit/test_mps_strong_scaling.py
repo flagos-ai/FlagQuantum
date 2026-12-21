@@ -430,6 +430,18 @@ def test_batch_single_eigh_require_matching_cuda_streams(mode):
 
 
 @pytest.mark.parametrize("mode", [1, None, True])
+def test_grouped_residual_requires_shared_cuda_policy(mode):
+    row = dict(_single(), grouped_residual=mode)
+    with pytest.raises(ValueError, match="grouped_residual"):
+        scaling._check(row, scaling.CASES[0], 1, _single())
+    if mode is True:
+        scaling._check(row, scaling.CASES[0], 1, row)
+    else:
+        with pytest.raises(ValueError, match="grouped_residual"):
+            scaling._check(row, scaling.CASES[0], 1, row)
+
+
+@pytest.mark.parametrize("mode", [1, None, True])
 def test_fused_reports_require_shared_planned_exchange(mode):
     row = dict(_single(), fused_report=mode)
     with pytest.raises(ValueError, match="fused_report"):

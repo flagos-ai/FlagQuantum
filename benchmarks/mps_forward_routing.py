@@ -39,6 +39,7 @@ _OPTIONAL_MODES = (
     "stagger_cuts",
     "projection_graphs",
     "batch_single_eigh",
+    "grouped_residual",
     "fused_report",
     "refine_projection",
     "narrow_jacobi",

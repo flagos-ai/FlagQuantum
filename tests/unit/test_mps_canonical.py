@@ -100,3 +100,36 @@ def test_qr_subnormal_diagonal_preserves_finite_gauge(dtype):
     assert (r.diagonal().real >= 0).all()
     torch.testing.assert_close(q.mH @ q, torch.eye(4, dtype=dtype))
     torch.testing.assert_close(q @ r, matrix, atol=0, rtol=0)
+
+
+@pytest.mark.parametrize("center", [0, 36, 73])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_grouped_residual_retains_every_site(center, dtype):
+    from flagquantum.simulation.mps.canonicalization import _grouped_residual
+
+    generator = torch.Generator().manual_seed(73)
+    data = {
+        wire: torch.randn(
+            (1, 3 if wire % 13 == 0 else 8, 2, 8), dtype=dtype, generator=generator
+        )
+        for wire in range(74)
+    }
+    data[center].fill_(float("nan"))
+    actual = _grouped_residual(data, center)
+    assert actual.isfinite()
+    torch.testing.assert_close(
+        actual, local_mixed_canonical_residual(data, center), rtol=1e-6, atol=1e-7
+    )
+    data[72].fill_(float("nan"))
+    assert _grouped_residual(data, center).isnan()
+
+
+def test_grouped_residual_handles_empty_side_and_single_site():
+    from flagquantum.simulation.mps.canonicalization import _grouped_residual
+
+    canonical = torch.eye(2, dtype=torch.complex64).reshape(1, 1, 2, 2)
+    expected = torch.zeros((), dtype=torch.float64)
+    torch.testing.assert_close(_grouped_residual({0: canonical}, 0), expected)
+    torch.testing.assert_close(
+        _grouped_residual(dict.fromkeys(range(33), canonical), 33), expected
+    )
