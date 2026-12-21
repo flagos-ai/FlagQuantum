@@ -275,12 +275,12 @@ def jitter_color(color: Any, factor: Any = 0.05) -> Any:
 
     rgba = mpl.colors.to_rgba(color)
     hsv = mpl.colors.rgb_to_hsv(rgba[:3])
-    hsv = (
+    jittered = (
         hsv[0],
         min(max(0, hsv[1] + random.uniform(-factor / 2, factor / 2)), 1),
         min(max(0, hsv[2] + random.uniform(-factor / 2, factor / 2)), 1),
     )
-    rgb = mpl.colors.hsv_to_rgb(hsv)
+    rgb = mpl.colors.hsv_to_rgb(jittered)
     return tuple(rgb) + rgba[3:]
 
 
@@ -358,7 +358,7 @@ def hash_to_color(
     v = vmin + v * (vmax - vmin)
 
     rgb = hsv_to_rgb((h, s, v))
-    return to_hex(rgb)
+    return to_hex((float(rgb[0]), float(rgb[1]), float(rgb[2])))
 
 
 def mean(xs: Any) -> Any:

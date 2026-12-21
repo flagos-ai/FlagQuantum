@@ -53,6 +53,7 @@ def offline_manifest(path: Path) -> dict[str, object]:
     # else in package discovery compared against the locked image.
     native_build_trees = (
         "flagquantum.compiler.rust",
+        "flagquantum.simulation.tensor_network.planning.rust",
         "flagquantum.compiler.native_pipeline",
         "flagquantum.qec.decoders.csrc",
         "flagquantum.simulation.kernels.native_cpu.csrc",

@@ -663,9 +663,11 @@ def plot_slicings(
     ax.set(xlim=(max(df["log2[SIZE]"] + 1), min(df["log2[SIZE]"] - 1)))
     ax.grid(True, c=(0.98, 0.98, 0.98))
     ax.set_axisbelow(True)
-    ax.get_legend().remove()
+    legend = ax.get_legend()
+    if legend is not None:
+        legend.remove()
 
-    ax_cb = fig.add_axes([1.02, 0.25, 0.02, 0.55])
+    ax_cb = fig.add_axes((1.02, 0.25, 0.02, 0.55))
     nm = mpl.colors.Normalize(
         vmin=df["log2[NSLICES]"].min(), vmax=df["log2[NSLICES]"].max()
     )

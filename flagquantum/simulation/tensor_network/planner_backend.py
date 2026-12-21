@@ -21,14 +21,14 @@ from __future__ import annotations
 import functools
 import math
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import torch
 
 from .models import TensorNetworkNode
-from .path_search import _DryRunTensor, _label_dims
+from .path_search import _DryRunTensor, _label_dims, _SearchNode
 from .planning import (
     ContractionTree,
     GreedyOptimizer,
@@ -74,10 +74,15 @@ def resolve_planner_backend(planner_backend: str | None = None) -> str:
 
 
 @dataclass(frozen=True)
+class _MetadataNode(_SearchNode):
+    metadata: Mapping[str, Any] | None = None
+
+
+@dataclass(frozen=True)
 class _PlannerBackendResult:
     """Metadata-only search output consumed by ``_cotengra_slicing_plan``."""
 
-    nodes: tuple[TensorNetworkNode, ...]
+    nodes: tuple[_MetadataNode, ...]
     output_labels: tuple[int, ...]
     dynamic_path: tuple[tuple[int, int], ...]
     sliced_labels: tuple[int, ...]
@@ -172,7 +177,7 @@ def _metadata_tensor(tensor: Any) -> _DryRunTensor:
 def _canonicalize_metadata_nodes(
     nodes: Sequence[TensorNetworkNode],
     output_labels: Sequence[int],
-) -> tuple[tuple[TensorNetworkNode, ...], tuple[int, ...], int]:
+) -> tuple[tuple[_MetadataNode, ...], tuple[int, ...], int]:
     """Mirror ``_canonicalize_unit_extent_nodes`` using metadata only.
 
     The runtime canonicalizer removes size-one axes, multiplies all scalar
@@ -183,7 +188,7 @@ def _canonicalize_metadata_nodes(
     """
 
     dims = _label_dims(nodes)
-    normalized: list[TensorNetworkNode] = []
+    normalized: list[_MetadataNode] = []
     scalar: _DryRunTensor | None = None
     for node in nodes:
         tensor = _metadata_tensor(node.tensor)
@@ -205,7 +210,7 @@ def _canonicalize_metadata_nodes(
                 )
             continue
         normalized.append(
-            TensorNetworkNode(
+            _MetadataNode(
                 tensor=tensor,
                 labels=tuple(labels),
                 name=node.name,
@@ -215,7 +220,7 @@ def _canonicalize_metadata_nodes(
     if not normalized:
         if scalar is None:
             raise ValueError("cannot canonicalize an empty tensor network")
-        normalized.append(TensorNetworkNode(tensor=scalar, labels=(), name="scalar"))
+        normalized.append(_MetadataNode(tensor=scalar, labels=(), name="scalar"))
     elif scalar is not None:
         first = normalized[0]
         first_tensor = first.tensor
@@ -231,7 +236,7 @@ def _canonicalize_metadata_nodes(
             device=first_tensor.device,
             is_cuda=first_tensor.is_cuda,
         )
-        normalized[0] = TensorNetworkNode(
+        normalized[0] = _MetadataNode(
             tensor=promoted,
             labels=first.labels,
             name=first.name,
@@ -428,7 +433,7 @@ def _native_search(
             )
         return tree
 
-    optimizer = _PlanningHyperOptimizer(
+    hyper_optimizer = _PlanningHyperOptimizer(
         methods=normalized_methods,
         minimize=str(minimize),
         max_repeats=int(max_repeats),
@@ -441,7 +446,11 @@ def _native_search(
         optlib_opts={"seed": int(seed)},
         slicing_reconf_opts={"target_size": int(target_peak_elements)},
     )
-    tree = optimizer.search(inputs=inputs, output=output, size_dict=dims)
+    tree = hyper_optimizer.search(
+        inputs=inputs,
+        output=output,
+        size_dict={label: size for label, size in dims.items()},
+    )
     if target_slices is not None and tree.nslices < int(target_slices):
         tree.slice_(
             target_slices=int(target_slices),

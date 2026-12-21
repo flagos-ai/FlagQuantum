@@ -948,7 +948,8 @@ def _bind_replicated_inputs(
     inputs = tuple(n.tensor for n in nodes if n.tensor.requires_grad)
     if not inputs:
         return tuple(nodes)
-    bound = iter(_ReplicatedTNInputs.apply(*inputs))
+    bind: Callable[..., tuple[torch.Tensor, ...]] = _ReplicatedTNInputs.apply
+    bound = iter(bind(*inputs))
     return tuple(
         replace(n, tensor=next(bound)) if n.tensor.requires_grad else n for n in nodes
     )

@@ -90,7 +90,7 @@ class Drawing:
         **kwargs: Any,
     ) -> None:
         if ax is None:
-            self.fig = plt.figure(**kwargs)
+            self.fig: mpl.figure.Figure | mpl.figure.SubFigure = plt.figure(**kwargs)
             self.fig.set_facecolor(background)
             self.ax = self.fig.add_subplot(111)
             self.fig_owner = True
@@ -1154,7 +1154,12 @@ class Drawing:
         self.patch(pcoos, preset=preset, **style)
 
     def savefig(self, fname: Any, dpi: Any = 300, bbox_inches: Any = "tight") -> Any:
-        self.fig.savefig(fname, dpi=dpi, bbox_inches=bbox_inches)
+        figure = (
+            self.fig
+            if isinstance(self.fig, mpl.figure.Figure)
+            else self.fig.get_figure(root=True)
+        )
+        figure.savefig(fname, dpi=dpi, bbox_inches=bbox_inches)
 
 
 __all__ = [

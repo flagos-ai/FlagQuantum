@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from itertools import product
-from typing import Any
+from typing import Any, TypeVar
 
 import torch
 
@@ -40,11 +40,14 @@ from .stages import execute_pair_steps as _execute_pair_steps
 _CONTRACTION_PROFILE_CACHE: dict[tuple[Any, ...], TensorNetworkContractionProfile] = {}
 
 
+_SliceNode = TypeVar("_SliceNode", TensorNetworkNode, _SearchNode)
+
+
 def _slice_nodes(
-    nodes: Sequence[TensorNetworkNode],
+    nodes: Sequence[_SliceNode],
     assignments: Mapping[int, int],
-) -> tuple[TensorNetworkNode, ...]:
-    sliced_nodes: list[TensorNetworkNode] = []
+) -> tuple[_SliceNode, ...]:
+    sliced_nodes: list[_SliceNode] = []
     for node in nodes:
         tensor = node.tensor
         labels = list(node.labels)
@@ -53,14 +56,7 @@ def _slice_nodes(
                 axis = labels.index(label)
                 tensor = tensor.select(axis, int(value))
                 labels.pop(axis)
-        sliced_nodes.append(
-            TensorNetworkNode(
-                tensor=tensor,
-                labels=tuple(labels),
-                name=node.name,
-                metadata=node.metadata,
-            )
-        )
+        sliced_nodes.append(replace(node, tensor=tensor, labels=tuple(labels)))
     return tuple(sliced_nodes)
 
 
@@ -433,17 +429,16 @@ def _cotengra_slicing_plan(
         target_slices=target_slices,
         planner_backend=planner_backend,
     )
-    nodes = result.nodes
     output_labels = result.output_labels
-    dims = _label_dims(nodes)
+    dims = _label_dims(result.nodes)
     sliced_labels = _normalize_sliced_labels(
-        nodes,
+        result.nodes,
         output_labels,
         result.sliced_labels,
     )
     slice_shape = tuple(dims[label] for label in sliced_labels)
     n_slices = _product(slice_shape) if slice_shape else 1
-    subnodes = _slice_nodes(nodes, dict.fromkeys(sliced_labels, 0))
+    subnodes = _slice_nodes(result.nodes, dict.fromkeys(sliced_labels, 0))
     steps = _pair_steps_from_dynamic_path(
         subnodes,
         output_labels,
@@ -616,7 +611,7 @@ def _contraction_profile(
 
 
 def _normalize_sliced_labels(
-    nodes: Sequence[TensorNetworkNode],
+    nodes: Sequence[_Node],
     output_labels: Sequence[int],
     sliced_labels: Sequence[int],
 ) -> tuple[int, ...]:

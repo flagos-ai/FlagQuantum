@@ -629,11 +629,11 @@ def plot_tree(
         alpha=tree_alpha,
     )
 
-    if colorbars and created_ax:
+    if colorbars and created_ax and fig is not None:
         min_size = math.log2(min(tree.get_size(x) for x in tree.info))
         max_size = math.log2(max(tree.get_size(x) for x in tree.info))
         edge_norm = mpl.colors.Normalize(vmin=min_size, vmax=max_size)
-        ax_l = fig.add_axes([-0.02, 0.25, 0.02, 0.5])
+        ax_l = fig.add_axes((-0.02, 0.25, 0.02, 0.5))
         cb_l = mpl.colorbar.ColorbarBase(ax_l, cmap=edge_colormap, norm=edge_norm)
         cb_l.outline.set_visible(False)
         ax_l.yaxis.tick_left()
@@ -642,7 +642,7 @@ def plot_tree(
         min_flops = math.log10(min(max(tree.get_flops(x), 1) for x in tree.info))
         max_flops = math.log10(max(max(tree.get_flops(x), 1) for x in tree.info))
         node_norm = mpl.colors.Normalize(vmin=min_flops, vmax=max_flops)
-        ax_r = fig.add_axes([1.0, 0.25, 0.02, 0.5])
+        ax_r = fig.add_axes((1.0, 0.25, 0.02, 0.5))
         cb_r = mpl.colorbar.ColorbarBase(ax_r, cmap=node_colormap, norm=node_norm)
         cb_r.outline.set_visible(False)
         ax_r.yaxis.tick_right()

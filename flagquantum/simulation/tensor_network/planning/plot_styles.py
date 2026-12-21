@@ -30,7 +30,7 @@ def show_and_close(fn: Any) -> Callable[..., Any]:
     return wrapped
 
 
-NEUTRAL_STYLE = {
+NEUTRAL_STYLE: dict[Any, Any] = {
     "axes.edgecolor": (0.5, 0.5, 0.5),
     "axes.facecolor": (0, 0, 0, 0),
     "axes.grid": True,

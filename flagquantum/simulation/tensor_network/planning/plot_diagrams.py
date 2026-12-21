@@ -512,6 +512,7 @@ def plot_tree_circuit(
     figsize: Any = None,
 ) -> Any:
     import matplotlib as mpl
+    import numpy as np
 
     from .schematic import Drawing
 
@@ -588,18 +589,18 @@ def plot_tree_circuit(
         d.line(
             pos[left],
             pos[p],
-            color=emapper.to_rgba(left_width),
+            color=emapper.to_rgba(np.asarray(left_width)),
             linewidth=5 * left_width / edge_max_width,
         )
         d.line(
             pos[r],
             pos[p],
-            color=emapper.to_rgba(right_width),
+            color=emapper.to_rgba(np.asarray(right_width)),
             linewidth=5 * right_width / edge_max_width,
         )
         d.circle(
             pos[p],
-            color=nmapper.to_rgba(parent_color),
+            color=nmapper.to_rgba(np.asarray(parent_color)),
             radius=0.3 * parent_color / node_max_size,
             linewidth=0,
         )
