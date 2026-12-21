@@ -168,6 +168,33 @@ def _layer_bucket(
         return result
 
 
+def _one_site_layer(
+    instructions: Sequence[Instruction], index: int, state: RankOwnedMPSState
+) -> tuple[_MPSLayerItem, ...]:
+    """Retain only local candidates, respecting repeated remote wires."""
+    local = state.local_tensors
+    name = instructions[index].name
+    used: set[int] = set()
+    layer: list[_MPSLayerItem] = []
+    for position in range(index, len(instructions)):
+        gate = instructions[position]
+        if gate.name != name:
+            break
+        wires = gate.wires
+        if len(wires) != 1:
+            return collect_compiled_mps_layer(instructions, index)
+        wire = wires[0]
+        if wire in used:
+            break
+        used.add(wire)
+        if wire in local:
+            layer.append((position, gate, wires))
+            # A disjoint suffix cannot add more gates for this owner.
+            if len(layer) == len(local):
+                break
+    return tuple(layer)
+
+
 def prepare_local_buckets(
     instructions: Sequence[Instruction],
     index: int,
@@ -180,7 +207,11 @@ def prepare_local_buckets(
     groups: dict[tuple[tuple[int, ...], ...], list[int]] = {}
     end = index
     if layer is None:
-        layer = collect_compiled_mps_layer(instructions, index)
+        layer = (
+            _one_site_layer(instructions, index, state)
+            if len(instructions[index].wires) == 1 and state.world_size > 1
+            else collect_compiled_mps_layer(instructions, index)
+        )
     for position, _, wires in layer:
         end = position
         if position in cache or len(wires) != len(instructions[index].wires):

@@ -618,3 +618,45 @@ def test_local_receive_stream_joins_on_error(
     if failure != "submit":
         expected.append("work")
     assert events == [*expected, "joined"]
+
+
+def test_local_one_site_scan_preserves_remote_barriers() -> None:
+    from itertools import product
+
+    from flagquantum.runtime.executors.mps import forward_pairs as pairs
+
+    state = _rank()
+    # 0 and 1 are remote. A repeated remote wire also ends a global layer.
+    choices = [Instruction("h", (i,)) for i in range(6)] + [Instruction("x", (5,))]
+    for suffix in product(choices, repeat=4):
+        gates = (Instruction("h", (2,)), *suffix)
+        expected = tuple(
+            item
+            for item in pairs.collect_compiled_mps_layer(gates, 0)
+            if item[2][0] in state.local_tensors
+        )
+        assert pairs._one_site_layer(gates, 0, state) == expected
+
+    mixed = (
+        Instruction("unitary", (2,), matrix=torch.eye(2)),
+        Instruction("unitary", (0, 1), matrix=torch.eye(4)),
+    )
+    assert pairs._one_site_layer(mixed, 0, state) == pairs.collect_compiled_mps_layer(
+        mixed, 0
+    )
+
+
+def test_local_scan_stops_after_covering_the_shard() -> None:
+    from flagquantum.runtime.executors.mps import forward_pairs as pairs
+
+    state = _rank()
+
+    class Guarded(list[Instruction]):
+        def __getitem__(self, index):
+            if index > 4:
+                raise AssertionError("Read a suffix after all local wires were covered")
+            return super().__getitem__(index)
+
+    gates = Guarded(Instruction("h", (i,)) for i in (0, 2, 5, 3, 4, 1))
+    layer = pairs._one_site_layer(gates, 1, state)
+    assert [pos for pos, _, _ in layer] == [1, 2, 3, 4]
