@@ -447,3 +447,34 @@ Set `FQ_MPS_GROUP_ADJACENT_REPORTS=0` to disable this optimization, or
 `1` to request it on another CUDA device with the Triton Jacobi path
 enabled. The same no-grad, complex64, batch-one, zero-cutoff and GESVD
 guards apply. CUDA graph capture is excluded.
+
+### Reusing wire positions in untruncated local forwards
+
+On A800, `FQ_MPS_AUTO=1` may leave logical wires in their current
+physical positions between gates for 8 through 12 qubits. At the first
+remote gate, the executor applies the rest of the circuit in the original
+gate order, tracking both operands of every gate. Before returning it
+restores the logical site order. The returned MPS can have a different
+gauge, so compare physical state overlaps and norms.
+
+A cut with k sites to its left has Schmidt rank at most
+2 ** min(k, n - k) for any wire permutation. The planner requires a cap
+of at least 2 ** floor(n / 2), zero cutoff and unit initial bonds. The
+ordinary full-rank pair split preserves the width bound by induction
+from the two neighboring bond widths. This proof does not authorize a
+layout change in a truncated simulation.
+
+The planner compares left, middle and right meeting points with a
+lookahead policy that scores the distances of up to five future pairs.
+It includes final restoration in its cost. The best candidate must save
+at least eight routing SWAPs and at least 20 percent of the original
+count. Planning runs inside the forward timer. See `local_swap_count`
+for executed swaps and `saved_routing_swaps` for the reduction.
+
+This path requires no gradients, batch one, complex64 and static
+one-site or two-site matrices or native CX/CZ gates. Dynamic bindings,
+nonstandard SWAP matrices, balanced splits, graph capture and competing
+whole-circuit shortcuts retain the ordinary path. Set
+`FQ_MPS_EXACT_ROUTE=0` to disable it or `1` to test other devices and
+sizes under the same exactness conditions. The switch does not select
+a distributed layout or affect sharded execution.

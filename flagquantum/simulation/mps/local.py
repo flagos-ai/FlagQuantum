@@ -19,6 +19,7 @@ from .controlled import (
     diagonal_cycle_closure,
     expand_controlled_site,
 )
+from .exact_routing import exact_route, run_exact_route
 from .models import CompiledMPSProgram
 from .one_site_dispatch import _apply_mps_one_site
 from .state import MPSState, _balanced_forward
@@ -618,6 +619,11 @@ def run_local_mps(
         not (expand_controls or product_swaps or inactive)
         and _group_adjacent_enabled(mps)
     )
+    route = (
+        None
+        if expand_controls or product_swaps or inactive or packed
+        else exact_route(instructions, mps)
+    )
     consumed = 0
     warned_dense_fallback = False
     for position, operation in enumerate(program.operations):
@@ -629,6 +635,9 @@ def run_local_mps(
             if not group:
                 continue
         instruction = instructions[group[0]]
+        if route is not None and group[0] == route.start:
+            run_exact_route(instructions, mps, route)
+            break
         if group[0] in packed:
             mps.apply_one(packed[group[0]], int(instruction.wires[0]))
             continue

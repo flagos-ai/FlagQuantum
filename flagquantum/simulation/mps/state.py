@@ -67,6 +67,7 @@ class MPSState(MPSPlanningMixin):
         self.config = config or MPSConfig()
         self._cap_may_bind = True
         self.local_swap_count = 0
+        self.saved_routing_swaps = 0
         self.grouped_swap_count = 0
         self.grouped_adjacent_count = 0
         self.truncation_errors: list[float] = []
