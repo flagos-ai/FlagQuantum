@@ -117,12 +117,15 @@ def test_constraints():
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
+@pytest.mark.parametrize("overlap", [False, True])
 @torch.no_grad()
-def test_replay_updates_and_ownership():
+def test_replay_updates_and_ownership(
+    overlap,
+):
     n = 5
     gates = gates_for(Case("random", n, 3, 4, 215))
     original = circuit(gates, n, "cuda:0")
-    g = DualGraph(original, 4)
+    g = DualGraph(original, 4, overlap_probe=overlap)
     a, _ = g(original)
     before = [x.clone() for x in a.tensors]
     identity = [(w, torch.eye(m.shape[0])) for w, m in gates]
@@ -287,15 +290,18 @@ def test_prefix_and_suffix_preserve_product_labels_and_cycle():
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
+@pytest.mark.parametrize("overlap", [False, True])
 @torch.no_grad()
-def test_lazy_suffix_after_bad_prefix():
+def test_lazy_suffix_after_bad_prefix(
+    overlap,
+):
     from benchmarks.mps_frozen_inputs import trial_gates
     from benchmarks.mps_roundoff import PAIRS
 
     source, case = next((s, c) for s, c in PAIRS if c.name == "random-9-8-3-933")
     gates = trial_gates(source)
     base = circuit(gates, case.wires, "cuda:0")
-    plan = DualGraph(base, case.cap, early_check=True)
+    plan = DualGraph(base, case.cap, overlap_probe=overlap, early_check=True)
     assert plan._stop and plan._graph is None
     _, rejection = plan(base)
     assert rejection.invalid and plan._graph is None
@@ -349,8 +355,9 @@ def test_phase_probe_tracks_packed_updates_without_mutating_inputs(family):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
 @pytest.mark.parametrize("seed", [28125, 28144, 28147])
+@pytest.mark.parametrize("overlap", [False, True])
 @torch.no_grad()
-def test_phase_probe_sensitive_qaoa(seed, monkeypatch):
+def test_phase_probe_sensitive_qaoa(overlap, seed, monkeypatch):
     pytest.importorskip("mpmath")
     from benchmarks.mps_forward_parity import fidelity, inner
     from benchmarks.mps_layer_parity import reference
@@ -362,7 +369,14 @@ def test_phase_probe_sensitive_qaoa(seed, monkeypatch):
     ref, _ = reference(case, gates)
     assert ref is not None
     base = circuit(gates, case.wires, "cuda:0")
-    plan = DualGraph(base, case.cap, early_check=True, routed=True, retry_interval=11)
+    plan = DualGraph(
+        base,
+        case.cap,
+        overlap_probe=overlap,
+        early_check=True,
+        routed=True,
+        retry_interval=11,
+    )
     conjugate = circuit(
         [(w, m.conj_physical()) for w, m in gates], case.wires, "cuda:0"
     )
@@ -374,3 +388,45 @@ def test_phase_probe_sensitive_qaoa(seed, monkeypatch):
         actual = [x[0].cpu() for x in state.tensors]
         assert abs(1 - fidelity(actual, expected)) <= 1e-5
         assert abs(inner(actual, actual).real - inner(expected, expected).real) <= 1e-4
+
+
+@pytest.mark.parametrize("stride", [1, 2])
+def test_physical_contraction_handles_unequal_bonds(stride):
+    rng = torch.Generator().manual_seed(594)
+
+    def chain(widths):
+        return [
+            torch.randn(
+                (left, 2, right * stride), generator=rng, dtype=torch.complex128
+            )[:, :, ::stride]
+            for left, right in zip(widths[:-1], widths[1:], strict=True)
+        ]
+
+    x = chain([1, 2, 3, 1, 2, 1])
+    y = chain([1, 1, 2, 4, 2, 1])
+    a, b = flatten(x), flatten(y)
+    expected = torch.stack((a.vdot(a).real, b.vdot(b).real, a.vdot(b).abs()))
+    one = torch.ones(1, 1, dtype=a.dtype)
+    torch.testing.assert_close(
+        _metrics(x, y, one, fused_physical=True), expected, atol=1e-12, rtol=1e-12
+    )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
+@torch.no_grad()
+def test_overlap_on_nondefault_stream():
+    with torch.cuda.stream(torch.cuda.Stream()):
+        n = 5
+        gates = [gates_for(Case("random", n, 3, 4, seed)) for seed in (765, 766)]
+        inputs = [circuit(g, n, "cuda:0") for g in gates]
+        baseline = DualGraph(inputs[0], 4)
+        concurrent = DualGraph(inputs[0], 4, overlap_probe=True)
+        for j in range(10):
+            current = inputs[j % 2]
+            a, r = baseline(current)
+            b, s = concurrent(current)
+            assert r.reason == s.reason
+            assert a.truncation_records == b.truncation_records
+            assert all(
+                torch.equal(u, v) for u, v in zip(a.tensors, b.tensors, strict=True)
+            )

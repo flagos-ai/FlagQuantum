@@ -142,6 +142,7 @@ def capture_case(
     native_library=None,
     screen_tails=False,
     gesvdr=False,
+    overlap_probe=False,
     preview_suffix=False,
 ):
     if preview_suffix and native_library is None:
@@ -190,6 +191,7 @@ def capture_case(
                     graph = factory(
                         circuits[1],
                         case.cap,
+                        overlap_probe=overlap_probe,
                         screen_tails=screen_tails,
                         skip_rejected=retry_interval == 1,
                         retry_interval=retry_interval,
@@ -255,6 +257,7 @@ def capture_case(
             builds=builds,
             control=spec,
             gesvdr=gesvdr,
+            overlap_probe=overlap_probe,
             preview_suffix=preview_suffix,
             screen_tails=screen_tails,
             native=native_library is not None,
@@ -285,6 +288,7 @@ def capture(
     native_library=None,
     screen_tails=False,
     gesvdr=False,
+    overlap_probe=False,
     preview_suffix=False,
 ):
     if type(retry_interval) is not int or retry_interval < 1:
@@ -304,6 +308,7 @@ def capture(
                 controls=controls,
                 native_library=native_library,
                 gesvdr=gesvdr,
+                overlap_probe=overlap_probe,
                 preview_suffix=preview_suffix,
                 screen_tails=screen_tails,
             )
@@ -323,6 +328,7 @@ if __name__ == "__main__":
     parser.add_argument("--screen-tails", action="store_true")
     parser.add_argument("--preview-suffix", action="store_true")
     parser.add_argument("--gesvdr", action="store_true")
+    parser.add_argument("--overlap-probe", action="store_true")
     args = parser.parse_args()
     capture(
         args.folder,
@@ -332,6 +338,7 @@ if __name__ == "__main__":
         controls=args.controls,
         native_library=args.native_library,
         gesvdr=args.gesvdr,
+        overlap_probe=args.overlap_probe,
         preview_suffix=args.preview_suffix,
         screen_tails=args.screen_tails,
     )

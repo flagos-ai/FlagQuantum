@@ -309,6 +309,8 @@ def test_control_protocol_mismatch_precedes_scoring(tmp_path, monkeypatch, contr
         cuquantum="test",
     )
     (tmp_path / "rows.jsonl").write_text(json.dumps(row))
+    with pytest.raises(ValueError, match="probe protocol"):
+        audit.audit(tmp_path, controls=controls, overlap_probe=True)
     with pytest.raises(ValueError, match="control protocol"):
         audit.audit(tmp_path, controls=controls)
 

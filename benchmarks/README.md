@@ -1728,3 +1728,19 @@ failure, missing strict comparison, ratio above 1.05 or candidate strict
 geometric mean below 1.5. In four-driver mode direct alignment must
 also hold throughout and its full steady mean must reach 1.5. A subset mean is descriptive only. This check
 cannot certify the provenance or cache state of a baseline.
+
+### Overlap the two captured trajectories
+
+Set `overlap_probe=True` on DualGraph or NativePrefixGraph, or add
+`--overlap-probe` to both resident capture and audit. It defaults to
+false. The regression tool infers this option separately for each run.
+After refreshing the active basis, the graph forks a side stream for
+the perturbed check. It joins before contracting the two states and
+reading status flags. Both trajectories still run, with the same split
+checks, tolerances and fallback. The overlap contraction groups the
+physical components into two matrix products per site per inner product.
+Its summation order may change numerical decisions near a threshold.
+Check the final states against independent references. Replay speed and
+peak allocator use can vary with device scheduling and concurrent work.
+This option only affects the GPU graph. The serial CPU retry still
+dominates some unstable inputs.

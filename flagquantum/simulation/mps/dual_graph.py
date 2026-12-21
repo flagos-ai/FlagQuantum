@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import threading
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -163,11 +164,21 @@ def _phase_probe(packed: torch.Tensor, views: list[Gate]) -> list[Gate]:
 
 
 def _metrics(
-    x: list[torch.Tensor], y: list[torch.Tensor], one: torch.Tensor
+    x: list[torch.Tensor],
+    y: list[torch.Tensor],
+    one: torch.Tensor,
+    *,
+    fused_physical: bool = False,
 ) -> torch.Tensor:
     def dot(a, b):
         env = one
         for u, v in zip(a, b, strict=True):
+            if fused_physical:
+                # Sum the physical and left indices in a single product.
+                # The two trajectories need not have equal bond dimensions.
+                tmp = env @ v.flatten(1)
+                env = u.flatten(0, 1).mH @ tmp.reshape(-1, v.size(2))
+                continue
             env = u[:, 0].mH @ env @ v[:, 0] + u[:, 1].mH @ env @ v[:, 1]
         return env.reshape(())
 
@@ -203,7 +214,9 @@ class DualGraph:
     when parameters change. The first successful probe resumes normal replay.
     With early_check, long routes check a strict prefix before lazily
     capturing the remaining work. A failed prefix reports only its own
-    invalid splits. No output state is reused.
+    invalid splits. With overlap_probe the discarded trajectory runs
+    on a side stream within the graph and overlap checks contract both
+    physical components together. No output state is reused.
     """
 
     def __init__(
@@ -216,11 +229,13 @@ class DualGraph:
         early_check: bool = False,
         routed: bool = False,
         screen_tails: bool = False,
+        overlap_probe: bool = False,
     ):
         if type(retry_interval) is not int or retry_interval < 1:
             raise ValueError("retry_interval must be a positive integer")
         self._routed = routed
         self._screen = screen_tails
+        self._overlap_probe = overlap_probe
         self._retry_interval = retry_interval
         self._failures = 0
         self._remaining = 0
@@ -305,37 +320,61 @@ class DualGraph:
         if self._stop:
             frozen = (*frozen, *self._prefix[0], self._prefix[1])
 
+        # Allocate during warmup on the actual capture stream. CUDA stream
+        # pools can hand out the caller's stream again after wrapping.
+        probe = None
+
         def compute():
+            nonlocal probe
+            main = torch.cuda.current_stream(self._device)
+            if self._overlap_probe and probe is None:
+                probe = torch.cuda.Stream(device=self._device)
+                if probe == main:
+                    probe = torch.cuda.Stream(device=self._device)
             if self._frame is not None and not self._stop:
                 self._frame.refresh(self._packed)
-            x, r, splits = _trajectory(
-                self._n,
-                self._views[self._stop :],
-                self._cap,
-                self._zero,
-                strict,
-                True,
-                self._closure,
-                initial=self._prefix[0] if self._stop else None,
-                untouched=self._free.copy() if self._stop else None,
-                start=self._stop,
-                screen=self._screen,
-            )
-            if self._stop:
-                r = torch.cat([self._prefix[1], r])
-                splits = self._prefix_splits + splits
-            self._splits = splits
-            y, s, _ = _trajectory(
-                self._n,
-                _phase_probe(self._active, self._views),
-                self._cap,
-                self._zero,
-                perturbed,
-                False,
-                self._closure,
-            )
+            # Record the fork after any frame refresh, before the strict
+            # suffix. Neither trajectory changes the shared gate storage.
+            if probe is not None:
+                probe.wait_stream(main)
+            try:
+                x, r, splits = _trajectory(
+                    self._n,
+                    self._views[self._stop :],
+                    self._cap,
+                    self._zero,
+                    strict,
+                    True,
+                    self._closure,
+                    initial=self._prefix[0] if self._stop else None,
+                    untouched=self._free.copy() if self._stop else None,
+                    start=self._stop,
+                    screen=self._screen,
+                )
+                if self._stop:
+                    r = torch.cat([self._prefix[1], r])
+                    splits = self._prefix_splits + splits
+                self._splits = splits
+                with torch.cuda.stream(probe) if probe is not None else nullcontext():
+                    y, s, _ = _trajectory(
+                        self._n,
+                        _phase_probe(self._active, self._views),
+                        self._cap,
+                        self._zero,
+                        perturbed,
+                        False,
+                        self._closure,
+                    )
+            finally:
+                if probe is not None:
+                    main.wait_stream(probe)
+            if probe is not None:
+                # Protect side-stream allocations while the capture stream
+                # reads them, including the uncaptured warmup.
+                for tensor in (*y, s):
+                    tensor.record_stream(main)
             self._shapes = [t.shape for t in x]
-            metrics = _metrics(x, y, self._one)
+            metrics = _metrics(x, y, self._one, fused_physical=self._overlap_probe)
             if self._frame is not None:
                 # Both trajectories share the frame, so their absolute overlap
                 # is invariant. Only the returned sites need to be restored.
