@@ -18,7 +18,12 @@ from ..matrices import gate_entry
 from ..statevector.operations import _apply_matrix
 from .canonical import move_orthogonality_center as _move_orthogonality_center
 from .canonical import sweep_center_left as _sweep_center_left
-from .controlled import controlled_split_config, cycle_split_config
+from .controlled import (
+    _with_cap,
+    controlled_split_config,
+    cycle_split_config,
+    product_swap_rank,
+)
 from .factorization import (
     _discarded_weight,
     _select_rank,
@@ -69,6 +74,8 @@ class MPSState(MPSPlanningMixin):
         self._cap_may_bind = True
         self.local_swap_count = 0
         self.saved_routing_swaps = 0
+        self._untouched: set[int] | None = None
+        self.product_rank_count = 0
         self._double_start: int | None = None
         self.grouped_swap_count = 0
         self.grouped_adjacent_count = 0
@@ -1071,6 +1078,8 @@ class MPSState(MPSPlanningMixin):
         """
         self._validate_qubit(int(left_qubit))
         self._validate_qubit(int(left_qubit) + 1)
+        if self._untouched:
+            self._untouched.difference_update((left_qubit, left_qubit + 1))
         canonical_split = self._split_preserves_center(int(left_qubit))
         left = self.tensors[int(left_qubit)]
         right = self.tensors[int(left_qubit) + 1]
@@ -1178,6 +1187,8 @@ class MPSState(MPSPlanningMixin):
 
         buckets: dict[tuple[tuple[int, ...], tuple[int, ...]], list[int]] = {}
         for position, qubit in enumerate(left_qubits):
+            if self._untouched:
+                self._untouched.difference_update((qubit, qubit + 1))
             left = self.tensors[int(qubit)]
             right = self.tensors[int(qubit) + 1]
             key = (tuple(left.shape), tuple(right.shape))
@@ -1367,7 +1378,21 @@ class MPSState(MPSPlanningMixin):
             theta = torch.bmm(left.flatten(1, 2), right.flatten(2))
             theta = theta.reshape(self.bsz, left.shape[1], 2, 2, right.shape[3])
             self.eager_two_site_regions += 1
-            self._split_pair(theta.transpose(2, 3), left_qubit)
+            bound = None
+            if self._untouched:
+                width = min(self.config.max_bond, 2 * left.shape[1], 2 * right.shape[3])
+                rank = product_swap_rank(
+                    self._untouched,
+                    left_qubit,
+                    left.shape[1],
+                    left.shape[3],
+                    right.shape[3],
+                    width,
+                )
+                if rank < width:
+                    bound = rank
+                    self.product_rank_count += 1
+            self._split_pair(theta.transpose(2, 3), left_qubit, product_bound=bound)
         else:
             self.apply_two(self._fixed_gate_matrix("swap"), left_qubit)
         self.local_swap_count += 1
@@ -1378,13 +1403,17 @@ class MPSState(MPSPlanningMixin):
             left_qubit + 1,
         )
 
-    def _split_pair(self, theta: torch.Tensor, left_qubit: int) -> None:
+    def _split_pair(
+        self, theta: torch.Tensor, left_qubit: int, *, product_bound: int | None = None
+    ) -> None:
         canonical_split = self._split_preserves_center(int(left_qubit))
         bsz, left_dim, _, _, right_dim = theta.shape
         matrix = theta.reshape(bsz, left_dim * 2, 2 * right_dim)
         balanced = _balanced_forward(self.config, self._cap_may_bind)
         split_config = self.config
-        if self._cycle_rank and min(left_dim, right_dim) > 2:
+        if product_bound is not None:
+            split_config = _with_cap(self.config, product_bound)
+        elif self._cycle_rank and min(left_dim, right_dim) > 2:
             split_config = cycle_split_config(self.config)
             self.cycle_rank_count += 1
         elif balanced and self._structural_rank:
@@ -1420,11 +1449,19 @@ class MPSState(MPSPlanningMixin):
                     discarded_weight=discarded_weight,
                     max_bond=self.config.max_bond,
                     cutoff=self.config.cutoff,
-                    source="cycle_rank"
-                    if self._cycle_rank and split_config is not self.config
-                    else "controlled_rank"
-                    if split_config is not self.config
-                    else "two_site",
+                    source=(
+                        "product_rank"
+                        if product_bound is not None
+                        else (
+                            "cycle_rank"
+                            if self._cycle_rank and split_config is not self.config
+                            else (
+                                "controlled_rank"
+                                if split_config is not self.config
+                                else "two_site"
+                            )
+                        )
+                    ),
                 )
             )
         if discarded_weight > 0:

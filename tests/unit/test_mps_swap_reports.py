@@ -110,3 +110,89 @@ def test_roundoff_full_width_weight(monkeypatch: pytest.MonkeyPatch) -> None:
     assert state.truncation_errors == [1e-30]
     (record,) = state.truncation_records
     assert record.kept_rank == record.original_rank
+
+
+@pytest.mark.parametrize(
+    "a,b", [(True, True), (True, False), (False, True), (False, False)]
+)
+def test_product_rank_bounds(a: bool, b: bool) -> None:
+    from flagquantum.simulation.mps.controlled import product_swap_rank
+
+    labels = {i for i, product in enumerate((a, b)) if product}
+    rng = torch.Generator().manual_seed(57)
+
+    def sample(*shape: int) -> torch.Tensor:
+        return torch.randn(*shape, dtype=torch.complex128, generator=rng)
+
+    left = sample(3, 1, 2) * sample(1, 2, 1) if a else sample(3, 2, 2)
+    right = sample(2, 1, 4) * sample(1, 2, 1) if b else sample(2, 2, 4)
+    swapped = torch.einsum("lpk,kqr->lqpr", left, right).reshape(6, 8)
+    rank = product_swap_rank(labels, 0, 3, 2, 4, 6)
+    assert int(torch.linalg.matrix_rank(swapped)) <= rank
+    assert rank == (2 if a and b else 4 if a else 3 if b else 6)
+    assert labels == {i for i, product in enumerate((b, a)) if product}
+
+
+@torch.no_grad()
+def test_rejected_run_restores_product_labels(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = MPSState.zero(
+        4,
+        device=torch.device("cpu"),
+        dtype=torch.complex128,
+        config=MPSConfig(max_bond=3),
+    )
+    state._untouched = {0}
+
+    def reject(x, rank, *, device_report):
+        assert rank == 1
+        return None
+
+    monkeypatch.setattr(swap_reports, "_double_jacobi_launcher", lambda: reject)
+    assert not swap_reports.try_swap_run(state, (0,))
+    assert state._untouched == {0} and state.product_rank_count == 0
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@torch.no_grad()
+def test_product_rank_scope(monkeypatch: pytest.MonkeyPatch, enabled: bool) -> None:
+    import flagquantum as fq
+    from benchmarks.mps_roundoff import PAIRS, product_count
+    from benchmarks.mps_frozen_inputs import trial_gates
+    from flagquantum.simulation.mps import run_mps
+
+    source, case = PAIRS[0]
+    gates = trial_gates(source)
+    circuit = fq.Circuit(case.wires, dtype=torch.complex128)
+    for w, m in gates:
+        circuit.any(*w, matrix=m.cdouble(), name="prebuilt")
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "1")
+    monkeypatch.setenv("FQ_MPS_PRODUCT_SWAP_RANK", str(int(enabled)))
+    state = run_mps(circuit, max_bond=case.cap, cutoff=0.0)
+    assert state._untouched is None
+    expected = product_count(case.wires, case.cap, gates)
+    assert expected > 0
+    assert state.product_rank_count == (expected if enabled else 0)
+    assert state.product_rank_count == sum(
+        r.source == "product_rank" for r in state.truncation_records
+    )
+
+
+@torch.no_grad()
+def test_structural_bound_preserves_tiny_component(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import flagquantum as fq
+    from benchmarks.mps_forward_parity import flatten
+    from flagquantum.simulation.mps import run_mps
+
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "1")
+    monkeypatch.setenv("FQ_MPS_PRODUCT_SWAP_RANK", "1")
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "auto")
+    circuit = fq.Circuit(5, dtype=torch.complex128)
+    gate = torch.eye(4, dtype=torch.complex128)
+    gate[3, 0], gate[0, 3] = 1e-20, -1e-20
+    circuit.any(0, 3, matrix=gate, name="prebuilt")
+    state = run_mps(circuit, max_bond=3, cutoff=0.0)
+    assert state.product_rank_count == 2
+    vector = flatten([site[0] for site in state.tensors])
+    assert vector[18].item() == pytest.approx(1e-20, rel=1e-12, abs=0.0)

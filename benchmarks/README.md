@@ -1178,3 +1178,31 @@ precision, up to 900 and 1100 decimal digits when necessary. The next
 zero-cutoff settings for all three drivers. Record absolute timings and
 independent accuracy separately. The relative floor disqualifies these
 rows from strict speedup and regression certification.
+
+### Zero-cutoff product-site SWAP bounds
+
+Run the same 43 cases separately with structural bounds and no numerical
+floor. Both backends use the requested bond cap and zero cutoff.
+
+```bash
+python -m benchmarks.mps_roundoff strict --product
+python -m benchmarks.mps_roundoff strict --product --audit > strict.json
+```
+
+For this experiment set `FQ_MPS_PRODUCT_SWAP_RANK=1` on local balanced
+complex128 forwards from a product state with prebuilt one- and two-site
+operators. The benchmark also sets `FQ_TRITON_MPS_JACOBI_DOUBLE=1`.
+Both settings are experimental and off by default. The forced solver
+can lose accuracy on long routing sequences. Inspect failed cases.
+The product rule does not change the simple chain or diagonal cycle path.
+
+A wire touched only by single-site gates still factors from its virtual
+indices. Its label moves with routing SWAPs. If the left site is such a
+product, the reshaped SWAP output has at most as many independent columns
+as the right outer bond width. The reverse case bounds the rows by the
+left outer width. When both sites factor, the previous middle width is
+also an upper bound. The implementation records discarded weight and
+commits label changes only on successful grouped splits. The audit replays
+label movement independently using logical wire indices. It reports a speed
+ratio only with a qualified GESVD anchor and a qualified FlagQuantum run.
+A missing comparison prevents a full-suite speedup.

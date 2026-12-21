@@ -114,6 +114,27 @@ def run_mps(
     mps._structural_rank = _balanced_forward(
         mps.config, mps._cap_may_bind
     ) and structural_rank_enabled(ir)
+    if (
+        os.getenv("FQ_MPS_PRODUCT_SWAP_RANK") == "1"
+        and mps.dtype == torch.complex128
+        and max_bond in range(2, 9)
+        and not torch.is_grad_enabled()
+        and mps.bsz == 1
+        and not mps._structural_rank
+        and _balanced_forward(mps.config, mps._cap_may_bind)
+        and all(d == 1 for d in mps.bond_dims)
+        and all(
+            g.name == "prebuilt"
+            and not g.metadata
+            and not g.params
+            and not getattr(g, "parameter_slots", ())
+            and isinstance(g.matrix, torch.Tensor)
+            and len(g.wires) in (1, 2)
+            for g in ir.instructions
+        )
+        and not simple_pair_topology(tuple(ir.instructions), ir.n_wires)
+    ):
+        mps._untouched = set(range(ir.n_wires))
     token = None
     mps._double_start = None
     if (
@@ -144,6 +165,7 @@ def run_mps(
         if token is not None:
             _DOUBLE_JACOBI_SCOPE.reset(token)
         mps._double_start = None
+        mps._untouched = None
         # A returned state may receive gates outside this circuit.
         mps._cap_may_bind = True
         mps._structural_rank = False

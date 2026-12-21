@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from .controlled import product_swap_rank
 from .models import MPSTruncationRecord
 from .svd_dispatch import _double_jacobi_launcher, _jacobi_launcher
 
@@ -48,6 +49,8 @@ def _try_pair_run(
     sites: dict[int, torch.Tensor] = {}
     reports = []
     splits = []
+    untouched = state._untouched.copy() if state._untouched else None
+    reductions = 0
     cycles = 0
     for index, bond in enumerate(route):
         left = sites.get(bond, state.tensors[bond])
@@ -59,6 +62,15 @@ def _try_pair_run(
         cycle = state._cycle_rank and full > 4
         cycles += int(cycle)
         rank = min(4 if cycle else cap, full)
+        original = rank
+        if untouched:
+            if matrices is None:
+                rank = product_swap_rank(
+                    untouched, bond, rows // 2, left.shape[3], cols // 2, rank
+                )
+                reductions += int(rank < original)
+            else:
+                untouched.difference_update((bond, bond + 1))
         pair = torch.bmm(left.flatten(1, 2), right.flatten(2))
         if matrices is None:
             theta = pair.reshape(1, rows // 2, 2, 2, cols // 2).transpose(2, 3)
@@ -75,10 +87,10 @@ def _try_pair_run(
         sites[bond] = a.reshape(1, rows // 2, 2, rank)
         sites[bond + 1] = b.reshape(1, rank, 2, cols // 2)
         reports.append(report)
-        splits.append((bond, rank, full, cycle))
+        splits.append((bond, rank, full, cycle, rank < original))
 
     records = []
-    for (bond, rank, full, cycle), (valid, gap, tail) in zip(
+    for (bond, rank, full, cycle, reduced), (valid, gap, tail) in zip(
         splits, torch.cat(reports).tolist(), strict=True
     ):
         if valid != 1 or not math.isfinite(gap) or not math.isfinite(tail) or tail < 0:
@@ -92,7 +104,11 @@ def _try_pair_run(
                     discarded_weight=tail,
                     max_bond=cap,
                     cutoff=state.config.cutoff,
-                    source="cycle_rank" if cycle else "two_site",
+                    source=(
+                        "product_rank"
+                        if reduced
+                        else "cycle_rank" if cycle else "two_site"
+                    ),
                 )
             )
 
@@ -107,6 +123,8 @@ def _try_pair_run(
         state.grouped_adjacent_count += len(route)
     state.eager_two_site_regions += len(route)
     state.cycle_rank_count += cycles
+    state._untouched = untouched
+    state.product_rank_count += reductions
     if records:
         state.svd_gradient_method = "none"
         state.truncation_records.extend(records)

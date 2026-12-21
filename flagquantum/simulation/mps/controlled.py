@@ -62,6 +62,26 @@ def _with_cap(config: MPSConfig, cap: int) -> MPSConfig:
     return replace(config, max_bond=cap)
 
 
+def product_swap_rank(
+    untouched: set[int], bond: int, left: int, middle: int, right: int, rank: int
+) -> int:
+    """Move product labels and bound the reshaped pair without a tolerance.
+
+    If A[l,p,k] = u[p] L[l,k], the swapped matrix with indices
+    (l,q) and (p,r) has at most r independent columns. The right
+    product case is symmetric. Two product sites also retain the old
+    middle bound. Every nonzero singular vector on the product side
+    stays in that product subspace, including after truncation.
+    """
+    a, b = bond in untouched, bond + 1 in untouched
+    if a and b:
+        return min(rank, left, middle, right)
+    if a or b:
+        untouched.symmetric_difference_update((bond, bond + 1))
+        return min(rank, right if a else left)
+    return rank
+
+
 def controlled_split_config(
     config: MPSConfig, middle: int, left: int, right: int
 ) -> MPSConfig:
