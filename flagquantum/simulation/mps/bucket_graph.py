@@ -43,7 +43,7 @@ def replay_bucket(
     cols = right.shape[-1]
     if (
         not left.is_cuda
-        or not 2 <= count <= 5
+        or not 2 <= count <= 10
         or not 1 <= bond <= 64
         or not 1 <= min(rows, cols) <= max(rows, cols) <= 16
         or min(rows, bond, cols) >= 16

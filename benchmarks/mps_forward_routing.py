@@ -49,6 +49,7 @@ _OPTIONAL_MODES = (
     "compact_gates",
     "edge_graphs",
     "edge_layers",
+    "packed_sites",
     "bucket_graphs",
     "linked_projection",
     "direct_p2p",

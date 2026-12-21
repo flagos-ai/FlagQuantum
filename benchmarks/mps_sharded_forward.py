@@ -666,6 +666,7 @@ def measure(
             batch_single_eigh=_opt_in_environment_flag("FQ_MPS_BATCH_SINGLE_EIGH"),
             fused_report=_opt_in_environment_flag("FQ_MPS_FUSED_REPORT"),
             refine_projection=_opt_in_environment_flag("FQ_MPS_REFINE_PROJECTION"),
+            packed_sites=_opt_in_environment_flag("FQ_MPS_PACKED_SITES"),
             bucket_graphs=_opt_in_environment_flag("FQ_MPS_BUCKET_GRAPHS"),
             linked_projection=_opt_in_environment_flag("FQ_MPS_LINKED_PROJECTION"),
             narrow_jacobi=_opt_in_environment_flag("FQ_MPS_NARROW_JACOBI"),
@@ -862,6 +863,16 @@ def main() -> None:
         help="Submit individual planned NCCL operations directly.",
     )
     selection.add_argument(
+        "--compare-packed-sites",
+        action="store_true",
+        help="Compare individual and packed one-site gate preparation.",
+    )
+    parser.add_argument(
+        "--packed-sites",
+        action="store_true",
+        help="Stack compatible one-site operator tensors directly on each shard.",
+    )
+    selection.add_argument(
         "--compare-bucket-graphs",
         action="store_true",
         help="Compare eager and captured small Jacobi buckets.",
@@ -1037,6 +1048,7 @@ def main() -> None:
         (args.compare_compact_gates, "compact_gates", "wide", "reduced"),
         (args.compare_edge_graphs, "edge_graphs", "eager", "captured"),
         (args.compare_edge_layers, "edge_layers", "individual", "grouped"),
+        (args.compare_packed_sites, "packed_sites", "individual", "packed"),
         (args.compare_bucket_graphs, "bucket_graphs", "eager", "captured"),
         (args.compare_linked_projection, "linked_projection", "separate", "linked"),
         (args.compare_direct_p2p, "direct_p2p", "batched", "direct"),
@@ -1176,6 +1188,10 @@ def main() -> None:
         parser.error("Edge layers require --edge-graphs")
     if args.edge_layers:
         os.environ["FQ_MPS_EDGE_LAYERS"] = "1"
+    if args.packed_sites:
+        if not args.streams:
+            parser.error("--packed-sites requires --streams")
+        os.environ["FQ_MPS_PACKED_SITES"] = "1"
     if args.bucket_graphs:
         if not args.streams:
             parser.error("--bucket-graphs requires --streams")
@@ -1281,6 +1297,8 @@ def main() -> None:
                     modes["edge_graphs"] = True
                 if args.edge_layers:
                     modes["edge_layers"] = True
+                if args.packed_sites:
+                    modes["packed_sites"] = True
                 if args.bucket_graphs:
                     modes["bucket_graphs"] = True
                 if args.linked_projection:

@@ -455,6 +455,13 @@ def _check(
         or (compact_gates and (cpu_diagnostic or not row.get("controlled_projection")))
     ):
         raise ValueError("Mismatched or unsupported compact_gates")
+    packed_sites = row.get("packed_sites", False)
+    if (
+        type(packed_sites) is not bool
+        or packed_sites is not baseline.get("packed_sites", False)
+        or (packed_sites and (cpu_diagnostic or not row.get("shard_streams")))
+    ):
+        raise ValueError("Mismatched or unsupported packed_sites")
     bucket_graphs = row.get("bucket_graphs", False)
     if (
         type(bucket_graphs) is not bool
@@ -749,6 +756,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "compact_gates",
         "edge_graphs",
         "edge_layers",
+        "packed_sites",
         "bucket_graphs",
         "linked_projection",
         "direct_p2p",

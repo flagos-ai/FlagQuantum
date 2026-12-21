@@ -250,10 +250,22 @@ comparison prerequisites above. The four blocks are labeled `individual`,
 `grouped`, `grouped`, `individual`. Policy metadata describes the
 requested mode even if the circuit has no eligible groups.
 
+### Packing materialized one-site gates
+
+Enable `--packed-sites` with `--streams` to set `FQ_MPS_PACKED_SITES=1`.
+This experimental forward option stacks one-site operators of the same
+shard bucket directly from their existing 2-by-2 complex64 CUDA tensors.
+It preserves the original contraction. The stack is rebuilt every call
+so changed matrices remain visible. Channels, gradients, an explicit
+first operator override or any incompatible member send the whole group
+through normal gate preparation. Use `--compare-packed-sites` to compare
+`individual` and `packed` preparation in four blocks. This switch is
+independent of the two-site Jacobi graph option.
+
 ### Replaying small Jacobi buckets
 
 Enable `--bucket-graphs` with `--streams` to capture a contraction, gate
-application and Triton Jacobi split for two to five independent ordered
+application and Triton Jacobi split for two to ten independent ordered
 pairs of equal shape. This sets `FQ_MPS_BUCKET_GRAPHS=1`. The option is
 off by default. Use `--compare-bucket-graphs` for the eager and captured
 four-block comparison with cuQuantum checks.

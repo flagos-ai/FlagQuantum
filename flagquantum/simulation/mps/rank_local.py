@@ -9,6 +9,7 @@ import torch
 from torch.profiler import record_function
 
 from flagquantum.core.ir.circuit import Instruction
+from flagquantum.core.operators.schema import get_operator_schema
 
 from ..gate_matrix import gate_matrix
 from ..kernels.dispatch import _opt_in_environment_flag
@@ -60,12 +61,50 @@ def _contract_shard_pair(
     return _apply_shard_gate(theta.reshape(batch, rows, 4, cols), gate)
 
 
+def _packed_site_matrices(
+    instructions: Sequence[Instruction], reference: torch.Tensor
+) -> torch.Tensor | None:
+    """Stack already materialized 2-by-2 gates without per-gate conversion."""
+    device, dtype = reference.device, reference.dtype
+    matrices: list[torch.Tensor] = []
+    for gate in instructions:
+        matrix = gate.matrix
+        if (
+            type(matrix) is not torch.Tensor
+            or matrix.shape != (2, 2)
+            or matrix.device != device
+            or matrix.dtype != dtype
+            or matrix.layout != torch.strided
+            or matrix.requires_grad
+            or len(gate.wires) != 1
+            or gate.metadata.get("is_channel")
+        ):
+            return None
+        # A carried matrix does not make a registered channel a dense gate.
+        schema = get_operator_schema(gate.name)
+        if schema is not None and schema.channel:
+            return None
+        matrices.append(matrix)
+    return torch.stack(matrices)
+
+
 def _shard_gate_matrices(
     instructions: Sequence[Instruction],
     left: torch.Tensor,
     first_matrix: torch.Tensor | None,
 ) -> torch.Tensor:
-    """Share the canonical operator only for unmodified native CX gates."""
+    """Pack compatible site operators or share an unmodified native CX."""
+    if (
+        len(instructions[0].wires) == 1
+        and first_matrix is None
+        and left.is_cuda
+        and left.dtype == torch.complex64
+        and not torch.is_grad_enabled()
+        and _opt_in_environment_flag("FQ_MPS_PACKED_SITES")
+    ):
+        packed = _packed_site_matrices(instructions, left)
+        if packed is not None:
+            return packed
     if instructions[0].name == "cx" and all(
         g.name == "cx"
         and len(g.wires) == 2

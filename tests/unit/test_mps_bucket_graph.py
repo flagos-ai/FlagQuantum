@@ -26,7 +26,18 @@ def test_bucket_cpu() -> None:
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize(
     "count,rows,cols,cap",
-    [(2, 1, 1, 2), (3, 4, 4, 4), (5, 8, 4, 8), (4, 4, 8, 5), (3, 16, 16, 16)],
+    [
+        (2, 1, 1, 2),
+        (3, 4, 4, 4),
+        (5, 8, 4, 8),
+        (4, 4, 8, 5),
+        (3, 16, 16, 16),
+        (6, 4, 4, 4),
+        (7, 8, 4, 6),
+        (8, 8, 8, 16),
+        (9, 4, 8, 4),
+        (10, 16, 16, 16),
+    ],
 )
 @torch.no_grad()
 def test_checked_replay(
