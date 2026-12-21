@@ -11,6 +11,8 @@ from flagquantum.simulation.tensor_network.planning.samplers.scipy import (
     HyperScipySampler,
 )
 
+pytestmark = pytest.mark.unit
+
 SPACE = {
     "x": {"type": "FLOAT", "min": -1.0, "max": 1.0},
     "y": {"type": "INT", "min": 1, "max": 8},
@@ -49,6 +51,7 @@ def test_generation_feedback(cls, last):
         ],
     ],
 )
+@pytest.mark.ftqc_reference
 def test_experimental_search(name, options):
     pytest.importorskip("networkx")
     if name in ("scipy", "smac", "pymoo"):
@@ -68,6 +71,7 @@ def test_experimental_search(name, options):
     assert min(opt.scores) == opt.best_score
 
 
+@pytest.mark.ftqc_reference
 def test_scipy_out_of_order():
     pytest.importorskip("scipy")
     sampler = HyperScipySampler(SPACE, n_workers=2)
@@ -86,6 +90,7 @@ def test_scipy_out_of_order():
     assert all(not thread.is_alive() for thread in threads)
 
 
+@pytest.mark.ftqc_reference
 def test_scipy_exception():
     pytest.importorskip("scipy")
     sampler = HyperScipySampler(SPACE, invalid_scipy_option=True)

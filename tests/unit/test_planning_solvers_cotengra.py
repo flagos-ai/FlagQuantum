@@ -20,11 +20,14 @@ from flagquantum.simulation.tensor_network.planning.treedecomp import (
     td_to_eo,
 )
 
+pytestmark = pytest.mark.unit
+
 PROBLEM = ([(i, i + 1) for i in range(17)], (0, 17), {i: 2 + i % 3 for i in range(18)})
 SMALL = ([("a",), ("a", "b"), ("b", "c"), ("c",)], (), dict.fromkeys("abc", 2))
 PACE = "c example\ns td 2 2 3\nb 1 1 2\nb 2 2 3\n1 2\n"
 
 
+@pytest.mark.ftqc_reference
 def test_igraph_weights_and_merges():
     pytest.importorskip("igraph")
     if pytest.importorskip("cotengra").__version__ != "0.8.3":
@@ -42,6 +45,7 @@ def test_igraph_weights_and_merges():
 
 
 @pytest.mark.parametrize("method", ["spinglass", "labelprop"])
+@pytest.mark.ftqc_reference
 def test_igraph_communities(method):
     pytest.importorskip("igraph")
     tree = base_trial_fn(
@@ -50,6 +54,7 @@ def test_igraph_communities(method):
     assert tree.is_complete()
 
 
+@pytest.mark.ftqc_reference
 def test_pace():
     pytest.importorskip("networkx")
     assert td_to_eo(td_str_to_tree_decomposition(PACE)).ordering == [1, 2, 3]
@@ -69,6 +74,7 @@ def executable(tmp_path, script):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="uses executable scripts")
+@pytest.mark.ftqc_reference
 def test_solver_protocols(tmp_path):
     pytest.importorskip("networkx")
     assert {"quickbb", "flowcutter"} <= set(list_hyper_functions())

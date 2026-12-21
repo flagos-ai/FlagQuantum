@@ -5,6 +5,8 @@ import pytest
 from flagquantum.simulation.tensor_network import planning as tn
 from flagquantum.simulation.tensor_network.array_examples import make_arrays_from_eq
 
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+
 pytest.importorskip("autoray")
 np = pytest.importorskip("numpy")
 

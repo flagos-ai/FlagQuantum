@@ -13,6 +13,8 @@ from flagquantum.simulation.tensor_network.planning.pathfinders import (
 from flagquantum.simulation.tensor_network.planning.utils import DiskDict
 from flagquantum.simulation.tensor_network.planning.visualization import plot
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("persist", [False, True])
 def test_mapping(tmp_path, persist):
@@ -54,6 +56,7 @@ def test_separate_files_and_transaction(tmp_path):
     assert keep.read_text() == "unrelated"
 
 
+@pytest.mark.ftqc_reference
 def test_bundled_profile_directory(monkeypatch):
     kahypar = pytest.importorskip("kahypar")
     from flagquantum.simulation.tensor_network.planning.pathfinders.kahypar_profiles import (
@@ -68,6 +71,7 @@ def test_bundled_profile_directory(monkeypatch):
             assert f.read_text() == PROFILES[prefix + f.name]
 
 
+@pytest.mark.ftqc_reference
 def test_plot_attributes():
     pytest.importorskip("networkx")
     pytest.importorskip("matplotlib")

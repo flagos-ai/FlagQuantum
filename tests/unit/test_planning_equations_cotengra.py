@@ -4,6 +4,8 @@ import pytest
 
 from flagquantum.simulation.tensor_network import array_examples as ex
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize(
     "name,args,options",
@@ -15,6 +17,7 @@ from flagquantum.simulation.tensor_network import array_examples as ex
         ("lattice_equation", ((2, 3, 4),), dict(cyclic=(False, True, False))),
     ],
 )
+@pytest.mark.ftqc_reference
 def test_generators(name, args, options):
     ref = pytest.importorskip("cotengra.utils")
     np = pytest.importorskip("numpy")
@@ -45,6 +48,7 @@ def test_random_tree_and_json(tmp_path):
     )
 
 
+@pytest.mark.ftqc_reference
 def test_noninteger_graph_labels():
     nx = pytest.importorskip("networkx")
     graph = nx.path_graph(["left", "middle", "right"])

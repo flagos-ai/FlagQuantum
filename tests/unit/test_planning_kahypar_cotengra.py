@@ -14,6 +14,8 @@ from flagquantum.simulation.tensor_network.planning.pathfinders.compressed_greed
 )
 from flagquantum.simulation.tensor_network.planning.reconfigure import find_path
 
+pytestmark = pytest.mark.unit
+
 PROBLEM = (
     tuple((i, i + 1) for i in range(24)),
     (0, 24),
@@ -29,6 +31,7 @@ def reference(driver):
 
 @pytest.mark.parametrize("objective", ["cut", "km1"])
 @pytest.mark.parametrize("mode", ["direct", "recursive"])
+@pytest.mark.ftqc_reference
 def test_kahypar_partition(objective, mode):
     pytest.importorskip("kahypar")
     opts = dict(parts=3, seed=11, objective=objective, mode=mode, imbalance=0.1)
@@ -37,6 +40,7 @@ def test_kahypar_partition(objective, mode):
 
 
 @pytest.mark.parametrize("method", ["kahypar", "kahypar-balanced", "kahypar-agglom"])
+@pytest.mark.ftqc_reference
 def test_kahypar_trial(method):
     pytest.importorskip("kahypar")
     assert "kahypar" in AutoHQOptimizer().kwargs["methods"]
@@ -58,6 +62,7 @@ def test_kahypar_trial(method):
     assert len(tree.get_path()) == 23
 
 
+@pytest.mark.ftqc_reference
 def test_fixed_outputs_and_disconnected():
     pytest.importorskip("kahypar")
     membership = kahypar_subgraph_find_membership(

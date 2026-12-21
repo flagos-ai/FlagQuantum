@@ -6,6 +6,8 @@ import pytest
 
 from flagquantum.simulation.tensor_network import planning as tn
 
+pytestmark = pytest.mark.unit
+
 PROBLEM = (("ab", "bc", "cd", "de"), "ae", dict(a=2, b=3, c=2, d=4, e=3))
 PATH = ((0, 1), (0, 1), (0, 1))
 CONFIGS = [dict(a=i, e=j) for i, j in itertools.product(range(2), range(3))]
@@ -38,6 +40,7 @@ def test_stats(name):
     assert tree.copy().peak_size() == tree.peak_size()
 
 
+@pytest.mark.ftqc_reference
 def test_shared_intermediates(monkeypatch):
     pytest.importorskip("autoray")
     np = pytest.importorskip("numpy")
@@ -65,6 +68,7 @@ def test_shared_intermediates(monkeypatch):
         tree.exact_multi_stats([dict(a=3, e=0)])
 
 
+@pytest.mark.ftqc_reference
 def test_multi_search_and_reuse(tmp_path):
     pytest.importorskip("autoray")
     np = pytest.importorskip("numpy")
@@ -93,6 +97,7 @@ def test_multi_search_and_reuse(tmp_path):
         np.testing.assert_allclose(list(restored.contract_configs(arrays, CONFIGS)), 24)
 
 
+@pytest.mark.ftqc_reference
 def test_inner_variable_and_trace():
     pytest.importorskip("autoray")
     np = pytest.importorskip("numpy")
@@ -104,6 +109,7 @@ def test_inner_variable_and_trace():
     np.testing.assert_allclose(results, np.einsum("abb,ac->ac", *arrays))
 
 
+@pytest.mark.ftqc_reference
 def test_unary_and_complete_equation():
     pytest.importorskip("autoray")
     np = pytest.importorskip("numpy")

@@ -6,6 +6,8 @@ import pytest
 
 from flagquantum.simulation.tensor_network import planning
 
+pytestmark = [pytest.mark.integration, pytest.mark.ftqc_reference]
+
 pytest.importorskip("autoray")
 np = pytest.importorskip("numpy")
 ops = import_module("flagquantum.simulation.tensor_network.array_interface")

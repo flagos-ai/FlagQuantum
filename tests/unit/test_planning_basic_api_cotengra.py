@@ -10,6 +10,8 @@ from flagquantum.simulation.tensor_network.planning.pathfinders import (
     solvers as path_solvers,
 )
 
+pytestmark = pytest.mark.unit
+
 SIZES = dict.fromkeys("abcde", 2)
 
 

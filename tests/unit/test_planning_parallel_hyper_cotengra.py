@@ -8,6 +8,8 @@ import pytest
 from flagquantum.simulation.tensor_network import planning as tn
 from flagquantum.simulation.tensor_network.array_examples import rand_equation
 
+pytestmark = pytest.mark.unit
+
 q = rand_equation(10, 3, seed=875)
 problem = (q.inputs, q.output, q.size_dict)
 options = dict(

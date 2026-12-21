@@ -8,6 +8,8 @@ from flagquantum.simulation.tensor_network.planning.windowed import (
     ssa_path_to_bit_path,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def graph():
     edges = [

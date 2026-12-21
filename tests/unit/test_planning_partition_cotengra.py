@@ -14,6 +14,8 @@ from flagquantum.simulation.tensor_network.planning.pathfinders.labels import (
     labels_to_tree,
 )
 
+pytestmark = pytest.mark.unit
+
 INPUTS = tuple((i, i + 1) for i in range(24))
 PROBLEM = (INPUTS, (0, 24), {i: 2 + i % 4 for i in range(25)})
 

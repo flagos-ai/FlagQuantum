@@ -5,6 +5,8 @@ import pytest
 from flagquantum.simulation.tensor_network import planning as tn
 from flagquantum.simulation.tensor_network.array_examples import rand_equation
 
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+
 
 @pytest.mark.parametrize("library", ["optuna", "cmaes", "nevergrad", "skopt"])
 def test_real_feedback(library):

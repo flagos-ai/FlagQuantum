@@ -1,7 +1,11 @@
 """Composition and state transitions in native hyper search."""
 
+import pytest
+
 from flagquantum.simulation.tensor_network import planning as p
 from flagquantum.simulation.tensor_network.planning import hyper
+
+pytestmark = pytest.mark.unit
 
 ARGS = (("ab", "bc", "cd", "de", "ef"), "af", dict.fromkeys("abcdef", 2))
 

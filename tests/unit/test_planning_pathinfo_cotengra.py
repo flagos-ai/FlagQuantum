@@ -4,6 +4,8 @@ import pytest
 
 from flagquantum.simulation.tensor_network import planning as p
 
+pytestmark = pytest.mark.unit
+
 EQ = "ab,bc,cd,de->ae"
 SHAPES = ((2, 3), (3, 4), (4, 5), (5, 6))
 
@@ -20,6 +22,7 @@ SHAPES = ((2, 3), (3, 4), (4, 5), (5, 6))
         p.ReusableHyperOptimizer,
     ],
 )
+@pytest.mark.ftqc_reference
 def test_optimizer_and_path_info(factory):
     oe = pytest.importorskip("opt_einsum")
     np = pytest.importorskip("numpy")
@@ -50,6 +53,7 @@ def test_optimizer_and_path_info(factory):
     )
 
 
+@pytest.mark.ftqc_reference
 def test_upstream_pathinfo_slicing():
     oe = pytest.importorskip("opt_einsum")
     ref = pytest.importorskip("cotengra")

@@ -16,6 +16,8 @@ from flagquantum.simulation.tensor_network.planning.pathfinders.compressed_mcts 
     Node,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def problem(seed):
     pytest.importorskip("networkx")

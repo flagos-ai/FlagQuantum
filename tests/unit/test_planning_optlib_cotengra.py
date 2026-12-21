@@ -8,6 +8,8 @@ from flagquantum.simulation.tensor_network import planning as native
 from flagquantum.simulation.tensor_network.array_examples import rand_equation
 from flagquantum.simulation.tensor_network.planning import optlib
 
+pytestmark = pytest.mark.unit
+
 LIBS = ("sses", "neldermead", "neldermead-adapt", "sbplx")
 
 

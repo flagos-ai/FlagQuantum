@@ -7,6 +7,8 @@ import pytest
 
 from flagquantum.simulation.tensor_network import planning as tn
 
+pytestmark = pytest.mark.unit
+
 ARGS = (("ab", "bc", "cd"), "ad", dict(a=2, b=40, c=2, d=40))
 
 

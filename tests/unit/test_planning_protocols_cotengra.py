@@ -10,6 +10,8 @@ from flagquantum.simulation.tensor_network.planning import (
     utils,
 )
 
+pytestmark = pytest.mark.unit
+
 ARGS = (("ab", "bc", "cd"), "ad", dict.fromkeys("abcd", 2))
 
 

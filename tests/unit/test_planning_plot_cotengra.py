@@ -5,6 +5,8 @@ import pytest
 from flagquantum.simulation.tensor_network import array_examples as examples
 from flagquantum.simulation.tensor_network import planning
 
+pytestmark = [pytest.mark.unit, pytest.mark.ftqc_reference]
+
 
 @pytest.fixture
 def render():

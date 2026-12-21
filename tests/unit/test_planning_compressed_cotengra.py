@@ -6,6 +6,8 @@ import pytest
 
 from flagquantum.simulation.tensor_network import planning as native
 
+pytestmark = pytest.mark.unit
+
 
 def reference():
     ctg = pytest.importorskip("cotengra")

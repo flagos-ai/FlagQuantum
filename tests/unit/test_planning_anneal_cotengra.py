@@ -6,6 +6,8 @@ import pytest
 
 from flagquantum.simulation.tensor_network import planning as tn
 
+pytestmark = pytest.mark.unit
+
 
 def problem():
     edges = [

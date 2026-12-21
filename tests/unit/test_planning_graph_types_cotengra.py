@@ -6,6 +6,8 @@ import pytest
 
 from flagquantum.simulation.tensor_network.planning import BitSetInt
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("size", [511, 512, 513, 1025])
 @pytest.mark.parametrize("use_numpy", [False, True])

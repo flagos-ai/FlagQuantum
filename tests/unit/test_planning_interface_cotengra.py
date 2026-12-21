@@ -4,6 +4,8 @@ import pytest
 
 from flagquantum.simulation.tensor_network import planning as tn
 
+pytestmark = pytest.mark.unit
+
 SHAPES = ((2, 3), (3, 4), (4, 5))
 INPUTS = ("ab", "bc", "cd")
 

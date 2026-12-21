@@ -8,6 +8,8 @@ from flagquantum.simulation.tensor_network import planning as tn
 from flagquantum.simulation.tensor_network.array_examples import rand_equation
 from flagquantum.simulation.tensor_network.planning import hyper_defaults
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize(
     "options",
@@ -38,6 +40,7 @@ def test_defaults(options):
         assert tree.nslices >= 2
 
 
+@pytest.mark.ftqc_reference
 def test_uniform_progress_and_tables(capsys):
     pytest.importorskip("tqdm")
     pytest.importorskip("pandas")
