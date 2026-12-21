@@ -126,6 +126,83 @@ def _product_swaps(instructions: tuple[Instruction, ...], mps: MPSState) -> bool
     return True
 
 
+def _inactive_controls(
+    instructions: tuple[Instruction, ...], mps: MPSState
+) -> set[int]:
+    """Prove a whole product circuit consists of local gates, swaps and no-ops.
+
+    Only tiny boolean masks cross the device boundary. Reject the entire
+    plan before mutation if even one two-site gate lacks a proof.
+    """
+    if (
+        torch.is_grad_enabled()
+        or not _opt_in_environment_flag("FQ_MPS_STRUCTURAL_RANK")
+        or mps.config.cutoff != 0
+        or mps.device.type not in ("cpu", "cuda")
+        or mps.dtype not in (torch.complex64, torch.complex128)
+        or any(w != 1 for w in mps.bond_dims)
+    ):
+        return set()
+    matrices = []
+    remote = False
+    for gate in instructions:
+        if len(gate.wires) == 1 and not gate.metadata.get("is_channel"):
+            continue
+        if (
+            len(gate.wires) != 2
+            or gate.wires[0] == gate.wires[1]
+            or gate.name != "prebuilt"
+            or gate.metadata
+            or gate.params
+            or getattr(gate, "parameter_slots", ())
+            or type(gate.matrix) is not torch.Tensor
+            or gate.matrix.shape != (4, 4)
+            or gate.matrix.layout != torch.strided
+            or gate.matrix.dtype != mps.dtype
+            or gate.matrix.device != mps.device
+            or len(matrices) >= 1024
+        ):
+            return set()
+        remote |= abs(gate.wires[0] - gate.wires[1]) > 1
+        matrices.append(gate.matrix)
+    if not remote:
+        return set()
+    if mps.device.type == "cuda":
+        with torch.cuda.device(mps.device):
+            if torch.cuda.is_current_stream_capturing():
+                return set()
+
+    block = torch.stack(matrices)
+    eye = torch.eye(4, device=mps.device, dtype=mps.dtype)
+    swap = eye.view(2, 2, 4).transpose(0, 1).reshape(4, 4)
+    swaps = (block == swap).flatten(1).all(1)
+    # A zero on the first wire permits columns 0,1. On the second
+    # wire it permits columns 0,2. Test the full output of each column.
+    columns = (block == eye).all(1)
+    finite = torch.isfinite(block).flatten(1).all(1)
+    first = finite & columns[:, 0] & columns[:, 1]
+    second = finite & columns[:, 0] & columns[:, 2]
+    zero = (torch.stack(mps.tensors) == 0)[:, :, :, 1, :].flatten(1).all(1)
+    flags = torch.cat((zero, swaps, first, second)).tolist()
+    n, k = mps.n_qubits, len(matrices)
+    known = flags[:n]
+    skipped = set()
+    pos = n
+    for index, gate in enumerate(instructions):
+        if len(gate.wires) == 1:
+            known[gate.wires[0]] = False
+            continue
+        a, b = gate.wires
+        if flags[pos]:
+            known[a], known[b] = known[b], known[a]
+        elif (known[a] and flags[pos + k]) or (known[b] and flags[pos + 2 * k]):
+            skipped.add(index)
+        else:
+            return set()
+        pos += 1
+    return skipped
+
+
 def _packed_rotations(
     instructions: tuple[Instruction, ...],
     program: CompiledMPSProgram,
@@ -209,6 +286,11 @@ def run_local_mps(
         and controlled_fits(instructions, mps.config.max_bond, local=True)
     )
     product_swaps = not expand_controls and _product_swaps(instructions, mps)
+    inactive = (
+        _inactive_controls(instructions, mps)
+        if not expand_controls and not product_swaps
+        else set()
+    )
     # Narrow basis programs can also carry a rank-one storage proof.
     # Leave ordinary narrow rotation and entangling workloads unchanged.
     basis_controls = mps.device.type == "cpu" and (
@@ -269,8 +351,10 @@ def run_local_mps(
                 warned_dense_fallback = True
             mps.apply_instruction(instruction, parameter_bindings)
             continue
-        if product_swaps and len(instruction.wires) == 2:
+        if (product_swaps or inactive) and len(instruction.wires) == 2:
             for index in group:
+                if index in inactive:
+                    continue
                 a, b = instructions[index].wires
                 mps._validate_qubit(a)
                 mps._validate_qubit(b)

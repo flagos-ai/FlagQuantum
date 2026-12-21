@@ -87,9 +87,21 @@ batched states. The exchange creates no routing swaps or split records.
 The proof requires zero cutoff and disabled gradients. It checks native
 SWAP and carried `prebuilt` or `swap` matrices for exact equality on
 each execution, even when the instruction schedule is cached. This check
-synchronizes CUDA and is disabled during graph capture. A different
-pair operator, an unsupported instruction or a failed equality check
-keeps the whole circuit on the usual execution path.
+synchronizes CUDA and is disabled during graph capture. A second
+product proof handles mixed circuits with remote gates and at most 1024
+two-site operators, all carried as prebuilt matrices. For each site it
+checks whether the physical one slice is exactly zero in every batch
+entry. A single-site gate clears that fact and a SWAP exchanges the facts.
+If one operand is known zero, the full columns reachable under that
+constraint must equal the corresponding identity columns exactly. This
+preserves global phase. The proof skips such inactive gates only when
+every pair is either a verified SWAP or inactive. No partial plan is
+applied on failure. Only boolean masks are copied back to the host.
+
+For example, the fixed QFT benchmark starts in a computational basis
+state. Its controlled phases are inactive while the higher wires still
+hold zero. Changing the input can require the full routed execution.
+Measure both input regimes before extrapolating its performance.
 
 ## Guarded wide forward splits
 

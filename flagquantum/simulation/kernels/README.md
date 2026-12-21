@@ -1773,3 +1773,11 @@ The result is local evidence only.
 python -m benchmarks.mps_forward_audit --core core.json --stress stress.json \
   --core-baseline core-p14.json --stress-baseline stress-p14.json
 ```
+
+Add `--combined` to audit the pooled core and stress cases. Include
+`--long long.json --long-baseline long-base.json` for all 19 cases.
+The pooled audit requires the same physical device token, software versions,
+tuning flags and repeat count across every report, including baselines.
+Each suite must still pass separately. The output includes the slowest
+relative speedup, worst latency ratio and geometric mean with the largest
+speedup removed. Only the full set contributes to the pass decision.

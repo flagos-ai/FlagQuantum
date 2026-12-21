@@ -121,3 +121,39 @@ def test_long_suite_is_separate(report: dict[str, Any]) -> None:
     tuned["flags"] = {"FQ_MPS_BALANCED_SVD": "auto"}
     with pytest.raises(ValueError, match="flags"):
         audit(report, tuned, "long")
+
+
+def test_same_device_sensitivity(report: dict[str, Any]) -> None:
+    from benchmarks.mps_forward_audit import audit_suite_set
+    from benchmarks.mps_forward_parity import SUITE
+
+    report["device_token"] = "1" * 64
+    core = deepcopy(report)
+    rows = [
+        dict(deepcopy(report["results"][0]), case=asdict(c), gates=len(gates_for(c)))
+        for c in SUITE
+    ]
+    rows[0]["samples_ms"]["fq"] = [0.01] * 5
+    rows[0]["median_ms"]["fq"] = 0.01
+    rows[0]["speedup"] = 200
+    core.update(suite="core", results=rows, summary=summary(rows, SUITE))
+    pairs = dict(core=(core, deepcopy(core)), stress=(report, deepcopy(report)))
+    checked = audit_suite_set(pairs)
+    assert checked["passed"] and checked["cases"] == 16
+    assert checked["geomean_without_fastest"] == pytest.approx(2.0)
+    assert checked["fastest_case"] == SUITE[0].name
+    with pytest.raises(ValueError, match="core and stress"):
+        audit_suite_set(dict(core=pairs["core"]))
+    for key, value in [
+        ("device_token", "2" * 64),
+        ("flags", {"FQ_MPS_AUTO": "1"}),
+        ("device_token", None),
+    ]:
+        changed = deepcopy(pairs)
+        changed["stress"][1][key] = value
+        with pytest.raises(ValueError, match=key):
+            audit_suite_set(changed)
+    for samples in report["results"][0]["samples_ms"].values():
+        samples.append(samples[0])
+    with pytest.raises(ValueError, match="repeat counts"):
+        audit_suite_set(pairs)

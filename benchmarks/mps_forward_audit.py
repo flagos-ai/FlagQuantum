@@ -113,17 +113,80 @@ def audit(
     )
 
 
+def audit_suite_set(
+    pairs: dict[str, tuple[dict[str, Any], dict[str, Any]]],
+) -> dict[str, Any]:
+    """Validate a complete same-device cohort before pooling any timings."""
+    if set(pairs) not in ({"core", "stress"}, set(SUITES)):
+        raise ValueError("Expected core and stress with optional long")
+    reference = pairs["core"][0]
+    if not reference.get("device_token"):
+        raise ValueError("Missing device_token for combined evidence")
+    counts = set()
+    speeds = {}
+    changes = {}
+    verified = {}
+    for name, (current, baseline) in pairs.items():
+        for report in (current, baseline):
+            for key in (
+                "device_token",
+                "device",
+                "flags",
+                "torch_version",
+                "cuquantum_version",
+            ):
+                if report.get(key) != reference[key]:
+                    raise ValueError(f"Inconsistent combined {key}")
+        checked = audit(current, baseline, name)
+        verified[name] = checked["passed"]
+        changes.update(checked["regression"]["latency_ratio"])
+        for case, row, old in zip(
+            SUITES[name], current["results"], baseline["results"], strict=True
+        ):
+            counts.update((len(row["samples_ms"]["fq"]), len(old["samples_ms"]["fq"])))
+            speeds[case.name] = row["speedup"]
+    if len(counts) != 1:
+        raise ValueError("Inconsistent combined repeat counts")
+    best = max(speeds, key=speeds.__getitem__)
+    worst = min(speeds, key=speeds.__getitem__)
+    slowest_change = max(changes, key=changes.__getitem__)
+    mean = statistics.geometric_mean(speeds.values())
+    return dict(
+        passed=all(verified.values()) and mean >= 1.5,
+        cases=len(speeds),
+        repeats=counts.pop(),
+        geomean=mean,
+        fastest_case=best,
+        geomean_without_fastest=statistics.geometric_mean(
+            v for k, v in speeds.items() if k != best
+        ),
+        minimum_speedup=speeds[worst],
+        slowest_case=worst,
+        worst_regression_case=slowest_change,
+        max_latency_ratio=changes[slowest_change],
+        same_device_verified=True,
+        release_gate_allowed=False,
+        scalability_claim_allowed=False,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("core", "stress"):
         parser.add_argument("--" + name, type=Path, required=True)
         parser.add_argument("--" + name + "-baseline", type=Path, required=True)
+    parser.add_argument(
+        "--combined",
+        action="store_true",
+        help="Also audit the pooled same-device cohort and sensitivity to the largest speedup.",
+    )
     parser.add_argument("--long", type=Path)
     parser.add_argument("--long-baseline", type=Path)
     args = vars(parser.parse_args())
     if bool(args["long"]) != bool(args["long_baseline"]):
         parser.error("Supply both --long and --long-baseline")
     result: dict[str, Any] = {}
+    pairs = {}
     for name in SUITES:
         if args[name] is None:
             continue
@@ -131,6 +194,7 @@ def main() -> None:
             current = json.loads(args[name].read_text(encoding="utf-8"))
             baseline = json.loads(args[name + "_baseline"].read_text(encoding="utf-8"))
             result[name] = audit(current, baseline, name)
+            pairs[name] = (current, baseline)
         except (
             OSError,
             ValueError,
@@ -140,6 +204,13 @@ def main() -> None:
             OverflowError,
         ) as exc:
             result[name] = dict(passed=False, error=str(exc))
+    if args["combined"]:
+        try:
+            if len(pairs) != len(result):
+                raise ValueError("Incomplete combined evidence")
+            result["combined"] = audit_suite_set(pairs)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            result["combined"] = dict(passed=False, error=str(exc))
     print(json.dumps(result, indent=2, allow_nan=False))
     if not all(entry["passed"] for entry in result.values()):
         raise SystemExit(1)
