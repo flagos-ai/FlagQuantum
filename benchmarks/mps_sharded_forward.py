@@ -382,6 +382,14 @@ def _phase_durations(start: float, marks: list[tuple[str, float]]) -> dict[str, 
     return durations
 
 
+def _peak_allocated_bytes(device: torch.device) -> int:
+    # max_memory_allocated flattens every counter using a recursive closure.
+    # Its cycles can trigger GC inside a later timed forward. Read the same
+    # allocator field directly, preserving the empty-stats fallback.
+    stats = torch.cuda.memory_stats_as_nested_dict(device)
+    return int(stats.get("allocated_bytes", {}).get("all", {}).get("peak", 0))
+
+
 @torch.no_grad()
 def measure(
     case: Case,
@@ -506,7 +514,7 @@ def measure(
         mark("completion")
         elapsed = (marks[-1][1] - start) * 1000
         if iteration and device.type == "cuda":
-            peaks.append(torch.cuda.max_memory_allocated(device))
+            peaks.append(_peak_allocated_bytes(device))
         duration = torch.tensor(elapsed, device=device, dtype=torch.float64)
         dist.all_reduce(duration, op=dist.ReduceOp.MAX)
         if iteration:

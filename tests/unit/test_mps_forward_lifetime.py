@@ -8,6 +8,7 @@ import torch
 
 import flagquantum as fq
 import flagquantum.runtime.executors.mps.forward as forward
+from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.runtime.executors.mps import compiled_layers
 
 pytestmark = pytest.mark.unit
@@ -104,3 +105,41 @@ def test_cuda_memory_fields_use_platform_snapshot(monkeypatch) -> None:
         "reserved_memory_bytes": 20,
         "peak_allocated_memory_bytes": 30,
     }
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("threshold", [1.5, float("inf")])
+@torch.no_grad()
+def test_rank_product_sites_have_independent_batch_storage(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, threshold: float
+) -> None:
+    class InspectionCompleteError(Exception):
+        pass
+
+    def inspect_sites(state: forward.RankOwnedMPSState, **kwargs: object) -> None:
+        assert set(state.local_tensors) == {2, 3}
+        a, b = state.local_tensors[2], state.local_tensors[3]
+        expected = (
+            torch.tensor([1, 0], dtype=dtype).reshape(1, 1, 2, 1).expand(3, 1, 2, 1)
+        )
+        torch.testing.assert_close(a, expected)
+        assert a.is_contiguous() and b.is_contiguous()
+        a[1].zero_()
+        torch.testing.assert_close(a[0], expected[0])
+        torch.testing.assert_close(a[2], expected[2])
+        torch.testing.assert_close(b, expected)
+        raise InspectionCompleteError
+
+    monkeypatch.setattr(forward.dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(forward.dist, "get_world_size", lambda: 2)
+    monkeypatch.setattr(forward.dist, "get_rank", lambda: 1)
+    monkeypatch.setattr(forward.dist, "get_backend", lambda: "gloo")
+    monkeypatch.setattr(forward, "canonicalize_rank_owned_mps", inspect_sites)
+    ir = CircuitIR(4, (), metadata={"batch_size": 3})
+    with pytest.raises(InspectionCompleteError):
+        forward.execute_torch_distributed_mps_forward(
+            ir,
+            dtype=dtype,
+            site_ownership=((0, 1), (2, 3)),
+            rebalance_threshold=threshold,
+        )

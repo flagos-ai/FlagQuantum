@@ -8,7 +8,11 @@ import pytest
 import torch
 
 from benchmarks.mps_forward_parity import Case, dense, gates_for
-from benchmarks.mps_sharded_forward import ownership_check, routed
+from benchmarks.mps_sharded_forward import (
+    _peak_allocated_bytes,
+    ownership_check,
+    routed,
+)
 from flagquantum.simulation.mps.models import MPSConfig
 from flagquantum.simulation.mps.rank_local import apply_two_mps_tensors_with_info
 from flagquantum.simulation.mps.state import MPSState
@@ -543,3 +547,27 @@ def test_abba_runs_full_fixed_suite(monkeypatch, tmp_path, switch, direct, a, b)
     args.append("--" + direct)
     with pytest.raises(SystemExit):
         bench.main()
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_peak_uses_all_pool_allocated_bytes_without_flattening(
+    monkeypatch: pytest.MonkeyPatch, available: bool
+) -> None:
+    device = torch.device("cuda:3")
+
+    def stats(selected: torch.device) -> dict[str, object]:
+        assert selected == device
+        return (
+            {
+                "allocated_bytes": {
+                    "all": {"current": 42, "peak": 2**35},
+                    "large_pool": {"peak": 1024},
+                },
+                "reserved_bytes": {"all": {"peak": 2**36}},
+            }
+            if available
+            else {}
+        )
+
+    monkeypatch.setattr(torch.cuda, "memory_stats_as_nested_dict", stats)
+    assert _peak_allocated_bytes(device) == (2**35 if available else 0)

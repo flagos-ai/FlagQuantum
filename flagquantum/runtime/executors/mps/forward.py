@@ -212,17 +212,11 @@ def execute_torch_distributed_mps_forward(
     # per site in the measured region, while a comparison produces the same
     # amplitude on the device without staging anything through the host.
     zero_state = (torch.arange(2, device=resolved_device) == 0).to(resolved_dtype)
-    local_tensors = {}
-    if singleton:
-        template = zero_state.reshape(1, 1, 2, 1).expand(bsz, 1, 2, 1)
-        local_tensors = {wire: template.clone() for wire in ownership[rank]}
-    else:
-        for wire in ownership[rank]:
-            tensor = torch.zeros(
-                (bsz, 1, 2, 1), dtype=resolved_dtype, device=resolved_device
-            )
-            tensor[:, :, 0, :] = zero_state[0]
-            local_tensors[wire] = tensor
+    # Clone the same product site once per wire. Each site needs independent
+    # storage, including across batch rows and in rebalanced executions.
+    template = zero_state.reshape(1, 1, 2, 1).expand(bsz, 1, 2, 1)
+    local_tensors = {wire: template.clone() for wire in ownership[rank]}
+    del template, zero_state
     limited = limit_shard_projection(ir.n_wires, max_bond)
     state = RankOwnedMPSState(
         n_qubits=ir.n_wires,
@@ -331,7 +325,6 @@ def execute_torch_distributed_mps_forward(
     boundary_count = remote_boundaries
     bucket_end = -1
     indices = local_indices if fixed_owners is not None else range(len(ir.instructions))
-    local_owner = {rank}
     if phase_observer is not None:
         phase_observer("setup")
     refine_start = exchange.refine_start if exchange is not None else None
@@ -373,15 +366,19 @@ def execute_torch_distributed_mps_forward(
             )
             layer_sequence += 1
         wires = instruction.wires
+        # Validation guarantees one or two wires. Preserve the first owner
+        # for local work and avoid allocating a set per instruction.
         if singleton:
-            owners = local_owner
+            owner = rank
+            boundary = False
         elif fixed_owners is not None:
-            owners = {fixed_owners[wire] for wire in wires}
+            owner = fixed_owners[wires[0]]
+            boundary = len(wires) == 2 and owner != fixed_owners[wires[1]]
         else:
-            owners = {_owner(state.ownership, wire) for wire in wires}
+            owner = _owner(state.ownership, wires[0])
+            boundary = len(wires) == 2 and owner != _owner(state.ownership, wires[1])
         if expand_controls and len(wires) == 2:
             left = min(wires)
-            boundary = len(owners) == 2
             boundary_count += int(boundary)
             local_count += int(not boundary)
             diagonal = None
@@ -414,8 +411,8 @@ def execute_torch_distributed_mps_forward(
             continue
         if (
             buckets
-            and rank in owners
-            and len(owners) == 1
+            and owner == rank
+            and not boundary
             and not precomputed
             and instruction_index > bucket_end
         ):
@@ -423,7 +420,7 @@ def execute_torch_distributed_mps_forward(
                 ir.instructions, instruction_index, state, precomputed
             )
         if len(wires) == 1:
-            if rank in owners:
+            if rank == owner:
                 if instruction_index in precomputed:
                     cached_output = precomputed.pop(instruction_index)
                     if len(cached_output) != 1:
@@ -443,8 +440,7 @@ def execute_torch_distributed_mps_forward(
                     )
                 state.local_tensors[wires[0]] = outputs[0]
                 local_count += 1
-        elif len(owners) == 1:
-            owner = next(iter(owners))
+        elif not boundary:
             if rank == owner:
                 left = min(wires)
                 if instruction_index in precomputed:
@@ -475,7 +471,7 @@ def execute_torch_distributed_mps_forward(
                 state.local_tensors[left] = updated_left
                 state.local_tensors[left + 1] = updated_right
                 local_truncation_records.append(
-                    {**dict(split_info), "bond": left, "source": "rank_local_gate"}
+                    {**split_info, "bond": left, "source": "rank_local_gate"}
                 )
                 local_count += 1
         else:
