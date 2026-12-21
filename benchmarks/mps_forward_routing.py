@@ -43,6 +43,7 @@ _OPTIONAL_MODES = (
     "refine_projection",
     "narrow_jacobi",
     "controlled_projection",
+    "fast_sweep",
     "gram_graphs",
     "full_balance",
     "chain_graphs",

@@ -644,6 +644,7 @@ def measure(
             controlled_projection=_opt_in_environment_flag(
                 "FQ_MPS_CONTROLLED_PROJECTION"
             ),
+            fast_sweep=_opt_in_environment_flag("FQ_MPS_FAST_SWEEP"),
             gram_graphs=_opt_in_environment_flag("FQ_MPS_GRAM_GRAPHS"),
             full_balance=_opt_in_environment_flag("FQ_MPS_FULL_BALANCE"),
             shard_svd_stats=_opt_in_environment_flag("FQ_MPS_SHARD_SVD_STATS"),
@@ -756,6 +757,16 @@ def main() -> None:
         "--controlled-projection",
         action="store_true",
         help="Try smaller solves on control-diagonal gates at bond 32.",
+    )
+    selection.add_argument(
+        "--compare-fast-sweep",
+        action="store_true",
+        help="Compare standard and batched inward sweeps on the fixed suite.",
+    )
+    parser.add_argument(
+        "--fast-sweep",
+        action="store_true",
+        help="Batch prefix factorizations and pass square edges inward.",
     )
     selection.add_argument(
         "--compare-gram-graphs",
@@ -907,6 +918,7 @@ def main() -> None:
             "full",
             "compact",
         ),
+        (args.compare_fast_sweep, "fast_sweep", "serial", "prefix"),
         (args.compare_gram_graphs, "gram_graphs", "eager", "captured"),
         (args.compare_full_balance, "full_balance", "gap", "balance"),
         (args.compare_fused_report, "fused_report", "separate", "fused"),
@@ -1011,6 +1023,10 @@ def main() -> None:
         if not args.streams:
             parser.error("--controlled-projection requires --streams")
         os.environ["FQ_MPS_CONTROLLED_PROJECTION"] = "1"
+    if (args.fast_sweep or args.compare_fast_sweep) and not args.chain_graphs:
+        parser.error("Fast sweep requires --chain-graphs")
+    if args.fast_sweep:
+        os.environ["FQ_MPS_FAST_SWEEP"] = "1"
     if args.gram_graphs:
         if not args.streams:
             parser.error("--gram-graphs requires --streams")
@@ -1096,6 +1112,8 @@ def main() -> None:
                     modes["narrow_jacobi"] = True
                 if args.controlled_projection:
                     modes["controlled_projection"] = True
+                if args.fast_sweep:
+                    modes["fast_sweep"] = True
                 if args.gram_graphs:
                     modes["gram_graphs"] = True
                 if args.full_balance:

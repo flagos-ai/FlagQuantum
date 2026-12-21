@@ -420,6 +420,7 @@ def test_fused_reports_require_shared_planned_exchange(mode):
         "full_balance",
         "narrow_jacobi",
         "controlled_projection",
+        "fast_sweep",
         "gram_graphs",
         "refine_projection",
     ],

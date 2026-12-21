@@ -36,6 +36,7 @@ _SETTINGS = (
     "refine_projection",
     "narrow_jacobi",
     "controlled_projection",
+    "fast_sweep",
     "gram_graphs",
     "full_balance",
     "structural_rank",
@@ -73,6 +74,7 @@ def paired_regression(
     compare_refine_projection: bool = False,
     compare_narrow_jacobi: bool = False,
     compare_controlled_projection: bool = False,
+    compare_fast_sweep: bool = False,
     compare_gram_graphs: bool = False,
     compare_full_balance: bool = False,
 ) -> Row:
@@ -89,6 +91,7 @@ def paired_regression(
             ("refine_projection", compare_refine_projection),
             ("narrow_jacobi", compare_narrow_jacobi),
             ("controlled_projection", compare_controlled_projection),
+            ("fast_sweep", compare_fast_sweep),
             ("gram_graphs", compare_gram_graphs),
             ("full_balance", compare_full_balance),
         )
@@ -164,6 +167,7 @@ def main() -> None:
     parser.add_argument("--compare-refine-projection", action="store_true")
     parser.add_argument("--compare-narrow-jacobi", action="store_true")
     parser.add_argument("--compare-controlled-projection", action="store_true")
+    parser.add_argument("--compare-fast-sweep", action="store_true")
     parser.add_argument("--compare-gram-graphs", action="store_true")
     parser.add_argument("--compare-full-balance", action="store_true")
     args = parser.parse_args()
@@ -178,6 +182,7 @@ def main() -> None:
         compare_refine_projection=args.compare_refine_projection,
         compare_narrow_jacobi=args.compare_narrow_jacobi,
         compare_controlled_projection=args.compare_controlled_projection,
+        compare_fast_sweep=args.compare_fast_sweep,
         compare_gram_graphs=args.compare_gram_graphs,
         compare_full_balance=args.compare_full_balance,
     )

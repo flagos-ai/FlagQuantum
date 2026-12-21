@@ -159,12 +159,26 @@ internal solver and validation buffers. Disable grouping with
 For repeated CUDA forward passes, `--chain-graphs` enables
 `FQ_MPS_CHAIN_GRAPHS=1` with `--streams --inward --planned-exchange`.
 Only eligible groups on the default stream replay. Each host thread caches
-up to eight graphs keyed by device, group length and sweep direction.
+up to eight graphs keyed by device, group length, sweep direction and
+choice of factorization strategy.
 Other groups use the existing checked solve. The first call warms up and
 captures the solve on a side stream. Each replay refreshes the input
 storage and checks the current result before copying both outputs.
 The site and transfer tensors returned to the caller never alias graph
 storage. Failed numerical checks keep the existing QR fallback.
+
+The experimental `--fast-sweep` option requires `--chain-graphs`.
+It sets `FQ_MPS_FAST_SWEEP=1` for a planned inward forward pass.
+For a square unfolding of order at most 64 with one complex64 sample,
+the owner keeps the identity isometry and sends or absorbs the unfolding
+itself. This transfer can be dense. The gauge changes but the bond size,
+transfer shape, peer and message order are unchanged. For eligible
+equal-width groups the graph uses batched prefix Cholesky QR. Groups
+outside the replay cache keep the existing checked solve. Both changes
+are disabled by default. Use `--compare-fast-sweep` with the fixed suite,
+CUDA, `--check-cuquantum` and at least five repeats to alternate the
+two policies. The `fast_sweep` field records the request, including
+circuits that never reach an eligible site.
 
 The benchmark reports the requested mode as `chain_graphs` and counts
 graph submissions (including rejected groups) in each rank's

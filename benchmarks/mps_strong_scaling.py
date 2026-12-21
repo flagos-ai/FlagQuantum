@@ -383,6 +383,13 @@ def _check(
         or (controlled_projection and (cpu_diagnostic or not row.get("shard_streams")))
     ):
         raise ValueError("Mismatched or unsupported controlled_projection")
+    fast_sweep = row.get("fast_sweep", False)
+    if (
+        type(fast_sweep) is not bool
+        or fast_sweep is not baseline.get("fast_sweep", False)
+        or (fast_sweep and (cpu_diagnostic or not row.get("chain_graphs")))
+    ):
+        raise ValueError("Mismatched or unsupported fast_sweep")
     gram_graphs = row.get("gram_graphs", False)
     if (
         type(gram_graphs) is not bool
@@ -650,6 +657,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "refine_projection",
         "narrow_jacobi",
         "controlled_projection",
+        "fast_sweep",
         "gram_graphs",
         "full_balance",
         "chain_graphs",

@@ -9,7 +9,12 @@ from typing import TYPE_CHECKING, Any
 import torch
 import torch.distributed as dist
 
-from ....simulation.mps.canonical_chain import chain_enabled, try_canonical_chain
+from ....simulation.mps.canonical_chain import (
+    chain_enabled,
+    fast_sweep_enabled,
+    square_transfer,
+    try_canonical_chain,
+)
 from ....simulation.mps.canonicalization import (
     absorb_left_canonical_transfer,
     absorb_right_canonical_transfer,
@@ -128,8 +133,16 @@ def _steps(
         for wire in wires:
             yield wire, None, 0
         return
+    fast = fast_sweep_enabled()
     offset = 0
     while offset < len(wires):
+        first = wires[offset]
+        if fast and first in local:
+            ready = square_transfer(local[first], right=wires.step < 0)
+            if ready is not None:
+                yield first, ready, 0
+                offset += 1
+                continue
         run = []
         for wire in wires[offset : offset + 8]:
             if wire not in local or local[wire].shape != (1, 64, 2, 64):

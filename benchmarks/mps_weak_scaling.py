@@ -152,6 +152,7 @@ def weak_series(
                     refine_projection=row.get("refine_projection", False),
                     narrow_jacobi=row.get("narrow_jacobi", False),
                     controlled_projection=row.get("controlled_projection", False),
+                    fast_sweep=row.get("fast_sweep", False),
                     gram_graphs=row.get("gram_graphs", False),
                     full_balance=row.get("full_balance", False),
                     partial_projection=row.get("partial_projection", False),

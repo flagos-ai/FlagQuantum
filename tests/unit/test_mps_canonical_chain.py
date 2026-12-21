@@ -196,3 +196,92 @@ def test_chain_cache_is_thread_local_and_bounded(
     result = chain._replay(sites, False)
     assert result is not None and chain.chain_replays() == 7
     assert len(cache.entries) == 8
+
+
+@pytest.mark.parametrize("right", [False, True])
+@pytest.mark.parametrize("length", [2, 5, 8])
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@torch.no_grad()
+def test_prefix_chain_matches_qr(right, length, device):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("requires CUDA")
+    gen = torch.Generator().manual_seed(58)
+    sites = [
+        (torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=gen) / 12)
+        .to(device)
+        .conj()
+        for _ in range(length)
+    ]
+    valid, out, last = chain._prefix_chain(sites, right=right)
+    assert valid
+    transfer = None
+    for x, y in zip(sites, out.split(1), strict=True):
+        a = x.cdouble()
+        if right:
+            if transfer is not None:
+                a = absorb_right_canonical_transfer(a, transfer)
+            transfer, ref = factor_right_canonical_site(a)
+        else:
+            if transfer is not None:
+                a = absorb_left_canonical_transfer(transfer, a)
+            ref, transfer = factor_left_canonical_site(a)
+        torch.testing.assert_close(y.cdouble(), ref, atol=1e-6, rtol=1e-5)
+    torch.testing.assert_close(last.cdouble(), transfer, atol=1e-6, rtol=1e-5)
+
+
+@pytest.mark.parametrize("right", [False, True])
+@torch.no_grad()
+def test_square_transfer_and_singular_chain(right):
+    site = torch.randn(1, 4, 2, 8, dtype=torch.complex64).conj()
+    if right:
+        site = site.transpose(1, 3)
+    for a in (site, site * 0):
+        result = chain.square_transfer(a, right=right)
+        assert result is not None
+        q, r = result
+        assert not r.is_conj() and r.is_contiguous()
+        torch.testing.assert_close(q.reshape(8, 8), torch.eye(8, dtype=a.dtype))
+        actual = (
+            absorb_left_canonical_transfer(r, q)
+            if right
+            else absorb_right_canonical_transfer(q, r)
+        )
+        torch.testing.assert_close(actual, a, atol=0, rtol=0)
+    assert chain.square_transfer(site, right=not right) is None
+    assert chain.square_transfer(site.cdouble(), right=right) is None
+    assert chain.square_transfer(site.detach().requires_grad_(), right=right) is None
+    x = torch.randn(1, 8, 2, 8, dtype=torch.complex64)
+    for value in (float("inf"), float("nan"), 0.0):
+        assert not chain._prefix_chain(
+            [x, torch.full_like(x, value), x], right=right
+        ).valid
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("right", [False, True])
+@torch.no_grad()
+def test_prefix_graph_switch_and_rejection(right, monkeypatch):
+    monkeypatch.setenv("FQ_MPS_SHARD_STREAMS", "1")
+    monkeypatch.setenv("FQ_MPS_CHAIN_GRAPHS", "1")
+    cache = chain._ChainCache()
+    monkeypatch.setattr(chain, "_cache", cache)
+    xs = [
+        torch.randn(1, 64, 2, 64, dtype=torch.complex64, device="cuda") / 12
+        for _ in range(3)
+    ]
+    monkeypatch.setenv("FQ_MPS_FAST_SWEEP", "0")
+    assert chain.try_canonical_chain(xs, right=right) is not None
+    monkeypatch.setenv("FQ_MPS_FAST_SWEEP", "1")
+    prior = chain.try_canonical_chain(xs, right=right)
+    assert prior is not None and len(cache.entries) == 2
+    copies = [x.clone() for x in (*prior[0], prior[1])]
+    for value in (float("nan"), float("inf"), 0.0):
+        assert (
+            chain.try_canonical_chain(
+                [xs[0], torch.full_like(xs[1], value), xs[2]], right=right
+            )
+            is None
+        )
+    assert chain.try_canonical_chain([x * 2 for x in xs], right=right) is not None
+    for before, after in zip(copies, (*prior[0], prior[1]), strict=True):
+        torch.testing.assert_close(after, before, atol=0, rtol=0)

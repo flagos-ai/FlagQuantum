@@ -432,6 +432,7 @@ def test_outward_splits_keep_at_least_three_interior_sites(world, n, expected):
         ("refine-projection", "refine-projection", "double", "refined"),
         ("narrow-jacobi", "narrow-jacobi", "standard", "narrow"),
         ("controlled-projection", "controlled-projection", "full", "compact"),
+        ("fast-sweep", "fast-sweep", "serial", "prefix"),
         ("gram-graphs", "gram-graphs", "eager", "captured"),
         ("full-balance", "full-balance", "gap", "balance"),
     ],
@@ -454,6 +455,7 @@ def test_abba_runs_full_fixed_suite(monkeypatch, tmp_path, switch, direct, a, b)
             refine_projection=env.get("FQ_MPS_REFINE_PROJECTION") == "1",
             narrow_jacobi=env.get("FQ_MPS_NARROW_JACOBI") == "1",
             controlled_projection=env.get("FQ_MPS_CONTROLLED_PROJECTION") == "1",
+            fast_sweep=env.get("FQ_MPS_FAST_SWEEP") == "1",
             gram_graphs=env.get("FQ_MPS_GRAM_GRAPHS") == "1",
             full_balance=env.get("FQ_MPS_FULL_BALANCE") == "1",
             fused_report=env.get("FQ_MPS_FUSED_REPORT") == "1",
@@ -486,6 +488,10 @@ def test_abba_runs_full_fixed_suite(monkeypatch, tmp_path, switch, direct, a, b)
         "5",
     ]
     monkeypatch.setattr("sys.argv", args)
+    if switch == "fast-sweep":
+        with pytest.raises(SystemExit):
+            bench.main()
+        args.extend(["--chain-graphs", "--inward"])
     bench.main()
     rows = json.loads(out.read_text())
     assert [r["name"] for r in rows] == [c.name for c in CASES]

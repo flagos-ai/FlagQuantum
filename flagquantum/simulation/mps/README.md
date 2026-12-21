@@ -247,3 +247,23 @@ correction computes the Rayleigh gaps, safety mask and complex entries
 in one Triton launch. The projected matrices and the acceptance checks
 still use complex128 arithmetic.
 These local checks do not bound accumulated circuit error.
+
+### Experimental prefix factorization for the inward sweep
+
+`FQ_MPS_FAST_SWEEP=1` with chain graphs enabled changes the local
+canonicalization of a planned, no-gradient CUDA forward pass. A square
+site unfolding can use an identity isometry and pass its entire matrix
+to the next site. This does not require an inverse, even at deficient
+rank. The standard positive-diagonal QR helpers remain unchanged.
+
+For runs of two to eight full-width sites, let A be the current site
+unfolded with physical index on the row axis and G the previous transfer's
+Gram matrix. The next metric is Aᴴ (G ⊗ I₂) A. With G initially equal
+to the identity, all metrics can be formed before one batched Cholesky
+factorization. The right sweep exchanges the two bond axes first.
+The triangular factors remain complex128 until the solve finishes.
+The code checks the isometries and each local reconstruction with both
+incoming and outgoing transfers rounded to complex64. A failed
+factorization, nonfinite metric, orthogonality defect at least 1e-9 or
+relative squared reconstruction error above 1e-12 rejects the entire
+run. The caller retains the original sites for QR fallback.

@@ -69,6 +69,97 @@ def _solve_chain(sites: list[torch.Tensor], *, right: bool) -> _Outputs:
     return _Outputs(valid, canonical.reshape(-1, n, 2, n), last.mT if right else last)
 
 
+def _prefix_chain(sites: list[torch.Tensor], *, right: bool) -> _Outputs:
+    """Propagate prefix metrics and factor all of them in one batch."""
+    n = sites[0].shape[1]
+    batch = torch.cat(sites)
+    if right:
+        batch = batch.transpose(1, 3).contiguous()
+    x = batch.cdouble()
+    # If R is the previous triangular transfer, the next Gram matrix is
+    # A^H (R^H R tensor I) A. Propagating just R^H R removes Cholesky
+    # from the sequential dependency between sites. Swap the virtual axes
+    # for the right sweep and undo the same row permutation on output.
+    metric: list[torch.Tensor] = []
+    for site in x.unbind():
+        a = site.reshape(2 * n, n)
+        weighted = (
+            (metric[-1] @ site.reshape(n, 2 * n)).reshape(2 * n, n) if metric else a
+        )
+        metric.append(a.mH @ weighted)
+    grams = torch.stack(metric)
+    eye = torch.eye(n, device=x.device, dtype=x.dtype)
+    finite = torch.isfinite(torch.view_as_real(grams)).all()
+    factors, info = torch.linalg.cholesky_ex(
+        torch.where(finite, grams, eye), upper=True
+    )
+    ok = finite & (info == 0).all()
+    upper = torch.where(ok, factors, eye)
+    inputs = torch.cat(
+        (x[:1], (upper[:-1] @ x[1:].reshape(-1, n, 2 * n)).reshape(-1, n, 2, n))
+    ).reshape(-1, 2 * n, n)
+    q = torch.linalg.solve_triangular(
+        upper, torch.nan_to_num(inputs, posinf=0.0, neginf=0.0), upper=True, left=False
+    )
+    defect = (q.mH @ q - eye).abs().amax()
+    out = q.cfloat()
+    transfers = upper.cfloat()
+    # The internal solves use unrounded transfers. Verify the local
+    # identities again with the actual storage precision of both factors.
+    rounded = torch.cat(
+        (
+            x[:1],
+            (transfers[:-1].cdouble() @ x[1:].reshape(-1, n, 2 * n)).reshape(
+                -1, n, 2, n
+            ),
+        )
+    ).reshape(-1, 2 * n, n)
+    residual = out.cdouble() @ transfers.cdouble() - rounded
+    error = torch.view_as_real(residual).square().sum((1, 2, 3))
+    energy = torch.view_as_real(rounded).square().sum((1, 2, 3))
+    valid = (
+        ok
+        & (defect < 1e-9)
+        & torch.isfinite(energy).all()
+        & (error <= 1e-12 * energy).all()
+    )
+    canonical = out.reshape(-1, n, 2, n)
+    last = transfers[-1:].clone()
+    return _Outputs(
+        valid,
+        canonical.transpose(1, 3) if right else canonical,
+        last.mT if right else last,
+    )
+
+
+def fast_sweep_enabled() -> bool:
+    return _opt_in_environment_flag("FQ_MPS_FAST_SWEEP") and _opt_in_environment_flag(
+        "FQ_MPS_CHAIN_GRAPHS"
+    )
+
+
+def square_transfer(
+    site: torch.Tensor, *, right: bool
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    """Keep an identity isometry and pass the square unfolding inward."""
+    if (
+        site.ndim != 4
+        or site.shape[0] != 1
+        or site.shape[2] != 2
+        or site.requires_grad
+        or site.dtype != torch.complex64
+    ):
+        return None
+    size = site.shape[1] if right else site.shape[-1]
+    if not 2 <= size <= 64 or site.numel() != size * size:
+        return None
+    # A = I A on the left and A = A I on the right, including rank
+    # deficient A. No inversion or change of bond dimension is needed.
+    identity = torch.eye(size, device=site.device, dtype=site.dtype)
+    transfer = site.reshape(1, size, size).resolve_conj().resolve_neg().contiguous()
+    return identity.reshape_as(site), transfer
+
+
 def _factor_chain(
     sites: list[torch.Tensor], *, right: bool
 ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
@@ -88,7 +179,7 @@ class _ChainCache(local):
     """Use private storage per host thread, shared only on the default stream."""
 
     def __init__(self) -> None:
-        self.entries: dict[tuple[torch.device, int, bool], _Entry] = {}
+        self.entries: dict[tuple[torch.device, int, bool, bool], _Entry] = {}
         self.streams: dict[torch.device, torch.cuda.Stream] = {}
         self.replays = 0
 
@@ -101,7 +192,7 @@ def chain_replays() -> int:
     return _cache.replays
 
 
-def _capture(sites: list[torch.Tensor], right: bool) -> _Entry:
+def _capture(sites: list[torch.Tensor], right: bool, fast: bool) -> _Entry:
     device = sites[0].device
     stream = _cache.streams.get(device)
     if stream is None:
@@ -115,11 +206,12 @@ def _capture(sites: list[torch.Tensor], right: bool) -> _Entry:
         for site in frozen:
             site.record_stream(stream)
         # Warm the libraries on this stream without waiting on NCCL peers.
-        _solve_chain(frozen, right=right)
+        solve = _prefix_chain if fast else _solve_chain
+        solve(frozen, right=right)
         graph = torch.cuda.CUDAGraph()
         graph.capture_begin(capture_error_mode="thread_local")
         try:
-            outputs = _solve_chain(frozen, right=right)
+            outputs = solve(frozen, right=right)
         finally:
             graph.capture_end()
     caller.wait_stream(stream)
@@ -129,12 +221,13 @@ def _capture(sites: list[torch.Tensor], right: bool) -> _Entry:
 def _replay(
     sites: list[torch.Tensor], right: bool
 ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
-    key = (sites[0].device, len(sites), right)
+    fast = fast_sweep_enabled()
+    key = (sites[0].device, len(sites), right, fast)
     entry = _cache.entries.get(key)
     if entry is None:
         if len(_cache.entries) >= 8:
             return _factor_chain(sites, right=right)
-        entry = _capture(sites, right)
+        entry = _capture(sites, right, fast)
         _cache.entries[key] = entry
     else:
         for dst, src in zip(entry.inputs, sites, strict=True):
