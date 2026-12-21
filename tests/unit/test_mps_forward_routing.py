@@ -67,6 +67,7 @@ def reports(monkeypatch):
         {"planned_exchange": True},
         {"stream_ordered": True},
         {"direct_p2p": True},
+        {"bucket_graphs": True},
         {"linked_projection": True},
         {"shard_svd_stats": True},
         {"stagger_cuts": True},

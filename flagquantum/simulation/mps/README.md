@@ -250,6 +250,25 @@ comparison prerequisites above. The four blocks are labeled `individual`,
 `grouped`, `grouped`, `individual`. Policy metadata describes the
 requested mode even if the circuit has no eligible groups.
 
+### Replaying small Jacobi buckets
+
+Enable `--bucket-graphs` with `--streams` to capture a contraction, gate
+application and Triton Jacobi split for two to five independent ordered
+pairs of equal shape. This sets `FQ_MPS_BUCKET_GRAPHS=1`. The option is
+off by default. Use `--compare-bucket-graphs` for the eager and captured
+four-block comparison with cuQuantum checks.
+
+The sharded path requires a single complex64 sample, zero cutoff, a
+positive cap up to 64, GESVD policy, no gradients and the default CUDA
+stream outside capture. The outer bonds are at most 16, the middle
+bond is at most 64 and at least one of the three is smaller than 16.
+Each thread holds up to 24 graphs keyed by device, pair count, bond
+sizes, retained rank and number of operators. Inputs refresh on every
+replay. A truncated split reports its gap and discarded weight. A full
+split reports zero discarded weight. All Jacobi diagnostics must pass
+before any factors are copied out. An invalid batch or an uncached
+signature beyond the limit uses the existing eager path.
+
 ### Narrow edge splits on sharded forwards
 
 With shard streams enabled, `FQ_MPS_NARROW_JACOBI=1` tries a four-warp

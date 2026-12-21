@@ -57,7 +57,15 @@ def _jacobi_launcher() -> _Jacobi:
 
 
 _BucketSplit = tuple[torch.Tensor, torch.Tensor, list[tuple[float, float]]]
-_BucketJacobi = Callable[[torch.Tensor, int], _BucketSplit | None]
+
+
+class _BucketJacobi(Protocol):
+    @overload
+    def __call__(self, x: torch.Tensor, rank: int) -> _BucketSplit | None: ...
+    @overload
+    def __call__(
+        self, x: torch.Tensor, rank: int, *, device_report: Literal[True]
+    ) -> _DeviceSplit | None: ...
 
 
 @lru_cache(maxsize=1)

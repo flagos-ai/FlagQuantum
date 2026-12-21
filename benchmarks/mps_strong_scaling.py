@@ -455,6 +455,13 @@ def _check(
         or (compact_gates and (cpu_diagnostic or not row.get("controlled_projection")))
     ):
         raise ValueError("Mismatched or unsupported compact_gates")
+    bucket_graphs = row.get("bucket_graphs", False)
+    if (
+        type(bucket_graphs) is not bool
+        or bucket_graphs is not baseline.get("bucket_graphs", False)
+        or (bucket_graphs and (cpu_diagnostic or not row.get("shard_streams")))
+    ):
+        raise ValueError("Mismatched or unsupported bucket_graphs")
     edge_graphs = row.get("edge_graphs", False)
     if (
         type(edge_graphs) is not bool
@@ -742,6 +749,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "compact_gates",
         "edge_graphs",
         "edge_layers",
+        "bucket_graphs",
         "linked_projection",
         "direct_p2p",
         "gram_graphs",

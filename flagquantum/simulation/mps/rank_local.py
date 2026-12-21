@@ -12,6 +12,7 @@ from flagquantum.core.ir.circuit import Instruction
 
 from ..gate_matrix import gate_matrix
 from ..kernels.dispatch import _opt_in_environment_flag
+from .bucket_graph import replay_bucket
 from .controlled_projection import try_controlled_projection
 from .edge_graph import try_edge_graph
 from .factorization import _split_pair_matrix, _split_pair_matrix_bucket
@@ -108,6 +109,10 @@ def _apply_rank_bucket(
     right = torch.cat([pair[1] for pair in sites])
     count, rows, _, bond = left.shape
     cols = right.shape[-1]
+    if max(rows, cols) <= 16 and _opt_in_environment_flag("FQ_MPS_BUCKET_GRAPHS"):
+        replay = replay_bucket(left, right, gates, config, _contract_shard_pair)
+        if replay is not None:
+            return replay
     if rows == cols == 2 * bond and rows in (16, 32, 64):
         compact = try_controlled_projection(left, right, gates, config)
         if compact is not None:

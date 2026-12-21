@@ -187,7 +187,9 @@ def balanced_jacobi(
 _Bucket = tuple[torch.Tensor, torch.Tensor, list[tuple[float, float]]]
 
 
-def balanced_jacobi_bucket(x: torch.Tensor, rank: int) -> _Bucket | None:
+def balanced_jacobi_bucket(
+    x: torch.Tensor, rank: int, *, device_report: bool = False
+) -> _Bucket | _DeviceSplit | None:
     """Split independent bonds of one circuit, rejecting the entire bucket on failure."""
     if (
         not x.is_cuda
@@ -200,6 +202,9 @@ def balanced_jacobi_bucket(x: torch.Tensor, rank: int) -> _Bucket | None:
         or max(x.shape[-2:]) > 64
     ):
         return None
+    # Graph callers must validate every report row before using the outputs.
+    if device_report:
+        return _launch_device(x, rank)
     return _launch(x, rank)
 
 
