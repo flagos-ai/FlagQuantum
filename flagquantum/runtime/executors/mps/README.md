@@ -997,10 +997,31 @@ Changing gates still changes the executed matrices. Unsupported topology,
 dynamic ownership, compilation, gradient recording, nonzero cutoff,
 more than 65,536 instructions or more than 16,384 sites use normal planning.
 
-The scope retains no IR, matrix, numerical state, truncation decision or
+By default the scope retains no IR, matrix, numerical state, truncation decision or
 communication result. Each iteration allocates a fresh product state,
 performs all updates and exchanges, and computes current metrics. For a
 fixed supported block expect one `schedule_builds` and one `schedule_hits`
 per timed sample on each rank. Two zero counters indicate fallback. The
 strong scaling auditor rejects different modes across sizes and inconsistent
 counts across workers. Use identical settings for the single-rank baseline.
+
+For repeated product-state forwards with exact CX/CZ expansion, opt in
+with `--expansion-graphs --expansion-buckets --reuse-forward-schedule`
+and the corresponding prerequisites. Direct callers use
+`FQ_MPS_EXPANSION_GRAPHS=1` inside the schedule scope. Each owner groups
+sites by ordered one-site and controlled endpoint operations. Both branch
+axes and control direction are part of the program. A graph captures the
+whole local gate stage without any communication. A changed controlled
+opcode falls back even when the shape plan still matches.
+
+This mode keeps one CUDA graph with private input and output buffers per
+schedule. Every call supplies fresh product sites and fresh stacked 2-by-2
+matrices, replays all gates and copies outputs before reuse. The graph is
+released when the schedule changes or the scope ends. Only materialized
+complex64 single-site matrices on the default CUDA stream are supported.
+The graph requires at least one such gate. More than 1,024 sites, 16,384
+local instructions, 12 distinct programs or 512 total steps across distinct
+programs retain ordinary execution. Check each rank's `expansion_replays`
+counter including warmup. Zero indicates fallback. Compare identical modes
+at every size, including one rank, and report the capture cost separately
+when measuring cold latency.

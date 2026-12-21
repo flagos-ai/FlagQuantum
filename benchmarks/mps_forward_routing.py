@@ -57,6 +57,7 @@ _OPTIONAL_MODES = (
     "long_polar",
     "polar_pipeline",
     "expansion_buckets",
+    "expansion_graph",
     "compact_gates",
     "edge_graphs",
     "edge_layers",

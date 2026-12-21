@@ -9,6 +9,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 
 from flagquantum.core.ir.circuit import Instruction
+from flagquantum.simulation.mps.expansion_graph import ExpansionGraph
 
 from .exchange import ForwardExchange
 
@@ -29,6 +30,7 @@ class _ScheduleCache:
     plan: _Schedule | None = None
     hits: int = 0
     builds: int = 0
+    expansion: ExpansionGraph | None = None
 
     def lookup(self, key: tuple[object, ...] | None) -> _Schedule | None:
         if key is None or key != self.key:
@@ -42,12 +44,13 @@ _SCHEDULE: ContextVar[_ScheduleCache | None] = ContextVar("mps_schedule", defaul
 
 @contextmanager
 def _reuse_forward_schedule() -> Iterator[_ScheduleCache]:
-    """Keep at most one topology. No gate values, states or IR are retained."""
+    """Keep at most one topology. Optional graph storage is released on exit."""
     cache = _ScheduleCache()
     token = _SCHEDULE.set(cache)
     try:
         yield cache
     finally:
+        cache.expansion = None
         cache.key = cache.plan = None
         _SCHEDULE.reset(token)
 

@@ -576,6 +576,9 @@ def measure(
                 samples_ms=rank_samples,
                 schedule_builds=schedule.builds if schedule else 0,
                 schedule_hits=schedule.hits if schedule else 0,
+                expansion_replays=schedule.expansion.replays
+                if schedule and schedule.expansion
+                else 0,
                 packed_rows=wire.encoded if wire else 0,
                 json_fallback_rows=wire.json_rows if wire else 0,
                 packed_decodes=wire.decoded if wire else 0,
@@ -759,6 +762,7 @@ def measure(
             polar_pipeline=_opt_in_environment_flag("FQ_MPS_POLAR_PIPELINE"),
             polar_sweep=_opt_in_environment_flag("FQ_MPS_POLAR_SWEEP"),
             long_polar=_opt_in_environment_flag("FQ_MPS_LONG_POLAR"),
+            expansion_graph=_opt_in_environment_flag("FQ_MPS_EXPANSION_GRAPHS"),
             expansion_buckets=_opt_in_environment_flag("FQ_MPS_EXPANSION_BUCKETS"),
             compact_gates=_opt_in_environment_flag("FQ_MPS_COMPACT_GATES"),
             edge_graphs=_opt_in_environment_flag("FQ_MPS_EDGE_GRAPHS"),
@@ -915,6 +919,11 @@ def main() -> None:
         "--extended-prefix",
         action="store_true",
         help="Allow up to 24 equal-width sites in checked width-16 prefix groups.",
+    )
+    parser.add_argument(
+        "--expansion-graphs",
+        action="store_true",
+        help="Replay rank-local exact site programs with refreshed single-site matrices.",
     )
     parser.add_argument(
         "--expansion-buckets",
@@ -1470,6 +1479,12 @@ def main() -> None:
         if not args.buckets:
             parser.error("--streams requires --buckets")
         os.environ["FQ_MPS_SHARD_STREAMS"] = "1"
+    if args.expansion_graphs:
+        if not (args.expansion_buckets and args.reuse_forward_schedule):
+            parser.error(
+                "--expansion-graphs requires --expansion-buckets and --reuse-forward-schedule"
+            )
+        os.environ["FQ_MPS_EXPANSION_GRAPHS"] = "1"
     if args.expansion_buckets:
         if not (args.buckets and args.exact_controls and args.planned_exchange):
             parser.error(
@@ -1559,6 +1574,8 @@ def main() -> None:
                     modes["long_sweep"] = True
                 if args.extended_prefix:
                     modes["extended_prefix"] = True
+                if args.expansion_graphs:
+                    modes["expansion_graph"] = True
                 if args.expansion_buckets:
                     modes["expansion_buckets"] = True
                 if args.polar_sweep:

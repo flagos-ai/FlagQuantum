@@ -20,6 +20,7 @@ from ....simulation.mps.controlled import (
     expand_controlled_site,
     structural_rank_enabled,
 )
+from ....simulation.mps.expansion_graph import ExpansionGraph
 from ....simulation.mps.forward_plan import cap_may_bind
 from ....simulation.mps.models import MPSConfig
 from ....simulation.mps.rank_local import (
@@ -337,6 +338,7 @@ def execute_torch_distributed_mps_forward(
     if right_cut is not None and exchange is None:
         raise ValueError("Right boundary solve requires fixed planned forward exchange")
     if cache is not None and key is not None and schedule is None:
+        cache.expansion = None
         cache.plan = _Schedule(
             tuple(local_indices),
             remote_boundaries,
@@ -387,6 +389,20 @@ def execute_torch_distributed_mps_forward(
     if phase_observer is not None:
         phase_observer("setup")
     refine_start = exchange.refine_start if exchange is not None else None
+    replayed = False
+    widths: dict[int, int] = {}
+    if (
+        buckets
+        and batch_expansion
+        and cache is not None
+        and key is not None
+        and _opt_in_environment_flag("FQ_MPS_EXPANSION_GRAPHS")
+    ):
+        if cache.expansion is None:
+            cache.expansion = ExpansionGraph()
+        replayed = cache.expansion.apply(
+            [ir.instructions[i] for i in indices], state.local_tensors
+        )
     for offset, instruction_index in enumerate(indices):
         if refine_start is not None and instruction_index >= refine_start:
             state.config = replace(state.config, refine_projection=True)
@@ -436,33 +452,43 @@ def execute_torch_distributed_mps_forward(
         else:
             owner = _owner(state.ownership, wires[0])
             boundary = len(wires) == 2 and owner != _owner(state.ownership, wires[1])
+        if replayed and len(wires) == 1:
+            local_count += 1
+            continue
         if expand_controls and len(wires) == 2:
             left = min(wires)
             boundary_count += int(boundary)
             local_count += int(not boundary)
-            diagonal = None
-            if instruction.name == "rzz":
-                diagonal = instruction_matrix_for_mps(
-                    instruction, bsz=bsz, device=resolved_device, dtype=resolved_dtype
-                ).diagonal(dim1=-2, dim2=-1)
-            if buckets and not expansion_sites and instruction.name in ("cx", "cz"):
-                expansion_sites = prepare_expansion_sites(
-                    ir.instructions, indices, offset, state.local_tensors
-                )
-            for wire in wires:
-                if wire in expansion_sites:
-                    state.local_tensors[wire] = expansion_sites.pop(wire)
-                elif wire in state.local_tensors:
-                    state.local_tensors[wire] = expand_controlled_site(
-                        state.local_tensors[wire],
-                        control=wire == wires[0],
-                        left=wire == left,
-                        gate=instruction.name,
-                        diagonal=diagonal,
+            if not replayed:
+                diagonal = None
+                if instruction.name == "rzz":
+                    diagonal = instruction_matrix_for_mps(
+                        instruction,
+                        bsz=bsz,
+                        device=resolved_device,
+                        dtype=resolved_dtype,
+                    ).diagonal(dim1=-2, dim2=-1)
+                if buckets and not expansion_sites and instruction.name in ("cx", "cz"):
+                    expansion_sites = prepare_expansion_sites(
+                        ir.instructions, indices, offset, state.local_tensors
                     )
+                for wire in wires:
+                    if wire in expansion_sites:
+                        state.local_tensors[wire] = expansion_sites.pop(wire)
+                    elif wire in state.local_tensors:
+                        state.local_tensors[wire] = expand_controlled_site(
+                            state.local_tensors[wire],
+                            control=wire == wires[0],
+                            left=wire == left,
+                            gate=instruction.name,
+                            diagonal=diagonal,
+                        )
             # Report each gate exactly once, on the same owner as the SVD path.
             if left in state.local_tensors:
-                width = state.local_tensors[left].shape[-1]
+                if replayed:
+                    width = widths[left] = 2 * widths.get(left, 1)
+                else:
+                    width = state.local_tensors[left].shape[-1]
                 local_truncation_records.append(
                     dict(
                         method="controlled_expansion",

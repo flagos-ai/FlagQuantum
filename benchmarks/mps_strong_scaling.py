@@ -356,12 +356,28 @@ def _check_projection_policy(row: Row, case: Case) -> None:
 
 
 def _check_schedule(row: Row, enabled: bool) -> None:
+    graph = row.get("expansion_graph", False)
+    if type(graph) is not bool or (
+        graph and not (enabled and row.get("expansion_buckets"))
+    ):
+        raise ValueError("Unsupported expansion graph policy")
     pairs = []
     for rank in row["rank_ownership"]:
         builds = rank.get("schedule_builds", 0)
         hits = rank.get("schedule_hits", 0)
         if type(builds) is not int or type(hits) is not int:
             raise ValueError("Invalid schedule counts")
+        replays = rank.get("expansion_replays", 0)
+        if type(replays) is not int or (
+            replays != 0
+            and not (
+                graph
+                and row.get("controlled_expansions")
+                and builds == 1
+                and replays == hits + 1
+            )
+        ):
+            raise ValueError("Invalid expansion graph replay count")
         pairs.append((builds, hits))
     # A fixed unsupported circuit falls back on every rank.
     if len(set(pairs)) > 1 or any(
@@ -708,6 +724,8 @@ def _check(
         or (schedule and not planned)
     ):
         raise ValueError("Mismatched or unsupported reuse_forward_schedule")
+    if row.get("expansion_graph", False) is not baseline.get("expansion_graph", False):
+        raise ValueError("Mismatched expansion_graph")
     _check_schedule(row, schedule)
     _check_packed_reports(row, world, packed)
     _check_report_decoder(row, world, reuse)
@@ -973,6 +991,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "long_polar",
         "polar_pipeline",
         "expansion_buckets",
+        "expansion_graph",
         "compact_gates",
         "edge_graphs",
         "edge_layers",
