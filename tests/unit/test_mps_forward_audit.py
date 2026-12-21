@@ -268,3 +268,63 @@ def test_cap_pair_trial_is_separate_and_fails_closed(report: dict[str, Any]) -> 
     del report["input_archive_sha256"]
     with pytest.raises(ValueError, match="frozen inputs"):
         audit(report, report, "precision")
+
+
+def test_spatial_one_site_evidence(report):
+    from benchmarks.mps_forward_parity import gate_digest
+    from benchmarks.mps_frozen_inputs import SHA256, frozen_gates
+
+    report["flags"]["FQ_MPS_SPATIAL_ONE_SITE"] = "1"
+    with pytest.raises(ValueError, match="frozen capped"):
+        audit(report, report, "stress")
+    report.update(check_capped=True, input_archive_sha256=SHA256)
+    for case, row in zip(STRESS, report["results"], strict=True):
+        row.update(
+            gate_sha256=gate_digest(frozen_gates(case)),
+            capped_norm2=1.0,
+            fq_validation=dict(spatial_one_buckets=1, spatial_one_gates=case.wires),
+        )
+        for metric in row["metrics"].values():
+            metric["capped"] = 1.0
+    assert audit(report, report, "stress")["passed"]
+    for count, gates in ((True, 32), (0, 0), (1, 31), (1, 129), (17, 32), (1000, 2000)):
+        bad = deepcopy(report)
+        bad["results"][0]["fq_validation"].update(
+            spatial_one_buckets=count, spatial_one_gates=gates
+        )
+        with pytest.raises(ValueError, match="spatial one-site counts"):
+            audit(bad, report, "stress")
+
+
+def test_missing_cuq_preserves_independent_accuracy_without_credit(report):
+    from benchmarks.mps_forward_audit import diagnose
+    from benchmarks.mps_forward_parity import gate_digest
+    from benchmarks.mps_frozen_inputs import SHA256, frozen_gates
+
+    report.update(check_capped=True, input_archive_sha256=SHA256)
+    for case, row in zip(STRESS, report["results"], strict=True):
+        row.update(gate_sha256=gate_digest(frozen_gates(case)), capped_norm2=1.0)
+        for metric in row["metrics"].values():
+            metric["capped"] = 1.0
+    first = report["results"][0]
+    first["metrics"]["gesvd"]["capped"] = 0.98
+    first.update(
+        qualified=[], samples_ms={}, median_ms={}, speedup=None, fastest_cuq=None
+    )
+    report["summary"] = summary(report["results"], STRESS)
+    evidence = diagnose(report)
+    assert evidence["unavailable"] == [STRESS[0].name]
+    assert evidence["independent_accuracy"][STRESS[0].name] == dict(
+        fq=True, gesvd=False, gesvdj=True, gesvdp=False
+    )
+    assert not evidence["target_met"] and evidence["geomean"] is None
+    with pytest.raises(ValueError, match="eligibility"):
+        audit(report, report, "stress")
+    first["errors"]["gesvd"] = "Unavailable"
+    del first["metrics"]["gesvd"]
+    assert (
+        diagnose(report)["comparison_errors"][STRESS[0].name]["gesvd"] == "Unavailable"
+    )
+    first["speedup"] = 9
+    with pytest.raises(ValueError, match="ranking"):
+        diagnose(report)

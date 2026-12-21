@@ -70,6 +70,8 @@ class MPSState(MPSPlanningMixin):
         self.truncation_records: list[MPSTruncationRecord] = []
         self.orthogonality_center: int | None = None
         self._canonical_center_valid = False
+        self.spatial_one_site_bucket_count = 0
+        self.spatial_one_site_bucketed_gate_count = 0
         self.triton_one_site_regions = 0
         self.triton_two_site_regions = 0
         self.eager_two_site_regions = 0

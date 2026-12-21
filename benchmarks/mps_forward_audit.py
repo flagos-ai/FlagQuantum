@@ -21,6 +21,7 @@ from benchmarks.mps_forward_parity import (
     gates_for,
     qualifies,
     regression,
+    requires_unit_fidelity,
     summary,
 )
 
@@ -29,7 +30,9 @@ def _positive(value: object) -> bool:
     return type(value) in (float, int) and math.isfinite(value) and value > 0
 
 
-def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
+def _verify(
+    report: dict[str, Any], name: str, *, diagnostic: bool = False
+) -> dict[str, Any]:
     cases = TRIALS[name]
     for key, value in dict(
         schema="mps-forward-parity-v1",
@@ -59,6 +62,12 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
         ):
             raise ValueError("Invalid frozen input archive or missing capped checks")
         inputs = trial_gates
+    spatial = report["flags"].get("FQ_MPS_SPATIAL_ONE_SITE", "0")
+    if spatial not in ("0", "1") or (spatial == "1" and not frozen):
+        raise ValueError("Spatial one-site runs require frozen capped inputs")
+    if diagnostic and not frozen:
+        raise ValueError("Diagnostics require frozen capped inputs")
+    independent: dict[str, dict[str, bool]] = {}
     rejected = {}
     cycle = report["flags"].get("FQ_MPS_CYCLE_RANK", "0")
     if cycle not in ("0", "1") or (
@@ -78,6 +87,21 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
         # For the fixed suite only the capped QAOA cycle needs this
         # reduction. The center and n-6 reverse SWAPs have width > 4.
         validation = row.get("fq_validation", {})
+        enabled = spatial == "1"
+        buckets = validation.get("spatial_one_buckets", None if enabled else 0)
+        packed = validation.get("spatial_one_gates", None if enabled else 0)
+        singles = sum(len(w) == 1 for w, _ in gates)
+        # Every eligible fixed case starts with a full rotation layer.
+        # QFT and GHZ have no long runs of independent single-site gates.
+        eligible = enabled and case.family not in ("ghz", "qft")
+        if (
+            type(buckets) is not int
+            or type(packed) is not int
+            or not 0 <= 2 * buckets <= packed <= min(singles, 128 * buckets)
+            or (eligible and packed < case.wires)
+            or (not eligible and packed != 0)
+        ):
+            raise ValueError(f"{case.name} invalid spatial one-site counts")
         active = (
             cycle == "1"
             and case.family == "qaoa"
@@ -98,6 +122,24 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
             ):
                 raise ValueError(f"{case.name} invalid metrics")
         capped_norm = capped_evidence(report, row)
+        if diagnostic:
+            if capped_norm is None:
+                raise ValueError("Missing capped reference")
+            independent[case.name] = {
+                method: (
+                    method in checks
+                    and abs(checks[method]["capped"] - 1) <= FIDELITY_TOL
+                    and abs(checks[method]["norm2"] - capped_norm) <= NORM_TOL
+                    and (
+                        not requires_unit_fidelity(case)
+                        or (
+                            abs(checks[method]["norm2"] - 1) <= NORM_TOL
+                            and abs(checks[method]["reference"] - 1) <= FIDELITY_TOL
+                        )
+                    )
+                )
+                for method in ("fq", *DRIVERS)
+            }
         eligible = {
             key
             for key in checks
@@ -105,18 +147,22 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
         }
         samples = row["samples_ms"]
         if (
-            not {"fq", "gesvd"} <= eligible
+            (not diagnostic and not {"fq", "gesvd"} <= eligible)
             or set(samples) != eligible
             or sorted(row["qualified"]) != sorted(eligible)
         ):
             raise ValueError(f"{case.name} incorrect solver eligibility")
-        if len({len(v) for v in samples.values()}) != 1 or any(
+        if len({len(v) for v in samples.values()}) > 1 or any(
             len(v) < 5 or not all(map(_positive, v)) for v in samples.values()
         ):
             raise ValueError(f"{case.name} invalid timing samples")
         medians = {key: statistics.median(values) for key, values in samples.items()}
-        best = min((key for key in DRIVERS if key in eligible), key=medians.__getitem__)
-        speedup = medians[best] / medians["fq"]
+        best = min(
+            (key for key in DRIVERS if key in eligible),
+            key=medians.__getitem__,
+            default=None,
+        )
+        speedup = medians[best] / medians["fq"] if best and "fq" in medians else None
         if (
             row["median_ms"] != medians
             or row["fastest_cuq"] != best
@@ -129,6 +175,24 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
     verified = summary(results, cases)
     if verified != report["summary"]:
         raise ValueError(f"{name} incorrect summary")
+    if diagnostic:
+        return dict(
+            **verified,
+            independent_accuracy=independent,
+            unavailable=[
+                case.name
+                for case, row in zip(cases, results, strict=True)
+                if row["speedup"] is None
+            ],
+            comparison_errors={
+                case.name: row["errors"]
+                for case, row in zip(cases, results, strict=True)
+                if row["errors"]
+            },
+            excluded_drivers=rejected,
+            release_gate_allowed=False,
+            scalability_claim_allowed=False,
+        )
     return dict(
         **verified,
         excluded_drivers=rejected,
@@ -138,6 +202,11 @@ def _verify(report: dict[str, Any], name: str) -> dict[str, Any]:
             if row["speedup"] <= 1
         ],
     )
+
+
+def diagnose(report: dict[str, Any]) -> dict[str, Any]:
+    """Separate independent accuracy from paired eligibility without imputing times."""
+    return _verify(report, report["suite"], diagnostic=True)
 
 
 def audit(
@@ -236,7 +305,21 @@ def main() -> None:
     )
     parser.add_argument("--long", type=Path)
     parser.add_argument("--long-baseline", type=Path)
+    parser.add_argument(
+        "--diagnose",
+        type=Path,
+        help="Explain a frozen suite including unavailable comparisons.",
+    )
     args = vars(parser.parse_args())
+    source = args.pop("diagnose")
+    if source:
+        if any(args.values()):
+            parser.error("--diagnose is a standalone audit")
+        diagnostic = diagnose(json.loads(source.read_text(encoding="utf-8")))
+        print(json.dumps(diagnostic, indent=2, allow_nan=False))
+        if not diagnostic["target_met"]:
+            raise SystemExit(1)
+        return
     precision = args.pop("precision")
     if precision:
         if any(args.values()):

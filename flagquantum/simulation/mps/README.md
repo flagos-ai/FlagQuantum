@@ -379,3 +379,20 @@ incoming and outgoing transfers rounded to complex64. A failed
 factorization, nonfinite metric, orthogonality defect at least 1e-9 or
 relative squared reconstruction error above 1e-12 rejects the entire
 run. The caller retains the original sites for QR fallback.
+
+## Spatial one-site forward contractions
+
+Set `FQ_MPS_SPATIAL_ONE_SITE=1` with spatial bucketing enabled to group
+independent explicit 2×2 gates in a single-sample, no-grad local forward.
+The executor stops at repeated wires, existing fused operations and other
+instruction types. Runs of at least four gates group sites by identical
+tensor shape. Each chunk contains at most 128 sites and at most 65536
+complex input elements. Singletons retain the normal site path.
+
+The existing MPS-003 dispatch evaluates the packed contraction volume and
+uses its normal fallback below the Triton threshold. This can change
+rounding before later SVDs. Use `--spatial-one-site --frozen-inputs
+--check-capped` with `benchmarks.mps_forward_parity` to measure a separate
+configuration. Compare regression reports only with matching flags.
+`spatial_one_site_bucket_count` counts packed contractions and
+`spatial_one_site_bucketed_gate_count` counts their constituent gates.

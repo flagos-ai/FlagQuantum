@@ -19,6 +19,7 @@ from .controlled import (
     expand_controlled_site,
 )
 from .models import CompiledMPSProgram
+from .one_site_dispatch import _apply_mps_one_site
 from .state import MPSState, _balanced_forward
 from .training_policy import _training_mode
 from .training_rotations import _training_rotations
@@ -392,6 +393,71 @@ def _expand_adjacent_run(
     return end
 
 
+def _apply_spatial_one_sites(
+    instructions: tuple[Instruction, ...],
+    program: CompiledMPSProgram,
+    position: int,
+    mps: MPSState,
+) -> int:
+    """Batch disjoint explicit matrices without crossing a fusion boundary."""
+    by_shape: dict[torch.Size, list[int]] = {}
+    seen: set[int] = set()
+    start = program.operations[position].instruction_indices[0]
+    end = start
+    for cursor in range(position, len(program.operations)):
+        op = program.operations[cursor]
+        if op.kind != "one" or op.instruction_indices[0] != end:
+            break
+        gate = instructions[end]
+        wire = gate.wires[0]
+        if (
+            wire in seen
+            or not isinstance(gate.matrix, torch.Tensor)
+            or gate.matrix.shape != (2, 2)
+            or gate.matrix.layout != torch.strided
+            or gate.metadata
+            or gate.params
+            or getattr(gate, "parameter_slots", ())
+        ):
+            break
+        mps._validate_qubit(wire)
+        seen.add(wire)
+        by_shape.setdefault(mps.tensors[wire].shape, []).append(end)
+        end += 1
+    if end - start < 4:
+        return start
+    for shape, indices in by_shape.items():
+        # Limit each packed operand to 65536 complex elements. Large sites
+        # already qualify for the standard per-site contraction.
+        width = min(128, 65536 // max(1, shape.numel()))
+        if width < 2 or len(indices) == 1:
+            for index in indices:
+                mps.apply_instruction(instructions[index])
+            continue
+        for offset in range(0, len(indices), width):
+            chunk = indices[offset : offset + width]
+            if len(chunk) == 1:
+                mps.apply_instruction(instructions[chunk[0]])
+                continue
+            wires = [instructions[index].wires[0] for index in chunk]
+            gates = torch.stack(
+                [
+                    gate_matrix(
+                        instructions[index], bsz=1, device=mps.device, dtype=mps.dtype
+                    )
+                    for index in chunk
+                ]
+            )
+            sites = torch.cat([mps.tensors[q] for q in wires])
+            output, routed = _apply_mps_one_site(sites, gates)
+            for wire, site in zip(wires, output.split(1), strict=True):
+                mps.tensors[wire] = site
+            mps.triton_one_site_regions += int(routed)
+            mps.spatial_one_site_bucket_count += 1
+            mps.spatial_one_site_bucketed_gate_count += len(chunk)
+    return end
+
+
 def run_local_mps(
     ir: CircuitIR,
     mps: MPSState,
@@ -471,10 +537,18 @@ def run_local_mps(
         and spatial_bucket
         and _opt_in_environment_flag("FQ_TRITON_MPS_CONTROLLED")
     )
+    batch_one = (
+        spatial_bucket
+        and not torch.is_grad_enabled()
+        and mps.bsz == 1
+        and _opt_in_environment_flag("FQ_MPS_SPATIAL_ONE_SITE")
+    )
     consumed = 0
     warned_dense_fallback = False
-    for operation in program.operations:
+    for position, operation in enumerate(program.operations):
         group = operation.instruction_indices
+        if group[-1] < consumed:
+            continue
         if group[0] < consumed:
             group = tuple(i for i in group if i >= consumed)
             if not group:
@@ -483,6 +557,10 @@ def run_local_mps(
         if group[0] in packed:
             mps.apply_one(packed[group[0]], int(instruction.wires[0]))
             continue
+        if batch_one and operation.kind == "one" and instruction.matrix is not None:
+            consumed = _apply_spatial_one_sites(instructions, program, position, mps)
+            if consumed > group[0]:
+                continue
         if operation.kind == "dense_fallback":
             if _apply_x_with_basis_controls(mps, instruction):
                 continue

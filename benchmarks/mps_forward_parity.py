@@ -221,9 +221,17 @@ def run_cuquantum(
     case: Case, operands: list[tuple[list[int], torch.Tensor]], name: str, check: bool
 ) -> tuple[float, Sites]:
     """Compute NetworkState MPS on visible device zero from prebuilt gates."""
-    from cuquantum.tensornet import ExecutionCUDA, NetworkOptions
+    from cuquantum import tensornet
     from cuquantum.tensornet.experimental import MPSConfig, NetworkState
 
+    # Earlier cuTensorNet NetworkState releases select the device through
+    # NetworkOptions. Both paths compute the same MPS on visible device zero.
+    options: dict[str, Any] = {"blocking": "auto"}
+    execution: dict[str, Any] = {}
+    if hasattr(tensornet, "ExecutionCUDA"):
+        execution["execution"] = tensornet.ExecutionCUDA(device_id=0)
+    else:
+        options["device_id"] = 0
     network = NetworkState(
         [2] * case.wires,
         dtype="complex64",
@@ -235,8 +243,8 @@ def run_cuquantum(
             rel_cutoff=None,
             discarded_weight_cutoff=None,
         ),
-        execution=ExecutionCUDA(device_id=0),
-        options=NetworkOptions(blocking="auto"),
+        options=tensornet.NetworkOptions(**options),
+        **execution,
     )
     try:
         for targets, matrix in operands:
@@ -294,6 +302,9 @@ def evaluate(
                     max_bond=state.max_bond,
                     triton_two_site_regions=state.triton_two_site_regions,
                     eager_two_site_regions=state.eager_two_site_regions,
+                    spatial_one_buckets=state.spatial_one_site_bucket_count,
+                    spatial_one_gates=state.spatial_one_site_bucketed_gate_count,
+                    triton_one_site_regions=state.triton_one_site_regions,
                     spatial_buckets=state.spatial_two_site_bucket_count,
                     swaps=state.local_swap_count,
                     controlled_expansions=state.controlled_expansion_count,
@@ -583,7 +594,18 @@ def main() -> None:
         action="store_true",
         help="Bound balanced splits for adjacent native controls.",
     )
+    parser.add_argument(
+        "--spatial-one-site",
+        action="store_true",
+        help="Pack disjoint equal-shape sites in the tuned forward path.",
+    )
     args = parser.parse_args()
+    if args.spatial_one_site and (
+        args.defaults or not args.check_capped or not args.frozen_inputs
+    ):
+        parser.error(
+            "--spatial-one-site requires tuned execution, --frozen-inputs and --check-capped"
+        )
     if args.suite == "precision" and not args.frozen_inputs:
         parser.error("Precision pairs require --frozen-inputs")
     if args.frozen_inputs and not args.check_capped:
@@ -616,6 +638,8 @@ def main() -> None:
             FQ_TRITON_MPS_GATE_QR="1",
             FQ_MPS_SVD_STATS="1",
         )
+    if args.spatial_one_site:
+        os.environ["FQ_MPS_SPATIAL_ONE_SITE"] = "1"
     if args.cycle_rank:
         os.environ["FQ_MPS_CYCLE_RANK"] = "1"
     if args.structural_rank:
@@ -651,6 +675,7 @@ def main() -> None:
                 "FQ_MPS_SVD_STATS",
                 "FQ_MPS_CONTROLLED_EXPANSION",
                 "FQ_MPS_STRUCTURAL_RANK",
+                "FQ_MPS_SPATIAL_ONE_SITE",
                 "FQ_MPS_CYCLE_RANK",
                 "FQ_TRITON_MPS_CONTROLLED",
             }

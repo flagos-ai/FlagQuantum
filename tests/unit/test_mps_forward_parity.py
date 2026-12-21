@@ -298,6 +298,9 @@ def test_capped_evaluation_excludes_common_scale_drift(monkeypatch):
             triton_two_site_regions=0,
             eager_two_site_regions=0,
             spatial_two_site_bucket_count=0,
+            spatial_one_site_bucket_count=0,
+            spatial_one_site_bucketed_gate_count=0,
+            triton_one_site_regions=0,
             local_swap_count=0,
             controlled_expansion_count=0,
             structural_rank_count=0,
@@ -318,3 +321,46 @@ def test_capped_evaluation_excludes_common_scale_drift(monkeypatch):
     )
     assert not result["errors"]
     assert result["metrics"]["fq"]["capped"] == pytest.approx(1)
+
+
+@pytest.mark.parametrize("explicit_execution", [True, False])
+def test_network_state_device_selection(monkeypatch, explicit_execution):
+    import sys
+    from types import SimpleNamespace
+
+    from benchmarks import mps_forward_parity as parity
+
+    events = []
+
+    class State:
+        def __init__(self, extents, **kwargs):
+            assert extents == [2] * 4
+            assert kwargs["config"].max_extent == 2
+            assert kwargs["config"].algorithm == "gesvd"
+            assert kwargs["options"].blocking == "auto"
+            if explicit_execution:
+                assert kwargs["execution"].device_id == 0
+                assert not hasattr(kwargs["options"], "device_id")
+            else:
+                assert "execution" not in kwargs
+                assert kwargs["options"].device_id == 0
+
+        def compute_output_state(self):
+            events.append("compute")
+            return []
+
+        def free(self):
+            events.append("free")
+
+    api = SimpleNamespace(NetworkOptions=SimpleNamespace)
+    if explicit_execution:
+        api.ExecutionCUDA = SimpleNamespace
+    monkeypatch.setitem(sys.modules, "cuquantum", SimpleNamespace(tensornet=api))
+    monkeypatch.setitem(
+        sys.modules,
+        "cuquantum.tensornet.experimental",
+        SimpleNamespace(MPSConfig=SimpleNamespace, NetworkState=State),
+    )
+    monkeypatch.setattr(parity, "stamp", lambda: 0.0)
+    parity.run_cuquantum(Case("ghz", 4, 1, 2), [], "gesvd", False)
+    assert events == ["compute", "free"]

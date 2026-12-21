@@ -810,3 +810,19 @@ To verify a saved replay against its original file, call
 with the raw calibration bytes and decoded replay rows. Use `cpu=False` for
 CUDA. File parsing, validation and mode selection occur outside measured
 forward iterations. Profiled runs remain ineligible for strong scaling claims.
+
+### Inspecting unavailable cuQuantum MPS comparisons
+
+For a frozen suite, pass `--spatial-one-site --frozen-inputs --check-capped`
+to `benchmarks.mps_forward_parity` to opt into batched local site updates.
+The report records how many one-site gates were packed, the number of
+batches, and Triton one-site dispatches. This option changes the recorded
+configuration, so retain separate same-device baselines for either setting.
+
+Run `python -m benchmarks.mps_forward_audit --diagnose results.json` to
+audit a single frozen report. The output separates agreement with the
+independent capped reference from the joint comparison with GESVD.
+It also lists solver errors and cases with no eligible timing. This command
+returns a failing status if the suite misses its target, including when
+any comparison is unavailable. It never substitutes independent correctness
+for a paired timing or supplies a performance regression baseline.

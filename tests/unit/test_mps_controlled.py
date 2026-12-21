@@ -364,6 +364,16 @@ def test_diagonal_path_batches_both_bonds(monkeypatch, device, reverse):
                 c.any(a, b, matrix=torch.diag((1j * v).exp()), name="prebuilt")
         c.rx(3, 0.4)
     c.cz(0, 8)
+    # QR can choose different bases in rank-deficient null spaces.
+    # Compare each tensor in the original gauge, then the physical state.
+    snapshots = []
+    canonicalize = local.MPSState.orthogonalize_left
+
+    def snapshot(state):
+        snapshots.append([t.clone() for t in state.tensors])
+        return canonicalize(state)
+
+    monkeypatch.setattr(local.MPSState, "orthogonalize_left", snapshot)
     calls = []
 
     def track(site, **kwargs):
@@ -381,8 +391,12 @@ def test_diagonal_path_batches_both_bonds(monkeypatch, device, reverse):
     assert (
         baseline.controlled_expansion_count == actual.controlled_expansion_count == 18
     )
-    for a, b in zip(actual.tensors, baseline.tensors, strict=True):
+    assert len(snapshots) == 2
+    for a, b in zip(*snapshots, strict=True):
         torch.testing.assert_close(a, b, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(
+        actual.to_statevector(), baseline.to_statevector(), rtol=1e-5, atol=1e-6
+    )
     torch.testing.assert_close(actual.to_statevector(), c.state(), rtol=1e-5, atol=1e-6)
     calls.clear()
     assert run_mps(c, max_bond=4, device=device).controlled_expansion_count == 0
