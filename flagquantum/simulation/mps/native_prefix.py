@@ -1,6 +1,7 @@
 """Opt-in native precision retry for ordered disjoint first-layer preparations."""
 
 import ctypes as ct
+import math
 from functools import lru_cache
 from pathlib import Path
 
@@ -11,8 +12,8 @@ from flagquantum.simulation.mps.models import MPSConfig, MPSTruncationRecord
 from flagquantum.simulation.mps.precision_prefix import _prefix_end
 from flagquantum.simulation.mps.state import MPSState
 
-from .dual_graph import DualGraph, _inputs
-from .precision_guard import _host_gates, _probe, _shadow
+from .dual_graph import DualGraph, GraphReport, _inputs
+from .precision_guard import _checkpoint, _host_gates, _probe, _shadow, _simulate
 from .precision_prefix import _agree
 
 
@@ -208,27 +209,105 @@ def schmidt(n, gates):
     return result
 
 
+def route_hint(n, gates):
+    """Select the same eligible half-chain crossing as the ordinary guard."""
+    inside = _checkpoint(n, gates)
+    stop = inside or _prefix_end(n, gates)
+    w = gates[stop - 1][0]
+    if len(w) != 2 or abs(w[0] - w[1]) < 2 or 2 * abs(w[0] - w[1]) < n:
+        return None
+    return stop, "left" if inside else "center"
+
+
+def _preview_errors(prefix, host, stop, cap, shadow):
+    """Estimate suffix sensitivity. These tensors cannot become returned sites."""
+    initial = [x.detach().cpu().transpose(0, 1).numpy() for x in prefix]
+    result = _simulate(host[stop:], initial, cap, perturb=False)
+    trial = MPSState(
+        [torch.from_numpy(x).transpose(0, 1).contiguous().unsqueeze(0) for x in result],
+        config=MPSConfig(max_bond=cap),
+    )
+    return _probe(host, trial, cap, shadow)
+
+
 class NativePrefixGraph(DualGraph):
     """Retry a previously successful routing cut using fresh operands.
 
     Pass an explicit path to a trusted build of native_prefix.cpp. The
-    initial call uses the usual guard. No output or factor is cached.
+    default initial call uses the usual guard. An optional host preview
+    can propose a cut before suffix capture. Only a fully checked native
+    result may bypass the ordinary guard. No output or factor is cached.
     """
 
-    def __init__(self, circuit, cap, *, library, **kwargs):
+    def __init__(self, circuit, cap, *, library, preview_suffix=False, **kwargs):
+        if preview_suffix and not (
+            kwargs.get("early_check") and kwargs.get("screen_tails")
+        ):
+            raise ValueError("Preview requires early checks and tail screening")
         if not kwargs.get("routed"):
             raise ValueError("Native retry requires routed precision")
         self._solve = _load(library)
         self._hint = None
         self.native_report = None
         super().__init__(circuit, cap, **kwargs)
+        self._proposal = None
+        if (
+            preview_suffix
+            and self._stop
+            and self._frame is None
+            and self._closure is None
+        ):
+            self._proposal = route_hint(self._n, self._views)
 
     def __call__(self, circuit):
         self.native_report = None
+        self.preview_report = None
+        self.prefix_errors = None
         return super().__call__(circuit)
 
-    def _attempt(self, host):
-        stop, cut = self._hint
+    def _preview(self, gates):
+        if self._proposal is None or not (self._prefix[1][:, 0] == 2).any().item():
+            return None
+        try:
+            host = _host_gates(gates)
+            # Compare the already computed physical prefix first. If it
+            # meets the high-precision agreement tolerances, continue with
+            # the regular GPU graph and its full final comparison.
+            prefix = [x.detach().cpu() for x in self._prefix[0]]
+            state = MPSState(
+                [x.unsqueeze(0) for x in prefix], config=MPSConfig(max_bond=self._cap)
+            )
+            shadow = _shadow(host[: self._stop], self._n, self._cap)
+            pf, pn = _probe(host[: self._stop], state, self._cap, shadow)
+            if not (math.isfinite(pf) and math.isfinite(pn)):
+                return None
+            self.prefix_errors = (pf, pn)
+            if pf <= 1e-8 and pn <= 1e-7:
+                return None
+            shadow = _simulate(host[self._stop :], shadow, self._cap, perturb=True)
+            f, norm = _preview_errors(prefix, host, self._stop, self._cap, shadow)
+            if not (math.isfinite(f) and math.isfinite(norm)):
+                return None
+            self.preview_report = (f, norm, False)
+            if f <= 2.5e-6 and norm <= 2.5e-5:
+                return None
+            candidate = self._attempt(host, hint=self._proposal, shadow=shadow)
+        except (
+            ArithmeticError,
+            ValueError,
+            np.linalg.LinAlgError,
+            torch.linalg.LinAlgError,
+        ):
+            return None
+        if candidate is None:
+            return None
+        candidate.tensors = [x.to(self._device) for x in candidate.tensors]
+        self._hint = self._proposal
+        self.preview_report = (f, norm, True)
+        return candidate, GraphReport("disagreement", 0, f, norm)
+
+    def _attempt(self, host, *, hint=None, shadow=None):
+        stop, cut = hint or self._hint
         prepared = schmidt(self._n, host)
         low, high = (
             _run_native(
@@ -238,7 +317,9 @@ class NativePrefixGraph(DualGraph):
         )
         if not _agree(low, high):
             return None
-        f, norm = _probe(host, high, self._cap, _shadow(host, self._n, self._cap))
+        if shadow is None:
+            shadow = _shadow(host, self._n, self._cap)
+        f, norm = _probe(host, high, self._cap, shadow)
         if f <= 2.5e-6 and norm <= 2.5e-5:
             self.native_report = (stop, cut, f, norm)
             return high

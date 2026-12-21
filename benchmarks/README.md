@@ -1660,3 +1660,32 @@ probe. An early abort or skipped probe reports zero. The audit checks
 the protocol, count bounds and final decision, then checks saved states
 against independent capped references. The two trajectories can share
 errors. Keep validation and fallback costs in any performance comparison.
+
+### Preview a provisional suffix before graph capture
+
+For the optional NativePrefixGraph path add `--preview-suffix` to both
+resident commands, together with `--screen-tails --early-check --routed`.
+Keep `--native-library` on the capture command and `--native` on the
+audit command. The Python option is `preview_suffix=True`. It defaults
+to false and needs the trusted GMP build described above.
+
+Only a provisional, otherwise valid prefix can trigger this check. It
+requires a remote precision cut and a pending suffix, without parity
+or cycle-specific rank plans. First compare the prefix against a perturbed
+host simulation. If the absolute fidelity error is at most 1e-8 and the
+squared norm difference is at most 1e-7, proceed directly to the graph.
+Otherwise a CPU simulation continues the current
+GPU prefix with complex128 balanced splits and compares its final state
+against a perturbed host simulation from the original gates. Neither
+simulation is returned. Disagreement may trigger a fresh two-precision
+native retry at the same crossing chosen by the ordinary guard. Only
+a converged retry passing the full sensitivity check can defer capture.
+An unsupported or unsuccessful preview continues with the normal graph
+path. Subsequent probes still refresh operands and can capture the suffix
+when the input changes.
+
+The graph report's disagreement values on this early exit describe the
+preview. The separate native report describes the returned state. Audit
+the preview decision, cut, retry sequence and final state independently.
+Include host copies, simulation, both native trajectories and failed
+attempts in timed calls. Measure total job time as well as steady latency.

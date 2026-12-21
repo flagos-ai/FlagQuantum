@@ -76,3 +76,138 @@ def test_routed_dense_equivalence(cut, reverse, digits):
     )
     assert result.local_swap_count == 14
     assert result.eager_two_site_regions == 18
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        dict(suffix_pending=False),
+        dict(prefix_errors=(0.0, 0.0)),
+        dict(prefix_errors=None),
+        dict(invalid=1),
+        dict(native=None),
+        dict(native=(7, "center", 0.0, 0.0)),
+        dict(preview=(0.0, 0.0, True), infidelity=0.0),
+        dict(preview=(1e-3, 0.0, False)),
+        dict(preview=(float("nan"), 0.0, True)),
+    ],
+)
+def test_preview_cannot_authorize_unverified_retries(wrong):
+    report = dict(
+        reason="disagreement",
+        invalid=0,
+        screened=0,
+        infidelity=1e-3,
+        norm_delta=0.0,
+        suffix_pending=True,
+        native=(7, "left", 0.0, 0.0),
+        preview=(1e-3, 0.0, True),
+        prefix_errors=(2e-8, 0.0),
+    )
+
+    def verify(r):
+        verify_native(
+            [(0, 0, "graph", 1.0, r, None)], True, preview=True, proposal=(7, "left")
+        )
+
+    verify(report)
+    with pytest.raises(ValueError):
+        verify({**report, **wrong})
+
+
+def test_preview_declines_without_verification(monkeypatch):
+    graph = object.__new__(native.NativePrefixGraph)
+    graph._n = 4
+    graph._cap = 3
+    graph._stop = 1
+    graph._proposal = (7, "center")
+    graph._prefix = (
+        [torch.ones(1, 2, 1, dtype=torch.complex128)] * 4,
+        torch.tensor([[2.0, 1e-10, 0.0]]),
+    )
+    graph._hint = None
+    monkeypatch.setattr(native, "_shadow", lambda *args: [])
+    monkeypatch.setattr(native, "_probe", lambda *args: (2e-8, 0.0))
+    monkeypatch.setattr(native, "_host_gates", lambda gates: gates)
+    monkeypatch.setattr(native, "_preview_errors", lambda *args: (1e-3, 0.0))
+    monkeypatch.setattr(graph, "_attempt", lambda *args, **kw: None)
+    assert graph._preview([]) is None
+    assert graph._hint is None
+    assert graph.preview_report == (1e-3, 0.0, False)
+    monkeypatch.setattr(
+        graph, "_attempt", lambda *args, **kw: pytest.fail("unexpected native attempt")
+    )
+    monkeypatch.setattr(native, "_preview_errors", lambda *args: (0.0, 0.0))
+    assert graph._preview([]) is None
+
+
+def test_host_suffix_advances_without_altering_prefix():
+    from benchmarks.mps_forward_parity import Case, gates_for
+
+    gates = [(w, x.cdouble()) for w, x in gates_for(Case("random", 4, 3, 8, 127))]
+    prefix = [m[:, 0].reshape(1, 2, 1) for _, m in gates[:4]]
+    saved = [x.clone() for x in prefix]
+    f, norm = native._preview_errors(prefix, gates, 4, 8, native._shadow(gates, 4, 8))
+    assert f < 1e-12 and norm < 1e-12
+    assert all(torch.equal(a, b) for a, b in zip(saved, prefix, strict=True))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
+@torch.no_grad()
+def test_preview_changes_inputs_before_capture(monkeypatch):
+    import flagquantum as fq
+    from benchmarks.mps_forward_parity import fidelity, inner
+    from benchmarks.mps_mutable_forward import control_cases, variants
+    from flagquantum.simulation.mps.precision_guard import run_guarded_mps
+
+    library = os.getenv("FQ_TEST_NATIVE_PREFIX")
+    if not library:
+        pytest.skip("Set FQ_TEST_NATIVE_PREFIX to a trusted native build")
+    monkeypatch.setenv("FQ_MPS_PRODUCT_SWAP_RANK", "1")
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "1")
+    source, case = control_cases()[0]
+    a, b = variants(source)
+
+    def make(gates):
+        c = fq.Circuit(
+            case.wires, device=torch.device("cuda:0"), dtype=torch.complex128
+        )
+        for w, x in gates:
+            c.any(*w, matrix=x.cdouble().cuda(), name="prebuilt")
+        return c
+
+    base = make(a)
+    plan = native.NativePrefixGraph(
+        base,
+        case.cap,
+        library=library,
+        preview_suffix=True,
+        screen_tails=True,
+        early_check=True,
+        routed=True,
+        retry_interval=3,
+    )
+    x, _ = plan(base)
+    assert (
+        plan.native_report is not None
+        and plan.preview_report[2]
+        and plan._graph is None
+    )
+    saved = [t.clone() for t in x.tensors]
+    y, _ = plan(make(b))
+    assert plan._graph is None
+    assert all(torch.equal(t, s) for t, s in zip(x.tensors, saved, strict=True))
+    ref, _ = run_guarded_mps(base, case.cap, framed=True, routed=True)
+    for actual in (
+        [t[0].cpu() for t in x.tensors],
+        [t[0].conj_physical().cpu() for t in y.tensors],
+    ):
+        expected = [t[0].cpu() for t in ref.tensors]
+        assert abs(1 - fidelity(actual, expected)) <= 1e-5
+        assert abs(inner(actual, actual).real - inner(expected, expected).real) <= 1e-4
+    identity = make([(w, torch.eye(m.shape[0])) for w, m in a])
+    for _ in range(3):
+        state, r = plan(identity)
+        z = flatten([t[0].cpu() for t in state.tensors])
+        assert abs(z[0] - 1) < 1e-10 and z[1:].norm() < 1e-10
+    assert r.reason == "accepted" and plan._graph is not None

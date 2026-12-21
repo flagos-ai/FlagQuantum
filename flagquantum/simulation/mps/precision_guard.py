@@ -74,6 +74,14 @@ def _shadow(gates: list[Gate], n: int, cap: int) -> list[Any]:
     import numpy as np
 
     sites = [np.array([1, 0], dtype=np.complex128).reshape(2, 1, 1)] * n
+    return _simulate(gates, sites, cap, perturb=True)
+
+
+def _simulate(
+    gates: list[Gate], sites: list[Any], cap: int, *, perturb: bool
+) -> list[Any]:
+    """Advance host diagnostics in physical-first layout, replacing site entries."""
+    import numpy as np
 
     def step(i: int, op: Any = None) -> None:
         a, b = sites[i : i + 2]
@@ -87,7 +95,10 @@ def _shadow(gates: list[Gate], n: int, cap: int) -> list[Any]:
         u, s, v = np.linalg.svd(x, full_matrices=False)
         rank = min(len(s), cap)
         # This deliberate perturbation never enters the returned tensors.
-        scale = np.sqrt(np.where(s[:rank] <= 1e-14 * np.linalg.norm(s), 0, s[:rank]))
+        kept = s[:rank]
+        if perturb:
+            kept = np.where(kept <= 1e-14 * np.linalg.norm(s), 0, kept)
+        scale = np.sqrt(kept)
         sites[i] = (u[:, :rank] * scale).reshape(2, left_dim, rank)
         sites[i + 1] = (
             (v[:rank] * scale[:, None]).reshape(rank, 2, r).transpose(1, 0, 2)

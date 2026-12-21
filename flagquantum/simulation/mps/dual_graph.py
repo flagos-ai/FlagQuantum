@@ -353,13 +353,20 @@ class DualGraph:
     def _guard(self, circuit: Any):
         return run_guarded_mps(circuit, self._cap, framed=True, routed=self._routed)
 
-    def _reject(
-        self, circuit: Any, decision: GraphReport
-    ) -> tuple[MPSState, GraphReport]:
+    def _preview(self, gates: list[Gate]) -> tuple[MPSState, GraphReport] | None:
+        """Optionally return a verified retry before the first suffix capture."""
+        return None
+
+    def _record_rejection(self) -> None:
         self._rejected = True
         self._failures = min(self._failures + 1, 2)
         if self._failures == 2:
             self._remaining = self._retry_interval - 1
+
+    def _reject(
+        self, circuit: Any, decision: GraphReport
+    ) -> tuple[MPSState, GraphReport]:
+        self._record_rejection()
         return self._guard(circuit)[0], decision
 
     def __call__(self, circuit: Any) -> tuple[MPSState, GraphReport]:
@@ -406,6 +413,10 @@ class DualGraph:
                         circuit, GraphReport("invalid", bad, None, None)
                     )
                 if self._graph is None:
+                    verified = self._preview(gates)
+                    if verified is not None:
+                        self._record_rejection()
+                        return verified
                     self._capture_rest()
             self._graph.replay()
             packed, info = self._out

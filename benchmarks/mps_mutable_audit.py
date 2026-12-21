@@ -137,15 +137,55 @@ def verify_screening(records, gates, enabled):
                 )
 
 
-def verify_native(records, native):
-    """Only a previous ordinary retry can establish a reusable route."""
+def verify_native(records, native, *, preview=False, proposal=None):
+    """Verify learned routes and independently authorized preview proposals."""
     guard = {(j, v): r for j, v, k, _, r, _ in records if k == "guard"}
     hint = None
     for j, v, k, _, r, _ in records:
         if k != "graph":
             continue
         require(("native" in r) == native, "native evidence")
+        require(("preview" in r) == preview, "preview evidence")
         hit = r.get("native")
+        require(("prefix_errors" in r) == preview, "prefix evidence")
+        prefix = r.get("prefix_errors")
+        if prefix is not None:
+            require(
+                proposal is not None
+                and type(prefix) is tuple
+                and len(prefix) == 2
+                and all(type(x) is float and 0 <= x < math.inf for x in prefix)
+                and r["reason"] != "backoff",
+                "prefix metrics",
+            )
+        probe = r.get("preview")
+        if probe is not None:
+            require(
+                prefix is not None
+                and (prefix[0] > 1e-8 or prefix[1] > 1e-7)
+                and type(probe) is tuple
+                and len(probe) == 3
+                and r["reason"] != "backoff",
+                "preview proposal",
+            )
+            diff, delta, used = probe
+            require(
+                type(used) is bool
+                and all(type(x) is float and 0 <= x < math.inf for x in (diff, delta)),
+                "preview metrics",
+            )
+            require(r["suffix_pending"] is used, "preview capture")
+            if used:
+                require(
+                    hit is not None
+                    and r["reason"] == "disagreement"
+                    and r["invalid"] == 0
+                    and r["screened"] == 0
+                    and (diff > 2.5e-6 or delta > 2.5e-5)
+                    and (diff, delta) == (r["infidelity"], r["norm_delta"]),
+                    "unverified preview",
+                )
+                hint = proposal
         if hit is not None:
             require(
                 r["reason"] != "accepted" and type(hit) is tuple and len(hit) == 4,
@@ -248,6 +288,17 @@ def check_policy(data, inputs, early_check):
     for _, _, k, _, report, _ in data["records"]:
         if k != "graph":
             continue
+        if report.get("prefix_errors") is not None:
+            require(
+                pending and data.get("preview_suffix") is True, "prefix after capture"
+            )
+        if report.get("preview") is not None:
+            require(
+                pending and data.get("preview_suffix") is True, "preview after capture"
+            )
+            if report["suffix_pending"] is True:
+                require(report["reason"] == "disagreement", "preview rejection")
+                continue
         if report.get("reason") == "backoff":
             require(report["suffix_pending"] is pending, "backoff capture")
             continue
@@ -276,6 +327,7 @@ def audit(
     controls=False,
     native=False,
     screen_tails=False,
+    preview_suffix=False,
 ):
     raw = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
@@ -308,6 +360,14 @@ def audit(
         data = torch.load(io.BytesIO(blob), weights_only=True, map_location="cpu")
         require(data["errors"] == row["errors"], "errors")
         inputs = variants(source)
+        require(
+            data.get("preview_suffix", False) is preview_suffix
+            and (
+                not preview_suffix
+                or (native and early_check and screen_tails and routed)
+            ),
+            "preview policy",
+        )
         require(data.get("screen_tails", False) is screen_tails, "screening mode")
         require(
             data.get("native", False) is native and (not native or routed),
@@ -331,7 +391,14 @@ def audit(
             validate(data, case, inputs)
             verify_screening(data["records"], inputs[0], screen_tails)
             verify_retries(data["records"], interval)
-            verify_native(data["records"], native)
+            proposal = None
+            if preview_suffix:
+                from flagquantum.simulation.mps.native_prefix import route_hint
+
+                proposal = route_hint(case.wires, inputs[0])
+            verify_native(
+                data["records"], native, preview=preview_suffix, proposal=proposal
+            )
             if reference is not None:
                 ref = reference(case, inputs[0])
             elif (source, case) in PAIRS:
@@ -394,6 +461,7 @@ def audit(
         controls=controls,
         native=native,
         screen_tails=screen_tails,
+        preview_suffix=preview_suffix,
         release_gate_allowed=False,
     )
 
@@ -408,6 +476,7 @@ if __name__ == "__main__":
     parser.add_argument("--controls", action="store_true")
     parser.add_argument("--native", action="store_true")
     parser.add_argument("--screen-tails", action="store_true")
+    parser.add_argument("--preview-suffix", action="store_true")
     args = parser.parse_args()
     result = audit(
         args.folder,
@@ -417,6 +486,7 @@ if __name__ == "__main__":
         controls=args.controls,
         native=args.native,
         screen_tails=args.screen_tails,
+        preview_suffix=args.preview_suffix,
     )
     print(json.dumps(result, allow_nan=False))
     if (result["control_speedup" if args.controls else "strict_speedup"] or 0) < 1.5:

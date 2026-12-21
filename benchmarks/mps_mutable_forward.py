@@ -129,7 +129,10 @@ def capture_case(
     controls=False,
     native_library=None,
     screen_tails=False,
+    preview_suffix=False,
 ):
+    if preview_suffix and native_library is None:
+        raise ValueError("Preview requires a native library")
     import cuquantum
 
     device = torch.device("cuda:0")
@@ -165,7 +168,11 @@ def capture_case(
                             NativePrefixGraph,
                         )
 
-                        factory = partial(NativePrefixGraph, library=native_library)
+                        factory = partial(
+                            NativePrefixGraph,
+                            library=native_library,
+                            preview_suffix=preview_suffix,
+                        )
                     graph = factory(
                         circuits[1],
                         case.cap,
@@ -214,6 +221,9 @@ def capture_case(
                         report = vars(r)
                         if k == "graph" and native_library is not None:
                             report["native"] = graph.native_report
+                            if preview_suffix:
+                                report["preview"] = graph.preview_report
+                                report["prefix_errors"] = graph.prefix_errors
                         if k == "graph" and early_check:
                             report["suffix_pending"] = graph._graph is None
                         del state
@@ -230,6 +240,7 @@ def capture_case(
             errors=errors,
             builds=builds,
             control=spec,
+            preview_suffix=preview_suffix,
             screen_tails=screen_tails,
             native=native_library is not None,
             retry_interval=retry_interval,
@@ -258,6 +269,7 @@ def capture(
     controls=False,
     native_library=None,
     screen_tails=False,
+    preview_suffix=False,
 ):
     if type(retry_interval) is not int or retry_interval < 1:
         raise ValueError("Expected positive retry interval")
@@ -275,6 +287,7 @@ def capture(
                 retry_interval=retry_interval,
                 controls=controls,
                 native_library=native_library,
+                preview_suffix=preview_suffix,
                 screen_tails=screen_tails,
             )
             f.write(json.dumps(row) + "\n")
@@ -291,6 +304,7 @@ if __name__ == "__main__":
     parser.add_argument("--controls", action="store_true")
     parser.add_argument("--native-library", type=Path)
     parser.add_argument("--screen-tails", action="store_true")
+    parser.add_argument("--preview-suffix", action="store_true")
     args = parser.parse_args()
     capture(
         args.folder,
@@ -299,5 +313,6 @@ if __name__ == "__main__":
         retry_interval=args.retry_interval,
         controls=args.controls,
         native_library=args.native_library,
+        preview_suffix=args.preview_suffix,
         screen_tails=args.screen_tails,
     )
