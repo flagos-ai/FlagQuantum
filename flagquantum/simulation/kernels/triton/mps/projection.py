@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, cast
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Protocol
 
 import torch
 import triton
@@ -98,7 +99,8 @@ def frozen_projection(basis: torch.Tensor, matrix: torch.Tensor) -> torch.Tensor
         or not 0 < basis.shape[-1] <= 16
     ):
         raise ValueError("Expected small CUDA complex64 matrices and fixed bases")
-    return cast(torch.Tensor, _Projection.apply(basis, matrix))
+    apply: Callable[[torch.Tensor, torch.Tensor], torch.Tensor] = _Projection.apply
+    return apply(basis, matrix)
 
 
 __all__ = ["frozen_projection"]

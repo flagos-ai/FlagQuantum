@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol, cast
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Protocol
 
 import torch
 import triton
@@ -131,7 +132,8 @@ def trainable_rotations(angles: torch.Tensor) -> torch.Tensor:
         or not 0 < angles.numel() < 2**29
     ):
         raise ValueError("Expected CUDA float32 angles of shape [pairs,batch,2]")
-    return cast(torch.Tensor, _Rotations.apply(angles))
+    apply: Callable[[torch.Tensor], torch.Tensor] = _Rotations.apply
+    return apply(angles)
 
 
 __all__ = ["trainable_rotations"]

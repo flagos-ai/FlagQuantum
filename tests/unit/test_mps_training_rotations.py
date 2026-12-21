@@ -93,9 +93,11 @@ def test_exact_training_step(monkeypatch: pytest.MonkeyPatch, mode: str) -> None
     p = torch.nn.Parameter(initial.clone())
     ref = torch.nn.Parameter(initial.clone())
     opts = [
-        torch.optim.Adam([x], lr=0.01)
-        if mode == "torch"
-        else torch.optim.SGD([x], lr=0.01)
+        (
+            torch.optim.Adam([x], lr=0.01)
+            if mode == "torch"
+            else torch.optim.SGD([x], lr=0.01)
+        )
         for x in (p, ref)
     ]
     before = training_rotations._training_launcher.cache_info()

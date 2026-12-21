@@ -6,7 +6,6 @@ import warnings
 from typing import Any
 
 import torch
-
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ..gate_matrix import gate_matrix
@@ -88,7 +87,7 @@ def _packed_rotations(
         if any(
             gate.matrix is not None
             or gate.metadata
-            or getattr(gate, "parameter_slots", ())
+            or bool(getattr(gate, "parameter_slots", ()))
             or len(gate.params) != 1
             or "theta" not in gate.params
             for gate in (y, z)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
@@ -55,6 +56,7 @@ def _streamed_svd(matrix: torch.Tensor, driver: str | None) -> _Factors | None:
         u = torch.empty_like(matrix, memory_format=torch.contiguous_format).mT
         vh = torch.empty_like(u)
         singular = matrix.real.new_empty(matrix.shape[:-1])
+        make_stream: Callable[[], torch.cuda.Stream] = torch.cuda.Stream
         pending = []
         try:
             for part, left, values, right in zip(
@@ -64,7 +66,7 @@ def _streamed_svd(matrix: torch.Tensor, driver: str | None) -> _Factors | None:
                 vh.tensor_split(chunks),
                 strict=True,
             ):
-                stream = torch.cuda.Stream()
+                stream = make_stream()
                 stream.wait_stream(caller)
                 pending.append(
                     _workers().submit(_solve, part, stream, (left, values, right))

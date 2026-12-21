@@ -77,7 +77,7 @@ def _training_rotations(
     ):
         return {}
     indices = []
-    columns = []
+    columns: list[torch.Tensor] = []
     for op in program.operations:
         if op.kind != "fused_one" or len(op.instruction_indices) != 2:
             continue
