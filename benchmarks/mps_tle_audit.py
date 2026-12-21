@@ -10,21 +10,25 @@ def _require(ok: object) -> None:
         raise ValueError("Invalid diagnostic evidence")
 
 
-def _traffic(b: dict[str, Any], *, stream_trial: bool = False) -> list[list[int]]:
+def _traffic(
+    b: dict[str, Any], *, stream_trial: bool = False, polar: bool = False
+) -> list[list[int]]:
     ranks = b["rank_ownership"]
     w = b["world_size"]
     width = b["local_world_size"]
     modes = {"hybrid": 9, "fused": 9, "nccl": 9, "prime": 1}
     if stream_trial:
         modes = {"overlap": 27, "scheduled": 27, "hybrid": 27}
+    if polar:
+        modes = {"nccl": 27, "pull": 27, "push": 27}
     mode = b["planned_transport"]
     _require(
         mode in modes
-        and b["link_checks_per_edge"] == 32
-        and b["window_bytes_per_rank"] == 65792
+        and b["link_checks_per_edge"] == (64 if polar else 32)
+        and b["window_bytes_per_rank"] == (131328 if polar else 65792)
     )
     n = modes[mode]
-    hybrid = mode in ("hybrid", "fused")
+    hybrid = mode in ("hybrid", "fused", "pull", "push")
     _require(
         all(
             b[k] is True
@@ -70,6 +74,9 @@ def _traffic(b: dict[str, Any], *, stream_trial: bool = False) -> list[list[int]
     count = [0] * w
     local_receives = [0] * w
     traffic = [[0, 0], [0, 0]]
+    if polar:
+        _require(b["canonical_center"] == 256)
+        center = next(i for i, r in enumerate(ranks) if 256 in r["sites"])
     for i, r in enumerate(ranks):
         _require(
             (r["rank"], r["node_rank"], r["local_rank"]) == (i, i // width, i % width)
@@ -81,9 +88,15 @@ def _traffic(b: dict[str, Any], *, stream_trial: bool = False) -> list[list[int]
         )
         _require(r["sites"])
         sends = r["sends_by_peer"]
-        _require(set(sends) == {str(j) for j in (i - 1, i + 1) if 0 <= j < w})
+        if polar:
+            # A single width-32 complex64 transfer per cut, toward the center.
+            dst = i + 1 if i < center else i - 1
+            expected = {} if i == center else {str(dst): [1, 8192]}
+            _require(sends == expected and r["boundary_messages"] == 0)
+        else:
+            _require(set(sends) == {str(j) for j in (i - 1, i + 1) if 0 <= j < w})
         _require(
-            [sum(z) for z in zip(*sends.values(), strict=True)]
+            ([sum(z) for z in zip(*sends.values(), strict=True)] if sends else [0, 0])
             == [r["p2p"]["logical_tensor_count"], r["p2p"]["logical_payload_bytes"]]
         )
         for peer, (c, s) in sends.items():
@@ -108,7 +121,7 @@ def _traffic(b: dict[str, Any], *, stream_trial: bool = False) -> list[list[int]
         )
         _require(
             type(submitted) is int
-            and 0 <= submitted <= (local_receives[i] if overlap else 0)
+            and 0 <= submitted <= (local_receives[i] if overlap and not polar else 0)
         )
         _require(p["physical_message_count"] == p["stream_ordered_count"] == count[i])
         _require(
@@ -185,7 +198,56 @@ def compare(rows: list[dict[str, Any]]) -> tuple[list[list[int]], list[float]]:
 
 def check_receive_stream(rows: list[dict[str, Any]]) -> list[int]:
     """Audit paired NCCL and TLE trials. Return local overlapped receives per final pass."""
-    modes = ["overlap", "scheduled", "hybrid"]
+    return _paired(rows, polar=False)
+
+
+def check_polar_exchange(rows: list[dict[str, Any]]) -> list[int]:
+    """Audit NCCL, remote reads and remote writes on exact expansion sweeps."""
+    from dataclasses import asdict
+
+    from benchmarks.mps_strong_scaling import (
+        Case,
+        _check_balanced_reference,
+        _check_cuquantum,
+        _check_packed_reports,
+        _check_schedule,
+    )
+
+    _require(len(rows) == 6)
+    version = rows[0]["cuquantum_mps"]["version"]
+    for i, row in enumerate(rows):
+        case = Case("brickwork", 512, 10, 32, 302 ^ int(i >= 3))
+        _require(row["case"] == asdict(case))
+        _require(row["controlled_expansions"] == 2555)
+        _require(
+            all(
+                row[key] is True
+                for key in (
+                    "polar_sweep",
+                    "long_polar",
+                    "expansion_buckets",
+                    "exact_controls",
+                    "long_sweep",
+                    "narrow_sweep",
+                    "fast_sweep",
+                )
+            )
+        )
+        _check_cuquantum(row, case, version)
+        _check_balanced_reference(row, case)
+        _check_packed_reports(row, row["world_size"], True)
+        _check_schedule(row, True)
+        _require(
+            all(
+                r["schedule_builds"] == 1 and r["packed_rows"] == 28
+                for r in row["rank_ownership"]
+            )
+        )
+    return _paired(rows, polar=True)
+
+
+def _paired(rows: list[dict[str, Any]], *, polar: bool) -> list[int]:
+    modes = ["nccl", "pull", "push"] if polar else ["overlap", "scheduled", "hybrid"]
     _require([r["planned_transport"] for r in rows] == modes + modes[::-1])
     reference = rows[0]
     # Paired seeds change numerical outputs but never the execution policy.
@@ -227,7 +289,7 @@ def check_receive_stream(rows: list[dict[str, Any]]) -> list[int]:
             "packed_forward_reports",
         ):
             _require(row[key] is True)
-        current = _traffic(row, stream_trial=True)
+        current = _traffic(row, stream_trial=True, polar=polar)
         if traffic is None:
             traffic = current
         _require(current == traffic)
@@ -241,6 +303,9 @@ def check_receive_stream(rows: list[dict[str, Any]]) -> list[int]:
                 )
             )
         counts.append(
-            sum(r["p2p"]["local_overlap_count"] for r in row["rank_ownership"])
+            sum(
+                r["p2p"]["local_exchange_count" if polar else "local_overlap_count"]
+                for r in row["rank_ownership"]
+            )
         )
     return counts

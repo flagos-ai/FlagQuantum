@@ -793,6 +793,22 @@ even when submission or the independent work raises. Local sends and
 receives without independent work stay on the current stream.
 It has no effect on the default runtime. Use a new result path per run.
 
+Set `POLAR_EXCHANGE=1` and install cuQuantum on rank zero to compare
+NCCL, TLE remote reads (pull) and TLE remote writes (push) on a 512-site
+width-32 exact expansion. This takes precedence over other trial switches.
+Each neighbor has its own 64 KiB inbox with the flags between inboxes.
+The push kernel writes the remote payload before publishing its epoch.
+The receiver acknowledges after copying the local payload. Each direction
+uses system-scope release and acquire ordering, with one block per launch.
+Two slots allow both neighbors of the center to publish independently.
+The experiment checks 32 transfers per protocol per local link before
+running seeds 302 and 303 in opposite transport order. Each block has one
+warmup and 27 timed forwards. Only the inward canonicalization transfers
+cross rank boundaries here, with no independent gates on the receive stream.
+Use `benchmarks.mps_tle_audit.check_polar_exchange(rows)` to validate the
+six rows and return endpoint counts for the last pass in each block.
+Use identical settings on all ranks and a fresh output file.
+
 Set `RECEIVE_STREAM=1` for a separate 1024-site experiment with cuQuantum
 installed on rank zero. This selects the two-seed trial regardless of
 the legacy smoke, order and length switches. Each seed runs NCCL with

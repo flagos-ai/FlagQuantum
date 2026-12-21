@@ -115,9 +115,49 @@ def fused(
         wait_epoch(local_flag + 1, epoch, fail)
 
 
+@triton.jit(do_not_specialize=["epoch", "count"])
+def push(
+    ctx: tl.constexpr,
+    window,
+    data,
+    fail,
+    epoch,
+    count,
+    peer: tl.constexpr,
+    slot: tl.constexpr,
+    recv: tl.constexpr,
+):
+    # Separate inboxes for the two neighbors. At the center both may
+    # publish before either receive starts. Flags stay at the same offsets
+    # as in the pull protocol, between the two payloads.
+    remote = tle.remote(ctx, peer, space="device", dtype=tl.float32, offset=0)
+    local_flag = (window + 16384 + slot * 2).to(tl.pointer_type(tl.int32))
+    peer_flag = (remote + 16384 + slot * 2).to(tl.pointer_type(tl.int32))
+    if recv:
+        wait_epoch(local_flag, epoch, fail)
+        source = window + 16448 * slot
+        target = data
+    else:
+        source = data
+        target = remote + 16448 * slot
+    i = tl.arange(0, 1024)
+    for block in range(tl.cdiv(count, 1024)):
+        j = i + block * 1024
+        tl.store(
+            target + j, tl.load(source + j, mask=j < count, other=0.0), mask=j < count
+        )
+    tl.debug_barrier()
+    if recv:
+        tl.atomic_xchg(peer_flag + 1, epoch, sem="release", scope="sys")
+    else:
+        tl.atomic_xchg(peer_flag, epoch, sem="release", scope="sys")
+        wait_epoch(local_flag + 1, epoch, fail)
+
+
 @torch.no_grad()
 def main() -> None:
     """Run a guarded experiment in fresh torchrun workers with FlagTree 0.7."""
+    polar = os.environ.get("POLAR_EXCHANGE") == "1"
     output = Path(os.environ["RESULT_FILE"])
     if any(
         os.getenv(k) != v
@@ -174,7 +214,7 @@ def main() -> None:
     pool = tle.get_mem_pool()
     assert pool is not None
     with torch.cuda.use_mem_pool(pool):
-        x = torch.zeros(16384 + 64, device=device)
+        x = torch.zeros((32768 if polar else 16384) + 64, device=device)
     ctx = tle.create_dist_tensor(x)
     peers = frozenset(i for i in (rank - 1, rank + 1) if base <= i < base + width)
     probe = torch.ones(2, device=device)
@@ -188,7 +228,7 @@ def main() -> None:
     epochs = dict.fromkeys(peers, 0)
     for p in sorted(peers):
         for recv in (False, True):
-            for kernel in (transfer, fused):
+            for kernel in (fused, push) if polar else (transfer, fused):
                 kernel.warmup(
                     ctx,
                     x,
@@ -235,30 +275,34 @@ def main() -> None:
             raise RuntimeError("Node-local peer timeout or payload mismatch")
 
     # Exercise both link directions including consecutive sends and a full window.
-    kernel = fused
-    for parity in (0, 1):
-        partner = rank + 1 if rank % 2 == parity else rank - 1
-        if partner in peers:
-            for step, length in enumerate((1, 7, 512, 513, 8192, 4095, 32, 2) * 4):
-                left = min(rank, partner)
-                sender = left + ((step // 2) % 2)
-                expected = (
-                    torch.arange(length, device=device, dtype=torch.float32).to(
-                        torch.complex64
+    for kernel in (fused, push) if polar else (fused,):
+        for parity in (0, 1):
+            partner = rank + 1 if rank % 2 == parity else rank - 1
+            if partner in peers:
+                for step, length in enumerate((1, 7, 512, 513, 8192, 4095, 32, 2) * 4):
+                    left = min(rank, partner)
+                    sender = left + ((step // 2) % 2)
+                    expected = (
+                        torch.arange(length, device=device, dtype=torch.float32).to(
+                            torch.complex64
+                        )
+                        * (1 + 2j)
+                        + (step + 1) * 10000
+                        + sender
                     )
-                    * (1 + 2j)
-                    + (step + 1) * 10000
-                    + sender
-                )
-                buf = expected.clone() if rank == sender else torch.zeros_like(expected)
-                submit(buf, partner, rank != sender)
-                fail.add_((buf != expected).any().int())
-        dist.barrier()
+                    buf = (
+                        expected.clone()
+                        if rank == sender
+                        else torch.zeros_like(expected)
+                    )
+                    submit(buf, partner, rank != sender)
+                    fail.add_((buf != expected).any().int())
+            dist.barrier()
     dist.all_reduce(fail)
     finish()
     if rank == 0:
         print("Link checks passed", world, flush=True)
-    trial = os.environ.get("RECEIVE_STREAM") == "1"
+    trial = polar or os.environ.get("RECEIVE_STREAM") == "1"
     route = p2p._LocalExchange(
         peers, submit, finish, torch.cuda.Stream(device=device) if trial else None
     )
@@ -293,12 +337,19 @@ def main() -> None:
         )
         for key in flags.split():
             os.environ["FQ_MPS_" + key] = "1"
+    if polar:
+        cases = ((512, 10, 32, 302),)
+        order = ("nccl", "pull", "push", "push", "pull", "nccl")
+        for key in ("POLAR_SWEEP", "LONG_POLAR", "EXPANSION_BUCKETS"):
+            os.environ["FQ_MPS_" + key] = "1"
     try:
         for spec in cases:
             for index, mode in enumerate(order):
                 seed = spec[-1] ^ int(trial and index >= 3)
                 case = Case("brickwork", *spec[:3], seed)
                 kernel = fused if trial or mode == "fused" else transfer
+                if mode == "push":
+                    kernel = push
                 start = sum(epochs.values())
                 with (
                     _forward_report_stats(packed=True) if trial else nullcontext(),
@@ -312,7 +363,9 @@ def main() -> None:
                         waves=True,
                         inward=True,
                         stream_ordered=True,
-                        local_exchange=route if mode in ("hybrid", "fused") else None,
+                        local_exchange=route
+                        if mode in ("hybrid", "fused", "pull", "push")
+                        else None,
                         exact_controls=trial,
                         overlap=trial and mode != "scheduled",
                         check_cuquantum=trial,
@@ -334,7 +387,7 @@ def main() -> None:
                     )
                     row.update(
                         planned_transport=mode,
-                        link_checks_per_edge=32,
+                        link_checks_per_edge=64 if polar else 32,
                         all_rank_tle_calls=calls.item(),
                         diagnostic_only=True,
                         window_bytes_per_rank=x.numel() * x.element_size(),

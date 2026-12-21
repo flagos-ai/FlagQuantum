@@ -171,3 +171,100 @@ def test_receive_stream_trial_counts_only_local_receives() -> None:
     rows[1]["stream_ordered"] = False
     with pytest.raises(ValueError):
         check_receive_stream(rows)
+
+
+def _polar_rows() -> list[dict[str, Any]]:
+    rows = []
+    for index, mode in enumerate(("nccl", "pull", "push", "push", "pull", "nccl")):
+        b = _row("nccl")
+        local = mode != "nccl"
+        b.update(
+            case=dict(
+                family="brickwork", wires=512, depth=10, cap=32, seed=302 + index // 3
+            ),
+            planned_transport=mode,
+            link_checks_per_edge=64,
+            window_bytes_per_rank=131328,
+            controlled_expansions=2555,
+            canonical_center=256,
+            wide_prefix=True,
+            extended_prefix=True,
+            reuse_forward_schedule=True,
+            packed_forward_reports=True,
+            polar_sweep=True,
+            long_polar=True,
+            expansion_buckets=True,
+            exact_controls=True,
+            long_sweep=True,
+            narrow_sweep=True,
+            fast_sweep=True,
+            overlap_boundary_work=True,
+            fidelity_vs_untruncated=1.0,
+            all_rank_tle_calls=112 if local else 0,
+            cuquantum_mps=dict(
+                version="test",
+                passed=True,
+                metrics=dict(
+                    gesvd=dict(norm2=1.0, reference=1.0, strict=1.0, balanced=1.0),
+                    sharded=dict(norm2=1.0, reference=1.0, strict=1.0),
+                ),
+            ),
+        )
+        b["communication"]["p2p_by_scope"] = dict(
+            intra_node=dict(sends=2, payload_bytes=16384),
+            inter_node=dict(sends=1, payload_bytes=8192),
+        )
+        b["samples_ms"] *= 3
+        for i, r in enumerate(b["rank_ownership"]):
+            peer = [1, 2, None, 2][i]
+            r.update(
+                sites=list(range(i * 128, (i + 1) * 128)),
+                boundary_messages=0,
+                sends_by_peer={} if peer is None else {str(peer): [1, 8192]},
+                schedule_builds=1,
+                schedule_hits=27,
+                packed_rows=28,
+                packed_decodes=112,
+                report_payload_bytes=512,
+                report_collective_input_bytes=1024,
+            )
+            r["samples_ms"] *= 3
+            r["p2p"].update(
+                logical_tensor_count=int(i != 2),
+                logical_payload_bytes=8192 * int(i != 2),
+                physical_message_count=(2 if i in (1, 2) else 1),
+                stream_ordered_count=2 if i in (1, 2) else 1,
+                local_exchange_bytes=8192 if local else 0,
+                local_exchange_count=int(local),
+                local_overlap_count=0,
+            )
+        rows.append(b)
+    return rows
+
+
+def test_polar_exchange_checks_inward_transfers() -> None:
+    from benchmarks.mps_tle_audit import check_polar_exchange
+
+    rows = _polar_rows()
+    assert check_polar_exchange(rows) == [0, 4, 4, 4, 4, 0]
+    for key, value in (
+        ("all_rank_tle_calls", 111),
+        ("window_bytes_per_rank", 65792),
+        ("planned_transport", "pull"),
+        ("link_checks_per_edge", 32),
+        ("long_polar", False),
+        ("balanced_reference_norm2", 0.9),
+    ):
+        rows = _polar_rows()
+        rows[2][key] = value
+        with pytest.raises(ValueError):
+            check_polar_exchange(rows)
+    for key, value in (("sends_by_peer", {"0": [1, 8192]}), ("boundary_messages", 1)):
+        rows = _polar_rows()
+        rows[3]["rank_ownership"][1][key] = value
+        with pytest.raises(ValueError):
+            check_polar_exchange(rows)
+    rows = _polar_rows()
+    rows[4]["cuquantum_mps"]["metrics"]["sharded"]["strict"] = 0.9
+    with pytest.raises(ValueError):
+        check_polar_exchange(rows)
