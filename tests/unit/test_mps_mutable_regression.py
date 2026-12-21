@@ -92,3 +92,24 @@ def test_anchor_cannot_mask_a_faster_driver():
     b["rows"][1]["direct"] = dict(aligned=True, speedup=0.5)
     result = regression._compare(a, b)
     assert result["direct_speedup"] == 1.0 and not result["targets_met"]
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_regression_recovers_optional_graph_flags(tmp_path, enabled):
+    import hashlib
+    import json
+
+    import torch
+
+    flags = dict(sweep_peak=True, retry_invalid=True) if enabled else {}
+    file = tmp_path / (regression.WIDE_PAIRS[0][1].name + ".pt")
+    torch.save(dict(wide=True, **flags), file)
+    digest = hashlib.sha256(file.read_bytes()).hexdigest()
+    (tmp_path / "rows.jsonl").write_text(
+        "".join(
+            json.dumps(dict(name=c.name, sha256=digest)) + "\n"
+            for _, c in regression.WIDE_PAIRS
+        )
+    )
+    options, _ = regression._protocol(tmp_path)
+    assert options["retry_invalid"] is enabled and options["sweep_peak"] is enabled

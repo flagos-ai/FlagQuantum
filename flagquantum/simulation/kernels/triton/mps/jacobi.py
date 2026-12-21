@@ -33,6 +33,30 @@ def _rotate(
 
 
 @jit
+def _jacobi_round(a, b, vr, vi, idx, i, other, energy):
+    peer = other[None, :] + 0 * i
+    ar = tl.gather(a, peer, axis=1)
+    ai = tl.gather(b, peer, axis=1)
+    diag = tl.sum(a * a + b * b, axis=0)
+    diff = diag - tl.gather(diag, other, axis=0)
+    zr = tl.sum(a * ar + b * ai, axis=0)
+    zi = tl.sum(b * ar - a * ai, axis=0)
+    z2 = zr * zr + zi * zi
+    # The two columns must choose opposite rotations, even at equal norm.
+    sign = tl.where((diff > 0) | ((diff == 0) & (idx < other)), 1.0, -1.0)
+    den = tl.abs(diff) + tl.sqrt(diff * diff + 4.0 * z2)
+    f = tl.where(
+        z2 > energy * energy * 1e-32, 2.0 * sign / tl.where(den > 0, den, 1.0), 0.0
+    )
+    c = 1.0 / tl.sqrt(1.0 + f * f * z2)
+    sr = f * c * zr
+    si = f * c * zi
+    a, b = _rotate(a, b, peer, c, sr, si)
+    vr, vi = _rotate(vr, vi, peer, c, sr, si)
+    return a, b, vr, vi, z2
+
+
+@jit
 def _jacobi(
     x: tl.tensor,
     left: tl.tensor,
@@ -47,6 +71,7 @@ def _jacobi(
     transpose: tl.constexpr,
     roundoff: tl.constexpr = False,
     screen: tl.constexpr = False,
+    sweep_peak: tl.constexpr = False,
 ) -> None:
     bond = tl.program_id(0)
     idx = tl.arange(0, size)
@@ -65,34 +90,33 @@ def _jacobi(
     peak = tl.full((), 0.0, tl.float64)
     # In each sweep XOR pairs every column with every other column once.
     # Once a full sweep performs no rotations, further sweeps are identical.
-    step = 0
     active = True
-    while (step < sweeps * (size - 1)) & active:
-        other = idx ^ ((step % (size - 1)) + 1)
-        peer = other[None, :] + 0 * i
-        ar = tl.gather(a, peer, axis=1)
-        ai = tl.gather(b, peer, axis=1)
-        diag = tl.sum(a * a + b * b, axis=0)
-        diff = diag - tl.gather(diag, other, axis=0)
-        zr = tl.sum(a * ar + b * ai, axis=0)
-        zi = tl.sum(b * ar - a * ai, axis=0)
-        z2 = zr * zr + zi * zi
-        peak = tl.maximum(
-            tl.where(step % (size - 1) == 0, 0.0, peak), tl.max(z2, axis=0)
-        )
-        # The two columns must choose opposite rotations, even at equal norm.
-        sign = tl.where((diff > 0) | ((diff == 0) & (idx < other)), 1.0, -1.0)
-        den = tl.abs(diff) + tl.sqrt(diff * diff + 4.0 * z2)
-        f = tl.where(
-            z2 > energy * energy * 1e-32, 2.0 * sign / tl.where(den > 0, den, 1.0), 0.0
-        )
-        c = 1.0 / tl.sqrt(1.0 + f * f * z2)
-        sr = f * c * zr
-        si = f * c * zi
-        a, b = _rotate(a, b, peer, c, sr, si)
-        vr, vi = _rotate(vr, vi, peer, c, sr, si)
-        step += 1
-        active = (step % (size - 1) != 0) | (peak > energy * energy * 1e-32)
+    if sweep_peak:
+        sweep = 0
+        while (sweep < sweeps) & active:
+            # Each XOR offset visits all columns. Only a complete sweep
+            # needs a cross-column reduction for the convergence test.
+            peaks = tl.full((size,), 0.0, tl.float64)
+            offset = 1
+            while offset < size:
+                a, b, vr, vi, z2 = _jacobi_round(
+                    a, b, vr, vi, idx, i, idx ^ offset, energy
+                )
+                peaks = tl.maximum(peaks, z2)
+                offset += 1
+            peak = tl.max(peaks, axis=0)
+            sweep += 1
+            active = peak > energy * energy * 1e-32
+    else:
+        step = 0
+        while (step < sweeps * (size - 1)) & active:
+            other = idx ^ ((step % (size - 1)) + 1)
+            a, b, vr, vi, z2 = _jacobi_round(a, b, vr, vi, idx, i, other, energy)
+            peak = tl.maximum(
+                tl.where(step % (size - 1) == 0, 0.0, peak), tl.max(z2, axis=0)
+            )
+            step += 1
+            active = (step % (size - 1) != 0) | (peak > energy * energy * 1e-32)
     s = tl.sqrt(tl.sum(a * a + b * b, axis=0))
     # Invalid singular values must never alias destinations in the scatter.
     recovered = tl.sum(s * s, axis=0)
@@ -174,6 +198,7 @@ def _shared_jacobi(
     transpose: tl.tensor,
     roundoff: tl.tensor,
     screen: tl.tensor,
+    sweep_peak: tl.constexpr = False,
 ) -> None:
     # These flags are uniform across the grid. Keep the per-sweep loop
     # specialized to its tile but reuse it for both legs and orientations.
@@ -191,6 +216,7 @@ def _shared_jacobi(
         transpose != 0,
         roundoff != 0,
         screen != 0,
+        sweep_peak,
     )
 
 
@@ -205,6 +231,7 @@ def balanced_jacobi(
     roundoff: bool = False,
     independent_bonds: bool = False,
     shared_jacobi: bool = False,
+    sweep_peak: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, float, float] | _DeviceSplit | None:
     """Split a pair, optionally deferring exact-split validation for graph replay.
 
@@ -218,6 +245,7 @@ def balanced_jacobi(
     """
     if (
         not x.is_cuda
+        or (sweep_peak and not shared_jacobi)
         or (
             shared_jacobi
             and (
@@ -263,10 +291,14 @@ def balanced_jacobi(
         if device_report == "screened":
             if roundoff or x.dtype != torch.complex128:
                 return None
-            return _launch_device(x, rank, screen=True, shared=shared_jacobi)
+            return _launch_device(
+                x, rank, screen=True, shared=shared_jacobi, sweep_peak=sweep_peak
+            )
         if device_report != "routing" and rank != min(x.shape[-2:]):
             return None
-        return _launch_device(x, rank, roundoff=roundoff, shared=shared_jacobi)
+        return _launch_device(
+            x, rank, roundoff=roundoff, shared=shared_jacobi, sweep_peak=sweep_peak
+        )
     result = _launch(x, rank, roundoff=roundoff)
     # On wide tiles the null space can delay column orthogonalization.
     # Retry the adjoint with fewer active columns under the same validity checks.
@@ -321,7 +353,9 @@ def _tile(rows: int, cols: int, *, edge: bool = False) -> tuple[int, int, bool]:
 
 
 @lru_cache(maxsize=128)
-def _warm_tiles(device: int, tiles: tuple[tuple[int, int], ...], key: str) -> None:
+def _warm_tiles(
+    device: int, tiles: tuple[tuple[int, int], ...], key: str, sweep_peak: bool = False
+) -> None:
     # Create the device binder on the caller before worker threads share it.
     # The JIT source key is part of the memoization key. Evicting a compiled
     # binary remains safe: the ordinary launch always performs its own lookup.
@@ -344,6 +378,7 @@ def _warm_tiles(device: int, tiles: tuple[tuple[int, int], ...], key: str) -> No
                 0,
                 0,
                 1,
+                sweep_peak=sweep_peak,
                 grid=(1,),
                 num_warps=4 if size == 32 else 1,
             )
@@ -354,7 +389,9 @@ def _warm_tiles(device: int, tiles: tuple[tuple[int, int], ...], key: str) -> No
         list(pool.map(compile_tile, tiles))
 
 
-def warm_shared_jacobi(shapes: set[tuple[int, int]], device: torch.device) -> None:
+def warm_shared_jacobi(
+    shapes: set[tuple[int, int]], device: torch.device, *, sweep_peak: bool = False
+) -> None:
     """Compile the shared graph variants without allocating or launching tensors."""
     if device.type != "cuda" or device.index is None:
         raise ValueError("Expected an indexed CUDA device")
@@ -364,7 +401,10 @@ def warm_shared_jacobi(shapes: set[tuple[int, int]], device: torch.device) -> No
     if len(tiles) > 1:
         with torch.cuda.device(device):
             _warm_tiles(
-                device.index, tuple(sorted(tiles, reverse=True)), _shared_jacobi.cache_key
+                device.index,
+                tuple(sorted(tiles, reverse=True)),
+                _shared_jacobi.cache_key,
+                sweep_peak,
             )
 
 
@@ -375,6 +415,7 @@ def _launch_device(
     roundoff: bool = False,
     screen: bool = False,
     shared: bool = False,
+    sweep_peak: bool = False,
 ) -> _DeviceSplit:
     rows, cols = x.shape[-2:]
     bonds = x.shape[0]
@@ -405,6 +446,7 @@ def _launch_device(
             int(transpose) if shared else transpose,
             roundoff=int(roundoff) if shared else roundoff,
             screen=int(screen) if shared else screen,
+            sweep_peak=sweep_peak,
             num_warps=warps,
         )
         return left, right, info

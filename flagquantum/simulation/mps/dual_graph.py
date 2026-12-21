@@ -312,7 +312,8 @@ class DualGraph:
     capturing the remaining work. A failed prefix reports only its own
     invalid splits. With overlap_probe the discarded trajectory runs
     on a side stream within the graph and overlap checks contract both
-    physical components together. No output state is reused.
+    physical components together. With sweep_peak the shared solver
+    checks the maximum residual once per full sweep. No output state is reused.
     """
 
     def __init__(
@@ -328,10 +329,14 @@ class DualGraph:
         overlap_probe: bool = False,
         group_bonds: bool = False,
         shared_jacobi: bool = False,
+        sweep_peak: bool = False,
         parallel_compile: bool = False,
     ):
         if type(retry_interval) is not int or retry_interval < 1:
             raise ValueError("retry_interval must be a positive integer")
+        if sweep_peak and not shared_jacobi:
+            raise ValueError("Sweep peak requires shared Jacobi")
+        self._sweep_peak = sweep_peak
         if parallel_compile and not shared_jacobi:
             raise ValueError("Parallel compilation requires shared Jacobi")
         self._routed = routed
@@ -385,7 +390,7 @@ class DualGraph:
                 from ..kernels.triton.mps.jacobi import warm_shared_jacobi
 
                 shapes = _split_shapes(self._n, self._wires, cap, self._closure)
-                warm_shared_jacobi(shapes, self._device)
+                warm_shared_jacobi(shapes, self._device, sweep_peak=sweep_peak)
             if self._stop:
                 self._capture_prefix()
             else:
@@ -393,6 +398,8 @@ class DualGraph:
 
     def _solver(self, *, roundoff: bool = False):
         solve = _jacobi_launcher("complex128", roundoff=roundoff)
+        if self._sweep_peak:
+            return partial(solve, shared_jacobi=True, sweep_peak=True)
         return partial(solve, shared_jacobi=True) if self._shared_jacobi else solve
 
     def _capture_prefix(self):

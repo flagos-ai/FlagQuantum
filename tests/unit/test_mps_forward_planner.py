@@ -192,3 +192,19 @@ def test_cap_eight_endpoints(depth, pairs, threshold):
     costs = fp._a800_costs(n, 8, (depth, pairs), False)
     assert not costs.use_graph(threshold - 1)
     assert costs.use_graph(threshold)
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_planner_passes_sweep_policy_to_graph_only(monkeypatch, native):
+    with pytest.raises(TypeError, match="sweep policy"):
+        fp.ForwardPlanner(sweep_peak=1)
+    monkeypatch.setattr(fp, "_inputs", lambda circuit, cap: (2, [((0,), torch.eye(2))]))
+    monkeypatch.setattr(fp, "DualGraph", lambda *args, **kwargs: kwargs)
+    monkeypatch.setattr(fp, "NativePrefixGraph", lambda *args, **kwargs: kwargs)
+    monkeypatch.setattr(fp, "ShortForward", lambda *args, **kwargs: kwargs)
+    for flag in (True, False):
+        planner = fp.ForwardPlanner(library="unused" if native else None, sweep_peak=flag)
+        costs = fp.ForwardCosts(2, 1)
+        assert planner.plan(None, 8, calls=1, costs=costs) == {}
+        options = planner.plan(None, 8, calls=3, costs=costs)
+        assert options["shared_jacobi"] and options["sweep_peak"] is flag

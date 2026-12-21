@@ -93,10 +93,15 @@ class ForwardPlanner:
     machines or different gate patterns. Explicit costs take precedence.
 
     Build and run under torch.no_grad() on one CUDA stream. The optional
-    library must be a trusted build of native_prefix.cpp.
+    library must be a trusted build of native_prefix.cpp. With sweep_peak
+    the shared graph solver reduces the residual once per Jacobi sweep.
+    This option does not change ShortForward or the cost model.
     """
 
-    def __init__(self, *, library: Path | None = None):
+    def __init__(self, *, library: Path | None = None, sweep_peak: bool = False):
+        if type(sweep_peak) is not bool:
+            raise TypeError("Expected a boolean Jacobi sweep policy")
+        self._sweep_peak = sweep_peak
         self._library = library
         self._warm = set()
 
@@ -139,6 +144,7 @@ class ForwardPlanner:
             overlap_probe=True,
             group_bonds=True,
             shared_jacobi=True,
+            sweep_peak=self._sweep_peak,
             parallel_compile=True,
         )
         if self._library is None:
