@@ -111,7 +111,34 @@ def score(case, gates, ref, records):
     )
 
 
-def audit(folder, reference=None):
+def check_policy(data, inputs, early_check):
+    from flagquantum.simulation.mps.dual_graph import _checkpoint
+
+    require(data.get("early_check", False) is early_check, "early check")
+    if not early_check or data["errors"]:
+        return
+    stop = _checkpoint(tuple(w for w, _ in inputs[0]))
+    require(data["checkpoint"] == stop, "checkpoint")
+    pending = bool(stop)
+    for _, _, k, _, report, _ in data["records"]:
+        if k != "graph":
+            continue
+        if report["suffix_pending"] is True:
+            require(
+                pending
+                and report["reason"] == "invalid"
+                and report["invalid"] > 0
+                and report["infidelity"] is None
+                and report["norm_delta"] is None,
+                "prefix rejection",
+            )
+        else:
+            require(report["suffix_pending"] is False, "suffix status")
+            pending = False
+    require(data["suffix_pending"] is pending, "lazy suffix")
+
+
+def audit(folder, reference=None, *, early_check=False):
     raw = [
         json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
     ]
@@ -141,6 +168,7 @@ def audit(folder, reference=None):
         data = torch.load(io.BytesIO(blob), weights_only=True, map_location="cpu")
         require(data["errors"] == row["errors"], "errors")
         inputs = variants(source)
+        check_policy(data, inputs, early_check)
         if not data["errors"]:
             validate(data, case, inputs)
             if reference is not None:
@@ -187,7 +215,11 @@ def audit(folder, reference=None):
         else None
     )
     return dict(
-        environment=env, rows=rows, strict_speedup=mean, release_gate_allowed=False
+        environment=env,
+        early_check=early_check,
+        rows=rows,
+        strict_speedup=mean,
+        release_gate_allowed=False,
     )
 
 
@@ -195,7 +227,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
     torch.set_num_threads(1)
-    result = audit(parser.parse_args().folder)
+    parser.add_argument("--early-check", action="store_true")
+    args = parser.parse_args()
+    result = audit(args.folder, early_check=args.early_check)
     print(json.dumps(result, allow_nan=False))
     if (result["strict_speedup"] or 0) < 1.5:
         raise SystemExit(1)

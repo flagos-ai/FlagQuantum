@@ -1393,3 +1393,19 @@ ten calls through the guarded engine before probing again. The next
 successful probe clears the rejection count. A larger interval can delay
 recovery when a parameter change restores the fast path. The resident
 cuQuantum comparison above keeps the interval at 1.
+
+For an explicit prefix check add `--early-check` to **both** mutable
+commands. In code use `DualGraph(circuit, cap, early_check=True)`.
+Routes with at least 128 two-site splits pause after the first whole
+gate reaching 64 splits, provided at least 32 remain. A failed prefix
+immediately invokes the same guarded forward. Otherwise the suffix
+continues from the strict prefix and computes the complete perturbed
+trajectory. The graph for this work is constructed on the first
+successful prefix, which can occur after a parameter update. Rejected
+prefixes count only invalid splits actually visited. The prefix adds
+one device synchronization. The default remains a single graph.
+
+Construction time in this mode covers the initial capture only.
+For a short job add the measured build and all calls including warmups,
+which can contain the first suffix capture. The audit validates the
+checkpoint position and the transition out of the pending state.

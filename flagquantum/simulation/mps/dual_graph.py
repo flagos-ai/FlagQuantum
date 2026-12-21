@@ -59,6 +59,25 @@ def _inputs(circuit: Any, cap: int) -> tuple[int, list[Gate]]:
     return ir.n_wires, gates
 
 
+def _checkpoint(wires: tuple[tuple[int, ...], ...]) -> int:
+    """Stop at a gate boundary after about 64 splits on long routes."""
+    count = stop = prefix = 0
+    for index, w in enumerate(wires, 1):
+        if len(w) == 2:
+            count += 2 * abs(w[1] - w[0]) - 1
+            if not stop and count >= 64:
+                stop = index
+                prefix = count
+    return stop if count >= 128 and count - prefix >= 32 else 0
+
+
+def _invalid(reports: torch.Tensor) -> torch.Tensor:
+    valid = (
+        (reports[:, 0] == 1) & torch.isfinite(reports).all(dim=1) & (reports[:, 2] >= 0)
+    )
+    return (~valid).sum().reshape(1)
+
+
 def _trajectory(
     n: int,
     gates: list[Gate],
@@ -67,9 +86,13 @@ def _trajectory(
     solve: Any,
     product: bool,
     closure: int | None = None,
+    *,
+    initial: list[torch.Tensor] | None = None,
+    untouched: set[int] | None = None,
+    start: int = 0,
 ):
-    sites = [zero] * n
-    free = set(range(n)) if product else set()
+    sites = [zero] * n if initial is None else list(initial)
+    free = (set(range(n)) if product else set()) if untouched is None else untouched
     splits = []
     reports = []
 
@@ -101,7 +124,7 @@ def _trajectory(
         reports.append(report)
         splits.append((i, full, rank, op is None, cycle))
 
-    for index, (w, m) in enumerate(gates):
+    for index, (w, m) in enumerate(gates, start):
         cycle = index == closure
         if len(w) == 1:
             sites[w[0]] = m @ sites[w[0]]
@@ -158,7 +181,9 @@ class DualGraph:
     guarded evaluation. With retry_interval > 1, two consecutive failed
     probes route the next retry_interval - 1 forwards to the guard, even
     when parameters change. The first successful probe resumes normal replay.
-    No output state is reused.
+    With early_check, long routes check a strict prefix before lazily
+    capturing the remaining work. A failed prefix reports only its own
+    invalid splits. No output state is reused.
     """
 
     def __init__(
@@ -168,6 +193,7 @@ class DualGraph:
         *,
         skip_rejected: bool = False,
         retry_interval: int = 1,
+        early_check: bool = False,
     ):
         if type(retry_interval) is not int or retry_interval < 1:
             raise ValueError("retry_interval must be a positive integer")
@@ -195,7 +221,7 @@ class DualGraph:
             self._packed = torch.cat([m.reshape(-1) for _, m in gates])
             self._zero = self._packed.new_tensor([1, 0]).reshape(1, 2, 1)
             self._one = self._packed.new_ones((1, 1))
-            views = [
+            self._views = [
                 (w, x.view(m.shape))
                 for (w, m), x in zip(
                     gates,
@@ -203,30 +229,85 @@ class DualGraph:
                     strict=True,
                 )
             ]
-            strict = _jacobi_launcher("complex128")
-            perturbed = _jacobi_launcher("complex128", roundoff=True)
+            self._stop = _checkpoint(self._wires) if early_check else 0
+            self._graph = None
+            if self._stop:
+                self._capture_prefix()
+            else:
+                self._capture_rest()
 
-            def compute():
-                x, r, self._splits = _trajectory(
-                    self._n, views, cap, self._zero, strict, True, self._closure
-                )
-                y, s, _ = _trajectory(
-                    self._n, views, cap, self._zero, perturbed, False, self._closure
-                )
-                self._shapes = [t.shape for t in x]
-                metrics = _metrics(x, y, self._one)
-                reports = torch.cat([r, s])
-                valid = (
-                    (reports[:, 0] == 1)
-                    & torch.isfinite(reports).all(dim=1)
-                    & (reports[:, 2] >= 0)
-                )
-                info = torch.cat([metrics, (~valid).sum().reshape(1), r[:, 2]])
-                return torch.cat([t.reshape(-1) for t in x]), info
+    def _capture_prefix(self):
+        strict = _jacobi_launcher("complex128")
 
-            self._graph, self._out = _capture_graph(
-                (self._packed, self._zero, self._one), compute
+        def compute():
+            # Warmup and capture each need a fresh product-label set.
+            free = set(range(self._n))
+            x, r, splits = _trajectory(
+                self._n,
+                self._views[: self._stop],
+                self._cap,
+                self._zero,
+                strict,
+                True,
+                self._closure,
+                untouched=free,
             )
+            self._free = free
+            self._prefix_splits = splits
+            return x, r, _invalid(r)
+
+        self._prefix_graph, self._prefix = _capture_graph(
+            (self._packed, self._zero), compute
+        )
+
+    def _capture_rest(self):
+        strict = _jacobi_launcher("complex128")
+        perturbed = _jacobi_launcher("complex128", roundoff=True)
+        frozen = (self._packed, self._zero, self._one)
+        if self._stop:
+            frozen = (*frozen, *self._prefix[0], self._prefix[1])
+
+        def compute():
+            x, r, splits = _trajectory(
+                self._n,
+                self._views[self._stop :],
+                self._cap,
+                self._zero,
+                strict,
+                True,
+                self._closure,
+                initial=self._prefix[0] if self._stop else None,
+                untouched=self._free.copy() if self._stop else None,
+                start=self._stop,
+            )
+            if self._stop:
+                r = torch.cat([self._prefix[1], r])
+                splits = self._prefix_splits + splits
+            self._splits = splits
+            y, s, _ = _trajectory(
+                self._n,
+                self._views,
+                self._cap,
+                self._zero,
+                perturbed,
+                False,
+                self._closure,
+            )
+            self._shapes = [t.shape for t in x]
+            metrics = _metrics(x, y, self._one)
+            info = torch.cat([metrics, _invalid(torch.cat([r, s])), r[:, 2]])
+            return torch.cat([t.reshape(-1) for t in x]), info
+
+        self._graph, self._out = _capture_graph(frozen, compute)
+
+    def _reject(
+        self, circuit: Any, decision: GraphReport
+    ) -> tuple[MPSState, GraphReport]:
+        self._rejected = True
+        self._failures = min(self._failures + 1, 2)
+        if self._failures == 2:
+            self._remaining = self._retry_interval - 1
+        return run_guarded_mps(circuit, self._cap, framed=True)[0], decision
 
     def __call__(self, circuit: Any) -> tuple[MPSState, GraphReport]:
         n, gates = _inputs(circuit, self._cap)
@@ -266,16 +347,21 @@ class DualGraph:
             else:
                 torch.cat(buffers, out=self._packed)
             self._rejected = False
+            if self._stop:
+                self._prefix_graph.replay()
+                bad = int(self._prefix[2].item())
+                if bad:
+                    return self._reject(
+                        circuit, GraphReport("invalid", bad, None, None)
+                    )
+                if self._graph is None:
+                    self._capture_rest()
             self._graph.replay()
             packed, info = self._out
             values = info.tolist()
             decision = _decision(values[:3], int(values[3]))
             if decision.reason != "accepted":
-                self._rejected = True
-                self._failures = min(self._failures + 1, 2)
-                if self._failures == 2:
-                    self._remaining = self._retry_interval - 1
-                return run_guarded_mps(circuit, self._cap, framed=True)[0], decision
+                return self._reject(circuit, decision)
             self._failures = 0
             # Copy once so later replays cannot overwrite a returned state.
             parts = packed.clone().split([s.numel() for s in self._shapes])

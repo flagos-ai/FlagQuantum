@@ -80,3 +80,30 @@ def test_late_stale_state():
     records[index] = (*records[index][:-1], [t.conj() for t in ref])
     result = score(case, gates, ref, records)
     assert not result["passed"] and result["speedup"] is None
+
+
+def test_suffix_policy_requires_monotonic_capture():
+    from benchmarks.mps_mutable_audit import check_policy
+
+    inputs = [[((0, 1), None)] * 128]
+    report = dict(
+        reason="invalid",
+        invalid=1,
+        infidelity=None,
+        norm_delta=None,
+        suffix_pending=True,
+    )
+    record = (0, 0, "graph", 1.0, report, [])
+    data = dict(
+        errors={},
+        early_check=True,
+        checkpoint=64,
+        records=[record],
+        suffix_pending=True,
+    )
+    check_policy(data, inputs, True)
+    with pytest.raises(ValueError, match="early check"):
+        check_policy(data, inputs, False)
+    data["records"].insert(0, (0, 0, "graph", 1.0, dict(suffix_pending=False), []))
+    with pytest.raises(ValueError, match="prefix rejection"):
+        check_policy(data, inputs, True)

@@ -242,3 +242,75 @@ def test_backoff_recomputes_and_resets(monkeypatch):
         if i == 1:
             with pytest.raises(ValueError, match="topology"):
                 graph(circuit(a + b, 2, "cuda:0"))
+
+
+def test_prefix_and_suffix_preserve_product_labels_and_cycle():
+    from flagquantum.simulation.mps.dual_graph import _checkpoint, _invalid
+
+    wires = ((0, 1),) * 63 + ((0,), (3, 1)) + ((0, 1),) * 63
+    assert _checkpoint(wires) == 65
+    assert _checkpoint(wires[:65]) == 0
+    assert _checkpoint(((0, 65),)) == 0
+    n = 8
+    gates = [(w, m.cdouble()) for w, m in gates_for(Case("qaoa", n, 1, 8, 214))]
+    z = torch.tensor([1, 0], dtype=torch.complex128).reshape(1, 2, 1)
+    end = n + 2
+    untouched = set(range(n))
+    initial, a, prefix = _trajectory(
+        n, gates[:end], 8, z, solve, True, 2 * n - 1, untouched=untouched
+    )
+    assert untouched == set(range(3, n))
+    old = [x.clone() for x in initial]
+    sites, b, suffix = _trajectory(
+        n,
+        gates[end:],
+        8,
+        z,
+        solve,
+        True,
+        2 * n - 1,
+        initial=initial,
+        untouched=untouched.copy(),
+        start=end,
+    )
+    expected, r, splits = _trajectory(n, gates, 8, z, solve, True, 2 * n - 1)
+    assert prefix + suffix == splits
+    assert torch.equal(torch.cat([a, b]), r)
+    assert all(torch.equal(x, y) for x, y in zip(initial, old, strict=True))
+    assert all(torch.equal(x, y) for x, y in zip(sites, expected, strict=True))
+    assert (
+        _invalid(
+            torch.tensor([[1, 0, 0], [0, 0, 0], [1, float("nan"), 0], [1, 0, -1]])
+        ).item()
+        == 3
+    )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
+@torch.no_grad()
+def test_lazy_suffix_after_bad_prefix():
+    from benchmarks.mps_frozen_inputs import trial_gates
+    from benchmarks.mps_roundoff import PAIRS
+
+    source, case = next((s, c) for s, c in PAIRS if c.name == "random-9-8-3-933")
+    gates = trial_gates(source)
+    base = circuit(gates, case.wires, "cuda:0")
+    plan = DualGraph(base, case.cap, early_check=True)
+    assert plan._stop and plan._graph is None
+    _, rejection = plan(base)
+    assert rejection.invalid and plan._graph is None
+    identity = [(w, torch.eye(m.size(0))) for w, m in gates]
+    other = circuit(identity, case.wires, "cuda:0")
+    out, r = plan(other)
+    assert r.reason == "accepted" and plan._graph is not None
+    torch.testing.assert_close(
+        flatten([x[0].cpu() for x in out.tensors]), dense(case.wires, identity)
+    )
+    _, r = plan(base)
+    assert r == rejection
+    out2, r = plan(other)
+    assert r.reason == "accepted"
+    assert out.truncation_records == out2.truncation_records
+    assert all(
+        torch.equal(x, y) for x, y in zip(out.tensors, out2.tensors, strict=True)
+    )

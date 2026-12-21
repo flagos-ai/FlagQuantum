@@ -74,7 +74,7 @@ def schedule():
 
 
 @torch.no_grad()
-def capture_case(folder, source, case):
+def capture_case(folder, source, case, *, early_check=False):
     import cuquantum
 
     device = torch.device("cuda:0")
@@ -99,7 +99,12 @@ def capture_case(folder, source, case):
             try:
                 t = stamp()
                 if k == "graph":
-                    graph = DualGraph(circuits[1], case.cap, skip_rejected=True)
+                    graph = DualGraph(
+                        circuits[1],
+                        case.cap,
+                        skip_rejected=True,
+                        early_check=early_check,
+                    )
                 else:
                     nets[k] = network(stack, case, k, ops[1])
                 builds[k] = stamp() - t
@@ -129,6 +134,8 @@ def capture_case(folder, source, case):
                         elapsed = stamp() - start
                         sites = [x[0].cpu() for x in state.tensors]
                         report = vars(r)
+                        if k == "graph" and early_check:
+                            report["suffix_pending"] = graph._graph is None
                         del state
                     records.append((j, v, k, elapsed, report, sites))
                 except (RuntimeError, ValueError, ArithmeticError, TypeError) as e:
@@ -142,6 +149,9 @@ def capture_case(folder, source, case):
             records=records,
             errors=errors,
             builds=builds,
+            early_check=early_check,
+            checkpoint=graph._stop if "graph" not in errors else None,
+            suffix_pending=graph._graph is None if "graph" not in errors else None,
         ),
         path,
     )
@@ -154,13 +164,13 @@ def capture_case(folder, source, case):
     )
 
 
-def capture(folder):
+def capture(folder, *, early_check=False):
     configure()
     os.environ.update(FQ_MPS_PRODUCT_SWAP_RANK="1", FQ_TRITON_MPS_JACOBI_DOUBLE="1")
     folder.mkdir()
     with (folder / "rows.jsonl").open("x") as f:
         for source, case in PAIRS + GRID:
-            row = capture_case(folder, source, case)
+            row = capture_case(folder, source, case, early_check=early_check)
             f.write(json.dumps(row) + "\n")
             f.flush()
             print(case.name, row["errors"], flush=True)
@@ -169,4 +179,6 @@ def capture(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("folder", type=Path)
-    capture(parser.parse_args().folder)
+    parser.add_argument("--early-check", action="store_true")
+    args = parser.parse_args()
+    capture(args.folder, early_check=args.early_check)
