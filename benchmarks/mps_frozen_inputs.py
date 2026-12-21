@@ -92,11 +92,19 @@ def _routing_records() -> dict[str, bytes]:
     return _decode(data, ROUTING_SHA256)
 
 
+def _routing_case(case: Case) -> bool:
+    # python -m constructs __main__.Case, distinct from the imported dataclass.
+    # Match the full archive key including family, width, depth, cap and seed.
+    from benchmarks.mps_forward_parity import ROUTING_CASES
+
+    return any(case.name == entry.name for entry in ROUTING_CASES)
+
+
 def trial_gates(case: Case) -> list[Gate]:
     """Replay the trial archive, including controls that change only the cap."""
-    from benchmarks.mps_forward_parity import PRECISION_CASES, ROUTING_CASES
+    from benchmarks.mps_forward_parity import PRECISION_CASES
 
-    if case in ROUTING_CASES:
+    if _routing_case(case):
         return _materialize(case, _routing_records())
 
     if case.family == "sweep":
@@ -104,13 +112,13 @@ def trial_gates(case: Case) -> list[Gate]:
         return _materialize(case, _decode(data, SWEEP_SHA256))
 
     for small, large in zip(PRECISION_CASES[::2], PRECISION_CASES[1::2], strict=True):
-        if case == large:
+        if case.name == large.name:
             return frozen_gates(small)
     return frozen_gates(case)
 
 
 def sharded_gates(case: Case) -> tuple[list[Gate], dict[str, str]]:
-    from benchmarks.mps_forward_parity import ROUTING_CASES, gate_digest
+    from benchmarks.mps_forward_parity import gate_digest
 
     if case.name == "brickwork-1024-10-16-303":
         archive = RECEIVE_SHA256
@@ -121,9 +129,7 @@ def sharded_gates(case: Case) -> tuple[list[Gate], dict[str, str]]:
         packed = FIXTURE.with_name("mps_polar_303.zlib").read_bytes()
         gates = _materialize(case, _decode(packed, archive))
     else:
-        archive = (
-            ROUTING_SHA256 if case in ROUTING_CASES else archive_digest(case.family)
-        )
+        archive = ROUTING_SHA256 if _routing_case(case) else archive_digest(case.family)
         gates = trial_gates(case)
     return gates, dict(input_archive_sha256=archive, gate_sha256=gate_digest(gates))
 

@@ -126,3 +126,19 @@ def test_routing_archive_and_dense_cap() -> None:
         assert any(len(w) == 2 and w[0] > w[1] for w, _ in gates)
         gates[0][1].zero_()
         assert gate_digest(gates) != gate_digest(trial_gates(case))
+
+
+def test_cli_case_uses_archive_key_across_module_identities() -> None:
+    import runpy
+
+    from benchmarks.mps_forward_parity import PRECISION_CASES, ROUTING_CASES
+    from benchmarks.mps_frozen_inputs import trial_gates
+
+    cli = runpy.run_path(str(FIXTURE.parents[1] / "mps_forward_parity.py"))
+    for key, cases in (
+        ("ROUTING_CASES", ROUTING_CASES),
+        ("PRECISION_CASES", PRECISION_CASES),
+    ):
+        for entry, imported in zip(cli[key], cases, strict=True):
+            assert type(entry) is not type(imported)
+            assert gate_digest(trial_gates(entry)) == gate_digest(trial_gates(imported))
