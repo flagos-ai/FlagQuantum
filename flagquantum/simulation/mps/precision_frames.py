@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -38,6 +39,30 @@ def parity_gates(n: int, gates: list[Gate]) -> list[Gate] | None:
     return result
 
 
+@lru_cache(maxsize=256)
+def _components(shape: tuple[int, int], support: bytes):
+    """Cache only the exact nonzero pattern of small retry matrices.
+
+    Values, singular vectors and truncation decisions are always recomputed.
+    The input bytes are in C order, including for strided views.
+    """
+    mask = np.frombuffer(support, dtype=np.bool_).reshape(shape)
+    todo = mask.any(axis=1)
+    parts = []
+    while todo.any():
+        c = mask[todo.argmax()]
+        while True:
+            r = mask[:, c].any(axis=1)
+            more = mask[r].any(axis=0)
+            if (more == c).all():
+                break
+            c = more
+        todo[r] = False
+        r.flags.writeable = c.flags.writeable = False
+        parts.append((r, c))
+    return tuple(parts)
+
+
 def _split(x: Any, cap: int):
     """Use independent SVDs for disconnected exact support, then globally sort."""
     rows, cols = x.shape
@@ -51,18 +76,8 @@ def _split(x: Any, cap: int):
         u, s, v = np.linalg.svd(x, full_matrices=False)
         scale = np.sqrt(s[:rank])
         return u[:, :rank] * scale, scale[:, None] * v[:rank], s
-    mask = x != 0
-    todo = mask.any(axis=1)
     parts = []
-    while todo.any():
-        c = mask[todo.argmax()]
-        while True:
-            r = mask[:, c].any(axis=1)
-            more = mask[r].any(axis=0)
-            if (more == c).all():
-                break
-            c = more
-        todo[r] = False
+    for r, c in _components(x.shape, (x != 0).tobytes()):
         u, s, v = np.linalg.svd(x[r][:, c], full_matrices=False)
         parts.extend((val, r, c, u[:, j], v[j]) for j, val in enumerate(s))
     parts.sort(key=lambda p: -p[0])
@@ -124,7 +139,9 @@ def candidate(n: int, gates: list[Gate], cap: int, *, schmidt: bool) -> MPSState
             frames[i] = np.eye(2)
             continue
         a, b = wires
-        op = op @ np.kron(frames[a], frames[b])
+        # Fixed 2x2 factors. Keep the same row and column order as kron.
+        basis = np.multiply.outer(frames[a], frames[b]).transpose(0, 2, 1, 3)
+        op = op @ basis.reshape(4, 4)
         if a in free and b in free:
             u, s, v = np.linalg.svd(op[:, 0].reshape(2, 2))
             frames[a], frames[b] = u, v.T

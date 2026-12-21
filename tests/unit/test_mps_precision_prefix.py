@@ -400,3 +400,52 @@ def test_route_cut_checks_before_return(monkeypatch, terminal, accept, agree):
                     wires=5,
                     routed=True,
                 )
+
+
+def test_frame_support_reuses_structure_only():
+    import numpy as np
+
+    from flagquantum.simulation.mps.precision_frames import _components, _split
+
+    _components.cache_clear()
+    x = np.zeros((4, 6), dtype=np.complex128)
+    x[0, 2], x[3, 5] = 2j, 1
+    a, b, s = _split(x, 1)
+    np.testing.assert_array_equal(s, [2, 1, 0, 0])
+    assert (a @ b)[0, 2] == pytest.approx(2j)
+    x[3, 5] = -5
+    a, b, s = _split(np.asfortranarray(x), 1)
+    assert _components.cache_info().hits == 1
+    np.testing.assert_array_equal(s, [5, 2, 0, 0])
+    assert (a @ b)[3, 5] == pytest.approx(-5)
+    assert (a @ b)[0, 2] == 0
+    x[0, 5] = 1e-25
+    _split(x, 2)
+    assert _components.cache_info().misses == 2
+    parts = _components(x.shape, (x != 0).tobytes())
+    assert len(parts) == 1
+    for mask in parts[0]:
+        with pytest.raises(ValueError):
+            mask[0] = False
+
+
+def test_frame_components_rectangles_and_eviction():
+    import numpy as np
+
+    from flagquantum.simulation.mps.precision_frames import _components, _split
+
+    _components.cache_clear()
+    rng = np.random.default_rng(130)
+    for _ in range(150):
+        x = rng.standard_normal(32) + 1j * rng.standard_normal(32)
+        x[rng.random(32) < 0.75] = 0
+        for shape in ((4, 8), (8, 4)):
+            m = x.reshape(shape)
+            parts = _components(shape, (m != 0).tobytes())
+            assert all(
+                r.shape == (shape[0],) and c.shape == (shape[1],) for r, c in parts
+            )
+            a, b, _ = _split(m, 4)
+            np.testing.assert_allclose(a @ b, m, atol=1e-12, rtol=1e-12)
+    cache = _components.cache_info()
+    assert cache.misses > cache.currsize == cache.maxsize == 256
