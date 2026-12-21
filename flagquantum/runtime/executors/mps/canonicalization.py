@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
+from threading import local
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -56,6 +57,19 @@ def _reference(state: RankOwnedMPSState) -> torch.Tensor:
     return next(iter(state.local_tensors.values()))
 
 
+class _TrialCounts(local):
+    sends: int = 0
+    retries: int = 0
+
+
+_counts = _TrialCounts()
+
+
+def boundary_counts() -> tuple[int, int]:
+    """Per-thread submissions and collective retries, without reading device state."""
+    return _counts.sends, _counts.retries
+
+
 @dataclass
 class _BoundaryTrial:
     transfer: torch.Tensor
@@ -98,6 +112,7 @@ def _send_trial(
     _send_tensor_p2p(
         transfer.unsqueeze(-1), dst=_owner(state, edge + step), planned=shape
     )
+    _counts.sends += 1
     return _BoundaryTrial(transfer, right)
 
 
@@ -327,6 +342,8 @@ def canonicalize_rank_owned_mps(
         return first
     # Steps assign new tensors and never write through the saved references.
     # A second gather replaces the first fused report on every rank.
+    if polar and _opt_in_environment_flag("FQ_MPS_BOUNDARY_TRIAL"):
+        _counts.retries += 1
     state.local_tensors.update(original)
     original.clear()
     retry = _canonicalize_once(

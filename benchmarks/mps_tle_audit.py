@@ -11,7 +11,11 @@ def _require(ok: object) -> None:
 
 
 def _traffic(
-    b: dict[str, Any], *, stream_trial: bool = False, polar: bool = False
+    b: dict[str, Any],
+    *,
+    stream_trial: bool = False,
+    polar: bool = False,
+    delayed: bool = False,
 ) -> list[list[int]]:
     ranks = b["rank_ownership"]
     w = b["world_size"]
@@ -21,14 +25,16 @@ def _traffic(
         modes = {"overlap": 27, "scheduled": 27, "hybrid": 27}
     if polar:
         modes = {"nccl": 27, "pull": 27, "push": 27}
+    if delayed:
+        modes = {"nccl": 27, "push": 27, "async": 27}
     mode = b["planned_transport"]
     _require(
         mode in modes
-        and b["link_checks_per_edge"] == (64 if polar else 32)
+        and b["link_checks_per_edge"] == (96 if delayed else 64 if polar else 32)
         and b["window_bytes_per_rank"] == (131328 if polar else 65792)
     )
     n = modes[mode]
-    hybrid = mode in ("hybrid", "fused", "pull", "push")
+    hybrid = mode in ("hybrid", "fused", "pull", "push", "async")
     _require(
         all(
             b[k] is True
@@ -203,6 +209,16 @@ def check_receive_stream(rows: list[dict[str, Any]]) -> list[int]:
 
 def check_polar_exchange(rows: list[dict[str, Any]]) -> list[int]:
     """Audit NCCL, remote reads and remote writes on exact expansion sweeps."""
+    return _check_polar(rows, forecast=None)
+
+
+def check_async_exchange(rows: list[dict[str, Any]], *, forecast: bool) -> list[int]:
+    """Require six matched blocks, confirmed delivery and no speculative retries."""
+    _require(type(forecast) is bool)
+    return _check_polar(rows, forecast=forecast)
+
+
+def _check_polar(rows: list[dict[str, Any]], *, forecast: bool | None) -> list[int]:
     from dataclasses import asdict
 
     from benchmarks.mps_strong_scaling import (
@@ -210,6 +226,7 @@ def check_polar_exchange(rows: list[dict[str, Any]]) -> list[int]:
         _check_balanced_reference,
         _check_cuquantum,
         _check_packed_reports,
+        _check_report_decoder,
         _check_schedule,
     )
 
@@ -233,6 +250,31 @@ def check_polar_exchange(rows: list[dict[str, Any]]) -> list[int]:
                 )
             )
         )
+        if forecast is not None:
+            world = row["world_size"]
+            _require(world in (8, 16) and row["local_world_size"] == 8)
+            _require(row.get("boundary_trial") is forecast)
+            for flag in (
+                "acknowledgements_checked",
+                "early_transfer",
+                "polar_pipeline",
+                "reuse_forward_reports",
+                "expansion_graph",
+            ):
+                _require(row.get(flag) is True)
+            _check_report_decoder(row, world, True)
+            for rank, record in enumerate(row["rank_ownership"]):
+                predicted = forecast and rank in (world // 4, world - 1 - world // 4)
+                _require(
+                    type(record.get("forecast_sends")) is int
+                    and record["forecast_sends"] == (28 if predicted else 0)
+                )
+                _require(
+                    type(record.get("forecast_retries")) is int
+                    and record["forecast_retries"] == 0
+                )
+        else:
+            _require(row.get("boundary_trial", False) is False)
         _check_cuquantum(row, case, version)
         _check_balanced_reference(row, case)
         _check_packed_reports(row, row["world_size"], True)
@@ -243,11 +285,15 @@ def check_polar_exchange(rows: list[dict[str, Any]]) -> list[int]:
                 for r in row["rank_ownership"]
             )
         )
-    return _paired(rows, polar=True)
+    return _paired(rows, polar=True, delayed=forecast is not None)
 
 
-def _paired(rows: list[dict[str, Any]], *, polar: bool) -> list[int]:
+def _paired(
+    rows: list[dict[str, Any]], *, polar: bool, delayed: bool = False
+) -> list[int]:
     modes = ["nccl", "pull", "push"] if polar else ["overlap", "scheduled", "hybrid"]
+    if delayed:
+        modes = ["nccl", "push", "async"]
     _require([r["planned_transport"] for r in rows] == modes + modes[::-1])
     reference = rows[0]
     # Paired seeds change numerical outputs but never the execution policy.
@@ -289,7 +335,7 @@ def _paired(rows: list[dict[str, Any]], *, polar: bool) -> list[int]:
             "packed_forward_reports",
         ):
             _require(row[key] is True)
-        current = _traffic(row, stream_trial=True, polar=polar)
+        current = _traffic(row, stream_trial=True, polar=polar, delayed=delayed)
         if traffic is None:
             traffic = current
         _require(current == traffic)

@@ -268,3 +268,79 @@ def test_polar_exchange_checks_inward_transfers() -> None:
     rows[4]["cuquantum_mps"]["metrics"]["sharded"]["strict"] = 0.9
     with pytest.raises(ValueError):
         check_polar_exchange(rows)
+
+
+@pytest.mark.parametrize("forecast", [True, False])
+def test_async_publications(forecast: bool) -> None:
+    from copy import deepcopy
+
+    from benchmarks.mps_tle_audit import check_async_exchange, check_polar_exchange
+
+    rows = _polar_rows()
+    for b in rows:
+        mode = {"nccl": "nccl", "pull": "push", "push": "async"}[b["planned_transport"]]
+        local = mode != "nccl"
+        b.update(
+            planned_transport=mode,
+            world_size=8,
+            local_world_size=8,
+            node_count=1,
+            link_checks_per_edge=96,
+            acknowledgements_checked=True,
+            boundary_trial=forecast,
+            early_transfer=True,
+            polar_pipeline=True,
+            reuse_forward_reports=True,
+            expansion_graph=True,
+            all_rank_tle_calls=392 if local else 0,
+        )
+        b["communication"]["p2p_by_scope"] = dict(
+            intra_node=dict(sends=7, payload_bytes=7 * 8192),
+            inter_node=dict(sends=0, payload_bytes=0),
+        )
+        ranks = b["rank_ownership"]
+        ranks.extend(deepcopy(ranks))
+        for i, r in enumerate(ranks):
+            count = 1 if i in (0, 7) else 2
+            r.update(
+                rank=i,
+                node_rank=0,
+                local_rank=i,
+                host_token="0",
+                device_token=str(i),
+                sites=list(range(64 * i, 64 * (i + 1))),
+                sends_by_peer={}
+                if i == 4
+                else {str(i + 1 if i < 4 else i - 1): [1, 8192]},
+                packed_decodes=224,
+                report_decoder_calls=224,
+                report_decoder_hits=216,
+                forecast_sends=28 if forecast and i in (2, 5) else 0,
+                forecast_retries=0,
+            )
+            r["p2p"].update(
+                logical_tensor_count=int(i != 4),
+                logical_payload_bytes=8192 * int(i != 4),
+                physical_message_count=count,
+                stream_ordered_count=count,
+                local_exchange_count=count if local else 0,
+                local_exchange_bytes=count * 8192 if local else 0,
+            )
+    assert check_async_exchange(rows, forecast=forecast) == [0, 14, 14, 14, 14, 0]
+    with pytest.raises(ValueError):
+        check_polar_exchange(rows)
+    with pytest.raises(ValueError):
+        check_async_exchange(rows, forecast=not forecast)
+    for obj, key, value in (
+        (rows[2], "acknowledgements_checked", False),
+        (rows[3], "link_checks_per_edge", 64),
+        (rows[3], "all_rank_tle_calls", 390),
+        (rows[3], "planned_transport", "push"),
+        (rows[2]["rank_ownership"][2], "forecast_sends", 27),
+        (rows[2]["rank_ownership"][1], "forecast_retries", 1),
+    ):
+        saved = obj[key]
+        obj[key] = value
+        with pytest.raises(ValueError):
+            check_async_exchange(rows, forecast=forecast)
+        obj[key] = saved

@@ -882,6 +882,27 @@ Use `benchmarks.mps_tle_audit.check_polar_exchange(rows)` to validate the
 six rows and return endpoint counts for the last pass in each block.
 Use identical settings on all ranks and a fresh output file.
 
+To compare acknowledgement timing, set `POLAR_EXCHANGE=1`,
+`POLAR_EXCHANGE_PIPELINE=1`, `POLAR_EXCHANGE_EARLY=1` and
+`POLAR_EXCHANGE_ASYNC=1` in fresh workers (one or two 8-GPU nodes).
+This diagnostic uses expansion graphs and packed report reuse on all
+three paths. It compares NCCL, synchronous push and deferred push, reversing
+the order for the second seed. The deferred sender waits for the last
+publication to the same peer before reusing its inbox. It tracks the
+last send independently of the bidirectional link epoch. A timeout
+aborts the copy. After 96 link checks per edge and after each measurement
+block, a barrier and a collective check verify final acknowledgements
+outside the timed forwards. Receivers still wait for each payload and
+publish acknowledgements in the timed forward.
+
+Repeat in another fresh process group with `POLAR_EXCHANGE_FORECAST=1`
+to use the two guarded boundary predictions. Call
+`benchmarks.mps_tle_audit.check_async_exchange(rows, forecast=True)`
+(or `False` for the control). The audit requires actual prediction counts
+including warmup and rejects any trial retry for this matched traffic
+comparison. Keep rejected data for diagnosis. This mode cannot certify
+scaling. Never compare these times directly with older non-graph runs.
+
 Set `RECEIVE_STREAM=1` for a separate 1024-site experiment with cuQuantum
 installed on rank zero. This selects the two-seed trial regardless of
 the legacy smoke, order and length switches. Each seed runs NCCL with

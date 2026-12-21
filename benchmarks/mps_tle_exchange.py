@@ -16,7 +16,10 @@ from triton.experimental.tle.language import communication as comm
 
 from benchmarks.mps_sharded_forward import Case, measure
 from flagquantum.runtime.executors.mps import transport as p2p
-from flagquantum.runtime.executors.mps.metadata_transport import _forward_report_stats
+from flagquantum.runtime.executors.mps.metadata_transport import (
+    _forward_report_stats,
+    _reuse_forward_reports,
+)
 from flagquantum.runtime.executors.mps.schedule import _reuse_forward_schedule
 
 
@@ -76,6 +79,7 @@ def wait_epoch(ptr, epoch, fail):
     if seen != epoch:
         tl.store(fail, 1)
     tl.debug_barrier()
+    return seen == epoch
 
 
 @triton.jit(do_not_specialize=["epoch", "count"])
@@ -115,7 +119,7 @@ def fused(
         wait_epoch(local_flag + 1, epoch, fail)
 
 
-@triton.jit(do_not_specialize=["epoch", "count"])
+@triton.jit(do_not_specialize=["epoch", "count", "previous"])
 def push(
     ctx: tl.constexpr,
     window,
@@ -126,6 +130,8 @@ def push(
     peer: tl.constexpr,
     slot: tl.constexpr,
     recv: tl.constexpr,
+    previous,
+    deferred: tl.constexpr,
 ):
     # Separate inboxes for the two neighbors. At the center both may
     # publish before either receive starts. Flags stay at the same offsets
@@ -134,10 +140,16 @@ def push(
     local_flag = (window + 16384 + slot * 2).to(tl.pointer_type(tl.int32))
     peer_flag = (remote + 16384 + slot * 2).to(tl.pointer_type(tl.int32))
     if recv:
-        wait_epoch(local_flag, epoch, fail)
+        if not wait_epoch(local_flag, epoch, fail):
+            return
         source = window + 16448 * slot
         target = data
     else:
+        if deferred:
+            # A direction change advances the shared link epoch but does
+            # not acknowledge this sender. Use its last publication.
+            if not wait_epoch(local_flag + 1, previous, fail):
+                return
         source = data
         target = remote + 16448 * slot
     i = tl.arange(0, 1024)
@@ -151,7 +163,8 @@ def push(
         tl.atomic_xchg(peer_flag + 1, epoch, sem="release", scope="sys")
     else:
         tl.atomic_xchg(peer_flag, epoch, sem="release", scope="sys")
-        wait_epoch(local_flag + 1, epoch, fail)
+        if not deferred:
+            wait_epoch(local_flag + 1, epoch, fail)
 
 
 @torch.no_grad()
@@ -180,11 +193,17 @@ def main() -> None:
     world = int(os.environ["WORLD_SIZE"])
     pipeline = os.environ.get("POLAR_EXCHANGE_PIPELINE") == "1"
     early = os.environ.get("POLAR_EXCHANGE_EARLY") == "1"
+    delayed = os.environ.get("POLAR_EXCHANGE_ASYNC") == "1"
+    forecast = os.environ.get("POLAR_EXCHANGE_FORECAST") == "1"
+    if forecast and not delayed:
+        raise ValueError("Forecast comparison requires async exchange")
+    if delayed and not early:
+        raise ValueError("Async comparison requires early transfer")
     if early and not pipeline:
         raise ValueError("Early transfer requires the polar pipeline")
-    if pipeline and not (polar and width == 8 and world == 16):
+    if pipeline and not (polar and width == 8 and world in (8, 16)):
         raise ValueError(
-            "Pipeline comparison requires POLAR_EXCHANGE and two 8-GPU nodes"
+            "Pipeline comparison requires POLAR_EXCHANGE and one or two 8-GPU nodes"
         )
     base = rank - local
     if (
@@ -234,9 +253,17 @@ def main() -> None:
         raise RuntimeError("Invalid peer mapping")
     fail = torch.zeros(1, dtype=torch.int32, device=device)
     epochs = dict.fromkeys(peers, 0)
+    published = dict.fromkeys(peers, 0)
+    protocols = (
+        ((fused, False), (push, False), (push, True))
+        if delayed
+        else ((fused, False), (push, False))
+        if polar
+        else ((transfer, False), (fused, False))
+    )
     for p in sorted(peers):
         for recv in (False, True):
-            for kernel in (fused, push) if polar else (transfer, fused):
+            for kernel, deferred in protocols:
                 kernel.warmup(
                     ctx,
                     x,
@@ -247,6 +274,7 @@ def main() -> None:
                     p - base,
                     min(p, rank) % 2,
                     recv,
+                    *((0, deferred) if kernel is push else ()),
                     num_warps=4,
                     grid=(1,),
                 )
@@ -275,15 +303,29 @@ def main() -> None:
             p - base,
             min(p, rank) % 2,
             recv,
+            *((published[p], deferred) if kernel is push else ()),
             num_warps=4,
         )
+        if not recv:
+            published[p] = epochs[p]
+
+    def drain() -> None:
+        # Outside timing. Every receiver has completed before inspecting
+        # the last acknowledgement, even when no subsequent send occurs.
+        dist.barrier()
+        flags = x[16384:16388].view(torch.int32).tolist()
+        missing = any(flags[2 * (min(p, rank) % 2) + 1] != published[p] for p in peers)
+        if missing:
+            fail.fill_(1)
+        dist.all_reduce(fail)
+        finish()
 
     def finish() -> None:
         if fail.item():
             raise RuntimeError("Node-local peer timeout or payload mismatch")
 
     # Exercise both link directions including consecutive sends and a full window.
-    for kernel in (fused, push) if polar else (fused,):
+    for kernel, deferred in protocols if polar else ((fused, False),):
         for parity in (0, 1):
             partner = rank + 1 if rank % 2 == parity else rank - 1
             if partner in peers:
@@ -306,8 +348,11 @@ def main() -> None:
                     submit(buf, partner, rank != sender)
                     fail.add_((buf != expected).any().int())
             dist.barrier()
-    dist.all_reduce(fail)
-    finish()
+    if delayed:
+        drain()
+    else:
+        dist.all_reduce(fail)
+        finish()
     if rank == 0:
         print("Link checks passed", world, flush=True)
     trial = polar or os.environ.get("RECEIVE_STREAM") == "1"
@@ -350,6 +395,10 @@ def main() -> None:
         order = ("nccl", "pull", "push", "push", "pull", "nccl")
         for key in ("POLAR_SWEEP", "LONG_POLAR", "EXPANSION_BUCKETS"):
             os.environ["FQ_MPS_" + key] = "1"
+    if delayed:
+        order = ("nccl", "push", "async", "async", "push", "nccl")
+        os.environ["FQ_MPS_EXPANSION_GRAPHS"] = "1"
+        os.environ["FQ_MPS_BOUNDARY_TRIAL"] = str(int(forecast))
     if early:
         os.environ["FQ_MPS_EARLY_TRANSFER"] = "1"
     if pipeline:
@@ -360,10 +409,12 @@ def main() -> None:
                 seed = spec[-1] ^ int(trial and index >= 3)
                 case = Case("brickwork", *spec[:3], seed)
                 kernel = fused if trial or mode == "fused" else transfer
-                if mode == "push":
+                deferred = mode == "async"
+                if mode in ("push", "async"):
                     kernel = push
                 start = sum(epochs.values())
                 with (
+                    _reuse_forward_reports() if delayed else nullcontext(),
                     _forward_report_stats(packed=True) if trial else nullcontext(),
                     _reuse_forward_schedule() if trial else nullcontext(),
                 ):
@@ -376,7 +427,7 @@ def main() -> None:
                         inward=True,
                         stream_ordered=True,
                         local_exchange=route
-                        if mode in ("hybrid", "fused", "pull", "push")
+                        if mode in ("hybrid", "fused", "pull", "push", "async")
                         else None,
                         exact_controls=trial,
                         overlap=trial and mode != "scheduled",
@@ -386,6 +437,8 @@ def main() -> None:
                         cost_floor=0.35,
                         edge_sites=16 if pipeline else 0,
                     )
+                if delayed:
+                    drain()
                 calls = torch.tensor(sum(epochs.values()) - start, device=device)
                 dist.all_reduce(calls)
                 if rank == 0:
@@ -401,7 +454,8 @@ def main() -> None:
                     row.update(
                         planned_transport=mode,
                         early_transfer=early,
-                        link_checks_per_edge=64 if polar else 32,
+                        link_checks_per_edge=96 if delayed else 64 if polar else 32,
+                        acknowledgements_checked=delayed,
                         all_rank_tle_calls=calls.item(),
                         diagnostic_only=True,
                         window_bytes_per_rank=x.numel() * x.element_size(),

@@ -38,6 +38,7 @@ from benchmarks.mps_forward_parity import (
     requires_unit_fidelity,
     run_cuquantum,
 )
+from flagquantum.runtime.executors.mps.canonicalization import boundary_counts
 from flagquantum.runtime.executors.mps.forward import (
     execute_torch_distributed_mps_forward,
     gather_mps_for_validation,
@@ -518,6 +519,7 @@ def measure(
 
     peaks: list[int] = []
     before_stats: dict[str, int] = {}
+    initial_sends, initial_retries = boundary_counts()
     for iteration in range(repeats + 1):
         if device.type == "cuda":
             torch.cuda.synchronize(device)
@@ -592,6 +594,8 @@ def measure(
                 - replay_start
                 + early_replays()
                 - early_start,
+                forecast_sends=boundary_counts()[0] - initial_sends,
+                forecast_retries=boundary_counts()[1] - initial_retries,
                 early_transfers=early_replays() - early_start,
                 host_phases_ms=phases,
                 neighbor_setup_seconds=setup,
