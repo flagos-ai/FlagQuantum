@@ -17,8 +17,11 @@ def test_ascend_flagtree_batched_gates_on_nondefault_stream(
     wires: tuple[int, int],
     enable_capability: bool,
 ) -> None:
-    if os.environ.get("FLAGQUANTUM_TEST_ASCEND_910C") != "1":
-        pytest.skip("requires the documented Ascend 910C stack")
+    if (
+        os.environ.get("FLAGQUANTUM_TEST_ASCEND") != "1"
+        and os.environ.get("FLAGQUANTUM_TEST_ASCEND_910C") != "1"
+    ):
+        pytest.skip("requires the documented Ascend stack")
     pytest.importorskip("torch_fl")
     import torch
     from torch_fl.accelerator.ascend import acl_stream
@@ -32,7 +35,7 @@ def test_ascend_flagtree_batched_gates_on_nondefault_stream(
         torch.flagos.is_available()
     ), "Torch-FL could not initialize the Ascend runtime"
     torch.flagos.init()
-    assert dispatch._matches_ascend_910c(device)
+    assert dispatch._matches_ascend(device)
     if not enable_capability:
         monkeypatch.setattr(
             acl_stream, "supports_selected_stream_blocking_copies", lambda: False
@@ -45,12 +48,12 @@ def test_ascend_flagtree_batched_gates_on_nondefault_stream(
     expected = fq.run(
         circuit,
         options=fq.ExecutionOptions(
-            mode="statevector", backend="pytorch", device="cpu"
+            method="statevector", backend="pytorch", device="cpu"
         ),
     ).state
     assert expected is not None
     options = fq.ExecutionOptions(
-        mode="statevector",
+        method="statevector",
         backend="pytorch",
         device="flagos:0",
         precision="complex64",

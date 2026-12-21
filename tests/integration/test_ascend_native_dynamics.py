@@ -20,8 +20,11 @@ pytestmark = [pytest.mark.integration, pytest.mark.gpu, pytest.mark.distributed_
 
 @pytest.fixture(scope="module", autouse=True)
 def activate_ascend() -> None:
-    if os.environ.get("FLAGQUANTUM_TEST_ASCEND_910C") != "1":
-        pytest.skip("set FLAGQUANTUM_TEST_ASCEND_910C=1 on the documented stack")
+    if (
+        os.environ.get("FLAGQUANTUM_TEST_ASCEND") != "1"
+        and os.environ.get("FLAGQUANTUM_TEST_ASCEND_910C") != "1"
+    ):
+        pytest.skip("set FLAGQUANTUM_TEST_ASCEND=1 on the documented Ascend stack")
     importlib.import_module("torch_fl")
 
 

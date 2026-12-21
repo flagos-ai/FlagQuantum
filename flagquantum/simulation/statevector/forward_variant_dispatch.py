@@ -60,7 +60,7 @@ def _variants_enabled() -> bool:
     return (owner, integration, status) == ("flagtree", "flagtree", "resolved")
 
 
-def _matches_ascend_910c(device: torch.device) -> bool:
+def _matches_ascend(device: torch.device) -> bool:
     expected = ("flagtree", _ASCEND_WHEEL, "flagtree", "resolved")
     if triton_compiler_provenance() != expected or device.index is None:
         _LOGGER.debug(
@@ -81,9 +81,14 @@ def _matches_ascend_910c(device: torch.device) -> bool:
         with torch.accelerator.device_index(device.index):
             active = import_module("triton").runtime.driver.active
             target = active.get_current_target()
+            arch = "".join(
+                character
+                for character in str(target.arch).casefold()
+                if character.isalnum()
+            )
             matches = (
                 target.backend in {"ascend", "npu"}
-                and str(target.arch).casefold() == "ascend910_9382"
+                and arch.startswith("ascend")
                 and active.get_current_device() == device.index
             )
             if matches:
@@ -153,7 +158,7 @@ def _try_apply_batched_matrix(
         or state.shape[1] != 1 << n_qubits
     ):
         return None
-    if is_flagos and not _matches_ascend_910c(state.device):
+    if is_flagos and not _matches_ascend(state.device):
         return None
     dtype = str(state.dtype).removeprefix("torch.")
     arithmetic = "float64" if state.dtype == torch.complex128 else "float32"

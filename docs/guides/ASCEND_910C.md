@@ -1,12 +1,17 @@
-# Huawei Ascend 910C through Torch-FL
+# Huawei Ascend through Torch-FL
 
-FlagQuantum supports native PyTorch quantum workflows on Huawei Ascend 910C
-through Torch-FL's `flagos` device. The supported source configuration includes
-the numerical, communication and runtime fixes pinned below. The previously
-published wheels alone do not provide this support.
+FlagQuantum supports native PyTorch quantum workflows on Huawei Ascend through
+Torch-FL's `flagos` device. The recorded hardware measurements below were
+collected on Ascend 910C and remain historical evidence for that model; they do
+not certify Ascend 910B. Local single-device testing can exercise the Triton-TLE
+statevector path on eligible Ascend targets using the Torch-FL, FlagTree,
+FlagGems, container and runtime configuration below. Distributed communication
+and restart acceptance retains the separately pinned patched FlagCX
+configuration below.
 
-This is measured hardware development support. It does not promote the recorded
-workloads to production, performance, capacity or hardware certification. The
+This is development hardware support. It does not promote the recorded
+workloads to production readiness, scalability, peak performance or hardware
+certification. The
 [acceptance record](../../artifacts/validation/ascend_910c_20261030.json) identifies source
 commits, binary digests, test reports and remaining boundaries. The older
 [split-FP32 record](../../artifacts/validation/ascend_910c_20261029.json) remains historical
@@ -16,6 +21,7 @@ evidence for its original scope.
 
 | Workflow | Measured scope |
 | --- | --- |
+| Triton-TLE statevector regression | Bell 2q and two-layer 4, 8, 12 and 16 qubit circuits; device `complex64` against CPU `complex128`; replay parity and zero numerical fallback |
 | Native circuit simulation | Statevector, MPS, tensor network and density matrix; complex64 and complex128; probabilities, expectations, gradients and seeded samples |
 | Gates and quantum diagnostics | Registered gate families, non-adjacent wires, entropy and gradient methods, checked against CPU references |
 | Hybrid training | `fq.Module`, PyTorch autograd, classical layers, SGD and Adam; quantum parameters and gradients remain on the requested device |
@@ -31,7 +37,36 @@ four physical cards. The two-host tests use one logical NPU on each host.
 These small correctness workloads do not establish a maximum qubit count,
 capacity expansion or speedup.
 
-## Fixed software configuration
+## Current single-device local test environment
+
+| Component | Qualified configuration |
+| --- | --- |
+| Hardware | Huawei Ascend family, Linux aarch64 |
+| Container image | `tk-flagos-train-env:cann901-flagtree-20261010` |
+| Immutable image ID | `sha256:b27809be3dfba2dc79141ebc1912bff8c7c41c600cbf80c30445f4361333ad59` |
+| Python / PyTorch | 3.11.17 / 2.10.0+cpu |
+| CANN | 9.0.1 |
+| Torch-FL | Official `2.10.1+cann9.0.0`, commit `1dbc538f1078e1cc911b722c136b750e15d04b34` |
+| FlagTree / FlagGems | 0.7.0+ascend3.5 / 5.4.0 |
+| FlagCX | Absent and not required for this single-device lane |
+
+The image has no repository digest, so the immutable image ID identifies the
+tested container. The official Torch-FL source is
+[`flagos-ai/Torch-FL`](https://github.com/flagos-ai/Torch-FL). Its qualified
+wheel SHA-256 is
+`c9277a535ae540e6a2c09029af58167bb44a733482d44b8c05f67220fc3b137e`.
+Verify the installed wheel digest from `direct_url.json`, the Python version and
+the package versions above. A rebuild on another toolchain requires fresh
+validation.
+
+Local regression runs should import `torch_fl` before `torch`, keep
+`ASCEND_RT_VISIBLE_DEVICES=0`, select `GEMS_VENDOR=ascend` and
+`FQ_SV_RUNTIME_MODE=portable`, and enable `FLAGOS_LOG=dispatch,fallback`.
+Use a fresh `TRITON_CACHE_DIR` for each run. Reusing a host or image Triton cache
+can load an `npu_utils` extension built for `torch_npu`, which conflicts with
+the pure Torch-FL stack.
+
+## Historical distributed acceptance baseline
 
 | Component | Qualified configuration |
 | --- | --- |
@@ -44,9 +79,9 @@ capacity expansion or speedup.
 | FlagCX source | Official v0.14.1, `6fe36310fb5c9bd2396f531d7bf78c08fc792340`, with the checked-in Ascend/FlagOS patch |
 | FlagCX built version | 0.14.2.dev0+dirty; the source revision and patch identify the build |
 
-Tested Torch-FL wheel SHA-256:
+Historical Torch-FL wheel SHA-256:
 `7abe32e668f4aeca69dfbcfd215b6c86cb7e33bf6221db0e76c423975a25d3ca`.
-Tested FlagCX wheel SHA-256:
+Historical FlagCX wheel SHA-256:
 `35f635bd9b752ea3a50af42613d1c86bd69d1151a1d96472268f0623449052f3`.
 Builds on a different toolchain may have different binary digests and require
 fresh validation. Preserve the source pins and test the resulting artifacts.
@@ -60,7 +95,7 @@ of native HCCL FP64 reduction or optimized performance.
 
 ## Install in a dedicated environment
 
-Use a provisioned CANN 9.0.0 environment with the selected devices and matching
+Use the locked CANN 9.0.1 environment with the selected device and matching
 driver libraries mounted. Use one dedicated acceptance container per host;
 overlapping test containers that expose the same NPUs caused driver resource
 conflicts during validation. Retain other users' containers and environments.
@@ -72,6 +107,10 @@ before `torch`. Torch-FL may install an internal compatibility shim named
 
 ```bash
 export TORCH_DEVICE_BACKEND_AUTOLOAD=0
+export GEMS_VENDOR=ascend
+export FQ_SV_RUNTIME_MODE=portable
+export FLAGOS_LOG=dispatch,fallback
+export ASCEND_RT_VISIBLE_DEVICES=0
 source /usr/local/Ascend/ascend-toolkit/set_env.sh
 python -m pip install 'torch==2.10.0' --index-url https://download.pytorch.org/whl/cpu
 python -m pip install --no-deps \
@@ -85,11 +124,12 @@ python -m pip install 'PyYAML==6.0.1' 'SQLAlchemy==2.0.55' \
   'setuptools_scm==9.2.2'
 ```
 
-Build Torch-FL from the pinned source with a C++ compiler and CMake available:
+Build Torch-FL from the official pinned source with a C++ compiler and CMake
+available:
 
 ```bash
-git clone https://github.com/FlagQuantum/Torch-FL.git torch-fl-910c
-git -C torch-fl-910c checkout 3aebd0c888789f35bb281435ddd44d5f1ff8cc55
+git clone https://github.com/flagos-ai/Torch-FL.git torch-fl-910c
+git -C torch-fl-910c checkout 1dbc538f1078e1cc911b722c136b750e15d04b34
 cd torch-fl-910c
 FLAGOS_ACCELERATOR=ascend FLAGOS_BUILD_FLAGGEMS_CPP=0 FLAGOS_BUILD_JOBS=4 \
   python -m pip wheel --no-build-isolation --no-deps . -w dist
@@ -97,7 +137,11 @@ python -m pip install --no-deps dist/torch_fl-*.whl
 cd ..
 ```
 
-Build the compatible FlagCX dependency from a fresh checkout. The published
+### FlagCX for distributed acceptance only
+
+The single-device Triton-TLE lane does not import or require FlagCX. Build the
+compatible FlagCX dependency from a fresh checkout only when exercising the
+distributed acceptance lane. The published
 Ascend wheels inspected during acceptance required the real `torch_npu`
 extension and could not serve the pure Torch-FL path. The patch fixes ACL event
 flags, paired send/receive ordering and Work/Future completion for Ascend/FlagOS.
@@ -117,7 +161,6 @@ python docker/ascend/build_flagcx.py \
   --source /tmp/flagcx-910c --json-include /tmp/flagcx-json-include \
   --wheel-dir /tmp/flagcx-910c-wheels
 python -m pip install --no-deps /tmp/flagcx-910c-wheels/flagcx-*.whl
-python -m pip install --no-build-isolation .
 ```
 
 The build helper verifies the FlagCX revision, checks the single-header digest,
@@ -151,7 +194,7 @@ for _ in range(3):
 
 ## Experimental FlagTree statevector kernel
 
-On Ascend 910C, FlagQuantum automatically selects FlagTree for eligible gates
+On eligible Ascend targets, FlagQuantum automatically selects FlagTree for eligible gates
 when FlagTree `0.7.0+ascend3.5` and a Torch-FL build advertising selected-stream
 blocking copies are installed. See [Torch-FL #1057](https://github.com/flagos-ai/Torch-FL/pull/1057).
 
@@ -193,7 +236,7 @@ circuit = (
     .crx(0, 2, theta=torch.tensor([0.4, 0.6, -0.9], dtype=torch.float32))
 )
 options = fq.ExecutionOptions(
-    mode="statevector",
+    method="statevector",
     backend="pytorch",
     device="flagos:0",
     precision="complex64",
@@ -237,8 +280,32 @@ still needs a build with the fix and capability probe to select this path
 automatically.
 
 ```bash
-FLAGQUANTUM_TEST_ASCEND_910C=1 FLAGOS_LOG=fallback python -m pytest -q tests/integration/test_ascend_flagtree_statevector.py
+FLAGQUANTUM_TEST_ASCEND=1 FLAGOS_LOG=dispatch,fallback \
+  python -m pytest -q tests/integration/test_ascend_flagtree_statevector.py
 ```
+
+## Triton-TLE statevector regression
+
+The explicit `backend="triton"` path executes
+`flagquantum/runtime/executors/statevector/triton_local.py`. On a non-CUDA
+FlagOS device, the result reports `simulation_engine=triton_tle_statevector`,
+`compiler_distribution=flagtree` and `compiler_target=ascend`. Setting
+`allow_backend_fallback=False` makes a route mismatch fail the request.
+
+The automated 2-16 qubit regression covers a Bell state and deterministic
+two-layer circuits with `RX`, `RY`, `RZ`, `X`, `Y`, `CX`, `SWAP` and `RZZ`
+gates. Device parameters are `float32` tensors on `flagos:0`; the CPU reference
+uses `complex128`. Every case asserts:
+
+- state and probability maximum absolute error below `2e-5`;
+- repeated execution maximum absolute difference below `1e-6`;
+- `complex64` state shape `(1, 2**n)` and `flagos:0` residency;
+- the `triton_tle_statevector`, `flagtree` and `ascend` runtime stamps;
+- no compatibility fallback, numerical CPU fallback or
+  `view_as_real -> ascend` dispatch drift.
+
+These are small correctness gates. They do not establish a scalability,
+capacity or peak-performance claim.
 
 ## Validate the hardware configuration
 
@@ -246,11 +313,16 @@ Run the checked-in accelerator tests in a fresh process:
 
 ```bash
 python -m pip install pytest
-FLAGQUANTUM_TEST_ASCEND_910C=1 FLAGOS_LOG=fallback \
+FLAGQUANTUM_TEST_ASCEND=1 FLAGOS_LOG=dispatch,fallback \
+  python -c "import sys, torch_fl, pytest; raise SystemExit(pytest.main(sys.argv[1:]))" \
+  tests/integration/test_ascend_flagos_statevector.py -q
+
+FLAGQUANTUM_TEST_ASCEND=1 FLAGOS_LOG=dispatch,fallback \
   python -m pytest tests/test_ascend_910c_training.py \
   tests/integration/test_ascend_circuit_workflows.py \
   tests/integration/test_ascend_native_dynamics.py -q
 
+# Distributed acceptance on hosts with the patched FlagCX build:
 FLAGOS_DIST_STAGED_GLOO=0 FLAGCX_TORCH_BACKEND=flagos \
   python tools/validation/validate_flagos_statevector_training.py \
   --world-sizes 2,4,8 --steps 3 --output /tmp/ascend-training.json
