@@ -131,6 +131,35 @@ def routed(gates: list[Gate], *, centered: bool) -> list[Gate]:
     return result
 
 
+def layout_gates(
+    case: Case,
+    original: list[Gate],
+    ownership: tuple[tuple[int, ...], ...],
+    local_world: int,
+) -> list[Gate]:
+    """Lower exact layout steps to the same explicit adjacent gate interface."""
+    from flagquantum.runtime.executors.mps.exact_layout import plan_exact_layout
+
+    ir = make_circuit(case, original, torch.device("cpu")).to_ir()
+    plan = plan_exact_layout(
+        tuple(ir.instructions),
+        wires=case.wires,
+        max_bond=case.cap,
+        cutoff=0.0,
+        ownership=ownership,
+        local_world_size=local_world,
+    )
+    if plan is None:
+        raise ValueError("No beneficial exact layout for this trial")
+    swap = torch.eye(4, dtype=torch.complex64)[[0, 2, 1, 3]]
+    result: list[Gate] = []
+    for (_, matrix), (swaps, positions) in zip(original, plan.steps, strict=True):
+        result.extend(((i, i + 1), swap) for i in swaps)
+        result.append((positions, matrix))
+    result.extend(((i, i + 1), swap) for i in plan.restore)
+    return result
+
+
 def exact_cx_widths(gates: list[Gate], cap: int) -> dict[int, int]:
     """Prove that every routed pair can expand, before copying gates to CUDA."""
     widths: dict[int, int] = {}
@@ -439,7 +468,12 @@ def _peak_allocated_bytes(device: torch.device) -> int:
 
 
 def _agree_inputs(
-    case: Case, frozen: bool, *, auto_overlap: bool = False, repeats: int = 1
+    case: Case,
+    frozen: bool,
+    *,
+    auto_overlap: bool = False,
+    repeats: int = 1,
+    layout: bool | None = None,
 ) -> tuple[list[Gate], dict[str, str]]:
     # Every rank participates even if a local archive is absent or corrupt.
     try:
@@ -453,6 +487,7 @@ def _agree_inputs(
             case=case.name,
             frozen=frozen,
             auto_overlap=auto_overlap,
+            layout=layout,
             repeats=repeats,
             digest=metadata.get("gate_sha256") or gate_digest(original),
         )
@@ -474,6 +509,7 @@ def measure(
     repeats: int,
     *,
     weighted: bool = False,
+    layout: bool | None = None,
     waves: bool = False,
     overlap: bool = False,
     auto_overlap: bool = False,
@@ -534,7 +570,7 @@ def measure(
     ):
         raise ValueError("Report reuse needs a fresh scope with fused planned exchange")
     original, input_metadata = _agree_inputs(
-        case, frozen_inputs, auto_overlap=auto_overlap, repeats=repeats
+        case, frozen_inputs, auto_overlap=auto_overlap, repeats=repeats, layout=layout
     )
     source = make_circuit(case, original, device)
     centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
@@ -571,6 +607,37 @@ def measure(
             saturated_cuts=saturated_cuts,
         )
     )
+    layout_info = {}
+    if layout is not None:
+        if (
+            weighted
+            or centered
+            or not frozen_inputs
+            or not balanced_reference
+            or waves
+            or exact_controls
+            or outward_splits
+            or auto_overlap
+            or case.cap < 1 << (case.wires // 2)
+        ):
+            raise ValueError("Expected a frozen untruncated layout trial")
+        ownership = ownership or initial_mps_ownership(
+            case.wires, dist.get_world_size()
+        )
+        start_plan = time.perf_counter()
+        if layout:
+            gates = layout_gates(
+                case, original, ownership, int(os.environ["LOCAL_WORLD_SIZE"])
+            )
+        planning_ms = (time.perf_counter() - start_plan) * 1000
+        layout_info = dict(
+            reuse_layout=layout,
+            layout_digest=gate_digest(gates),
+            layout_planning_ms=planning_ms,
+        )
+        identity = [layout_info["layout_digest"], [list(part) for part in ownership]]
+        if any(other != identity for other in all_gather_json(identity)):
+            raise ValueError("Inconsistent routing or ownership across ranks")
     if waves:
         gates = boundary_waves(
             gates, ownership or initial_mps_ownership(case.wires, dist.get_world_size())
@@ -696,6 +763,7 @@ def measure(
                 cycle_splits=state.cycle_splits,
                 lookahead_indices=state.lookahead_indices,
                 **input_metadata,
+                **layout_info,
                 **_rank_identity(device),
                 samples_ms=rank_samples,
                 schedule_builds=schedule.builds if schedule else 0,
@@ -869,6 +937,7 @@ def measure(
             cpu_double_svd=device.type == "cpu"
             and os.getenv("FQ_MPS_CPU_DOUBLE_SVD") == "1",
             **input_metadata,
+            **layout_info,
             boundary_waves=waves,
             cost_floor=cost_floor,
             stagger_cuts=stagger_cuts,

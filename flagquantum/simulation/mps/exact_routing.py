@@ -24,11 +24,16 @@ class ExactRoute:
 
 
 def _center(
-    order: list[int], left: int, right: int, upcoming: list[tuple[int, ...]]
+    order: list[int],
+    left: int,
+    right: int,
+    upcoming: list[tuple[int, ...]],
+    coordinates: tuple[int, ...] | None = None,
 ) -> int:
     """Prefer placements that shorten the next few interactions."""
     if right == left + 1:
         return left
+    distance = coordinates or range(len(order))
     interior = order[left + 1 : right]
     endpoints = [order[left], order[right]]
 
@@ -42,7 +47,7 @@ def _center(
             + order[right + 1 :]
         )
         return sum(
-            (5 - k) * abs(layout.index(a) - layout.index(b))
+            (5 - k) * abs(distance[layout.index(a)] - distance[layout.index(b)])
             for k, (a, b) in enumerate(upcoming)
         )
 
@@ -50,7 +55,12 @@ def _center(
 
 
 def _plan(
-    instructions: tuple[Instruction, ...], wires: int, start: int, pivot: int | None
+    instructions: tuple[Instruction, ...],
+    wires: int,
+    start: int,
+    pivot: int | None,
+    *,
+    coordinates: tuple[int, ...] | None = None,
 ) -> ExactRoute:
     """Move endpoints inward and account for all final ordering swaps."""
     order = list(range(wires))
@@ -69,7 +79,13 @@ def _plan(
             left, right = sorted(positions)
             pair_index += 1
             center = (
-                _center(order, left, right, upcoming[pair_index : pair_index + 5])
+                _center(
+                    order,
+                    left,
+                    right,
+                    upcoming[pair_index : pair_index + 5],
+                    coordinates,
+                )
                 if pivot is None
                 else left + (right - left - 1) * pivot // 2
             )

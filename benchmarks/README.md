@@ -962,3 +962,36 @@ It also lists solver errors and cases with no eligible timing. This command
 returns a failing status if the suite misses its target, including when
 any comparison is unavailable. It never substitutes independent correctness
 for a paired timing or supplies a performance regression baseline.
+
+### Two-host exact MPS layout trial
+
+Use fresh output directories. From the repository root on both hosts, set
+`MASTER_ADDR` to the address of rank zero and `NODE_RANK` to 0 or 1.
+Set `GLOO_SOCKET_IFNAME` to the inter-host interface where needed.
+Only rank zero writes snapshots.
+
+```bash
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+python -m torch.distributed.run --nnodes=2 --nproc-per-node=1 \
+  --master-addr="$MASTER_ADDR" --master-port=29410 --node-rank="$NODE_RANK" \
+  -m benchmarks.mps_layout_trial layout --repeats 7
+```
+
+On a CUDA host with cuQuantum installed, expose one free GPU and run
+`python -m benchmarks.mps_layout_reference reference`. Copy the two output
+directories to one machine and run
+`python -m benchmarks.mps_layout_audit layout reference > audit.json`.
+The audit accepts only the two-host CPU configuration. The separate
+fixed-cap NetworkState MPS GESVD run supplies accuracy data only.
+
+Each frozen random circuit starts at unit bonds with sufficient capacity for
+any exact cut. Both routes use uniform contiguous shards. A restores the
+logical order after each gate. B reuses the layout and restores it before
+the final sweep. Each ABBA block starts with a fresh schedule and one
+warmup. Take the median of the per-iteration maximum rank times, then the
+geometric mean of both blocks for each route. Planning, agreement, warmup,
+validation gather and snapshots are outside steady-state timing. Planning
+reports the mean of the two B block rank maxima for route construction.
+Traffic sums one forward per circuit per route, including canonicalization
+and excluding descriptors and collectives. This experiment does not certify
+GPU scaling, truncated circuits or a production routing default.
