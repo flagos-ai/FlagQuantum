@@ -280,6 +280,15 @@ def test_stream_ordered_exchange_requires_every_operation() -> None:
     scaling._check_exchange(ranks, True, stream_ordered=True)
     with pytest.raises(ValueError, match="stream-ordered"):
         scaling._check_exchange(ranks, True)
+    with pytest.raises(ValueError, match="direct P2P"):
+        scaling._check_exchange(ranks, True, stream_ordered=True, direct_p2p=True)
+    for row in ranks:
+        row["p2p"]["direct_message_count"] = 2
+    scaling._check_exchange(ranks, True, stream_ordered=True, direct_p2p=True)
+    with pytest.raises(ValueError, match="direct P2P"):
+        scaling._check_exchange(ranks, True, stream_ordered=True)
+    for row in ranks:
+        row["p2p"]["direct_message_count"] = 0
     ranks[1]["p2p"]["stream_ordered_count"] = 1
     with pytest.raises(ValueError, match="stream-ordered"):
         scaling._check_exchange(ranks, True, stream_ordered=True)
@@ -426,6 +435,7 @@ def test_fused_reports_require_shared_planned_exchange(mode):
         "compact_gates",
         "edge_graphs",
         "edge_layers",
+        "direct_p2p",
         "gram_graphs",
         "refine_projection",
     ],

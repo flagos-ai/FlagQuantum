@@ -290,3 +290,94 @@ def test_disjoint_edge_layer(device: str, monkeypatch: pytest.MonkeyPatch) -> No
         Instruction("cx", (3, 4)),
     ):
         pairs.prepare_local_buckets((gates[0], last), 0, state, {})
+
+
+@pytest.mark.parametrize("failure", ["none", "missing", "local", "timeout"])
+def test_direct_stream_requests_preserve_lifetime(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+
+    events = []
+
+    class Work:
+        def block_current_stream(self):
+            events.append("join")
+
+        def wait(self, *, timeout):
+            assert timeout.total_seconds() > 0
+            events.append("wait")
+            return failure != "timeout"
+
+    tensor = torch.zeros(2)
+
+    def submit(t, *, src):
+        assert t is tensor and src == 7
+        events.append("direct")
+        return None if failure == "missing" else Work()
+
+    def send(t, *, dst):
+        assert t is tensor and dst == 8
+        events.append("send")
+        return Work()
+
+    op: Any = object()
+    monkeypatch.setattr(transport.dist, "isend", send)
+    monkeypatch.setattr(transport.dist, "irecv", submit)
+
+    def local():
+        events.append("local")
+        if failure == "local":
+            raise ValueError("local failure")
+
+    def batch(ops):
+        events.append("batch")
+        return [Work() for _ in ops]
+
+    monkeypatch.setattr(transport.dist, "Work", Work)
+    monkeypatch.setattr(transport.dist, "get_backend", lambda: "nccl")
+    monkeypatch.setattr(transport.dist, "batch_isend_irecv", batch)
+    monkeypatch.setattr(transport, "_MPS_P2P_STATS", transport.mps_p2p_stats())
+    transport.reset_mps_p2p_stats()
+
+    def run():
+        with transport.stream_ordered_mps_p2p(direct=True):
+            transport._enqueue_direct(
+                tensor, 7, "test", receive=True, overlap_work=local
+            )
+            assert events == ["direct", "local", "join"]
+
+    if failure == "none":
+        run()
+    elif failure == "local":
+        with pytest.raises(ValueError, match="local failure"):
+            run()
+    else:
+        with pytest.raises(
+            RuntimeError,
+            match="Missing MPS" if failure == "missing" else "stream P2P failed",
+        ):
+            run()
+    assert events == (
+        ["direct"] if failure == "missing" else ["direct", "local", "join", "wait"]
+    )
+    assert transport.mps_p2p_stats()["direct_message_count"] == int(
+        failure != "missing"
+    )
+    assert not transport._DIRECT_P2P.get()
+    if failure == "none":
+        with transport.stream_ordered_mps_p2p(direct=True):
+            with transport.stream_ordered_mps_p2p():
+                assert transport._enqueue_planned([op], "nested")
+            assert transport._DIRECT_P2P.get()
+            assert transport._enqueue_planned([op, op], "multiple")
+        assert events.count("batch") == 2
+        with pytest.raises(RuntimeError, match="outside stream"):
+            transport._enqueue_direct(tensor, 8, "outside", receive=False)
+        events.clear()
+        with transport.stream_ordered_mps_p2p(direct=True):
+            for _ in range(65):
+                transport._enqueue_direct(tensor, 8, "send", receive=False)
+            assert events.count("send") == events.count("join") == 65
+            assert events.count("wait") == 64
+        assert events.count("wait") == 65
+        assert transport.mps_p2p_stats()["direct_message_count"] == 66

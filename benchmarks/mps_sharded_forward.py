@@ -316,6 +316,7 @@ def _cuquantum_check(
     norm: float,
     score: float,
     ref_norm: float,
+    capped: Sites | None = None,
 ) -> dict[str, Any]:
     """Compare the gathered sharded state to strict cuTensorNet outside timing."""
     try:
@@ -337,6 +338,8 @@ def _cuquantum_check(
                 norm2=norm, reference=score, strict=fidelity(actual, other)
             ),
         }
+        if capped is not None:
+            metrics["gesvd"]["balanced"] = fidelity([x.cpu() for x in other], capped)
         if not all(math.isfinite(v) for m in metrics.values() for v in m.values()):
             raise ValueError("Nonfinite comparison")
         return dict(
@@ -476,7 +479,11 @@ def measure(
         marks.clear()
         dist.barrier()
         start = time.perf_counter()
-        with stream_ordered_mps_p2p() if stream_ordered else nullcontext():
+        with (
+            stream_ordered_mps_p2p(direct=_opt_in_environment_flag("FQ_MPS_DIRECT_P2P"))
+            if stream_ordered
+            else nullcontext()
+        ):
             result = execute_torch_distributed_mps_forward(
                 ir,
                 device=device,
@@ -574,8 +581,13 @@ def measure(
         )
         score = _reference_score(actual, ref, norm, ref_norm)
         local_score = _reference_score(baseline, ref, local_norm, ref_norm)
+        capped = None
+        if balanced_reference:
+            from benchmarks.mps_balanced_reference import balanced_sites
+
+            capped = balanced_sites(case, original)
         comparison = (
-            _cuquantum_check(case, original, actual, ref, norm, score, ref_norm)
+            _cuquantum_check(case, original, actual, ref, norm, score, ref_norm, capped)
             if check_cuquantum
             else None
         )
@@ -617,10 +629,23 @@ def measure(
             )
         )
         diagnostics = {}
-        if balanced_reference:
-            from benchmarks.mps_balanced_reference import balanced_norm2
-
-            diagnostics["balanced_reference_norm2"] = balanced_norm2(case, original)
+        if capped is not None:
+            capped_norm = inner(capped, capped).real
+            capped_score = fidelity([x.cpu() for x in actual], capped)
+            diagnostics["balanced_reference_norm2"] = capped_norm
+            diagnostics["balanced_reference_fidelity"] = capped_score
+            passed = (
+                passed
+                and abs(norm - capped_norm) <= NORM_TOL
+                and abs(1 - capped_score) <= FIDELITY_TOL
+            )
+            if comparison is not None and comparison["passed"]:
+                other_metrics = comparison["metrics"]["gesvd"]
+                passed = (
+                    passed
+                    and abs(other_metrics["norm2"] - capped_norm) <= NORM_TOL
+                    and abs(1 - other_metrics["balanced"]) <= FIDELITY_TOL
+                )
         info = result.summary()
         return dict(
             case=asdict(case),
@@ -633,6 +658,7 @@ def measure(
             solve_last_on_right=solve_right,
             inward_canonicalization=inward,
             stream_ordered=stream_ordered,
+            direct_p2p=_opt_in_environment_flag("FQ_MPS_DIRECT_P2P"),
             wide_projection_allowed=state.config.allow_wide_projection,
             partial_projection=state.config.limit_shard_projection,
             chain_graphs=_opt_in_environment_flag("FQ_MPS_CHAIN_GRAPHS"),
@@ -824,6 +850,16 @@ def main() -> None:
         help="Group independent CUDA edge splits with a shared native CX.",
     )
     selection.add_argument(
+        "--compare-direct-p2p",
+        action="store_true",
+        help="Compare batched and direct planned sends and receives.",
+    )
+    parser.add_argument(
+        "--direct-p2p",
+        action="store_true",
+        help="Submit individual planned NCCL operations directly.",
+    )
+    selection.add_argument(
         "--compare-gram-graphs",
         action="store_true",
         help="Compare eager and captured Gram preparation on the fixed suite.",
@@ -877,7 +913,7 @@ def main() -> None:
     parser.add_argument(
         "--balanced-reference",
         action="store_true",
-        help="Also compute an untimed complex128 capped norm on CPU (brickwork only).",
+        help="Check state fidelity and norm against an untimed capped complex128 CPU solve (brickwork only).",
     )
     parser.add_argument("--boundary-buckets", action="store_true")
     parser.add_argument(
@@ -979,6 +1015,7 @@ def main() -> None:
         (args.compare_compact_gates, "compact_gates", "wide", "reduced"),
         (args.compare_edge_graphs, "edge_graphs", "eager", "captured"),
         (args.compare_edge_layers, "edge_layers", "individual", "grouped"),
+        (args.compare_direct_p2p, "direct_p2p", "batched", "direct"),
         (args.compare_gram_graphs, "gram_graphs", "eager", "captured"),
         (args.compare_full_balance, "full_balance", "gap", "balance"),
         (args.compare_fused_report, "fused_report", "separate", "fused"),
@@ -997,7 +1034,7 @@ def main() -> None:
             parser.error(
                 "Comparison requires CUDA, --check-cuquantum, >=5 repetitions and no fixed comparison switch or placement plan/sweep"
             )
-        if key != "fused_report" and not args.streams:
+        if key not in ("fused_report", "direct_p2p") and not args.streams:
             parser.error("Solver comparison requires --streams")
         comparison = (key, off, on)
     if args.placement_plan or calibrating:
@@ -1037,6 +1074,10 @@ def main() -> None:
         if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[key]
     os.environ["FQ_MPS_BALANCED_SVD"] = "auto"
+    if (args.direct_p2p or args.compare_direct_p2p) and not args.stream_ordered:
+        parser.error("Direct P2P requires --stream-ordered")
+    if args.direct_p2p:
+        os.environ["FQ_MPS_DIRECT_P2P"] = "1"
     if args.stream_ordered and (not args.planned_exchange or args.device != "cuda"):
         parser.error("--stream-ordered requires --planned-exchange and CUDA")
     if args.fused_report:
@@ -1206,6 +1247,8 @@ def main() -> None:
                     modes["edge_graphs"] = True
                 if args.edge_layers:
                     modes["edge_layers"] = True
+                if args.direct_p2p:
+                    modes["direct_p2p"] = True
                 if args.gram_graphs:
                     modes["gram_graphs"] = True
                 if args.full_balance:

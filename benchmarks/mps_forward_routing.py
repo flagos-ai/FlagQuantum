@@ -49,6 +49,7 @@ _OPTIONAL_MODES = (
     "compact_gates",
     "edge_graphs",
     "edge_layers",
+    "direct_p2p",
     "gram_graphs",
     "full_balance",
     "chain_graphs",

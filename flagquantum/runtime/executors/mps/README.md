@@ -277,6 +277,23 @@ of operations. Record the setup time in `rank_ownership[].neighbor_setup_seconds
 A cached call reports zero. This one-time setup precedes the ordinary warmup
 and is excluded from steady-state samples and message counts.
 
+Use `--direct-p2p` alongside `--stream-ordered` to submit each planned
+NCCL transfer via `isend` or `irecv` without constructing a one-item
+batch. In Python, every rank must use `stream_ordered_mps_p2p(direct=True)`.
+The default remains batched. Stream dependencies, overlap callbacks and
+the bounded request drain are unchanged. With eager NCCL initialization
+PyTorch warns that single requests serialize on the group communicator.
+The option reduces host submission work and does not create parallel
+communicators. The benchmark retains eager initialization for both modes.
+CPU transfers, metadata, and dynamic descriptors use their existing paths.
+
+For a four-block CUDA comparison use `--compare-direct-p2p` in place of
+`--direct-p2p`, enable cuQuantum checks and run at least five repetitions.
+The block labels are `batched`, `direct`, `direct`, `batched`. Pass the
+same comparison switch and labels to `benchmarks.mps_shard_regression`.
+The checker requires the per-rank `direct_message_count` to match every
+planned send and receive for direct runs and to be zero otherwise.
+
 ### Interpreting rank wall times
 
 The sharded forward benchmark records `host_phases_ms` alongside
@@ -593,11 +610,14 @@ For brickwork cases, add `--balanced-reference` to
 `benchmarks.mps_sharded_forward` to compute a second, capped reference
 after the timing loop. The CPU calculation applies the original rotations
 and adjacent CX gates using NumPy complex128, splits each pair with SVD,
-and contracts the norm without materializing a statevector. Compare
-`balanced_reference_norm2` with each engine's squared norm. This isolates
-solver disagreement along a balanced truncation trajectory. The existing
-untruncated reference still measures physical fidelity. Neither reference
-changes the cuQuantum comparison or the local consistency checks.
+and contracts overlaps on CPU without materializing a statevector.
+The sharded state and, when requested, cuQuantum GESVD must each agree
+with the capped reference within 1e-4 in squared norm and 1e-5 in
+normalized fidelity. The report records `balanced_reference_norm2`,
+`balanced_reference_fidelity` and, for GESVD, `metrics.gesvd.balanced`
+under `cuquantum_mps`. This isolates solver disagreement along a balanced
+truncation trajectory. The separate untruncated reference still measures
+physical fidelity. The direct comparison and local checks still apply.
 
 For experimental forward runs with shard streams, `--partial-projection`
 sets `FQ_MPS_SHARD_PARTIAL_PROJECTION=1`. At cap 64 and 257 through 1024

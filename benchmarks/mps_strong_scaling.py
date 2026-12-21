@@ -199,7 +199,11 @@ def _rank_checks(row: Row, cpu: bool) -> None:
 
 
 def _check_exchange(
-    ranks: list[Row], planned: bool, *, stream_ordered: bool = False
+    ranks: list[Row],
+    planned: bool,
+    *,
+    stream_ordered: bool = False,
+    direct_p2p: bool = False,
 ) -> None:
     """Count send and receive operations, including dynamic descriptors."""
     incoming = [0] * len(ranks)
@@ -214,6 +218,11 @@ def _check_exchange(
             sent + received if stream_ordered else 0
         ):
             raise ValueError("Unexpected stream-ordered exchange message counts")
+        direct_count = stats.get("direct_message_count", 0)
+        if type(direct_count) is not int or direct_count != (
+            sent + received if direct_p2p else 0
+        ):
+            raise ValueError("Unexpected direct P2P message counts")
         expected = dict(
             physical_message_count=(sent + received) * (1 if planned else 2),
             descriptor_message_count=0 if planned else sent,
@@ -257,8 +266,37 @@ def _check_chain_graphs(row: Row, baseline: Row, cpu: bool) -> None:
             raise ValueError("Invalid canonical chain replay count")
 
 
+def _check_balanced_reference(row: Row, case: Case) -> None:
+    """Check both normalized state overlap and scale for capped diagnostics."""
+    other = (row.get("cuquantum_mps") or {}).get("metrics", {}).get("gesvd", {})
+    if "balanced" in other and "balanced_reference_fidelity" not in row:
+        raise ValueError("Missing capped state fidelity")
+    if "balanced_reference_fidelity" in row:
+        norm = row.get("balanced_reference_norm2")
+        pairs = [(row.get("norm2"), row["balanced_reference_fidelity"])]
+        if row.get("cuquantum_mps") is not None:
+            pairs.append((other.get("norm2"), other.get("balanced")))
+        if type(norm) not in (float, int) or any(
+            type(actual) not in (float, int)
+            or type(score) not in (float, int)
+            or not abs(actual - norm) <= NORM_TOL
+            or not abs(score - 1) <= FIDELITY_TOL
+            for actual, score in pairs
+        ):
+            raise ValueError("Invalid capped state fidelity or norm")
+    if "balanced_reference_norm2" in row:
+        norm = row["balanced_reference_norm2"]
+        if (
+            case.family != "brickwork"
+            or type(norm) not in (float, int)
+            or not 0 < norm < math.inf
+        ):
+            raise ValueError("Invalid balanced reference")
+
+
 def _check_projection_policy(row: Row, case: Case) -> None:
     """Older reports predate the long-chain policy. Validate new evidence."""
+    _check_balanced_reference(row, case)
     if "partial_projection" not in row:
         return
     partial = row["partial_projection"]
@@ -277,14 +315,6 @@ def _check_projection_policy(row: Row, case: Case) -> None:
         )
     ):
         raise ValueError("Inconsistent partial_projection policy")
-    if "balanced_reference_norm2" in row:
-        norm = row["balanced_reference_norm2"]
-        if (
-            case.family != "brickwork"
-            or type(norm) not in (float, int)
-            or not 0 < norm < math.inf
-        ):
-            raise ValueError("Invalid balanced reference")
 
 
 def _check(
@@ -333,6 +363,13 @@ def _check(
         or (ordered and (not planned or cpu_diagnostic))
     ):
         raise ValueError("Mismatched stream_ordered mode or unsupported transport")
+    direct = row.get("direct_p2p", False)
+    if (
+        type(direct) is not bool
+        or direct is not baseline.get("direct_p2p", False)
+        or (direct and not ordered)
+    ):
+        raise ValueError("Mismatched or unsupported direct_p2p")
     stats = row.get("shard_svd_stats", False)
     if (
         type(stats) is not bool
@@ -619,7 +656,7 @@ def _check(
         raise ValueError("Unexpected peer destinations or tensor sizes")
     scopes = peer_totals(ranks)
     if "planned_exchange" in row or "planned_exchange" in baseline:
-        _check_exchange(ranks, planned, stream_ordered=ordered)
+        _check_exchange(ranks, planned, stream_ordered=ordered, direct_p2p=direct)
     transfers = sum(r["boundary_messages"] for r in ranks) // 2
     sizes = row.get("boundary_bucket_sizes", [] if not combined else None)
     if (
@@ -698,6 +735,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "compact_gates",
         "edge_graphs",
         "edge_layers",
+        "direct_p2p",
         "gram_graphs",
         "full_balance",
         "chain_graphs",

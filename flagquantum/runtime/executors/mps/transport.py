@@ -30,6 +30,7 @@ def _p2p_state() -> str:
     )
 
 
+_DIRECT_P2P: ContextVar[bool] = ContextVar("mps_direct_p2p", default=False)
 _Pending = list[tuple[dist.Work, str]]
 _STREAM_REQUESTS: ContextVar[_Pending | None] = ContextVar(
     "mps_stream_requests", default=None
@@ -58,9 +59,12 @@ def _finish_stream_requests(pending: _Pending) -> None:
 
 
 @contextmanager
-def stream_ordered_mps_p2p() -> Iterator[None]:
+def stream_ordered_mps_p2p(*, direct: bool = False) -> Iterator[None]:
     """Enqueue planned NCCL dependencies, then verify all work before exit.
 
+    All peers must agree on direct mode. This uses single-operation
+    isend/irecv for planned transfers on the default group, retaining
+    the same stream joins and bounded error drain.
     Configure the NCCL process group timeout when creating the group. The
     watchdog covers stalls before Python reaches the explicit bounded drain.
     """
@@ -70,9 +74,11 @@ def stream_ordered_mps_p2p() -> Iterator[None]:
         )
     pending: _Pending = []
     token = _STREAM_REQUESTS.set(pending)
+    direct_token = _DIRECT_P2P.set(direct)
     try:
         yield
     finally:
+        _DIRECT_P2P.reset(direct_token)
         _STREAM_REQUESTS.reset(token)
         _finish_stream_requests(pending)
 
@@ -85,12 +91,43 @@ def _enqueue_planned(
     pending = _STREAM_REQUESTS.get()
     if pending is None:
         return False
+    requests = dist.batch_isend_irecv(operations)
+    _join_planned(pending, requests, len(operations), diagnostic, overlap_work)
+    return True
+
+
+def _enqueue_direct(
+    tensor: torch.Tensor,
+    peer: int,
+    diagnostic: str,
+    *,
+    receive: bool,
+    overlap_work: Callable[[], object] | None = None,
+) -> None:
+    """Skip constructing a P2POp for one planned default-group transfer."""
+    pending = _STREAM_REQUESTS.get()
+    if pending is None:
+        raise RuntimeError("Direct MPS transfer outside stream-ordered execution")
+    request = dist.irecv(tensor, src=peer) if receive else dist.isend(tensor, dst=peer)
+    if request is None:
+        raise RuntimeError(f"Missing MPS P2P request: {diagnostic}")
+    _MPS_P2P_STATS["direct_message_count"] += 1
+    _join_planned(pending, (request,), 1, diagnostic, overlap_work)
+
+
+def _join_planned(
+    pending: _Pending,
+    requests: Sequence[dist.Work],
+    count: int,
+    diagnostic: str,
+    overlap_work: Callable[[], object] | None,
+) -> None:
     # NCCL records the producer stream at submission. Delay the consumer
     # dependency until disjoint work has been submitted on that stream.
-    requests = dist.batch_isend_irecv(operations)
-    _MPS_P2P_STATS["physical_message_count"] += len(operations)
-    _MPS_P2P_STATS["stream_ordered_count"] += len(operations)
-    pending.extend((request, diagnostic) for request in requests)
+    _MPS_P2P_STATS["physical_message_count"] += count
+    _MPS_P2P_STATS["stream_ordered_count"] += count
+    for request in requests:
+        pending.append((request, diagnostic))
     try:
         if overlap_work is not None:
             started = time.perf_counter()
@@ -103,7 +140,6 @@ def _enqueue_planned(
             request.block_current_stream()
     if len(pending) >= 64:
         _finish_stream_requests(pending)
-    return True
 
 
 def _wait_batched_p2p(
@@ -153,6 +189,7 @@ _MPS_STATIC_DESCRIPTOR_CACHE: dict[
 ] = {}
 _FORWARD_SENDS: dict[int, tuple[int, int]] = {}
 _MPS_P2P_STATS: dict[str, float | int] = {
+    "direct_message_count": 0,
     "physical_message_count": 0,
     "stream_ordered_count": 0,
     "logical_tensor_count": 0,
@@ -326,8 +363,11 @@ def _send_tensor_p2p(
     _MPS_P2P_STATS["logical_payload_bytes"] += tensor.numel() * tensor.element_size()
     if planned is not None:
         _MPS_P2P_STATS["static_payload_message_count"] += 1
-        operations = [dist.P2POp(dist.isend, tensor.reshape(-1), dst)]
         diagnostic = f"direction=planned_send,peer={dst},shape={planned}"
+        if tensor.is_cuda and _DIRECT_P2P.get():
+            _enqueue_direct(tensor.reshape(-1), dst, diagnostic, receive=False)
+            return
+        operations = [dist.P2POp(dist.isend, tensor.reshape(-1), dst)]
         if tensor.device.type != "cuda" or not _enqueue_planned(operations, diagnostic):
             _run_batched_p2p(operations, tensor.device, diagnostic=diagnostic)
         return
@@ -360,8 +400,13 @@ def _recv_tensor_p2p(
 ) -> torch.Tensor:
     if planned is not None:
         flat = reference.new_empty(math.prod(planned))
-        operations = [dist.P2POp(dist.irecv, flat, src)]
         diagnostic = f"direction=planned_receive,peer={src},shape={planned}"
+        if reference.is_cuda and _DIRECT_P2P.get():
+            _enqueue_direct(
+                flat, src, diagnostic, receive=True, overlap_work=overlap_work
+            )
+            return flat.reshape(planned)
+        operations = [dist.P2POp(dist.irecv, flat, src)]
         if reference.device.type == "cuda" and _enqueue_planned(
             operations, diagnostic, overlap_work
         ):

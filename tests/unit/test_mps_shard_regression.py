@@ -122,6 +122,7 @@ def test_real_validation_required() -> None:
         "compact_gates",
         "edge_graphs",
         "edge_layers",
+        "direct_p2p",
         "gram_graphs",
         "refine_projection",
     ],
@@ -153,6 +154,7 @@ def test_comparison_is_explicit_and_fixes_every_other_mode(monkeypatch, switch):
             compare_compact_gates=switch == "compact_gates",
             compare_edge_graphs=switch == "edge_graphs",
             compare_edge_layers=switch == "edge_layers",
+            compare_direct_p2p=switch == "direct_p2p",
             compare_gram_graphs=switch == "gram_graphs",
             compare_full_balance=switch == "full_balance",
         )
