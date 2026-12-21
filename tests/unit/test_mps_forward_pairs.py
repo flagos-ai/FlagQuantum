@@ -381,3 +381,75 @@ def test_direct_stream_requests_preserve_lifetime(
             assert events.count("wait") == 64
         assert events.count("wait") == 65
         assert transport.mps_p2p_stats()["direct_message_count"] == 66
+
+
+@pytest.mark.parametrize("direct", [False, True])
+@pytest.mark.parametrize("failure", ["none", "timeout", "compute"])
+def test_deferred_gate_send_lifetime(
+    monkeypatch: pytest.MonkeyPatch, direct: bool, failure: str
+) -> None:
+    import weakref
+
+    events = []
+
+    class Work:
+        def __init__(self, name: str):
+            self.name = name
+
+        def block_current_stream(self) -> None:
+            events.append(("join", self.name))
+
+        def wait(self, *, timeout: Any) -> bool:
+            assert timeout.total_seconds() > 0
+            assert ref() is not None
+            events.append(("wait", self.name))
+            return failure != "timeout"
+
+    monkeypatch.setattr(transport.dist, "Work", Work)
+    monkeypatch.setattr(transport.dist, "get_backend", lambda: "nccl")
+    monkeypatch.setattr(transport.dist, "isend", lambda *a, **kw: Work("gate"))
+    names = iter((["gate"] if not direct else []) + ["receive", "sweep"])
+    monkeypatch.setattr(
+        transport.dist, "batch_isend_irecv", lambda ops: [Work(next(names))]
+    )
+    monkeypatch.setattr(transport, "_MPS_P2P_STATS", transport.mps_p2p_stats())
+    transport.reset_mps_p2p_stats()
+    source = torch.ones(3)
+    ref = weakref.ref(source)
+
+    def run() -> None:
+        nonlocal source
+        with transport.stream_ordered_mps_p2p(direct=direct, defer_sends=True):
+            if direct:
+                transport._enqueue_direct(
+                    source, 1, "gate", receive=False, gate_send=True
+                )
+            else:
+                assert transport._enqueue_planned([op], "gate", gate_source=source)
+            del source
+            assert ref() is not None and not events
+            assert transport._enqueue_planned(
+                [op], "recv", lambda: events.append(("compute", "local"))
+            )
+            assert transport._enqueue_planned([op], "sweep")
+            assert events == [
+                ("compute", "local"),
+                ("join", "receive"),
+                ("join", "sweep"),
+            ]
+            if failure == "compute":
+                raise ValueError("compute")
+
+    op: Any = object()
+    if failure == "none":
+        run()
+        assert ref() is None
+    elif failure == "timeout":
+        with pytest.raises(RuntimeError, match="stream P2P failed: gate"):
+            run()
+    else:
+        with pytest.raises(ValueError, match="compute"):
+            run()
+    assert events[3:5] == [("join", "gate"), ("wait", "gate")]
+    assert transport.mps_p2p_stats()["deferred_send_count"] == 1
+    assert not transport._DEFER_SENDS.get()

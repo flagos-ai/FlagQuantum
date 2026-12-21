@@ -161,6 +161,7 @@ def weak_series(
                     packed_sites=row.get("packed_sites", False),
                     bucket_graphs=row.get("bucket_graphs", False),
                     linked_projection=row.get("linked_projection", False),
+                    defer_sends=row.get("defer_sends", False),
                     direct_p2p=row.get("direct_p2p", False),
                     gram_graphs=row.get("gram_graphs", False),
                     full_balance=row.get("full_balance", False),

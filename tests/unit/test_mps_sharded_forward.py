@@ -441,6 +441,7 @@ def test_outward_splits_keep_at_least_three_interior_sites(world, n, expected):
         ("packed-sites", "packed-sites", "individual", "packed"),
         ("bucket-graphs", "bucket-graphs", "eager", "captured"),
         ("linked-projection", "linked-projection", "separate", "linked"),
+        ("defer-sends", "defer-sends", "immediate", "deferred"),
         ("direct-p2p", "direct-p2p", "batched", "direct"),
         ("gram-graphs", "gram-graphs", "eager", "captured"),
         ("full-balance", "full-balance", "gap", "balance"),
@@ -473,6 +474,7 @@ def test_abba_runs_full_fixed_suite(monkeypatch, tmp_path, switch, direct, a, b)
             packed_sites=env.get("FQ_MPS_PACKED_SITES") == "1",
             bucket_graphs=env.get("FQ_MPS_BUCKET_GRAPHS") == "1",
             linked_projection=env.get("FQ_MPS_LINKED_PROJECTION") == "1",
+            defer_sends=env.get("FQ_MPS_DEFER_SENDS") == "1",
             direct_p2p=env.get("FQ_MPS_DIRECT_P2P") == "1",
             gram_graphs=env.get("FQ_MPS_GRAM_GRAPHS") == "1",
             full_balance=env.get("FQ_MPS_FULL_BALANCE") == "1",
@@ -518,7 +520,7 @@ def test_abba_runs_full_fixed_suite(monkeypatch, tmp_path, switch, direct, a, b)
         with pytest.raises(SystemExit):
             bench.main()
         args.append("--edge-graphs")
-    if switch == "direct-p2p":
+    if switch in ("direct-p2p", "defer-sends"):
         with pytest.raises(SystemExit):
             bench.main()
         args.append("--stream-ordered")

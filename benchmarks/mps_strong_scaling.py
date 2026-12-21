@@ -203,6 +203,7 @@ def _check_exchange(
     planned: bool,
     *,
     stream_ordered: bool = False,
+    defer_sends: bool = False,
     direct_p2p: bool = False,
 ) -> None:
     """Count send and receive operations, including dynamic descriptors."""
@@ -218,6 +219,11 @@ def _check_exchange(
             sent + received if stream_ordered else 0
         ):
             raise ValueError("Unexpected stream-ordered exchange message counts")
+        deferred = stats.get("deferred_send_count", 0)
+        if type(deferred) is not int or deferred != (
+            rank["boundary_messages"] // 2 if defer_sends else 0
+        ):
+            raise ValueError("Unexpected deferred gate send count")
         direct_count = stats.get("direct_message_count", 0)
         if type(direct_count) is not int or direct_count != (
             sent + received if direct_p2p else 0
@@ -363,6 +369,13 @@ def _check(
         or (ordered and (not planned or cpu_diagnostic))
     ):
         raise ValueError("Mismatched stream_ordered mode or unsupported transport")
+    defer = row.get("defer_sends", False)
+    if (
+        type(defer) is not bool
+        or defer is not baseline.get("defer_sends", False)
+        or (defer and not ordered)
+    ):
+        raise ValueError("Mismatched or unsupported defer_sends")
     direct = row.get("direct_p2p", False)
     if (
         type(direct) is not bool
@@ -677,7 +690,9 @@ def _check(
         raise ValueError("Unexpected peer destinations or tensor sizes")
     scopes = peer_totals(ranks)
     if "planned_exchange" in row or "planned_exchange" in baseline:
-        _check_exchange(ranks, planned, stream_ordered=ordered, direct_p2p=direct)
+        _check_exchange(
+            ranks, planned, stream_ordered=ordered, direct_p2p=direct, defer_sends=defer
+        )
     transfers = sum(r["boundary_messages"] for r in ranks) // 2
     sizes = row.get("boundary_bucket_sizes", [] if not combined else None)
     if (
@@ -759,6 +774,7 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "packed_sites",
         "bucket_graphs",
         "linked_projection",
+        "defer_sends",
         "direct_p2p",
         "gram_graphs",
         "full_balance",

@@ -50,7 +50,7 @@ def apply_rank_boundary_gate(
     if state.rank == peer:
         site = state.local_tensors[remote_wire]
         sent_bytes += _tensor_nbytes(site)
-        _send_tensor_p2p(site, dst=solver, planned=incoming)
+        _send_tensor_p2p(site, dst=solver, planned=incoming, gate_send=True)
         updated = _recv_tensor_p2p(
             src=solver, reference=site, overlap_work=overlap_work, planned=outgoing
         )
@@ -95,7 +95,7 @@ def apply_rank_boundary_gate(
         }
         if combined is not None:
             record["boundary_bucket_size"] = combined[1]
-        _send_tensor_p2p(returned, dst=peer, planned=outgoing)
+        _send_tensor_p2p(returned, dst=peer, planned=outgoing, gate_send=True)
         sent_bytes += received_bytes + _tensor_nbytes(returned)
     messages = 2 if state.rank in {left_rank, right_rank} else 0
     return messages, sent_bytes, record

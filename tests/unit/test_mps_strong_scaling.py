@@ -289,6 +289,17 @@ def test_stream_ordered_exchange_requires_every_operation() -> None:
         scaling._check_exchange(ranks, True, stream_ordered=True)
     for row in ranks:
         row["p2p"]["direct_message_count"] = 0
+    for row in ranks:
+        row["boundary_messages"] = 2
+    with pytest.raises(ValueError, match="deferred gate"):
+        scaling._check_exchange(ranks, True, stream_ordered=True, defer_sends=True)
+    for row in ranks:
+        row["p2p"]["deferred_send_count"] = 1
+    scaling._check_exchange(ranks, True, stream_ordered=True, defer_sends=True)
+    with pytest.raises(ValueError, match="deferred gate"):
+        scaling._check_exchange(ranks, True, stream_ordered=True)
+    for row in ranks:
+        row["p2p"]["deferred_send_count"] = 0
     ranks[1]["p2p"]["stream_ordered_count"] = 1
     with pytest.raises(ValueError, match="stream-ordered"):
         scaling._check_exchange(ranks, True, stream_ordered=True)
@@ -438,6 +449,7 @@ def test_fused_reports_require_shared_planned_exchange(mode):
         "packed_sites",
         "bucket_graphs",
         "linked_projection",
+        "defer_sends",
         "direct_p2p",
         "gram_graphs",
         "refine_projection",

@@ -294,6 +294,17 @@ same comparison switch and labels to `benchmarks.mps_shard_regression`.
 The checker requires the per-rank `direct_message_count` to match every
 planned send and receive for direct runs and to be zero otherwise.
 
+Use `--defer-sends` with `--stream-ordered` on all ranks to delay the
+stream dependency for immutable gate sends until the next 64-request
+drain or context exit. The pending list retains each contiguous send
+buffer. Receives and canonicalization still join immediately. This
+experiment is off by default and works with either submission mode.
+For a four-block comparison use `--compare-defer-sends` with cuQuantum
+checks and at least five repetitions. Pass the same comparison switch to
+`benchmarks.mps_shard_regression` with baseline `immediate` and candidate
+`deferred`. The checker validates deferred sends per rank against the
+number of boundary exchanges.
+
 ### Interpreting rank wall times
 
 The sharded forward benchmark records `host_phases_ms` alongside

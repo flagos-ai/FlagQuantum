@@ -480,7 +480,10 @@ def measure(
         dist.barrier()
         start = time.perf_counter()
         with (
-            stream_ordered_mps_p2p(direct=_opt_in_environment_flag("FQ_MPS_DIRECT_P2P"))
+            stream_ordered_mps_p2p(
+                defer_sends=_opt_in_environment_flag("FQ_MPS_DEFER_SENDS"),
+                direct=_opt_in_environment_flag("FQ_MPS_DIRECT_P2P"),
+            )
             if stream_ordered
             else nullcontext()
         ):
@@ -658,6 +661,7 @@ def measure(
             solve_last_on_right=solve_right,
             inward_canonicalization=inward,
             stream_ordered=stream_ordered,
+            defer_sends=_opt_in_environment_flag("FQ_MPS_DEFER_SENDS"),
             direct_p2p=_opt_in_environment_flag("FQ_MPS_DIRECT_P2P"),
             wide_projection_allowed=state.config.allow_wide_projection,
             partial_projection=state.config.limit_shard_projection,
@@ -851,6 +855,16 @@ def main() -> None:
         "--edge-layers",
         action="store_true",
         help="Group independent CUDA edge splits with a shared native CX.",
+    )
+    selection.add_argument(
+        "--compare-defer-sends",
+        action="store_true",
+        help="Compare immediate and deferred joins for gate sends.",
+    )
+    parser.add_argument(
+        "--defer-sends",
+        action="store_true",
+        help="Retain gate send buffers and join them at the bounded NCCL drain.",
     )
     selection.add_argument(
         "--compare-direct-p2p",
@@ -1051,6 +1065,7 @@ def main() -> None:
         (args.compare_packed_sites, "packed_sites", "individual", "packed"),
         (args.compare_bucket_graphs, "bucket_graphs", "eager", "captured"),
         (args.compare_linked_projection, "linked_projection", "separate", "linked"),
+        (args.compare_defer_sends, "defer_sends", "immediate", "deferred"),
         (args.compare_direct_p2p, "direct_p2p", "batched", "direct"),
         (args.compare_gram_graphs, "gram_graphs", "eager", "captured"),
         (args.compare_full_balance, "full_balance", "gap", "balance"),
@@ -1070,7 +1085,10 @@ def main() -> None:
             parser.error(
                 "Comparison requires CUDA, --check-cuquantum, >=5 repetitions and no fixed comparison switch or placement plan/sweep"
             )
-        if key not in ("fused_report", "direct_p2p") and not args.streams:
+        if (
+            key not in ("fused_report", "direct_p2p", "defer_sends")
+            and not args.streams
+        ):
             parser.error("Solver comparison requires --streams")
         comparison = (key, off, on)
     if args.placement_plan or calibrating:
@@ -1110,6 +1128,10 @@ def main() -> None:
         if key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_")):
             del os.environ[key]
     os.environ["FQ_MPS_BALANCED_SVD"] = "auto"
+    if (args.defer_sends or args.compare_defer_sends) and not args.stream_ordered:
+        parser.error("Deferred sends require --stream-ordered")
+    if args.defer_sends:
+        os.environ["FQ_MPS_DEFER_SENDS"] = "1"
     if (args.direct_p2p or args.compare_direct_p2p) and not args.stream_ordered:
         parser.error("Direct P2P requires --stream-ordered")
     if args.direct_p2p:
@@ -1303,6 +1325,8 @@ def main() -> None:
                     modes["bucket_graphs"] = True
                 if args.linked_projection:
                     modes["linked_projection"] = True
+                if args.defer_sends:
+                    modes["defer_sends"] = True
                 if args.direct_p2p:
                     modes["direct_p2p"] = True
                 if args.gram_graphs:

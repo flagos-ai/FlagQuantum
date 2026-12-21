@@ -66,6 +66,7 @@ def reports(monkeypatch):
         {"local_fidelity_vs_untruncated": 0.5},
         {"planned_exchange": True},
         {"stream_ordered": True},
+        {"defer_sends": True},
         {"direct_p2p": True},
         {"packed_sites": True},
         {"bucket_graphs": True},

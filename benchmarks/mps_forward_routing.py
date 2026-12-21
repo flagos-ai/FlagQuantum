@@ -52,6 +52,7 @@ _OPTIONAL_MODES = (
     "packed_sites",
     "bucket_graphs",
     "linked_projection",
+    "defer_sends",
     "direct_p2p",
     "gram_graphs",
     "full_balance",
