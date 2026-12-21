@@ -87,12 +87,13 @@ def guard_route(
     *,
     framed: bool = False,
     wires: int | None = None,
+    warmups: int = 2,
 ) -> int:
     """Replay the decision for validation, warmup and every timed sample."""
     from benchmarks.mps_small_bonds import REPEATS
     from benchmarks.mps_small_bonds_audit import require
 
-    require(len(probes) == REPEATS + 2, "probe coverage")
+    require(len(probes) == REPEATS + warmups, "probe coverage")
     ends = [
         i
         for i in range(1, len(gates))

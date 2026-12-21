@@ -200,3 +200,45 @@ def test_bypass_requires_first_rejection():
     reports[0] = vars(_decision([1.0, 1.0, 1.0], 0))
     with pytest.raises(ValueError):
         _graph_report(reports, skip_rejected=True)
+
+
+@pytest.mark.parametrize("interval", [0, -1, True, 1.5])
+def test_invalid_retry_interval(interval):
+    with pytest.raises(ValueError, match="retry_interval"):
+        DualGraph(None, 2, retry_interval=interval)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graph")
+@torch.no_grad()
+def test_backoff_recomputes_and_resets(monkeypatch):
+    import flagquantum.simulation.mps.dual_graph as dg
+
+    a = [((0, 1), torch.eye(4))]
+    b = [((0, 1), torch.eye(4).flip(0))]
+    graph = DualGraph(circuit(a, 2, "cuda:0"), 2, retry_interval=3)
+    decide = dg._decision
+    bad = iter([True, True, False, True, False])
+
+    def probe(*args):
+        return dg.GraphReport("invalid", 1, 0.0, 0.0) if next(bad) else decide(*args)
+
+    monkeypatch.setattr(dg, "_decision", probe)
+    expected = [
+        "invalid",
+        "invalid",
+        "backoff",
+        "backoff",
+        "accepted",
+        "invalid",
+        "accepted",
+    ]
+    for i, reason in enumerate(expected):
+        gates = b if i % 2 else a
+        state, r = graph(circuit(gates, 2, "cuda:0"))
+        assert r.reason == reason
+        torch.testing.assert_close(
+            flatten([t[0].cpu() for t in state.tensors]), dense(2, gates)
+        )
+        if i == 1:
+            with pytest.raises(ValueError, match="topology"):
+                graph(circuit(a + b, 2, "cuda:0"))

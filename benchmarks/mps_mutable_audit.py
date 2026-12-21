@@ -1,0 +1,201 @@
+"""Check every measured state against the corresponding independent capped state."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import io
+import json
+import math
+import statistics
+from pathlib import Path
+
+import torch
+
+from benchmarks.mps_balanced_reference import checked_sites
+from benchmarks.mps_dual_graph import METHODS, _graph_report
+from benchmarks.mps_forward_parity import (
+    DRIVERS,
+    FIDELITY_TOL,
+    NORM_TOL,
+    dense,
+    fidelity,
+    gate_digest,
+    inner,
+    qualifies,
+)
+from benchmarks.mps_layer_parity import reference as random_ref
+from benchmarks.mps_mutable_forward import schedule, variants
+from benchmarks.mps_ring_audit import metric
+from benchmarks.mps_roundoff import GRID, PAIRS, guard_route
+from benchmarks.mps_small_bonds_audit import latency, require
+
+
+def same(a, b):
+    return len(a) == len(b) and all(
+        x.dtype == y.dtype and torch.equal(x, y) for x, y in zip(a, b, strict=True)
+    )
+
+
+def validate(data, case, inputs):
+    digests = [gate_digest(g) for g in inputs]
+    require(
+        data["name"] == case.name
+        and data["digests"] == digests
+        and len(set(digests)) == 2,
+        "input identity",
+    )
+    require(
+        set(data["builds"]) == {"graph", *DRIVERS}
+        and all(type(t) is float and 0 < t < math.inf for t in data["builds"].values()),
+        "build",
+    )
+    records = data["records"]
+    require(
+        [(j, v, k) for j, v, k, *_ in records]
+        == [(j, v, k) for j, v, order in schedule() for k in order],
+        "order",
+    )
+    require(
+        all(type(t) is float and 0 < t < math.inf for _, _, _, t, _, _ in records),
+        "latency",
+    )
+
+
+def score(case, gates, ref, records):
+    groups = {k: [r for r in records if r[2] == k] for k in METHODS}
+    times = {k: latency([r[3] for r in group[1:]]) for k, group in groups.items()}
+    reason = _graph_report([r[4] for r in groups["graph"]], warmups=1)
+    guard_route(
+        [r[4] for r in groups["guard"]], gates, framed=True, wires=case.wires, warmups=1
+    )
+    ideal = dense(case.wires, gates)
+    norm = inner(ref, ref).real
+    checks = []
+    first = None
+    valid = set(METHODS)
+    independent = set(METHODS)
+    for turn in zip(*groups.values(), strict=True):
+        sites = {r[2]: r[5] for r in turn}
+        if reason != "accepted":
+            require(same(sites["graph"], sites["guard"]), "retry")
+        if first is not None and all(same(first[k], sites[k]) for k in METHODS):
+            checks.append(checks[0])
+            continue
+        metrics = {
+            k: metric(case, x, ref, ideal, dtype=torch.complex128)
+            for k, x in sites.items()
+        }
+        for k, x in sites.items():
+            metrics[k]["strict"] = fidelity(x, sites["gesvd"])
+        for k, m in metrics.items():
+            if abs(1 - m["capped"]) > FIDELITY_TOL or m["norm_delta"] > NORM_TOL:
+                independent.discard(k)
+            if not qualifies(metrics, k, case, capped_norm2=norm):
+                valid.discard(k)
+        checks.append(metrics)
+        if first is None:
+            first = sites
+    best = min((k for k in DRIVERS if k in valid), key=times.get, default=None)
+    ratio = times[best] / times["graph"] if best and "graph" in valid else None
+    return dict(
+        reason=reason,
+        passed="graph" in independent,
+        independent=sorted(independent),
+        qualified=sorted(valid),
+        best=best,
+        speedup=ratio,
+        guard_ratio=times["guard"] / times["graph"],
+        medians_ms=times,
+        checks=checks,
+    )
+
+
+def audit(folder, reference=None):
+    raw = [
+        json.loads(line) for line in (folder / "rows.jsonl").read_text().splitlines()
+    ]
+    require(len(raw) == len(PAIRS + GRID), "coverage")
+    env = {
+        k: raw[0][k]
+        for k in (
+            "host_token",
+            "device_token",
+            "device_model",
+            "torch_version",
+            "cuquantum",
+        )
+    }
+    require(
+        all(env.values()) and env["device_model"].startswith("NVIDIA A800"),
+        "environment",
+    )
+    rows = []
+    for (source, case), row in zip(PAIRS + GRID, raw, strict=True):
+        require(
+            row["name"] == case.name and all(row[k] == v for k, v in env.items()),
+            "run identity",
+        )
+        blob = (folder / (case.name + ".pt")).read_bytes()
+        require(hashlib.sha256(blob).hexdigest() == row["sha256"], "digest")
+        data = torch.load(io.BytesIO(blob), weights_only=True, map_location="cpu")
+        require(data["errors"] == row["errors"], "errors")
+        inputs = variants(source)
+        if not data["errors"]:
+            validate(data, case, inputs)
+            if reference is not None:
+                ref = reference(case, inputs[0])
+            elif (source, case) in PAIRS:
+                ref = random_ref(case, inputs[0])[0]
+            else:
+                ref = checked_sites(case, inputs[0])
+            if ref is None:
+                data["errors"]["reference"] = "unresolved"
+        if data["errors"]:
+            rows.extend(
+                dict(
+                    case=case.name,
+                    variant=v,
+                    errors=data["errors"],
+                    passed=False,
+                    speedup=None,
+                )
+                for v in range(2)
+            )
+            continue
+        # Complex conjugation commutes with the gate contractions and SVD
+        # with conjugated singular vectors, preserving the reference tie choice.
+        other = [x.conj_physical() for x in ref]
+        separation = 1 - fidelity(ref, other)
+        require(separation > 10 * FIDELITY_TOL, "indistinguishable states")
+        for v, g in enumerate(inputs):
+            result = score(
+                case, g, other if v else ref, [r for r in data["records"] if r[1] == v]
+            )
+            rows.append(
+                dict(
+                    case=case.name,
+                    variant=v,
+                    errors={},
+                    separation=separation,
+                    **result,
+                )
+            )
+    mean = (
+        statistics.geometric_mean(r["speedup"] for r in rows)
+        if all(r["speedup"] for r in rows)
+        else None
+    )
+    return dict(
+        environment=env, rows=rows, strict_speedup=mean, release_gate_allowed=False
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("folder", type=Path)
+    torch.set_num_threads(1)
+    result = audit(parser.parse_args().folder)
+    print(json.dumps(result, allow_nan=False))
+    if (result["strict_speedup"] or 0) < 1.5:
+        raise SystemExit(1)

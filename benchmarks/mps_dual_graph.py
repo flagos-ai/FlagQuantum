@@ -110,10 +110,10 @@ def capture(folder: Path, *, skip_rejected: bool = False) -> None:
             print(case.name, row["errors"], row["reports"]["graph"][:1], flush=True)
 
 
-def _graph_report(reports, *, skip_rejected: bool = False):
+def _graph_report(reports, *, skip_rejected: bool = False, warmups: int = 2):
     from benchmarks.mps_small_bonds_audit import require
 
-    require(len(reports) == REPEATS + 2, "graph coverage")
+    require(len(reports) == REPEATS + warmups, "graph coverage")
     for index, r in enumerate(reports):
         f, n, bad = r["infidelity"], r["norm_delta"], r["invalid"]
         require(type(bad) is int and bad >= 0, "invalid splits")

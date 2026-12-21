@@ -1,0 +1,172 @@
+"""Alternating parameter updates on resident CUDA graph and NetworkState MPS plans."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from contextlib import ExitStack
+from pathlib import Path
+
+import torch
+
+import flagquantum as fq
+from benchmarks.mps_dual_graph import METHODS, DualGraph, configure
+from benchmarks.mps_forward_parity import DRIVERS, gate_digest, stamp
+from benchmarks.mps_frozen_inputs import trial_gates
+from benchmarks.mps_roundoff import GRID, PAIRS
+from benchmarks.mps_sharded_forward import _rank_identity
+from benchmarks.mps_small_bonds import REPEATS
+from flagquantum.simulation.mps.precision_guard import run_guarded_mps
+
+
+def variants(source):
+    base = trial_gates(source)
+    return base, [(w, m.conj_physical()) for w, m in base]
+
+
+def network(stack, case, driver, operands):
+    from cuquantum import tensornet
+    from cuquantum.tensornet.experimental import MPSConfig, NetworkState
+
+    options = {"blocking": "auto"}
+    execution = {}
+    if hasattr(tensornet, "ExecutionCUDA"):
+        execution["execution"] = tensornet.ExecutionCUDA(device_id=0)
+    else:
+        options["device_id"] = 0
+    net = NetworkState(
+        [2] * case.wires,
+        dtype="complex128",
+        config=MPSConfig(
+            max_extent=case.cap,
+            algorithm=driver,
+            canonical_center=None,
+            abs_cutoff=None,
+            rel_cutoff=None,
+            discarded_weight_cutoff=None,
+        ),
+        options=tensornet.NetworkOptions(**options),
+        **execution,
+    )
+    stack.callback(net.free)
+    ids = [
+        net.apply_tensor_operator(
+            list(w), m, immutable=False, unitary=True, gradient=False
+        )
+        for w, m in operands
+    ]
+    return net, ids
+
+
+def update(net, ids, operands):
+    for i, (_, m) in zip(ids, operands, strict=True):
+        net.update_tensor_operator(i, m, unitary=True)
+    return net.compute_output_state()
+
+
+def schedule():
+    for j in range(REPEATS + 1):
+        for variant in (0, 1):
+            off = (2 * j + variant) % len(METHODS)
+            yield j, variant, METHODS[off:] + METHODS[:off]
+
+
+@torch.no_grad()
+def capture_case(folder, source, case):
+    import cuquantum
+
+    device = torch.device("cuda:0")
+    inputs = variants(source)
+    circuits = []
+    ops = []
+    for gates in inputs:
+        circuit = fq.Circuit(case.wires, device=device, dtype=torch.complex128)
+        operands = []
+        for w, m in gates:
+            a = m.to(device=device, dtype=torch.complex128).contiguous()
+            circuit.any(*w, matrix=a, name="prebuilt")
+            operands.append((w, a.reshape([2] * 2 * len(w))))
+        circuits.append(circuit)
+        ops.append(operands)
+    records = []
+    errors = {}
+    builds = {}
+    with ExitStack() as stack:
+        nets = {}
+        for k in ("graph", *DRIVERS):
+            try:
+                t = stamp()
+                if k == "graph":
+                    graph = DualGraph(circuits[1], case.cap, skip_rejected=True)
+                else:
+                    nets[k] = network(stack, case, k, ops[1])
+                builds[k] = stamp() - t
+            except (RuntimeError, ValueError, TypeError) as e:
+                errors[k] = str(e)
+        for j, v, order in schedule():
+            for k in order:
+                if k in errors:
+                    continue
+                try:
+                    start = stamp()
+                    if k in DRIVERS:
+                        out = update(*nets[k], ops[v])
+                        elapsed = stamp() - start
+                        sites = [
+                            x.reshape(1 if i == 0 else x.shape[0], 2, -1).cpu()
+                            for i, x in enumerate(out)
+                        ]
+                        report = None
+                        del out
+                    else:
+                        state, r = (
+                            graph(circuits[v])
+                            if k == "graph"
+                            else run_guarded_mps(circuits[v], case.cap, framed=True)
+                        )
+                        elapsed = stamp() - start
+                        sites = [x[0].cpu() for x in state.tensors]
+                        report = vars(r)
+                        del state
+                    records.append((j, v, k, elapsed, report, sites))
+                except (RuntimeError, ValueError, ArithmeticError, TypeError) as e:
+                    errors[k] = str(e)
+    name = case.name
+    path = folder / (name + ".pt")
+    torch.save(
+        dict(
+            name=name,
+            digests=[gate_digest(g) for g in inputs],
+            records=records,
+            errors=errors,
+            builds=builds,
+        ),
+        path,
+    )
+    return dict(
+        name=name,
+        sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+        errors=errors,
+        cuquantum=str(cuquantum.__version__),
+        **_rank_identity(device),
+    )
+
+
+def capture(folder):
+    configure()
+    os.environ.update(FQ_MPS_PRODUCT_SWAP_RANK="1", FQ_TRITON_MPS_JACOBI_DOUBLE="1")
+    folder.mkdir()
+    with (folder / "rows.jsonl").open("x") as f:
+        for source, case in PAIRS + GRID:
+            row = capture_case(folder, source, case)
+            f.write(json.dumps(row) + "\n")
+            f.flush()
+            print(case.name, row["errors"], flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("folder", type=Path)
+    capture(parser.parse_args().folder)

@@ -155,10 +155,25 @@ class DualGraph:
     The perturbed trajectory is discarded. Every failed check invokes the
     existing guarded forward. This is a heuristic, not an accuracy bound.
     With skip_rejected, unchanged rejected gates go directly to a new
-    guarded evaluation. No output state is reused.
+    guarded evaluation. With retry_interval > 1, two consecutive failed
+    probes route the next retry_interval - 1 forwards to the guard, even
+    when parameters change. The first successful probe resumes normal replay.
+    No output state is reused.
     """
 
-    def __init__(self, circuit: Any, cap: int, *, skip_rejected: bool = False):
+    def __init__(
+        self,
+        circuit: Any,
+        cap: int,
+        *,
+        skip_rejected: bool = False,
+        retry_interval: int = 1,
+    ):
+        if type(retry_interval) is not int or retry_interval < 1:
+            raise ValueError("retry_interval must be a positive integer")
+        self._retry_interval = retry_interval
+        self._failures = 0
+        self._remaining = 0
         self._skip_rejected = skip_rejected
         self._rejected = False
         self._n, gates = _inputs(circuit, cap)
@@ -226,6 +241,10 @@ class DualGraph:
         with torch.cuda.device(self._device):
             if torch.cuda.is_current_stream_capturing():
                 raise ValueError("Nested CUDA capture")
+            if self._remaining:
+                state, _ = run_guarded_mps(circuit, self._cap, framed=True)
+                self._remaining -= 1
+                return state, GraphReport("backoff", 0, None, None)
             if (
                 self._closure is not None
                 and diagonal_cycle_closure(
@@ -253,7 +272,11 @@ class DualGraph:
             decision = _decision(values[:3], int(values[3]))
             if decision.reason != "accepted":
                 self._rejected = True
+                self._failures = min(self._failures + 1, 2)
+                if self._failures == 2:
+                    self._remaining = self._retry_interval - 1
                 return run_guarded_mps(circuit, self._cap, framed=True)[0], decision
+            self._failures = 0
             # Copy once so later replays cannot overwrite a returned state.
             parts = packed.clone().split([s.numel() for s in self._shapes])
             state = MPSState(

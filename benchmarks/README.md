@@ -1359,3 +1359,37 @@ The audit checks validation snapshots and the decision on every pass.
 Build time divided by median savings gives a rough amortization count,
 without modeling first-call variance. Do not infer cold-start speed
 or general accuracy from repeated-input measurements.
+
+### Resident MPS forwards with changing gate values
+
+Run on an idle A800 with cuQuantum and a fresh output directory.
+Use the project root on PYTHONPATH. Run the audit on a CPU host with
+mpmath and the project installed.
+
+```bash
+python -m benchmarks.mps_mutable_forward mutable
+python -m benchmarks.mps_mutable_audit mutable > mutable.json
+```
+
+Each of the 43 fixed cases alternates original and complex-conjugated
+gates on the same ordered wires. This tests refresh and state ownership
+with matched singular values. It does not cover arbitrary parameter
+schedules. Inputs are resident on the GPU before timing. Each driver
+keeps its own cuTensorNet NetworkState MPS, updates all registered
+operators, then calls compute_output_state. Each DualGraph call includes
+refresh, checks, any retries and independent output storage. Construction
+and CPU snapshot copies are excluded. One warmup per input precedes
+seven timed repetitions in rotating order. Every output is checked.
+
+The second reference conjugates the independent capped trajectory,
+preserving its singular subspace convention. The audit requires distinct
+target states, rejects missing or reordered samples and withholds the
+geometric mean if any strict comparison fails. It exits nonzero without
+a complete 1.5x result. This is a diagnostic set with related inputs.
+
+For separate tuning, DualGraph accepts retry_interval (default 1).
+After two consecutive rejected probes, an interval of 11 sends the next
+ten calls through the guarded engine before probing again. The next
+successful probe clears the rejection count. A larger interval can delay
+recovery when a parameter change restores the fast path. The resident
+cuQuantum comparison above keeps the interval at 1.
