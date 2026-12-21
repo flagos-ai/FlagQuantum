@@ -9,7 +9,7 @@ from typing import Any
 
 import torch
 
-from .dual_graph import DualGraph, _inputs
+from .dual_graph import DualGraph, _inputs, _split_shapes
 from .native_prefix import NativePrefixGraph
 from .short_forward import ShortForward
 
@@ -53,7 +53,7 @@ def _brickwork(n, wires):
     return depth, pairs
 
 
-def _a800_costs(n, cap, shape, warm):
+def _a800_costs(n, cap, shape, warm, *, disk_cached=False):
     if shape is None:
         return None
     depth, pairs = shape
@@ -65,11 +65,18 @@ def _a800_costs(n, cap, shape, warm):
         saving = 0.242 + 0.00278 * (n - 24) + 0.020 * (depth - 8)
         setup = 2560
     elif cap == 8 and 24 <= n <= 64 and 5 <= depth <= 8:
-        saving = 0.165 + 0.01 * (depth - 5)
+        # Retain the measured depth-eight saving and interpolate.
+        saving = 0.175 + (0.020 / 3) * (depth - 5)
         setup = 1900 + 0.65 * pairs
     else:
         return None
-    return ForwardCosts(0.65 * pairs if warm else setup, saving * pairs)
+    # A disk hit still pays for runtime initialization in a fresh process.
+    # A long route can capture the remaining suffix on its first replay.
+    if warm:
+        setup = 0.65 * pairs
+    elif disk_cached:
+        setup = 850 + 0.65 * pairs
+    return ForwardCosts(setup, saving * pairs)
 
 
 class ForwardPlanner:
@@ -78,9 +85,12 @@ class ForwardPlanner:
     With no caller-supplied costs, estimate the crossover for regular A800
     layers and keep graph dispatch elsewhere. Assumes single-threaded host
     BLAS and an initially cold Triton cache. A successful graph build hints
-    that the same device, topology and cap are warm within this planner.
+    that the same device, cap and set of split dimensions are warm within
+    this planner. Pass disk_cached=True only when the required compiled
+    kernels are known to be available in the current Triton disk cache.
+    This is a timing hint only. It never bypasses kernel compilation.
     No states or gate values are cached. Pass measured costs for other
-    machines, external cache reuse or different gate patterns.
+    machines or different gate patterns. Explicit costs take precedence.
 
     Build and run under torch.no_grad() on one CUDA stream. The optional
     library must be a trusted build of native_prefix.cpp.
@@ -97,17 +107,27 @@ class ForwardPlanner:
         *,
         calls: int,
         costs: ForwardCosts | None = None,
+        disk_cached: bool = False,
     ) -> ShortForward | DualGraph:
         if type(calls) is not int or calls < 1:
             raise ValueError("Expected a positive integer call count")
+        if type(disk_cached) is not bool:
+            raise TypeError("Expected a boolean disk cache hint")
         if costs is not None and not isinstance(costs, ForwardCosts):
             raise TypeError("Expected ForwardCosts")
         n, gates = _inputs(circuit, cap)
         device = gates[0][1].device
-        shape = _brickwork(n, tuple(w for w, _ in gates))
-        key = (device, n, cap, shape)
+        wires = tuple(w for w, _ in gates)
+        shape = _brickwork(n, wires)
+        # Complete nearest-neighbor layers cannot close a nonlocal cycle.
+        # Different widths can share the same compiled Jacobi kernels.
+        key = None
+        if shape is not None:
+            key = (device, cap, frozenset(_split_shapes(n, wires, cap, None)))
         if costs is None and "A800" in torch.cuda.get_device_name(device):
-            costs = _a800_costs(n, cap, shape, key in self._warm)
+            costs = _a800_costs(
+                n, cap, shape, key in self._warm, disk_cached=disk_cached
+            )
         if costs is not None and not costs.use_graph(calls):
             return ShortForward(circuit, cap)
 
@@ -132,6 +152,6 @@ class ForwardPlanner:
                 parallel_retry=True,
                 **options,
             )
-        if shape is not None:
+        if key is not None:
             self._warm.add(key)
         return graph

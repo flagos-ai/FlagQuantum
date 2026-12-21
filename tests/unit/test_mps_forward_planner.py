@@ -143,3 +143,52 @@ def test_invalid_samples(samples):
             graph_setup=4,
             graph_samples=samples,
         )
+
+
+def test_disk_hint_and_compiled_geometry(monkeypatch):
+    def gates(pair):
+        source, case = pair
+        return case.wires, variants(source, prefix=case)[0]
+
+    a, b = gates(CAP16_PAIRS[0]), gates(CAP16_PAIRS[-1])
+    monkeypatch.setattr(fp, "_inputs", lambda c, cap: c)
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "A800")
+    monkeypatch.setattr(fp, "DualGraph", lambda *a, **kw: "graph")
+    monkeypatch.setattr(fp, "ShortForward", lambda *a, **kw: "short")
+    planner = fp.ForwardPlanner()
+    with pytest.raises(TypeError, match="disk cache"):
+        planner.plan(a, 16, calls=60, disk_cached=1)
+    assert planner.plan(a, 16, calls=60) == "short"
+    assert planner.plan(a, 16, calls=16, disk_cached=True) == "short"
+    assert planner.plan(a, 16, calls=60, disk_cached=True) == "graph"
+    assert planner.plan(b, 16, calls=16) == "graph"
+    assert planner.plan(a, 8, calls=16) == "short"
+    assert planner.plan(b, 8, calls=16) == "graph"  # Depth 9 is outside the cap-8 model.
+    override = fp.ForwardCosts(1, 0)
+    assert planner.plan(b, 16, calls=16, costs=override, disk_cached=True) == "short"
+    assert fp.ForwardPlanner().plan(b, 16, calls=16) == "short"
+
+
+def test_failed_build_does_not_warm(monkeypatch):
+    s, c = CAP16_PAIRS[0]
+    g = variants(s, prefix=c)[0]
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("compile failed")
+
+    monkeypatch.setattr(fp, "_inputs", lambda x, cap: (c.wires, x))
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda device: "A800")
+    monkeypatch.setattr(fp, "DualGraph", fail)
+    monkeypatch.setattr(fp, "ShortForward", lambda *a, **kw: "short")
+    planner = fp.ForwardPlanner()
+    with pytest.raises(RuntimeError, match="compile failed"):
+        planner.plan(g, 16, calls=200)
+    assert planner.plan(g, 16, calls=16) == "short"
+
+
+@pytest.mark.parametrize("depth,pairs,threshold", [(5, 78, 143), (8, 92, 110)])
+def test_cap_eight_endpoints(depth, pairs, threshold):
+    n = 32 if depth == 5 else 24
+    costs = fp._a800_costs(n, 8, (depth, pairs), False)
+    assert not costs.use_graph(threshold - 1)
+    assert costs.use_graph(threshold)
