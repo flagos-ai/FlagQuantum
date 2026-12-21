@@ -382,3 +382,18 @@ def test_network_state_device_selection(monkeypatch, explicit_execution):
     ]
     parity.run_cuquantum(Case("ghz", 4, 1, 2), [], "gesvd", False, initial=sites)
     assert events == ["initial", "compute", "free"]
+
+
+def test_cycle_comparison_requires_a_structural_proof() -> None:
+    from benchmarks.mps_forward_parity import cycle_stop
+
+    for n in (7, 8, 10, 12):
+        case = Case("qaoa", n, 3, 6, 177)
+        gates = gates_for(case)
+        assert cycle_stop(case, gates) == 2 * n
+        assert cycle_stop(case, gates[: 2 * n - 1]) is None
+        assert cycle_stop(Case("qaoa", n, 3, 4, 177), gates) is None
+        assert cycle_stop(Case("qaoa", n, 3, 64, 177), gates) is None
+        assert cycle_stop(case, gates[: n + 1] + gates[:1] + gates[n + 1 :]) is None
+        gates[n][1][1, 0] = 1e-20
+        assert cycle_stop(case, gates) is None

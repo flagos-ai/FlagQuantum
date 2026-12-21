@@ -672,6 +672,42 @@ QAOA case should record these splits. The audit checks this independently
 of the accuracy and timing checks. A better overlap with the independent
 reference alone does not qualify a result against cuQuantum.
 
+#### Optional cuTensorNet cycle comparison
+
+The default comparator uses one NetworkState with a fixed cap. For a
+separate study, add `--cuq-cycle` to tuned frozen capped trials. Before
+running either engine, the benchmark checks the ordered input matrices
+for the diagonal path proof. It skips cases with a cap at most four or a
+guaranteed exact-state check. For proven closures, three additional
+cuTensorNet MPS candidates apply the prefix through the closure with cap
+four and supply that MPS to a second NetworkState at the requested cap.
+The gate order, gate bytes and zero cutoff stay fixed. All three original
+drivers remain candidates. The fastest eligible median wins.
+
+On these rows only, `cycle_gesvd` supplies the strict overlap and ideal
+fidelity comparison. This choice depends solely on the input proof. Its
+failure prevents a score. Both the anchor and each ranked state must
+pass the original independent capped checks. The timer adds the two
+synchronized `compute_output_state` durations. Intermediate copies,
+`set_initial_mps` and second-network setup are excluded. Report this
+profile separately from fixed-cap measurements.
+
+```sh
+for suite in core stress long; do
+    python -m benchmarks.mps_forward_parity --suite "$suite" --repeats 7 \
+        --native-controlled --triton-controlled --structural-rank \
+        --spatial-one-site --check-capped --frozen-inputs --cuq-cycle \
+        --output "$suite.json"
+done
+python -m benchmarks.mps_forward_audit --cohort \
+    --core core.json --stress stress.json --long long.json
+```
+
+The cohort audit requires identical device tokens, versions, flags and
+repeat counts. It withholds the geometric mean if any comparison fails.
+Use a separate historical baseline for regression testing. The cohort
+command grants no historical regression or scaling credit.
+
 #### Cross-host input replay
 
 Use `--frozen-inputs --check-capped` for byte-identical inputs with

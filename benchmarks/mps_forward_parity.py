@@ -14,7 +14,7 @@ import os
 import re
 import statistics
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -269,6 +269,27 @@ def run_cuquantum(
         network.free()
 
 
+def cycle_stop(case: Case, gates: list[Gate]) -> int | None:
+    """Choose a prefix from the original gate bytes before inspecting results."""
+    from flagquantum.core.ir.circuit import Instruction
+    from flagquantum.simulation.mps.controlled import diagonal_cycle_closure
+
+    if case.cap <= 4 or requires_unit_fidelity(case):
+        return None
+    prefix = []
+    for wires, matrix in gates:
+        prefix.append(Instruction("prebuilt", wires, matrix=matrix))
+        if len(wires) == 2 and abs(wires[0] - wires[1]) > 1:
+            closure = diagonal_cycle_closure(tuple(prefix), case.wires)
+            return None if closure is None else closure + 1
+    return None
+
+
+def comparison_drivers(stop: int | None) -> tuple[str, ...]:
+    """Keep ordinary solvers in contention even when rank bounds apply."""
+    return DRIVERS if stop is None else (*DRIVERS, *("cycle_" + d for d in DRIVERS))
+
+
 @torch.no_grad()
 def evaluate(
     case: Case,
@@ -277,7 +298,13 @@ def evaluate(
     *,
     native_controlled: bool = False,
     check_capped: bool = False,
+    cuq_cycle: bool = False,
 ) -> dict[str, Any]:
+    if cuq_cycle and not check_capped:
+        raise ValueError("Cycle comparison requires independent capped checks")
+    stop = cycle_stop(case, gates) if cuq_cycle else None
+    drivers = comparison_drivers(stop)
+    anchor = "cycle_gesvd" if stop is not None else "gesvd"
     device = torch.device("cuda:0")
     circuit = fq.Circuit(case.wires, device=device, dtype=torch.complex64)
     operands = []
@@ -321,6 +348,15 @@ def evaluate(
                     cycle_splits=state.cycle_rank_count,
                 )
             return end - start, [a[0] for a in state.tensors] if check else []
+        if stop is not None and name.startswith("cycle_"):
+            driver = name.removeprefix("cycle_")
+            first, sites = run_cuquantum(
+                replace(case, cap=4), operands[:stop], driver, True
+            )
+            second, out = run_cuquantum(
+                case, operands[stop:], driver, check, initial=sites
+            )
+            return first + second, out
         return run_cuquantum(case, operands, name, check)
 
     ref = (
@@ -340,7 +376,7 @@ def evaluate(
     checks: dict[str, dict[str, float]] = {}
     errors: dict[str, str] = {}
     outputs: dict[str, Sites] = {}
-    for name in ("gesvd", "fq", "gesvdj", "gesvdp"):
+    for name in (anchor, "fq", *(d for d in drivers if d != anchor)):
         try:
             _, out = run(name, True)
             norm = inner(out, out).real
@@ -353,7 +389,7 @@ def evaluate(
                 )
             else:
                 score = fidelity(out, ref)
-            strict = fidelity(out, outputs.get("gesvd", out))
+            strict = fidelity(out, outputs.get(anchor, out))
             if not all(math.isfinite(x) for x in (norm, score, strict)):
                 raise ValueError("Nonfinite validation metric")
             metrics = dict(norm2=norm, reference=score, strict=strict)
@@ -369,7 +405,7 @@ def evaluate(
     qualified = [
         name
         for name in checks
-        if qualifies(checks, name, case, capped_norm2=capped_norm2)
+        if qualifies(checks, name, case, capped_norm2=capped_norm2, anchor=anchor)
     ]
     times: dict[str, list[float]] = {name: [] for name in qualified}
     for i in range(repeats + 1):
@@ -383,7 +419,7 @@ def evaluate(
                 times[name].append(ms)
     medians = {name: statistics.median(samples) for name, samples in times.items()}
     best = min(
-        (k for k in DRIVERS if k in medians), key=medians.__getitem__, default=None
+        (k for k in drivers if k in medians), key=medians.__getitem__, default=None
     )
     return dict(
         case=asdict(case),
@@ -394,6 +430,7 @@ def evaluate(
             if check_capped
             else {}
         ),
+        **({"cuq_cycle_stop": stop, "accuracy_anchor": anchor} if cuq_cycle else {}),
         fq_validation=diagnostics,
         errors=errors,
         qualified=qualified,
@@ -422,10 +459,15 @@ def qualifies(
     case: Case,
     *,
     capped_norm2: float | None = None,
+    anchor: str = "gesvd",
 ) -> bool:
-    if "gesvd" not in checks or name not in checks:
+    if anchor not in ("gesvd", "cycle_gesvd") or (
+        anchor == "cycle_gesvd" and capped_norm2 is None
+    ):
         return False
-    base = checks["gesvd"]
+    if anchor not in checks or name not in checks:
+        return False
+    base = checks[anchor]
     value = checks[name]
     if capped_norm2 is not None:
         if type(capped_norm2) not in (int, float) or not 0 < capped_norm2 < math.inf:
@@ -542,7 +584,29 @@ def regression(report: dict[str, Any], baseline: dict[str, Any]) -> dict[str, An
             raise ValueError(f"Baseline mismatch: gate digest for {case.name}")
         for data, row in ((baseline, old), (report, new)):
             capped_norm = capped_evidence(data, row)
-            if not qualifies(row["metrics"], "fq", case, capped_norm2=capped_norm):
+            anchor = "gesvd"
+            if data["flags"].get("cuq_cycle") == "1":
+                from benchmarks.mps_frozen_inputs import SHA256, trial_gates
+
+                frozen = trial_gates(case)
+                if (
+                    capped_norm is None
+                    or data.get("input_archive_sha256") != SHA256
+                    or row["gate_sha256"] != gate_digest(frozen)
+                ):
+                    raise ValueError("Invalid capped cycle comparison input")
+                stop = cycle_stop(case, frozen)
+                anchor = "cycle_gesvd" if stop is not None else "gesvd"
+                if (
+                    row.get("accuracy_anchor") != anchor
+                    or "cuq_cycle_stop" not in row
+                    or type(row["cuq_cycle_stop"]) is not type(stop)
+                    or row["cuq_cycle_stop"] != stop
+                ):
+                    raise ValueError("Invalid cycle comparison metadata")
+            if not qualifies(
+                row["metrics"], "fq", case, capped_norm2=capped_norm, anchor=anchor
+            ):
                 raise ValueError(f"Accuracy failed: {case.name}")
             samples = row["samples_ms"]["fq"]
             if len(samples) < 5 or not all(math.isfinite(t) and t > 0 for t in samples):
@@ -583,6 +647,11 @@ def main() -> None:
         help="Also require each ranked output and GESVD to match an independent high-precision CPU balanced trajectory.",
     )
     parser.add_argument(
+        "--cuq-cycle",
+        action="store_true",
+        help="Compare original and rank-bounded cuQuantum MPS profiles on frozen inputs.",
+    )
+    parser.add_argument(
         "--cycle-rank",
         action="store_true",
         help="Bound the first diagonal cycle closure. Requires --check-capped.",
@@ -609,6 +678,8 @@ def main() -> None:
         help="Pack disjoint equal-shape sites in the tuned forward path.",
     )
     args = parser.parse_args()
+    if args.cuq_cycle and (args.defaults or not args.frozen_inputs):
+        parser.error("--cuq-cycle requires tuned execution and --frozen-inputs")
     if args.spatial_one_site and (
         args.defaults or not args.check_capped or not args.frozen_inputs
     ):
@@ -696,6 +767,8 @@ def main() -> None:
         norm_squared_tolerance=NORM_TOL,
         results=results,
     )
+    if args.cuq_cycle:
+        report["flags"]["cuq_cycle"] = "1"
     inputs = gates_for
     if args.frozen_inputs:
         from benchmarks.mps_frozen_inputs import SHA256, trial_gates
@@ -710,6 +783,7 @@ def main() -> None:
                 args.repeats,
                 native_controlled=args.native_controlled,
                 check_capped=args.check_capped,
+                cuq_cycle=args.cuq_cycle,
             )
         except Exception as exc:
             result = dict(case=asdict(case), error=str(exc), speedup=None)

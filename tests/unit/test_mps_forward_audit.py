@@ -341,3 +341,106 @@ def test_missing_cuq_preserves_independent_accuracy_without_credit(report):
     first["speedup"] = 9
     with pytest.raises(ValueError, match="ranking"):
         diagnose(report)
+
+
+def test_cycle_profile_must_keep_all_flat_drivers(report: dict[str, Any]) -> None:
+    from benchmarks.mps_forward_parity import gate_digest
+    from benchmarks.mps_frozen_inputs import SHA256, trial_gates
+
+    report.update(check_capped=True, input_archive_sha256=SHA256)
+    report["flags"].update(FQ_MPS_CYCLE_RANK="1", cuq_cycle="1")
+    for case, row in zip(STRESS, report["results"], strict=True):
+        row.update(
+            gate_sha256=gate_digest(trial_gates(case)),
+            capped_norm2=1.0,
+            cuq_cycle_stop=None,
+            accuracy_anchor="gesvd",
+            fq_validation={"cycle_splits": 0},
+        )
+        for metrics in row["metrics"].values():
+            metrics["capped"] = 1.0
+    cycle = report["results"][-2]
+    cycle.update(
+        cuq_cycle_stop=24,
+        accuracy_anchor="cycle_gesvd",
+        fq_validation={"cycle_splits": 7},
+    )
+    cycle["metrics"]["cycle_gesvd"] = cycle["metrics"]["gesvd"].copy()
+    cycle["metrics"]["gesvd"]["capped"] = 0.98
+    cycle["errors"].update(cycle_gesvdj="unsupported", cycle_gesvdp="unsupported")
+    cycle["qualified"] = ["cycle_gesvd", "gesvdj", "fq"]
+    for field in ("samples_ms", "median_ms"):
+        cycle[field]["cycle_gesvd"] = cycle[field].pop("gesvd")
+    # The flat Jacobi driver must still win if it is faster and accurate.
+    assert audit(report, report, "stress")["passed"]
+    for key, value in (
+        ("cuq_cycle_stop", 23),
+        ("cuq_cycle_stop", 24.0),
+        ("accuracy_anchor", "gesvd"),
+        ("fastest_cuq", "cycle_gesvd"),
+    ):
+        invalid = deepcopy(report)
+        invalid["results"][-2][key] = value
+        with pytest.raises(ValueError, match="anchor|ranking"):
+            audit(invalid, report, "stress")
+    for method in ("gesvd", "cycle_gesvd"):
+        invalid = deepcopy(report)
+        del invalid["results"][-2]["metrics"][method]
+        with pytest.raises(ValueError, match="missing or duplicate solver"):
+            audit(invalid, report, "stress")
+    del report["flags"]["cuq_cycle"]
+    with pytest.raises(ValueError, match="Unexpected cycle"):
+        audit(report, report, "stress")
+
+
+def test_frozen_cohort_requires_all_cases_and_no_baseline_credit(
+    report: dict[str, Any],
+) -> None:
+    from benchmarks.mps_forward_audit import diagnose_cohort
+    from benchmarks.mps_forward_parity import SUITES, gate_digest
+    from benchmarks.mps_frozen_inputs import SHA256, trial_gates
+
+    reports = {}
+    for name, suite in SUITES.items():
+        rows = []
+        for case in suite:
+            gates = trial_gates(case)
+            row = deepcopy(report["results"][0])
+            row.update(
+                case=asdict(case),
+                gates=len(gates),
+                gate_sha256=gate_digest(gates),
+                capped_norm2=1.0,
+            )
+            for metrics in row["metrics"].values():
+                metrics["capped"] = 1.0
+            rows.append(row)
+        reports[name] = dict(
+            report,
+            suite=name,
+            flags={"FQ_MPS_AUTO": "1"},
+            check_capped=True,
+            input_archive_sha256=SHA256,
+            device_token="a" * 64,
+            results=rows,
+            summary=summary(rows, suite),
+        )
+    cohort = diagnose_cohort(reports)
+    assert cohort["cases"] == cohort["faster_cases"] == 19
+    assert cohort["geomean"] == pytest.approx(2.0)
+    assert not cohort["regression_verified"] and not cohort["release_gate_allowed"]
+    with pytest.raises(ValueError, match="core, stress and long"):
+        diagnose_cohort({"core": reports["core"]})
+    invalid = deepcopy(reports)
+    invalid["stress"]["flags"]["cuq_cycle"] = "1"
+    with pytest.raises(ValueError, match="flags"):
+        diagnose_cohort(invalid)
+    bad = reports["stress"]["results"][-2]
+    bad["metrics"]["gesvd"]["capped"] = 0.5
+    bad.update(
+        qualified=[], samples_ms={}, median_ms={}, speedup=None, fastest_cuq=None
+    )
+    reports["stress"]["summary"] = summary(reports["stress"]["results"], STRESS)
+    partial = diagnose_cohort(reports)
+    assert partial["geomean"] is None and partial["geomean_without_fastest"] is None
+    assert not partial["target_met"] and partial["qualified_cases"] == 18

@@ -5,18 +5,20 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import statistics
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 from benchmarks.mps_forward_parity import (
-    DRIVERS,
     FIDELITY_TOL,
     NORM_TOL,
     SUITES,
     TRIALS,
     capped_evidence,
+    comparison_drivers,
+    cycle_stop,
     gate_digest,
     gates_for,
     qualifies,
@@ -72,6 +74,9 @@ def _verify(
     cycle = report["flags"].get("FQ_MPS_CYCLE_RANK", "0")
     if cycle == "auto" and report["flags"].get("FQ_MPS_AUTO") != "1":
         raise ValueError("Automatic cycle rank requires the auto policy")
+    profile = report["flags"].get("cuq_cycle", "0")
+    if profile not in ("0", "1") or (profile == "1" and (not frozen or cycle == "0")):
+        raise ValueError("Invalid cuQuantum cycle comparison")
     cycle_enabled = cycle == "1" or (
         cycle == "auto" and report["device"].startswith("NVIDIA A800")
     )
@@ -116,9 +121,22 @@ def _verify(
         splits = validation.get("cycle_splits", None if cycle != "0" else 0)
         if type(splits) is not int or splits != expected:
             raise ValueError(f"{case.name} incorrect cycle rank count")
+        stop = cycle_stop(case, gates) if profile == "1" else None
+        anchor = "cycle_gesvd" if stop is not None else "gesvd"
+        if profile == "1":
+            if (
+                row.get("accuracy_anchor") != anchor
+                or "cuq_cycle_stop" not in row
+                or type(row["cuq_cycle_stop"]) is not type(stop)
+                or row["cuq_cycle_stop"] != stop
+            ):
+                raise ValueError("Incorrect cycle comparison boundary or anchor")
+        elif "accuracy_anchor" in row or "cuq_cycle_stop" in row:
+            raise ValueError("Unexpected cycle comparison metadata")
+        drivers = comparison_drivers(stop)
         checks = row["metrics"]
         errors = row["errors"]
-        if set(checks) & set(errors) or set(checks) | set(errors) != {"fq", *DRIVERS}:
+        if set(checks) & set(errors) or set(checks) | set(errors) != {"fq", *drivers}:
             raise ValueError(f"{case.name} missing or duplicate solver")
         for metrics in checks.values():
             if not _positive(metrics["norm2"]) or any(
@@ -143,16 +161,16 @@ def _verify(
                         )
                     )
                 )
-                for method in ("fq", *DRIVERS)
+                for method in ("fq", *drivers)
             }
         eligible = {
             key
             for key in checks
-            if qualifies(checks, key, case, capped_norm2=capped_norm)
+            if qualifies(checks, key, case, capped_norm2=capped_norm, anchor=anchor)
         }
         samples = row["samples_ms"]
         if (
-            (not diagnostic and not {"fq", "gesvd"} <= eligible)
+            (not diagnostic and not {"fq", anchor} <= eligible)
             or set(samples) != eligible
             or sorted(row["qualified"]) != sorted(eligible)
         ):
@@ -163,7 +181,7 @@ def _verify(
             raise ValueError(f"{case.name} invalid timing samples")
         medians = {key: statistics.median(values) for key, values in samples.items()}
         best = min(
-            (key for key in DRIVERS if key in eligible),
+            (key for key in drivers if key in eligible),
             key=medians.__getitem__,
             default=None,
         )
@@ -175,7 +193,7 @@ def _verify(
         ):
             raise ValueError(f"{case.name} incorrect ranking or medians")
         rejected[case.name] = {
-            k: errors.get(k, "accuracy") for k in DRIVERS if k not in eligible
+            k: errors.get(k, "accuracy") for k in drivers if k not in eligible
         }
     verified = summary(results, cases)
     if verified != report["summary"]:
@@ -212,6 +230,63 @@ def _verify(
 def diagnose(report: dict[str, Any]) -> dict[str, Any]:
     """Separate independent accuracy from paired eligibility without imputing times."""
     return _verify(report, report["suite"], diagnostic=True)
+
+
+def diagnose_cohort(reports: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Score one frozen cohort without manufacturing a regression baseline."""
+    if set(reports) != set(SUITES):
+        raise ValueError("Expected core, stress and long reports")
+    reference = reports["core"]
+    token = reference.get("device_token")
+    if not isinstance(token, str) or not re.fullmatch("[a-f0-9]{64}", token):
+        raise ValueError("Missing or invalid physical GPU token")
+    details = {}
+    rows = []
+    cases = []
+    counts = set()
+    for name, suite in SUITES.items():
+        report = reports[name]
+        for field in (
+            "device_token",
+            "device",
+            "torch_version",
+            "cuquantum_version",
+            "flags",
+        ):
+            value = reference.get(field)
+            valid = (
+                isinstance(value, dict)
+                if field == "flags"
+                else isinstance(value, str) and bool(value)
+            )
+            if not valid or report.get(field) != value:
+                raise ValueError(f"Missing or inconsistent cohort {field}")
+        details[name] = _verify(report, name, diagnostic=True)
+        rows.extend(report["results"])
+        cases.extend(suite)
+        counts.update(
+            len(group)
+            for row in report["results"]
+            for group in row["samples_ms"].values()
+        )
+    if len(counts) > 1:
+        raise ValueError("Mixed timing sample counts")
+    total = summary(rows, tuple(cases))
+    speeds = [row["speedup"] for row in rows if row["speedup"] is not None]
+    return dict(
+        **total,
+        cases=len(cases),
+        repeats=next(iter(counts), None),
+        geomean_without_fastest=statistics.geometric_mean(sorted(speeds)[:-1])
+        if total["complete"]
+        else None,
+        faster_cases=sum(speed > 1 for speed in speeds),
+        profile="cycle" if reference["flags"].get("cuq_cycle") == "1" else "fixed",
+        suites=details,
+        regression_verified=False,
+        release_gate_allowed=False,
+        scalability_claim_allowed=False,
+    )
 
 
 def audit(
@@ -315,7 +390,27 @@ def main() -> None:
         type=Path,
         help="Explain a frozen suite including unavailable comparisons.",
     )
+    parser.add_argument(
+        "--cohort",
+        action="store_true",
+        help="Score one complete frozen cohort without historical regression credit.",
+    )
     args = vars(parser.parse_args())
+    if args.pop("cohort"):
+        if not all(args[name] for name in SUITES) or any(
+            value for key, value in args.items() if key not in SUITES
+        ):
+            parser.error("--cohort requires only --core, --stress and --long")
+        cohort = diagnose_cohort(
+            {
+                name: json.loads(args[name].read_text(encoding="utf-8"))
+                for name in SUITES
+            }
+        )
+        print(json.dumps(cohort, indent=2, allow_nan=False))
+        if not cohort["target_met"]:
+            raise SystemExit(1)
+        return
     source = args.pop("diagnose")
     if source:
         if any(args.values()):
