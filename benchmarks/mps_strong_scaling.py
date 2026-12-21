@@ -520,6 +520,22 @@ def _check(
 ) -> None:
     if row["case"] != asdict(case) or row["world_size"] != world:
         raise ValueError("Mismatched workload or world size")
+    auto = "overlap_selection" in row
+    if auto != ("overlap_selection" in baseline) or (
+        auto
+        and (
+            not parity_only
+            or not row.get("planned_exchange")
+            or not row.get("gate_sha256")
+            or "balanced_reference_fidelity" not in row
+            or any(
+                row.get(key)
+                for key in ("shard_buckets", "refine_projection", "fused_report")
+            )
+            or (not cpu_diagnostic and not row.get("cuquantum_mps"))
+        )
+    ):
+        raise ValueError("Invalid automatic overlap experiment")
     for key in (
         "device_model",
         "torch_version",
@@ -529,6 +545,8 @@ def _check(
         "overlap_boundary_work",
         "inward_canonicalization",
     ):
+        if auto and key == "overlap_boundary_work":
+            continue
         if row[key] != baseline[key]:
             raise ValueError(f"Mismatched {key}")
     double_svd = row.get("cpu_double_svd", False)
@@ -998,7 +1016,20 @@ def _check(
         )
     ):
         raise ValueError("Invalid cycle rank execution mode")
-    if row.get("wire_lookahead", False) is not baseline.get("wire_lookahead", False):
+    if auto:
+        from benchmarks.mps_overlap_routing import verify_overlap
+
+        selected = verify_overlap(
+            row["overlap_selection"],
+            world,
+            len(row["samples_ms"]),
+            skip=expand or world == 1,
+        )
+        if row["overlap_boundary_work"] is not (selected != "off") or row.get(
+            "wire_lookahead"
+        ) is not (selected == "wire"):
+            raise ValueError("Reported overlap mode differs from calibration")
+    elif row.get("wire_lookahead", False) is not baseline.get("wire_lookahead", False):
         raise ValueError("Mismatched wire lookahead")
     _check_lookahead(row, gates, plan, expanded=expand, solve_right=solve_right)
     counts = [0] * world
@@ -1089,6 +1120,8 @@ def _check(
 
 
 def _check_forward_modes(rows: list[Row]) -> None:
+    if len({"overlap_selection" in row for row in rows}) > 1:
+        raise ValueError("Mixed automatic and fixed overlap")
     if len({"gate_sha256" in row for row in rows}) > 1:
         raise ValueError("Mixed frozen and generated inputs")
     for key in (
@@ -1137,6 +1170,8 @@ def _check_forward_modes(rows: list[Row]) -> None:
         "full_balance",
         "chain_graphs",
     ):
+        if key == "wire_lookahead" and rows and "overlap_selection" in rows[0]:
+            continue
         if any(r.get(key, False) is not rows[0].get(key, False) for r in rows):
             raise ValueError(f"Inconsistent {key} across workloads")
 

@@ -63,7 +63,9 @@ def test_frozen_shard_controls() -> None:
         sharded_gates(replace(POLAR_CONTROL, cap=64))
 
 
-@pytest.mark.parametrize("failure", ["digest", "frozen", "case", "error", "local"])
+@pytest.mark.parametrize(
+    "failure", ["digest", "frozen", "case", "error", "local", "auto_overlap", "repeats"]
+)
 def test_shard_input_disagreement(monkeypatch, failure) -> None:
     from benchmarks import mps_sharded_forward as shard
 

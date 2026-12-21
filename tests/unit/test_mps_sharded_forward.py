@@ -229,7 +229,8 @@ def test_stream_routes_initialized_before_circuit_work(
         events.append(target)
         return 0.01
 
-    def stop(case: Case, frozen: bool) -> None:
+    def stop(case: Case, frozen: bool, *, auto_overlap: bool, repeats: int) -> None:
+        assert not auto_overlap and repeats == 5
         assert not torch.is_grad_enabled()
         raise RuntimeError("circuit setup")
 

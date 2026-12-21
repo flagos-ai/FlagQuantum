@@ -762,3 +762,28 @@ gate exchange. The rank reports contain the original routed instruction
 indices prepared by this mode. The audit reconstructs them from previous
 wire uses. A nonzero count shows that work was issued while a receive was
 pending. It does not establish how much communication latency was hidden.
+
+### Calibrating communication overlap for repeated sharded forwards
+
+Add `--auto-overlap --planned-exchange --frozen-inputs --balanced-reference
+--reuse-forward-schedule --repeats 5` to an explicit `--cases` run of
+`benchmarks.mps_sharded_forward`. CUDA also requires `--check-cuquantum`.
+Use a fixed placement without manual overlap, bucket execution, projection
+refinement or fused reports. Single ranks and expanded controls skip tuning.
+
+Each case starts with six independent blocks in the order off, layer, wire,
+wire, layer, off. Every block warms up once and records the slowest rank
+per iteration. Each rank checks its tensors and truncation records against
+the first forward. A challenger must preserve these outputs, lower median
+latency by at least 5% in both orders and keep both P90 increases within 5%
+of the incumbent. Layer competes with off first, then wire competes with
+the winner. A separate off, winner, winner, off replay records the geometric
+mean latency ratio in `overlap_selection.latency_ratio`. Values above one
+indicate a slowdown. Replay cannot change the decision.
+
+The final timing excludes calibration and paired replay. Each invocation
+recalibrates. For repeated workloads divide `calibration_ms` by the measured
+milliseconds saved per forward to estimate how many calls recover tuning
+cost. Include replay and validation separately for end-to-end accounting.
+Use parity checks to audit these reports. Strong scaling requires fixed
+settings and rejects calibrated reports.

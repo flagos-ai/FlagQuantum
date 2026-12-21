@@ -108,6 +108,7 @@ def execute_torch_distributed_mps_forward(
     truncation_gradient_policy: str = "unsupported",
     compile_site_kernels: bool = False,
     overlap_boundary_work: bool = False,
+    wire_lookahead: bool | None = None,
     solve_last_on_right: bool = False,
     controlled_expansion: bool = False,
     phase_observer: Callable[[str], None] | None = None,
@@ -407,7 +408,11 @@ def execute_torch_distributed_mps_forward(
         overlap_boundary_work
         and not buckets
         and exchange is not None
-        and _opt_in_environment_flag("FQ_MPS_WIRE_LOOKAHEAD")
+        and (
+            _opt_in_environment_flag("FQ_MPS_WIRE_LOOKAHEAD")
+            if wire_lookahead is None
+            else wire_lookahead
+        )
     )
     boundary_count = remote_boundaries
     bucket_end = -1

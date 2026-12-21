@@ -407,7 +407,9 @@ def _peak_allocated_bytes(device: torch.device) -> int:
     return int(stats.get("allocated_bytes", {}).get("all", {}).get("peak", 0))
 
 
-def _agree_inputs(case: Case, frozen: bool) -> tuple[list[Gate], dict[str, str]]:
+def _agree_inputs(
+    case: Case, frozen: bool, *, auto_overlap: bool = False, repeats: int = 1
+) -> tuple[list[Gate], dict[str, str]]:
     # Every rank participates even if a local archive is absent or corrupt.
     try:
         if frozen:
@@ -419,6 +421,8 @@ def _agree_inputs(case: Case, frozen: bool) -> tuple[list[Gate], dict[str, str]]
         identity = dict(
             case=case.name,
             frozen=frozen,
+            auto_overlap=auto_overlap,
+            repeats=repeats,
             digest=metadata.get("gate_sha256") or gate_digest(original),
         )
     except Exception as exc:
@@ -441,6 +445,7 @@ def measure(
     weighted: bool = False,
     waves: bool = False,
     overlap: bool = False,
+    auto_overlap: bool = False,
     inward: bool = False,
     stream_ordered: bool = False,
     local_exchange: _LocalExchange | None = None,
@@ -485,7 +490,9 @@ def measure(
         or not _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
     ):
         raise ValueError("Report reuse needs a fresh scope with fused planned exchange")
-    original, input_metadata = _agree_inputs(case, frozen_inputs)
+    original, input_metadata = _agree_inputs(
+        case, frozen_inputs, auto_overlap=auto_overlap, repeats=repeats
+    )
     source = make_circuit(case, original, device)
     centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
     gates = routed(original, centered=centered)
@@ -538,21 +545,8 @@ def measure(
     def mark(name: str) -> None:
         marks.append((name, time.perf_counter()))
 
-    peaks: list[int] = []
-    before_stats: dict[str, int] = {}
-    initial_sends, initial_retries = boundary_counts()
-    for iteration in range(repeats + 1):
-        if device.type == "cuda":
-            torch.cuda.synchronize(device)
-            torch.cuda.reset_peak_memory_stats(device)
-        reset_mps_p2p_stats()
-        reset_mps_svd_fallback_stats()
-        before_stats = shard_svd_diagnostics()
-        replay_start = chain_replays()
-        early_start = early_replays()
+    def run_mode(mode: str) -> Any:
         marks.clear()
-        dist.barrier()
-        start = time.perf_counter()
         with (
             stream_ordered_mps_p2p(
                 local_exchange=local_exchange,
@@ -569,13 +563,74 @@ def measure(
                 max_bond=case.cap,
                 rebalance_threshold=float("inf"),
                 site_ownership=ownership,
-                overlap_boundary_work=overlap,
+                overlap_boundary_work=mode != "off",
+                wire_lookahead=mode == "wire",
                 controlled_expansion=expand,
                 solve_last_on_right=solve_right,
                 inward_canonicalization=inward,
                 phase_observer=mark,
             )
             mark("metadata")
+        return result
+
+    mode = (
+        ("wire" if _opt_in_environment_flag("FQ_MPS_WIRE_LOOKAHEAD") else "layer")
+        if overlap
+        else "off"
+    )
+    selection = {}
+    if auto_overlap:
+        from benchmarks.mps_overlap_routing import calibrate_overlap
+
+        if (
+            repeats < 5
+            or overlap
+            or not frozen_inputs
+            or not balanced_reference
+            or not _opt_in_environment_flag("FQ_MPS_PLANNED_EXCHANGE")
+            or any(
+                _opt_in_environment_flag("FQ_MPS_" + key)
+                for key in (
+                    "WIRE_LOOKAHEAD",
+                    "SHARD_BUCKETS",
+                    "REFINE_PROJECTION",
+                    "FUSED_REPORT",
+                )
+            )
+            or local_exchange is not None
+            or wire is not None
+            or decoder is not None
+        ):
+            raise ValueError(
+                "Auto overlap requires isolated frozen planned trials with capped validation"
+            )
+        data = calibrate_overlap(
+            run_mode,
+            device,
+            repeats,
+            reuse=schedule is not None,
+            skip=expand or dist.get_world_size() == 1,
+        )
+        mode = data["selected"]
+        overlap = mode != "off"
+        selection["overlap_selection"] = data
+
+    peaks: list[int] = []
+    before_stats: dict[str, int] = {}
+    initial_sends, initial_retries = boundary_counts()
+    for iteration in range(repeats + 1):
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+            torch.cuda.reset_peak_memory_stats(device)
+        reset_mps_p2p_stats()
+        reset_mps_svd_fallback_stats()
+        before_stats = shard_svd_diagnostics()
+        replay_start = chain_replays()
+        early_start = early_replays()
+        marks.clear()
+        dist.barrier()
+        start = time.perf_counter()
+        result = run_mode(mode)
         if device.type == "cuda":
             torch.cuda.synchronize(device)
         mark("completion")
@@ -806,7 +861,8 @@ def measure(
             structural_rank=structural_rank,
             cycle_rank=_opt_in_environment_flag("FQ_MPS_CYCLE_RANK"),
             local_cycle_splits=local.cycle_rank_count,
-            wire_lookahead=_opt_in_environment_flag("FQ_MPS_WIRE_LOOKAHEAD"),
+            wire_lookahead=mode == "wire",
+            **selection,
             structural_rank_active=native,
             exact_controls=exact_controls,
             controlled_expansions=expansions,
@@ -1231,7 +1287,30 @@ def main() -> None:
     parser.add_argument("--cpu-double-svd", action="store_true")
     parser.add_argument("--cycle-rank", action="store_true")
     parser.add_argument("--wire-lookahead", action="store_true")
+    parser.add_argument(
+        "--auto-overlap",
+        action="store_true",
+        help="Calibrate off, layer and wire overlap before a separate paired replay.",
+    )
     args = parser.parse_args()
+    if args.auto_overlap and (
+        not args.cases
+        or not args.frozen_inputs
+        or not args.balanced_reference
+        or not args.planned_exchange
+        or args.overlap
+        or args.wire_lookahead
+        or args.buckets
+        or args.refine_projection
+        or args.fused_report
+        or args.repeats < 5
+        or args.placement_plan
+        or args.sweep_placement
+        or (args.device == "cuda" and not args.check_cuquantum)
+    ):
+        parser.error(
+            "--auto-overlap requires fixed frozen cases, capped reference, planned exchange and >=5 repeats without manual overlap, buckets, placement tuning or fused reports. CUDA requires cuQuantum."
+        )
     if args.wire_lookahead and (
         not args.planned_exchange
         or not args.overlap
@@ -1757,6 +1836,7 @@ def main() -> None:
                         weighted=args.weighted,
                         waves=args.waves,
                         overlap=args.overlap,
+                        auto_overlap=args.auto_overlap,
                         inward=args.inward,
                         stream_ordered=args.stream_ordered,
                         check_cuquantum=args.check_cuquantum,

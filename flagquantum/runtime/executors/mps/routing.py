@@ -38,3 +38,43 @@ def select_forward_world(
     if selected is None:
         raise ValueError("No qualified MPS route fits the allocation")
     return selected
+
+
+OVERLAP_ORDER = ("off", "layer", "wire", "wire", "layer", "off")
+
+
+def select_forward_overlap(
+    blocks: Sequence[Sequence[float]], *, equivalent: Sequence[bool]
+) -> str:
+    """Choose a repeated forward mode using opposite-order calibration only.
+
+    Times must be maxima across ranks for each iteration. Prefer the simpler
+    method unless the challenger saves 5% in both orders and its nearest-rank
+    P90 increases by at most 5%. A failed reference cannot support selection.
+    """
+    if (
+        len(blocks) != len(OVERLAP_ORDER)
+        or len(equivalent) != len(blocks)
+        or any(type(x) is not bool for x in equivalent)
+        or any(
+            len(b) < 5
+            or len(b) != len(blocks[0])
+            or any(type(v) not in (int, float) or not 0 < v < math.inf for v in b)
+            for b in blocks
+        )
+    ):
+        raise ValueError("Invalid forward overlap calibration")
+    if not (equivalent[0] and equivalent[-1]):
+        raise ValueError("Inconsistent no-overlap reference")
+    median = [statistics.median(b) for b in blocks]
+    tail = [sorted(b)[math.ceil(0.9 * len(b)) - 1] for b in blocks]
+    best = 0
+    for candidate in (1, 2):
+        if all(
+            equivalent[j]
+            and median[j] <= 0.95 * median[i]
+            and tail[j] <= 1.05 * tail[i]
+            for i, j in ((best, candidate), (-1 - best, -1 - candidate))
+        ):
+            best = candidate
+    return OVERLAP_ORDER[best]
