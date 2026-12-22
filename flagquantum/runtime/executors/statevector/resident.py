@@ -307,6 +307,7 @@ class ResidentCutExecutor:
         self._launch = _replay_to
         if self._origin_replay:
             completion = CUDAPlatformRuntime().event(self._device)
+            record: Callable[[CUDAStream], None] = completion.record
             origin = context[0]
 
             def replay(
@@ -324,7 +325,7 @@ class ResidentCutExecutor:
                 try:
                     runner.graph.replay()
                 finally:
-                    completion.record(origin)
+                    record(origin)
                     runner.stream.wait_event(completion)
 
             self._launch = replay
@@ -425,7 +426,8 @@ class ResidentCutExecutor:
         # Preparation already ordered the private replay before this stream.
         owned = getattr(self._layers, "origin_scratch", None) is not None
         launch = graph.graph.replay
-        record, wait = completion.record, graph.stream.wait_event
+        record: Callable[[CUDAStream], None] = completion.record
+        wait = graph.stream.wait_event
         capture_device = self._device
         autocast, mode = torch.is_autocast_enabled, torch.is_inference_mode_enabled
 
