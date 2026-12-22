@@ -248,3 +248,48 @@ def test_early_transfer_replay(right: bool, monkeypatch: pytest.MonkeyPatch) -> 
     assert valid and early.early_replays() == 3
     torch.testing.assert_close(torch.cat(result), expected.sites)
     torch.testing.assert_close(first.transfer, expected.transfer)
+
+
+@pytest.mark.parametrize(
+    "fast,expanded,polar,expected",
+    [
+        (False, False, False, False),
+        (True, False, False, True),
+        (True, True, False, False),
+        (True, True, True, True),
+    ],
+)
+@torch.no_grad()
+def test_single_rank_chain_policy(
+    fast: bool,
+    expanded: bool,
+    polar: bool,
+    expected: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sweep, "chain_enabled", lambda site: True)
+    monkeypatch.setattr(sweep, "fast_sweep_enabled", lambda: fast)
+    monkeypatch.setenv("FQ_MPS_POLAR_SWEEP", str(int(polar)))
+    calls = []
+    steps = sweep._steps
+
+    def observe(state, wires, enabled, checks, use_polar):
+        calls.append((enabled, checks, use_polar))
+        return steps(state, wires, enabled, checks, use_polar)
+
+    monkeypatch.setattr(sweep, "_steps", observe)
+    site = torch.tensor([1, 0], dtype=torch.complex64).reshape(1, 1, 2, 1)
+    state = SimpleNamespace(
+        world_size=1,
+        rank=0,
+        bsz=1,
+        n_qubits=3,
+        owner=lambda wire: 0,
+        local_tensors={i: site.clone() for i in range(3)},
+    )
+    result = sweep.canonicalize_rank_owned_mps(
+        state, center=1, inward=True, local_only=True, expanded_controls=expanded
+    )
+    assert calls == [(expected, None, polar)] * 2
+    assert result.state_norms == (1.0,)
+    assert result.residual == 0.0

@@ -335,6 +335,10 @@ def canonicalize_rank_owned_mps(
         local_only=local_only,
         gather_metrics=gather_metrics,
         phase_observer=phase_observer,
+        # A singleton has no exchange plan. Reuse the checked chain
+        # solver for its inward sweep, with immediate local validation.
+        # Redundant expanded bonds still require the polar policy.
+        local_chain=local_only and not expanded_controls and fast_sweep_enabled(),
         checks=[] if deferred else None,
         polar=polar,
     )
@@ -388,6 +392,7 @@ def _canonicalize_once(
     phase_observer: Callable[[str], None] | None,
     checks: list[torch.Tensor] | None,
     polar: bool = False,
+    local_chain: bool = False,
 ) -> MPSCanonicalizationMetrics:
     if local_only and state.world_size != 1:
         raise ValueError("Local canonical metrics require a single rank")
@@ -409,7 +414,7 @@ def _canonicalize_once(
     first, last = min(state.local_tensors), max(state.local_tensors)
     grouped = (
         inward
-        and (plan is not None or (local_only and polar))
+        and (plan is not None or (local_only and (polar or local_chain)))
         and chain_enabled(_reference(state))
     )
     parallel = (

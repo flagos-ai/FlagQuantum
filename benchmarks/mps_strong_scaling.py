@@ -30,6 +30,7 @@ from benchmarks.mps_forward_parity import (
 from benchmarks.mps_sharded_forward import (
     HOST_PHASES,
     PRECISION_CASES,
+    _check_shard_replays,
     boundary_waves,
     make_circuit,
     ownership_check,
@@ -1295,6 +1296,42 @@ def strong_series(reports: list[list[Row]]) -> list[Row]:
     return output
 
 
+def verified_strong_series(reports: list[list[Row]]) -> list[Row]:
+    """Bind every timed shard to the frozen workload and its validated replay."""
+    from benchmarks.mps_frozen_inputs import sharded_gates
+
+    output = strong_series(reports)
+    _check_forward_modes(output)
+    reference = reports[-1][0]["rank_ownership"]
+    placement = [(r.get("host_token"), r.get("device_token")) for r in reference]
+    metadata = [sharded_gates(case)[1] for case in CASES]
+    for report in reports:
+        for row, expected in zip(report, metadata, strict=True):
+            ranks = row["rank_ownership"]
+            world = row["world_size"]
+            if (
+                row["node_count"] != (2 if world == 16 else 1)
+                or any(
+                    not r.get("host_token") or not r.get("device_token") for r in ranks
+                )
+                or [(r["host_token"], r["device_token"]) for r in ranks]
+                != placement[:world]
+            ):
+                raise ValueError("Inconsistent strong scaling placement")
+            if (
+                "balanced_reference_fidelity" not in row
+                or "balanced_reference_norm2" not in row
+                or any(
+                    item.get(key) != expected[key]
+                    for item in (row, *ranks)
+                    for key in ("gate_sha256", "input_archive_sha256")
+                )
+            ):
+                raise ValueError("Missing frozen inputs or balanced reference")
+            _check_shard_replays(ranks, len(row["samples_ms"]), gathered=True)
+    return output
+
+
 def precision_series(reports: list[list[Row]]) -> list[Row]:
     """Compare cap pairs with exact controls at one, eight and sixteen ranks."""
     worlds = (1, 8, 16)
@@ -1499,6 +1536,7 @@ def direct_parity(rows: list[Row]) -> list[Row]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--verified-strong", action="store_true")
     mode.add_argument("--direct-parity", action="store_true")
     mode.add_argument("--cycle-parity", action="store_true")
     mode.add_argument("--cpu-parity", action="store_true")
@@ -1506,7 +1544,9 @@ def main() -> None:
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args()
     reports = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
-    if args.cycle_parity:
+    if args.verified_strong:
+        rows = verified_strong_series(reports)
+    elif args.cycle_parity:
         if len(reports) != 1:
             parser.error("Supply one complete cycle report")
         rows = cycle_parity(reports[0])
@@ -1521,6 +1561,8 @@ def main() -> None:
     else:
         rows = strong_series(reports)
     print(json.dumps(rows, indent=2, allow_nan=False))
+    if args.verified_strong and any(row["target_met"] is False for row in rows):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

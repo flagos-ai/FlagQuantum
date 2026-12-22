@@ -2118,7 +2118,8 @@ def main() -> None:
                         validation_sites=args.validation_sites,
                         balanced_reference=args.balanced_reference,
                         frozen_inputs=args.frozen_inputs,
-                        verify_replays=args.weak and args.frozen_inputs,
+                        verify_replays=args.frozen_inputs
+                        and (args.weak or args.balanced_reference),
                         exact_controls=args.exact_controls,
                         cost_floor=floor,
                         stagger_cuts=args.stagger_cuts,

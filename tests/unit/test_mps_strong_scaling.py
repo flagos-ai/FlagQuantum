@@ -674,3 +674,51 @@ def test_wire_lookahead_audit() -> None:
     ranks[1]["p2p"]["overlap_work_seconds"] = 0
     with pytest.raises(ValueError, match="timing"):
         audit()
+
+
+def test_verified_series_requires_matching_shards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from benchmarks.mps_frozen_inputs import sharded_gates
+
+    monkeypatch.setattr(scaling, "strong_series", lambda reports: sum(reports, []))
+    reports = []
+    for world in (1, 2, 4, 8):
+        report = []
+        for case in scaling.CASES:
+            _, metadata = sharded_gates(case)
+            ranks = [
+                dict(
+                    metadata,
+                    host_token="host",
+                    device_token=str(i),
+                    shard_sha256=["a" * 64] * 6,
+                    validated_shard_sha256="a" * 64,
+                )
+                for i in range(world)
+            ]
+            report.append(
+                dict(
+                    metadata,
+                    world_size=world,
+                    node_count=1,
+                    rank_ownership=ranks,
+                    samples_ms=[1.0] * 5,
+                    balanced_reference_fidelity=1.0,
+                    balanced_reference_norm2=1.0,
+                )
+            )
+        reports.append(report)
+    assert len(scaling.verified_strong_series(reports)) == 12
+    rank = reports[1][0]["rank_ownership"][0]
+    for key, value in (
+        ("device_token", "swapped"),
+        ("input_archive_sha256", None),
+        ("gate_sha256", None),
+        ("validated_shard_sha256", "b" * 64),
+        ("shard_sha256", ["b" * 64] + ["a" * 64] * 5),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setitem(rank, key, value)
+            with pytest.raises(ValueError):
+                scaling.verified_strong_series(reports)
