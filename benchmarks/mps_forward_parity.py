@@ -75,9 +75,7 @@ PRECISION_CASES = (
 )
 # The precision pairs overlap LONG. Keep them outside the pooled cohort.
 SWEEP_CASES = tuple(
-    Case("sweep", wires, 4, 8, seed)
-    for wires in (8, 10, 12)
-    for seed in (4101, 4102)
+    Case("sweep", wires, 4, 8, seed) for wires in (8, 10, 12) for seed in (4101, 4102)
 )
 # Keep the exact-routing study separate from the original 19-case cohort.
 ROUTING_CASES = tuple(
@@ -96,8 +94,10 @@ FIDELITY_TOL = 1e-5
 NORM_TOL = 1e-4
 
 
-def gates_for(case: Case) -> list[Gate]:
-    """Build CPU complex64 gates once for both engines and the reference."""
+def gates_for(case: Case, *, double: bool = False) -> list[Gate]:
+    """Construct CPU gates directly at the requested precision."""
+    dtype = torch.complex128 if double else torch.complex64
+    real = torch.float64 if double else torch.float32
     rng = torch.Generator().manual_seed(case.seed)
     n = case.wires
     if case.family == "sweep":
@@ -113,13 +113,13 @@ def gates_for(case: Case) -> list[Gate]:
                 if norm == 0:
                     raise ValueError("Empty reflection vector")
                 gate = torch.eye(4, dtype=v.dtype) - 2 * torch.outer(v, v.conj()) / norm
-                gates.append(((left, left + 1), gate.to(torch.complex64)))
+                gates.append(((left, left + 1), gate.to(dtype)))
         return gates
-    h = torch.tensor([[1, 1], [1, -1]], dtype=torch.complex64) / math.sqrt(2)
-    x = torch.tensor([[0, 1], [1, 0]], dtype=torch.complex64)
-    eye = torch.eye(2, dtype=torch.complex64)
+    h = torch.tensor([[1, 1], [1, -1]], dtype=dtype) / math.sqrt(2)
+    x = torch.tensor([[0, 1], [1, 0]], dtype=dtype)
+    eye = torch.eye(2, dtype=dtype)
     cx = torch.block_diag(eye, x)
-    swap = torch.eye(4, dtype=torch.complex64)[[0, 2, 1, 3]]
+    swap = torch.eye(4, dtype=dtype)[[0, 2, 1, 3]]
     result: list[Gate] = []
     if case.family == "ghz":
         return [((0,), h)] + [((q, q + 1), cx) for q in range(n - 1)]
@@ -128,14 +128,18 @@ def gates_for(case: Case) -> list[Gate]:
         for q in range(n):
             result.append(((q,), h))
             for j in range(q + 1, n):
-                phase = torch.tensor([0.0, 0.0, 0.0, math.pi / (2 ** (j - q))])
+                phase = torch.tensor(
+                    [0.0, 0.0, 0.0, math.pi / (2 ** (j - q))], dtype=real
+                )
                 result.append(((q, j), torch.diag((1j * phase).exp())))
         return result + [((q, n - 1 - q), swap) for q in range(n // 2)]
     if case.family in ("qaoa", "tfim"):
         result.extend(((q,), h) for q in range(n))
         for _ in range(case.depth):
-            a, b = torch.randn(2, generator=rng)
-            zz = torch.diag((-1j * a * torch.tensor([1.0, -1.0, -1.0, 1.0])).exp())
+            a, b = torch.randn(2, generator=rng, dtype=real)
+            zz = torch.diag(
+                (-1j * a * torch.tensor([1.0, -1.0, -1.0, 1.0], dtype=real)).exp()
+            )
             rx = b.cos() * eye - 1j * b.sin() * x
             result.extend(((q, q + 1), zz) for q in range(n - 1))
             if case.family == "qaoa":
@@ -146,10 +150,10 @@ def gates_for(case: Case) -> list[Gate]:
         raise ValueError("Unknown circuit family")
     for layer in range(case.depth):
         for i in range(n):
-            a, b = torch.randn(2, generator=rng) / 2
+            a, b = torch.randn(2, generator=rng, dtype=real) / 2
             ry = torch.stack([a.cos(), -a.sin(), a.sin(), a.cos()]).reshape(2, 2)
             rz = torch.diag(torch.stack([(-1j * b).exp(), (1j * b).exp()]))
-            result.append(((i,), rz @ ry.to(torch.complex64)))
+            result.append(((i,), rz @ ry.to(dtype)))
         order = (
             torch.randperm(n, generator=rng).tolist()
             if case.family == "random"

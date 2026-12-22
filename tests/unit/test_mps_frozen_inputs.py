@@ -179,3 +179,31 @@ def test_weak_inputs_are_owned_and_authenticated(index, tmp_path, monkeypatch):
     (tmp_path / f"mps_weak_{case.seed}_v1.zlib").write_bytes(b"unknown")
     with pytest.raises(ValueError, match="rotation archive"):
         frozen.sharded_gates(case)
+
+
+def test_double_archive_and_native_gate_precision() -> None:
+    from benchmarks.mps_frozen_inputs import DOUBLE_SHA256, double_gates
+
+    packed = FIXTURE.with_name("mps_double_v1.zlib").read_bytes()
+    cases = [c for suite in SUITES.values() for c in suite]
+    assert set(_decode(packed, DOUBLE_SHA256, double=True)) == {c.name for c in cases}
+    with pytest.raises(ValueError, match="version"):
+        _decode(packed, DOUBLE_SHA256)
+    with pytest.raises(ValueError, match="archive"):
+        _decode(packed[:-1], DOUBLE_SHA256, double=True)
+    for case in cases:
+        gates = double_gates(case)
+        assert all(
+            m.dtype == torch.complex128
+            and m.shape == (2 ** len(w),) * 2
+            and len(set(w)) == len(w)
+            and all(0 <= i < case.wires for i in w)
+            for w, m in gates
+        )
+        for group in (gates, gates_for(case, double=True)):
+            assert any(not torch.equal(m, m.cfloat().cdouble()) for _, m in group)
+        with pytest.raises(ValueError, match="complex64"):
+            gate_digest(gates)
+    sample = double_gates(cases[0])
+    sample[0][1].zero_()
+    assert double_gates(cases[0])[0][1].abs().sum() > 0

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 FIXTURE = Path(__file__).parent / "fixtures" / "mps_forward_v1.zlib"
 SHA256 = "94996935517936c14ce7c9f63e095b96cc4efaa79e6682540777168e1e3a28cb"
+DOUBLE_SHA256 = "3ecfecb7ee5c204c2fc6ab458cb0198794afc9caab0a5d491d097ac284c10f0b"
 ROUTING_SHA256 = "29fddc25ba4524f24c88da6914a5ae24d286fd657cb9cf54cdf5f14ec8dd30d2"
 SWEEP_SHA256 = "cb7cdd96fd948c2ec1927d2dc0ba1a03541c290291ba179348355ad2d329dc0a"
 
@@ -29,12 +30,14 @@ def archive_digest(suite: str) -> str:
     return SWEEP_SHA256 if suite == "sweep" else SHA256
 
 
-def _decode(packed: bytes, expected: str = SHA256) -> dict[str, bytes]:
+def _decode(
+    packed: bytes, expected: str = SHA256, *, double: bool = False
+) -> dict[str, bytes]:
     # Authenticate the checked-in archive before decoding lengths or inflating.
     if hashlib.sha256(packed).hexdigest() != expected:
         raise ValueError("Unexpected frozen MPS input archive")
     raw = zlib.decompress(packed)
-    if not raw.startswith(b"FQMPS1\0"):
+    if not raw.startswith(b"FQMPS2\0" if double else b"FQMPS1\0"):
         raise ValueError("Unknown MPS input version")
     offset = 7
     entries = {}
@@ -46,7 +49,7 @@ def _decode(packed: bytes, expected: str = SHA256) -> dict[str, bytes]:
         start = offset
         for _ in range(count):
             _, second = struct.unpack_from("<HH", raw, offset)
-            offset += 4 + (32 if second == 65535 else 128)
+            offset += 4 + (32 if second == 65535 else 128) * (2 if double else 1)
         if name in entries or offset > len(raw):
             raise ValueError("Invalid frozen MPS gate record")
         entries[name] = raw[start:offset]
@@ -63,7 +66,20 @@ def frozen_gates(case: Case) -> list[Gate]:
     return _materialize(case, _records())
 
 
-def _materialize(case: Case, records: dict[str, bytes]) -> list[Gate]:
+@lru_cache(maxsize=1)
+def _double_records() -> dict[str, bytes]:
+    packed = FIXTURE.with_name("mps_double_v1.zlib").read_bytes()
+    return _decode(packed, DOUBLE_SHA256, double=True)
+
+
+def double_gates(case: Case) -> list[Gate]:
+    """Replay native complex128 inputs without promoting single-precision gates."""
+    return _materialize(case, _double_records(), double=True)
+
+
+def _materialize(
+    case: Case, records: dict[str, bytes], *, double: bool = False
+) -> list[Gate]:
     raw = records.get(case.name)
     if raw is None:
         raise ValueError(f"No frozen input for {case.name}")
@@ -74,10 +90,14 @@ def _materialize(case: Case, records: dict[str, bytes]) -> list[Gate]:
         offset += 4
         wires = (first,) if second == 65535 else (first, second)
         side = 2 ** len(wires)
-        values = np.frombuffer(raw, dtype="<c8", count=side * side, offset=offset)
+        values = np.frombuffer(
+            raw, dtype="<c16" if double else "<c8", count=side * side, offset=offset
+        )
         offset += values.nbytes
         matrix = torch.from_numpy(
-            values.astype(np.complex64, copy=True).reshape(side, side)
+            values.astype(np.complex128 if double else np.complex64, copy=True).reshape(
+                side, side
+            )
         )
         gates.append((wires, matrix))
     return gates
