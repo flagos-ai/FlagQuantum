@@ -46,6 +46,10 @@ def _traffic(
             and len(b["local_rank_transfers"]) == w
         )
     n = modes[mode]
+    if writes:
+        from benchmarks.mps_sharded_forward import _check_shard_replays
+
+        _check_shard_replays(ranks, n, gathered=True)
     hybrid = (
         BRIDGE[mode].local != "nccl"
         if bridge

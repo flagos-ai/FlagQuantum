@@ -25,10 +25,9 @@ from benchmarks.mps_forward_parity import (
     dense,
     expanded,
     fidelity,
-    gate_digest,
     inner,
 )
-from benchmarks.mps_frozen_inputs import trial_gates
+from benchmarks.mps_frozen_inputs import sharded_gates
 
 
 def save_sites(
@@ -56,12 +55,14 @@ def load_sites(directory: Path, case: Case, row: dict[str, Any]) -> tuple[Sites,
     if hashlib.sha256(raw).hexdigest() != row["snapshot_sha256"]:
         raise ValueError("MPS snapshot hash mismatch")
     data = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=True)
-    gates = trial_gates(case)
+    _, metadata = sharded_gates(case)
     if (
         row["case"] != asdict(case)
         or data["case"] != case.name
         or data["gate_sha256"] != row["gate_sha256"]
-        or row["gate_sha256"] != gate_digest(gates)
+        or row["gate_sha256"] != metadata["gate_sha256"]
+        or row.get("input_archive_sha256", metadata["input_archive_sha256"])
+        != metadata["input_archive_sha256"]
     ):
         raise ValueError("MPS snapshot input mismatch")
     for key, dtype in (("actual", torch.complex64), ("capped", torch.complex128)):
@@ -99,7 +100,7 @@ def verify_sites(
     ):
         raise ValueError("Expected a CPU cycle snapshot without a prior GPU check")
     actual, capped = load_sites(directory, case, row)
-    gates = trial_gates(case)
+    gates, _ = sharded_gates(case)
     ref = (
         dense(case.wires, gates)
         if case.wires <= 12

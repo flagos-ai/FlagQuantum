@@ -124,3 +124,21 @@ def test_cycle_comparison_preserves_control_and_gate_order(
         _check_cuquantum(row, case, "test")
     with pytest.raises(ValueError, match="complete"):
         cycle_parity([row])
+
+
+@pytest.mark.parametrize("wires,cap", [(512, 32), (1024, 16)])
+def test_secondary_exchange_snapshot_uses_sharded_archive(tmp_path, wires, cap):
+    from benchmarks.mps_forward_parity import Case
+    from benchmarks.mps_frozen_inputs import sharded_gates
+
+    case = Case("brickwork", wires, 10, cap, 303)
+    gates, metadata = sharded_gates(case)
+    sites = [torch.tensor([1, 0], dtype=torch.complex64).view(1, 2, 1)] * wires
+    checksum = save_sites(
+        tmp_path, case, gate_digest(gates), sites, [x.cdouble() for x in sites]
+    )
+    row = dict(case=asdict(case), snapshot_sha256=checksum, **metadata)
+    actual, _ = load_sites(tmp_path, case, row)
+    assert len(actual) == wires
+    with pytest.raises(ValueError, match="input"):
+        load_sites(tmp_path, case, dict(row, input_archive_sha256="0" * 64))

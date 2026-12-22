@@ -507,6 +507,38 @@ def _agree_inputs(
     return original, metadata
 
 
+def _shard_digest(local: dict[int, torch.Tensor]) -> str:
+    """Bind site identities, shapes, types and exact values in one host copy."""
+    digest = hashlib.sha256()
+    chunks = []
+    for site, tensor in sorted(local.items()):
+        header = [site, list(tensor.shape), str(tensor.dtype)]
+        digest.update(json.dumps(header).encode("ascii"))
+        raw = tensor.detach().resolve_conj().resolve_neg().contiguous().reshape(-1)
+        chunks.append(raw.view(torch.uint8))
+    if chunks:
+        digest.update(torch.cat(chunks).cpu().numpy().tobytes())
+    return digest.hexdigest()
+
+
+def _check_shard_replays(
+    rows: list[dict[str, Any]], repeats: int, *, gathered: bool = False
+) -> None:
+    """Require every local output to match the independently checked final one."""
+    for rank, row in enumerate(rows):
+        values = row.get("shard_sha256")
+        if (
+            not isinstance(values, list)
+            or len(values) != repeats + 1
+            or not isinstance(values[-1], str)
+            or len(values[-1]) != 64
+            or any(c not in "0123456789abcdef" for c in values[-1])
+            or any(v != values[-1] for v in values)
+            or (gathered and row.get("validated_shard_sha256") != values[-1])
+        ):
+            raise ValueError(f"Missing or inconsistent MPS outputs on rank {rank}")
+
+
 @torch.no_grad()
 def measure(
     case: Case,
@@ -525,6 +557,7 @@ def measure(
     check_cuquantum: bool = False,
     cuq_cycle: bool = False,
     validation_sites: Path | None = None,
+    verify_replays: bool = False,
     balanced_reference: bool = False,
     frozen_inputs: bool = False,
     exact_controls: bool = False,
@@ -660,6 +693,7 @@ def measure(
     ir = make_circuit(case, gates, device, native_cx=native or expand).to_ir()
     samples = []
     rank_samples: list[float] = []
+    digests: list[str] = []
     phases: list[dict[str, float]] = []
     marks: list[tuple[str, float]] = []
 
@@ -764,6 +798,8 @@ def measure(
             samples.append(duration.item())
             rank_samples.append(elapsed)
             phases.append(_phase_durations(start, marks))
+        if verify_replays:
+            digests.append(_shard_digest(result.shard_state.local_tensors))
         if iteration < repeats:
             del result
     state = result.shard_state
@@ -777,6 +813,7 @@ def measure(
                 **layout_info,
                 **_rank_identity(device),
                 samples_ms=rank_samples,
+                **({"shard_sha256": digests} if verify_replays else {}),
                 schedule_builds=schedule.builds if schedule else 0,
                 schedule_hits=schedule.hits if schedule else 0,
                 expansion_replays=schedule.expansion.replays
@@ -827,12 +864,20 @@ def measure(
             )
         )
     )
+    if any("shard_sha256" in row for row in rows):
+        _check_shard_replays(rows, repeats)
     # Validation deliberately reconstructs the state outside timed execution.
     gathered = gather_mps_for_validation(result)
     with _validation_phase():
         if state.rank:
             return None
         assert gathered is not None
+        if verify_replays:
+            for row in rows:
+                row["validated_shard_sha256"] = _shard_digest(
+                    {j: gathered.tensors[j] for j in row["sites"]}
+                )
+            _check_shard_replays(rows, repeats, gathered=True)
         actual = [t[0] for t in gathered.tensors]
         if tuple(t.shape[-1] for t in actual[:-1]) != result.bond_dimensions:
             raise ValueError("Reported bond dimensions disagree with gathered tensors")

@@ -552,6 +552,8 @@ def _write_rows():
                 row["rank_ownership"], combined["rank_ownership"], strict=True
             ):
                 rank["samples_ms"] = row["samples_ms"].copy()
+                rank["shard_sha256"] = [f"{rank['rank']:064x}"] * 28
+                rank["validated_shard_sha256"] = rank["shard_sha256"][-1]
                 if remote:
                     rank["p2p"].update(
                         {k: v for k, v in src["p2p"].items() if k.startswith("remote_")}
@@ -648,3 +650,40 @@ def test_polar_speedups_keep_slowest_rank_and_match_reversed_order():
     assert a["max_ms"] == pytest.approx(max(rows[5]["samples_ms"]) / 999)
     assert a["total_ms"] < b["total_ms"]
     assert after["push"]["geomean"]["total_ms"] < before["push"]["geomean"]["total_ms"]
+
+
+@pytest.mark.parametrize(
+    "change", ["warmup", "middle", "final", "short", "bad", "absent", "gathered"]
+)
+def test_write_bridge_requires_all_shard_outputs(change):
+    from benchmarks.mps_tle_audit import check_flagcx_bridge
+
+    rows = _write_rows()
+    worker = rows[9]["rank_ownership"][2]
+    hashes = worker["shard_sha256"]
+    if change == "gathered":
+        worker["validated_shard_sha256"] = "b" * 64
+    elif change == "absent":
+        del worker["shard_sha256"]
+    elif change == "short":
+        hashes.pop()
+    elif change == "bad":
+        worker["shard_sha256"] = ["x" * 64] * 28
+    else:
+        hashes[{"warmup": 0, "middle": 13, "final": -1}[change]] = "a" * 64
+    with pytest.raises(ValueError, match="rank 2"):
+        check_flagcx_bridge(rows)
+
+
+def test_shard_digest_binds_logical_values_and_site_metadata():
+    import torch
+
+    from benchmarks.mps_sharded_forward import _shard_digest
+
+    x = torch.tensor([[1j, 2], [3, 4]], dtype=torch.complex64).T
+    y = x.conj()
+    base = _shard_digest({1: x, 3: y})
+    assert base == _shard_digest({3: y.resolve_conj(), 1: x.contiguous()})
+    for other in (x, y.flatten(), y.cdouble(), y + 1):
+        assert base != _shard_digest({1: x, 3: other})
+    assert base != _shard_digest({1: x, 2: y})

@@ -490,6 +490,7 @@ def main() -> None:
                         exact_controls=trial,
                         overlap=trial and mode != "scheduled",
                         check_cuquantum=trial,
+                        verify_replays=writes,
                         balanced_reference=True,
                         frozen_inputs=frozen,
                         stagger_cuts=True,

@@ -1069,6 +1069,15 @@ epoch deltas include the warmup. The audit checks them against both directions
 of each local cut and keeps the two boundary ranks' FlagCX counters separate.
 It rejects incomplete write runs, including a truncated four-mode subset.
 
+In the eight-mode comparison every rank hashes its ordered site IDs, tensor
+shapes, dtypes and values after the warmup and each of the 27 timed forwards.
+The audit requires every digest to match that rank's portion of the final
+gathered state used for the independent accuracy checks. This strict test
+can reject numerically equivalent results in different MPS gauges. Digests
+are computed outside the timer and add a device-to-host copy between
+iterations. Compare modes within the same run. The six- and eight-block
+legacy formats cover only final-state validation.
+
 Use the same audit command. A speedup above one favors the candidate.
 `deferred_combined_speedup` compares the combined path to all NCCL.
 `deferred_flagcx_incremental_speedup` holds local deferred writes fixed.
