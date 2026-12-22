@@ -871,6 +871,24 @@ the ring permutation and diagonality before looking up the schedule. A
 change in the proven range forces a new plan. A change in a numerical
 parameter alone does not invalidate an otherwise identical topology.
 
+To isolate schedule and report reuse, collect two runs of the same
+frozen three-circuit suite with planned exchange, fused reports and
+balanced references. Enable `--reuse-forward-schedule`,
+`--packed-forward-reports` and `--reuse-forward-reports` together in the
+second run. Supply each series in ascending powers of two starting at one
+rank. Both must end at the same size (2, 4, 8 or 16 ranks).
+
+```bash
+python -m benchmarks.mps_strong_scaling --reuse-diagnostic \
+    base1.json base2.json base4.json reuse1.json reuse2.json reuse4.json
+```
+
+The audit matches placement, site ownership, frozen inputs and every
+validated shard digest between runs. Speedup divides baseline time by
+reuse time at the same rank count. Each series uses its own one-rank
+time for efficiency. These comparisons are diagnostic only. Use
+`--verified-strong` with the full series to check the scaling targets.
+
 Use `python -m benchmarks.mps_strong_scaling --cpu-parity CORE_STRESS.json
 LONG.json` to check two frozen CPU reports in the order of SUITE followed
 by STRESS in the first file and LONG in the second. The second file is

@@ -722,3 +722,84 @@ def test_verified_series_requires_matching_shards(
             patch.setitem(rank, key, value)
             with pytest.raises(ValueError):
                 scaling.verified_strong_series(reports)
+
+
+@pytest.mark.parametrize("worlds", [(1, 2), (1, 2, 4), (1, 2, 4, 8), (1, 2, 4, 8, 16)])
+def test_reuse_diagnostic_preserves_placement_and_outputs(monkeypatch, worlds):
+    checked = []
+    verified = []
+    monkeypatch.setattr(
+        scaling, "_check", lambda row, case, world, base: checked.append(world)
+    )
+    monkeypatch.setattr(scaling, "_verify_frozen_shards", verified.append)
+    reports = []
+    for reuse in (False, True):
+        for world in worlds:
+            group = []
+            for case in scaling.CASES:
+                ms = (10 if reuse else 12) / world
+                group.append(
+                    dict(
+                        _single(),
+                        case=asdict(case),
+                        world_size=world,
+                        placement="factorization",
+                        torch_version="test",
+                        backend="nccl",
+                        boundary_waves=True,
+                        cost_floor=0.35,
+                        inward_canonicalization=True,
+                        overlap_boundary_work=True,
+                        shard_streams=True,
+                        shard_buckets=True,
+                        sharded_triton=True,
+                        boundary_buckets=True,
+                        solve_last_on_right=False,
+                        edge_sites=0,
+                        partial_projection=False,
+                        wide_projection_allowed=True,
+                        packed_forward_reports=reuse,
+                        reuse_forward_schedule=reuse,
+                        reuse_forward_reports=reuse,
+                        median_ms=ms,
+                        samples_ms=[ms] * 5,
+                        rank_ownership=[
+                            dict(
+                                host_token="h",
+                                device_token=str(rank),
+                                sites=[rank],
+                                validated_shard_sha256="a" * 64,
+                                schedule_hits=5,
+                                report_decoder_hits=0,
+                            )
+                            for rank in range(world)
+                        ],
+                    )
+                )
+            reports.append(group)
+    audit = scaling.reuse_diagnostic
+    result = audit(reports)
+    assert checked == [n for n in worlds for _ in scaling.CASES] * 2
+    assert verified == [reports[: len(worlds)], reports[len(worlds) :]]
+    assert len(result) == len(worlds) * len(scaling.CASES)
+    for row in result:
+        assert row["reuse_efficiency"] == 1 and row["speedup"] == 1.2
+        assert not row["release_gate_allowed"] and not row["scalability_claim_allowed"]
+    changed = reports[-1][-1]
+    rank = changed["rank_ownership"][0]
+    for obj, key, value in (
+        (changed, "cost_floor", 0.2),
+        (changed, "reuse_forward_schedule", False),
+        (changed, "samples_ms", [12 / worlds[-1]] * 5),
+        (rank, "sites", [9]),
+        (rank, "device_token", "another"),
+        (rank, "validated_shard_sha256", "b" * 64),
+    ):
+        with monkeypatch.context() as patch:
+            patch.setitem(obj, key, value)
+            with pytest.raises(ValueError):
+                audit(reports)
+    with pytest.raises(ValueError):
+        audit(reports[:-1])
+    with pytest.raises(ValueError):
+        scaling.verified_strong_series(reports[:2])

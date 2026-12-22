@@ -1298,10 +1298,15 @@ def strong_series(reports: list[list[Row]]) -> list[Row]:
 
 def verified_strong_series(reports: list[list[Row]]) -> list[Row]:
     """Bind every timed shard to the frozen workload and its validated replay."""
+    output = strong_series(reports)
+    _verify_frozen_shards(reports)
+    return output
+
+
+def _verify_frozen_shards(reports: list[list[Row]]) -> None:
     from benchmarks.mps_frozen_inputs import sharded_gates
 
-    output = strong_series(reports)
-    _check_forward_modes(output)
+    _check_forward_modes([row for report in reports for row in report])
     reference = reports[-1][0]["rank_ownership"]
     placement = [(r.get("host_token"), r.get("device_token")) for r in reference]
     metadata = [sharded_gates(case)[1] for case in CASES]
@@ -1329,6 +1334,94 @@ def verified_strong_series(reports: list[list[Row]]) -> list[Row]:
             ):
                 raise ValueError("Missing frozen inputs or balanced reference")
             _check_shard_replays(ranks, len(row["samples_ms"]), gathered=True)
+
+
+def reuse_diagnostic(reports: list[list[Row]]) -> list[Row]:
+    """Compare matched powers of two starting at one, without issuing a scaling pass."""
+    if len(reports) not in (4, 6, 8, 10) or any(
+        len(group) != len(CASES) for group in reports
+    ):
+        raise ValueError(
+            "Expected matching baseline and reuse series with all controls"
+        )
+    toggles = (
+        "reuse_forward_schedule",
+        "packed_forward_reports",
+        "reuse_forward_reports",
+    )
+    count = len(reports) // 2
+    baseline, candidate = reports[:count], reports[count:]
+    for enabled, series in ((False, baseline), (True, candidate)):
+        for index, group in enumerate(series):
+            world = 2**index
+            for case, row, base in zip(CASES, group, series[0], strict=True):
+                if any(row.get(key) is not enabled for key in toggles):
+                    raise ValueError("Unexpected schedule or report policy")
+                _check(row, case, world, base)
+        _verify_frozen_shards(series)
+    output = []
+    for index, (left, right) in enumerate(zip(baseline, candidate, strict=True)):
+        world = 2**index
+        for i, case in enumerate(CASES):
+            before, after = left[i], right[i]
+            fields = (
+                "case",
+                "placement",
+                "torch_version",
+                "backend",
+                "device_model",
+                "boundary_waves",
+                "cost_floor",
+                "inward_canonicalization",
+                "overlap_boundary_work",
+                "shard_streams",
+                "shard_buckets",
+                "sharded_triton",
+                "boundary_buckets",
+                "solve_last_on_right",
+                "edge_sites",
+                "partial_projection",
+                "wide_projection_allowed",
+            )
+            _check_forward_modes([before, dict(after, **dict.fromkeys(toggles, False))])
+            if any(before[k] != after[k] for k in fields):
+                raise ValueError("Changed setting in reuse comparison")
+            if len(before["samples_ms"]) != len(after["samples_ms"]) or (
+                before["samples_ms"] == after["samples_ms"]
+            ):
+                raise ValueError("Mismatched or repeated timing series")
+            for a, b in zip(
+                before["rank_ownership"], after["rank_ownership"], strict=True
+            ):
+                if any(
+                    a[k] != b[k]
+                    for k in (
+                        "host_token",
+                        "device_token",
+                        "sites",
+                        "validated_shard_sha256",
+                    )
+                ):
+                    raise ValueError("Changed device, ownership or shard output")
+            output.append(
+                dict(
+                    case=case.name,
+                    world_size=world,
+                    baseline_ms=before["median_ms"],
+                    reuse_ms=after["median_ms"],
+                    speedup=before["median_ms"] / after["median_ms"],
+                    baseline_efficiency=baseline[0][i]["median_ms"]
+                    / (world * before["median_ms"]),
+                    reuse_efficiency=candidate[0][i]["median_ms"]
+                    / (world * after["median_ms"]),
+                    schedule_hits=[r["schedule_hits"] for r in after["rank_ownership"]],
+                    decoder_hits=[
+                        r["report_decoder_hits"] for r in after["rank_ownership"]
+                    ],
+                    release_gate_allowed=False,
+                    scalability_claim_allowed=False,
+                )
+            )
     return output
 
 
@@ -1537,6 +1630,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--verified-strong", action="store_true")
+    mode.add_argument("--reuse-diagnostic", action="store_true")
     mode.add_argument("--direct-parity", action="store_true")
     mode.add_argument("--cycle-parity", action="store_true")
     mode.add_argument("--cpu-parity", action="store_true")
@@ -1546,6 +1640,8 @@ def main() -> None:
     reports = [json.loads(p.read_text(encoding="utf-8")) for p in args.reports]
     if args.verified_strong:
         rows = verified_strong_series(reports)
+    elif args.reuse_diagnostic:
+        rows = reuse_diagnostic(reports)
     elif args.cycle_parity:
         if len(reports) != 1:
             parser.error("Supply one complete cycle report")
