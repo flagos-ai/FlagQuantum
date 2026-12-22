@@ -74,8 +74,8 @@ from .local_gate_dispatch import (
 )
 from .planning import plan_distributed_statevector
 from .program_cache import remap_instruction_qubits
-from .sharding.communication.topology import joint_mode
-from .sharding.execution.cache import PreparedForward, preparation_key, recent
+from .sharding.execution import product
+from .sharding.execution.cache import PreparedForward, recent
 from .sharding.execution.layers import (
     LayerCache,
     layer_options,
@@ -93,11 +93,32 @@ if TYPE_CHECKING:
     from .sharding.communication.exchange import Exchange
     from .sharding.communication.hierarchical import HierarchicalExchange
     from .sharding.communication.joint import JointExchange
+    from .sharding.execution.auto_cut import Cut, Runs
 
 
 class _ShardedForwardSweep:
     """Execute a validated IR, keeping only this rank's shard."""
 
+    bidirectional: bool
+    window_sectors: bool
+    wide_rotations: bool
+    streaming_store: bool
+    origin_workspace: bool
+    local_end: bool
+    compact_columns: bool
+    packed_complex: bool
+    fuse_complex: bool
+    pair_layers: bool
+    chain_directions: tuple[bool, ...]
+    product_plan: Cut | None
+    cut_runs: Runs
+    complex_cut: bool
+    cut_vector_write: bool
+    cut_fusion: bool
+    cut_graph: bool
+    full_cut: bool
+    product_init: bool
+    merge_layout: bool
     # prepare_storage binds these to fresh or graph-owned buffers.
     shard_state: StatevectorShardState
     borrowed_graph: bool
@@ -124,6 +145,7 @@ class _ShardedForwardSweep:
         wire_layout: str = "canonical",
         preferred_local_wires: Sequence[int] = (),
         persistent_wire_layout: bool | None = None,
+        require_product_graph: bool = False,
     ) -> None:
         """Resolve the plan, the layout, and every buffer the sweep needs."""
 
@@ -138,7 +160,15 @@ class _ShardedForwardSweep:
         self.preferred_local_wires = preferred_local_wires
         self.persistent_wire_layout = bool(persistent_wire_layout)
 
-        self.ir = ensure_circuit_ir(circuit_or_ir)
+        full_requested = get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", False)
+        cached_ir = None
+        if full_requested and recent.entry is not None:
+            snapshot = recent.entry[1].layers.cut_snapshot
+            if snapshot is not None:
+                cached_ir = snapshot.validated_structure(circuit_or_ir)
+        self.ir = (
+            cached_ir if cached_ir is not None else ensure_circuit_ir(circuit_or_ir)
+        )
         self.world_size = (
             dist.get_world_size(self.process_group) if dist.is_initialized() else 1
         )
@@ -200,27 +230,10 @@ class _ShardedForwardSweep:
             and get_bool("FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", True)
             and get_bool("FQ_STATEVECTOR_AUTO_LAYOUT", True)
         )
-        self.merge_layout = self.auto_layout and get_bool(
-            "FQ_STATEVECTOR_MERGE_EXCHANGES", True
+        source_ir = self.ir
+        key, fast_cut, checked_program = product.configure(
+            self, full_requested, require_product_graph
         )
-        key = preparation_key(
-            self.ir,
-            self.resolved_device,
-            self.dtype,
-            self.world_size,
-            self.local_world_size,
-            self.persistent_wire_layout,
-            self.wire_layout,
-        )
-        if key is not None:
-            cost_enabled = get_bool("FQ_STATEVECTOR_SHARD_COST", True)
-            fusion = get_bool("FQ_STATEVECTOR_PLAN_FUSION", True)
-            key += (self.auto_layout, self.merge_layout, cost_enabled, fusion)
-            if self.world_size > 2:
-                key += (
-                    os.getenv("FQ_STATEVECTOR_RANK_COSTS"),
-                    joint_mode(),
-                )
         cached = recent.entry if key is not None else None
         if cached is not None and cached[0] == key:
             prepared = cached[1]
@@ -253,10 +266,29 @@ class _ShardedForwardSweep:
                         self.layers,
                     ),
                 )
+        if (
+            fast_cut
+            and self.product_plan
+            and key is not None
+            and checked_program is None
+        ):
+            from .sharding.execution.auto_cut import ProductSnapshot
+
+            assert isinstance(key[0], tuple)
+            self.layers.cut_snapshot = ProductSnapshot.create(
+                source_ir, self.product_plan, key[0]
+            )
         if self.auto_layout and self.logical_to_physical != tuple(
             range(self.ir.n_wires)
         ):
             self.wire_layout = "communication_aware"
+        if fast_cut and self.product_plan:
+            # Product execution does not consume exchange queues, layout swaps,
+            # local partition decisions or the conventional CX scratch buffer.
+            self.exchange_workspace = None
+            product.allocate(self)
+            self._reset_counts()
+            return
         self.persistent_mapping = list(range(self.ir.n_wires))
         self.local_compilation = (
             self.persistent_plan is not None or self.world_size == 1
@@ -295,7 +327,10 @@ class _ShardedForwardSweep:
         )
         from .sharding.execution.graph import prepare_storage
 
-        prepare_storage(self)
+        if self.chain_directions or self.product_plan:
+            product.allocate(self)
+        else:
+            prepare_storage(self)
         state = self.shard_state.amplitudes
         self.shard_fusion = (
             self.world_size > 1
@@ -325,6 +360,9 @@ class _ShardedForwardSweep:
             if self.cx_segment_decision.accelerated and not self.auto_cx_segment
             else None
         )
+        self._reset_counts()
+
+    def _reset_counts(self) -> None:
         self.local_count = self.distributed_count = self.communication_count = 0
         self.communication_bytes = 0
         self.kernel_dispatch_evidence = KernelDispatchEvidence()
@@ -401,7 +439,7 @@ class _ShardedForwardSweep:
         with runtime_config(precision):
             batched = (
                 literal_matrices(self.ir.instructions, self.resolved_device)
-                if self.auto_layout
+                if self.auto_layout or self.chain_directions or self.product_plan
                 else ()
             )
             self.matrices = batched or tuple(
@@ -412,7 +450,10 @@ class _ShardedForwardSweep:
     def run(self) -> TorchDistributedStatevectorResult:
         """Execute the instruction stream and build the result."""
 
-        run_steps(self)
+        if self.chain_directions or self.product_plan:
+            product.run(self)
+        else:
+            run_steps(self)
         return self._result()
 
     def _apply_swaps(self, index: int) -> int:

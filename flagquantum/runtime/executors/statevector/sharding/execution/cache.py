@@ -11,10 +11,12 @@ from typing import TYPE_CHECKING
 import torch
 
 from flagquantum.compute.local.pytorch import (
-    cuda_current_stream,
-    cuda_stream_is_capturing,
+    cuda_current_stream as cuda_current_stream,
 )
-from flagquantum.core.runtime_config import get_runtime_config
+from flagquantum.compute.local.pytorch import (
+    cuda_stream_is_capturing as cuda_stream_is_capturing,
+)
+from flagquantum.core.runtime_config import get_runtime_config as get_runtime_config
 
 from ...environment import get_bool
 
@@ -73,6 +75,8 @@ def preparation_key(
     local_world_size: int,
     persistent: bool,
     qubit_layout: str,
+    *,
+    checked_program: tuple[object, ...] | None = None,
 ) -> tuple[object, ...] | None:
     if (
         world_size <= 1
@@ -86,7 +90,7 @@ def preparation_key(
         or cuda_stream_is_capturing(device)
     ):
         return None
-    program = static_program_key(ir)
+    program = checked_program if checked_program is not None else static_program_key(ir)
     if program is None:
         return None
     from ..communication.hierarchical import (
