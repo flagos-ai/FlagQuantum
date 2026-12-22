@@ -27,6 +27,8 @@ def schedule(profile, index, visit):
         names += drivers_for(True)
     elif profile == "probe":
         names += ("backoff",)
+    elif profile == "retention":
+        names = ("standard", "retained")
     elif profile != "training":
         raise ValueError("Unknown update profile")
     shift = (index + visit) % len(names)
@@ -34,7 +36,7 @@ def schedule(profile, index, visit):
 
 
 def visit_count(profile):
-    rotations = {"direct": 1, "training": 3, "probe": 2}
+    rotations = {"direct": 1, "training": 3, "probe": 2, "retention": 4}
     return 1 + len(schedule(profile, 0, 0)) * rotations[profile]
 
 
@@ -54,6 +56,7 @@ def _plan(circuit, cap, library, key, profile):
         sweep_peak=True,
         fuse_layout=True,
         refine_screened=key != "before",
+        retain_backoff_hint=key == "retained",
         screen_tails=True,
         preview_suffix=True,
         early_check=True,
@@ -94,6 +97,13 @@ def _graph(plan, circuit):
     )
 
 
+def _retention(plan, circuit):
+    prior = (plan._hint, plan._retained, plan._remaining)
+    result = _graph(plan, circuit)
+    current = (plan._hint, plan._retained, plan._remaining)
+    return (*result, prior, current)
+
+
 def _driver(net, operands):
     start = stamp()
     sites = update(*net, operands)
@@ -129,6 +139,9 @@ def capture(folder: Path, library: Path, profile: str, *, check=lambda: None):
                 for i, (seed, (circuit, operands, digest)) in enumerate(cache.items()):
                     out = {}
                     for k in schedule(profile, i, j):
+                        if profile == "retention":
+                            out[k] = _retention(plans[k], circuit)
+                            continue
                         out[k] = (
                             _graph(plans[k], circuit)
                             if k in plans
@@ -145,7 +158,8 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--library", type=Path, required=True)
     parser.add_argument(
-        "--profile", choices=["direct", "training", "probe"], default="direct"
+        "--profile", choices=["direct", "training", "probe", "retention"],
+        default="direct",
     )
     args = parser.parse_args()
     capture(args.folder, args.library, args.profile)

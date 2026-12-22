@@ -38,6 +38,7 @@ def _protocol(folder):
         "parallel_retry",
         "retry_invalid",
         "refine_screened",
+        "retain_backoff_hint",
         "group_bonds",
         "shared_jacobi",
         "sweep_peak",

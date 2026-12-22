@@ -197,13 +197,20 @@ def verify_native(
     proposal=None,
     retry_invalid=False,
     refine_screened=False,
+    retain_backoff_hint=False,
 ):
     """Verify learned routes and independently authorized preview proposals."""
     guard = {(j, v): r for j, v, k, _, r, _ in records if k == "guard"}
-    hint = None
+    hint = retained = None
     for j, v, k, _, r, _ in records:
         if k != "graph":
             continue
+        # A second chance is authorized only on consecutive backoff calls.
+        # verify_retries separately reconstructs the backoff schedule.
+        learned = hint
+        if retained and r["reason"] == "backoff":
+            hint = retained
+        retained = None
         require(("native" in r) == native, "native evidence")
         require(("preview" in r) == preview, "preview evidence")
         hit = r.get("native")
@@ -293,6 +300,8 @@ def verify_native(
                 if probe.get("route_cut")
                 else None
             )
+            if retain_backoff_hint and r["reason"] == "backoff" and not hint:
+                retained = learned
 
 
 def score(case, gates, ref, records, *, routed=False, native=False, gesvdr=False):
@@ -444,6 +453,7 @@ def audit(
     parallel_retry=False,
     retry_invalid=False,
     refine_screened=False,
+    retain_backoff_hint=False,
     group_bonds=False,
     shared_jacobi=False,
     sweep_peak=False,
@@ -489,6 +499,11 @@ def audit(
         require(hashlib.sha256(blob).hexdigest() == row["sha256"], "digest")
         data = torch.load(io.BytesIO(blob), weights_only=True, map_location="cpu")
         require(data["errors"] == row["errors"], "errors")
+        require(
+            data.get("retain_backoff_hint", False) is retain_backoff_hint
+            and (not retain_backoff_hint or native),
+            "backoff hint protocol",
+        )
         require(
             data.get("parallel_retry", False) is parallel_retry
             and (not parallel_retry or native),
@@ -571,6 +586,7 @@ def audit(
                 proposal=proposal,
                 retry_invalid=retry_invalid,
                 refine_screened=refine_screened,
+                retain_backoff_hint=retain_backoff_hint,
             )
             if reference is not None:
                 ref = reference(case, inputs[0])
@@ -641,6 +657,7 @@ def audit(
         parallel_retry=parallel_retry,
         retry_invalid=retry_invalid,
         refine_screened=refine_screened,
+        retain_backoff_hint=retain_backoff_hint,
         group_bonds=group_bonds,
         shared_jacobi=shared_jacobi,
         sweep_peak=sweep_peak,
@@ -663,6 +680,7 @@ if __name__ == "__main__":
     parser.add_argument("--native", action="store_true")
     parser.add_argument("--screen-tails", action="store_true")
     parser.add_argument("--refine-screened", action="store_true")
+    parser.add_argument("--retain-backoff-hint", action="store_true")
     parser.add_argument("--retry-invalid", action="store_true")
     parser.add_argument("--preview-suffix", action="store_true")
     parser.add_argument("--gesvdr", action="store_true")
@@ -690,6 +708,7 @@ if __name__ == "__main__":
         parallel_retry=args.parallel_retry,
         retry_invalid=args.retry_invalid,
         refine_screened=args.refine_screened,
+        retain_backoff_hint=args.retain_backoff_hint,
         group_bonds=args.group_bonds,
         shared_jacobi=args.shared_jacobi,
         sweep_peak=args.sweep_peak,

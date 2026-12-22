@@ -363,3 +363,108 @@ def test_audit_invalid_retry_only_allows_proposed_cut():
                 retry_invalid=True,
                 **opts,
             )
+
+
+@pytest.mark.parametrize("success", [True, False])
+def test_one_extra_backoff_attempt_uses_fresh_parameters(monkeypatch, success):
+    graph = object.__new__(native.NativePrefixGraph)
+    hint = (26, "left")
+    graph._hint, graph._retained = hint, None
+    graph._retain_backoff_hint = True
+    graph._remaining = 4
+    calls = []
+
+    def retry(circuit, route):
+        calls.append((circuit, route))
+        return "verified" if success and circuit == 2 else None
+
+    monkeypatch.setattr(graph, "_retry", retry)
+    monkeypatch.setattr(
+        native.DualGraph, "_guard", lambda self, x: (x, SimpleNamespace(route_cut=""))
+    )
+    assert graph._backoff(1)[0] == 1
+    assert graph._hint is None and graph._retained == hint
+    graph._remaining -= 1
+    assert graph._backoff(2)[0] == ("verified" if success else 2)
+    assert graph._hint == (hint if success else None)
+    assert graph._retained is None
+    assert calls == [(1, hint), (2, hint)]
+    if not success:
+        graph._remaining -= 1
+        assert graph._backoff(3)[0] == 3
+        assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    "enabled,remaining,cut", [(False, 3, ""), (True, 1, ""), (True, 3, "center")]
+)
+def test_backoff_hint_cannot_outlive_window_or_override_cut(
+    monkeypatch, enabled, remaining, cut
+):
+    graph = object.__new__(native.NativePrefixGraph)
+    graph._hint, graph._retained = (26, "left"), None
+    graph._retain_backoff_hint, graph._remaining = enabled, remaining
+    monkeypatch.setattr(graph, "_retry", lambda *args: None)
+    report = SimpleNamespace(prefix=28, route_cut=cut)
+    monkeypatch.setattr(native.DualGraph, "_guard", lambda *args: (1, report))
+    assert graph._backoff(None) == (1, report)
+    assert graph._retained is None
+    assert graph._hint == ((28, cut) if cut else None)
+
+
+def test_backoff_policy_validation():
+    from flagquantum.simulation.mps.forward_planner import ForwardPlanner
+
+    with pytest.raises(TypeError, match="boolean"):
+        native.NativePrefixGraph(None, 7, library=None, retain_backoff_hint=1)
+    with pytest.raises(ValueError, match="native library"):
+        ForwardPlanner(retain_backoff_hint=True)
+
+
+def test_native_audit_one_extra_attempt_must_follow_a_backoff_miss():
+    def miss(j, reason, cut=""):
+        return [
+            (j, 0, "graph", 1.0, dict(reason=reason, native=None), None),
+            (j, 0, "guard", 1.0, dict(prefix=7, route_cut=cut), None),
+        ]
+
+    def hit(j, reason="backoff"):
+        report = dict(reason=reason, native=(7, "left", 0.0, 0.0))
+        return [(j, 0, "graph", 1.0, report, None)]
+
+    start = miss(0, "invalid", "left")
+    first = start + miss(1, "backoff")
+    verify_native(first + hit(2) + hit(3), True, retain_backoff_hint=True)
+    with pytest.raises(ValueError, match="unlearned"):
+        verify_native(first + hit(2), True)
+    for records in (
+        first + miss(2, "backoff") + hit(3),
+        start + miss(1, "invalid") + hit(2),
+        first + hit(2, "invalid"),
+        start + miss(1, "backoff", "center") + hit(2),
+    ):
+        with pytest.raises(ValueError, match="unlearned"):
+            verify_native(records, True, retain_backoff_hint=True)
+
+
+def test_retention_audit_rejects_renewal_or_missing_history():
+    from benchmarks.mps_update_audit import _retention_reports
+
+    route = (26, "left")
+
+    def sample(learned, extra, held):
+        return (
+            1.0,
+            [torch.ones(1)],
+            dict(reason="backoff", refined=None),
+            None,
+            [],
+            (learned, extra, 4),
+            (None, held, 3),
+        )
+
+    data = dict(standard=sample(route, None, None), retained=sample(route, None, route))
+    _retention_reports(data, route)
+    for update in (sample(None, route, route), sample(route, None, None)):
+        with pytest.raises(ValueError, match="single retained"):
+            _retention_reports(dict(data, retained=update), route)

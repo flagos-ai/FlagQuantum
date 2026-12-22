@@ -98,7 +98,8 @@ class ForwardPlanner:
     With fuse_layout the same solver loads SWAP and gate output layouts
     directly. refine_screened requests additional checks on sensitive
     accepted graph outputs and requires the native library. These options
-    do not change ShortForward or the cost model.
+    do not change ShortForward or the cost model. retain_backoff_hint gives
+    a previously verified cut one more attempt within the same backoff.
     """
 
     def __init__(
@@ -108,18 +109,24 @@ class ForwardPlanner:
         sweep_peak: bool = False,
         fuse_layout: bool = False,
         refine_screened: bool = False,
+        retain_backoff_hint: bool = False,
     ):
         if type(refine_screened) is not bool:
             raise TypeError("Expected a boolean refinement policy")
         if refine_screened and library is None:
             raise ValueError("Screened refinement requires a native library")
+        if type(retain_backoff_hint) is not bool:
+            raise TypeError("Expected a boolean backoff hint policy")
         self._refine_screened = refine_screened
+        self._retain_backoff_hint = retain_backoff_hint
         if type(fuse_layout) is not bool:
             raise TypeError("Expected a boolean layout policy")
         self._fuse_layout = fuse_layout
         if type(sweep_peak) is not bool:
             raise TypeError("Expected a boolean Jacobi sweep policy")
         self._sweep_peak = sweep_peak
+        if retain_backoff_hint and library is None:
+            raise ValueError("Retaining a backoff hint requires a native library")
         self._library = library
         self._warm = set()
 
@@ -176,6 +183,7 @@ class ForwardPlanner:
                 preview_suffix=True,
                 parallel_retry=True,
                 refine_screened=self._refine_screened,
+                retain_backoff_hint=self._retain_backoff_hint,
                 **options,
             )
         if key is not None:

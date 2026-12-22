@@ -244,6 +244,8 @@ class NativePrefixGraph(DualGraph):
     split before a successful cut has been learned. refine_screened permits
     a checked second solve for accepted graphs with sensitive tail splits.
     The original graph decision and retry schedule remain unchanged.
+    retain_backoff_hint allows a learned cut one more try on the next
+    backoff call after a miss. Each attempt verifies the current operands.
     """
 
     _refinement_limits = (1e-8, 1e-7)
@@ -258,13 +260,17 @@ class NativePrefixGraph(DualGraph):
         parallel_retry=False,
         retry_invalid=False,
         refine_screened=False,
+        retain_backoff_hint=False,
         **kwargs,
     ):
         if type(refine_screened) is not bool:
             raise TypeError("Expected a boolean refinement policy")
         if refine_screened and not preview_suffix:
             raise ValueError("Screened refinement requires preview")
+        if type(retain_backoff_hint) is not bool:
+            raise TypeError("Expected a boolean backoff hint policy")
         self._refine_screened = refine_screened
+        self._retain_backoff_hint = retain_backoff_hint
         if retry_invalid and not preview_suffix:
             raise ValueError("Invalid split retry requires preview")
         self._retry_invalid = retry_invalid
@@ -277,6 +283,7 @@ class NativePrefixGraph(DualGraph):
             raise ValueError("Native retry requires routed precision")
         self._solve = _load(library)
         self._hint = None
+        self._retained = None
         self.native_report = None
         super().__init__(circuit, cap, **kwargs)
         self._proposal = None
@@ -435,6 +442,26 @@ class NativePrefixGraph(DualGraph):
         if candidate is not None:
             candidate.tensors = [x.to(self._device) for x in candidate.tensors]
         return candidate
+
+    def _backoff(self, circuit):
+        if not self._retain_backoff_hint:
+            return self._guard(circuit)
+        # A failed solve may be specific to one parameter update. Give
+        # only a previously learned cut one extra attempt. Never replay
+        # factors or bypass the normal two-precision and shadow checks.
+        learned, retained = self._hint, self._retained
+        self._retained = None
+        if retained is not None and learned is None:
+            candidate = self._retry(circuit, retained)
+            if candidate is not None:
+                self._hint = retained
+                return candidate, None
+        state, report = self._guard(circuit)
+        # The caller decrements remaining after this guard. A failed
+        # second attempt has learned=None and cannot renew itself.
+        if self._remaining > 1 and self._hint is None:
+            self._retained = learned
+        return state, report
 
     def _guard(self, circuit):
         if self._hint:

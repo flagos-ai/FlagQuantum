@@ -116,6 +116,59 @@ def _direct(row, policy):
     return direct_comparison([variant], dict(times, graph=times[policy]))
 
 
+def _retention_reports(out, proposal):
+    standard, retained = out["standard"], out["retained"]
+    require(standard[2] == retained[2], "changed graph decision")
+    if standard[2]["reason"] == "accepted" or standard[5] == retained[5]:
+        require(
+            same(standard[1], retained[1]) and standard[3:5] == retained[3:5],
+            "unexpected state change",
+        )
+    result = {}
+    for k, (_, _, report, native, _, prior, current) in out.items():
+        learned, extra, remaining = prior
+        hint, held, pending = current
+        backoff = report["reason"] == "backoff"
+        require(
+            type(pending) is int and 0 <= pending <= 10 and backoff == (remaining > 0),
+            "backoff entry",
+        )
+        needed = (
+            proposal is not None
+            and report["reason"] == "accepted"
+            and report["screened"] > 0
+            and (report["infidelity"] > 1e-8 or report["norm_delta"] > 1e-7)
+        )
+        if needed:
+            require(report["refined"] is (native is not None), "refinement result")
+        else:
+            require(report["refined"] is None, "unexpected refinement")
+        if report["reason"] == "accepted":
+            require(
+                hint == learned and pending == 0 and (needed or native is None),
+                "accepted route",
+            )
+        if backoff:
+            require(pending == remaining - 1, "backoff countdown")
+        require(hint is None or hint == proposal, "hint identity")
+        expected = (
+            learned
+            if k == "retained" and backoff and pending and hint is None
+            else None
+        )
+        require(held == expected, "single retained cut")
+        if native is not None:
+            stop, cut, diff, norm = native
+            require(
+                (stop, cut) == proposal and 0 <= diff <= 2.5e-6 and 0 <= norm <= 2.5e-5,
+                "native agreement",
+            )
+            if backoff:
+                require(hint == (learned or extra) == proposal, "backoff route")
+        result[k] = dict(report, prior=prior, current=current, native=native)
+    return result
+
+
 def _case(folder, profile, index, seed, case, gates, target, digits):
     digest = gate_digest(gates)
     require(target is not None, "unresolved reference")
@@ -132,9 +185,12 @@ def _case(folder, profile, index, seed, case, gates, target, digits):
         )
         require((name, actual) == (case.name, digest), "input identity")
         require(tuple(out) == schedule(profile, index, j), "rotation")
-        _verify_modes(out, proposal)
+        if profile == "retention":
+            reports.append(_retention_reports(out, proposal))
+        else:
+            _verify_modes(out, proposal)
+            reports.append({k: out[k][2] for k in policies})
         checks.append(_score(case, target, ideal, anchor, out, policies))
-        reports.append({k: out[k][2] for k in policies})
         if j:
             for k in methods:
                 times[k].append(out[k][0])
@@ -176,6 +232,11 @@ def audit(folder, profile, *, solve=reference):
             ]
             interval = 1 if profile == "probe" and k != "backoff" else 11
             verify_retries(records, interval)
+            if profile == "retention":
+                previous = (None, None, 0)
+                for _, _, _, _, report, _ in records:
+                    require(report["prior"] == previous, "backoff history")
+                    previous = report["current"]
         rows.extend(batch)
     return rows
 
@@ -184,9 +245,10 @@ def summarize(rows):
     """Keep missing drivers and failed cases out of whole-suite claims."""
     policies = rows[0]["passed"]
     result = {}
+    baseline = "standard" if "standard" in policies else "before"
     for k in policies:
         failed = [r["seed"] for r in rows if not r["passed"][k]]
-        ratios = {r["seed"]: r["times"]["before"] / r["times"][k] for r in rows}
+        ratios = {r["seed"]: r["times"][baseline] / r["times"][k] for r in rows}
         item = dict(
             failed=failed,
             max_error=max(r["max_error"][k] for r in rows),
@@ -223,7 +285,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument(
-        "--profile", choices=["direct", "training", "probe"], default="direct"
+        "--profile", choices=["direct", "training", "probe", "retention"],
+        default="direct",
     )
     args = parser.parse_args()
     torch.set_num_threads(1)

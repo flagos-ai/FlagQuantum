@@ -118,7 +118,9 @@ def test_frozen_updates_keep_topology_and_separate_calibration():
     assert len(digests) == 56
 
 
-@pytest.mark.parametrize("profile,size", [("training", 3), ("direct", 7), ("probe", 4)])
+@pytest.mark.parametrize(
+    "profile,size", [("training", 3), ("direct", 7), ("probe", 4), ("retention", 2)]
+)
 def test_update_schedule_balances_each_timed_position(profile, size):
     from benchmarks.mps_update_forward import schedule, visit_count
 

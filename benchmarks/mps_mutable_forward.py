@@ -179,6 +179,7 @@ def capture_case(
     parallel_retry=False,
     retry_invalid=False,
     refine_screened=False,
+    retain_backoff_hint=False,
     group_bonds=False,
     shared_jacobi=False,
     sweep_peak=False,
@@ -195,6 +196,8 @@ def capture_case(
         raise ValueError("Screened refinement requires preview")
     if retry_invalid and not preview_suffix:
         raise ValueError("Invalid split retry requires preview")
+    if retain_backoff_hint and native_library is None:
+        raise ValueError("Retaining a backoff hint requires a native library")
     if parallel_retry and native_library is None:
         raise ValueError("Parallel retry requires a native library")
     if preview_suffix and native_library is None:
@@ -241,6 +244,7 @@ def capture_case(
                             parallel_retry=parallel_retry,
                             retry_invalid=retry_invalid,
                             refine_screened=refine_screened,
+                            retain_backoff_hint=retain_backoff_hint,
                             preview_suffix=preview_suffix,
                         )
                     graph = factory(
@@ -324,6 +328,7 @@ def capture_case(
             parallel_retry=parallel_retry,
             retry_invalid=retry_invalid,
             refine_screened=refine_screened,
+            retain_backoff_hint=retain_backoff_hint,
             group_bonds=group_bonds,
             shared_jacobi=shared_jacobi,
             sweep_peak=sweep_peak,
@@ -365,6 +370,7 @@ def capture(
     parallel_retry=False,
     retry_invalid=False,
     refine_screened=False,
+    retain_backoff_hint=False,
     group_bonds=False,
     shared_jacobi=False,
     sweep_peak=False,
@@ -406,6 +412,7 @@ def capture(
                 parallel_retry=parallel_retry,
                 retry_invalid=retry_invalid,
                 refine_screened=refine_screened,
+                retain_backoff_hint=retain_backoff_hint,
                 group_bonds=group_bonds,
                 shared_jacobi=shared_jacobi,
                 sweep_peak=sweep_peak,
@@ -430,6 +437,7 @@ if __name__ == "__main__":
     parser.add_argument("--native-library", type=Path)
     parser.add_argument("--screen-tails", action="store_true")
     parser.add_argument("--refine-screened", action="store_true")
+    parser.add_argument("--retain-backoff-hint", action="store_true")
     parser.add_argument("--retry-invalid", action="store_true")
     parser.add_argument("--preview-suffix", action="store_true")
     parser.add_argument("--gesvdr", action="store_true")
@@ -456,6 +464,7 @@ if __name__ == "__main__":
         parallel_retry=args.parallel_retry,
         retry_invalid=args.retry_invalid,
         refine_screened=args.refine_screened,
+        retain_backoff_hint=args.retain_backoff_hint,
         group_bonds=args.group_bonds,
         shared_jacobi=args.shared_jacobi,
         sweep_peak=args.sweep_peak,

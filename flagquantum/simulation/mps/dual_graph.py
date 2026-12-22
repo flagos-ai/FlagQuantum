@@ -527,6 +527,9 @@ class DualGraph:
     def _guard(self, circuit: Any):
         return run_guarded_mps(circuit, self._cap, framed=True, routed=self._routed)
 
+    def _backoff(self, circuit: Any):
+        return self._guard(circuit)
+
     def _preview(self, gates: list[Gate]) -> tuple[MPSState, GraphReport] | None:
         """Optionally return a verified retry before the first suffix capture."""
         return None
@@ -557,7 +560,7 @@ class DualGraph:
             if torch.cuda.is_current_stream_capturing():
                 raise ValueError("Nested CUDA capture")
             if self._remaining:
-                state, _ = self._guard(circuit)
+                state, _ = self._backoff(circuit)
                 self._remaining -= 1
                 return state, GraphReport("backoff", 0, None, None)
             if (
