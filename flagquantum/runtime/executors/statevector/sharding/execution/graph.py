@@ -209,7 +209,7 @@ def _needs_hierarchical_storage(sweep: _ShardedForwardSweep) -> bool:
         or state.shape[0] != 1
         or not state.is_contiguous()
         or not state.is_cuda
-        or state.dtype != torch.complex64
+        or state.dtype not in (torch.complex64, torch.complex128)
         or rank_bits != 4
         or local_bits < 4
         or state.shape[1] != 1 << local_bits

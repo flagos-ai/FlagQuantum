@@ -57,6 +57,27 @@ def test_pair_layers(n, flip):
     torch.testing.assert_close(new, old, rtol=1e-5, atol=2e-6)
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("flip", [True, False])
+def test_fp64_pair_layers(flip):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
+        _factors,
+    )
+    from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (
+        schedule,
+    )
+
+    runs, paths, m, k = make_plan(28, flip)
+    stages = schedule(runs, m, k, paths)
+    assert stages is not None and len(stages) == 4
+    theta = torch.arange(4 * 28, device="cuda", dtype=torch.float64) * 0.173
+    mat = torch.stack([theta.cos(), -theta.sin(), theta.sin(), theta.cos()], 1)
+    old = _factors(runs, mat, paths, m, k)
+    new = _factors(runs, mat, paths, m, k, stages)
+    assert new.dtype == old.dtype == torch.float64
+    torch.testing.assert_close(new, old, rtol=2e-12, atol=2e-14)
+
+
 def chain_plan(n, directions):
     circuit = fq.Circuit(n)
     for layer, reverse in enumerate(directions):
@@ -154,6 +175,38 @@ def test_local_finish(n, world, kind):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world", [8, 16])
+@pytest.mark.parametrize("kind", ["forward", "reverse", "left", "right"])
+def test_fp64_local_finish(world, kind):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (
+        factors,
+        schedule,
+    )
+
+    if kind in ("left", "right"):
+        runs, paths, m, k = make_plan(28, kind == "left")
+    else:
+        runs, m, k, paths = chain_plan(
+            28, (0, 1, 0, 1) if kind == "reverse" else (0, 0, 0, 0)
+        )
+    stages = schedule(runs, m, k, paths, True)
+    assert stages and len(stages) == 4
+    theta = torch.arange(4 * 28, device="cuda", dtype=torch.float64) * 0.173
+    mat = torch.stack([theta.cos(), -theta.sin(), theta.sin(), theta.cos()], 1)
+    ref = factors(runs, stages, mat, paths, m, k)
+    assert ref.dtype == torch.float64
+    for rank in (0, world // 2, world - 1):
+        out = factors(runs, stages, mat, paths, m, k, shard=(rank, world))
+        assert out.numel() == paths * (m + k // world)
+        assert out.dtype == torch.float64
+        assert torch.equal(out[: paths * m], ref[: paths * m])
+        assert torch.equal(
+            out[paths * m :].view(paths, -1),
+            ref[paths * m :].view(paths, k)[:, rank::world],
+        )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("world", [8, 16])
 @pytest.mark.parametrize("right", range(10, 17))
 def test_final_chain_rank_columns(right, world):
     """Every compact right column agrees with the full, unsharded factor."""
@@ -170,5 +223,29 @@ def test_final_chain_rank_columns(right, world):
     full = factors(runs, stages, mat, 1, m, n)
     for rank in range(world):
         local = factors(runs, stages, mat, 1, m, n, shard=(rank, world))
+        assert torch.equal(local[:m], full[:m])
+        assert torch.equal(local[m:], full[m + rank :: world])
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("world", [8, 16])
+def test_fp64_final_chain_rank_columns(world):
+    """Native FP64 high passes preserve every rank-local final column."""
+    from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (
+        factors,
+    )
+
+    right = 15
+    left = 26 - right
+    m, n = 1 << left, 1 << right
+    runs = (((0, left, 0, "init", 0), 1), ((1, right, 0, "init", left), 1))
+    stages = ((1, 0, 0, 0, 0), (1, m // 2 - 1, n // 2 - 1, 0, 0))
+    theta = torch.arange(52, device="cuda", dtype=torch.float64) * 0.173
+    mat = torch.stack([theta.cos(), -theta.sin(), theta.sin(), theta.cos()], 1)
+    full = factors(runs, stages, mat, 1, m, n)
+    assert full.dtype == torch.float64
+    for rank in range(world):
+        local = factors(runs, stages, mat, 1, m, n, shard=(rank, world))
+        assert local.dtype == torch.float64
         assert torch.equal(local[:m], full[:m])
         assert torch.equal(local[m:], full[m + rank :: world])

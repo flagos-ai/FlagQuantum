@@ -223,7 +223,7 @@ class _ShardedForwardSweep:
                 or (self.world_size, self.local_world_size) == (16, 8)
             )
             and self.backend == "nccl"
-            and self.dtype == torch.complex64
+            and self.dtype in (torch.complex64, torch.complex128)
             and self.wire_layout == "canonical"
             and not self.preferred_local_wires
             and 20 <= self.ir.n_wires - (self.world_size.bit_length() - 1) <= 30
@@ -441,7 +441,11 @@ class _ShardedForwardSweep:
         )
         with runtime_config(precision):
             batched = (
-                literal_matrices(self.ir.instructions, self.resolved_device)
+                literal_matrices(
+                    self.ir.instructions,
+                    self.resolved_device,
+                    dtype=self.dtype,
+                )
                 if self.auto_layout or self.chain_directions or self.product_plan
                 else ()
             )
@@ -503,6 +507,7 @@ class _ShardedForwardSweep:
                         self.ir.n_wires - bits,
                         world_size=self.world_size,
                         local_world_size=self.local_world_size,
+                        state_dtype=self.dtype,
                     ),
                     bits,
                     instruction_swaps,

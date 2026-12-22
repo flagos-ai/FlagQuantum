@@ -25,6 +25,7 @@ _NODE_GROUP_LOCK = threading.Lock()
 _NODE_GROUP_STATE: tuple[object, tuple[Any, Any]] | None = None
 _CROSS_DTYPES = {
     "complex64": torch.complex64,
+    "complex128": torch.complex128,
     "float16": torch.float16,
     "bfloat16": torch.bfloat16,
     "int8": torch.int8,
@@ -39,18 +40,16 @@ _REDUCED_CROSS_DTYPES = {torch.float16, torch.bfloat16, torch.int8}
 _INTRA_REDUCED_SCALE = 1024.0
 
 
-def configured_cross_dtype() -> torch.dtype:
+def configured_cross_dtype(default: torch.dtype = torch.complex64) -> torch.dtype:
     """Return the optional cross-node transport dtype."""
-    name = (
-        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
-        .strip()
-        .lower()
-    )
+    default_name = "complex128" if default == torch.complex128 else "complex64"
+    name = os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", default_name)
+    name = name.strip().lower()
     dtype = _CROSS_DTYPES.get(name)
     if dtype is None:
         raise ValueError(
             "FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE must be "
-            "complex64, float16, bfloat16, or int8"
+            "complex64, complex128, float16, bfloat16, or int8"
         )
     return dtype
 
@@ -59,7 +58,7 @@ def configured_cross_scale(dtype: torch.dtype | None = None) -> float:
     """Return the positive encode scale used for reduced precision transport."""
     if dtype is None:
         dtype = configured_cross_dtype()
-    default = "1.0" if dtype == torch.complex64 else "1024.0"
+    default = "1.0" if dtype.is_complex else "1024.0"
     raw = os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE", default).strip()
     try:
         scale = float(raw)
@@ -158,9 +157,9 @@ def _dynamic_int8_selected(sweep: _ShardedForwardSweep) -> bool:
 
 def hierarchical_dynamic_int8(sweep: _ShardedForwardSweep) -> bool:
     """Return whether every boundary can use the full half-shard int8 path."""
-    if not _dynamic_int8_selected(sweep):
-        return False
     state = sweep.shard_state.amplitudes
+    if state.dtype != torch.complex64 or not _dynamic_int8_selected(sweep):
+        return False
     return _dynamic_geometry_valid(state, configured_dynamic_int8_block_size())
 
 
@@ -168,11 +167,17 @@ def hierarchical_cross_dtype(sweep: _ShardedForwardSweep) -> torch.dtype:
     """Use reduced precision only when every boundary uses this exchange."""
     if hierarchical_dynamic_int8(sweep):
         return torch.int8
-    configured = configured_cross_dtype()
+    state = sweep.shard_state.amplitudes
+    configured = configured_cross_dtype(state.dtype)
+    if configured.itemsize > state.dtype.itemsize:
+        raise ValueError(
+            "cross-node transport dtype cannot have a larger element size "
+            "than the statevector dtype"
+        )
     if configured == torch.complex64:
         return configured
     if not _all_boundaries_hierarchical(sweep):
-        return torch.complex64
+        return state.dtype if state.dtype == torch.complex128 else torch.complex64
     return configured
 
 
@@ -186,7 +191,7 @@ def allocate_hierarchical_transport(
     cross_dtype: torch.dtype,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Allocate independent half-shard cross and full-shard intra buffers."""
-    if cross_dtype == torch.complex64:
+    if cross_dtype.is_complex:
         half_shape: tuple[int, ...] = (state.shape[0], state.shape[1] // 2)
     else:
         half_shape = (state.shape[0], state.shape[1] // 2, 2)
@@ -462,16 +467,18 @@ def _encode_cross(
     destination: torch.Tensor,
     scale: float,
 ) -> None:
-    if source.numel() * 2 != destination.numel():
-        raise ValueError("cross-node encode buffer size mismatch")
-    values = torch.view_as_real(source)
-    if destination.dtype == torch.complex64:
+    if destination.dtype.is_complex:
+        if source.numel() != destination.numel():
+            raise ValueError("cross-node encode buffer size mismatch")
         flat = destination.view(-1)
         if scale == 1.0:
             flat.copy_(source.reshape(-1))
         else:
             flat.copy_(source.reshape(-1) * scale)
         return
+    if source.numel() * 2 != destination.numel():
+        raise ValueError("cross-node encode buffer size mismatch")
+    values = torch.view_as_real(source)
     destination_view = (
         destination
         if destination.shape == values.shape
@@ -487,7 +494,7 @@ def _encode_cross(
         destination_view.copy_(quantized)
         return
     raise ValueError(
-        "cross-node encode requires a complex64 or reduced-precision destination"
+        "cross-node encode requires a complex or reduced-precision destination"
     )
 
 
@@ -496,6 +503,14 @@ def _decode_cross(
     destination: torch.Tensor,
     scale: float,
 ) -> None:
+    if source.dtype.is_complex:
+        if source.numel() != destination.numel():
+            raise ValueError("cross-node decode buffer size mismatch")
+        values = source.reshape(-1)
+        if scale != 1.0:
+            values = values * (1.0 / scale)
+        destination.view(-1).copy_(values)
+        return
     if source.numel() != destination.numel() * 2:
         raise ValueError("cross-node decode buffer size mismatch")
     destination_values = torch.view_as_real(destination)
@@ -510,7 +525,7 @@ def _decode_cross(
         else:
             torch.mul(source_values, 1.0 / scale, out=destination_values)
         return
-    values = source.view(-1, 2).to(torch.float32)
+    values = source.view(-1, 2).to(destination_values.dtype)
     if scale != 1.0:
         values.mul_(1.0 / scale)
     destination.copy_(torch.view_as_complex(values).view(destination.shape))
@@ -583,9 +598,19 @@ def _post_cross_node(
 ) -> list[Any]:
     if (send_scale is None) != (receive_scale is None):
         raise ValueError("cross-node scale buffers must be supplied together")
+    send_wire = (
+        torch.view_as_real(send).view(-1)
+        if send.dtype == torch.complex128
+        else send
+    )
+    receive_wire = (
+        torch.view_as_real(receive).view(-1)
+        if receive.dtype == torch.complex128
+        else receive
+    )
     operations = [
-        dist.P2POp(dist.isend, send, rank ^ 8, tag=tag),
-        dist.P2POp(dist.irecv, receive, rank ^ 8, tag=tag),
+        dist.P2POp(dist.isend, send_wire, rank ^ 8, tag=tag),
+        dist.P2POp(dist.irecv, receive_wire, rank ^ 8, tag=tag),
     ]
     if send_scale is not None and receive_scale is not None:
         scale_tag = tag + 10000
@@ -621,6 +646,7 @@ class HierarchicalExchange:
     dynamic_int8: bool = False
     int8_block_size: int = 0
     intra_dtype: torch.dtype = torch.int8
+    state_dtype: torch.dtype = torch.complex64
 
     @property
     def half_send_permute(self) -> tuple[int, ...]:
@@ -666,10 +692,13 @@ class HierarchicalExchange:
                 )
         else:
             intra_bytes = 7 * shard_bytes // 8
-            bytes_per_complex = self.cross_dtype.itemsize * (
-                1 if self.cross_dtype == torch.complex64 else 2
+            bytes_per_complex = (
+                self.cross_dtype.itemsize
+                if self.cross_dtype.is_complex
+                else 2 * self.cross_dtype.itemsize
             )
-            inter_bytes = shard_bytes // 16 * bytes_per_complex
+            shard_elements = shard_bytes // self.state_dtype.itemsize
+            inter_bytes = (shard_elements // 2) * bytes_per_complex
         sweep.communication_count += 8
         sweep.communication_bytes += intra_bytes + inter_bytes
         workspace = getattr(sweep, "exchange_workspace", None)
@@ -784,7 +813,7 @@ class HierarchicalExchange:
                     block_size=self.int8_block_size,
                 )
                 packed_result = packed_send
-            elif self.cross_dtype == torch.complex64:
+            elif self.cross_dtype == self.state_dtype and self.cross_dtype.is_complex:
                 packed_send.view(self.view_shape).copy_(send_view)
                 dist.all_to_all_single(
                     torch.view_as_real(packed_receive).view(16, -1),
@@ -800,11 +829,18 @@ class HierarchicalExchange:
                     self.cross_dtype,
                 )
                 _encode_cross(send_view, reduced_send, self.cross_scale)
-                dist.all_to_all_single(
-                    reduced_receive.view(16, -1),
-                    reduced_send.view(16, -1),
-                    group=dist.group.WORLD,
-                )
+                if self.cross_dtype.is_complex:
+                    dist.all_to_all_single(
+                        torch.view_as_real(reduced_receive).view(16, -1),
+                        torch.view_as_real(reduced_send).view(16, -1),
+                        group=dist.group.WORLD,
+                    )
+                else:
+                    dist.all_to_all_single(
+                        reduced_receive.view(16, -1),
+                        reduced_send.view(16, -1),
+                        group=dist.group.WORLD,
+                    )
                 _decode_cross(reduced_receive, packed_send, self.cross_scale)
                 packed_result = packed_send
             state.view(self.view_shape).copy_(
@@ -821,7 +857,7 @@ class HierarchicalExchange:
             else:
                 bytes_per_complex = (
                     self.cross_dtype.itemsize
-                    if self.cross_dtype == torch.complex64
+                    if self.cross_dtype.is_complex
                     else 2 * self.cross_dtype.itemsize
                 )
                 sent_per_peer = state.numel() // 16 * bytes_per_complex
@@ -871,7 +907,7 @@ class HierarchicalExchange:
         selected = packed_view.select(self.cross_axis, send_value)
         if self.half_permute:
             selected = selected.permute(self.half_permute)
-        if send_half.dtype == torch.complex64:
+        if send_half.dtype == state.dtype and send_half.dtype.is_complex:
             send_half.view(half_shape).copy_(selected)
         else:
             _encode_cross(selected, send_half, self.cross_scale)
@@ -897,7 +933,7 @@ class HierarchicalExchange:
         for work in works:
             work.wait()
         remote_destination = state_view.select(1 + self.q_by_bit[3], send_value)
-        if receive_half.dtype == torch.complex64:
+        if receive_half.dtype == state.dtype and receive_half.dtype.is_complex:
             remote_destination.copy_(receive_half.view(half_shape))
         else:
             _decode_cross(receive_half, remote_destination, self.cross_scale)
@@ -920,7 +956,7 @@ def _transport_buffers_valid(sweep: _ShardedForwardSweep, state: torch.Tensor) -
     cross_dtype = hierarchical_cross_dtype(sweep)
     expected_shape = (
         (state.shape[0], state.shape[1] // 2)
-        if cross_dtype == torch.complex64
+        if cross_dtype.is_complex
         else (state.shape[0], state.shape[1] // 2, 2)
     )
     return bool(
@@ -1105,7 +1141,7 @@ def bind_hierarchical(
         or state.shape[0] != 1
         or not state.is_contiguous()
         or not _is_cuda_state(state)
-        or state.dtype != torch.complex64
+        or state.dtype not in (torch.complex64, torch.complex128)
         or not hierarchical_transport_valid(sweep, state)
     ):
         return None
@@ -1143,7 +1179,7 @@ def bind_hierarchical(
     cross_scale = hierarchical_cross_scale(sweep)
     dynamic_int8 = hierarchical_dynamic_int8(sweep)
     int8_block_size = configured_dynamic_int8_block_size() if dynamic_int8 else 0
-    intra_dtype = configured_intra_dtype() if dynamic_int8 else torch.complex64
+    intra_dtype = configured_intra_dtype() if dynamic_int8 else state.dtype
     exchanged_qubits = q_by_bit if direct else q_by_bit[:3]
     exchanged_bits = (3, 2, 1, 0) if direct else (2, 1, 0)
     send_axes = tuple(1 + q_by_bit[bit] for bit in exchanged_bits)
@@ -1195,4 +1231,5 @@ def bind_hierarchical(
         dynamic_int8=dynamic_int8,
         int8_block_size=int8_block_size,
         intra_dtype=intra_dtype,
+        state_dtype=state.dtype,
     )

@@ -1,4 +1,4 @@
-"""Complex64 branch factors for rotations and parity-controlled X gates."""
+"""Native-precision branch factors for rotations and parity-controlled X gates."""
 
 from __future__ import annotations
 
@@ -150,16 +150,23 @@ def _outer(
     paths: tl.constexpr,
     indirect: tl.constexpr,
     packed: tl.constexpr,
+    fp64: tl.constexpr = False,
 ) -> None:
     if indirect:
         if packed:
             out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.int64))
+        elif fp64:
+            out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.float64))
         else:
             out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.float32))
     i = tl.program_id(0) * 16 + tl.arange(0, 16)
     j = tl.program_id(1) * 64 + tl.arange(0, 64)
-    real = tl.full((16, 64), 0.0, tl.float32)
-    imag = tl.full((16, 64), 0.0, tl.float32)
+    if fp64:
+        real = tl.full((16, 64), 0.0, tl.float64)
+        imag = tl.full((16, 64), 0.0, tl.float64)
+    else:
+        real = tl.full((16, 64), 0.0, tl.float32)
+        imag = tl.full((16, 64), 0.0, tl.float32)
     for k in tl.static_range(paths):
         u = 2 * (k * m + i)
         v = 2 * (k * n + j * world + rank)
@@ -193,6 +200,11 @@ def write(
     packed: bool = False,
     compact: bool = False,
 ) -> None:
+    fp64 = storage.dtype == torch.float64
+    if storage.dtype not in (torch.float32, torch.float64):
+        raise TypeError("complex product factors must use float32 or float64")
+    if fp64 and packed:
+        raise NotImplementedError("complex128 factors cannot use packed stores")
     out = slot
     if slot is None:
         assert state is not None
@@ -202,5 +214,15 @@ def write(
         y = y.view(paths, n, 2)[:, rank::world, :].contiguous()
         n, world, rank = n // world, 1, 0
     _outer[(m // 16, n // (64 * world))](
-        storage, y, out, rank, m, n, world, paths, slot is not None, packed
+        storage,
+        y,
+        out,
+        rank,
+        m,
+        n,
+        world,
+        paths,
+        slot is not None,
+        packed,
+        fp64=fp64,
     )

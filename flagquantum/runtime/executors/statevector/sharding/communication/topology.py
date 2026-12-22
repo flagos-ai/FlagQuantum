@@ -10,6 +10,8 @@ from dataclasses import dataclass, replace
 from itertools import groupby, permutations
 from typing import TYPE_CHECKING
 
+import torch
+
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
 
@@ -151,6 +153,7 @@ def boundary_transport(
     boundary = tuple(swaps)
     width = len(boundary)
     shard_bytes = model.shard_bytes
+    elements = shard_bytes // model.state_dtype.itemsize
     wires = {x.local_physical_qubit for x in boundary}
     axes = tuple(
         model.local_bits + bits - 1 - x.sharded_physical_qubit for x in boundary
@@ -174,12 +177,11 @@ def boundary_transport(
             )
 
             dynamic_int8 = False
-            if configured_dynamic_int8():
+            if configured_dynamic_int8() and model.state_dtype == torch.complex64:
                 block_size = configured_dynamic_int8_block_size()
-                elements = shard_bytes // 8
                 dynamic_int8 = elements % (16 * block_size) == 0
             if dynamic_int8:
-                num_blocks = (shard_bytes // 8) // block_size
+                num_blocks = elements // block_size
                 sent_per_peer = shard_bytes // 64 + (4 * num_blocks) // 16
                 sent = 15 * sent_per_peer
                 inter = 8 * sent_per_peer
@@ -187,13 +189,13 @@ def boundary_transport(
                 launches = 2
                 path = "hierarchical-direct4-int8"
             else:
-                cross_dtype = configured_cross_dtype()
+                cross_dtype = configured_cross_dtype(model.state_dtype)
                 bytes_per_complex = (
                     cross_dtype.itemsize
                     if cross_dtype.is_complex
                     else 2 * cross_dtype.itemsize
                 )
-                sent_per_peer = shard_bytes // 16 * bytes_per_complex // 8
+                sent_per_peer = (elements // 16) * bytes_per_complex
                 sent = 15 * sent_per_peer
                 inter = 8 * sent_per_peer
                 intra_transfer = 7 * sent_per_peer
@@ -207,11 +209,13 @@ def boundary_transport(
             )
 
             dynamic_int8 = False
-            if configured_dynamic_int8() and get_bool(
-                "FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True
+            half_elements = elements // 2
+            if (
+                configured_dynamic_int8()
+                and model.state_dtype == torch.complex64
+                and get_bool("FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True)
             ):
                 block_size = configured_dynamic_int8_block_size()
-                half_elements = shard_bytes // 16
                 dynamic_int8 = half_elements % (8 * block_size) == 0
             if dynamic_int8:
                 scale_bytes = 4 * (half_elements // block_size)
@@ -230,14 +234,14 @@ def boundary_transport(
             else:
                 from ..communication.hierarchical import configured_cross_dtype
 
-                cross_dtype = configured_cross_dtype()
+                cross_dtype = configured_cross_dtype(model.state_dtype)
                 bytes_per_complex = (
                     cross_dtype.itemsize
                     if cross_dtype.is_complex
                     else 2 * cross_dtype.itemsize
                 )
                 intra_transfer = 7 * shard_bytes // 8
-                inter = shard_bytes // 16 * bytes_per_complex
+                inter = half_elements * bytes_per_complex
                 sent = intra_transfer + inter
                 launches = 2
                 path = "hierarchical"

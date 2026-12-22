@@ -145,26 +145,182 @@ def test_fusion_barriers():
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world", [8, 16])
 @pytest.mark.parametrize("paths", [1, 2, 4, 8, 16])
-def test_shard_writer(world, paths):
+@pytest.mark.parametrize(
+    "dtype,rtol,atol",
+    [(torch.complex64, 1e-5, 4e-6), (torch.complex128, 2e-12, 2e-14)],
+)
+def test_shard_writer(world, paths, dtype, rtol, atol):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         write_product,
     )
 
     m, n = 64, 2048
     rank = world - 1
-    storage = torch.randn(paths * (m + n), device="cuda", dtype=torch.float32)
+    factor_dtype = torch.float64 if dtype == torch.complex128 else torch.float32
+    storage = torch.randn(paths * (m + n), device="cuda", dtype=factor_dtype)
     left = storage[: paths * m].reshape(paths, m)
     right = storage[paths * m :].reshape(paths, n)[:, rank::world]
-    expected = (left.double().T @ right.double()).float()
+    expected = (left.double().T @ right.double()).to(factor_dtype)
     for vector in (True, False):
         out = torch.full(
-            (1, m * n // world), complex(1, 2), device="cuda", dtype=torch.complex64
+            (1, m * n // world), complex(1, 2), device="cuda", dtype=dtype
         )
         write_product(storage, out, rank, m, n, world, paths, vector)
         torch.testing.assert_close(
-            out.real.view_as(expected), expected, atol=4e-6, rtol=1e-5
+            out.real.view_as(expected), expected, atol=atol, rtol=rtol
         )
         assert torch.count_nonzero(out.imag) == 0
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("crossings", [0, 1, 4])
+@pytest.mark.parametrize("full", [False, True])
+def test_fp64_product_gpu(crossings, full):
+    from flagquantum.runtime.executors.statevector.sharding.execution.product_graph import (
+        execute_product,
+    )
+
+    circuit = fq.Circuit(20, dtype=torch.complex128)
+    for w in range(20):
+        circuit.ry(w, (w + 1) / 9)
+    for w in range(2, 7):
+        circuit.cx(w, w + 1)
+    circuit.cx(2, 5)
+    circuit.cx(18, 12)
+    for i in range(crossings):
+        a, b = i, 19 - i
+        circuit.cx(a, b) if i % 2 else circuit.cx(b, a)
+        circuit.ry(a, -0.31)
+        circuit.ry(b, 0.41)
+    ir = circuit.to_ir()
+    plan = _choose(20, tuple(g.wires for g in ir.instructions))
+    assert plan.paths == 2**crossings
+    matrices = []
+    for g in ir.instructions:
+        if g.name == "ry":
+            t = torch.tensor(g.params["theta"] / 2, dtype=torch.float64)
+            c, s = t.cos(), t.sin()
+            matrices.append(
+                torch.tensor(
+                    [[c, -s], [s, c]], device="cuda", dtype=torch.float64
+                )
+            )
+        else:
+            matrices.append(None)
+    sweep = SimpleNamespace(
+        ir=ir,
+        matrices=matrices,
+        product_plan=plan,
+        world_size=16,
+        layers=SimpleNamespace(
+            chain_coefficients=None,
+            factor_graph=None,
+            factor_capture_attempted=False,
+            cut_destination=None,
+            cut_replays=0,
+        ),
+        full_cut=full,
+        cut_runs=fuse_steps(plan.steps),
+        cut_graph=False,
+        cut_vector_write=True,
+        pair_layers=False,
+        shard_state=SimpleNamespace(),
+    )
+    shards = []
+    for rank in range(16):
+        sweep.rank = rank
+        sweep.shard_state.amplitudes = torch.empty(
+            (1, 65536), device="cuda", dtype=torch.complex128
+        )
+        execute_product(sweep)
+        shards.append(sweep.shard_state.amplitudes)
+    restored = torch.cat(shards).T.contiguous().flatten().cpu()
+    reference = circuit.state(refresh=True).flatten().cpu()
+    torch.testing.assert_close(restored, reference, rtol=2e-12, atol=2e-14)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_fp64_full_graph_rebinds_output_pointer():
+    """Captured native-FP64 writers must honor each fresh complex128 target."""
+    from flagquantum.runtime.executors.statevector.sharding.execution.product_graph import (
+        execute_product,
+    )
+
+    circuit = fq.Circuit(20, dtype=torch.complex128)
+    for w in range(20):
+        circuit.ry(w, (w + 1) / 9)
+    for w in range(2, 7):
+        circuit.cx(w, w + 1)
+    circuit.cx(2, 5)
+    circuit.cx(18, 12)
+    circuit.cx(19, 1)
+    circuit.ry(1, -0.31)
+    circuit.ry(19, 0.41)
+    ir = circuit.to_ir()
+    plan = _choose(20, tuple(g.wires for g in ir.instructions))
+    assert plan.paths == 2
+    matrices = []
+    for gate in ir.instructions:
+        if gate.name == "ry":
+            angle = torch.tensor(gate.params["theta"] / 2, dtype=torch.float64)
+            co, si = angle.cos(), angle.sin()
+            matrices.append(
+                torch.tensor(
+                    [[co, -si], [si, co]], device="cuda", dtype=torch.float64
+                )
+            )
+        else:
+            matrices.append(None)
+
+    def make_sweep(graph):
+        return SimpleNamespace(
+            ir=ir,
+            matrices=matrices,
+            product_plan=plan,
+            world_size=16,
+            layers=SimpleNamespace(
+                chain_coefficients=None,
+                factor_graph=None,
+                factor_capture_attempted=False,
+                factor_warmed=False,
+                cut_destination=None,
+                cut_replays=0,
+            ),
+            full_cut=True,
+            cut_runs=fuse_steps(plan.steps),
+            cut_graph=graph,
+            cut_vector_write=True,
+            pair_layers=False,
+            rank=0,
+            shard_state=SimpleNamespace(),
+        )
+
+    reference_sweep = make_sweep(False)
+    reference_sweep.shard_state.amplitudes = torch.empty(
+        (1, 65536), device="cuda", dtype=torch.complex128
+    )
+    execute_product(reference_sweep)
+    reference = reference_sweep.shard_state.amplitudes.clone()
+
+    sweep = make_sweep(True)
+    sweep.shard_state.amplitudes = torch.empty(
+        (1, 65536), device="cuda", dtype=torch.complex128
+    )
+    execute_product(sweep)
+    assert sweep.layers.factor_graph is None
+    execute_product(sweep)
+    assert sweep.layers.factor_graph is not None
+    torch.testing.assert_close(
+        sweep.shard_state.amplitudes, reference, rtol=0, atol=0
+    )
+    for _ in range(3):
+        sweep.shard_state.amplitudes = torch.empty(
+            (1, 65536), device="cuda", dtype=torch.complex128
+        )
+        execute_product(sweep)
+        torch.testing.assert_close(
+            sweep.shard_state.amplitudes, reference, rtol=0, atol=0
+        )
 
 
 def test_product_snapshot_invalidation():
@@ -227,7 +383,11 @@ def test_initial_product_fusion(n):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("n", [24, 25, 28, 29])
-def test_product_initialization_cuda(n):
+@pytest.mark.parametrize(
+    "dtype,rtol,atol",
+    [(torch.complex64, 1e-5, 1e-6), (torch.complex128, 2e-12, 2e-14)],
+)
+def test_product_initialization_cuda(n, dtype, rtol, atol):
     from flagquantum.runtime.executors.statevector.sharding.execution.auto_cut import (
         product_prefix,
     )
@@ -235,7 +395,7 @@ def test_product_initialization_cuda(n):
         _factors,
     )
 
-    circuit = fq.Circuit(n)
+    circuit = fq.Circuit(n, dtype=dtype)
     for w in range(n):
         circuit.ry(w, -0.3 * w)
     for i in range(n - 1):
@@ -243,12 +403,13 @@ def test_product_initialization_cuda(n):
     plan = select(circuit.to_ir())
     runs = fuse_steps(plan.steps)
     optimized = product_prefix(runs, plan.split, n - plan.split)
-    angles = torch.arange(n, device="cuda", dtype=torch.float32) * -0.15
+    factor_dtype = torch.float64 if dtype == torch.complex128 else torch.float32
+    angles = torch.arange(n, device="cuda", dtype=factor_dtype) * -0.15
     c, s = angles.cos(), angles.sin()
     mat = torch.stack((c, -s, s, c), dim=1)
     args = (mat, plan.paths, 1 << plan.split, 1 << (n - plan.split))
     torch.testing.assert_close(
-        _factors(optimized, *args), _factors(runs, *args), rtol=1e-5, atol=1e-6
+        _factors(optimized, *args), _factors(runs, *args), rtol=rtol, atol=atol
     )
 
 

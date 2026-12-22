@@ -48,9 +48,15 @@ def exchange_buffers(
 
 
 def literal_matrices(
-    instructions: tuple[Instruction, ...], device: torch.device
+    instructions: tuple[Instruction, ...],
+    device: torch.device,
+    *,
+    dtype: torch.dtype = torch.complex64,
 ) -> tuple[torch.Tensor, ...]:
     """Build each family of scalar rotations with one batched operator call."""
+    if dtype not in (torch.complex64, torch.complex128):
+        raise ValueError("literal matrix dtype must be complex64 or complex128")
+    real_dtype = torch.float64 if dtype == torch.complex128 else torch.float32
     if _PARAMETER_BATCH_WINDOW.get() is not None:
         return ()
     groups: dict[tuple[str, str], list[int]] = {}
@@ -70,13 +76,11 @@ def literal_matrices(
             continue
         angles = torch.tensor(
             [instructions[i].params[key] for i in indices],
-            dtype=torch.float32,
+            dtype=real_dtype,
             device=device,
         )
         entry = replace(instructions[indices[0]], params={key: angles})
-        batch = gate_matrix(
-            entry, bsz=len(indices), device=device, dtype=torch.complex64
-        )
+        batch = gate_matrix(entry, bsz=len(indices), device=device, dtype=dtype)
         matrices.update(zip(indices, batch.contiguous().unbind(), strict=True))
     if not matrices:
         return ()
@@ -96,7 +100,7 @@ def literal_matrices(
         if fixed and cx is not None:
             matrices[i] = cx
         else:
-            matrices[i] = _instruction_matrix(g, device=device, dtype=torch.complex64)
+            matrices[i] = _instruction_matrix(g, device=device, dtype=dtype)
             if fixed:
                 cx = matrices[i]
     return tuple(matrices[i] for i in range(len(instructions)))
@@ -218,6 +222,8 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     from flagquantum.simulation.statevector.triton.sharding import replay_identity
 
     from ..communication.hierarchical import (
+        configured_cross_dtype,
+        configured_cross_scale,
         configured_dynamic_int8,
         configured_dynamic_int8_block_size,
     )
@@ -228,12 +234,17 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     if identity is None:
         return None
     directory, context = identity
+    state_dtype = sweep.shard_state.amplitudes.dtype
+    configured = configured_cross_dtype(state_dtype)
+    cross_dtype = str(configured).removeprefix("torch.")
+    cross_scale = str(configured_cross_scale(configured))
     return (
         directory,
         context,
         cuda_current_stream(device),
         sweep.rank,
         sweep.partition_width,
+        state_dtype,
         sweep.layer_options,
         sweep._local_1q,
         sweep._local_cx,
@@ -252,20 +263,8 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
         get_bool("FQ_STATEVECTOR_HIERARCHICAL_PIPELINE", True),
         get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False),
         get_bool("FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True),
-        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
-        .strip()
-        .lower(),
-        os.getenv(
-            "FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE",
-            (
-                "1.0"
-                if os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
-                .strip()
-                .lower()
-                == "complex64"
-                else "1024.0"
-            ),
-        ).strip(),
+        cross_dtype,
+        cross_scale,
         configured_dynamic_int8(),
         str(configured_dynamic_int8_block_size()),
         os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8").strip().lower(),

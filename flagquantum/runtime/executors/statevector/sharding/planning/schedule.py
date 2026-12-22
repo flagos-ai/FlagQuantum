@@ -6,6 +6,8 @@ from dataclasses import replace
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
+import torch
+
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR, Instruction
     from flagquantum.simulation.statevector.triton.cut import _Frontier
@@ -149,7 +151,7 @@ def rebalance(
     if not left or not right:
         return ir, plan
     local = ir.n_wires - 1
-    model = ShardCost(local)
+    model = ShardCost(local, state_dtype=getattr(torch, ir.dtype))
 
     def cost(
         gates: tuple[Instruction, ...], mapping: tuple[int, ...]

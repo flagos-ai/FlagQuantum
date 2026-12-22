@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import torch
+
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.core.operators.schema import get_operator_schema
 from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
@@ -89,7 +91,7 @@ def select_forward_layout(
         return placed, order, None
 
     model = (
-        ShardCost(ir.n_wires - 1)
+        ShardCost(ir.n_wires - 1, state_dtype=getattr(torch, ir.dtype))
         if get_bool("FQ_STATEVECTOR_SHARD_COST", True)
         else None
     )
