@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import cmath
 from collections.abc import Callable
 
 import torch
@@ -192,22 +193,55 @@ def mps_svd_fallback_stats() -> dict[str, int]:
     return dict(_SVD_FALLBACK_STATS)
 
 
+def _recover_cpu_qr(
+    matrix: torch.Tensor, q: torch.Tensor, r: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Retry only failed complex64 CPU factorizations, preserving healthy gauges."""
+    # Nonfinite components propagate through addition. An overflowing sum
+    # of finite entries is only a reason to inspect the individual factors.
+    if cmath.isfinite(q.sum().item()) and cmath.isfinite(r.sum().item()):
+        return q, r
+    bad = ~(torch.isfinite(q).all(dim=(-2, -1)) & torch.isfinite(r).all(dim=(-2, -1)))
+    if not bool(bad.any()):
+        return q, r
+    failed = matrix[bad]
+    if not bool(torch.isfinite(failed).all()):
+        raise RuntimeError("MPS CPU QR received non-finite input")
+    wide_q, wide_r = torch.linalg.qr(failed.to(torch.complex128), mode="reduced")
+    new_q, new_r = wide_q.to(matrix.dtype), wide_r.to(matrix.dtype)
+    if not bool(torch.isfinite(new_q).all() & torch.isfinite(new_r).all()):
+        raise RuntimeError(
+            "MPS CPU QR returned non-finite factors after complex128 retry"
+        )
+    q[bad] = new_q
+    r[bad] = new_r
+    return q, r
+
+
 def _pair_qr(
     matrix: torch.Tensor, *, allow_triton: bool = False
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Recover nonfinite CUDA batched QR factors in exact two-site splits."""
+    """Recover nonfinite QR factors in exact two-site splits."""
     if allow_triton:
         factors = _try_pair_qr(matrix)
         if factors is not None:
             return factors
-    # Single matrices use a different solver path. Keep them and CPU splits
-    # free of device synchronization.
+    # Keep the single-matrix CUDA path free of device synchronization.
     if (
         not _is_cuda_tensor(matrix)
         or matrix.dtype != torch.complex64
         or matrix.numel() <= matrix.shape[-2] * matrix.shape[-1]
     ):
         q, r = torch.linalg.qr(matrix, mode="reduced")
+        # The eager recovery check reads host scalars. Keep transformed
+        # and compiled execution on the original tensor-only QR path.
+        if (
+            matrix.device.type == "cpu"
+            and matrix.dtype == torch.complex64
+            and not torch.compiler.is_compiling()
+            and not torch._C._are_functorch_transforms_active()
+        ):
+            return _recover_cpu_qr(matrix, q, r)
         return q, r
 
     # Reading a device flag is illegal while capturing a CUDA graph.
