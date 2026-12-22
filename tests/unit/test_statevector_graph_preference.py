@@ -153,9 +153,7 @@ def test_auto_cut_accepts_native_complex64_and_complex128(
     circuit.cx(0, 23)
     monkeypatch.setenv("FQ_STATEVECTOR_AUTO_CUT", "1")
     monkeypatch.setattr(sweep.product, "_ket_checkpoint_mode", lambda: "none")
-    monkeypatch.setattr(
-        sweep.product, "preparation_key", lambda *args, **kwargs: None
-    )
+    monkeypatch.setattr(sweep.product, "preparation_key", lambda *args, **kwargs: None)
     obj = SimpleNamespace(
         auto_layout=True,
         dtype=dtype,

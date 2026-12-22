@@ -46,6 +46,18 @@ class _Recent(local):
 recent = _Recent()
 
 
+def cached_ir(circuit_or_ir: object) -> CircuitIR | None:
+    """Recover a validated immutable IR from the current preparation only."""
+    if not get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", False):
+        return None
+    if recent.entry is None:
+        return None
+    snapshot = recent.entry[1].layers.cut_snapshot
+    if snapshot is None:
+        return None
+    return snapshot.validated_structure(circuit_or_ir)
+
+
 def static_program_key(ir: CircuitIR) -> tuple[object, ...] | None:
     """Key only literal gates. Mutable tensor values must be read on each run."""
     if ir.observables or ir.measurements or len(ir.instructions) > 4096:
@@ -99,6 +111,7 @@ def preparation_key(
         configured_dynamic_int8,
         configured_dynamic_int8_block_size,
     )
+
     configured = configured_cross_dtype(dtype)
     cross_dtype = str(configured).removeprefix("torch.")
     cross_scale = str(configured_cross_scale(configured))

@@ -162,14 +162,10 @@ def test_fp64_complex_write(indirect, compact):
     )
 
     m, n, world, paths, rank = 64, 1024, 8, 4, 5
-    storage = torch.randn(
-        (paths * (m + n), 2), device="cuda", dtype=torch.float64
-    )
+    storage = torch.randn((paths * (m + n), 2), device="cuda", dtype=torch.float64)
     left = torch.view_as_complex(storage[: paths * m]).view(paths, m)
     right = torch.view_as_complex(storage[paths * m :]).view(paths, n)
-    expected = torch.empty(
-        (1, m * n // world), device="cuda", dtype=torch.complex128
-    )
+    expected = torch.empty((1, m * n // world), device="cuda", dtype=torch.complex128)
     write(storage, expected, rank, m, n, world, paths, None, compact=compact)
     actual = torch.empty_like(expected)
     slot = (
@@ -188,9 +184,7 @@ def test_fp64_complex_write(indirect, compact):
         slot,
         compact=compact,
     )
-    reference = torch.zeros(
-        (1, m * n // world), device="cuda", dtype=torch.complex128
-    )
+    reference = torch.zeros((1, m * n // world), device="cuda", dtype=torch.complex128)
     for p in range(paths):
         reference += torch.outer(left[p], right[p, rank::world]).reshape(1, -1)
     torch.testing.assert_close(actual, reference, rtol=2e-12, atol=2e-14)

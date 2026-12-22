@@ -212,9 +212,7 @@ def _stage(
                     # First stage has just one parent. Build its requested
                     # entries in registers after undoing this stage's CXs.
                     init = initial0 if side == 0 else initial1
-                    v = _seed(
-                        x_ptr + 4 * side * left, j, init, bits, fp64=fp64
-                    )
+                    v = _seed(x_ptr + 4 * side * left, j, init, bits, fp64=fp64)
                 else:
                     v = tl.load(x_ptr + base + (parent << bits) + j)
                 value = tl.where((op > 0) & (((idx & op) != 0) != child), 0.0, v)

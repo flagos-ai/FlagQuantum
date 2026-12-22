@@ -108,15 +108,11 @@ def test_real_chain_kernels(pattern, dtype, rtol, atol):
     matrices = []
     for g in c.to_ir().instructions:
         if g.name == "ry":
-            factor_dtype = (
-                torch.float64 if dtype == torch.complex128 else torch.float32
-            )
+            factor_dtype = torch.float64 if dtype == torch.complex128 else torch.float32
             t = torch.tensor(g.params["theta"] / 2, dtype=factor_dtype)
             co, si = t.cos(), t.sin()
             matrices.append(
-                torch.tensor(
-                    [[co, -si], [si, co]], device="cuda", dtype=factor_dtype
-                )
+                torch.tensor([[co, -si], [si, co]], device="cuda", dtype=factor_dtype)
             )
         else:
             matrices.append(None)

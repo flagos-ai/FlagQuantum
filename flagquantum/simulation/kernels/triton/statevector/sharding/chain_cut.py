@@ -335,11 +335,7 @@ def _write_short(
     offset = row[:, None] * (n // world) + col[None, :]
     if fp64:
         pair = tl.join(value, tl.zeros((rows, 64), tl.float64))
-        pointers = (
-            out_ptr
-            + offset[:, :, None] * 2
-            + tl.arange(0, 2)[None, None, :]
-        )
+        pointers = out_ptr + offset[:, :, None] * 2 + tl.arange(0, 2)[None, None, :]
         if streaming:
             tl.store(pointers, pair, cache_modifier=".cs")
         else:
@@ -462,11 +458,7 @@ def write_product(
     if tail:
         if slot is None:
             assert state is not None
-            out = (
-                torch.view_as_real(state)
-                if fp64
-                else state.view(torch.int64)
-            )
+            out = torch.view_as_real(state) if fp64 else state.view(torch.int64)
         else:
             out = slot
         y = storage[m * paths :].view(paths, n)[:, rank::world].contiguous()
@@ -496,11 +488,7 @@ def write_product(
     if vector and paths <= 4:
         if slot is None:
             assert state is not None
-            out = (
-                torch.view_as_real(state)
-                if fp64
-                else state.view(torch.int64)
-            )
+            out = torch.view_as_real(state) if fp64 else state.view(torch.int64)
         else:
             out = slot
         if (

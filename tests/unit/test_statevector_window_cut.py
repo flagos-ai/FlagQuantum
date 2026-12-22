@@ -106,9 +106,7 @@ def test_window_random_rings(seed, crossings, world, dtype, atol):
             half = torch.tensor(angle / 2, dtype=factor_dtype)
             co, si = float(half.cos()), float(half.sin())
             matrices.append(
-                torch.tensor(
-                    [[co, -si], [si, co]], device="cuda", dtype=factor_dtype
-                )
+                torch.tensor([[co, -si], [si, co]], device="cuda", dtype=factor_dtype)
             )
         for group in groups:
             rng.shuffle(group)
@@ -131,9 +129,7 @@ def test_window_random_rings(seed, crossings, world, dtype, atol):
         cut_runs=fuse_steps(plan.steps),
         shard_state=SimpleNamespace(),
     )
-    shards = torch.empty(
-        (world, (1 << 24) // world), device="cuda", dtype=dtype
-    )
+    shards = torch.empty((world, (1 << 24) // world), device="cuda", dtype=dtype)
     for rank in range(world):
         sweep.rank = rank
         sweep.shard_state.amplitudes = shards[rank : rank + 1]

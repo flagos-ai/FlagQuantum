@@ -162,9 +162,7 @@ def test_shard_writer(world, paths, dtype, rtol, atol):
     right = storage[paths * m :].reshape(paths, n)[:, rank::world]
     expected = (left.double().T @ right.double()).to(factor_dtype)
     for vector in (True, False):
-        out = torch.full(
-            (1, m * n // world), complex(1, 2), device="cuda", dtype=dtype
-        )
+        out = torch.full((1, m * n // world), complex(1, 2), device="cuda", dtype=dtype)
         write_product(storage, out, rank, m, n, world, paths, vector)
         torch.testing.assert_close(
             out.real.view_as(expected), expected, atol=atol, rtol=rtol
@@ -201,9 +199,7 @@ def test_fp64_product_gpu(crossings, full):
             t = torch.tensor(g.params["theta"] / 2, dtype=torch.float64)
             c, s = t.cos(), t.sin()
             matrices.append(
-                torch.tensor(
-                    [[c, -s], [s, c]], device="cuda", dtype=torch.float64
-                )
+                torch.tensor([[c, -s], [s, c]], device="cuda", dtype=torch.float64)
             )
         else:
             matrices.append(None)
@@ -265,9 +261,7 @@ def test_fp64_full_graph_rebinds_output_pointer():
             angle = torch.tensor(gate.params["theta"] / 2, dtype=torch.float64)
             co, si = angle.cos(), angle.sin()
             matrices.append(
-                torch.tensor(
-                    [[co, -si], [si, co]], device="cuda", dtype=torch.float64
-                )
+                torch.tensor([[co, -si], [si, co]], device="cuda", dtype=torch.float64)
             )
         else:
             matrices.append(None)
@@ -310,9 +304,7 @@ def test_fp64_full_graph_rebinds_output_pointer():
     assert sweep.layers.factor_graph is None
     execute_product(sweep)
     assert sweep.layers.factor_graph is not None
-    torch.testing.assert_close(
-        sweep.shard_state.amplitudes, reference, rtol=0, atol=0
-    )
+    torch.testing.assert_close(sweep.shard_state.amplitudes, reference, rtol=0, atol=0)
     for _ in range(3):
         sweep.shard_state.amplitudes = torch.empty(
             (1, 65536), device="cuda", dtype=torch.complex128

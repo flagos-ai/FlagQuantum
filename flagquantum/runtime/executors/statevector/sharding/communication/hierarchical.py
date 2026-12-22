@@ -599,9 +599,7 @@ def _post_cross_node(
     if (send_scale is None) != (receive_scale is None):
         raise ValueError("cross-node scale buffers must be supplied together")
     send_wire = (
-        torch.view_as_real(send).view(-1)
-        if send.dtype == torch.complex128
-        else send
+        torch.view_as_real(send).view(-1) if send.dtype == torch.complex128 else send
     )
     receive_wire = (
         torch.view_as_real(receive).view(-1)

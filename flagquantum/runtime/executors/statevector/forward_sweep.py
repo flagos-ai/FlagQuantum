@@ -77,7 +77,7 @@ from .program_cache import remap_instruction_qubits
 from .sharded_fp64 import routes as fp64_routes
 from .sharded_fp64 import try_local as try_fp64
 from .sharding.execution import product
-from .sharding.execution.cache import PreparedForward, recent
+from .sharding.execution.cache import PreparedForward, cached_ir, recent
 from .sharding.execution.layers import (
     LayerCache,
     layer_options,
@@ -164,14 +164,8 @@ class _ShardedForwardSweep:
         self.persistent_wire_layout = bool(persistent_wire_layout)
 
         full_requested = get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", False)
-        cached_ir = None
-        if full_requested and recent.entry is not None:
-            snapshot = recent.entry[1].layers.cut_snapshot
-            if snapshot is not None:
-                cached_ir = snapshot.validated_structure(circuit_or_ir)
-        self.ir = (
-            cached_ir if cached_ir is not None else ensure_circuit_ir(circuit_or_ir)
-        )
+        cached = cached_ir(circuit_or_ir)
+        self.ir = cached if cached is not None else ensure_circuit_ir(circuit_or_ir)
         self.world_size = (
             dist.get_world_size(self.process_group) if dist.is_initialized() else 1
         )
