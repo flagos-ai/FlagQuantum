@@ -133,6 +133,17 @@ def run_mps(
         mps.config, mps._cap_may_bind
     ) and structural_rank_enabled(ir)
     if (
+        os.getenv("FQ_MPS_PRECISE_FORWARD") == "1"
+        and spatial_bucket
+        and getattr(circuit_or_ir, "_inputs", None) is None
+        and mps._structural_rank
+    ):
+        from .precise_forward import precise_forward
+
+        result = precise_forward(mps, tuple(ir))
+        if result is not None:
+            return result
+    if (
         os.getenv("FQ_MPS_PRODUCT_SWAP_RANK") == "1"
         and mps.dtype == torch.complex128
         and max_bond in range(2, 9)

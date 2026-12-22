@@ -478,3 +478,24 @@ whole-circuit shortcuts retain the ordinary path. Set
 `FQ_MPS_EXACT_ROUTE=0` to disable it or `1` to test other devices and
 sizes under the same exactness conditions. The switch does not select
 a distributed layout or affect sharded execution.
+
+## Double working precision for bounded local forwards
+
+Set `FQ_MPS_PRECISE_FORWARD=1`, `FQ_MPS_STRUCTURAL_RANK=1` and
+`FQ_MPS_BALANCED_SVD=1` together to request this experimental path. With
+balanced SVD in auto mode it is available only when the cap may bind.
+The executor accepts single-sample complex64 circuits starting in the zero
+state, with gradients disabled, spatial bucketing enabled, max_bond from
+1 to 16 and zero cutoff. Supported gates are forward adjacent CX, plain
+float RX/RY/RZ and unbound 2×2 complex64 prebuilt matrices on the same
+device. Other programs, inference mode and CUDA graph capture retain the
+ordinary path. Leave FQ_MPS_PRECISE_FORWARD unset to disable it.
+
+Independent sites are grouped by shape and gate type, with a new group
+after a dependency. Gate values are formed at the requested precision.
+Working tensors and contractions stay complex128 until the final conversion.
+CUDA uses batched gesvdj with the normal checked SVD fallback. Equal-shaped
+output sites are disjoint views of a shared allocation. This can retain
+extra memory if one view outlives the rest. Temporary tensors can also
+consume more memory than the standard path. A matching capped trajectory
+can have poor overlap with the untruncated state when the cap is too small.
