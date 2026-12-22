@@ -1,7 +1,14 @@
 """Exact product expansion for short real RY / directional CX chains."""
 
+from __future__ import annotations
 
-def directions(ir):
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from flagquantum.core.ir.circuit import CircuitIR
+
+
+def directions(ir: CircuitIR) -> tuple[bool, ...]:
     """Return one direction per layer or reject the entire program."""
     n = ir.n_wires
     if n not in (24, 26, 28, 30) or ir.measurements or ir.observables:
@@ -12,13 +19,19 @@ def directions(ir):
         return ()
     result = []
     for start in range(0, len(gates), stride):
-        layer = gates[start:start + stride]
+        layer = gates[start : start + stride]
         if any(g.matrix is not None or g.metadata for g in layer):
             return ()
         for wire, g in enumerate(layer[:n]):
             angle = g.params.get("theta")
-            if (g.name != "ry" or g.wires != (wire,) or len(g.params) != 1
-                    or type(angle) not in (int, float) or not abs(angle) <= 1e6):
+            if (
+                g.name != "ry"
+                or g.wires != (wire,)
+                or len(g.params) != 1
+                or type(angle) not in (int, float)
+                or angle is None
+                or not abs(angle) <= 1e6
+            ):
                 return ()
         forward = layer[n].wires == (0, 1)
         for i, g in enumerate(layer[n:]):

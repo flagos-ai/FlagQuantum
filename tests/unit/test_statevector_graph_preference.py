@@ -1,4 +1,5 @@
 """Check automatic chain selection before any CUDA allocation."""
+
 from types import SimpleNamespace
 
 import pytest
@@ -11,7 +12,7 @@ from flagquantum.runtime.executors.statevector.sharding.execution import auto_cu
 pytestmark = pytest.mark.unit
 
 
-class ReachedCache(Exception):
+class ReachedCacheError(Exception):
     """Stop at the first point after route selection."""
 
 
@@ -29,30 +30,45 @@ class ReachedCache(Exception):
         ("grad", "ordinary"),
     ],
 )
-def test_public_graph_preference(monkeypatch, world: int, disabled: str | None, expected: str) -> None:
+def test_public_graph_preference(
+    monkeypatch, world: int, disabled: str | None, expected: str
+) -> None:
     circuit = fq.Circuit(24)
     for wire in range(24):
         circuit.ry(wire, (wire + 1) / 32)
     for wire in range(23):
         circuit.cx(wire, wire + 1)
-    for key in ("CUT_GRAPH", "CUT_FULL_GRAPH", "CUT_FAST_PREP", "AUTO_CUT",
-                "CHAIN_CUT", "AUTO_LAYOUT", "PERSISTENT_WIRE_LAYOUT"):
+    for key in (
+        "CUT_GRAPH",
+        "CUT_FULL_GRAPH",
+        "CUT_FAST_PREP",
+        "AUTO_CUT",
+        "CHAIN_CUT",
+        "AUTO_LAYOUT",
+        "PERSISTENT_WIRE_LAYOUT",
+    ):
         monkeypatch.setenv("FQ_STATEVECTOR_" + key, "0" if disabled == key else "1")
     if disabled == "no_plan":
         monkeypatch.setattr(auto_cut, "select", lambda *args, **kwargs: None)
-    monkeypatch.setattr(sweep, "_ket_checkpoint_mode", lambda: "none")
-    monkeypatch.setattr(sweep, "recent", SimpleNamespace(entry=None))
-    monkeypatch.setattr(sweep, "dist", SimpleNamespace(
-        is_initialized=lambda: True, get_world_size=lambda group: world,
-        get_rank=lambda group: 0, get_backend=lambda group: "nccl",
-    ))
+    monkeypatch.setattr(sweep.product, "_ket_checkpoint_mode", lambda: "none")
+    monkeypatch.setattr(sweep.product, "recent", SimpleNamespace(entry=None))
+    monkeypatch.setattr(
+        sweep,
+        "dist",
+        SimpleNamespace(
+            is_initialized=lambda: True,
+            get_world_size=lambda group: world,
+            get_rank=lambda group: 0,
+            get_backend=lambda group: "nccl",
+        ),
+    )
 
     def stop(*args, **kwargs):
-        raise ReachedCache
+        raise ReachedCacheError
 
-    monkeypatch.setattr(sweep, "preparation_key", stop)
+    monkeypatch.setattr(sweep.product, "preparation_key", stop)
     obj = object.__new__(sweep._ShardedForwardSweep)
-    with torch.set_grad_enabled(disabled == "grad"), pytest.raises(ReachedCache):
+    with torch.set_grad_enabled(disabled == "grad"), pytest.raises(ReachedCacheError):
         obj.__init__(circuit, device=torch.device("cuda", 0), local_world_size=8)
     assert bool(obj.product_plan) == (expected == "product")
     assert bool(obj.chain_directions) == (expected == "chain")

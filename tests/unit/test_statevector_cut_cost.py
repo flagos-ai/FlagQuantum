@@ -1,4 +1,5 @@
 """Check the interval planner against direct, gate-by-gate accounting."""
+
 from types import SimpleNamespace
 
 import pytest
@@ -13,10 +14,16 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.parametrize("wires", [(-1,), (24,), (-1, 0), (24, 0), (0, -1), (0, 24)])
 def test_invalid_endpoint(wires):
-    gate = SimpleNamespace(name="ry" if len(wires) == 1 else "cx", wires=wires,
-                           params={"theta": 0.5} if len(wires) == 1 else {},
-                           matrix=None, metadata={})
-    ir = SimpleNamespace(n_wires=24, instructions=(gate,), measurements=(), observables=())
+    gate = SimpleNamespace(
+        name="ry" if len(wires) == 1 else "cx",
+        wires=wires,
+        params={"theta": 0.5} if len(wires) == 1 else {},
+        matrix=None,
+        metadata={},
+    )
+    ir = SimpleNamespace(
+        n_wires=24, instructions=(gate,), measurements=(), observables=()
+    )
     assert select(ir, wide=True) is None
 
 

@@ -1,4 +1,5 @@
 """Exact product execution and automated split selection."""
+
 from types import SimpleNamespace
 
 import pytest
@@ -42,9 +43,12 @@ def test_limits():
     other.rx(1, 0.2)
     assert select(other.to_ir()) is None
     for angle in (torch.tensor(0.1), float("nan")):
-        gate = SimpleNamespace(name="ry", params={"theta": angle}, metadata={},
-                               matrix=None, wires=(0,))
-        ir = SimpleNamespace(n_wires=26, instructions=(gate,), measurements=(), observables=())
+        gate = SimpleNamespace(
+            name="ry", params={"theta": angle}, metadata={}, matrix=None, wires=(0,)
+        )
+        ir = SimpleNamespace(
+            n_wires=26, instructions=(gate,), measurements=(), observables=()
+        )
         assert select(ir) is None
 
 
@@ -52,7 +56,7 @@ def test_limits():
 @pytest.mark.parametrize("crossings", [0, 1, 2, 4])
 @pytest.mark.parametrize("graph,full", [(False, False), (True, False), (True, True)])
 def test_product_gpu(crossings, graph, full):
-    from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
+    from flagquantum.runtime.executors.statevector.sharding.execution.product_graph import (
         execute_product,
     )
 
@@ -80,11 +84,21 @@ def test_product_gpu(crossings, graph, full):
         else:
             matrices.append(None)
     sweep = SimpleNamespace(
-        ir=ir, matrices=matrices, product_plan=plan, world_size=16,
-        layers=SimpleNamespace(chain_coefficients=None, factor_graph=None,
-                               factor_capture_attempted=False, cut_destination=None, cut_replays=0),
+        ir=ir,
+        matrices=matrices,
+        product_plan=plan,
+        world_size=16,
+        layers=SimpleNamespace(
+            chain_coefficients=None,
+            factor_graph=None,
+            factor_capture_attempted=False,
+            cut_destination=None,
+            cut_replays=0,
+        ),
         full_cut=full,
-        cut_runs=fuse_steps(plan.steps), cut_graph=graph, shard_state=SimpleNamespace(),
+        cut_runs=fuse_steps(plan.steps),
+        cut_graph=graph,
+        shard_state=SimpleNamespace(),
     )
     shards = []
     for rank in range(16):
@@ -94,7 +108,9 @@ def test_product_gpu(crossings, graph, full):
             sweep.layers.factor_graph = None
             sweep.layers.factor_capture_attempted = False
             sweep.layers.factor_warmed = False
-        sweep.shard_state.amplitudes = torch.empty((1, 65536), device="cuda", dtype=torch.complex64)
+        sweep.shard_state.amplitudes = torch.empty(
+            (1, 65536), device="cuda", dtype=torch.complex64
+        )
         execute_product(sweep)
         if full:
             first = sweep.shard_state.amplitudes
@@ -114,10 +130,13 @@ def test_product_gpu(crossings, graph, full):
 
 def test_fusion_barriers():
     steps = (
-        (0, 8, 0, "ry", 0), (0, 4, 0, "ry", 1),
-        (1, 2, 0, "ry", 2), (1, 1, 0, "project", 0),
+        (0, 8, 0, "ry", 0),
+        (0, 4, 0, "ry", 1),
+        (1, 2, 0, "ry", 2),
+        (1, 1, 0, "project", 0),
         (0, 8, 0, "branch", 0),
-        (0, 4, 8, "cx", 0), (0, 2, 4, "cx", 0),
+        (0, 4, 8, "cx", 0),
+        (0, 2, 4, "cx", 0),
         (0, 1, 8, "cx", 0),
     )
     assert [width for _, width in fuse_steps(steps)] == [2, 1, 1, 1, 2, 1]
@@ -134,14 +153,17 @@ def test_shard_writer(world, paths):
     m, n = 64, 2048
     rank = world - 1
     storage = torch.randn(paths * (m + n), device="cuda", dtype=torch.float32)
-    left = storage[:paths * m].reshape(paths, m)
-    right = storage[paths * m:].reshape(paths, n)[:, rank::world]
+    left = storage[: paths * m].reshape(paths, m)
+    right = storage[paths * m :].reshape(paths, n)[:, rank::world]
     expected = (left.double().T @ right.double()).float()
     for vector in (True, False):
-        out = torch.full((1, m * n // world), complex(1, 2),
-                         device="cuda", dtype=torch.complex64)
+        out = torch.full(
+            (1, m * n // world), complex(1, 2), device="cuda", dtype=torch.complex64
+        )
         write_product(storage, out, rank, m, n, world, paths, vector)
-        torch.testing.assert_close(out.real.view_as(expected), expected, atol=4e-6, rtol=1e-5)
+        torch.testing.assert_close(
+            out.real.view_as(expected), expected, atol=4e-6, rtol=1e-5
+        )
         assert torch.count_nonzero(out.imag) == 0
 
 
@@ -225,8 +247,9 @@ def test_product_initialization_cuda(n):
     c, s = angles.cos(), angles.sin()
     mat = torch.stack((c, -s, s, c), dim=1)
     args = (mat, plan.paths, 1 << plan.split, 1 << (n - plan.split))
-    torch.testing.assert_close(_factors(optimized, *args), _factors(runs, *args),
-                               rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(
+        _factors(optimized, *args), _factors(runs, *args), rtol=1e-5, atol=1e-6
+    )
 
 
 def test_bound_snapshot_all_mutable_inputs():
@@ -268,8 +291,12 @@ def test_bound_snapshot_all_mutable_inputs():
 
 
 def test_plain_metadata_identity_and_fallback():
-    from flagquantum.runtime.executors.statevector.sharding.execution.auto_cut import ProductSnapshot
-    from flagquantum.runtime.executors.statevector.sharding.execution.cache import static_program_key
+    from flagquantum.runtime.executors.statevector.sharding.execution.auto_cut import (
+        ProductSnapshot,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.cache import (
+        static_program_key,
+    )
 
     c = fq.Circuit(8)
     c.ry(0, 0.25)
