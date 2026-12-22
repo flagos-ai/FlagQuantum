@@ -23,8 +23,8 @@ from .exact_routing import exact_route, run_exact_route
 from .models import CompiledMPSProgram
 from .one_site_dispatch import _apply_mps_one_site
 from .state import MPSState, _balanced_forward
-from .swap_reports import try_adjacent_run
 from .svd_dispatch import _DOUBLE_JACOBI_SCOPE, _jacobi_dtype_enabled
+from .swap_reports import try_adjacent_run
 from .training_policy import _auto_enabled, _training_mode
 from .training_rotations import _training_rotations
 
@@ -35,6 +35,15 @@ def _cycle_rank_enabled(
     """Respect explicit overrides before consulting the measured A800 policy."""
     if os.getenv("FQ_MPS_CYCLE_RANK", "auto") != "auto":
         return _opt_in_environment_flag("FQ_MPS_CYCLE_RANK")
+    # Avoid growing roundoff-only directions before later capped splits.
+    # The rank-four proof is checked separately against the actual gates.
+    if (
+        device.type == "cpu"
+        and dtype == torch.complex64
+        and svd_driver == "gesvd"
+        and os.getenv("FQ_MPS_PRECISE_FORWARD") == "1"
+    ):
+        return True
     return (
         _jacobi_dtype_enabled(dtype) and svd_driver == "gesvd" and _auto_enabled(device)
     )
@@ -468,7 +477,10 @@ def _apply_spatial_one_sites(
                 gates = torch.stack(
                     [
                         gate_matrix(
-                            instructions[index], bsz=1, device=mps.device, dtype=mps.dtype
+                            instructions[index],
+                            bsz=1,
+                            device=mps.device,
+                            dtype=mps.dtype,
                         )
                         for index in chunk
                     ]
@@ -579,7 +591,8 @@ def run_local_mps(
         and _opt_in_environment_flag("FQ_TRITON_MPS_CONTROLLED")
         and _auto_enabled(mps.device)
         and _opt_in_environment_flag("FQ_MPS_LOCAL_EXPANSION", "1")
-        and torch.cuda.current_stream(mps.device) == torch.cuda.default_stream(mps.device)
+        and torch.cuda.current_stream(mps.device)
+        == torch.cuda.default_stream(mps.device)
     ):
         from .expansion_graph import local_expansion
 
@@ -664,10 +677,9 @@ def run_local_mps(
         and _auto_enabled(mps.device)
         and _opt_in_environment_flag("FQ_MPS_LOCAL_PACK", "1")
     )
-    group_adjacent = (
-        not (expand_controls or product_swaps or inactive)
-        and _group_adjacent_enabled(mps)
-    )
+    group_adjacent = not (
+        expand_controls or product_swaps or inactive
+    ) and _group_adjacent_enabled(mps)
     route = (
         None
         if expand_controls or product_swaps or inactive or packed

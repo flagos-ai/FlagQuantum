@@ -226,3 +226,22 @@ def test_auto_cycle_rechecks_prebuilt_path(monkeypatch: pytest.MonkeyPatch) -> N
     assert run_mps(circuit, max_bond=8).cycle_rank_count == 7
     gates[case.wires][1][0, 1] = 1e-20
     assert run_mps(circuit, max_bond=8).cycle_rank_count == 0
+
+
+@torch.no_grad()
+def test_precise_cpu_auto_closure(monkeypatch):
+    from benchmarks.mps_frozen_inputs import frozen_gates
+
+    case = STRESS[-2]
+    c = fq.Circuit(case.wires, dtype=torch.complex64)
+    for wires, matrix in frozen_gates(case):
+        c.any(*wires, matrix=matrix, name="prebuilt")
+    monkeypatch.setenv("FQ_MPS_PRECISE_FORWARD", "1")
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "auto")
+    monkeypatch.setenv("FQ_MPS_CYCLE_RANK", "auto")
+    state = run_mps(c, max_bond=case.cap)
+    assert state.cycle_rank_count == 7
+    sites = [x[0] for x in state.tensors]
+    assert inner(sites, sites).real == pytest.approx(0.919483841808821, abs=1e-4)
+    monkeypatch.setenv("FQ_MPS_CYCLE_RANK", "0")
+    assert run_mps(c, max_bond=case.cap).cycle_rank_count == 0

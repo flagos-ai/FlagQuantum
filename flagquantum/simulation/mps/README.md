@@ -530,3 +530,25 @@ the chain. Exact zero pivots use orthogonal completion. A failed check
 leaves the original sites intact for serial QR. Set
 `FQ_MPS_WIDTH_TWO_PREFIX=0` to force serial QR. This optimization does
 not change the requested bond cap, the structural proof or gate order.
+
+## Larger exact CX expansions
+
+With spatial batching, `FQ_MPS_PRECISE_FORWARD=1` and
+`FQ_MPS_CONTROLLED_EXPANSION=1`, set `FQ_MPS_WIDE_EXACT=1` to allow
+an exact CX expansion above width 64. This applies to single-sample
+complex64 product-state forwards without gradients or cutoff, outside
+inference mode and graph capture. Gates must be supported local rotations
+or prebuilt single-site matrices and adjacent left-to-right CX gates.
+The caller must allow a sufficient bond cap. For adaptive runs with
+`exact_start=True` and zero error budget, the first pass may allocate
+the proven width within that cap. Check the final budget on fallback.
+
+Each CX doubles the expanded width at its cut. The route admits widths
+through 256 when the site count times the squared maximum width is at most
+2**22. This bounds the complex128 data of one chain to 128 MiB. Layer
+temporaries, retained views and QR workspace can raise peak memory.
+The bound avoids rank truncation and does not bound floating-point drift.
+
+For balanced CPU complex64 forwards using the default gesvd driver,
+`FQ_MPS_PRECISE_FORWARD=1` also enables the proven rank-four diagonal
+cycle closure in auto mode. Set `FQ_MPS_CYCLE_RANK=0` to opt out.

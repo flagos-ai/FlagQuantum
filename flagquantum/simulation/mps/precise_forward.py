@@ -49,6 +49,23 @@ def _eligible(gate: Instruction, device: torch.device, n: int) -> bool:
     )
 
 
+def wide_exact_bound(
+    gates: tuple[Instruction, ...], device: torch.device, n: int, cap: int
+) -> int | None:
+    """Bound one complex128 working chain to 128 MiB, excluding temporaries."""
+    if (
+        cap <= 64
+        or not _opt_in_environment_flag("FQ_MPS_WIDE_EXACT")
+        or not _opt_in_environment_flag("FQ_MPS_CONTROLLED_EXPANSION")
+        or not all(_eligible(g, device, n) for g in gates)
+    ):
+        return None
+    width = controlled_bond_bound(gates, cap, expansion_limit=256)
+    if width is None or n * width**2 > 1 << 22:
+        return None
+    return width
+
+
 def _expand_layer(state: MPSState, gates: tuple[Instruction, ...]) -> None:
     """Expand disjoint CX endpoints together without crossing a dependency."""
     buckets: dict[tuple[bool, torch.Size], list[int]] = {}
@@ -175,7 +192,7 @@ def precise_forward(
         not gates
         or initial.bsz != 1
         or initial.dtype != torch.complex64
-        or initial.config.max_bond not in range(1, 65)
+        or initial.config.max_bond not in range(1, 257)
         or initial.config.cutoff != 0
         or torch.is_grad_enabled()
         or torch.is_inference_mode_enabled()
@@ -185,10 +202,15 @@ def precise_forward(
         or not all(_eligible(g, device, n) for g in gates)
     ):
         return None
-    exact = (
-        _opt_in_environment_flag("FQ_MPS_CONTROLLED_EXPANSION")
-        and controlled_bond_bound(gates, initial.config.max_bond) is not None
-    )
+    if initial.config.max_bond > 64:
+        if wide_exact_bound(gates, device, n, initial.config.max_bond) is None:
+            return None
+        exact = True
+    else:
+        exact = (
+            _opt_in_environment_flag("FQ_MPS_CONTROLLED_EXPANSION")
+            and controlled_bond_bound(gates, initial.config.max_bond) is not None
+        )
     if not exact and (
         initial.config.max_bond > 16
         or not initial._structural_rank

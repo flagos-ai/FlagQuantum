@@ -110,7 +110,11 @@ def controlled_fits(
 
 
 def controlled_bond_bound(
-    instructions: Iterable[Instruction], cap: int, *, local: bool = False
+    instructions: Iterable[Instruction],
+    cap: int,
+    *,
+    local: bool = False,
+    expansion_limit: int = 64,
 ) -> int | None:
     """Return the largest expanded cut width, or None without a fit proof."""
     widths: dict[int, int] = {}
@@ -147,7 +151,7 @@ def controlled_bond_bound(
             return None
         for cut in range(start, end):
             widths[cut] = 2 * widths.get(cut, 1)
-            if widths[cut] > min(cap, 64):
+            if widths[cut] > min(cap, expansion_limit):
                 return None
     if not widths or not _diagonal_matrices(matrices):
         return None

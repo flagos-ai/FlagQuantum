@@ -211,3 +211,46 @@ def test_width_two_rejects_ill_conditioned_metrics_without_mutation():
     state.orthogonalize_left()
     torch.testing.assert_close(state.to_statevector(), expected)
     assert not precise._width_two_prefix(precise.MPSState.zero(32))
+
+
+@torch.no_grad()
+def test_wide_exact_start_and_dense_parity(monkeypatch):
+    from flagquantum.simulation.mps.entrypoints import run_mps_adaptive
+
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    monkeypatch.setenv("FQ_MPS_WIDE_EXACT", "1")
+    c = fq.Circuit(16, dtype=torch.complex64)
+    for layer in range(14):
+        for q in range(16):
+            c.ry(q, 0.2 * (layer - q))
+        for q in range(layer % 2, 15, 2):
+            c.cx(q, q + 1)
+    result = run_mps_adaptive(
+        c, exact_start=True, initial_max_bond=16, max_bond_cap=256
+    )
+    state = result.state
+    assert state.config.max_bond == 128
+    assert state.controlled_expansion_count == 105
+    assert not result.rerun and result.final_plan.budget_satisfied
+    assert not state.truncation_records
+    assert state._canonical_center_valid and state.orthogonality_center == 15
+    torch.testing.assert_close(state.to_statevector(), c.state(), atol=2e-6, rtol=1e-5)
+
+
+def test_wide_exact_bound_guards(monkeypatch):
+    from flagquantum.core.ir.circuit import Instruction
+
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    monkeypatch.setenv("FQ_MPS_WIDE_EXACT", "1")
+    gates = (Instruction("cx", (0, 1)),) * 8
+
+    def bound(n=64, cap=256, ops=gates):
+        return precise.wide_exact_bound(ops, torch.device("cpu"), n, cap)
+
+    assert bound() == 256
+    assert bound(n=65) is None
+    assert bound(cap=255) is None
+    assert bound(cap=512, ops=gates + gates[:1]) is None
+    assert bound(ops=gates + (Instruction("cx", (1, 0)),)) is None
+    monkeypatch.setenv("FQ_MPS_WIDE_EXACT", "0")
+    assert bound() is None

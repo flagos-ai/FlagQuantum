@@ -244,6 +244,22 @@ def run_mps_adaptive(
         bound = None
         if _opt_in_environment_flag("FQ_MPS_CONTROLLED_EXPANSION"):
             bound = controlled_bond_bound(ir, max_bond_cap, local=True)
+        if (
+            bound is None
+            and max_bond_cap > 64
+            and os.getenv("FQ_MPS_PRECISE_FORWARD") == "1"
+            and _opt_in_environment_flag("FQ_MPS_WIDE_EXACT")
+            and _opt_in_environment_flag("FQ_MPS_SPATIAL_BUCKET", "1")
+            and not torch.is_inference_mode_enabled()
+            and getattr(circuit_or_ir, "dtype", dtype) == torch.complex64
+        ):
+            from .precise_forward import wide_exact_bound
+
+            target = torch.device(getattr(circuit_or_ir, "device", device))
+            if target.type == "cpu" or (
+                target.type == "cuda" and not torch.cuda.is_current_stream_capturing()
+            ):
+                bound = wide_exact_bound(tuple(ir), target, ir.n_wires, max_bond_cap)
         # A short or repeatedly touched cut may cost less with ordinary
         # splits. In that case expansion will decline the smaller cap.
         # Forced balanced routing can move both endpoints, unlike the
