@@ -185,6 +185,17 @@ def run_local_mps(
     """Apply one validated IR to an initialized local MPS."""
 
     instructions = tuple(ir)
+    if (
+        spatial_bucket
+        and 10 <= mps.n_qubits <= 64
+        and mps.n_qubits < len(instructions) <= 256
+        and _opt_in_environment_flag("FQ_MPS_PRODUCT_LAYERS")
+        and _auto_enabled(mps.device)
+    ):
+        from .product_layers import try_product_layers
+
+        if try_product_layers(instructions, mps, fuse=fuse_single_qubit):
+            return mps
     # Narrow basis programs can also carry a rank-one storage proof.
     # Leave ordinary narrow rotation and entangling workloads unchanged.
     basis_controls = mps.device.type == "cpu" and (

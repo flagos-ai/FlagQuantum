@@ -99,3 +99,24 @@ operations end the run. Each group shares a gate type and site shape.
 Batches contain at most 128 sites and 65,536 complex input elements.
 Singletons use the scalar path. Output sites are disjoint views, so retaining
 one site can keep its batch allocation alive.
+
+## Product-state layers
+
+Set both `FQ_MPS_AUTO=1` and `FQ_MPS_PRODUCT_LAYERS=1` to try this path on
+an A800 with spatial bucketing. It requires one complex64 product state,
+zero cutoff, 10–64 sites and at most 256 prebuilt gates. Gradients,
+inference mode and graph capture keep the normal route.
+
+The executor tracks the original factor at each wire through exact swaps.
+It can also skip a pair when one input is known to be zero in the
+computational basis and the operator fixes both accessible columns.
+This check requires a remote pair somewhere in the circuit unless every
+pair is a swap. It reads current pair values and initial sites back to the
+host once per attempt. Operators are rechecked even for cached circuits.
+
+After respecting single-wire fusion, each factor must have the same
+positive number of local operations. Otherwise execution continues on
+the ordinary path without updating the state. Successful runs keep rank
+one, count the logical pairs as eager regions and do not perform a split
+or record artificial routing swaps. Site tensors are disjoint views of the
+final batch. Retaining a site may retain the full batch allocation.
