@@ -48,6 +48,8 @@ def test_zero_fallback(monkeypatch, n, bsz, dtype, grad, auto):
 
 
 @torch.no_grad()
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_a800_zero_forward_matches_opt_out(monkeypatch):
     if not torch.cuda.is_available() or not torch.cuda.get_device_name().startswith(
         "NVIDIA A800"

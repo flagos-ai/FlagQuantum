@@ -38,6 +38,7 @@ def test_explicit_local_end(local, compact):
     assert product_graph._rank_local_end(sweep, True) is (local and compact)
 
 
+@pytest.mark.triton
 @pytest.mark.parametrize("world", (8, 16))
 @pytest.mark.parametrize("paths", (4, 16))
 def test_local_end_call(monkeypatch, world, paths):

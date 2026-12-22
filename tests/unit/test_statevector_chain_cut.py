@@ -85,6 +85,8 @@ def test_cx_projector_paths(forward):
 @pytest.mark.parametrize(
     "pattern", [(True,), (False, False), (True, False, True, False)]
 )
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_real_chain_kernels(pattern):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         execute,

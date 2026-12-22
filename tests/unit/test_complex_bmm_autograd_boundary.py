@@ -18,7 +18,9 @@ def bmm_module(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     import sys
 
     triton = ModuleType("triton")
-    triton.jit = lambda function: function
+    triton.jit = lambda function=None, **kwargs: (
+        function if function is not None else lambda value: value
+    )
     language = ModuleType("triton.language")
     triton.language = language
     monkeypatch.setitem(sys.modules, "triton", triton)

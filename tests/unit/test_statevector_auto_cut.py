@@ -55,6 +55,8 @@ def test_limits():
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("crossings", [0, 1, 2, 4])
 @pytest.mark.parametrize("graph,full", [(False, False), (True, False), (True, True)])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_product_gpu(crossings, graph, full):
     from flagquantum.runtime.executors.statevector.sharding.execution.product_graph import (
         execute_product,
@@ -145,6 +147,8 @@ def test_fusion_barriers():
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world", [8, 16])
 @pytest.mark.parametrize("paths", [1, 2, 4, 8, 16])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_shard_writer(world, paths):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         write_product,
@@ -227,6 +231,8 @@ def test_initial_product_fusion(n):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("n", [24, 25, 28, 29])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_product_initialization_cuda(n):
     from flagquantum.runtime.executors.statevector.sharding.execution.auto_cut import (
         product_prefix,

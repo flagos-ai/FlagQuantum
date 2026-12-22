@@ -127,6 +127,7 @@ def test_pair_layers_separates_graph_keys(monkeypatch, world: int) -> None:
     assert keys[0] == keys[2] and keys[0] != keys[1]
 
 
+@pytest.mark.triton
 @pytest.mark.parametrize("paired", (False, True))
 def test_replay_keeps_captured_schedule(monkeypatch, paired: bool) -> None:
     pytest.importorskip("triton")

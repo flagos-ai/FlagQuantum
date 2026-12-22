@@ -44,6 +44,8 @@ def test_complex_rejects_dynamic_rotation():
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("fused", [False, True])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_complex_gpu(reverse, fused):
     from flagquantum.runtime.executors.statevector.sharding.execution.product_graph import (
         execute_product,
@@ -115,6 +117,8 @@ def test_complex_fusion_barriers():
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world,paths", [(8, 1), (16, 2), (8, 4), (16, 4)])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_packed_complex_words(world, paths):
     from flagquantum.simulation.kernels.triton.statevector.sharding.complex_cut import (
         write,
@@ -155,6 +159,8 @@ def test_packed_complex_words(world, paths):
 )
 @pytest.mark.parametrize("world,rank", [(8, 7), (16, 3)])
 @pytest.mark.parametrize("indirect", [False, True])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_compact_columns(paths, complex_path, world, rank, indirect):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         write_product,

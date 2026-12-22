@@ -53,6 +53,8 @@ def test_window_rejects_high_connectivity():
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world,tail,paths", [(8, 4, 8), (16, 4, 64), (16, 7, 256)])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_window_output(world, tail, paths):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         write_product,
@@ -75,6 +77,8 @@ def test_window_output(world, tail, paths):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("seed,crossings,world", [(17, 0, 8), (73, 1, 16), (91, 4, 8)])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_window_random_rings(seed, crossings, world):
     import random
     from types import SimpleNamespace
@@ -152,6 +156,8 @@ def test_window_sector_support(n, world):
 @pytest.mark.parametrize("world", [8, 16])
 @pytest.mark.parametrize("paths", [128, 256])
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_window_sector_sum(world, paths):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         write_product,
