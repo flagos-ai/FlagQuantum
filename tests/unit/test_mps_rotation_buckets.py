@@ -7,6 +7,8 @@ import flagquantum as fq
 from flagquantum.simulation.mps import local, run_mps
 from flagquantum.simulation.mps.state import MPSState
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def widths(monkeypatch):

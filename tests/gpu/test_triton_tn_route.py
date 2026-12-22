@@ -5,6 +5,8 @@ import torch
 
 import flagquantum as fq
 
+pytestmark = [pytest.mark.gpu, pytest.mark.triton]
+
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_triton_tn_execution_and_gradient() -> None:

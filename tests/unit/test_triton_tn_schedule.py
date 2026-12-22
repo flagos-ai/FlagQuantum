@@ -8,6 +8,8 @@ from flagquantum.errors import CapabilityError
 from flagquantum.simulation.tensor_network.local import build_local_tensor_network
 from flagquantum.simulation.tensor_network.triton import execution as tn
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.mark.parametrize("width", [1, 2, 5, 8])
 def test_dynamic_positions_and_axes(
