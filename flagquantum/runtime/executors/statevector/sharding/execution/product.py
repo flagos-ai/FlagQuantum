@@ -26,6 +26,7 @@ def configure(
     enable_wide = get_bool("FQ_STATEVECTOR_WINDOW_CUT", False)
     enable_complex = get_bool("FQ_STATEVECTOR_COMPLEX_CUT", False)
     checked_program = None
+    graph_enabled = False
     fast_cut = get_bool("FQ_STATEVECTOR_CUT_FAST_PREP", True)
     auto_cut = get_bool("FQ_STATEVECTOR_AUTO_CUT", False)
     if (
@@ -38,29 +39,25 @@ def configure(
     ):
         from .chain_cut import directions
 
-        prefer_graph = False
+        graph_enabled = auto_cut and get_bool("FQ_STATEVECTOR_CUT_GRAPH", False)
+        # Resolve the live policy before reusing a previous graph plan.
+        prefer_graph = auto_cut and full_requested and fast_cut and graph_enabled
+        if not require_product_graph and not prefer_graph:
+            self.chain_directions = directions(self.ir)
         snapshot = (
             recent.entry[1].layers.cut_snapshot
             if fast_cut and auto_cut and recent.entry is not None
             else None
         )
         if (
-            snapshot is not None
+            not self.chain_directions
+            and snapshot is not None
             and snapshot.matches(self.ir)
             and (enable_complex or not snapshot.plan.complex_path)
             and (enable_wide or not snapshot.plan.tail)
         ):
             self.product_plan = snapshot.plan
             checked_program = snapshot.program
-        else:
-            prefer_graph = (
-                auto_cut
-                and full_requested
-                and fast_cut
-                and get_bool("FQ_STATEVECTOR_CUT_GRAPH", False)
-            )
-            if not require_product_graph and not prefer_graph:
-                self.chain_directions = directions(self.ir)
         if auto_cut and not self.chain_directions and not self.product_plan:
             from .auto_cut import select
 
@@ -116,11 +113,7 @@ def configure(
         and self.product_plan.paths <= 4
         and get_bool("FQ_STATEVECTOR_CUT_VECTOR_WRITE", True)
     )
-    self.cut_graph = bool(
-        self.product_plan
-        and key is not None
-        and get_bool("FQ_STATEVECTOR_CUT_GRAPH", False)
-    )
+    self.cut_graph = bool(self.product_plan and key is not None and graph_enabled)
     self.cut_fusion = bool(
         self.product_plan and get_bool("FQ_STATEVECTOR_CUT_FUSION", True)
     )
