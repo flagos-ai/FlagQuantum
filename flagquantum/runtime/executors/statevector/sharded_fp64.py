@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.simulation.kernels.catalog import KernelPrecision, KernelRequest
 from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
 
@@ -17,6 +21,9 @@ from .local_gate_dispatch import (
     _triton_local_1q_requested,
     _triton_local_cx_requested,
 )
+
+if TYPE_CHECKING:
+    from .forward_sweep import _ShardedForwardSweep
 
 
 def decisions(shape: tuple[int, int]) -> dict[int, KernelDecision]:
@@ -79,3 +86,39 @@ def apply_local(
     result = launch(state, matrix.unsqueeze(0), *bits)
     evidence.record(decision)
     return result
+
+
+def routes(sweep: _ShardedForwardSweep) -> dict[int, KernelDecision]:
+    state = sweep.shard_state.amplitudes
+    if (
+        sweep.world_size <= 1
+        or not sweep.local_output_in_place
+        or state.device.type != "cuda"
+        or torch.version.cuda is None
+        or torch.is_grad_enabled()
+        or torch.is_autocast_enabled("cuda")
+    ):
+        return {}
+    return decisions((state.shape[0], state.shape[1]))
+
+
+def try_local(
+    sweep: _ShardedForwardSweep, instruction: Instruction, matrix: torch.Tensor
+) -> bool:
+    if sweep._fp64_routes and (len(instruction.wires) == 1 or instruction.name == "cx"):
+        state = sweep.shard_state.amplitudes
+        local_bits = sweep.plan.n_qubits - len(sweep.plan.sharded_qubits)
+        bits = tuple(local_bits - 1 - q for q in instruction.wires)
+        updated = apply_local(
+            state,
+            matrix,
+            bits,
+            sweep._fp64_routes,
+            sweep.kernel_dispatch_evidence,
+        )
+        if updated is not None:
+            sweep.shard_state = replace(sweep.shard_state, amplitudes=updated)
+            sweep.peak_scratch = max(sweep.peak_scratch, state.nbytes)
+            sweep.local_count += 1
+            return True
+    return False

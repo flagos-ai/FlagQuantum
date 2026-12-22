@@ -55,7 +55,6 @@ from ....simulation.statevector.operations import (
     _instruction_matrix,
 )
 from ...distributed.flagos_runtime import current_flagos_device
-from . import sharded_fp64
 from .cx_segment_dispatch import _triton_local_cx_segment_tensor_decision
 from .environment import get_bool
 from .forward_rzz_segment import apply_native_rzz_segment
@@ -75,6 +74,8 @@ from .local_gate_dispatch import (
 )
 from .planning import plan_distributed_statevector
 from .program_cache import remap_instruction_qubits
+from .sharded_fp64 import routes as fp64_routes
+from .sharded_fp64 import try_local as try_fp64
 from .sharding.execution import product
 from .sharding.execution.cache import PreparedForward, recent
 from .sharding.execution.layers import (
@@ -100,6 +101,7 @@ if TYPE_CHECKING:
 class _ShardedForwardSweep:
     """Execute a validated IR, keeping only this rank's shard."""
 
+    _fp64_routes = cached_property(fp64_routes)
     bidirectional: bool
     window_sectors: bool
     wide_rotations: bool
@@ -1134,20 +1136,6 @@ class _ShardedForwardSweep:
             return True
         return False
 
-    @cached_property
-    def _fp64_routes(self) -> dict[int, KernelDecision]:
-        state = self.shard_state.amplitudes
-        if (
-            self.world_size <= 1
-            or not self.local_output_in_place
-            or state.device.type != "cuda"
-            or torch.version.cuda is None
-            or torch.is_grad_enabled()
-            or torch.is_autocast_enabled("cuda")
-        ):
-            return {}
-        return sharded_fp64.decisions((state.shape[0], state.shape[1]))
-
     def _local(
         self,
         index: int,
@@ -1161,26 +1149,8 @@ class _ShardedForwardSweep:
             local_output = (
                 self.shard_state.amplitudes if self.local_output_in_place else None
             )
-            if (
-                self.dtype == torch.complex128
-                and self._fp64_routes
-                and (len(instruction.wires) == 1 or instruction.name == "cx")
-            ):
-                state = self.shard_state.amplitudes
-                local_bits = self.plan.n_qubits - len(self.plan.sharded_qubits)
-                bits = tuple(local_bits - 1 - q for q in instruction.wires)
-                updated = sharded_fp64.apply_local(
-                    state,
-                    matrix,
-                    bits,
-                    self._fp64_routes,
-                    self.kernel_dispatch_evidence,
-                )
-                if updated is not None:
-                    self.shard_state = replace(self.shard_state, amplitudes=updated)
-                    self.peak_scratch = max(self.peak_scratch, state.nbytes)
-                    self.local_count += 1
-                    return True
+            if self.dtype == torch.complex128 and try_fp64(self, instruction, matrix):
+                return True
             cx_decision = self._local_cx if instruction.name == "cx" else None
             if cx_decision is not None:
                 self.kernel_dispatch_evidence.record(cx_decision)
