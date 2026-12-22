@@ -16,7 +16,7 @@ from ..planning.policy import is_matrix_gate
 if TYPE_CHECKING:
     import torch
 
-    from flagquantum.compute.local.pytorch import CUDAGraphReplay
+    from flagquantum.compute.local.pytorch import CUDAEvent, CUDAGraphReplay, CUDAStream
     from flagquantum.core.ir.circuit import Instruction
 
     from ...forward_sweep import _ShardedForwardSweep
@@ -50,6 +50,9 @@ class LayerCache:
     window_sectors: tuple[int, int] | None = None
     cut_destination: torch.Tensor | None = None
     cut_replays: int = 0
+    cut_origin: tuple[CUDAGraphReplay, torch.Tensor, CUDAStream, CUDAEvent] | None = (
+        None
+    )
     factor_graph: CUDAGraphReplay | None = None
     origin_scratch: tuple[torch.Tensor, torch.Tensor] | None = None
     factor_warmed: bool = False

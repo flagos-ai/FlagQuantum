@@ -8,8 +8,11 @@ import torch
 
 from flagquantum.compute.local.pytorch import (
     CUDAGraphReplay,
+    CUDAPlatformRuntime,
+    cuda_current_device,
     cuda_current_stream,
     cuda_stream_context,
+    cuda_stream_is_capturing,
 )
 
 
@@ -29,6 +32,50 @@ def _replay_to(
         slot.fill_(state.data_ptr())
         runner.graph.replay()
     caller.wait_stream(runner.stream)
+
+
+def _replay_full(
+    layers: Any,
+    runner: CUDAGraphReplay,
+    slot: torch.Tensor,
+    state: torch.Tensor,
+) -> None:
+    """Replay on the allocation stream after a synchronized private launch."""
+    if (
+        getattr(layers, "product_policy", None) is None
+        or not state.is_cuda
+        or state.device != slot.device
+        or cuda_current_device() != state.device.index
+        or cuda_stream_is_capturing(state.device)
+    ):
+        layers.cut_origin = None
+        _replay_to(runner, slot, state)
+        return
+
+    caller = cuda_current_stream(state.device)
+    saved = layers.cut_origin
+    if (
+        saved is None
+        or saved[0] is not runner
+        or saved[1] is not slot
+        or saved[2] != caller
+    ):
+        layers.cut_origin = None
+        _replay_to(runner, slot, state)
+        # The caller now waits for all preceding use of the graph workspace.
+        event = CUDAPlatformRuntime().event(state.device)
+        layers.cut_origin = (runner, slot, caller, event)
+        return
+
+    # Only the private capture pool needs a fence. Both the pointer update and
+    # the fresh output allocation are ordered on the caller's stream.
+    completion = saved[3]
+    slot.fill_(state.data_ptr())
+    try:
+        runner.graph.replay()
+    finally:
+        completion.record(caller)
+        runner.stream.wait_event(completion)
 
 
 def execute_product(sweep: Any) -> tuple[int, int]:
@@ -184,7 +231,7 @@ def execute_product(sweep: Any) -> tuple[int, int]:
             slot.fill_(state.data_ptr())
             compute()
         else:
-            _replay_to(runner, slot, state)
+            _replay_full(layers, runner, slot, state)
             layers.cut_replays += 1
         scratch = (
             (m + n) * plan.paths * (2 if plan.complex_path else 1)
