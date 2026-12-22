@@ -29,13 +29,14 @@ _BUILD_EMBEDDED_STIM = os.environ.get("FQ_BUILD_EMBEDDED_STIM") == "1"
 # checkout builds usable in locked development images without Rust.
 _FROM_SDIST = Path(__file__).with_name("PKG-INFO").is_file()
 _RUST_DEFAULT = "1" if _FROM_SDIST else "0"
+_BUILD_TN_RUST = os.environ.get("FQ_BUILD_TN_RUST") == "1"
 _BUILD_RUST_COMPILER = os.environ.get("FQ_BUILD_RUST_COMPILER", _RUST_DEFAULT) == "1"
 # The reference compiler remains available for conformance work, but it is
 # never part of a default source or wheel build.
 _BUILD_UPSTREAM_COMPILER = os.environ.get("FQ_BUILD_UPSTREAM_COMPILER", "0") == "1"
 
 rust_compiler_options: dict[str, Any] = {}
-if _BUILD_RUST_COMPILER or _BUILD_UPSTREAM_COMPILER:
+if _BUILD_RUST_COMPILER or _BUILD_UPSTREAM_COMPILER or _BUILD_TN_RUST:
     try:
         from setuptools_rust import RustExtension
     except ModuleNotFoundError as exc:
@@ -79,6 +80,16 @@ if _BUILD_RUST_COMPILER or _BUILD_UPSTREAM_COMPILER:
                     f"{rust_environment.get(flags, '')} -DMI_HAS_TLS_SLOT=0".strip()
                 )
         rust_extensions = []
+        if _BUILD_TN_RUST:
+            rust_extensions.append(
+                RustExtension(
+                    "flagquantum.simulation.tensor_network.planning._tn_rust",
+                    path="flagquantum/simulation/tensor_network/planning/rust/Cargo.toml",
+                    cargo_manifest_args=["--locked"],
+                    rustc_flags=rustc_flags,
+                    env=rust_environment,
+                )
+            )
         if _BUILD_RUST_COMPILER:
             rust_extensions.append(
                 RustExtension(
@@ -111,6 +122,11 @@ class _BuildPython(build_py):
             if generated.resolve() not in expected:
                 generated.unlink()
         # The wheel staging directory can be reused after a mixed build.
+        if not _BUILD_TN_RUST:
+            planner = Path(self.build_lib) / "flagquantum/simulation/tensor_network/planning"
+            for extension in planner.glob("_tn_rust.*"):
+                if extension.suffix in {".so", ".pyd"}:
+                    extension.unlink()
         compiler = Path(self.build_lib) / "flagquantum/compiler"
         for enabled, name in (
             (_BUILD_RUST_COMPILER, "_rust"),

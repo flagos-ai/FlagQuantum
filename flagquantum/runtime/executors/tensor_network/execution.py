@@ -8,8 +8,9 @@ handled by :mod:`distributed_execution`.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from math import ceil
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ from ....simulation.mps.rank_local import (
 )
 from ....simulation.tensor_network.contraction import (
     _build_slicing_plan,
+    _contract_nodes_with_slicing_plan,
     _slice_nodes,
 )
 from ....simulation.tensor_network.entrypoints import (
@@ -902,12 +904,64 @@ def distributed_tensor_network_expectations(
     )
 
 
+class _ReplicatedTNInputs(torch.autograd.Function):
+    """Sum disjoint slice contributions before backpropagating into gate parameters."""
+
+    @staticmethod
+    def forward(ctx: object, *inputs: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        return inputs
+
+    @staticmethod
+    def backward(ctx: object, *partials: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        gradients = []
+        for partial in partials:
+            gradient = partial.contiguous().clone()
+            dist.all_reduce(gradient, op=dist.ReduceOp.SUM)
+            gradients.append(gradient)
+        return tuple(gradients)
+
+
+def _bind_replicated_inputs(
+    nodes: Sequence[TensorNetworkNode],
+    output_labels: Sequence[int],
+    slicing: TensorNetworkSlicingPlan,
+) -> tuple[TensorNetworkNode, ...]:
+    """Check agreement before ranks enter different slice and gradient loops."""
+    metadata = tuple(
+        (
+            n.name,
+            n.labels,
+            tuple(n.tensor.shape),
+            n.tensor.dtype,
+            n.tensor.requires_grad,
+        )
+        for n in nodes
+    )
+    digest = hashlib.sha256(
+        repr((metadata, output_labels, torch.is_grad_enabled(), slicing)).encode()
+    ).digest()
+    local = torch.tensor(list(digest), dtype=torch.uint8, device=nodes[0].tensor.device)
+    gathered = [torch.empty_like(local) for _ in range(dist.get_world_size())]
+    dist.all_gather(gathered, local)
+    if any(not torch.equal(item, local) for item in gathered):
+        raise ValueError("ranks must use identical tensor metadata and slicing plans")
+    inputs = tuple(n.tensor for n in nodes if n.tensor.requires_grad)
+    if not inputs:
+        return tuple(nodes)
+    bind: Callable[..., tuple[torch.Tensor, ...]] = _ReplicatedTNInputs.apply
+    bound = iter(bind(*inputs))
+    return tuple(
+        replace(n, tensor=next(bound)) if n.tensor.requires_grad else n for n in nodes
+    )
+
+
 def run_distributed_tensor_network(
     circuit_or_ir: Any,
     *,
     world_size: int = 1,
     max_intermediate_size: int | None = None,
     sliced_labels: Sequence[int] | None = None,
+    slicing_plan: TensorNetworkSlicingPlan | None = None,
     distributed_executor: str = "auto",
     backend: str | None = None,
     init_method: str = "env://",
@@ -916,7 +970,18 @@ def run_distributed_tensor_network(
     local_world_size: int | None = None,
     **options: Any,
 ) -> DistributedTensorNetworkState:
-    """Run tensor-network contraction with torch.distributed slice parallelism."""
+    """Execute disjoint slices, optionally reusing a complete contraction path.
+
+    For a supplied plan, every rank must use identical replicated parameters
+    and backpropagate the same loss on the replicated output. Input gradients
+    are summed here and must not be reduced a second time by the caller.
+    """
+    if slicing_plan is not None and (
+        sliced_labels is not None
+        or max_intermediate_size is not None
+        or options.get("max_intermediate_bytes") is not None
+    ):
+        raise ValueError("a supplied slicing_plan owns its labels and memory budget")
 
     backend_policy, context, world_size, placement = _prepare_distributed_context(
         world_size=world_size,
@@ -935,9 +1000,45 @@ def run_distributed_tensor_network(
         device=options.get("device", "cpu"),
         dtype=options.get("dtype"),
     )
-    slicing = plan.slicing_plan(
-        max_intermediate_size=max_intermediate_size, sliced_labels=sliced_labels
-    )
+    nodes = plan.nodes
+    if slicing_plan is None:
+        slicing = plan.slicing_plan(
+            max_intermediate_size=max_intermediate_size, sliced_labels=sliced_labels
+        )
+    else:
+        slicing = slicing_plan
+        if context is not None and context.initialized:
+            nodes = _bind_replicated_inputs(nodes, plan.output_labels, slicing)
+        if slicing.n_slices < world_size:
+            raise ValueError("slicing_plan needs at least one slice per rank")
+        if not slicing.contraction_path:
+            raise ValueError("slicing_plan requires an embedded contraction path")
+        peak = max(step.intermediate_size for step in slicing.contraction_path)
+        if (
+            not slicing.budget_satisfied
+            or (
+                slicing.target_peak_size is not None and peak > slicing.target_peak_size
+            )
+            or (
+                slicing.target_peak_bytes is not None
+                and peak * max(n.tensor.element_size() for n in nodes)
+                > slicing.target_peak_bytes
+            )
+        ):
+            raise ValueError("slicing_plan exceeds its memory budget")
+
+    def contract_tasks(owned: Sequence[DistributedTNSliceTask]) -> torch.Tensor:
+        if slicing_plan is None:
+            return _contract_assigned_tensor_slices(nodes, plan.output_labels, owned)
+        return _contract_nodes_with_slicing_plan(
+            nodes,
+            plan.output_labels,
+            slicing,
+            assigned_values=tuple(
+                tuple(value for _, value in task.assignments) for task in owned
+            ),
+        )
+
     tasks = _execution_slice_tasks(
         slicing,
         world_size=world_size,
@@ -948,9 +1049,7 @@ def run_distributed_tensor_network(
     rank_partial_bytes: Mapping[int, int] = {}
     if context is not None and context.initialized:
         local_tasks = tuple(task for task in tasks if task.owner_rank == context.rank)
-        partial = _contract_assigned_tensor_slices(
-            plan.nodes, plan.output_labels, local_tasks
-        )
+        partial = contract_tasks(local_tasks)
         rank_partial_bytes = _gather_rank_partial_bytes(
             _tensor_nbytes(partial), local_tensor=partial
         )
@@ -963,9 +1062,7 @@ def run_distributed_tensor_network(
         simulated_partial_bytes: dict[int, int] = {}
         for task_rank in range(world_size):
             local_tasks = tuple(task for task in tasks if task.owner_rank == task_rank)
-            partial = _contract_assigned_tensor_slices(
-                plan.nodes, plan.output_labels, local_tasks
-            )
+            partial = contract_tasks(local_tasks)
             simulated_partial_bytes[task_rank] = _tensor_nbytes(partial)
             partials.append(partial)
         rank_partial_bytes = simulated_partial_bytes
@@ -977,6 +1074,10 @@ def run_distributed_tensor_network(
             total = _zero_for_output(plan.nodes, plan.output_labels)
         state_cache = total.reshape(plan.bsz, 2**plan.n_qubits)
         local_simulation = True
+    elif slicing_plan is not None:
+        if world_size != 1:
+            raise RuntimeError("multi-rank plan execution requires a process group")
+        state_cache = contract_tasks(tasks).reshape(plan.bsz, 2**plan.n_qubits)
     local = run_tensor_network(
         circuit_or_ir,
         contraction_strategy="sliced",

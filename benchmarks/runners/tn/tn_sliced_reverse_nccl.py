@@ -377,6 +377,7 @@ def main() -> None:
                     node.tensor.element_size() for node in expectation.nodes
                 )
                 shared_slicing[0] = expectation.cotengra_slicing_plan(
+                    planner_backend="reference",
                     target_peak_elements=target_bytes // int(element_size),
                     max_repeats=int(arguments.cotengra_max_repeats),
                 )

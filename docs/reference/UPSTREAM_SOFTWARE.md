@@ -42,6 +42,32 @@ execution responsibilities belong to FlagQuantum's existing domains.
 Reference-extension execution and native execution are identified separately in
 their evidence. No source-oracle installation is required for native operations.
 
+## cotengra
+
+FlagQuantum's tensor-network implementation adapts code from **cotengra 0.8.3** from
+[jcmgray/cotengra](https://github.com/jcmgray/cotengra/), copyright Johnnie
+Gray and contributors, under Apache-2.0. The complete upstream license is
+preserved at
+[licenses/cotengra-0.8.3-LICENSE.md](licenses/cotengra-0.8.3-LICENSE.md).
+
+The CPU planner under `flagquantum/simulation/tensor_network/planning/`
+adapts path search, hyper-optimization, reusable optimizers, slicing,
+reconfiguration, compressed cost models, multi-configuration trees and
+visualization. The optional PyO3 extension in `planning/rust/` implements
+CPU greedy search, slice scoring and hypergraph distances. The planner
+does not dispatch to `cotengrust`.
+
+Sibling modules `array_interface.py`, `array_examples.py`, `array_ops.py`,
+`array_contractor.py` and `tree_execution.py` adapt equation generation,
+array expressions and numerical contraction. Their array dependencies
+stay outside the planning core. The package README records compatibility
+boundaries and the adapted modules identify source files and modifications.
+
+`cotengra==0.8.3` remains the optional reference backend and the frozen
+oracle for differential parity tests. The native planner intentionally does
+not reproduce cotengra 0.8.3's single-leaf `ContractionTree.slice()` FLOP
+bookkeeping defect; the discrepancy is isolated and documented in tests.
+
 ## Contribution and evidence scope
 
 Contribute through

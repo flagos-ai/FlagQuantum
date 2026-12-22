@@ -56,7 +56,7 @@ def contract_register_tensors(
     Capture register_contraction_groups before explicit simplification and pass
     output_groups here to retain protected outputs that become hyperedges.
     A non-None simplification_atol explicitly enables the source-default width
-    >12 ADCR policy after capturing groups. It requires optional Cotengra and
+    >12 ADCR policy after capturing groups. It uses native width planning and
     accepts support-dependent tolerance/ambient-gradient changes. None retains
     the existing unsimplified path, including arbitrary trainable entries.
     Reuse the existing greedy contraction implementation; do not build a second

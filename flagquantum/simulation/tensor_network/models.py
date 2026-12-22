@@ -231,12 +231,46 @@ class _TensorNetworkPathPlan:
         )
         return steps
 
-    def quality_multistart_path(self) -> tuple[PairContractionStep, ...]:
-        """Return the best deterministic connected-first multi-start path."""
+    def quality_multistart_path(
+        self, *, repeats: int = 4, triton_device: torch.device | None = None
+    ) -> tuple[PairContractionStep, ...]:
+        """Choose among a baseline and seeded greedy paths.
+
+        Pass a CUDA device to batch the final score reductions with Triton.
+        Candidate generation stays on the host. The default uses Python integers.
+        """
 
         from .path_search import _contract_nodes_quality_multistart
 
-        return _contract_nodes_quality_multistart(self.nodes, self.output_labels)
+        return _contract_nodes_quality_multistart(
+            self.nodes, self.output_labels, repeats=repeats, triton_device=triton_device
+        )
+
+    def device_multistart_path(
+        self,
+        *,
+        device: torch.device,
+        repeats: int = 128,
+        seed: int = 0,
+        max_time: float | None = None,
+    ) -> tuple[PairContractionStep, ...]:
+        """Search binary networks of up to 128 nodes with device-native random trials.
+
+        Requires CUDA and Triton. The device RNG differs from Python's RNG.
+        Only the selected path is reconstructed as host step records.
+        max_time is a soft deadline in seconds checked after each batch.
+        repeats caps random trials regardless of the deadline.
+        """
+        from .device_search import search_device_trials
+
+        return search_device_trials(
+            self.nodes,
+            self.output_labels,
+            device=device,
+            repeats=repeats,
+            seed=seed,
+            max_time=max_time,
+        ).steps
 
     def quality_reconfigured_path(self) -> tuple[PairContractionStep, ...]:
         """Return a multi-start path with bounded exact subtree replacement."""
@@ -327,12 +361,18 @@ class _TensorNetworkPathPlan:
         target_peak_elements: int,
         max_repeats: int = 16,
         minimize: str = "write",
-        parallel: bool | str = False,
-        methods: Sequence[str] | None = None,
+        parallel: bool | int | str = False,
+        methods: Sequence[str] | str | None = None,
         seed: int = 0,
         target_slices: int | None = None,
+        planner_backend: str | None = None,
     ) -> TensorNetworkSlicingPlan:
-        """Jointly plan contraction and slicing with optional cotengra."""
+        """Plan contraction and slicing using native greedy search by default.
+
+        Omit methods for internal-only slicing. Select a greedy-family method
+        list for hyperparameter trials. Use planner_backend="reference" for
+        the optional external cotengra optimizer and its method defaults.
+        """
 
         from .contraction import _cotengra_slicing_plan
 
@@ -346,6 +386,7 @@ class _TensorNetworkPathPlan:
             methods=methods,
             seed=seed,
             target_slices=target_slices,
+            planner_backend=planner_backend,
         )
 
     def contract_slicing_plan(self, slicing: TensorNetworkSlicingPlan) -> torch.Tensor:

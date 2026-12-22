@@ -52,6 +52,14 @@ class RegisterType:
 
     @property
     def num_bits(self) -> RegisterWidth:
+        # SymPy can cache an equal but distinct symbol for width + 0.
+        if (
+            type(self.classical_bits) is int
+            and self.classical_bits == 0
+            and type(self.quantum_bits) is not int
+            and is_symbolic_value(self.quantum_bits)
+        ):
+            return self.quantum_bits
         return self.num_qubits + self.num_cbits
 
     def is_symbolic(self) -> bool:

@@ -640,7 +640,8 @@ def test_offline_manifest_accepts_resource_metadata_but_checks_dependencies(
     )
     updated = updated.replace(
         '"tests*"',
-        '"tests*", "flagquantum.compiler.native_pipeline", "flagquantum.compiler.native_pipeline.*"',
+        '"tests*", "flagquantum.compiler.native_pipeline", "flagquantum.compiler.native_pipeline.*", '
+        '"flagquantum.simulation.tensor_network.planning.rust", "flagquantum.simulation.tensor_network.planning.rust.*"',
     )
     if fault == "dependency":
         updated = updated.replace("torch>=2.13", "torch>=2.14")

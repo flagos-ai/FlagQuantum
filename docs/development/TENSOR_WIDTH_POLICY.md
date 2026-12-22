@@ -4,7 +4,7 @@
 python examples/algorithms/tensor_width_policy.py
 # Width 12: ADCR not selected; 4096 complex outputs
 # Width 13: ADCR selected; 8192 complex outputs
-# Optional Cotengra plans shapes; native PyTorch executes. Added physical gates: 0.
+# Native planning computes shapes; native PyTorch executes. Added physical gates: 0.
 ```
 
 The existing internal pure and doubled register consumers now accept
@@ -16,30 +16,35 @@ still does not retain ambient derivatives of discarded zero entries. Existing
 component dense entries forward this keyword to the same numerical consumers.
 No stable public export, physical append API or default training path changes.
 
-## Native ownership and existing dependency reuse
+## Native ownership and reference boundary
 
-`contraction_width.py` owns a small shape-only boundary to existing optional
-Cotengra. It passes ordered input labels, shapes, inferred outputs and explicit
-`optimize="greedy"` to `array_contract_tree`, returning only its reported numeric
+`contraction_width.py` owns a shape-only boundary to FlagQuantum's native
+cotengra-compatible planning core. It applies cotengra 0.8.3's first-appearance
+label canonicalization and output inference, pins greedy temperature to zero,
+uses the upstream trivial paths for one and two leaves, and delegates larger
+networks to the native `GreedyOptimizer`. It returns only the reported numeric
 width. It never constructs a Quimb graph, copies amplitudes, imports Qualtran or
 returns an external tree. Scalar, repeated-index and hyperedge path handling are
-performed by the same existing planner. Meta tensors work because only shapes
-are read. Empty networks, zero extents, inconsistent dimensions and invalid
-planner values fail explicitly. Missing Cotengra raises an actionable ImportError;
-there is no native-greedy fallback hidden behind a source-equivalence claim.
+performed by that same native planner. Meta tensors work because only shapes are
+read. Empty networks, zero extents, inconsistent dimensions and invalid planner
+values fail explicitly.
+
+The runtime width path does not import or require cotengra. Optional
+`cotengra==0.8.3` remains the explicit reference backend and the parity oracle
+for tests and benchmarks; it is not a hidden runtime fallback for width
+planning.
 
 `full_simplification.simplify_wide_tensor_network` owns the strict threshold and
-reuses the already accepted ADCR fixed-point owner. Register grouping is captured
-before planning/preprocessing; protected outputs can become hyperedges after D
-and are passed directly to the same native contraction consumer. The optional
-keyword is also forwarded by both component dense entries. Reuse of Cotengra is
-already admitted for optional contraction/slicing; no dependency is added.
+reuses the existing ADCR fixed-point owner. Register grouping is captured before
+planning/preprocessing; protected outputs can become hyperedges after D and are
+passed directly to the same native contraction consumer. The optional keyword is
+forwarded by both component dense entries. No dependency is added, and no new
+planner registry, graph representation, executor or backend fallback is
+introduced. Default `None` consumers remain unsimplified and do not invoke width
+planning. The width is a planner result, not a measured peak process RAM or
+capacity guarantee.
 
-No new planner registry, graph representation, executor or backend fallback is
-introduced. Default `None` consumers do not import or invoke Cotengra. The width
-is a planner result, not a measured peak process RAM or capacity guarantee.
-
-## Locked call chain and singleton source defect
+## Locked source call chain and singleton behavior
 
 The comparison executes unchanged Qualtran v0.7.0 at
 `bcb17bb25360ed68ce3bc084645db3e929799389`, `_dense.py` blob
@@ -54,16 +59,20 @@ Quimb's `array_contract_tree` wrapper → Cotengra `array_contract_tree` →
 Quimb's restored process default is **greedy**, not auto/auto-hq. The native
 boundary explicitly implements this locked default. Quimb's mutable process or
 thread-local strategy overrides and custom optimizer objects are not mirrored.
-Planner behavior on a different optional dependency version has not been certified.
+Parity is certified against cotengra 0.8.3's covered pure-Python serial greedy
+path.
 
 For multiple leaves, width is log2 of the largest **produced** tensor size. It
 is not the raw largest input rank or native total-memory proxy: two rank-13
 leaves that contract directly to a scalar report width zero. However,
-Cotengra0.8.3 `max_size` returns `get_size(root)` immediately for a single leaf,
+Cotengra 0.8.3 `max_size` returns `get_size(root)` immediately for a single leaf,
 before applying its log argument. Thus a single rank-12 tensor reports **4096**,
-not 12, and triggers simplification. Native code preserves that original result
-and selection, with explicit tests and this defect disclosure. It does not
-silently repair the source and then claim identical triggers.
+not 12, and triggers simplification. Native code preserves that original numeric
+result and selection, with explicit tests and this behavior disclosure. It does
+not silently repair the source and then claim identical triggers. The native API
+always returns `float`; cotengra 0.8.3 returns an `int` for a single leaf before
+applying `log2`. For example, a rank-three shape `(2, 3, 4)` reports `24.0`
+natively and `24` from cotengra, which compares numerically equal.
 
 | Original method | SHA256 |
 | --- | --- |
@@ -79,16 +88,23 @@ body rather than accidentally hashing the wrapped Cotengra function twice.
 
 ## Evidence and remaining boundaries
 
-Tests compare original/native exact planner inputs, arguments, dynamic paths
-and reported widths across CPU/meta, scalar, single-leaf, repeated indices,
-nonbinary dimensions, disconnected graphs and hyperedges. Actual 12/13-output
-networks compare source `quimb_to_dense` trigger count, full complex outputs and
-fixed-support phase gradients; the source default call is exactly
-`full_simplify(inplace=True)`. Doubled-state and unitary singleton cases retain
-the source singleton defect and compare correctly ordered dense axes. A real
-width-13 Bell graph demonstrates D-created protected output hyperedges arriving
-at the unchanged native numerical consumer. Component pure/mixed Bell entries
-prove keyword forwarding through existing wiring and supplier boundaries.
+`tests/integration/test_planning_contraction_width_cotengra_parity.py` compares
+native widths with unmodified cotengra 0.8.3 across CPU/meta tensors, scalars,
+single-leaf and two-leaf networks, repeated indices, nonbinary dimensions,
+disconnected graphs, hyperedges and 80 deterministic random networks. A
+subprocess import-poison test proves that the native width path never loads
+cotengra. `benchmarks/runners/tn/benchmark_contraction_width_vs_cotengra.py`
+requires exact numeric width parity before measuring planning latency and memory.
+
+`tests/unit/test_tensor_width_policy.py` exercises the ADCR threshold policy and
+existing numerical consumers: actual 12/13-output networks compare source
+`quimb_to_dense` trigger count, full complex outputs and fixed-support phase
+gradients, where the source default call is exactly `full_simplify(inplace=True)`.
+Doubled-state and unitary singleton cases retain the source singleton behavior
+and compare correctly ordered dense axes. A real width-13 Bell graph demonstrates
+D-created protected output hyperedges arriving at the unchanged native numerical
+consumer. Component pure/mixed Bell entries prove keyword forwarding through
+existing wiring and supplier boundaries.
 
 All [ADCR source differences](TENSOR_FIXED_POINT.md), repeated-index A correction,
 scalar distribution/NaN differences, positive-tolerance error amplification and
@@ -104,12 +120,4 @@ all zero. Quantum resource modeling is not applicable to shape planning. The
 example returns 4096/8192 complex128 entries (65536/131072 output bytes), not a
 measured process memory peak. No GPU or distributed-performance claim is made.
 Existing physical all-measurement-branch/workspace/resource tests remain in
-concentrated regression. G3 and integration PR merge remain outside this batch.
-
-Local acceptance: **43 new scenarios**, **2,395 related tests in 89.91 s**
-and **84 CPU/TN tests in 5.44 s** pass. Strict mypy covers all seven changed
-Python files; Black/Ruff/scope/architecture/IR/protected API and the executable
-example pass. Width adapter plus full loop/policy and example cover **86
-statements and 24 branches at 100%**, not all existing consumers. Implementation
-`73816a0d`. Existing source warnings and default-suite timeout remain open; this
-is not whole-repository certification.
+concentrated regression.

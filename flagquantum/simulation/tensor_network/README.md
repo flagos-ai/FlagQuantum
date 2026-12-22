@@ -14,6 +14,12 @@ evidence.
   and bounded-optimal contraction-order search.
 - Start in `contraction.py` for slicing-plan construction, contraction profiles,
   and sliced contraction execution.
+- Start in `planner_backend.py` for backend selection (`reference`, `native`,
+  `auto`) and the metadata-only bridge to the Torch-free planning core.
+- Start in `planning/` for the CPU-only, Torch-free contraction planning core
+  aligned with cotengra 0.8.3's covered pure-Python subset. See the
+  [optional Rust CPU kernels](planning/README.md#optional-rust-cpu-kernels)
+  for build instructions, dispatch conditions and parity benchmarks.
 - Start in `local.py` for Circuit/IR adaptation, local plan construction, and
   local numerical execution.
 - Start in `observables.py` for Pauli/Hamiltonian plans, MPO compression, and
@@ -66,18 +72,59 @@ represented state:
 planners can return different costs for the same network and a recorded cost is
 only traceable with the search that produced it. This package's own search and
 its own slicers report `native`. A sliced profile inherits the source of the
-slicing plan it is built on, so when a slicing plan carries an external
-provenance the profile reports that instead; `cotengra_slicing_plan` is the route
-that records one, as `cotengra:<version>`. `opt_einsum` is surveyed in the parity
-strategy's licence table but is not adopted here, so no route reports it.
+slicing plan it is built on:
+
+- `TensorNetworkContractionPlan.cotengra_slicing_plan(planner_backend=...)`
+  keeps its historical name and delegates through `planner_backend.py`. Backend
+  resolution checks the explicit `planner_backend=` argument, then
+  `FLAGQUANTUM_TN_PLANNER_BACKEND`, then the built-in default `native`.
+- `reference` invokes the optional external cotengra package; parity tests and
+  benchmarks pin `cotengra==0.8.3` and its pure-Python serial path. The slicing
+  plan records `cotengra:<version>`.
+- `native` invokes only `planning/`, does not import or require cotengra, and
+  rejects unsupported options explicitly. The slicing plan records
+  `native:planning`.
+- `auto` selects `native` only when the internal capability table covers the
+  requested method and parallelism semantics; otherwise it falls back to
+  `reference` and records the backend actually used.
+
+Calling `plan.cotengra_slicing_plan(target_peak_elements=256)` runs a
+single native greedy search. With no method specified, slicing first meets
+the peak budget and then adds internal axes if needed for `target_slices`.
+The output must fit the peak budget. For multiple trials, pass
+`methods=("greedy", "random-greedy")` and optionally `parallel=2`.
+
+To restore the former external optimizer and its method defaults, install the
+`cotengra` extra and set `FLAGQUANTUM_TN_PLANNER_BACKEND=reference` or pass
+`planner_backend="reference"`. Unsupported native methods raise an error.
+Choose `auto` explicitly to permit fallback for unsupported requests.
+
+For small networks, use
+`plan.cotengra_slicing_plan(target_peak_elements=256, methods="optimal", planner_backend="native")`.
+This runs serial dynamic programming with the requested `minimize` objective
+(default `write`) before slicing. Search can take exponential time. As with
+standalone greedy, `max_repeats` and `parallel` do not start extra trials.
+Use `optimal` alone, outside the hyperoptimizer method list.
+
+The native `planning` core is adapted from cotengra 0.8.3 for the covered
+CPU-only, Torch-free subset. It supports greedy and optimal search,
+greedy-family hyperoptimization with serial or process workers, slicing,
+tree reconfiguration and shape-only contraction width. Existing
+`path_search.py` strategies and numerical execution are unchanged.
+`contraction_width.py` preserves cotengra 0.8.3's single-leaf raw-size
+behavior and returns `float`.
+`opt_einsum` is surveyed in the parity strategy's licence table but is not
+adopted here, so no route reports it.
 
 These costs are estimates of a plan, not measured runtime or achieved-memory
-evidence. Every native objective is a self-built search heuristic. The `optimal`
-objective is exact only up to the node ceiling `_contract_nodes_optimal` accepts
-(`max_nodes`, 7 by default); above that ceiling it delegates to a bounded beam
-search, so an `optimal` cost must not be presented as exact for a larger network.
-No strategy here may be described as a cuTensorNet-class or cotengra-class
-planner.
+evidence. Strategies under `path_search.py` are existing self-built search
+heuristics; the `optimal` objective there is exact only up to the node ceiling
+`_contract_nodes_optimal` accepts (`max_nodes`, 7 by default), and above that
+ceiling it delegates to a bounded beam search, so an `optimal` cost must not be
+presented as exact for a larger network. Do not describe those strategies as
+cuTensorNet-class. The separate cotengra-aligned `planning` core covers only the
+serial pure-Python subset and must not be presented as covering cotengra's
+accelerated backends.
 
 ## Explicit dense register inspection
 
@@ -336,3 +383,211 @@ explains why explicit provider declarations replace Python method reflection,
 which source decomposition errors retain leaves, and why native materialized
 graphs propagate classifier failures instead of running a foreign lazy factory.
 Use existing Compiler expansion and Simulation suppliers for this workflow.
+
+### Reusing a slicing plan across ranks
+
+Build a contraction plan with the batch size, dtype and device used for
+execution. For example, on each CPU rank with the same circuit and parameters:
+
+```python
+from flagquantum.simulation.tensor_network.local import build_local_tensor_network
+from flagquantum.runtime.executors.tensor_network.execution import (
+    run_distributed_tensor_network,
+)
+
+plan = build_local_tensor_network(circuit)
+slicing = plan.cotengra_slicing_plan(
+    planner_backend="native", methods="optimal",
+    target_peak_elements=256, target_slices=2,
+)
+local = plan.contract_slicing_plan(slicing)
+state = run_distributed_tensor_network(
+    circuit, slicing_plan=slicing, world_size=2, distributed_executor="torch",
+    backend="gloo", device="cpu",
+).state()
+```
+
+Use a small circuit with internal edges and a configured process group.
+Each rank needs the same path and at least one owned slice. Every rank must
+differentiate the same scalar loss on the replicated output. The executor
+sums input gradients before gate differentiation. Do not reduce them again.
+Ownership applies to the initial state contraction. The full output remains
+replicated, and refresh and observable methods use the local facade.
+
+## Experimental Triton scoring for multistart search
+
+Given a tensor-network contraction plan, opt in on a CUDA host with Triton
+installed by passing the device explicitly.
+
+```python
+import torch
+
+steps = plan.quality_multistart_path(repeats=512, triton_device=torch.device("cuda:0"))
+```
+
+The host generates one baseline and the seeded greedy candidates. Triton
+reduces each candidate to peak intermediate size, total estimated cost and
+total intermediate size. The host chooses the first lexicographic minimum.
+This call bypasses the Python result cache. Omit `triton_device` for cached
+Python scoring with unrestricted integer precision. The device route requires
+each cost and size to be nonnegative and at most `(2**63 - 1) // steps_per_path`
+for nonempty paths. It raises on unsafe input or unavailable dependencies.
+
+Run the parity tests and benchmark from the repository root.
+
+```bash
+python -m pytest -q tests/unit/test_tn_path_scores.py tests/gpu/test_tn_triton_path_scores.py
+PYTHONPATH=. python benchmarks/runners/tn/benchmark_path_scores.py --cuda
+```
+
+The host packs the batch into a shared CPU buffer. If every metric fits in
+a nonnegative signed 32-bit integer, transfers use four bytes per metric.
+Otherwise they use eight. Both routes widen to int64 before accumulation.
+
+The benchmark uses synthetic step records with 30-bit and 40-bit cost
+ranges. Use `--cost-bits 30` or `--cost-bits 40` to select one case. It excludes candidate generation
+and final selection. Compare Python with the transfer-inclusive Triton time
+for host paths. CUDA event timings compare reductions on resident tensors
+only. Omit `--cuda` to measure Python scoring and host packing alone.
+Packing alone can exceed Python scoring time. No automatic crossover is assumed.
+
+## Experimental device-generated multistart search
+
+For binary networks, generate and rank the candidate paths on CUDA.
+
+```python
+steps = plan.device_multistart_path(device=torch.device("cuda:0"), repeats=128, seed=0)
+```
+
+This requires PyTorch with CUDA and Triton. It accepts 1 to 128 nodes and up
+to 256 distinct labels of dimension one or two, with no repeated label within
+a node. Above 32 nodes, search tracks pairs sharing a dimension-two label.
+For connected networks where all nontrivial dimensions are two, each internal label
+appears twice and each output appears once, a fused Triton program handles
+each trial. It tracks packed endpoint labels and selects the four lowest
+distinct pair keys without sorting. Other networks use the general PyTorch
+generator. It remaps endpoints after each contraction, masks loops and duplicates,
+and switches to all pairs when that table is smaller or only outer products
+remain. Trial batches shrink with the pair table and label count. At 64
+nodes and above the baseline uses the host treewidth heuristic.
+If any selected step exceeds the conservative int64 sum bound, the call
+raises `OverflowError`. Use Python scoring for larger metrics.
+The search uploads the network before the trial loop, uses a private device generator
+and ranks the greedy baseline plus the requested trials. Each random step
+samples the best four eligible pairs with the same squared-uniform bias as
+the host. Python and CUDA random streams differ, so winners can differ.
+Only the winning pair indices and score return to the host, where replay
+builds ordinary contraction steps and checks the score.
+
+The CUDA benchmark above also compares complete searches on 3 by 4 and 8 by 8 grids,
+including candidate generation and host replay. It alternates execution
+order after warmup, reports both winners' scores and excludes tensor execution.
+Both variants use Triton scoring and bypass the multistart result cache.
+On the larger grid it also checks every fused and general sparse pair and metric against
+dense generation with identical draws and reports synchronized generation
+times and incremental peak PyTorch allocations. These exclude setup and
+the final reduction.
+
+### Search budgets
+
+Set both a random trial cap and a soft time limit in seconds for larger runs.
+
+```python
+steps = plan.device_multistart_path(
+    device=torch.device("cuda:0"), repeats=1_000_000, seed=0, max_time=0.2
+)
+```
+
+The clock includes setup. Search always completes the first batch, checks
+the deadline after each synchronized batch, then replays the winner. The
+last batch and replay can overrun the requested time. Warm up before
+timing to avoid charging first-use compilation. Fused searches above 128
+random trials start with the baseline and 32 random paths, then process
+up to 1,024 at once. Only the running winner survives each batch.
+For a fixed seed, larger fused searches can produce different paths than
+the previous batch layout. Timed searches depend on device throughput.
+
+Install the optional `cotengra==0.8.3` reference for a paired comparison.
+
+```bash
+PYTHONPATH=. python -m benchmarks.runners.tn.benchmark_path_scores --budget-only --cuda
+```
+
+This measures warm search on an 8 by 8 closed binary grid at 50 and 200 ms
+with three seeds. The serial reference uses independent one-trial
+`RandomGreedyOptimizer` calls with acceleration and parallelism disabled,
+checking time after each candidate. Both sides select the lexicographic
+minimum of peak size, estimated cost and total writes and verify the winner
+by replay. Reported elapsed time includes replay and excludes numerical
+contraction. Without the pinned reference, CUDA runs report only fused
+samples. Omit `--cuda` to run only the pinned reference.
+
+### Reuse a device-selected path on a circuit
+
+A size-one output axis, such as the default circuit batch, is omitted from
+the packed binary search masks. Its original labels and dimensions remain
+in the contraction steps and tensors. Other unit axes still require the
+general generator.
+
+```python
+import torch
+from flagquantum.simulation.tensor_network.local import build_local_tensor_network
+from flagquantum.simulation.tensor_network.stages import execute_pair_steps
+
+device = torch.device("cuda:0")
+plan = build_local_tensor_network(circuit, device=device)
+steps = plan.device_multistart_path(device=device, repeats=4096, seed=0)
+state = execute_pair_steps(plan.nodes, plan.output_labels, steps).reshape(plan.bsz, -1)
+```
+
+Run the circuit benchmark with CUDA, Triton and optional cotengra 0.8.3.
+
+```bash
+PYTHONPATH=. python -m benchmarks.runners.tn.benchmark_path_scores --circuits-only --cuda
+```
+
+It constructs 16-qubit circuits for two MaxCut QAOA rounds on a 4 by 4
+lattice and four layers of rotations with butterfly entanglers. It checks
+both full states and one QAOA amplitude against statevector simulation.
+All methods execute the same complex64 tensors with the same pair executor.
+After a correctness pass, 12 synchronized contractions rotate method order.
+The reported peak is incremental PyTorch allocation during execution,
+including the output and excluding input storage, planning and validation.
+Search time is reported separately. The 200 ms searches use seed zero and
+soft deadlines, so the number of completed trials can vary.
+
+## Executing a planned array contraction
+
+The optional array execution layer uses autoray for backend operations
+(tested with 0.11.0). Planning alone does not load it. For example, with
+NumPy and autoray installed:
+
+```python
+import numpy as np
+from flagquantum.simulation.tensor_network.planning import einsum_tree
+
+a = np.arange(6.).reshape(2, 3)
+b = np.ones((3, 4))
+tree = einsum_tree("ab,bc->ac", a.shape, b.shape)
+np.testing.assert_allclose(tree.remove_ind("b").contract([a, b]), a @ b)
+```
+
+`tree.get_contractor()` caches the operations for **one slice**. Use
+`tree.contract(arrays)` to slice and combine an entire network. For large
+dynamic ranges, `strip_exponent=True, check_zero=True` returns a mantissa
+and base-10 exponent. The implementation names `native` and `cotengra`
+both select the local batch-matmul code. Compressed trees only estimate
+costs and order, matching the reference restriction on numerical execution.
+
+For direct evaluation import `einsum`, `einsum_expression`, `array_contract`,
+`array_contract_expression` or `ncon` from `array_interface`. The expression
+builders accept shapes or constant operands and reuse up to 4096 expressions
+for hashable paths and presets. Pass `cache=False` to rebuild an expression.
+Constant operands are bound outside that cache. Lazy constant folding uses
+autoray. Exponent-stripped expressions bind constants at execution time so
+that zero checks and the separate exponent remain available.
+
+`array_examples` supplies seeded random, tree, regular graph, repeated-index
+and lattice equations. Each `Contraction` contains inputs, output, shapes
+and sizes. Use `.eq`, `.make_arrays()` and `.get_hypergraph()` to reproduce
+a problem. JSON interchange follows the upstream schema for string labels.

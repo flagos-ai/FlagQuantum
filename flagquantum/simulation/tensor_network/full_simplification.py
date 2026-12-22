@@ -95,10 +95,10 @@ def simplify_wide_tensor_network(
     """Apply default ADCR only when the locked-default planner width exceeds 12.
 
     This explicit entry accepts support-dependent simplification and its
-    tolerance/ambient-gradient boundaries. Width comes from the same optional
-    Cotengra planner as the locked source, without inspecting numerical values.
-    Capture register output groups before calling. No physical operation,
-    normalization or default training policy is introduced.
+    tolerance/ambient-gradient boundaries. Width comes from the native
+    Cotengra-compatible planner used by the locked source, without inspecting
+    numerical values. Capture register output groups before calling. No
+    physical operation, normalization or default training policy is introduced.
     """
     if (
         isinstance(atol, bool)

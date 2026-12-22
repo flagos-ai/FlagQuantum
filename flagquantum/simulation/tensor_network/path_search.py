@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import struct
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from math import prod
@@ -56,11 +57,41 @@ class _DryRunTensor:
     device: torch.device = torch.device("meta")  # noqa: RUF009
     is_cuda: bool = False
 
+    @property
+    def ndim(self) -> int:
+        return len(self.shape)
+
     def numel(self) -> int:
         return _product(self.shape)
 
     def element_size(self) -> int:
         return self.dtype.itemsize
+
+    def select(self, axis: int, index: int) -> _DryRunTensor:
+        ndim = len(self.shape)
+        normalized_axis = int(axis)
+        if normalized_axis < 0:
+            normalized_axis += ndim
+        if normalized_axis < 0 or normalized_axis >= ndim:
+            raise IndexError(
+                f"Dimension out of range (expected to be in range of "
+                f"[-{ndim}, {ndim - 1}], but got {axis})"
+            )
+        extent = self.shape[normalized_axis]
+        normalized_index = int(index)
+        if normalized_index < 0:
+            normalized_index += extent
+        if normalized_index < 0 or normalized_index >= extent:
+            raise IndexError(
+                f"index {index} is out of bounds for dimension "
+                f"{normalized_axis} with size {extent}"
+            )
+        return _DryRunTensor(
+            shape=(self.shape[:normalized_axis] + self.shape[normalized_axis + 1 :]),
+            dtype=self.dtype,
+            device=self.device,
+            is_cuda=self.is_cuda,
+        )
 
 
 _SearchTensor = torch.Tensor | _DryRunTensor
@@ -88,6 +119,8 @@ def _dry_run_tensor(shape: Sequence[int], reference: _SearchTensor) -> _DryRunTe
     return _DryRunTensor(
         shape=tuple(int(dim) for dim in shape),
         dtype=reference.dtype,
+        device=reference.device,
+        is_cuda=reference.is_cuda,
     )
 
 
@@ -345,6 +378,7 @@ def _contract_nodes_greedy(
     objective: str = "balanced",
     random_state: random.Random | None = None,
     random_pool_size: int = 1,
+    replay_pairs: Sequence[tuple[int, int]] | None = None,
 ) -> tuple[torch.Tensor, tuple[PairContractionStep, ...]]: ...
 
 
@@ -357,6 +391,7 @@ def _contract_nodes_greedy(
     objective: str = "balanced",
     random_state: random.Random | None = None,
     random_pool_size: int = 1,
+    replay_pairs: Sequence[tuple[int, int]] | None = None,
 ) -> tuple[_SearchTensor, tuple[PairContractionStep, ...]]: ...
 
 
@@ -368,6 +403,7 @@ def _contract_nodes_greedy(
     objective: str = "balanced",
     random_state: random.Random | None = None,
     random_pool_size: int = 1,
+    replay_pairs: Sequence[tuple[int, int]] | None = None,
 ) -> tuple[_SearchTensor, tuple[PairContractionStep, ...]]:
     if objective not in {"balanced", "memory", "quality", "treewidth"}:
         raise ValueError(
@@ -383,8 +419,14 @@ def _contract_nodes_greedy(
         beam_width=0,
     )
     cached_path = (
-        None if random_state is not None else _CONTRACTION_PATH_CACHE.get(path_key)
+        None
+        if random_state is not None or replay_pairs is not None
+        else _CONTRACTION_PATH_CACHE.get(path_key)
     )
+    if replay_pairs is not None and (
+        not dry_run or len(replay_pairs) != len(nodes) - 1
+    ):
+        raise ValueError("pair replay requires one pair per dry-run contraction")
     planned_path: list[tuple[int, int, tuple[int, ...]]] = []
     active: list[_Node] = list(nodes)
     final_outputs = set(output_labels)
@@ -419,8 +461,14 @@ def _contract_nodes_greedy(
     dims = _label_dims(active)
     counts = _label_counts(active)
     while len(active) > 1:
-        if cached_path is not None:
-            left_idx, right_idx, pair_outputs = cached_path[step_index]
+        if cached_path is not None or replay_pairs is not None:
+            if replay_pairs is not None:
+                left_idx, right_idx = replay_pairs[step_index]
+                if not 0 <= left_idx < right_idx < len(active):
+                    raise ValueError("invalid replay pair")
+            else:
+                assert cached_path is not None
+                left_idx, right_idx, _ = cached_path[step_index]
             cost, intermediate, expected_outputs, _ = _estimate_pair(
                 active[left_idx],
                 active[right_idx],
@@ -428,7 +476,11 @@ def _contract_nodes_greedy(
                 label_counts=counts,
                 final_outputs=final_outputs,
             )
-            if pair_outputs != expected_outputs:
+            pair_outputs = expected_outputs
+            if (
+                cached_path is not None
+                and cached_path[step_index][2] != expected_outputs
+            ):
                 raise RuntimeError("cached tensor-network contraction path is stale")
         else:
             left_idx, right_idx, cost, intermediate, pair_outputs = _choose_greedy_pair(
@@ -496,10 +548,58 @@ def _contract_nodes_greedy(
         _release_labels(counts, right.labels)
         _acquire_labels(counts, pair_outputs)
         step_index += 1
-    if cached_path is None and random_state is None:
+    if cached_path is None and random_state is None and replay_pairs is None:
         _CONTRACTION_PATH_CACHE[path_key] = tuple(planned_path)
     final = active[0]
     return _reorder_final_tensor(final, output_labels, dry_run=dry_run), tuple(steps)
+
+
+def _pack_path_metrics(
+    paths: Sequence[Sequence[PairContractionStep]],
+) -> torch.Tensor:
+    """Pack equal-length paths with a conservative bound on both int64 sums."""
+    width = len(paths[0]) if paths else 0
+    if not width:
+        if any(len(path) for path in paths):
+            raise ValueError("candidate paths must have equal lengths")
+        return torch.empty((len(paths), 2, 0), dtype=torch.int64, device="cpu")
+
+    rows: list[list[int]] = []
+    largest = 0
+    for path in paths:
+        if len(path) != width:
+            raise ValueError("candidate paths must have equal lengths")
+        sizes = [step.intermediate_size for step in path]
+        costs = [step.estimated_cost for step in path]
+        largest = max(largest, max(sizes), max(costs))
+        rows.extend((sizes, costs))
+
+    error = "path metrics exceed safe int64 bounds, use Python scoring"
+    if largest > ((1 << 63) - 1) // width:
+        raise OverflowError(error)
+
+    # Unsigned packing rejects negatives. The upper bound keeps the sign bit
+    # clear when Torch views the same storage as native signed integers.
+    compact = largest < (1 << 31)
+    row = struct.Struct(f"={width}{'I' if compact else 'Q'}")
+    storage = bytearray(row.size * len(rows))
+    try:
+        for i, values in enumerate(rows):
+            row.pack_into(storage, i * row.size, *values)
+    except struct.error as exc:
+        raise OverflowError(error) from exc
+    dtype = torch.int32 if compact else torch.int64
+    return torch.frombuffer(storage, dtype=dtype).view(len(paths), 2, width)
+
+
+def _triton_path_scores(
+    paths: Sequence[Sequence[PairContractionStep]], device: torch.device
+) -> list[list[int]]:
+    from flagquantum.simulation.kernels.triton.numerics.path_scores import reduce_paths
+
+    metrics = _pack_path_metrics(paths).to(device)
+    scores: list[list[int]] = reduce_paths(metrics).tolist()
+    return scores
 
 
 def _contract_nodes_quality_multistart(
@@ -509,6 +609,7 @@ def _contract_nodes_quality_multistart(
     repeats: int = 4,
     seed: int = 0,
     random_pool_size: int = 4,
+    triton_device: torch.device | None = None,
 ) -> tuple[PairContractionStep, ...]:
     if type(repeats) is not int:
         raise ValueError("quality multistart repeats must be an integer")
@@ -525,28 +626,19 @@ def _contract_nodes_quality_multistart(
         seed=seed,
         random_pool_size=random_pool_size,
     )
-    cached = _QUALITY_MULTISTART_PATH_CACHE.get(cache_key)
-    if cached is not None:
-        return cached
-    candidates: list[tuple[tuple[int, int, int], tuple[PairContractionStep, ...]]] = []
+    if triton_device is None:
+        cached = _QUALITY_MULTISTART_PATH_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+    elif triton_device.type != "cuda":
+        raise ValueError("Triton path scoring requires a CUDA device")
     _, baseline = _contract_nodes_greedy(
         nodes,
         output_labels,
         dry_run=True,
         objective="treewidth" if len(nodes) >= 64 else "quality",
     )
-    baseline_cost = sum(step.estimated_cost for step in baseline)
-    baseline_peak = max((step.intermediate_size for step in baseline), default=0)
-    candidates.append(
-        (
-            (
-                baseline_peak,
-                baseline_cost,
-                sum(step.intermediate_size for step in baseline),
-            ),
-            baseline,
-        )
-    )
+    candidates = [baseline]
     for repeat in range(repeats):
         _, steps = _contract_nodes_greedy(
             nodes,
@@ -556,17 +648,11 @@ def _contract_nodes_quality_multistart(
             random_state=random.Random(int(seed) + repeat),
             random_pool_size=random_pool_size,
         )
-        candidates.append(
-            (
-                (
-                    max((step.intermediate_size for step in steps), default=0),
-                    sum(step.estimated_cost for step in steps),
-                    sum(step.intermediate_size for step in steps),
-                ),
-                steps,
-            )
-        )
-    best = min(candidates, key=lambda item: item[0])[1]
+        candidates.append(steps)
+    if triton_device is not None:
+        scores = _triton_path_scores(candidates, triton_device)
+        return candidates[min(range(len(candidates)), key=scores.__getitem__)]
+    best = min(candidates, key=_path_score)
     _QUALITY_MULTISTART_PATH_CACHE[cache_key] = best
     return best
 

@@ -69,11 +69,12 @@ nodes, a peak intermediate of 32 elements and one unsliced contraction. The sour
 reports contraction width 5, also 32 elements. These are tensor element counts,
 not a measurement of total process memory.
 
-The native run explicitly uses existing optional cotengra 0.8.3 greedy planning
-and native PyTorch pair contraction. It does not call Quimb for native numerical
-execution or fall back to a statevector. An initial built-in greedy planning
-probe was interrupted after 104.82 seconds. Built-in planner speed parity is not
-certified by the successful external-path execution.
+The native run uses native PyTorch pair contraction and does not call Quimb for
+native numerical execution or fall back to a statevector. The bounded
+`_cotengra_slicing_plan` call now uses the native backend by default.
+The planning parity suites exercise the optional reference backend.
+An earlier built-in greedy planning timing probe is historical and is not used
+as evidence for the native planning core.
 
 | Width | Actual body primitives | Source body model | Source closed model | Physical/source peak qubits |
 |---|---|---|---|---|

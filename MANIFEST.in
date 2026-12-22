@@ -8,6 +8,10 @@ include CITATION.cff
 include flagquantum/compiler/rust/Cargo.toml flagquantum/compiler/rust/Cargo.lock
 recursive-include flagquantum/compiler/rust/src *.rs
 prune flagquantum/compiler/rust/target
+include flagquantum/simulation/tensor_network/planning/rust/Cargo.toml
+include flagquantum/simulation/tensor_network/planning/rust/Cargo.lock
+recursive-include flagquantum/simulation/tensor_network/planning/rust/src *.rs
+prune flagquantum/simulation/tensor_network/planning/rust/target
 include tools/reference/native_pipeline/Cargo.toml tools/reference/native_pipeline/Cargo.lock
 include tools/reference/native_pipeline/build.rs
 include tools/reference/native_pipeline/LICENSE tools/reference/native_pipeline/LICENSE-mimalloc.txt

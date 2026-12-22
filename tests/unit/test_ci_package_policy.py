@@ -556,6 +556,7 @@ def test_incremental_build_removes_retired_python_modules(
         "Path": Path,
         "_BUILD_EMBEDDED_STIM": False,
         "_BUILD_RUST_COMPILER": False,
+        "_BUILD_TN_RUST": False,
         "_BUILD_UPSTREAM_COMPILER": False,
     }
     exec(

@@ -252,9 +252,9 @@ def test_regular_pair_split_uses_one_batched_svd_launch(monkeypatch) -> None:
     calls = []
     original = factorization._cuda_svd
 
-    def counted_svd(matrix, *, driver):
+    def counted_svd(matrix, *, driver, validate=None):
         calls.append(tuple(matrix.shape))
-        return original(matrix, driver=driver)
+        return original(matrix, driver=driver, validate=validate)
 
     monkeypatch.setattr(factorization, "_cuda_svd", counted_svd)
     matrix = torch.randn(7, 4, 4, dtype=torch.complex64)

@@ -454,6 +454,7 @@ def main() -> None:
             elif args.planner == "cotengra":
                 element_size = max(node.tensor.element_size() for node in plan.nodes)
                 slicing = plan.cotengra_slicing_plan(
+                    planner_backend="reference",
                     target_peak_elements=max_intermediate_bytes // element_size,
                     max_repeats=args.path_repeats,
                     minimize=args.path_minimize,
@@ -581,6 +582,7 @@ def main() -> None:
             element_size = max(node.tensor.element_size() for node in plan.nodes)
             slicing = (
                 plan.cotengra_slicing_plan(
+                    planner_backend="reference",
                     target_peak_elements=max_intermediate_bytes // element_size,
                     max_repeats=args.path_repeats,
                     minimize=args.path_minimize,

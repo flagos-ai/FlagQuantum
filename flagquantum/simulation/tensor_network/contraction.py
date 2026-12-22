@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from itertools import product
-from typing import Any
+from typing import Any, TypeVar
 
 import torch
 
@@ -34,16 +34,20 @@ from .path_search import (
     _SearchNode,
     _tree_from_steps,
 )
+from .planner_backend import search_contraction_plan
 from .stages import execute_pair_steps as _execute_pair_steps
 
 _CONTRACTION_PROFILE_CACHE: dict[tuple[Any, ...], TensorNetworkContractionProfile] = {}
 
 
+_SliceNode = TypeVar("_SliceNode", TensorNetworkNode, _SearchNode)
+
+
 def _slice_nodes(
-    nodes: Sequence[TensorNetworkNode],
+    nodes: Sequence[_SliceNode],
     assignments: Mapping[int, int],
-) -> tuple[TensorNetworkNode, ...]:
-    sliced_nodes: list[TensorNetworkNode] = []
+) -> tuple[_SliceNode, ...]:
+    sliced_nodes: list[_SliceNode] = []
     for node in nodes:
         tensor = node.tensor
         labels = list(node.labels)
@@ -52,14 +56,7 @@ def _slice_nodes(
                 axis = labels.index(label)
                 tensor = tensor.select(axis, int(value))
                 labels.pop(axis)
-        sliced_nodes.append(
-            TensorNetworkNode(
-                tensor=tensor,
-                labels=tuple(labels),
-                name=node.name,
-                metadata=node.metadata,
-            )
-        )
+        sliced_nodes.append(replace(node, tensor=tensor, labels=tuple(labels)))
     return tuple(sliced_nodes)
 
 
@@ -69,6 +66,7 @@ def _canonicalize_unit_extent_nodes(
 ) -> tuple[tuple[TensorNetworkNode, ...], tuple[int, ...]]:
     """Remove mathematically inert size-one axes and absorb scalar nodes."""
 
+    dims = _label_dims(nodes)
     normalized: list[TensorNetworkNode] = []
     scalar: torch.Tensor | None = None
     for node in nodes:
@@ -102,7 +100,6 @@ def _canonicalize_unit_extent_nodes(
             name=first.name,
             metadata=first.metadata,
         )
-    dims = _label_dims(nodes)
     normalized_output = tuple(
         int(label) for label in output_labels if int(dims[label]) != 1
     )
@@ -218,7 +215,7 @@ def _cost_for_sliced_labels(
 
 
 def _pair_steps_from_dynamic_path(
-    nodes: Sequence[TensorNetworkNode],
+    nodes: Sequence[_Node],
     output_labels: Sequence[int],
     path: Sequence[Sequence[int]],
 ) -> tuple[PairContractionStep, ...]:
@@ -406,78 +403,46 @@ def _cotengra_slicing_plan(
     target_peak_elements: int,
     max_repeats: int = 16,
     minimize: str = "write",
-    parallel: bool | str = False,
-    methods: Sequence[str] | None = None,
+    parallel: bool | int | str = False,
+    methods: Sequence[str] | str | None = None,
     seed: int = 0,
     target_slices: int | None = None,
+    planner_backend: str | None = None,
 ) -> TensorNetworkSlicingPlan:
-    """Jointly search a bounded contraction tree and slicing with cotengra."""
+    """Jointly search a bounded contraction tree and slicing.
 
-    if int(target_peak_elements) < 1:
-        raise ValueError("target_peak_elements must be positive")
-    if int(max_repeats) < 1:
-        raise ValueError("max_repeats must be positive")
-    try:
-        import cotengra as ctg
-    except ImportError as error:
-        raise ImportError(
-            "cotengra planning requires the optional 'cotengra' package"
-        ) from error
-    nodes, output_labels = _canonicalize_unit_extent_nodes(nodes, output_labels)
-    dims = _label_dims(nodes)
-    inputs = tuple(tuple(int(label) for label in node.labels) for node in nodes)
-    output = tuple(int(label) for label in output_labels)
-    if tuple(methods or ()) == ("greedy",):
-        optimizer = ctg.GreedyOptimizer(temperature=0.0)
-        dynamic_path = optimizer(inputs, output, dims)
-        tree = ctg.ContractionTree.from_path(
-            inputs=inputs,
-            output=output,
-            size_dict=dims,
-            path=dynamic_path,
-        )
-        if target_slices is not None and int(target_slices) > 1:
-            tree.slice_(
-                target_slices=int(target_slices),
-                temperature=0.0,
-                minimize=str(minimize),
-                seed=int(seed),
-                inplace=True,
-            )
-        elif tree.max_size() > int(target_peak_elements):
-            tree.slice_and_reconfigure_(target_size=int(target_peak_elements))
-    else:
-        optimizer = ctg.HyperOptimizer(
-            methods=None if methods is None else tuple(methods),
-            minimize=str(minimize),
-            max_repeats=int(max_repeats),
-            parallel=parallel,
-            progbar=False,
-            slicing_reconf_opts={"target_size": int(target_peak_elements)},
-            optlib="random",
-            optlib_opts={"seed": int(seed)},
-        )
-        tree = optimizer.search(inputs=inputs, output=output, size_dict=dims)
-        if target_slices is not None and tree.nslices < int(target_slices):
-            tree.slice_(
-                target_slices=int(target_slices),
-                temperature=0.0,
-                minimize=str(minimize),
-                seed=int(seed),
-                inplace=True,
-            )
-    sliced_labels = _normalize_sliced_labels(
+    The search is delegated to ``planner_backend`` (``"native"`` by
+    default, or the ``FLAGQUANTUM_TN_PLANNER_BACKEND`` environment variable).
+    With the native backend this function performs no cotengra import and no
+    real tensor arithmetic while planning.
+    """
+
+    result = search_contraction_plan(
         nodes,
         output_labels,
-        tuple(int(label) for label in tree.sliced_inds),
+        target_peak_elements=int(target_peak_elements),
+        max_repeats=int(max_repeats),
+        minimize=str(minimize),
+        parallel=parallel,
+        methods=methods,
+        seed=int(seed),
+        target_slices=target_slices,
+        planner_backend=planner_backend,
+    )
+    output_labels = result.output_labels
+    dims = _label_dims(result.nodes)
+    sliced_labels = _normalize_sliced_labels(
+        result.nodes,
+        output_labels,
+        result.sliced_labels,
     )
     slice_shape = tuple(dims[label] for label in sliced_labels)
     n_slices = _product(slice_shape) if slice_shape else 1
-    subnodes = _slice_nodes(nodes, dict.fromkeys(sliced_labels, 0))
+    subnodes = _slice_nodes(result.nodes, dict.fromkeys(sliced_labels, 0))
     steps = _pair_steps_from_dynamic_path(
         subnodes,
         output_labels,
-        tree.get_path(),
+        result.dynamic_path,
     )
     peak_size = max(
         (step.intermediate_size for step in steps),
@@ -486,14 +451,10 @@ def _cotengra_slicing_plan(
     per_slice_cost = sum(step.estimated_cost for step in steps)
     if peak_size > int(target_peak_elements):
         raise RuntimeError(
-            "cotengra returned a contraction path above the requested peak budget"
+            "the planner returned a contraction path above the requested peak budget"
         )
-    element_size = max((int(node.tensor.element_size()) for node in nodes), default=1)
-    # Do not fall back to the native planner here: large networks use cotengra
-    # precisely because native multi-start planning can dominate or exhaust
-    # host memory.  Unslicing the same cotengra tree gives a cheap, topology-
-    # matched recomputation baseline.
-    baseline_cost = int(tree.unslice_all().total_flops())
+    element_size = result.element_size
+    baseline_cost = result.baseline_cost
     total_cost = per_slice_cost * n_slices
     return TensorNetworkSlicingPlan(
         sliced_labels=sliced_labels,
@@ -512,7 +473,7 @@ def _cotengra_slicing_plan(
         peak_bytes=peak_size * element_size,
         target_peak_bytes=int(target_peak_elements) * element_size,
         contraction_path=steps,
-        contraction_path_source=f"cotengra:{getattr(ctg, '__version__', 'unknown')}",
+        contraction_path_source=result.contraction_path_source,
         canonicalize_unit_extent_labels=True,
     )
 
@@ -650,7 +611,7 @@ def _contraction_profile(
 
 
 def _normalize_sliced_labels(
-    nodes: Sequence[TensorNetworkNode],
+    nodes: Sequence[_Node],
     output_labels: Sequence[int],
     sliced_labels: Sequence[int],
 ) -> tuple[int, ...]:
@@ -1073,6 +1034,8 @@ def _contract_nodes_with_slicing_plan(
     nodes: Sequence[TensorNetworkNode],
     output_labels: Sequence[int],
     slicing: TensorNetworkSlicingPlan,
+    *,
+    assigned_values: Sequence[tuple[int, ...]] | None = None,
 ) -> torch.Tensor:
     """Execute an already planned native or external sliced contraction."""
 
@@ -1091,7 +1054,22 @@ def _contract_nodes_with_slicing_plan(
     if expected_shape != slicing.slice_shape:
         raise ValueError("slicing plan shape does not match the tensor network")
     value_ranges = [range(dims[label]) for label in slicing.sliced_labels]
-    assignments = product(*value_ranges) if value_ranges else ((),)
+    if assigned_values is not None:
+        if (
+            _normalize_sliced_labels(
+                source_nodes, source_outputs, slicing.sliced_labels
+            )
+            != slicing.sliced_labels
+        ):
+            raise ValueError("duplicate slice labels")
+        first = _slice_nodes(source_nodes, dict.fromkeys(slicing.sliced_labels, 0))
+        path = _dynamic_path_from_pair_steps(first, slicing.contraction_path)
+        if (
+            _pair_steps_from_dynamic_path(first, source_outputs, path)
+            != slicing.contraction_path
+        ):
+            raise ValueError("slicing plan steps do not match the tensor network")
+    assignments = product(*value_ranges) if assigned_values is None else assigned_values
     result: torch.Tensor | None = None
     compensation: torch.Tensor | None = None
     for values in assignments:

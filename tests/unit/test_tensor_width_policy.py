@@ -1,4 +1,4 @@
-"""Source-default Cotengra width, threshold policy and existing dense consumers."""
+"""Source-default native width, threshold policy and existing dense consumers."""
 
 # Optional comparison dependencies must be checked before dependent imports.
 import pytest
@@ -51,11 +51,10 @@ pytestmark = [
     ],
 )
 @pytest.mark.parametrize("meta", [False, True])
-def test_exact_planner_inputs_path_and_width_without_reading_values(
+def test_native_width_matches_locked_quimb_and_cotengra_reference(
     shapes: tuple[tuple[int, ...], ...],
     labels: tuple[tuple[int, ...], ...],
     meta: bool,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import cotengra as ctg
     import quimb.tensor as qtn
@@ -67,19 +66,16 @@ def test_exact_planner_inputs_path_and_width_without_reading_values(
         for shape, inds in zip(shapes, labels, strict=True)
     )
     source = qtn.TensorNetwork([qtn.Tensor(n.tensor, n.labels) for n in nodes])
-    calls: list[tuple[object, ...]] = []
-    original = ctg.array_contract_tree
-
-    def plan(inputs: Any, **kwargs: Any) -> Any:
-        tree = original(inputs, **kwargs)
-        calls.append((inputs, kwargs, tuple(tree.get_path()), tree.contraction_width()))
-        return tree
-
-    monkeypatch.setattr(ctg, "array_contract_tree", plan)
+    reference_tree = ctg.array_contract_tree(
+        tuple(tuple(node.labels) for node in nodes),
+        output=None,
+        shapes=tuple(tuple(int(dim) for dim in node.tensor.shape) for node in nodes),
+        optimize="greedy",
+    )
     expected = source.contraction_width()
     actual = tensor_contraction_width(nodes)
-    assert actual == expected
-    assert len(calls) == 2 and calls[0] == calls[1]
+    assert type(actual) is float
+    assert actual == expected == reference_tree.contraction_width()
 
 
 def test_width_is_not_raw_rank_or_native_memory_proxy() -> None:
@@ -293,18 +289,24 @@ def test_invalid_tolerance_even_below_threshold(invalid: Any) -> None:
 def test_invalid_planner_width_is_not_a_trigger(
     invalid: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import cotengra as ctg
+    import flagquantum.simulation.tensor_network.contraction_width as width_module
 
     monkeypatch.setattr(
-        ctg,
-        "array_contract_tree",
-        lambda *a, **k: SimpleNamespace(contraction_width=lambda: invalid),
+        width_module.GreedyOptimizer,
+        "search",
+        lambda *args, **kwargs: SimpleNamespace(contraction_width=lambda: invalid),
     )
     with pytest.raises(ValueError, match="planner"):
-        tensor_contraction_width((TensorNetworkNode(torch.ones(2), (0,)),))
+        tensor_contraction_width(
+            (
+                TensorNetworkNode(torch.ones((2, 3)), (0, 1)),
+                TensorNetworkNode(torch.ones((3, 5)), (1, 2)),
+                TensorNetworkNode(torch.ones((5, 2)), (2, 0)),
+            )
+        )
 
 
-def test_no_optional_planner_fallback_and_default_path_works(
+def test_native_width_and_default_path_work_with_cotengra_blocked(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     original = builtins.__import__
@@ -315,17 +317,24 @@ def test_no_optional_planner_fallback_and_default_path_works(
         return original(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", block)
+    chain = (
+        TensorNetworkNode(torch.empty((2, 3), device="meta"), (0, 1)),
+        TensorNetworkNode(torch.empty((3, 5), device="meta"), (1, 2)),
+        TensorNetworkNode(torch.empty((5, 2), device="meta"), (2, 0)),
+    )
+    width = tensor_contraction_width(chain)
+    assert type(width) is float
+    assert width > 0.0
     signature = Signature(
         (Register("q", RegisterType("integer", 1), side=RegisterSide.RIGHT),)
     )
     nodes = (TensorNetworkNode(torch.ones(2), (0,)),)
-    with pytest.raises(ImportError, match="optional 'cotengra'"):
-        contract_register_tensors(
-            nodes, signature, {}, {"q": ((0,),)}, simplification_atol=0
-        )
-    torch.testing.assert_close(
-        contract_register_tensors(nodes, signature, {}, {"q": ((0,),)}), torch.ones(2)
+    simplified = contract_register_tensors(
+        nodes, signature, {}, {"q": ((0,),)}, simplification_atol=0
     )
+    baseline = contract_register_tensors(nodes, signature, {}, {"q": ((0,),)})
+    torch.testing.assert_close(simplified, baseline)
+    torch.testing.assert_close(simplified, torch.ones(2))
 
 
 def test_invalid_network_shapes_refused_before_planning() -> None:
@@ -351,8 +360,7 @@ def test_component_entries_forward_explicit_policy_on_real_bell_graph(
 ) -> None:
     from collections.abc import Iterable, Mapping
 
-    import cotengra as ctg
-
+    import flagquantum.simulation.tensor_network.full_simplification as policy
     from examples.algorithms.bell_tensor_workflow import bell_program, bell_providers
     from flagquantum.compiler.registers.component_graph import iter_component_calls
     from flagquantum.compiler.registers.component_tensor_expansion import (
@@ -382,14 +390,15 @@ def test_component_entries_forward_explicit_policy_on_real_bell_graph(
     ) -> Iterable[TensorNetworkNode | int]:
         return providers.supply(function, inc, out, no_fresh)
 
-    calls: list[str] = []
-    original = ctg.array_contract_tree
+    calls: list[float] = []
+    original = policy.tensor_contraction_width
 
-    def track(*args: Any, **kwargs: Any) -> Any:
-        calls.append(kwargs["optimize"])
-        return original(*args, **kwargs)
+    def track(nodes: Any) -> float:
+        width = original(nodes)
+        calls.append(width)
+        return width
 
-    monkeypatch.setattr(ctg, "array_contract_tree", track)
+    monkeypatch.setattr(policy, "tensor_contraction_width", track)
     if mixed:
         actual = contract_component_superoperator(
             selected,
@@ -414,7 +423,7 @@ def test_component_entries_forward_explicit_policy_on_real_bell_graph(
         expected = contract_component_tensors(
             selected, order, supply, like, "tensor_root"
         )
-    assert calls == ["greedy"]
+    assert len(calls) == 1
     torch.testing.assert_close(actual, expected)
 
 

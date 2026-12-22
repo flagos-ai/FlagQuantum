@@ -57,8 +57,8 @@ matrices, complex states entangled with a spectator, exhaustive small forward
 measurement branches, zero workspace, physical source gate/feedback/resource
 comparisons and append trajectories now consume the explicit recipe mapping.
 Native 5-/32-bit notebook closed cases retain correct overlap one and incorrect
-overlap zero, with input tensors at most 32 elements and one unsliced existing
-cotengra path. This does not certify built-in greedy planner speed parity.
+overlap zero, with input tensors at most 32 elements and one unsliced
+native greedy path. This does not certify built-in greedy planner speed parity.
 
 New Split/Join checks compare node counts, per-node data, exact relabeled axes
 and complete unchanged-source tensors at widths 1, 2,
