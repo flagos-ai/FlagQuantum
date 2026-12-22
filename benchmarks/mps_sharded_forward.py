@@ -630,8 +630,12 @@ def measure(
     ):
         raise ValueError("Report reuse needs a fresh scope with fused planned exchange")
     original, input_metadata = _agree_inputs(
-        case, frozen_inputs, auto_overlap=auto_overlap, repeats=repeats,
-        layout=layout, reverse_layout=reverse_layout,
+        case,
+        frozen_inputs,
+        auto_overlap=auto_overlap,
+        repeats=repeats,
+        layout=layout,
+        reverse_layout=reverse_layout,
     )
     source = make_circuit(case, original, device)
     centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
@@ -690,7 +694,10 @@ def measure(
         start_plan = time.perf_counter()
         if layout:
             gates = layout_gates(
-                case, original, ownership, int(os.environ["LOCAL_WORLD_SIZE"]),
+                case,
+                original,
+                ownership,
+                int(os.environ["LOCAL_WORLD_SIZE"]),
                 reverse=reverse_layout,
             )
         planning_ms = (time.perf_counter() - start_plan) * 1000
@@ -2015,7 +2022,9 @@ def main() -> None:
                     from benchmarks.mps_shard_placement import replay_placements
 
                     plan = json.loads(content)
-                    placements = replay_placements(plan, list(identities), modes)
+                    placements = replay_placements(
+                        plan, list(identities), modes, frozen_inputs=args.frozen_inputs
+                    )
                     if args.compare_polar_pipeline and plan["version"] != 3:
                         raise ValueError(
                             "Polar pipeline comparison requires an exact edge plan"

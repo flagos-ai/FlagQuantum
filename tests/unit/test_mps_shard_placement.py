@@ -270,3 +270,35 @@ def test_exact_edge_policy_rejects_truncation_and_nonstandard_modes():
     ):
         with pytest.raises(ValueError, match="Unsupported exact edge"):
             placement._select_placement(case, samples(), world, flags, True, exact=True)
+
+
+def test_frozen_placement_uses_benchmark_bytes_on_every_host(calibration, monkeypatch):
+    name = "brickwork-32-14-32-302"
+    _, frozen = placement.sharded_gates(placement.CASES[name])
+    group = calibration[0]
+    for row in [group, *group["series"]]:
+        row.update(frozen)
+        row["rank_ownership"] = [dict(rank, **frozen) for rank in row["rank_ownership"]]
+
+    def forbid_generation(*args):
+        pytest.fail("Frozen placement regenerated gates")
+
+    monkeypatch.setattr(placement, "gates_for", forbid_generation)
+    monkeypatch.setattr(placement, "_fingerprint", forbid_generation)
+    plan = placement.compile_placement(calibration)
+    entry = plan["choices"][name]
+    assert entry["fingerprint"] == frozen
+    args = (plan, plan["identities"], plan["modes"])
+    assert placement.replay_placements(*args, frozen_inputs=True) == {name: (0.5, 0)}
+    with pytest.raises(ValueError, match="input policy"):
+        placement.replay_placements(*args, frozen_inputs=False)
+    for key in frozen:
+        with monkeypatch.context() as patch:
+            patch.setitem(entry["fingerprint"], key, "0" * 64)
+            with pytest.raises(ValueError, match="Changed circuit"):
+                placement.replay_placements(*args, frozen_inputs=True)
+        for obj in (group["series"][1], group["series"][2]["rank_ownership"][3]):
+            with monkeypatch.context() as patch:
+                patch.setitem(obj, key, "0" * 64)
+                with pytest.raises(ValueError, match="placement inputs"):
+                    placement.compile_placement(calibration)

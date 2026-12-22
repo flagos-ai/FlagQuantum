@@ -871,6 +871,12 @@ the ring permutation and diagonality before looking up the schedule. A
 change in the proven range forces a new plan. A change in a numerical
 parameter alone does not invalidate an otherwise identical topology.
 
+When using `--frozen-inputs` for placement calibration, retain that
+flag during replay. Placement plans use the frozen archive and gate
+digests recorded by every rank. Compile a fresh plan from the original
+frozen calibration report if an older plan used locally generated gate
+fingerprints. Plans from generated inputs still use generated gates.
+
 To isolate schedule and report reuse, collect two runs of the same
 frozen three-circuit suite with planned exchange, fused reports and
 balanced references. Enable `--reuse-forward-schedule`,

@@ -22,6 +22,7 @@ from benchmarks.mps_forward_routing import (
     _matching_modes,
     _validate,
 )
+from benchmarks.mps_frozen_inputs import sharded_gates
 from benchmarks.mps_sharded_forward import (
     CASES,
     exact_cx_widths,
@@ -103,9 +104,10 @@ def _select_placement(
     edges: bool,
     *,
     exact: bool = False,
+    frozen: bool = False,
 ) -> Placement:
     case = CASES[name]
-    gates = gates_for(case)
+    gates = sharded_gates(case)[0] if frozen else gates_for(case)
     if exact:
         check_exact_edges(name, world)
         if modes.get("saturated_cuts") or not all(
@@ -144,6 +146,17 @@ def _select_placement(
 def validate_block(
     row: Row, name: str, base: Row, plan: Row, floor: float, edge: int = 0
 ) -> None:
+    frozen = plan.get("frozen_inputs", False)
+    if ("gate_sha256" in row) != frozen:
+        raise ValueError("Changed frozen input policy")
+    if frozen:
+        _, expected = sharded_gates(CASES[name])
+        if any(
+            item.get(k) != v
+            for item in (row, *row["rank_ownership"])
+            for k, v in expected.items()
+        ):
+            raise ValueError("Changed frozen placement inputs")
     modes = dict(plan["modes"], cost_floor=floor)
     if (
         row.get("edge_sites", 0) != edge
@@ -179,6 +192,9 @@ def compile_placement(groups: list[Row]) -> Row:
         identities=_identity(first),
         choices={},
     )
+    frozen = "gate_sha256" in first
+    if frozen:
+        plan["frozen_inputs"] = True
     if edges:
         plan["edge_widths"] = list(_EXACT_EDGES if exact else _EDGES)
     for name, group in _index(groups, world).items():
@@ -196,9 +212,11 @@ def compile_placement(groups: list[Row]) -> Row:
                 raise ValueError("Missing exact expansion or balanced reference")
             validate_block(row, name, series[0], plan, floor, edge)
         samples = [row["samples_ms"] for row in series]
-        floor, edge = _select_placement(name, samples, world, modes, edges, exact=exact)
+        floor, edge = _select_placement(
+            name, samples, world, modes, edges, exact=exact, frozen=frozen
+        )
         plan["choices"][name] = dict(
-            fingerprint=_fingerprint(name),
+            fingerprint=sharded_gates(CASES[name])[1] if frozen else _fingerprint(name),
             samples=samples,
             floor=floor,
         )
@@ -217,8 +235,13 @@ def replay_floors(plan: Row, identities: list[Row], modes: Row) -> dict[str, flo
 
 
 def replay_placements(
-    plan: Row, identities: list[Row], modes: Row
+    plan: Row, identities: list[Row], modes: Row, *, frozen_inputs: bool | None = None
 ) -> dict[str, Placement]:
+    frozen = plan.get("frozen_inputs", False)
+    if type(frozen) is not bool or (
+        frozen_inputs is not None and frozen_inputs is not frozen
+    ):
+        raise ValueError("Changed frozen input policy")
     exact = plan["version"] == 3
     edges = exact or plan["version"] == 2
     if (
@@ -241,10 +264,18 @@ def replay_placements(
         raise ValueError("Placement plan does not match this run")
     placements = {}
     for name, entry in plan["choices"].items():
-        if name not in CASES or entry["fingerprint"] != _fingerprint(name):
+        if name not in CASES or entry["fingerprint"] != (
+            sharded_gates(CASES[name])[1] if frozen else _fingerprint(name)
+        ):
             raise ValueError("Changed circuit")
         floor, edge = _select_placement(
-            name, entry["samples"], len(identities), modes, edges, exact=exact
+            name,
+            entry["samples"],
+            len(identities),
+            modes,
+            edges,
+            exact=exact,
+            frozen=frozen,
         )
         recorded = entry["edge_sites"] if edges else entry.get("edge_sites", 0)
         if type(recorded) is not int or recorded != edge or floor != entry["floor"]:
