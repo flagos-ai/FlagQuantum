@@ -671,3 +671,16 @@ their original factors. The split raises an error for nonfinite inputs
 on the retry path or if the replacement factors are nonfinite after
 conversion back to complex64. A finite result alone does not certify
 orthogonality or reconstruction accuracy.
+
+### Double-precision product layers
+
+For local complex128 forwards on A800, opt in with
+`FQ_MPS_DOUBLE_PRODUCT_LAYERS=1` alongside `FQ_MPS_AUTO=1`,
+`FQ_MPS_STRUCTURAL_RANK=1` and `FQ_MPS_SPATIAL_ONE_SITE=1`.
+Keep spatial buckets, local packing and product layers enabled. The
+executor checks each carried matrix and the initial product factors on
+every invocation. It groups independent one-site gates across proven
+swaps and gates that act as identity on the input support. Execution
+requires batch one, zero cutoff and disabled gradient tracking. The
+state stays in complex128, and a later change to a gate or the input
+can make the program ineligible. This route does not affect sharding.
