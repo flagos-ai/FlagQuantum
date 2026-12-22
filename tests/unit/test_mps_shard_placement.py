@@ -302,3 +302,72 @@ def test_frozen_placement_uses_benchmark_bytes_on_every_host(calibration, monkey
                 patch.setitem(obj, key, "0" * 64)
                 with pytest.raises(ValueError, match="placement inputs"):
                     placement.compile_placement(calibration)
+
+
+def test_frozen_replay_distinguishes_selection_and_confirmation(calibration):
+    name = "brickwork-32-14-32-302"
+    _, frozen = placement.sharded_gates(placement.CASES[name])
+    source = calibration[0]["series"][0]
+
+    def trial(edge, t):
+        return dict(
+            source,
+            **frozen,
+            edge_sites=edge,
+            samples_ms=[t] * 5,
+            balanced_reference_fidelity=1.0,
+            balanced_reference_norm2=1.0,
+            rank_ownership=[
+                dict(
+                    rank,
+                    **frozen,
+                    sites=[i + edge],
+                    shard_sha256=["a" * 64] * 6,
+                    validated_shard_sha256="a" * 64,
+                )
+                for i, rank in enumerate(source["rank_ownership"])
+            ],
+        )
+
+    series = [
+        dict(trial(e, (80 if e == 3 else 100) + i / 100), cost_floor=f)
+        for i, (f, e) in enumerate(placement.placement_sweep(True))
+    ]
+    groups = [dict(series[-1], series=series)]
+    raw = json.dumps(placement.compile_placement(groups)).encode()
+    blocks = [
+        trial(e, t) for e, t in zip((0, 3, 3, 0), (110, 90, 91, 111), strict=True)
+    ]
+    report = dict(
+        blocks[1],
+        paired=blocks,
+        placement_plan_sha256=hashlib.sha256(raw).hexdigest(),
+        requested_cost_floor=0.35,
+        placement_calibrated=True,
+    )
+
+    def check():
+        return placement.verify_placement_replay(groups, raw, [report])[name]
+
+    assert check()["confirmed"]
+    with pytest.raises(ValueError, match="Incomplete"):
+        placement.verify_placement_replay(groups, raw, [])
+    with pytest.raises(ValueError, match="summary"):
+        placement.verify_placement_replay(groups, raw + b" ", [report])
+    blocks[2]["samples_ms"] = [106] * 5
+    assert not check()["confirmed"]
+    blocks[2]["samples_ms"] = series[0]["samples_ms"]
+    with pytest.raises(ValueError, match="repeated timing"):
+        check()
+    blocks[2]["samples_ms"] = [91] * 5
+    blocks[2]["rank_ownership"][0]["shard_sha256"][1] = "b" * 64
+    with pytest.raises(ValueError, match="outputs"):
+        check()
+    blocks[2]["rank_ownership"][0]["shard_sha256"][1] = "a" * 64
+    blocks[2]["edge_sites"] = 5
+    with pytest.raises(ValueError, match="order"):
+        check()
+    blocks[2]["edge_sites"] = 3
+    series[1]["samples_ms"] = [93] * 5
+    with pytest.raises(ValueError, match="calibration"):
+        check()

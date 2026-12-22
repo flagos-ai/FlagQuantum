@@ -25,6 +25,7 @@ from benchmarks.mps_forward_routing import (
 from benchmarks.mps_frozen_inputs import sharded_gates
 from benchmarks.mps_sharded_forward import (
     CASES,
+    _check_shard_replays,
     exact_cx_widths,
     make_circuit,
     plan_sites,
@@ -284,6 +285,71 @@ def replay_placements(
     return placements
 
 
+def verify_placement_replay(
+    calibration: list[Row], plan_bytes: bytes, groups: list[Row]
+) -> dict[str, Row]:
+    """Check independent baseline/candidate/candidate/baseline measurements.
+
+    Never reuse calibration times in the replay. A changed layout must cut
+    latency by at least five percent in each direction to be confirmed.
+    """
+    plan = json.loads(plan_bytes)
+    if plan != compile_placement(calibration) or plan["version"] not in (1, 2):
+        raise ValueError("Expected a matching frozen placement calibration")
+    ids = plan["identities"]
+    choices = replay_placements(plan, ids, plan["modes"], frozen_inputs=True)
+    rows = _index(groups, len(ids))
+    if set(rows) != set(choices):
+        raise ValueError("Incomplete placement replay")
+    digest = hashlib.sha256(plan_bytes).hexdigest()
+    sources = _index(calibration, len(ids))
+    results = {}
+    for name, group in rows.items():
+        blocks = group["paired"]
+        if len(blocks) != 4 or group != dict(
+            blocks[1],
+            paired=blocks,
+            placement_plan_sha256=digest,
+            requested_cost_floor=LEVELS[0],
+            placement_calibrated=True,
+        ):
+            raise ValueError("Changed replay plan or block summary")
+        series = sources[name]["series"]
+        seen = set()
+        for block in [*series, *blocks]:
+            times = tuple(block["samples_ms"])
+            if len(times) != len(series[0]["samples_ms"]) or times in seen:
+                raise ValueError("Mismatched or repeated timing trace")
+            seen.add(times)
+            if (
+                "balanced_reference_fidelity" not in block
+                or "balanced_reference_norm2" not in block
+            ):
+                raise ValueError("Missing independent balanced reference")
+            _check_shard_replays(block["rank_ownership"], len(times), gathered=True)
+        default = (LEVELS[0], 0)
+        chosen = choices[name]
+        for block, (floor, edge) in zip(
+            blocks, (default, chosen, chosen, default), strict=True
+        ):
+            validate_block(block, name, series[0], plan, floor, edge)
+        layouts = [[r["sites"] for r in block["rank_ownership"]] for block in blocks]
+        if layouts[0] != layouts[3] or layouts[1] != layouts[2]:
+            raise ValueError("Inconsistent replay layout")
+        times_ms = [median(b["samples_ms"]) for b in blocks]
+        ratios = [times_ms[1] / times_ms[0], times_ms[2] / times_ms[3]]
+        results[name] = dict(
+            cost_floor=chosen[0],
+            edge_sites=chosen[1],
+            medians_ms=times_ms,
+            relative_latency=ratios,
+            confirmed=layouts[0] != layouts[1] and max(ratios) <= 0.95,
+            release_gate_allowed=False,
+            scalability_claim_allowed=False,
+        )
+    return results
+
+
 def verify_exact_replay(
     groups: list[Row], plan_bytes: bytes, *, pipeline: bool = False
 ) -> dict[str, Row]:
@@ -355,19 +421,32 @@ def main() -> None:
         action="store_true",
         help="Check the pipeline comparison instead of comparing end widths.",
     )
+    parser.add_argument(
+        "--verify-placement",
+        nargs=2,
+        type=Path,
+        metavar=("CALIBRATION", "PLAN"),
+        help="Verify a frozen placement replay against its complete calibration and plan.",
+    )
     args = parser.parse_args()
+    if args.verify_placement and args.verify_exact_plan:
+        parser.error("Select a single placement verification mode")
     if args.verify_polar_pipeline and not args.verify_exact_plan:
         parser.error("--verify-polar-pipeline requires --verify-exact-plan")
     groups = json.loads(args.report.read_bytes())
-    plan = (
-        verify_exact_replay(
+    if args.verify_placement:
+        calibration, source = args.verify_placement
+        plan = verify_placement_replay(
+            json.loads(calibration.read_bytes()), source.read_bytes(), groups
+        )
+    elif args.verify_exact_plan:
+        plan = verify_exact_replay(
             groups,
             args.verify_exact_plan.read_bytes(),
             pipeline=args.verify_polar_pipeline,
         )
-        if args.verify_exact_plan
-        else compile_placement(groups)
-    )
+    else:
+        plan = compile_placement(groups)
     with args.output.open("x", encoding="utf-8") as out:
         json.dump(plan, out, indent=2, allow_nan=False)
         out.write("\n")
