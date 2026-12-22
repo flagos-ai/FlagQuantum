@@ -92,3 +92,109 @@ def test_cuda_bucket_reaches_one_site_kernel(monkeypatch):
     for i, gate in enumerate(instructions, 1):
         expected = torch.einsum("pq,blqr->blpr", gate.matrix.to(tensors[i]), tensors[i])
         torch.testing.assert_close(state.tensors[i], expected, rtol=1e-5, atol=1e-6)
+
+
+@torch.no_grad()
+def test_batch_zero_disjoint_sites_and_opt_out(monkeypatch):
+    from flagquantum.simulation.mps import state
+
+    monkeypatch.setattr(state, "_auto_enabled", lambda device: True)
+    monkeypatch.setenv("FQ_MPS_BATCH_ZERO", "1")
+    result = state.MPSState.zero(256, dtype=torch.complex64)
+    result.tensors[0].zero_()
+    result.tensors[-1].fill_(2)
+    expected = torch.tensor([1, 0], dtype=torch.complex64)
+    for site in result.tensors[1:-1]:
+        torch.testing.assert_close(site.flatten(), expected)
+    assert result.tensors[1].storage_offset() == 2
+    monkeypatch.setenv("FQ_MPS_BATCH_ZERO", "0")
+    assert state.MPSState.zero(256, dtype=torch.complex64).tensors[1].storage_offset() == 0
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+@torch.no_grad()
+def test_local_pack_reads_live_gates_and_shares_only_uniform_controls(monkeypatch, mixed):
+    from flagquantum.simulation.mps import local
+
+    monkeypatch.setattr(local, "_auto_enabled", lambda device: True)
+    monkeypatch.setattr(local, "_apply_x_with_basis_controls", lambda *args: False)
+    monkeypatch.setenv("FQ_MPS_SPATIAL_ONE_SITE", "1")
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "0")
+    c = fq.Circuit(256, dtype=torch.complex64)
+    matrices = [torch.eye(2, dtype=torch.complex64) for _ in range(8)]
+    for q, matrix in enumerate(matrices):
+        c.any(q, matrix=matrix, name="prebuilt")
+    c.cx(0, 1).cx(2, 3)
+    if mixed:
+        c.cz(4, 5)
+    else:
+        c.cx(4, 5)
+    c.cx(6, 7)
+    ir = c.to_ir()
+    original = local.gate_matrix
+    calls = []
+
+    def count(gate, **kwargs):
+        calls.append(gate.name)
+        return original(gate, **kwargs)
+
+    monkeypatch.setattr(local, "gate_matrix", count)
+    for i in range(2):
+        if i:
+            ir.instructions[4].matrix.copy_(torch.eye(2).flip(0))
+        monkeypatch.setenv("FQ_MPS_LOCAL_PACK", "0")
+        expected = run_mps(ir, dtype=torch.complex64, max_bond=2)
+        monkeypatch.setenv("FQ_MPS_LOCAL_PACK", "1")
+        calls.clear()
+        actual = run_mps(ir, dtype=torch.complex64, max_bond=2)
+        assert calls == (["cx", "cx", "cz", "cx"] if mixed else ["cx"])
+        for a, b in zip(actual.tensors, expected.tensors, strict=True):
+            torch.testing.assert_close(a, b)
+
+
+@torch.no_grad()
+def test_a800_local_pack_truncation_and_gate_updates(monkeypatch):
+    if not torch.cuda.is_available() or not torch.cuda.get_device_name().startswith(
+        "NVIDIA A800"
+    ):
+        pytest.skip("A800 required")
+    monkeypatch.setenv("FQ_MPS_AUTO", "1")
+    monkeypatch.setenv("FQ_MPS_SPATIAL_ONE_SITE", "1")
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    c = fq.Circuit(256, device="cuda:0", dtype=torch.complex64)
+    for step in range(8):
+        for q in range(256):
+            angle = torch.tensor(0.17 * (q + 1) + step, dtype=torch.float64)
+            a, b = angle.cos(), angle.sin()
+            matrix = torch.stack([a, -b, b, a]).to(device="cuda", dtype=torch.complex64)
+            c.any(q, matrix=matrix.reshape(2, 2).T, name="prebuilt")
+        for q in range(step % 2, 255, 2):
+            if step == 2 and q == 6:
+                c.cz(q, q + 1)
+            else:
+                c.cx(q, q + 1)
+    ir = c.to_ir()
+    saved = None
+    for update in (False, True):
+        if update:
+            ir.instructions[0].matrix.copy_(torch.eye(2, device="cuda"))
+        states = []
+        for mode in ("0", "1"):
+            monkeypatch.setenv("FQ_MPS_BATCH_ZERO", mode)
+            monkeypatch.setenv("FQ_MPS_LOCAL_PACK", mode)
+            states.append(run_mps(ir, device="cuda:0", dtype=torch.complex64, max_bond=4))
+        base, packed = states
+        assert packed.spatial_one_site_bucketed_gate_count > 0
+        assert packed.spatial_two_site_bucketed_gate_count > 0
+        assert packed.truncation_records
+        assert packed.truncation_records == base.truncation_records
+        assert all(
+            torch.equal(a, b)
+            for a, b in zip(base.tensors, packed.tensors, strict=True)
+        )
+        if saved is not None:
+            assert any(
+                not torch.equal(a, b)
+                for a, b in zip(saved, packed.tensors, strict=True)
+            )
+        saved = packed.tensors

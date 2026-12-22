@@ -413,6 +413,8 @@ def _apply_spatial_one_sites(
     program: CompiledMPSProgram,
     position: int,
     mps: MPSState,
+    *,
+    pack: bool = False,
 ) -> int:
     """Batch disjoint explicit matrices without crossing a fusion boundary."""
     by_shape: dict[torch.Size, list[int]] = {}
@@ -455,14 +457,22 @@ def _apply_spatial_one_sites(
                 mps.apply_instruction(instructions[chunk[0]])
                 continue
             wires = [instructions[index].wires[0] for index in chunk]
-            gates = torch.stack(
-                [
-                    gate_matrix(
-                        instructions[index], bsz=1, device=mps.device, dtype=mps.dtype
-                    )
-                    for index in chunk
-                ]
-            )
+            gates = None
+            if pack:
+                from .rank_local import _packed_site_matrices
+
+                gates = _packed_site_matrices(
+                    [instructions[index] for index in chunk], mps.tensors[wires[0]]
+                )
+            if gates is None:
+                gates = torch.stack(
+                    [
+                        gate_matrix(
+                            instructions[index], bsz=1, device=mps.device, dtype=mps.dtype
+                        )
+                        for index in chunk
+                    ]
+                )
             sites = torch.cat([mps.tensors[q] for q in wires])
             output, routed = _apply_mps_one_site(sites, gates)
             for wire, site in zip(wires, output.split(1), strict=True):
@@ -644,6 +654,14 @@ def run_local_mps(
         and mps.bsz == 1
         and _opt_in_environment_flag("FQ_MPS_SPATIAL_ONE_SITE")
     )
+    pack_local = (
+        mps.n_qubits >= 256
+        and mps.bsz == 1
+        and mps.dtype == torch.complex64
+        and not torch.is_grad_enabled()
+        and _auto_enabled(mps.device)
+        and _opt_in_environment_flag("FQ_MPS_LOCAL_PACK", "1")
+    )
     group_adjacent = (
         not (expand_controls or product_swaps or inactive)
         and _group_adjacent_enabled(mps)
@@ -676,7 +694,9 @@ def run_local_mps(
             mps.apply_one(packed[group[0]], int(instruction.wires[0]))
             continue
         if batch_one and operation.kind == "one" and instruction.matrix is not None:
-            consumed = _apply_spatial_one_sites(instructions, program, position, mps)
+            consumed = _apply_spatial_one_sites(
+                instructions, program, position, mps, pack=pack_local
+            )
             if consumed > group[0]:
                 continue
         if group_adjacent and operation.kind == "adjacent_two":
@@ -778,6 +798,20 @@ def run_local_mps(
                 for index in group:
                     mps.apply_instruction(instructions[index], parameter_bindings)
                 continue
+            # Fixed gates share one lookup within this bucket only. A carried
+            # matrix or binding always takes the usual per-instruction path.
+            shared = (
+                pack_local
+                and instruction.name in ("cx", "cz")
+                and all(
+                    g.name == instruction.name
+                    and g.matrix is None
+                    and not g.params
+                    and not g.metadata
+                    and not getattr(g, "parameter_slots", ())
+                    for g in (instructions[i] for i in group)
+                )
+            )
             matrices = [
                 gate_matrix(
                     instructions[index],
@@ -786,8 +820,10 @@ def run_local_mps(
                     dtype=mps.dtype,
                     parameter_bindings=parameter_bindings,
                 )
-                for index in group
+                for index in (group[:1] if shared else group)
             ]
+            if shared:
+                matrices *= len(group)
             mps.apply_two_bucket(
                 matrices,
                 [min(instructions[index].wires) for index in group],
