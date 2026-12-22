@@ -18,6 +18,19 @@ def _shift(a: tl.tensor, b: tl.tensor, block: tl.constexpr) -> tl.tensor:
 
 
 @jit
+def _product_at(
+    factors: tl.tensor, src: tl.tensor, half: tl.constexpr
+) -> tuple[tl.tensor, tl.tensor]:
+    lo = (src & ((1 << half) - 1)) * 2
+    hi = ((src >> half) + (1 << half)) * 2
+    a = tl.load(factors + lo)
+    b = tl.load(factors + lo + 1)
+    c = tl.load(factors + hi)
+    d = tl.load(factors + hi + 1)
+    return a * c - b * d, a * d + b * c
+
+
+@jit
 def _rot(
     src_ptr: tl.tensor,
     dst_ptr: tl.tensor,
@@ -28,6 +41,7 @@ def _rot(
     high: tl.tensor,
     low: tl.tensor,
     half: tl.constexpr,
+    seed: tl.constexpr,
 ) -> None:
     gid = tl.program_id(0) * block + tl.arange(0, block)
     base = (gid // stride) * (stride * 64) + gid % stride
@@ -38,8 +52,13 @@ def _rot(
         src = upper ^ tl.load(low + (inds & ((1 << half) - 1)))
     else:
         src = inds
-    r = tl.reshape(tl.load(src_ptr + 2 * src), (block, 32, 2))
-    i = tl.reshape(tl.load(src_ptr + 2 * src + 1), (block, 32, 2))
+    if seed:
+        real, imag = _product_at(src_ptr, src, half)
+        r = tl.reshape(real, (block, 32, 2))
+        i = tl.reshape(imag, (block, 32, 2))
+    else:
+        r = tl.reshape(tl.load(src_ptr + 2 * src), (block, 32, 2))
+        i = tl.reshape(tl.load(src_ptr + 2 * src + 1), (block, 32, 2))
     for j in tl.static_range(6):
         c = tl.load(angles + 2 * j)
         s = tl.load(angles + 2 * j + 1)
@@ -88,8 +107,10 @@ def _stripe(
     rs = ()  # type: tuple[tl.tensor, ...]
     im = ()  # type: tuple[tl.tensor, ...]
     for h in tl.static_range(1 << width):
-        rs += (tl.load(src_ptr + 2 * (base + h * stride)),)
-        im += (tl.load(src_ptr + 2 * (base + h * stride) + 1),)
+        offsets = 2 * (base[:, None] + h * stride) + tl.arange(0, 2)[None, :]
+        x, y = tl.split(tl.load(src_ptr + offsets))
+        rs += (x,)
+        im += (y,)
     for j in tl.static_range(width):
         c = tl.load(angles + 2 * j)
         s = tl.load(angles + 2 * j + 1)
@@ -109,8 +130,8 @@ def _stripe(
         rs = nr
         im = ni
     for h in tl.static_range(1 << width):
-        tl.store(dst_ptr + 2 * (base + h * stride), rs[h])
-        tl.store(dst_ptr + 2 * (base + h * stride) + 1, im[h])
+        offsets = 2 * (base[:, None] + h * stride) + tl.arange(0, 2)[None, :]
+        tl.store(dst_ptr + offsets, tl.join(rs[h], im[h]))
 
 
 @jit
@@ -143,14 +164,9 @@ def _seed(
 ) -> None:
     idx = tl.program_id(0) * 256 + tl.arange(0, 256)
     src = tl.load(high + (idx >> half)) ^ tl.load(low + (idx & ((1 << half) - 1)))
-    lo = (src & ((1 << half) - 1)) * 2
-    hi = ((src >> half) + (1 << half)) * 2
-    a = tl.load(factors + lo)
-    b = tl.load(factors + lo + 1)
-    c = tl.load(factors + hi)
-    d = tl.load(factors + hi + 1)
-    tl.store(dst_ptr + 2 * idx, a * c - b * d)
-    tl.store(dst_ptr + 2 * idx + 1, a * d + b * c)
+    real, imag = _product_at(factors, src, half)
+    tl.store(dst_ptr + 2 * idx, real)
+    tl.store(dst_ptr + 2 * idx + 1, imag)
 
 
 @jit
