@@ -318,7 +318,34 @@ class MPSState(MPSPlanningMixin):
             self.orthogonality_center = rebuilt.orthogonality_center
             self._canonical_center_valid = True
             return self
+        return self._orthogonalize_left_single()
+
+    def _orthogonalize_left_single(self, *, local_prefix: bool = False) -> "MPSState":
+        """Use checked prefix factors only for eligible local expansion runs."""
+        if local_prefix:
+            from .canonical_chain import _replay
+
+        consumed = retry_after = 0
         for qubit in range(self.n_qubits - 1):
+            if qubit < consumed:
+                continue
+            if local_prefix and qubit >= retry_after and qubit + 64 < self.n_qubits:
+                stop = qubit + 64
+                sites = self.tensors[qubit:stop]
+                if all(x.shape == (1, 32, 2, 32) for x in sites):
+                    result = _replay(sites, False, polar=True, local_prefix=True)
+                    if result is not None:
+                        canonical, transfer = result
+                        self.tensors[qubit:stop] = canonical
+                        nxt = self.tensors[stop]
+                        self.tensors[stop] = (
+                            transfer[0] @ nxt.reshape(32, -1)
+                        ).reshape_as(nxt)
+                        consumed = stop
+                        continue
+                    # A rejected block has not touched the input. Sweep its
+                    # complete extent with regular QR before trying again.
+                    retry_after = stop
             tensor = self.tensors[qubit]
             _, left_dim, physical_dim, right_dim = tensor.shape
             matrix = tensor[0].reshape(left_dim * physical_dim, right_dim)

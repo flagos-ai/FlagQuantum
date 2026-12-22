@@ -556,6 +556,32 @@ def run_local_mps(
         and all(width == 1 for width in mps.bond_dims)
         and controlled_fits(instructions, mps.config.max_bond, local=True)
     )
+    if (
+        expand_controls
+        and spatial_bucket
+        and 512 <= mps.n_qubits <= 1024
+        and len(instructions) <= 16384
+        and mps.config.max_bond == 32
+        and mps.dtype == torch.complex64
+        and _opt_in_environment_flag("FQ_MPS_SPATIAL_ONE_SITE")
+        and _opt_in_environment_flag("FQ_TRITON_MPS_CONTROLLED")
+        and _auto_enabled(mps.device)
+        and _opt_in_environment_flag("FQ_MPS_LOCAL_EXPANSION", "1")
+        and torch.cuda.current_stream(mps.device) == torch.cuda.default_stream(mps.device)
+    ):
+        from .expansion_graph import local_expansion
+
+        grouped = local_expansion(instructions, mps.tensors)
+        if grouped is not None:
+            mps.tensors, pairs = grouped
+            mps.controlled_expansion_count += pairs
+            mps.eager_two_site_regions += pairs
+            mps._canonical_center_valid = False
+            mps.orthogonality_center = None
+            with torch.cuda.device(mps.device):
+                return mps._orthogonalize_left_single(
+                    local_prefix=_opt_in_environment_flag("FQ_MPS_LOCAL_PREFIX", "1")
+                )
     product_swaps = not expand_controls and _product_swaps(instructions, mps)
     inactive = (
         _inactive_controls(instructions, mps)

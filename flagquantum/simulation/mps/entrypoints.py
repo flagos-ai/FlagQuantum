@@ -39,6 +39,13 @@ def run_mps(
     selects symmetric singular-value placement for the full circuit.
     Set ``FQ_MPS_BALANCED_SVD=0`` to retain the asymmetric convention.
 
+    With auto routing, controlled expansion, spatial one-site batching and
+    Triton controlled gates enabled, eligible A800 product-state runs at
+    cap 32 and 512–1024 sites may group site programs and replay checked
+    prefix sweeps. This trades extra workspace for fewer small launches.
+    Set ``FQ_MPS_LOCAL_PREFIX=0`` for ordinary QR after grouping or
+    ``FQ_MPS_LOCAL_EXPANSION=0`` to disable both optimizations.
+
     ``truncated_gradient`` governs what a backward pass may do when a bond split
     discarded weight. The default refuses, because the frozen-subspace rule the
     split applies is not the derivative of the forward map once it truncates;

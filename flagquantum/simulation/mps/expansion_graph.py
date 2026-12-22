@@ -55,13 +55,21 @@ def _groups(
 
 
 def _run(
-    groups: list[_Group], seed: torch.Tensor, matrices: torch.Tensor
+    groups: list[_Group],
+    seed: torch.Tensor,
+    matrices: torch.Tensor,
+    *,
+    initial: Sequence[torch.Tensor] | None = None,
 ) -> list[torch.Tensor]:
     outputs = []
     pos = 0
     for qs, program, indices in groups:
         batch = len(qs)
-        sites = seed.expand(batch, 1, 2, 1).contiguous()
+        sites = (
+            seed.expand(batch, 1, 2, 1).contiguous()
+            if initial is None
+            else torch.cat([initial[q] for q in qs])
+        )
         gates = matrices[pos : pos + len(indices)].reshape(batch, -1, 2, 2)
         pos += len(indices)
         column = 0
@@ -75,6 +83,44 @@ def _run(
                 )
         outputs.append(sites)
     return outputs
+
+
+def local_expansion(
+    gates: Sequence[Instruction], initial: list[torch.Tensor]
+) -> tuple[list[torch.Tensor], int] | None:
+    """Group independent sites after the caller proves a product input and cap.
+
+    Gates on a shared wire retain their order. Read every matrix and initial
+    factor on each invocation, including nonuniform product states.
+    """
+    pairs = 0
+    for gate in gates:
+        if any(q < 0 or q >= len(initial) for q in gate.wires):
+            return None
+        if len(gate.wires) == 2:
+            if gate.name not in ("cx", "cz") or abs(gate.wires[0] - gate.wires[1]) != 1:
+                return None
+            pairs += 1
+        elif (
+            gate.name != "prebuilt"
+            or gate.metadata
+            or gate.params
+            or getattr(gate, "parameter_slots", ())
+        ):
+            return None
+    groups = _groups(gates, tuple(range(len(initial))))
+    if not groups or not any(g.matrices for g in groups):
+        return None
+    singles = [gates[i] for group in groups for i in group.matrices]
+    matrices = _packed_site_matrices(singles, initial[0])
+    if matrices is None:
+        return None
+    outputs = _run(groups, initial[0], matrices, initial=initial)
+    result = initial.copy()
+    for group, output in zip(groups, outputs, strict=True):
+        for q, site in zip(group.wires, output.split(1), strict=True):
+            result[q] = site
+    return result, pairs
 
 
 class ExpansionGraph:

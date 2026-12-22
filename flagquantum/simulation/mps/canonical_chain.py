@@ -279,8 +279,10 @@ def _replay(
     right: bool,
     checks: list[torch.Tensor] | None = None,
     polar: bool = False,
+    *,
+    local_prefix: bool = False,
 ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor] | None:
-    fast = fast_sweep_enabled()
+    fast = local_prefix or fast_sweep_enabled()
     key = (sites[0].device, sites[0].shape[1], len(sites), right, fast, polar)
     entry = _cache.entries.get(key)
     if entry is None:

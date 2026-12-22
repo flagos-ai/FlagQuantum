@@ -112,3 +112,79 @@ def test_replay_evidence() -> None:
         owner["expansion_replays"] = bad
         with pytest.raises(ValueError, match="expansion graph"):
             _check_schedule(row, True)
+
+
+@torch.no_grad()
+def test_local_expansion_live_product_factors_and_matrices():
+    from flagquantum.simulation.mps.expansion_graph import local_expansion
+
+    gates, seed = _case("cpu")
+    initial = [seed.roll(q % 2, 2) for q in range(9)]
+    first, count = local_expansion(gates, initial)
+    assert count == sum(len(g.wires) == 2 for g in gates)
+    saved = [x.clone() for x in first]
+    for i in range(2):
+        expected = _ordinary(gates, dict(enumerate(initial)))
+        actual, _ = local_expansion(gates, initial)
+        for q, tensor in enumerate(actual):
+            torch.testing.assert_close(tensor, expected[q])
+            torch.testing.assert_close(first[q], saved[q])
+        if not i:
+            gates[0].matrix.zero_()
+            initial[1] = seed.clone()
+    assert not torch.equal(first[0], actual[0])
+
+
+@torch.no_grad()
+def test_local_expansion_rejects_unsupported_programs_before_update():
+    from flagquantum.simulation.mps.expansion_graph import local_expansion
+
+    gates, seed = _case("cpu")
+    initial = [seed.clone() for _ in range(9)]
+    for gate in (
+        replace(gates[0], metadata={"is_channel": True}),
+        replace(gates[0], matrix=torch.eye(2).reshape(1, 2, 2)),
+        replace(gates[0], wires=(9,)),
+        replace(gates[0], matrix=gates[0].matrix.cdouble()),
+        Instruction("cx", (0, 2)),
+        Instruction("rzz", (1, 2), params={"theta": 0.2}),
+    ):
+        assert local_expansion([*gates, gate], initial) is None
+    assert all(torch.equal(t, seed) for t in initial)
+
+
+@torch.no_grad()
+@pytest.mark.parametrize("accepted", [False, True])
+def test_local_prefix_complete_block_and_transfer(monkeypatch, accepted):
+    from flagquantum.simulation.mps import canonical_chain
+    from flagquantum.simulation.mps.state import MPSState
+
+    calls = []
+
+    def replay(sites, right, **options):
+        calls.append(len(sites))
+        assert not right and options == {"polar": True, "local_prefix": True}
+        if not accepted:
+            return None
+        canonical = []
+        transfer = torch.eye(32, dtype=sites[0].dtype)
+        for site in sites:
+            matrix = (transfer @ site.reshape(32, -1)).reshape(64, 32)
+            q, transfer = torch.linalg.qr(matrix, mode="reduced")
+            canonical.append(q.reshape_as(site))
+        return tuple(canonical), transfer.unsqueeze(0)
+
+    monkeypatch.setattr(canonical_chain, "_replay", replay)
+    widths = [1, 2, 4, 8, 16] + [32] * 66 + [1]
+    rng = torch.Generator().manual_seed(70)
+    tensors = [
+        torch.randn(1, a, 2, b, generator=rng, dtype=torch.complex64) / (2 * a) ** 0.5
+        for a, b in zip(widths[:-1], widths[1:], strict=True)
+    ]
+    expected = MPSState(tensors.copy()).orthogonalize_left()
+    actual = MPSState(tensors.copy())._orthogonalize_left_single(local_prefix=True)
+    assert calls == [64]
+    assert actual.orthogonality_center == len(tensors) - 1
+    assert actual._canonical_center_valid
+    for a, b in zip(actual.tensors, expected.tensors, strict=True):
+        torch.testing.assert_close(a, b)
