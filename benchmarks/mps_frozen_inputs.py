@@ -118,13 +118,53 @@ def trial_gates(case: Case) -> list[Gate]:
     return frozen_gates(case)
 
 
+_WEAK_INPUTS = {
+    (10, 16, 302): "0557425c2304cef9e5f6868de535e11f5f17a6c4e44f82d88edd7f6581d4177d",
+    (14, 64, 777): "0c0c48e5ae95232b22d5fb669fff31a5e2f840ee291c390e3c12bb7befdfd35d",
+}
+
+
+def _weak_gates(case: Case, archive: str) -> list[Gate]:
+    """Read the shared rotation stream in layer order, growing by 64 sites per rank."""
+    packed = FIXTURE.with_name(f"mps_weak_{case.seed}_v1.zlib").read_bytes()
+    if hashlib.sha256(packed).hexdigest() != archive:
+        raise ValueError("Invalid weak scaling rotation archive")
+    raw = zlib.decompress(packed)
+    if len(raw) != 4096 * case.depth * 16:
+        raise ValueError("Invalid weak scaling rotation count")
+    # Each RZ @ RY has second row (-conj(b), conj(a)). Store the exact
+    # complex64 top row to avoid regenerating trigonometric values per host.
+    count = case.wires * case.depth
+    top = np.frombuffer(raw, dtype="<c8", count=count * 2).reshape(count, 2)
+    matrices = np.empty((count, 2, 2), dtype=np.complex64)
+    matrices[:, 0] = top
+    matrices[:, 1, 0] = -top[:, 1].conj()
+    matrices[:, 1, 1] = top[:, 0].conj()
+    layers = torch.from_numpy(matrices).view(case.depth, case.wires, 2, 2)
+    cx = torch.eye(4, dtype=torch.complex64)[[0, 1, 3, 2]]
+    gates: list[Gate] = []
+    for d, layer in enumerate(layers):
+        gates.extend(((q,), m) for q, m in enumerate(layer))
+        gates.extend(((q, q + 1), cx) for q in range(d % 2, case.wires - 1, 2))
+    return gates
+
+
 def sharded_gates(case: Case) -> tuple[list[Gate], dict[str, str]]:
     from benchmarks.mps_forward_parity import gate_digest
 
     # The exact and capped exchange comparisons must replay identical gates.
     if case.name in ("brickwork-1024-10-32-302", "brickwork-1024-10-32-303"):
         case = replace(case, cap=16)
-    if case.name == "brickwork-1024-10-16-303":
+    weak_key = (case.depth, case.cap, case.seed)
+    if (
+        case.family == "brickwork"
+        and case.wires in (64, 128, 256, 512, 1024, 2048, 4096)
+        and weak_key in _WEAK_INPUTS
+        and case.name not in ("brickwork-512-10-16-302", "brickwork-1024-10-16-302")
+    ):
+        archive = _WEAK_INPUTS[weak_key]
+        gates = _weak_gates(case, archive)
+    elif case.name == "brickwork-1024-10-16-303":
         archive = RECEIVE_SHA256
         packed = FIXTURE.with_name("mps_receive_303.zlib").read_bytes()
         gates = _materialize(case, _decode(packed, archive))

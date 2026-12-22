@@ -12,7 +12,7 @@ import math
 from pathlib import Path
 
 from benchmarks.mps_forward_parity import FIDELITY_TOL, NORM_TOL, Case
-from benchmarks.mps_sharded_forward import weak_cases
+from benchmarks.mps_sharded_forward import _check_shard_replays, weak_cases
 from benchmarks.mps_strong_scaling import Row, _check, _check_forward_modes
 
 WORLDS = (1, 2, 4, 8, 16, 32, 64)
@@ -81,6 +81,18 @@ def weak_series(
         raise ValueError(
             "Expected two connected workloads at every required rank count"
         )
+    if not (cpu_diagnostic or partial) and any(
+        not row.get("gate_sha256") or not row.get("input_archive_sha256")
+        for rows in reports
+        for row in rows
+    ):
+        raise ValueError("Full weak scaling requires --frozen-inputs at every size")
+    if not (cpu_diagnostic or partial) and any(
+        "balanced_reference_fidelity" not in row for rows in reports for row in rows
+    ):
+        raise ValueError(
+            "Full weak scaling requires --balanced-reference at every size"
+        )
     results = []
     baselines = []
     for world, rows in zip(WORLDS[: len(reports)], reports, strict=True):
@@ -100,6 +112,10 @@ def weak_series(
             ):
                 raise ValueError(
                     "Weak scaling requires placement tokens and five or more samples"
+                )
+            if row.get("gate_sha256"):
+                _check_shard_replays(
+                    row["rank_ownership"], len(row["samples_ms"]), gathered=True
                 )
             if not cpu_diagnostic and row["local_world_size"] != min(
                 world, reports[-1][i]["local_world_size"]
@@ -140,6 +156,8 @@ def weak_series(
             results.append(
                 dict(
                     case=case.name,
+                    gate_sha256=row.get("gate_sha256"),
+                    input_archive_sha256=row.get("input_archive_sha256"),
                     world_size=world,
                     node_count=row["node_count"],
                     backend=row["backend"],
@@ -179,6 +197,7 @@ def weak_series(
                     partial_projection=row.get("partial_projection", False),
                     half_projection=row.get("half_projection", False),
                     half_projection_active=row.get("half_projection_active", False),
+                    balanced_reference_fidelity=row.get("balanced_reference_fidelity"),
                     balanced_reference_norm2=row.get("balanced_reference_norm2"),
                     stream_ordered=row.get("stream_ordered", False),
                     planned_exchange=row.get("planned_exchange", False),

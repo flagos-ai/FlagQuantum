@@ -142,3 +142,40 @@ def test_cli_case_uses_archive_key_across_module_identities() -> None:
         for entry, imported in zip(cli[key], cases, strict=True):
             assert type(entry) is not type(imported)
             assert gate_digest(trial_gates(entry)) == gate_digest(trial_gates(imported))
+
+
+@pytest.mark.parametrize("world", [1, 2, 4, 8, 16, 32, 64])
+def test_frozen_weak_inputs_cover_connected_chain(world):
+    from benchmarks.mps_frozen_inputs import sharded_gates
+    from benchmarks.mps_sharded_forward import weak_cases
+
+    for case in weak_cases(world):
+        gates, meta = sharded_gates(case)
+        n = case.wires
+        assert len(gates) == case.depth * n + case.depth // 2 * (n - 1)
+        assert [w for w, _ in gates if len(w) == 2] == [
+            (i, i + 1)
+            for depth in range(case.depth)
+            for i in range(depth % 2, n - 1, 2)
+        ]
+        assert all(g.dtype == torch.complex64 for _, g in gates)
+        assert (
+            len(meta["gate_sha256"]) == 64 and len(meta["input_archive_sha256"]) == 64
+        )
+        if world in (8, 16) and case.seed == 302:
+            assert meta["gate_sha256"] == gate_digest(frozen_gates(case))
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_weak_inputs_are_owned_and_authenticated(index, tmp_path, monkeypatch):
+    import benchmarks.mps_frozen_inputs as frozen
+    from benchmarks.mps_sharded_forward import weak_cases
+
+    case = weak_cases(1)[index]
+    gates, meta = frozen.sharded_gates(case)
+    gates[0][1].zero_()
+    assert frozen.sharded_gates(case)[1] == meta
+    monkeypatch.setattr(frozen, "FIXTURE", tmp_path / "unused")
+    (tmp_path / f"mps_weak_{case.seed}_v1.zlib").write_bytes(b"unknown")
+    with pytest.raises(ValueError, match="rotation archive"):
+        frozen.sharded_gates(case)

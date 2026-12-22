@@ -134,6 +134,24 @@ def test_timing_gate_requires_complete_series(monkeypatch):
     assert all(
         r["efficiency"] is None for r in weak.weak_series(reports, cpu_diagnostic=True)
     )
+    with pytest.raises(ValueError, match="frozen-inputs"):
+        weak.weak_series(reports)
+    for pair in reports:
+        for data in pair:
+            data.update(gate_sha256="a" * 64, input_archive_sha256="b" * 64)
+    with pytest.raises(ValueError, match="balanced-reference"):
+        weak.weak_series(reports)
+    for pair in reports:
+        for data in pair:
+            data.update(balanced_reference_norm2=1.0, balanced_reference_fidelity=1.0)
+    with pytest.raises(ValueError, match="MPS outputs"):
+        weak.weak_series(reports)
+    for pair in reports:
+        for data in pair:
+            for rank in data["rank_ownership"]:
+                rank.update(
+                    shard_sha256=["c" * 64] * 6, validated_shard_sha256="c" * 64
+                )
     for key in ("structural_rank", "planned_exchange"):
         reports[0][1][key] = True
         with pytest.raises(ValueError, match="across workloads"):

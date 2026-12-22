@@ -1554,8 +1554,6 @@ def main() -> None:
         )
     if args.cpu_double_svd and args.device != "cpu":
         parser.error("--cpu-double-svd requires CPU")
-    if args.weak and args.frozen_inputs:
-        parser.error("--weak has no fixed archive")
     if args.outward_splits and not (args.saturated_cuts and args.planned_exchange):
         parser.error("--outward-splits requires --saturated-cuts --planned-exchange")
     if args.saturated_cuts and (not args.stagger_cuts or args.sweep_edges):
@@ -2120,6 +2118,7 @@ def main() -> None:
                         validation_sites=args.validation_sites,
                         balanced_reference=args.balanced_reference,
                         frozen_inputs=args.frozen_inputs,
+                        verify_replays=args.weak and args.frozen_inputs,
                         exact_controls=args.exact_controls,
                         cost_floor=floor,
                         stagger_cuts=args.stagger_cuts,
