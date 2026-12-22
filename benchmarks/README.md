@@ -1078,6 +1078,13 @@ are computed outside the timer and add a device-to-host copy between
 iterations. Compare modes within the same run. The six- and eight-block
 legacy formats cover only final-state validation.
 
+The bridge audit reports the geometric mean of per-seed total-time ratios
+in `total` and the ratio of summed times in `pooled_total`. The `paired`
+rows compare each seed with overlapped NCCL and isolate the effect of
+inter-host FlagCX at a fixed local protocol. Each row lists latency metrics
+more than 5% slower than its baseline. These are within-run diagnostics
+and do not establish release performance against a certified build.
+
 To run the eight-mode comparison at bond cap 32 set
 `MPS_FLAGCX_EXACT=1` alongside `MPS_FLAGCX_WRITES=1` on both hosts.
 Pass `exact=True` to `check_flagcx_bridge` for this separate result file.

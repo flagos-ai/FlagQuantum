@@ -629,6 +629,17 @@ def test_bridge_slow_rank_spike_changes_total_without_changing_p90():
     assert report["blocks"][6]["total_ms"] == 975
     assert report["total"][key] == pytest.approx(219 / (975 * 99) ** 0.5)
     assert report["worst"][key] == pytest.approx((9 / 909) ** 0.5)
+    assert report["pooled_total"][key] == pytest.approx(438 / (975 + 99))
+    rows = [r for r in report["paired"] if r["mode"] == "deferred_flagcx"]
+    assert len(rows) == 4
+    for row in rows:
+        assert row["baseline"] in ("deferred", "overlap")
+        if row["seed"] == 302:
+            assert row["slower_over_5pct"] == ["total_ms", "max_ms"]
+        else:
+            assert row["slower_over_5pct"] == []
+            base_ms = 4 if row["baseline"] == "deferred" else 8
+            assert row["speedup"]["median_ms"] == pytest.approx(base_ms / 3)
 
 
 def test_polar_speedups_keep_slowest_rank_and_match_reversed_order():

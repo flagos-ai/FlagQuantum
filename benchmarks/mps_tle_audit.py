@@ -316,6 +316,38 @@ def polar_speedups(
     return {"blocks": blocks, "speedup_vs_nccl": comparisons}
 
 
+def _bridge_pairs(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Expose individual regressions even when the aggregate is favorable."""
+    lookup = {(b["seed"], b["mode"]): b for b in blocks}
+    pairs = []
+    for (seed, mode), block in lookup.items():
+        if mode == "overlap":
+            continue
+        baselines = ["overlap"]
+        if BRIDGE[mode].flagcx:
+            # Keep the local protocol fixed to isolate inter-host FlagCX.
+            for name, choice in BRIDGE.items():
+                if not choice.flagcx and choice.local == BRIDGE[mode].local:
+                    if name != "overlap":
+                        baselines.append(name)
+                    break
+        for name in baselines:
+            base = lookup[seed, name]
+            metrics = ("median_ms", "p90_ms", "total_ms", "max_ms")
+            pairs.append(
+                dict(
+                    seed=seed,
+                    mode=mode,
+                    baseline=name,
+                    speedup={k: base[k] / block[k] for k in metrics},
+                    slower_over_5pct=[
+                        k for k in metrics if block[k] > 1.05 * base[k]
+                    ],
+                )
+            )
+    return pairs
+
+
 def check_flagcx_bridge(
     rows: list[dict[str, Any]], *, exact: bool = False
 ) -> dict[str, Any]:
@@ -327,8 +359,12 @@ def check_flagcx_bridge(
     _receive(rows, bridge=True, exact=exact)
     blocks = _latency_blocks(rows)
 
-    def effects(key: str) -> dict[str, float]:
+    def effects(key: str, *, pooled: bool = False) -> dict[str, float]:
         def ratio(a: int, b: int) -> float:
+            if pooled:
+                return (blocks[a][key] + blocks[-1 - a][key]) / (
+                    blocks[b][key] + blocks[-1 - b][key]
+                )
             return geometric_mean(
                 blocks[i][key] / blocks[j][key] for i, j in ((a, b), (-1 - a, -1 - b))
             )
@@ -367,6 +403,8 @@ def check_flagcx_bridge(
         p90=effects("p90_ms"),
         worst=effects("max_ms"),
         total=effects("total_ms"),
+        pooled_total=effects("total_ms", pooled=True),
+        paired=_bridge_pairs(blocks),
         diagnostic_only=True,
     )
 
