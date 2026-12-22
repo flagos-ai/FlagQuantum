@@ -114,6 +114,8 @@ def test_cycle_comparison_preserves_control_and_gate_order(
         torch_version="test",
     )
     _check_cuquantum(row, case, "test")
+    with pytest.raises(ValueError, match="rank-bounded"):
+        _check_cuquantum(dict(row, gate_sha256="0" * 64), case, "test")
     for key, value in (("cycle_stop", 23), ("cycle_stop", 24.0), ("fixed_gesvd", {})):
         with pytest.raises(ValueError, match="rank-bounded|fixed GESVD"):
             _check_cuquantum(
@@ -142,3 +144,29 @@ def test_secondary_exchange_snapshot_uses_sharded_archive(tmp_path, wires, cap):
     assert len(actual) == wires
     with pytest.raises(ValueError, match="input"):
         load_sites(tmp_path, case, dict(row, input_archive_sha256="0" * 64))
+    row.update(
+        cycle_rank=True,
+        cuq_cycle=True,
+        balanced_reference_fidelity=1.0,
+        norm2=1.0,
+        fidelity_vs_untruncated=1.0,
+        torch_version="test",
+        cuquantum_mps=dict(
+            version="test",
+            passed=True,
+            cycle_stop=None,
+            reference_gpu=dict(
+                device_model="A800",
+                torch_version="test",
+                host_token="a" * 64,
+                device_token="b" * 64,
+            ),
+            metrics=dict(
+                gesvd=dict(norm2=1.0, reference=1.0, strict=1.0, balanced=1.0),
+                sharded=dict(norm2=1.0, reference=1.0, strict=1.0),
+            ),
+        ),
+    )
+    _check_cuquantum(row, case, "test")
+    with pytest.raises(ValueError, match="rank-bounded"):
+        _check_cuquantum(dict(row, input_archive_sha256="0" * 64), case, "test")

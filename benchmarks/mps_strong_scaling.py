@@ -126,13 +126,16 @@ def _check_cuquantum(row: Row, case: Case, version: str) -> None:
     if type(profile) is not bool or profile != ("cycle_stop" in report):
         raise ValueError("Mismatched cycle comparison profile")
     if profile:
-        from benchmarks.mps_frozen_inputs import trial_gates
+        from benchmarks.mps_frozen_inputs import sharded_gates
 
-        stop = cycle_stop(case, trial_gates(case))
+        gates, metadata = sharded_gates(case)
+        stop = cycle_stop(case, gates)
         gpu = report["reference_gpu"]
         if (
             row.get("cycle_rank") is not True
-            or not row.get("gate_sha256")
+            or row.get("gate_sha256") != metadata["gate_sha256"]
+            or row.get("input_archive_sha256", metadata["input_archive_sha256"])
+            != metadata["input_archive_sha256"]
             or "balanced_reference_fidelity" not in row
             or type(report["cycle_stop"]) is not type(stop)
             or report["cycle_stop"] != stop
