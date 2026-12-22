@@ -104,6 +104,13 @@ def _load(path: Path, i: int, digest: str, case: Case) -> Sites:
 
 def load_sites(file: Path, digest: str, case: Case) -> Sites:
     """Verify a saved state against its declared dimensions and content digest."""
+    sites = load_site_payload(file, digest, case)
+    _require(all(torch.isfinite(x).all().item() for x in sites), "Invalid site or bond")
+    return sites
+
+
+def load_site_payload(file: Path, digest: str, case: Case) -> Sites:
+    """Authenticate layout and bytes before classifying nonfinite solver outputs."""
     _require(_hash(digest), "Invalid output hash")
     sites: Sites = torch.load(file, map_location="cpu", weights_only=True)
     _require(isinstance(sites, list) and len(sites) == case.wires, "Site count")
@@ -115,8 +122,7 @@ def load_sites(file: Path, digest: str, case: Case) -> Sites:
             and x.dtype == torch.complex64
             and x.ndim == 3
             and x.shape[:2] == (left, 2)
-            and 0 < x.shape[2] <= case.cap
-            and torch.isfinite(x).all().item(),
+            and 0 < x.shape[2] <= case.cap,
             "Invalid site or bond",
         )
         left = x.shape[2]

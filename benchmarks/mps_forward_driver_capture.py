@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -64,22 +65,29 @@ def _run(
     stop: int | None,
     circuit: fq.Circuit,
     operands: list[tuple[list[int], torch.Tensor]],
+    *,
+    abs_cutoff: float | None = None,
 ) -> tuple[float, Sites]:
     if method == "fq":
+        if abs_cutoff is not None:
+            raise ValueError("The driver cutoff applies only to NetworkState")
         start = stamp()
         state = run_mps(circuit, max_bond=case.cap, cutoff=0.0, device="cuda:0")
         return stamp() - start, [s[0].cpu().clone() for s in state.tensors]
+    solve = (
+        run_cuquantum
+        if abs_cutoff is None
+        else partial(run_cuquantum, abs_cutoff=abs_cutoff)
+    )
     if method.startswith("cycle_"):
         if stop is None:
             raise ValueError("Missing cycle boundary")
         driver = method.removeprefix("cycle_")
-        first, mid = run_cuquantum(replace(case, cap=4), operands[:stop], driver, True)
-        elapsed, output = run_cuquantum(
-            case, operands[stop:], driver, True, initial=mid
-        )
+        first, mid = solve(replace(case, cap=4), operands[:stop], driver, True)
+        elapsed, output = solve(case, operands[stop:], driver, True, initial=mid)
         elapsed += first
     else:
-        elapsed, output = run_cuquantum(case, operands, method, True)
+        elapsed, output = solve(case, operands, method, True)
     return elapsed, [s.cpu() for s in output]
 
 
