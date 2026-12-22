@@ -7,6 +7,7 @@ case to obtain an aggregate. Keep counters for incomplete and failed cases.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pickle
 from pathlib import Path
@@ -26,6 +27,8 @@ from benchmarks.mps_forward_repeats import (
     accuracy,
 )
 from benchmarks.mps_frozen_inputs import frozen_gates
+
+_Checks = dict[tuple[int, tuple[str, ...], tuple[str, ...]], dict[str, Any]]
 
 
 def _workers(session: dict[str, Any], identity: dict[str, Any]) -> None:
@@ -52,7 +55,12 @@ def _workers(session: dict[str, Any], identity: dict[str, Any]) -> None:
 
 
 def audit_case(
-    folder: Path, block: int, i: int, qualification: dict[str, Any]
+    folder: Path,
+    block: int,
+    i: int,
+    qualification: dict[str, Any],
+    *,
+    cache: _Checks | None = None,
 ) -> dict[str, Any]:
     case = CASES[i]
     selected = qualification["results"][i]
@@ -77,7 +85,10 @@ def audit_case(
     for r in capture["rows"]:
         arm = r["arm"]
         _require(
-            type(r["i"]) is int and r["i"] == i and r["digest"] == digest,
+            type(r["j"]) is int
+            and type(r["i"]) is int
+            and r["i"] == i
+            and r["digest"] == digest,
             "Gate mismatch",
         )
         _require(
@@ -109,10 +120,28 @@ def audit_case(
     result = timing(block, drivers, rows)
     others = set.union(*(v for k, v in groups.items() if k != "auto"))
     states = {h: _load(folder, i, h, case) for h in sorted(others | groups["auto"])}
-    checks = accuracy(case, states, {"old": others, "auto": groups["auto"]})
+    # Revalidate every file even on cache hits. Only the expensive independent
+    # reference and pair comparisons depend solely on the verified site bytes.
+    key = (i, tuple(sorted(others)), tuple(sorted(groups["auto"])))
+    if cache is None or key not in cache:
+        checks = accuracy(case, states, {"old": others, "auto": groups["auto"]})
+        if cache is not None:
+            cache[key] = checks
+    else:
+        checks = cache[key]
+    traces = {
+        arm: hashlib.sha256(
+            json.dumps(
+                [float(t) for j, k, values in rows if j and k == arm for t in values],
+                allow_nan=False,
+            ).encode()
+        ).hexdigest()
+        for arm in groups
+    }
     return dict(
         case=case.name,
         session=number,
+        measured_sha256=traces,
         gate_sha256=digest,
         hashes={k: sorted(v) for k, v in groups.items()},
         accuracy=checks,
@@ -122,7 +151,13 @@ def audit_case(
     )
 
 
-def audit(folder: Path, block: int, qualification: dict[str, Any]) -> dict[str, Any]:
+def audit(
+    folder: Path,
+    block: int,
+    qualification: dict[str, Any],
+    *,
+    cache: _Checks | None = None,
+) -> dict[str, Any]:
     _require(type(block) is int and 0 <= block < len(BURSTS), "Unknown block")
     _require(
         not qualification["historical"] and len(qualification["results"]) == len(CASES),
@@ -131,7 +166,7 @@ def audit(folder: Path, block: int, qualification: dict[str, Any]) -> dict[str, 
     results = []
     for i, case in enumerate(CASES):
         try:
-            results.append(audit_case(folder, block, i, qualification))
+            results.append(audit_case(folder, block, i, qualification, cache=cache))
         except (
             OSError,
             KeyError,
