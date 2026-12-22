@@ -16,10 +16,12 @@ from ..planning.policy import is_matrix_gate
 if TYPE_CHECKING:
     import torch
 
+    from flagquantum.compute.local.pytorch import CUDAGraphReplay
     from flagquantum.core.ir.circuit import Instruction
 
     from ...forward_sweep import _ShardedForwardSweep
     from ..planning.partition import Partition
+    from .auto_cut import ProductSnapshot, Runs
     from .replay import Replay
 
 
@@ -40,12 +42,13 @@ class LayerCache:
         default_factory=dict
     )
     partitions: dict[tuple[int, int], Partition] = field(default_factory=dict)
-    cut_snapshot: object | None = None
-    cut_runs: tuple | None = None
+    cut_snapshot: ProductSnapshot | None = None
+    paired_stages: tuple[tuple[int, int, int, int, int], ...] | None = None
+    cut_runs: Runs | None = None
     window_sectors: tuple[int, int] | None = None
     cut_destination: torch.Tensor | None = None
     cut_replays: int = 0
-    factor_graph: object | None = None
+    factor_graph: CUDAGraphReplay | None = None
     origin_scratch: tuple[torch.Tensor, torch.Tensor] | None = None
     factor_warmed: bool = False
     factor_capture_attempted: bool = False

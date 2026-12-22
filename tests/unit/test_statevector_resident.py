@@ -1,9 +1,9 @@
 """Lifecycle guards for explicitly warmed statevector inference."""
+
 import pytest
 import torch
 
-from flagquantum.runtime.executors.statevector import ResidentCutExecutor
-from flagquantum.runtime.executors.statevector import resident
+from flagquantum.runtime.executors.statevector import ResidentCutExecutor, resident
 
 pytestmark = pytest.mark.unit
 
@@ -58,8 +58,8 @@ def test_batch_one_delegates_to_single(monkeypatch):
 
 @pytest.mark.parametrize("fails", (False, True))
 def test_origin_replay_orders_capture_pool(monkeypatch, fails):
-    from types import SimpleNamespace
     from dataclasses import dataclass
+    from types import SimpleNamespace
 
     @dataclass
     class Result:
@@ -70,13 +70,16 @@ def test_origin_replay_orders_capture_pool(monkeypatch, fails):
 
     # The private-stream fallback is not exercised by this CPU-only test.
     monkeypatch.setitem(
-        sys.modules, "flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut",
+        sys.modules,
+        "flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut",
         SimpleNamespace(_replay_to=None),
     )
     calls = []
     origin = object()
     event = SimpleNamespace(record=lambda stream: calls.append(("record", stream)))
-    monkeypatch.setattr(torch.cuda, "Event", lambda: event)
+    monkeypatch.setattr(
+        resident.CUDAPlatformRuntime, "event", lambda self, device: event
+    )
 
     def replay():
         calls.append("launch")
@@ -88,9 +91,17 @@ def test_origin_replay_orders_capture_pool(monkeypatch, fails):
         stream=SimpleNamespace(wait_event=lambda value: calls.append(("wait", value))),
     )
     layers = SimpleNamespace(factor_graph=runner, cut_snapshot=object())
-    result = Result(SimpleNamespace(amplitudes=torch.empty(1)), SimpleNamespace(decisions=[]))
-    sweep = SimpleNamespace(full_cut=True, layers=layers, run=lambda: result,
-                            cut_vector_write=True, world_size=8, rank=0)
+    result = Result(
+        SimpleNamespace(amplitudes=torch.empty(1)), SimpleNamespace(decisions=[])
+    )
+    sweep = SimpleNamespace(
+        full_cut=True,
+        layers=layers,
+        run=lambda: result,
+        cut_vector_write=True,
+        world_size=8,
+        rank=0,
+    )
     monkeypatch.setattr(resident, "_ShardedForwardSweep", lambda *a, **kw: sweep)
     h = object.__new__(ResidentCutExecutor)
     h._origin_replay = True
@@ -118,8 +129,9 @@ def test_speculative_output_is_private(valid):
     h._overlap_validation = True
     h.replays = h.discarded_replays = 0
     h._layers = SimpleNamespace(factor_graph=1, cut_destination=None)
-    h._ready = lambda *, defer=False: h._layers if defer else SimpleNamespace(
-        factor_graph=2, cut_destination=None)
+    h._ready = lambda *, defer=False: (
+        h._layers if defer else SimpleNamespace(factor_graph=2, cut_destination=None)
+    )
     h._matches = lambda layers: valid
     h._launch = lambda graph, slot, state: state.fill_(graph)
     h._result = lambda state: state.item()
@@ -135,7 +147,7 @@ def test_fast_context_rechecks_settings(monkeypatch, name, default):
     monkeypatch.setattr(resident.dist, "is_initialized", lambda: True)
     monkeypatch.setattr(resident.dist, "get_backend", lambda: "nccl")
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
-    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
+    monkeypatch.setattr(resident, "cuda_stream_is_capturing", lambda device: False)
     monkeypatch.setattr(torch.cuda, "current_stream", lambda device: 7)
     h = ResidentCutExecutor(None, fast_context=True)
     contexts = []
@@ -175,7 +187,9 @@ def test_reservation_requires_origin_and_fast(monkeypatch, origin, fast):
     monkeypatch.setattr(resident.dist, "is_initialized", lambda: True)
     monkeypatch.setattr(resident.dist, "get_backend", lambda: "nccl")
     with pytest.raises(ValueError, match="reserve_output"):
-        ResidentCutExecutor(None, reserve_output=True, origin_replay=origin, fast_context=fast)
+        ResidentCutExecutor(
+            None, reserve_output=True, origin_replay=origin, fast_context=fast
+        )
 
 
 def test_reservation_is_consumed_once():
@@ -212,18 +226,21 @@ def test_reservation_is_consumed_once():
 
 @pytest.mark.parametrize("world", [8, 16])
 def test_bound_result_is_independent(world):
-    from dataclasses import fields
     import weakref
+    from dataclasses import fields
 
     from flagquantum import Circuit
-    from flagquantum.runtime.executors.statevector.planning import plan_distributed_statevector
+    from flagquantum.runtime.executors.statevector.planning import (
+        plan_distributed_statevector,
+    )
 
     ir = Circuit(12).ry(0, 0.25).to_ir()
     plan = plan_distributed_statevector(ir, world_size=world, local_world_size=8)
     h = object.__new__(ResidentCutExecutor)
     h._rank = world - 1
     h._fields = {
-        f.name: i for i, f in enumerate(fields(resident.TorchDistributedStatevectorResult))
+        f.name: i
+        for i, f in enumerate(fields(resident.TorchDistributedStatevectorResult))
         if f.name not in ("shard_state", "kernel_dispatch_evidence")
     }
     h._fields["plan"] = plan
@@ -272,21 +289,29 @@ def test_raw_stream_hit_and_miss(monkeypatch):
     current.cuda_stream = 72
     monkeypatch.setattr(resident.dist, "is_initialized", lambda: True)
     monkeypatch.setattr(resident.dist, "get_backend", lambda: "nccl")
-    monkeypatch.setattr(torch.cuda, "Stream", Stream)
+    monkeypatch.setattr(resident, "CUDAStream", Stream)
     monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
-    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
+    monkeypatch.setattr(resident, "cuda_stream_is_capturing", lambda device: False)
     monkeypatch.setattr(resident, "_parse_flags", lambda: ())
     h = ResidentCutExecutor(None, fast_context=True)
+
     def prepare(context):
         h._layers, h._context = SimpleNamespace(), context
+
     h._prepare = prepare
     calls = []
-    monkeypatch.setattr(torch.cuda, "current_stream", lambda dev: calls.append(dev) or saved)
+    monkeypatch.setattr(
+        torch.cuda, "current_stream", lambda dev: calls.append(dev) or saved
+    )
     h._ready(defer=True)
-    monkeypatch.setattr(torch._C, "_cuda_getCurrentRawStream", lambda dev: 71, raising=False)
+    monkeypatch.setattr(
+        torch._C, "_cuda_getCurrentRawStream", lambda dev: 71, raising=False
+    )
     h._ready(defer=True)
     assert len(calls) == 1 and h._context[0] is saved
-    monkeypatch.setattr(torch.cuda, "current_stream", lambda dev: calls.append(dev) or current)
+    monkeypatch.setattr(
+        torch.cuda, "current_stream", lambda dev: calls.append(dev) or current
+    )
     monkeypatch.setattr(torch._C, "_cuda_getCurrentRawStream", lambda dev: 72)
     h._ready(defer=True)
     assert len(calls) == 2 and h._context[0] is current
@@ -295,21 +320,30 @@ def test_raw_stream_hit_and_miss(monkeypatch):
     assert len(calls) == 3
 
 
-@pytest.mark.parametrize("action", ["valid", "context", "input", "exception", "wrong_stream"])
+@pytest.mark.parametrize(
+    "action", ["valid", "context", "input", "exception", "wrong_stream"]
+)
 def test_reserved_context_overlap(action):
     from types import SimpleNamespace
 
     h = object.__new__(ResidentCutExecutor)
-    h._overlap_context = h._overlap_validation = h._reserve_output = h._fast_context = True
+    h._overlap_context = h._overlap_validation = h._reserve_output = h._fast_context = (
+        True
+    )
     h._shape, h._device = (4,), torch.device("cpu")
     h._allocate = lambda shape: torch.empty(shape, dtype=torch.complex64)
     h._pending = original = h._allocate(h._shape)
     h.replays = h.discarded_replays = 0
+
     def layers(value):
-        return SimpleNamespace(factor_graph=value, cut_destination=torch.zeros((), dtype=torch.int64))
+        return SimpleNamespace(
+            factor_graph=value, cut_destination=torch.zeros((), dtype=torch.int64)
+        )
+
     h._layers = layers(1)
     h._can_submit_reserved = lambda: action != "wrong_stream"
     events = []
+
     def ready(defer=False):
         events.append("check")
         if action == "exception":
@@ -318,9 +352,11 @@ def test_reserved_context_overlap(action):
             h._pending = None
             h._layers = layers(2)
         return h._layers
+
     def launch(graph, slot, state):
         events.append(graph)
         (original if state is None else state).fill_(graph)
+
     h._ready, h._launch = ready, launch
     h._matches = lambda current: action != "input"
     h._result = lambda state: state
@@ -346,13 +382,24 @@ def test_bound_requires_overlap(monkeypatch):
         ResidentCutExecutor(None, origin_workspace=True)
 
 
-@pytest.mark.parametrize("action", [
-    "valid", "group", "owner", "device", "stream", "capture", "autocast",
-    "inference", "error", "missing",
-])
+@pytest.mark.parametrize(
+    "action",
+    [
+        "valid",
+        "group",
+        "owner",
+        "device",
+        "stream",
+        "capture",
+        "autocast",
+        "inference",
+        "error",
+        "missing",
+    ],
+)
 @pytest.mark.parametrize("owned", [False, True])
 def test_prebound_reservation(monkeypatch, action, owned):
-    from types import SimpleNamespace as NS
+    from types import SimpleNamespace
 
     class Stream:
         cuda_stream = 13
@@ -362,15 +409,25 @@ def test_prebound_reservation(monkeypatch, action, owned):
     h._owner = object() if action == "owner" else resident.current_thread()
     h._group = object() if action == "group" else resident.dist.group.WORLD
     h._pending = pending = object()
-    monkeypatch.setattr(torch.cuda, "Stream", Stream)
-    monkeypatch.setattr(torch._C, "_cuda_getCurrentRawStream",
-                        lambda d: 14 if action == "stream" else 13, raising=False)
-    monkeypatch.setattr(torch._C, "_cuda_getDevice", lambda: int(action == "device"), raising=False)
+    monkeypatch.setattr(resident, "CUDAStream", Stream)
+    monkeypatch.setattr(
+        torch._C,
+        "_cuda_getCurrentRawStream",
+        lambda d: 14 if action == "stream" else 13,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        torch._C, "_cuda_getDevice", lambda: int(action == "device"), raising=False
+    )
     if action == "missing":
         monkeypatch.delattr(torch._C, "_cuda_getDevice")
-    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: action == "capture")
+    monkeypatch.setattr(
+        resident, "cuda_stream_is_capturing", lambda device: action == "capture"
+    )
     monkeypatch.setattr(torch, "is_autocast_enabled", lambda d: action == "autocast")
-    monkeypatch.setattr(torch, "is_inference_mode_enabled", lambda: action == "inference")
+    monkeypatch.setattr(
+        torch, "is_inference_mode_enabled", lambda: action == "inference"
+    )
     events = []
 
     def replay():
@@ -379,9 +436,14 @@ def test_prebound_reservation(monkeypatch, action, owned):
             raise RuntimeError("graph error")
 
     origin = Stream()
-    event = NS(record=lambda stream: events.append(stream))
-    runner = NS(graph=NS(replay=replay), stream=NS(wait_event=lambda e: events.append(e)))
-    h._layers = NS(factor_graph=runner, origin_scratch=(1, 2) if owned else None)
+    event = SimpleNamespace(record=lambda stream: events.append(stream))
+    runner = SimpleNamespace(
+        graph=SimpleNamespace(replay=replay),
+        stream=SimpleNamespace(wait_event=lambda e: events.append(e)),
+    )
+    h._layers = SimpleNamespace(
+        factor_graph=runner, origin_scratch=(1, 2) if owned else None
+    )
     bound = h._bind_launch((origin, False), event)
     if action == "missing":
         assert bound is None

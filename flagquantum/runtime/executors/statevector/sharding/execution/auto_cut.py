@@ -1,7 +1,18 @@
 """Select a bounded exact bipartition of a literal real circuit."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from flagquantum.core.ir.circuit import CircuitIR
 import json
 from dataclasses import dataclass
 from functools import lru_cache
+
+Step = tuple[int, int, int, str, int]
+Runs = tuple[tuple[Step, int], ...]
+MetadataItems = tuple[tuple[dict[str, Any], tuple[tuple[str, Any], ...]], ...]
 
 
 @dataclass(frozen=True)
@@ -9,14 +20,18 @@ class Cut:
     split: int
     paths: int
     # Side, target mask, control mask, mode, rotation ordinal.
-    steps: tuple
+    steps: tuple[Step, ...]
     complex_path: bool = False
     tail: int = 0
 
 
-def select(ir, *, wide=False):
-    if (not 24 <= ir.n_wires <= 30 or ir.measurements or ir.observables
-            or not 1 <= len(ir.instructions) <= 256):
+def select(ir: CircuitIR, *, wide: bool = False) -> Cut | None:
+    if (
+        not 24 <= ir.n_wires <= 30
+        or ir.measurements
+        or ir.observables
+        or not 1 <= len(ir.instructions) <= 256
+    ):
         return None
     topology = []
     for g in ir.instructions:
@@ -24,9 +39,16 @@ def select(ir, *, wide=False):
             return None
         if g.name == "ry" and len(g.wires) == 1:
             angle = g.params.get("theta")
-            if len(g.params) != 1 or type(angle) not in (float, int) or not abs(angle) <= 1e6:
+            if (
+                len(g.params) != 1
+                or type(angle) not in (float, int)
+                or angle is None
+                or not abs(angle) <= 1e6
+            ):
                 return None
-        elif g.name != "cx" or len(g.wires) != 2 or g.params or g.wires[0] == g.wires[1]:
+        elif (
+            g.name != "cx" or len(g.wires) != 2 or g.params or g.wires[0] == g.wires[1]
+        ):
             return None
         if any(not 0 <= w < ir.n_wires for w in g.wires):
             return None
@@ -38,15 +60,19 @@ def select(ir, *, wide=False):
 
 
 @lru_cache(maxsize=128)
-def _choose(n, topology, wide=False):
+def _choose(
+    n: int, topology: tuple[tuple[int, ...], ...], wide: bool = False
+) -> Cut | None:
     # Bound factor widths and ensure complete output tiles for both GPU counts.
     best = None
     score = None
     # A nonzero start groups both outer intervals in the second factor.
     # Its low bits still contain every rank bit, even for a 16-GPU run.
-    cuts = ((width, start)
-            for width in range(max(10, n - 16), min(16, n - 10) + 1)
-            for start in (range(1, n - width - 3) if wide else (0,)))
+    cuts = (
+        (width, start)
+        for width in range(max(10, n - 16), min(16, n - 10) + 1)
+        for start in (range(1, n - width - 3) if wide else (0,))
+    )
     for split, start in cuts:
         sizes = (1 << split, 1 << (n - split))
         order = (*range(start, start + split), *range(start), *range(start + split, n))
@@ -79,13 +105,19 @@ def _choose(n, topology, wide=False):
             # whose replicated work exceeds one full state traversal per GPU.
             cost = work + paths * sum(sizes)
             price = (paths, sum(sizes), cost) if wide else (cost,)
-            if rotations and cost <= (1 << (n + 2 if wide else n)) and (score is None or price < score):
+            if (
+                rotations
+                and cost <= (1 << (n + 2 if wide else n))
+                and (score is None or price < score)
+            ):
                 score = price
-                best = Cut(split, paths, tuple(steps), tail=(n - start - split if wide else 0))
+                best = Cut(
+                    split, paths, tuple(steps), tail=(n - start - split if wide else 0)
+                )
     return best
 
 
-def product_prefix(runs, left, right):
+def product_prefix(runs: Runs, left: int, right: int) -> Runs:
     """Replace a complete initial RY layer and optional local CX chains."""
     index = 0
     for side, size in enumerate((left, right)):
@@ -94,9 +126,13 @@ def product_prefix(runs, left, right):
             if index == len(runs):
                 return runs
             (s, bit, _, mode, ordinal), width = runs[index]
-            if (s != side or mode != "ry" or width > remaining
-                    or bit != 1 << (remaining - 1)
-                    or ordinal != (left if side else 0) + size - remaining):
+            if (
+                s != side
+                or mode != "ry"
+                or width > remaining
+                or bit != 1 << (remaining - 1)
+                or ordinal != (left if side else 0) + size - remaining
+            ):
                 return runs
             remaining -= width
             index += 1
@@ -113,7 +149,7 @@ def product_prefix(runs, left, right):
 
 
 @lru_cache(maxsize=128)
-def fuse_steps(steps, *, complex_runs=False):
+def fuse_steps(steps: tuple[Step, ...], *, complex_runs: bool = False) -> Runs:
     """Fuse descending bit runs without reordering gates across barriers."""
     runs = []
     i = 0
@@ -124,12 +160,20 @@ def fuse_steps(steps, *, complex_runs=False):
             s, b, c, op, index = steps[j]
             if s != side or op != mode or b << (j - i) != bit:
                 break
-            if mode == "ry" and j - i < 4 and index == ordinal + j - i:
-                j += 1
-            elif (complex_runs and mode == "rotation" and j - i < 5
-                  and index == ordinal + j - i):
-                j += 1
-            elif mode == "cx" and control == bit * 2 and c == b * 2:
+            if (
+                mode == "ry"
+                and j - i < 4
+                and index == ordinal + j - i
+                or (
+                    complex_runs
+                    and mode == "rotation"
+                    and j - i < 5
+                    and index == ordinal + j - i
+                )
+                or mode == "cx"
+                and control == bit * 2
+                and c == b * 2
+            ):
                 j += 1
             else:
                 break
@@ -138,13 +182,13 @@ def fuse_steps(steps, *, complex_runs=False):
     return tuple(runs)
 
 
-def _metadata_items(metadata, program):
+def _metadata_items(metadata: object, program: tuple[object, ...]) -> MetadataItems:
     """Remember only bounded trees of plain dictionaries and JSON scalars."""
     if type(metadata) is not dict or not program:
         return ()
     todo = [metadata]
     seen = set()
-    groups = []
+    groups: list[tuple[dict[str, Any], tuple[tuple[str, Any], ...]]] = []
     while todo:
         mapping = todo.pop()
         if id(mapping) in seen or len(mapping) > 32 or len(groups) == 8:
@@ -171,15 +215,17 @@ def _metadata_items(metadata, program):
 class ProductSnapshot:
     """One validated IR and a detached snapshot of its mutable gate inputs."""
 
-    source: object
+    source: CircuitIR
     plan: Cut
-    program: tuple
-    empty_inputs: tuple
-    rotations: tuple
-    metadata_items: tuple = ()
+    program: tuple[object, ...]
+    empty_inputs: tuple[dict[str, Any], ...]
+    rotations: tuple[tuple[dict[str, Any], float], ...]
+    metadata_items: MetadataItems = ()
 
     @classmethod
-    def create(cls, ir, plan, program):
+    def create(
+        cls, ir: CircuitIR, plan: Cut, program: tuple[object, ...]
+    ) -> ProductSnapshot | None:
         # Only standard frozen IR nodes with ordinary parameter dictionaries.
         from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
@@ -190,21 +236,35 @@ class ProductSnapshot:
         empty_inputs = []
         rotations = []
         for gate in ir.instructions:
-            if (type(gate) is not Instruction or type(gate.params) is not dict
-                    or type(gate.metadata) is not dict or gate.matrix is not None):
+            if (
+                type(gate) is not Instruction
+                or type(gate.params) is not dict
+                or type(gate.metadata) is not dict
+                or gate.matrix is not None
+            ):
                 return None
             empty_inputs.append(gate.metadata)
             if gate.params:
                 angle = gate.params.get("theta")
-                if len(gate.params) != 1 or type(angle) not in (float, int):
+                if (
+                    angle is None
+                    or len(gate.params) != 1
+                    or type(angle) not in (float, int)
+                ):
                     return None
                 rotations.append((gate.params, angle))
             else:
                 empty_inputs.append(gate.params)
-        return cls(ir, plan, program, tuple(empty_inputs), tuple(rotations),
-                   _metadata_items(ir.metadata, program))
+        return cls(
+            ir,
+            plan,
+            program,
+            tuple(empty_inputs),
+            tuple(rotations),
+            _metadata_items(ir.metadata, program),
+        )
 
-    def validated_structure(self, program):
+    def validated_structure(self, program: object) -> CircuitIR | None:
         """Reuse only the wire-bounds check on the identical frozen IR."""
         from flagquantum.circuit import Circuit
 
@@ -214,7 +274,7 @@ class ProductSnapshot:
         # Mutable gate dictionaries still go through matches before graph use.
         return self.source if program is self.source else None
 
-    def matches(self, ir):
+    def matches(self, ir: CircuitIR | None) -> bool:
         # The IR and wire tuples are frozen, but params and metadata are not.
         # Exact identity is conservative for replaced floats, including signed zero.
         if ir is not self.source or any(self.empty_inputs):
@@ -229,7 +289,7 @@ class ProductSnapshot:
             for mapping, items in groups:
                 if len(mapping) != len(items):
                     break
-                for (k, v), (key, value) in zip(mapping.items(), items):
+                for (k, v), (key, value) in zip(mapping.items(), items, strict=True):
                     if k is not key or v is not value:
                         break
                 else:
@@ -238,15 +298,23 @@ class ProductSnapshot:
             else:
                 return True
         try:
-            return json.dumps(ir.metadata, sort_keys=True, allow_nan=False) == self.program[4]
+            return (
+                json.dumps(ir.metadata, sort_keys=True, allow_nan=False)
+                == self.program[4]
+            )
         except (TypeError, ValueError, OverflowError):
             return False
 
 
-def window_masks(plan, world, n):
+def window_masks(plan: Cut, world: int, n: int) -> tuple[int, int] | None:
     """Find two independent output parities selecting the last two path bits."""
-    if (not plan.tail or plan.complex_path or plan.paths not in (128, 256)
-            or world not in (8, 16) or (1 << (n - plan.split)) // world < 128):
+    if (
+        not plan.tail
+        or plan.complex_path
+        or plan.paths not in (128, 256)
+        or world not in (8, 16)
+        or (1 << (n - plan.split)) // world < 128
+    ):
         return None
     # Each branch doubles the live rows, putting child paths after parents.
     # The last projection must be on the middle factor, the previous one
@@ -257,11 +325,15 @@ def window_masks(plan, world, n):
         s, bit, _, kind, _ = plan.steps[i]
         if kind != "project":
             continue
-        if (s != side or i + 1 == len(plan.steps)
-                or plan.steps[i + 1][3] != "branch" or plan.steps[i + 1][0] == s):
+        if (
+            s != side
+            or i + 1 == len(plan.steps)
+            or plan.steps[i + 1][3] != "branch"
+            or plan.steps[i + 1][0] == s
+        ):
             return None
         mask = bit
-        for target_side, target, control, mode, _ in plan.steps[i + 1:]:
+        for target_side, target, control, mode, _ in plan.steps[i + 1 :]:
             if target_side != s or not mask & target:
                 continue
             if mode != "cx":

@@ -1,4 +1,5 @@
 """Regression checks for the opt-in directional CX chain expansion."""
+
 import itertools
 from dataclasses import replace
 from types import SimpleNamespace
@@ -7,7 +8,9 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.runtime.executors.statevector.sharding.execution.chain_cut import directions
+from flagquantum.runtime.executors.statevector.sharding.execution.chain_cut import (
+    directions,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -30,14 +33,22 @@ def test_chain_selector(pattern):
     ir = _circuit(24, pattern).to_ir()
     assert directions(ir) == pattern
     for change in (
-        dict(name="rx"), dict(params={"theta": float("nan")}),
-        dict(params={"theta": torch.tensor(0.5)}), dict(matrix=torch.eye(2)),
+        dict(name="rx"),
+        dict(params={"theta": float("nan")}),
+        dict(params={"theta": torch.tensor(0.5)}),
+        dict(matrix=torch.eye(2)),
         dict(metadata={"condition": 1}),
     ):
-        attrs = dict(name="ry", wires=(0,), params={"theta": 0.5}, matrix=None, metadata={})
+        attrs = dict(
+            name="ry", wires=(0,), params={"theta": 0.5}, matrix=None, metadata={}
+        )
         wrong = SimpleNamespace(**{**attrs, **change})
-        probe = SimpleNamespace(n_wires=24, measurements=(), observables=(),
-                                instructions=(wrong, *ir.instructions[1:]))
+        probe = SimpleNamespace(
+            n_wires=24,
+            measurements=(),
+            observables=(),
+            instructions=(wrong, *ir.instructions[1:]),
+        )
         assert not directions(probe)
     gates = list(ir.instructions)
     gates[25], gates[26] = gates[26], gates[25]
@@ -71,9 +82,13 @@ def test_cx_projector_paths(forward):
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
-@pytest.mark.parametrize("pattern", [(True,), (False, False), (True, False, True, False)])
+@pytest.mark.parametrize(
+    "pattern", [(True,), (False, False), (True, False, True, False)]
+)
 def test_real_chain_kernels(pattern):
-    from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import execute
+    from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
+        execute,
+    )
 
     # The launch dimensions also permit a smaller full-state reference.
     n = 20
@@ -87,16 +102,25 @@ def test_real_chain_kernels(pattern):
         else:
             matrices.append(None)
     sweep = SimpleNamespace(
-        ir=c.to_ir(), matrices=matrices, chain_directions=pattern, world_size=8,
+        ir=c.to_ir(),
+        matrices=matrices,
+        chain_directions=pattern,
+        world_size=8,
         layers=SimpleNamespace(chain_coefficients=None),
         shard_state=SimpleNamespace(),
     )
     shards = []
     for rank in range(8):
         sweep.rank = rank
-        sweep.shard_state.amplitudes = torch.empty((1, 1 << (n - 3)), device="cuda", dtype=torch.complex64)
+        sweep.shard_state.amplitudes = torch.empty(
+            (1, 1 << (n - 3)), device="cuda", dtype=torch.complex64
+        )
         execute(sweep)
         shards.append(sweep.shard_state.amplitudes)
     restored = torch.cat(shards).T.contiguous().flatten().cpu()
-    torch.testing.assert_close(restored, c.state(refresh=True).flatten().to(torch.complex64),
-                               rtol=1e-4, atol=1e-6)
+    torch.testing.assert_close(
+        restored,
+        c.state(refresh=True).flatten().to(torch.complex64),
+        rtol=1e-4,
+        atol=1e-6,
+    )
