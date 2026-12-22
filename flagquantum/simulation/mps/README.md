@@ -75,3 +75,18 @@ state still produces a valid bond profile.
 draw used by the published Runtime result method. It receives retained states
 and the caller generator, preserves per-batch RNG order and never reconstructs
 a dense state. Lifecycle and result evidence remain Runtime.
+
+## Wide forward rotation batches
+
+With `FQ_MPS_AUTO=1`, local A800 execution can group consecutive unfused
+RX, RY and RZ operations on distinct sites. This requires at least 256 sites,
+one complex64 sample, spatial bucketing enabled and gradients disabled.
+Inference mode and CUDA graph capture retain the existing path.
+Set `FQ_MPS_ROTATION_BUCKETS=0` to disable this optimization independently.
+
+A run needs at least four operations with plain Python float angles.
+Repeated wires, bound parameters, metadata, explicit matrices and fused
+operations end the run. Each group shares a gate type and site shape.
+Batches contain at most 128 sites and 65,536 complex input elements.
+Singletons use the scalar path. Output sites are disjoint views, so retaining
+one site can keep its batch allocation alive.

@@ -14,7 +14,7 @@ from ..kernels.dispatch import _opt_in_environment_flag
 from ..matrices import ry_mat, rz_mat
 from .models import CompiledMPSProgram
 from .state import MPSState
-from .training_policy import _training_mode, cuda_stream_is_capturing
+from .training_policy import _auto_enabled, _training_mode, cuda_stream_is_capturing
 from .training_rotations import _training_rotations
 
 
@@ -120,6 +120,59 @@ def _packed_rotations(
     return dict(zip(indices, combined.unbind(), strict=True))
 
 
+def _rotate_disjoint_sites(
+    instructions: tuple[Instruction, ...],
+    program: CompiledMPSProgram,
+    start: int,
+    mps: MPSState,
+) -> int:
+    """Consume a run of independent scalar rotations without crossing fusion."""
+    buckets: dict[tuple[str, torch.Size], list[int]] = {}
+    seen: set[int] = set()
+    for pos in range(start, len(program.operations)):
+        op = program.operations[pos]
+        if op.kind != "one":
+            break
+        index = op.instruction_indices[0]
+        gate = instructions[index]
+        wire = gate.wires[0]
+        if (
+            wire in seen
+            or gate.name not in ("rx", "ry", "rz")
+            or gate.matrix is not None
+            or gate.metadata
+            or getattr(gate, "parameter_slots", ())
+            or len(gate.params) != 1
+            or type(gate.params.get("theta")) is not float
+        ):
+            break
+        mps._validate_qubit(wire)
+        seen.add(wire)
+        buckets.setdefault((gate.name, mps.tensors[wire].shape), []).append(index)
+    if len(seen) < 4:
+        return start
+
+    for (name, shape), indices in buckets.items():
+        # Limit temporary site storage even when outer bonds grow.
+        width = min(128, max(1, 65536 // shape.numel()))
+        for offset in range(0, len(indices), width):
+            chunk = indices[offset : offset + width]
+            if len(chunk) == 1:
+                mps.apply_instruction(instructions[chunk[0]])
+                continue
+            wires = [instructions[i].wires[0] for i in chunk]
+            angles = torch.tensor(
+                [instructions[i].params["theta"] for i in chunk],
+                dtype=torch.float32,
+                device=mps.device,
+            )
+            sites = torch.cat([mps.tensors[q] for q in wires])
+            out = mps._rotate_sites(name, sites, angles)
+            for q, site in zip(wires, out.split(1), strict=True):
+                mps.tensors[q] = site
+    return start + len(seen)
+
+
 def run_local_mps(
     ir: CircuitIR,
     mps: MPSState,
@@ -165,13 +218,33 @@ def run_local_mps(
         packed.update(
             _training_rotations(instructions, program, mps, mode, parameter_bindings)
         )
+    batch_rotations = (
+        spatial_bucket
+        and not torch.is_grad_enabled()
+        and mps.bsz == 1
+        and mps.dtype == torch.complex64
+        and mps.n_qubits >= 256
+        and _auto_enabled(mps.device)
+        and _opt_in_environment_flag("FQ_MPS_ROTATION_BUCKETS", "1")
+    )
+    consumed = 0
     warned_dense_fallback = False
-    for operation in program.operations:
+    for position, operation in enumerate(program.operations):
+        if position < consumed:
+            continue
         group = operation.instruction_indices
         instruction = instructions[group[0]]
         if group[0] in packed:
             mps.apply_one(packed[group[0]], int(instruction.wires[0]))
             continue
+        if (
+            batch_rotations
+            and operation.kind == "one"
+            and instruction.name in ("rx", "ry", "rz")
+        ):
+            consumed = _rotate_disjoint_sites(instructions, program, position, mps)
+            if consumed > position:
+                continue
         if operation.kind == "dense_fallback":
             if _apply_x_with_basis_controls(mps, instruction):
                 continue
