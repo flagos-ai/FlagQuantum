@@ -154,3 +154,60 @@ def test_repeated_control_and_arbitrary_packed_endpoints(monkeypatch):
     assert state.controlled_expansion_count == 12
     assert state.spatial_one_site_bucketed_gate_count == 9
     torch.testing.assert_close(state.to_statevector(), c.state(), atol=2e-6, rtol=1e-5)
+
+
+@pytest.mark.parametrize("n", [3, 6, 9])
+@pytest.mark.parametrize("zero", [None, 0, 1])
+@torch.no_grad()
+def test_width_two_scan_matches_full_complex_state(n, zero):
+    rng = torch.Generator().manual_seed(344 + n)
+    sites = [
+        torch.randn(
+            1,
+            1 if i == 0 else 2,
+            2,
+            1 if i == n - 1 else 2,
+            dtype=torch.complex128,
+            generator=rng,
+        )
+        / 2
+        for i in range(n)
+    ]
+    if zero is not None:
+        sites[0][..., zero] = 0
+    state = precise.MPSState(sites)
+    reference = state.to_statevector()
+    assert precise._width_two_prefix(state)
+    assert state._canonical_center_valid
+    assert state.orthogonality_center == n - 1
+    assert state.bond_dims == (2,) * (n - 1)
+    torch.testing.assert_close(
+        state.to_statevector(), reference, rtol=1e-11, atol=1e-12
+    )
+    for t in state.tensors[:-1]:
+        q = t.reshape(-1, 2)
+        torch.testing.assert_close(
+            q.mH @ q, torch.eye(2, dtype=q.dtype), rtol=0, atol=1e-9
+        )
+
+
+@torch.no_grad()
+def test_width_two_rejects_ill_conditioned_metrics_without_mutation():
+    eye = torch.eye(2, dtype=torch.complex128)
+    x = torch.tensor([[1, 1], [0, 1e-9]], dtype=torch.complex128)
+    state = precise.MPSState(
+        [
+            x.reshape(1, 1, 2, 2),
+            torch.stack([eye, eye], dim=1).unsqueeze(0),
+            eye.reshape(1, 2, 2, 1),
+        ]
+    )
+    original = [v.clone() for v in state.tensors]
+    assert not precise._width_two_prefix(state)
+    assert not state._canonical_center_valid
+    for old, new in zip(original, state.tensors, strict=True):
+        assert torch.equal(old, new)
+    expected = state.to_statevector()
+    state.orthogonalize_left()
+    torch.testing.assert_close(state.to_statevector(), expected)
+    assert not precise._width_two_prefix(precise.MPSState.zero(32))

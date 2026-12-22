@@ -518,3 +518,15 @@ and an explicit `max_bond_cap` larger than `initial_max_bond` to permit
 the existing planner to choose a proven bound before the first pass.
 When the expansion does not fit, the ordinary capped and adaptive policies
 remain in force. Check `final_plan.budget_satisfied` on the returned result.
+
+### Width-two exact expansion
+
+The precise controlled-expansion path on CUDA uses a parallel prefix scan
+before writing the returned complex64 sites when the chain has at least
+128 sites and every internal bond has width two. It composes the local
+4-by-4 Gram transfer maps in complex128, checks the resulting isometries
+and their reconstruction of the weighted sites, and only then replaces
+the chain. Exact zero pivots use orthogonal completion. A failed check
+leaves the original sites intact for serial QR. Set
+`FQ_MPS_WIDTH_TWO_PREFIX=0` to force serial QR. This optimization does
+not change the requested bond cap, the structural proof or gate order.

@@ -92,6 +92,79 @@ def _apply_layer(
         state.spatial_one_site_bucketed_gate_count += len(group)
 
 
+def _width_two_prefix(state: MPSState) -> bool:
+    """Canonicalize a uniform width-two chain, committing only checked factors."""
+    sites = state.tensors
+    if len(sites) < 3 or any(width != 2 for width in state.bond_dims):
+        return False
+
+    # Pad the missing left leg with zeros. Each site's transfer maps the
+    # flattened left Gram matrix to the right Gram matrix. A parallel scan
+    # composes the maps in circuit order with logarithmic dependency depth.
+    first = torch.cat((sites[0], torch.zeros_like(sites[0])), dim=1)
+    x = torch.cat([first, *sites[1:-1]])
+    maps = torch.einsum("nlpr,nkps->nlkrs", x.conj(), x).reshape(-1, 4, 4)
+    stride = 1
+    while stride < len(maps):
+        tail = torch.bmm(maps[:-stride], maps[stride:])
+        maps = torch.cat((maps[:stride], tail))
+        stride *= 2
+    gram = maps[:, 0].reshape(-1, 2, 2)
+
+    # A zero diagonal of a positive semidefinite Gram matrix also implies
+    # a zero off-diagonal. Handle that exact case without regularization.
+    a = gram[:, 0, 0].real.sqrt()
+    divisor = torch.where(a == 0, 1, a)
+    b = torch.where(a == 0, 0, gram[:, 0, 1] / divisor)
+    c = (gram[:, 1, 1].real - b.abs().square()).sqrt()
+    upper = torch.stack((a, b, torch.zeros_like(b), c), dim=-1).reshape(-1, 2, 2)
+    weighted = torch.cat((x[:1].reshape(1, 2, 4), upper[:-1] @ x[1:].reshape(-1, 2, 4)))
+    weighted = weighted.reshape(-1, 4, 2)
+    left = weighted[:, :, 0] / divisor[:, None]
+    right = (weighted[:, :, 1] - left * b[:, None]) / torch.where(c == 0, 1, c)[:, None]
+
+    # A zero row of the triangular transfer leaves one isometry column
+    # free. Complete it in the physical subspace of the first two rows,
+    # so the padded first site still has zero rows on its missing leg.
+    def complete(column: torch.Tensor) -> torch.Tensor:
+        u, v = column[:, 0].conj(), column[:, 1].conj()
+        norm = (u.abs().square() + v.abs().square()).sqrt()
+        divisor = torch.where(norm == 0, 1, norm)
+        zero = torch.zeros_like(u)
+        return torch.stack(
+            (
+                torch.where(norm == 0, 1, -v / divisor),
+                u / divisor,
+                zero,
+                zero,
+            ),
+            dim=-1,
+        )
+
+    left = torch.where((a == 0)[:, None], complete(right), left)
+    right = torch.where((c == 0)[:, None], complete(left), right)
+    q = torch.stack((left, right), dim=-1)
+    eye = torch.eye(2, dtype=x.dtype, device=x.device)
+    defect = (q.mH @ q - eye).abs().amax()
+    residual = (q @ upper - weighted).abs().amax(dim=(1, 2))
+    scale = weighted.abs().amax(dim=(1, 2))
+    last = upper[-1:] @ sites[-1].reshape(1, 2, 2)
+    if not bool(
+        (defect < 1e-9) & (residual <= 1e-12 * scale).all() & torch.isfinite(last).all()
+    ):
+        return False
+
+    canonical = q.reshape(-1, 2, 2, 2)
+    state.tensors = [
+        canonical[:1, :1],
+        *canonical[1:].split(1),
+        last.reshape(1, 2, 2, 1),
+    ]
+    state.orthogonality_center = state.n_qubits - 1
+    state._canonical_center_valid = True
+    return True
+
+
 def precise_forward(
     initial: MPSState, gates: tuple[Instruction, ...]
 ) -> MPSState | None:
@@ -149,7 +222,12 @@ def precise_forward(
         else:
             _apply_layer(state, layer, exact=exact)
         start = end
-    if exact:
+    if exact and not (
+        n >= 128
+        and device.type == "cuda"
+        and _opt_in_environment_flag("FQ_MPS_WIDTH_TWO_PREFIX", "1")
+        and _width_two_prefix(state)
+    ):
         state.orthogonalize_left()
     # Combine equal shapes to avoid launching a conversion per wire.
     groups: dict[torch.Size, list[int]] = {}
