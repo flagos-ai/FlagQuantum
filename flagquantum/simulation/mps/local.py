@@ -187,6 +187,16 @@ def run_local_mps(
     instructions = tuple(ir)
     if (
         spatial_bucket
+        and 10 <= mps.n_qubits <= 32
+        and _opt_in_environment_flag("FQ_MPS_DIAGONAL_LAYERS")
+        and _auto_enabled(mps.device)
+    ):
+        from .diagonal_layers import try_diagonal_layers
+
+        if try_diagonal_layers(instructions, mps):
+            return mps.orthogonalize_left()
+    if (
+        spatial_bucket
         and 10 <= mps.n_qubits <= 64
         and mps.n_qubits < len(instructions) <= 256
         and _opt_in_environment_flag("FQ_MPS_PRODUCT_LAYERS")

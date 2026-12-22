@@ -120,3 +120,26 @@ the ordinary path without updating the state. Successful runs keep rank
 one, count the logical pairs as eager regions and do not perform a split
 or record artificial routing swaps. Site tensors are disjoint views of the
 final batch. Retaining a site may retain the full batch allocation.
+
+## Open chains of diagonal gates
+
+On A800, enable `FQ_MPS_AUTO=1` and `FQ_MPS_DIAGONAL_LAYERS=1` with
+spatial bucketing and `torch.no_grad()`. The second flag defaults to off.
+This path accepts one complex64 product state with 10–32 sites, zero
+cutoff and a finite bond cap of at least `2**depth`. Here depth counts
+the two to four layers of adjacent diagonal gates.
+
+Start with one prebuilt single-site matrix on every wire in order.
+Each layer applies prebuilt diagonal matrices on (0, 1), (1, 2) and
+so on to the end, followed by another complete single-site layer.
+Operators may vary by wire and layer. The executor checks live matrices
+on each call, including exact zeros outside the diagonal. This requires
+one host synchronization even if the value check rejects the circuit.
+Gradients, inference mode and graph capture keep the ordinary route.
+
+Each diagonal interaction doubles the virtual width at its cut. The
+batched expansion uses a temporary width of up to 16 even at the chain
+ends, trading extra storage for fewer operations. A final left QR sweep
+moves the orthogonality center to the last site. The representation can
+differ from a sequence of two-site splits. Each pair counts as an eager
+region and generates no truncation record.
