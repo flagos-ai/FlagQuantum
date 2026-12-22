@@ -53,9 +53,10 @@ def _perm(
     high: tl.tensor,
     low: tl.tensor,
     fp64: tl.constexpr,
+    half: tl.constexpr,
 ) -> None:
     idx = tl.program_id(0) * 256 + tl.arange(0, 256)
-    src = tl.load(high + (idx >> 12)) ^ tl.load(low + (idx & 4095))
+    src = tl.load(high + (idx >> half)) ^ tl.load(low + (idx & ((1 << half) - 1)))
     if fp64:
         tl.store(dst_ptr + 2 * idx, tl.load(src_ptr + 2 * src))
         tl.store(dst_ptr + 2 * idx + 1, tl.load(src_ptr + 2 * src + 1))
@@ -104,12 +105,12 @@ def _stripe(
 
 
 @jit
-def _products(angles: tl.tensor, output: tl.tensor) -> None:
+def _products(angles: tl.tensor, output: tl.tensor, half: tl.constexpr) -> None:
     x = tl.program_id(0) * 128 + tl.arange(0, 128)
-    base = tl.program_id(1) * 12
+    base = tl.program_id(1) * half
     ar = tl.full((128,), 1, angles.dtype.element_ty)
     ai = tl.full((128,), 0, angles.dtype.element_ty)
-    for j in tl.static_range(12):
+    for j in tl.static_range(half):
         off = (base + j) * 3
         c = tl.load(angles + off)
         s = tl.load(angles + off + 1)
@@ -118,19 +119,23 @@ def _products(angles: tl.tensor, output: tl.tensor) -> None:
         r = tl.where(b, s, c)
         i = tl.where(b, t, 0.0)
         ar, ai = ar * r - ai * i, ai * r + ar * i
-    dest = tl.program_id(1) * 4096 + x
+    dest = tl.program_id(1) * (1 << half) + x
     tl.store(output + dest * 2, ar)
     tl.store(output + dest * 2 + 1, ai)
 
 
 @jit
 def _seed(
-    factors: tl.tensor, dst_ptr: tl.tensor, high: tl.tensor, low: tl.tensor
+    factors: tl.tensor,
+    dst_ptr: tl.tensor,
+    high: tl.tensor,
+    low: tl.tensor,
+    half: tl.constexpr,
 ) -> None:
     idx = tl.program_id(0) * 256 + tl.arange(0, 256)
-    src = tl.load(high + (idx >> 12)) ^ tl.load(low + (idx & 4095))
-    lo = (src & 4095) * 2
-    hi = ((src >> 12) + 4096) * 2
+    src = tl.load(high + (idx >> half)) ^ tl.load(low + (idx & ((1 << half) - 1)))
+    lo = (src & ((1 << half) - 1)) * 2
+    hi = ((src >> half) + (1 << half)) * 2
     a = tl.load(factors + lo)
     b = tl.load(factors + lo + 1)
     c = tl.load(factors + hi)
@@ -140,17 +145,17 @@ def _seed(
 
 
 @jit
-def _pair_products(angles: tl.tensor, output: tl.tensor) -> None:
+def _pair_products(angles: tl.tensor, output: tl.tensor, half: tl.constexpr) -> None:
     x = tl.program_id(0) * 128 + tl.arange(0, 128)
-    base = tl.program_id(1) * 6
+    base = tl.program_id(1) * (half // 2)
     ar = tl.full((128,), 1, angles.dtype.element_ty)
     ai = tl.full((128,), 0, angles.dtype.element_ty)
-    for j in tl.static_range(6):
+    for j in tl.static_range(half // 2):
         off = ((base + j) * 4 + ((x >> (2 * j)) & 3)) * 2
         r = tl.load(angles + off)
         i = tl.load(angles + off + 1)
         ar, ai = ar * r - ai * i, ai * r + ar * i
-    dest = tl.program_id(1) * 4096 + x
+    dest = tl.program_id(1) * (1 << half) + x
     tl.store(output + dest * 2, ar)
     tl.store(output + dest * 2 + 1, ai)
 

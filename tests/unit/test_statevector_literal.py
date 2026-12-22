@@ -123,3 +123,29 @@ def test_real_reconstruction(dtype):
     assert torch.count_nonzero(x) == 2
     expected = torch.ones(2, device=x.device, dtype=dtype) / math.sqrt(2)
     torch.testing.assert_close(x[[0, (1 << 23) | 1]], expected)
+
+
+@pytest.mark.parametrize("width", range(23, 31))
+def test_literal_width_limits(width):
+    ir = fq.Circuit(width).ry(0, 0.25).cx(0, width - 1).to_ir()
+    assert _eligible(ir) == (24 <= width <= 29)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("unpaired", [0, 13, 24])
+def test_unpaired_wire_at_noncanonical_positions(unpaired):
+    others = [w for w in range(25) if w != unpaired]
+    c = fq.Circuit(25).rx(unpaired, math.pi / 2)
+    for control, target in zip(others[:12], others[12:], strict=True):
+        c.cx(control, target)
+    c.ry(others[0], 0.0).cx(unpaired, others[0])
+    run = prepare_literal_statevector(
+        c.to_ir(), device=torch.device("cuda:0"), dtype=torch.complex64
+    )
+    assert run is not None
+    x = run()
+    idx = (1 << (24 - unpaired)) | (1 << (24 - others[0]))
+    assert x.shape == (1 << 25,) and torch.count_nonzero(x) == 2
+    expected = torch.tensor([1, -1j], device=x.device, dtype=x.dtype) / math.sqrt(2)
+    torch.testing.assert_close(x[[0, idx]], expected)

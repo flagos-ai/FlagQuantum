@@ -21,13 +21,13 @@ if TYPE_CHECKING:
 def _eligible(ir: CircuitIR) -> bool:
     """The first rotation block and first CX block seed the full state."""
     if (
-        ir.n_wires != 24
-        or ir.shape not in ((), (1, 1 << 24), (1 << 24,))
+        not 24 <= ir.n_wires <= 29
+        or ir.shape not in ((), (1, 1 << ir.n_wires), (1 << ir.n_wires,))
         or ir.metadata.get("batch_size", 1) != 1
         or ir.metadata.get("logical_state_shape") is not None
         or ir.measurements
         or ir.observables
-        or not 2 <= len(ir.instructions) <= 256
+        or not 2 <= len(ir.instructions) <= 320
         or ir.instructions[0].name == "cx"
     ):
         return False
@@ -37,7 +37,7 @@ def _eligible(ir: CircuitIR) -> bool:
         if (
             g.metadata
             or g.matrix is not None
-            or any(type(w) is not int or not 0 <= w < 24 for w in g.wires)
+            or any(type(w) is not int or not 0 <= w < ir.n_wires for w in g.wires)
         ):
             return False
         if g.name == "cx":

@@ -18,30 +18,38 @@ Layer = tuple[bool, list[Block] | list[torch.Tensor]]
 
 
 def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]:
-    assert ir.n_wires == 24
+    n = ir.n_wires
+    assert 24 <= n <= 29
+    # Keep pairs together across the product split. High padding is never
+    # addressed by a physical basis index.
+    half = 2 * ((n + 3) // 4)
+    entries = 1 << half
+    stripes = (n - 6 + 4) // 5
+    cuts = [6 + ((n - 6) * i + stripes - 1) // stripes for i in range(stripes + 1)]
+    widths = [(0, 6)] + [(a, b - a) for a, b in zip(cuts[:-1], cuts[1:], strict=True)]
     layers: list[Layer] = []
     for cx, group in groupby(ir.instructions, lambda g: g.name == "cx"):
         gates = list(group)
         if cx:
             tables = []
-            # Invert the linear CX block on two disjoint 12-bit inputs.
+            # Invert the linear CX block on two disjoint inputs.
             # XOR combines their mapped addresses at execution time.
-            for shift in (12, 0):
-                a = torch.arange(4096, device="cuda", dtype=torch.int32) << shift
+            for shift, bits in ((half, n - half), (0, half)):
+                a = torch.arange(1 << bits, device="cuda", dtype=torch.int32) << shift
                 for g in reversed(gates):
                     c, t = g.wires
-                    a ^= ((a >> (23 - c)) & 1) << (23 - t)
+                    a ^= ((a >> (n - 1 - c)) & 1) << (n - 1 - t)
                 tables.append(a)
             layers.append((True, tables))
         else:
             angles = {}
             for g in gates:
-                bit = 23 - g.wires[0]
+                bit = n - 1 - g.wires[0]
                 assert g.name in ("rx", "ry") and bit not in angles
                 angles[bit] = (g.name, g.params["theta"] / 2)
             if not layers:
                 coeff: list[float] = []
-                for bit in range(24):
+                for bit in range(2 * half):
                     name, a = angles.get(bit, ("ry", 0.0))
                     coeff.extend(
                         (
@@ -56,7 +64,7 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
                     dtype=torch.float64 if dt == torch.complex128 else torch.float32,
                 )
             blocks = []
-            for start, k in ((0, 6), (6, 5), (11, 5), (16, 4), (20, 4)):
+            for start, k in widths:
                 mask = 0
                 cs = []
                 for j in range(k):
@@ -81,21 +89,21 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
                         )
                     )
             layers.append((False, blocks))
-    prefix = paired_prefix(ir, dt, layers)
-    size = 1 << 24
+    prefix = paired_prefix(ir, dt, layers, half)
+    size = 1 << n
 
     def run() -> torch.Tensor:
         assert not layers[0][0] and layers[1][0]
         x = torch.empty(size, device="cuda", dtype=dt)
-        f = torch.empty(16384, device="cuda", dtype=seed.dtype)
+        f = torch.empty(4 * entries, device="cuda", dtype=seed.dtype)
         if prefix:
             first, second, tables, zero = prefix
             vals = torch.bmm(second, torch.bmm(first, zero))
-            _pair_products[(32, 2)](torch.view_as_real(vals), f)
+            _pair_products[(entries // 128, 2)](torch.view_as_real(vals), f, half)
         else:
-            _products[(32, 2)](seed, f)
+            _products[(entries // 128, 2)](seed, f, half)
             tables = cast(list[torch.Tensor], layers[1][1])
-        _seed[(size // 256,)](f, torch.view_as_real(x), *tables)
+        _seed[(size // 256,)](f, torch.view_as_real(x), *tables, half)
         y = torch.empty_like(x)
         for cx, data in layers[4 if prefix else 2 :]:
             if cx:
@@ -104,6 +112,7 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
                     y.view(torch.int64),
                     *data,
                     dt == torch.complex128,
+                    half,
                 )
                 x, y = y, x
             else:
@@ -136,14 +145,21 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
 
 
 def paired_prefix(
-    ir: CircuitIR, dt: torch.dtype, layers: list[Layer]
+    ir: CircuitIR, dt: torch.dtype, layers: list[Layer], half: int
 ) -> tuple[torch.Tensor, torch.Tensor, list[torch.Tensor], torch.Tensor] | None:
     groups = [list(g) for _, g in groupby(ir.instructions, lambda g: g.name == "cx")]
     if len(groups) < 4:
         return None
-    pairs = [g.wires for g in groups[1]]
-    if len(pairs) != 12 or sorted(w for p in pairs for w in p) != list(range(24)):
+    n = ir.n_wires
+    pairs = [(g.wires[0], g.wires[1]) for g in groups[1]]
+    used = {w for pair in pairs for w in pair}
+    if len(pairs) != n // 2 or len(used) != 2 * len(pairs):
         return None
+    # A missing partner is an identity wire fixed at zero. Its CX has no
+    # effect and the physical wire occupies the low bit of that pair.
+    if n % 2:
+        pairs.append((n, (set(range(n)) - used).pop()))
+    pairs.extend([(n, n)] * (half - len(pairs)))
 
     def matrix(g: Instruction | None) -> torch.Tensor:
         if g is None:
@@ -171,10 +187,12 @@ def paired_prefix(
     for a in cast(list[torch.Tensor], layers[3][1]):
         z = torch.zeros_like(a)
         for j, (c, t) in enumerate(pairs):
-            z |= ((a >> (23 - c)) & 1) << (2 * j + 1)
-            z |= ((a >> (23 - t)) & 1) << (2 * j)
+            if c < n:
+                z |= ((a >> (n - 1 - c)) & 1) << (2 * j + 1)
+            if t < n:
+                z |= ((a >> (n - 1 - t)) & 1) << (2 * j)
         tables.append(z)
-    zero = torch.zeros((12, 4, 1), dtype=dt, device="cuda")
+    zero = torch.zeros((half, 4, 1), dtype=dt, device="cuda")
     zero[:, 0, 0] = 1.0
     return first, second, tables, zero
 
