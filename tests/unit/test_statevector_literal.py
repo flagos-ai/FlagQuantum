@@ -149,3 +149,27 @@ def test_unpaired_wire_at_noncanonical_positions(unpaired):
     assert x.shape == (1 << 25,) and torch.count_nonzero(x) == 2
     expected = torch.tensor([1, -1j], device=x.device, dtype=x.dtype) / math.sqrt(2)
     torch.testing.assert_close(x[[0, idx]], expected)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("wire", [1, 22])
+def test_permutation_before_partial_rotation_layer(wire):
+    # Force a wide cut with a full matching. The next two CX blocks send
+    # the high control into low bits before an optional low-tile rotation.
+    circuit = fq.Circuit(24).rx(0, math.pi / 2)
+    for control in range(12):
+        circuit.cx(control, control + 12)
+    circuit.ry(6, 0.0).cx(0, 23).rx(2, 0.0).cx(0, 21).ry(wire, math.pi)
+    run = prepare_literal_statevector(
+        circuit.to_ir(), device=torch.device("cuda:0"), dtype=torch.complex64
+    )
+    assert run is not None
+    result = run()
+    target = 1 << (23 - wire)
+    control = (1 << 23) | (1 << 11) | 1 | 4
+    expected = torch.tensor(
+        [1, -1j], device=result.device, dtype=result.dtype
+    ) / math.sqrt(2)
+    torch.testing.assert_close(result[[target, control | target]], expected)
+    assert float(result.norm()) == pytest.approx(1.0, abs=1e-6)

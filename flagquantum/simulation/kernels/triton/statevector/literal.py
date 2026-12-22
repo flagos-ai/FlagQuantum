@@ -91,6 +91,15 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
             layers.append((False, blocks))
     prefix = paired_prefix(ir, dt, layers, half)
     size = 1 << n
+    remaining = layers[4 if prefix else 2 :]
+    # Materialize the permutation only when there is no low rotation to
+    # consume it. A layer without low rotations starts with a smaller stripe.
+    gather: dict[int, list[torch.Tensor]] = {}
+    for pos, (cx, layer) in enumerate(remaining[:-1]):
+        if cx:
+            following = cast(list[Block], remaining[pos + 1][1])
+            if following and following[0][0] == 6:
+                gather[pos + 1] = cast(list[torch.Tensor], layer)
 
     def run() -> torch.Tensor:
         assert not layers[0][0] and layers[1][0]
@@ -105,8 +114,10 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
             tables = cast(list[torch.Tensor], layers[1][1])
         _seed[(size // 256,)](f, torch.view_as_real(x), *tables, half)
         y = torch.empty_like(x)
-        for cx, data in layers[4 if prefix else 2 :]:
+        for pos, (cx, data) in enumerate(remaining):
             if cx:
+                if pos + 1 in gather:
+                    continue
                 _perm[(size // 256,)](
                     x.view(torch.int64),
                     y.view(torch.int64),
@@ -129,6 +140,7 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
                             num_warps=4,
                         )
                     else:
+                        inverse = gather.get(pos)
                         _rot[(size // 2048,)](
                             torch.view_as_real(x),
                             torch.view_as_real(y),
@@ -136,6 +148,9 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
                             mask,
                             stride,
                             32,
+                            inverse[0] if inverse else None,
+                            inverse[1] if inverse else None,
+                            half,
                             num_warps=4,
                         )
                     x, y = y, x
@@ -155,8 +170,8 @@ def paired_prefix(
     used = {w for pair in pairs for w in pair}
     if len(pairs) != n // 2 or len(used) != 2 * len(pairs):
         return None
-    # A missing partner is an identity wire fixed at zero. Its CX has no
-    # effect and the physical wire occupies the low bit of that pair.
+    # A missing partner is an identity qubit fixed at zero. Its CX has no
+    # effect and the physical qubit occupies the low bit of that pair.
     if n % 2:
         pairs.append((n, (set(range(n)) - used).pop()))
     pairs.extend([(n, n)] * (half - len(pairs)))

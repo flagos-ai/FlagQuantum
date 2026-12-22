@@ -25,12 +25,21 @@ def _rot(
     rx_mask: tl.constexpr,
     stride: tl.constexpr,
     block: tl.constexpr,
+    high: tl.tensor,
+    low: tl.tensor,
+    half: tl.constexpr,
 ) -> None:
     gid = tl.program_id(0) * block + tl.arange(0, block)
     base = (gid // stride) * (stride * 64) + gid % stride
     inds = base[:, None] + tl.arange(0, 64)[None, :] * stride
-    r = tl.reshape(tl.load(src_ptr + 2 * inds), (block, 32, 2))
-    i = tl.reshape(tl.load(src_ptr + 2 * inds + 1), (block, 32, 2))
+    # Each tile is aligned and smaller than one low-index table.
+    if high is not None:
+        upper = tl.load(high + ((tl.program_id(0) * block * 64) >> half))
+        src = upper ^ tl.load(low + (inds & ((1 << half) - 1)))
+    else:
+        src = inds
+    r = tl.reshape(tl.load(src_ptr + 2 * src), (block, 32, 2))
+    i = tl.reshape(tl.load(src_ptr + 2 * src + 1), (block, 32, 2))
     for j in tl.static_range(6):
         c = tl.load(angles + 2 * j)
         s = tl.load(angles + 2 * j + 1)
