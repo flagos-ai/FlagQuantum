@@ -50,6 +50,8 @@ class LayerCache:
     window_sectors: tuple[int, int] | None = None
     cut_destination: torch.Tensor | None = None
     cut_replays: int = 0
+    # Counts belong to the captured graph, never to an output shard.
+    cut_accounting: tuple[CUDAGraphReplay, int, int] | None = None
     cut_origin: (
         tuple[CUDAGraphReplay, torch.Tensor, torch.cuda.Stream, torch.cuda.Event] | None
     ) = None
