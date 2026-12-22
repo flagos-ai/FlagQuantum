@@ -112,7 +112,9 @@ class MPSState(MPSPlanningMixin):
             and _opt_in_environment_flag("FQ_MPS_BATCH_ZERO", "1")
         ):
             # Disjoint views keep in-place writes local to each physical site.
-            sites = torch.zeros(int(n_qubits), 1, 1, 2, 1, dtype=out_dtype, device=device)
+            sites = torch.zeros(
+                int(n_qubits), 1, 1, 2, 1, dtype=out_dtype, device=device
+            )
             sites[..., 0, 0] = 1
             tensors = list(sites.unbind())
         else:
