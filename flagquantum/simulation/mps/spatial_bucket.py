@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from .factorization import _split_pair_matrix_bucket
+from .factorization import _balanced_forward, _split_pair_matrix_bucket
 from .models import MPSTruncationRecord
 from .one_site_dispatch import _mps_two_site_rollout_enabled
 from .qr_dispatch import _allow_pair_qr, _try_gate_qr
@@ -31,6 +31,7 @@ def apply_two_bucket(
         right = self.tensors[int(qubit) + 1]
         key = (tuple(left.shape), tuple(right.shape))
         buckets.setdefault(key, []).append(position)
+    balanced = _balanced_forward(self.config)
     for positions in buckets.values():
         if len(positions) < 2:
             position = positions[0]
@@ -56,8 +57,12 @@ def apply_two_bucket(
         flat_left = left.reshape(bond_count * batch, left_dim, 2, middle_dim)
         flat_right = right.reshape(bond_count * batch, middle_dim, 2, right_dim)
         flat_gates = gates.reshape(bond_count * batch, 4, 4)
-        pair = _try_gate_qr(
-            flat_left, flat_gates, flat_right, self.config, len(self.tensors)
+        pair = (
+            None
+            if balanced
+            else _try_gate_qr(
+                flat_left, flat_gates, flat_right, self.config, len(self.tensors)
+            )
         )
         if pair is not None:
             q, r = pair
@@ -99,6 +104,7 @@ def apply_two_bucket(
             self.eager_two_site_regions += bond_count
         split = _split_pair_matrix_bucket(
             matrix.reshape(bond_count, batch, left_dim * 2, 2 * right_dim),
+            balanced=balanced,
             left_dim=left_dim,
             right_dim=right_dim,
             allow_triton_qr=_allow_pair_qr(self.config, len(self.tensors)),
@@ -110,7 +116,9 @@ def apply_two_bucket(
             self.orthogonality_center = qubit + 1
             self._canonical_center_valid = False
             discarded_weight = float(split_info["discarded_weight"])
-            if split_info["method"] == "svd":
+            if split_info["method"] == "svd" and not (
+                balanced and split_info["rank"] == split_info["original_rank"]
+            ):
                 self.svd_gradient_method = str(
                     split_info.get("gradient_method", "exact")
                 )
