@@ -620,6 +620,24 @@ def _packed_complex_product(
     tl.store(out + m[:, None] * (2 * cols) + n[None, :], acc)
 
 
+def _wide_complex128_tile(
+    rows: int, cols: int, reduction: int, dtype: torch.dtype
+) -> tuple[int, int, int, int] | None:
+    """Use a long tile for large, short double-precision products."""
+    if (
+        dtype == torch.complex128
+        and reduction == 8
+        and rows >= 2**18
+        and cols >= 256
+        and rows % 4 == 0
+        and cols % 128 == 0
+    ):
+        # The long single-warp tile with one pipeline stage measured faster
+        # than the square two-warp tile for these large, short products.
+        return 4, 128, 1, 1
+    return None
+
+
 def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     """Specialize inference pairs while retaining BMM autograd."""
     batch, rows, k = left.shape
@@ -689,14 +707,27 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
                 *args, block, 2 if k == 2 else 0, num_warps=block // 32
             )
         elif tiled:
-            _interleaved_product[(rows * cols // (tm * tn),)](
-                *args,
-                k if k <= 8 else 0,
-                (cols, *args[6:]) if rows * cols >= 2**23 and k <= 8 else (),
-                tm,
-                tn,
-                num_warps=2 if tm * tn >= 1024 else 1,
-            )
+            wide = _wide_complex128_tile(rows, cols, k, left.dtype)
+            if wide is not None:
+                wide_tm, wide_tn, num_warps, num_stages = wide
+                _interleaved_product[(rows * cols // (wide_tm * wide_tn),)](
+                    *args,
+                    k,
+                    (cols, *args[6:]),
+                    wide_tm,
+                    wide_tn,
+                    num_warps=num_warps,
+                    num_stages=num_stages,
+                )
+            else:
+                _interleaved_product[(rows * cols // (tm * tn),)](
+                    *args,
+                    k if k <= 8 else 0,
+                    (cols, *args[6:]) if rows * cols >= 2**23 and k <= 8 else (),
+                    tm,
+                    tn,
+                    num_warps=2 if tm * tn >= 1024 else 1,
+                )
         else:
             _narrow_product[(triton.cdiv(rows * cols, 256),)](*args, 256, 0)
         return out

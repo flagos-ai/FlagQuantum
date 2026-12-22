@@ -482,6 +482,19 @@ def test_double_inference_products(m, k, n):
     torch.testing.assert_close(tn_matmul(a, b), torch.bmm(a, b), rtol=2e-12, atol=2e-12)
 
 
+def test_wide_complex128_tile_is_limited_to_large_short_products() -> None:
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
+        _wide_complex128_tile,
+    )
+
+    assert _wide_complex128_tile(2**18, 256, 8, torch.complex128) == (4, 128, 1, 1)
+    assert _wide_complex128_tile(2**19, 512, 8, torch.complex128) == (4, 128, 1, 1)
+    assert _wide_complex128_tile(2**19, 512, 8, torch.complex64) is None
+    assert _wide_complex128_tile(2**19, 512, 16, torch.complex128) is None
+    assert _wide_complex128_tile(2**18 - 1, 512, 8, torch.complex128) is None
+    assert _wide_complex128_tile(2**19, 255, 8, torch.complex128) is None
+
+
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize(
     ("m", "k", "n"),
