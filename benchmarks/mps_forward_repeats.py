@@ -99,10 +99,13 @@ def site_digest(sites: Sites) -> str:
 
 
 def _load(path: Path, i: int, digest: str, case: Case) -> Sites:
+    return load_sites(path / f"{i}-{digest}.pt", digest, case)
+
+
+def load_sites(file: Path, digest: str, case: Case) -> Sites:
+    """Verify a saved state against its declared dimensions and content digest."""
     _require(_hash(digest), "Invalid output hash")
-    sites: Sites = torch.load(
-        path / f"{i}-{digest}.pt", map_location="cpu", weights_only=True
-    )
+    sites: Sites = torch.load(file, map_location="cpu", weights_only=True)
     _require(isinstance(sites, list) and len(sites) == case.wires, "Site count")
     left = 1
     for x in sites:
@@ -165,9 +168,10 @@ def block(rows: list[dict[str, Any]], i: int, b: int, gates: str) -> dict[str, A
     )
 
 
-def accuracy(
-    case: Case, outputs: dict[str, Sites], groups: dict[str, set[str]]
-) -> dict[str, Any]:
+def reference_scores(
+    case: Case, outputs: dict[str, Sites]
+) -> tuple[float, float, dict[str, dict[str, Any]]]:
+    """Score all distinct outputs against a common independent reference."""
     gates = frozen_gates(case)
     ideal = (
         dense(case.wires, gates)
@@ -200,6 +204,13 @@ def accuracy(
             and abs(1 - capped) <= FIDELITY_TOL
             and abs(overlap - goal) <= FIDELITY_TOL,
         )
+    return target, goal, measurements
+
+
+def accuracy(
+    case: Case, outputs: dict[str, Sites], groups: dict[str, set[str]]
+) -> dict[str, Any]:
+    target, goal, measurements = reference_scores(case, outputs)
     errors = []
     for a in sorted(groups["old"]):
         for b in sorted(groups["auto"]):
