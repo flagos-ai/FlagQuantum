@@ -224,6 +224,7 @@ class _ShardedForwardSweep:
         ):
             from .sharding.execution.chain_cut import directions
 
+            prefer_graph = False
             snapshot = (recent.entry[1].layers.cut_snapshot
                         if fast_cut and auto_cut and recent.entry is not None else None)
             if (snapshot is not None and snapshot.matches(self.ir)
@@ -232,12 +233,19 @@ class _ShardedForwardSweep:
                 self.product_plan = snapshot.plan
                 checked_program = snapshot.program
             else:
-                self.chain_directions = () if require_product_graph else directions(self.ir)
+                prefer_graph = (
+                    auto_cut and full_requested and fast_cut
+                    and get_bool("FQ_STATEVECTOR_CUT_GRAPH", False)
+                )
+                if not require_product_graph and not prefer_graph:
+                    self.chain_directions = directions(self.ir)
             if auto_cut and not self.chain_directions and not self.product_plan:
                 from .sharding.execution.auto_cut import select
 
                 self.product_plan = select(self.ir, wide=enable_wide)
-                if (enable_complex and self.product_plan is None
+                if self.product_plan is None and not require_product_graph and prefer_graph:
+                    self.chain_directions = directions(self.ir)
+                if (enable_complex and not self.chain_directions and self.product_plan is None
                         and 24 <= self.ir.n_wires <= 30 and not self.ir.measurements
                         and not self.ir.observables and 1 <= len(self.ir.instructions) <= 256):
                     from .sharding.execution.complex_cut import select_complex
