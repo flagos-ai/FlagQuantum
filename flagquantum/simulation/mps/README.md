@@ -621,3 +621,20 @@ The check runs again on every call, including cached programs. It can
 synchronize CUDA. A nonzero off-block entry, nonfinite value, unsupported
 gate or capture keeps the ordinary path. This option does not change
 the distributed policy. Existing numerical cutoffs still apply.
+
+### Replaying short sequences of balanced splits
+
+Set `FQ_MPS_PAIR_GRAPH=1` to capture grouped SWAPs or grouped adjacent
+gates on the default CUDA stream. The option requires the existing
+grouped Jacobi path, complex64, batch size one and bond cap eight.
+It applies to runs of 3 through 16 pairs with all site dimensions at
+most eight. Use this option for repeated forwards, since warmup and
+graph capture add setup time.
+
+A thread caches at most 64 graphs across devices. The key includes
+the route, operand shapes, device, cycle flag and untouched wires.
+Each replay copies the current sites and any new gates into the captured
+input buffers. The executor copies the output sites, checks every
+diagnostic and commits the run only if every split passes. A rejected
+run returns to the ordinary per-gate path. An unsupported shape, a full
+cache or a nondefault stream retains eager grouped execution.

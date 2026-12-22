@@ -196,3 +196,43 @@ def test_structural_bound_preserves_tiny_component(
     assert state.product_rank_count == 2
     vector = flatten([site[0] for site in state.tensors])
     assert vector[18].item() == pytest.approx(1e-20, rel=1e-12, abs=0.0)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("adjacent", [True, False])
+@torch.no_grad()
+def test_pair_graph_fresh_inputs_and_atomic_rejection(monkeypatch, adjacent):
+    monkeypatch.setattr(swap_reports._cache, "entries", {})
+    route = (1, 2, 3)
+    matrix = torch.eye(4, device="cuda", dtype=torch.complex64)
+
+    def run(state, replay):
+        monkeypatch.setenv("FQ_MPS_PAIR_GRAPH", str(int(replay)))
+        if adjacent:
+            return swap_reports.try_adjacent_run(state, route, [matrix] * 3)
+        return swap_reports.try_swap_run(state, route)
+
+    first = _state("cuda")
+    assert run(first, True)
+    saved = [s.clone() for s in first.tensors]
+    matrix.copy_(matrix[[0, 1, 3, 2]])
+    fresh = _state("cuda")
+    eager = _state("cuda")
+    for state in (fresh, eager):
+        state.tensors[2].mul_(0.5j)
+    assert run(eager, False)
+    assert run(fresh, True)
+    assert fresh.truncation_records == eager.truncation_records
+    for a, b in zip(fresh.tensors, eager.tensors, strict=True):
+        assert torch.equal(a, b)
+    invalid = _state("cuda")
+    invalid.tensors[2].fill_(float("nan"))
+    before = list(invalid.tensors)
+    assert not run(invalid, True)
+    assert not invalid.truncation_records
+    assert all(a is b for a, b in zip(invalid.tensors, before, strict=True))
+    for a, b in zip(saved, first.tensors, strict=True):
+        assert torch.equal(a, b)
+    assert len(swap_reports._cache.entries) == 1
