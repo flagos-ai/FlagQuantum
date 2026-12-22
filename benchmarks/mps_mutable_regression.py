@@ -11,6 +11,7 @@ from pathlib import Path
 
 import torch
 
+from benchmarks.mps_forward_parity import FIDELITY_TOL
 from benchmarks.mps_mutable_audit import audit, random_ref
 from benchmarks.mps_mutable_forward import CAP16_PAIRS, GRID, PAIRS, WIDE_PAIRS, gate_digest
 from benchmarks.mps_small_bonds_audit import require
@@ -36,6 +37,7 @@ def _protocol(folder):
         "screen_tails",
         "parallel_retry",
         "retry_invalid",
+        "refine_screened",
         "group_bonds",
         "shared_jacobi",
         "sweep_peak",
@@ -73,9 +75,13 @@ def _compare(before, after):
                     flags.append(label + "_error")
                 elif group == "rows" and not item["passed"]:
                     flags.append(label + "_accuracy")
+                if not item.get("errors") and item.get("anchor_delta", 0) > FIDELITY_TOL:
+                    flags.append(label + "_anchor")
                 if before["gesvdr"] and not item.get("errors"):
                     if item["direct"]["aligned"] is not True:
                         flags.append(label + "_direct_unverified")
+                    elif item["direct"].get("anchored") is False:
+                        flags.append(label + "_direct_anchor")
                 if item["speedup"] is None:
                     flags.append(label + "_unscored")
             if not a.get("errors") and not b.get("errors"):

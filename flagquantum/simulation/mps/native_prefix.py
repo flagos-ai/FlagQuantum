@@ -241,7 +241,9 @@ class NativePrefixGraph(DualGraph):
     With parallel_retry two CPU workers solve independent precisions
     while the caller computes any outstanding sensitivity reference.
     retry_invalid permits the same checked route on an invalid GPU
-    split before a successful cut has been learned.
+    split before a successful cut has been learned. refine_screened permits
+    a checked second solve for accepted graphs with sensitive tail splits.
+    The original graph decision and retry schedule remain unchanged.
     """
 
     def __init__(
@@ -253,8 +255,14 @@ class NativePrefixGraph(DualGraph):
         preview_suffix=False,
         parallel_retry=False,
         retry_invalid=False,
+        refine_screened=False,
         **kwargs,
     ):
+        if type(refine_screened) is not bool:
+            raise TypeError("Expected a boolean refinement policy")
+        if refine_screened and not preview_suffix:
+            raise ValueError("Screened refinement requires preview")
+        self._refine_screened = refine_screened
         if retry_invalid and not preview_suffix:
             raise ValueError("Invalid split retry requires preview")
         self._retry_invalid = retry_invalid
@@ -282,7 +290,42 @@ class NativePrefixGraph(DualGraph):
         self.native_report = None
         self.preview_report = None
         self.prefix_errors = None
-        return super().__call__(circuit)
+        self.refinement_report = None
+        state, decision = super().__call__(circuit)
+        if (
+            self._refine_screened
+            and self._proposal is not None
+            and decision.reason == "accepted"
+            and decision.screened > 0
+            and (decision.infidelity > 1e-8 or decision.norm_delta > 1e-7)
+        ):
+            _, gates = _inputs(circuit, self._cap)
+            state = self._refine(state, _host_gates(gates))
+        return state, decision
+
+    def _refine(self, state, host):
+        # A failed optional refinement must never discard a verified graph
+        # or teach the rejection path a new cut. Only publish the native
+        # report after checking agreement with the original graph as well.
+        self.refinement_report = False
+        try:
+            candidate = self._attempt(host, hint=self._proposal)
+            if candidate is not None:
+                sites = [x[0].transpose(0, 1).numpy() for x in candidate.tensors]
+                f, norm = _probe(host, state, self._cap, sites)
+                if f <= 2.5e-6 and norm <= 2.5e-5:
+                    candidate.tensors = [x.to(self._device) for x in candidate.tensors]
+                    self.refinement_report = True
+                    return candidate
+        except (
+            ArithmeticError,
+            ValueError,
+            np.linalg.LinAlgError,
+            torch.linalg.LinAlgError,
+        ):
+            pass
+        self.native_report = None
+        return state
 
     def _preview(self, gates):
         if self._proposal is None or not (self._prefix[1][:, 0] == 2).any().item():

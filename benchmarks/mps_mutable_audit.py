@@ -124,7 +124,14 @@ def direct_comparison(variants, times):
         and norm_delta <= NORM_TOL
         and reference_delta <= FIDELITY_TOL
     )
+    # Keep the original selection fixed. Agreement between two methods
+    # alone can conceal a common error relative to the capped reference.
+    diagnostic = {}
+    if all("anchor_fidelity" in row for row in variants):
+        delta = max(c[k]["anchor_delta"] for c in checks for k in ("graph", best))
+        diagnostic = dict(anchor_delta=delta, anchored=aligned and delta <= FIDELITY_TOL)
     return dict(
+        **diagnostic,
         best=best,
         aligned=aligned,
         infidelity=infidelity,
@@ -183,7 +190,13 @@ def verify_screening(records, gates, enabled):
 
 
 def verify_native(
-    records, native, *, preview=False, proposal=None, retry_invalid=False
+    records,
+    native,
+    *,
+    preview=False,
+    proposal=None,
+    retry_invalid=False,
+    refine_screened=False,
 ):
     """Verify learned routes and independently authorized preview proposals."""
     guard = {(j, v): r for j, v, k, _, r, _ in records if k == "guard"}
@@ -233,9 +246,24 @@ def verify_native(
                     "unverified preview",
                 )
                 hint = proposal
+        require(("refined" in r) == refine_screened, "refinement evidence")
+        refined = r.get("refined")
+        if (
+            refine_screened
+            and preview
+            and proposal is not None
+            and r["reason"] == "accepted"
+            and r["screened"] > 0
+            and (r["infidelity"] > 1e-8 or r["norm_delta"] > 1e-7)
+        ):
+            require(type(refined) is bool and refined == (hit is not None), "refinement")
+        else:
+            require(refined is None, "unexpected refinement")
         if hit is not None:
             require(
-                r["reason"] != "accepted" and type(hit) is tuple and len(hit) == 4,
+                (r["reason"] != "accepted" or refined is True)
+                and type(hit) is tuple
+                and len(hit) == 4,
                 "native hit",
             )
             if (
@@ -249,7 +277,8 @@ def verify_native(
             ):
                 hint = proposal
             stop, cut, f, norm = hit
-            require(type(stop) is int and (stop, cut) == hint, "unlearned cut")
+            expected = proposal if refined is True else hint
+            require(type(stop) is int and (stop, cut) == expected, "unlearned cut")
             require(
                 type(f) is float
                 and 0 <= f <= 2.5e-6
@@ -285,6 +314,7 @@ def score(case, gates, ref, records, *, routed=False, native=False, gesvdr=False
         else dense(case.wires, gates)
     )
     norm = inner(ref, ref).real
+    anchor = metric(case, ref, ref, ideal, dtype=torch.complex128)["reference"]
     checks = []
     first = None
     valid = set(groups)
@@ -312,6 +342,7 @@ def score(case, gates, ref, records, *, routed=False, native=False, gesvdr=False
             for k, x in sites.items()
         }
         for k, x in sites.items():
+            metrics[k]["anchor_delta"] = abs(metrics[k]["reference"] - anchor)
             metrics[k]["strict"] = fidelity(x, sites["gesvd"])
             if gesvdr and k in drivers_for(True):
                 metrics[k]["vs_graph"] = fidelity(x, sites["graph"])
@@ -340,6 +371,8 @@ def score(case, gates, ref, records, *, routed=False, native=False, gesvdr=False
     result = dict(
         reason=reason,
         decisions=decisions,
+        anchor_fidelity=anchor,
+        anchor_delta=max(c["graph"]["anchor_delta"] for c in checks),
         passed="graph" in independent,
         independent=sorted(independent),
         qualified=sorted(valid),
@@ -410,6 +443,7 @@ def audit(
     gesvdr=False,
     parallel_retry=False,
     retry_invalid=False,
+    refine_screened=False,
     group_bonds=False,
     shared_jacobi=False,
     sweep_peak=False,
@@ -474,7 +508,9 @@ def audit(
         require(data.get("cap16", False) is cap16, "cap16 suite")
         inputs = variants(source, prefix=case if wide or cap16 else None)
         require(
-            data.get("retry_invalid", False) is retry_invalid
+            data.get("refine_screened", False) is refine_screened
+            and (not refine_screened or preview_suffix)
+            and data.get("retry_invalid", False) is retry_invalid
             and (not retry_invalid or preview_suffix)
             and data.get("preview_suffix", False) is preview_suffix
             and (
@@ -507,16 +543,34 @@ def audit(
             verify_screening(data["records"], inputs[0], screen_tails)
             verify_retries(data["records"], interval)
             proposal = None
-            if preview_suffix:
-                from flagquantum.simulation.mps.native_prefix import route_hint
+            if preview_suffix and data["checkpoint"]:
+                from types import SimpleNamespace
 
-                proposal = route_hint(case.wires, inputs[0])
+                from flagquantum.simulation.mps.controlled import diagonal_cycle_closure
+                from flagquantum.simulation.mps.native_prefix import route_hint
+                from flagquantum.simulation.mps.precision_prefix import _parity_eligible
+
+                # Replay the eligibility checks on the graph construction input.
+                initial = inputs[1]
+                ops = tuple(
+                    SimpleNamespace(
+                        name="prebuilt", params={}, metadata={}, wires=w, matrix=m
+                    )
+                    for w, m in initial
+                )
+                if case.cap <= 4:
+                    eligible = not _parity_eligible(case.wires, initial)
+                else:
+                    eligible = diagonal_cycle_closure(ops, case.wires) is None
+                if eligible:
+                    proposal = route_hint(case.wires, initial)
             verify_native(
                 data["records"],
                 native,
                 preview=preview_suffix,
                 proposal=proposal,
                 retry_invalid=retry_invalid,
+                refine_screened=refine_screened,
             )
             if reference is not None:
                 ref = reference(case, inputs[0])
@@ -586,6 +640,7 @@ def audit(
         gesvdr=gesvdr,
         parallel_retry=parallel_retry,
         retry_invalid=retry_invalid,
+        refine_screened=refine_screened,
         group_bonds=group_bonds,
         shared_jacobi=shared_jacobi,
         sweep_peak=sweep_peak,
@@ -607,6 +662,7 @@ if __name__ == "__main__":
     parser.add_argument("--controls", action="store_true")
     parser.add_argument("--native", action="store_true")
     parser.add_argument("--screen-tails", action="store_true")
+    parser.add_argument("--refine-screened", action="store_true")
     parser.add_argument("--retry-invalid", action="store_true")
     parser.add_argument("--preview-suffix", action="store_true")
     parser.add_argument("--gesvdr", action="store_true")
@@ -633,6 +689,7 @@ if __name__ == "__main__":
         gesvdr=args.gesvdr,
         parallel_retry=args.parallel_retry,
         retry_invalid=args.retry_invalid,
+        refine_screened=args.refine_screened,
         group_bonds=args.group_bonds,
         shared_jacobi=args.shared_jacobi,
         sweep_peak=args.sweep_peak,

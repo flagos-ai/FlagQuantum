@@ -178,6 +178,7 @@ def capture_case(
     gesvdr=False,
     parallel_retry=False,
     retry_invalid=False,
+    refine_screened=False,
     group_bonds=False,
     shared_jacobi=False,
     sweep_peak=False,
@@ -190,6 +191,8 @@ def capture_case(
         raise ValueError("Fused layout requires shared Jacobi")
     if sweep_peak and not shared_jacobi:
         raise ValueError("Sweep peak requires shared Jacobi")
+    if refine_screened and not preview_suffix:
+        raise ValueError("Screened refinement requires preview")
     if retry_invalid and not preview_suffix:
         raise ValueError("Invalid split retry requires preview")
     if parallel_retry and native_library is None:
@@ -237,6 +240,7 @@ def capture_case(
                             library=native_library,
                             parallel_retry=parallel_retry,
                             retry_invalid=retry_invalid,
+                            refine_screened=refine_screened,
                             preview_suffix=preview_suffix,
                         )
                     graph = factory(
@@ -293,6 +297,8 @@ def capture_case(
                         report = vars(r)
                         if k == "graph" and native_library is not None:
                             report["native"] = graph.native_report
+                            if refine_screened:
+                                report["refined"] = graph.refinement_report
                             if preview_suffix:
                                 report["preview"] = graph.preview_report
                                 report["prefix_errors"] = graph.prefix_errors
@@ -317,6 +323,7 @@ def capture_case(
             gesvdr=gesvdr,
             parallel_retry=parallel_retry,
             retry_invalid=retry_invalid,
+            refine_screened=refine_screened,
             group_bonds=group_bonds,
             shared_jacobi=shared_jacobi,
             sweep_peak=sweep_peak,
@@ -357,6 +364,7 @@ def capture(
     gesvdr=False,
     parallel_retry=False,
     retry_invalid=False,
+    refine_screened=False,
     group_bonds=False,
     shared_jacobi=False,
     sweep_peak=False,
@@ -397,6 +405,7 @@ def capture(
                 gesvdr=gesvdr,
                 parallel_retry=parallel_retry,
                 retry_invalid=retry_invalid,
+                refine_screened=refine_screened,
                 group_bonds=group_bonds,
                 shared_jacobi=shared_jacobi,
                 sweep_peak=sweep_peak,
@@ -420,6 +429,7 @@ if __name__ == "__main__":
     parser.add_argument("--controls", action="store_true")
     parser.add_argument("--native-library", type=Path)
     parser.add_argument("--screen-tails", action="store_true")
+    parser.add_argument("--refine-screened", action="store_true")
     parser.add_argument("--retry-invalid", action="store_true")
     parser.add_argument("--preview-suffix", action="store_true")
     parser.add_argument("--gesvdr", action="store_true")
@@ -445,6 +455,7 @@ if __name__ == "__main__":
         gesvdr=args.gesvdr,
         parallel_retry=args.parallel_retry,
         retry_invalid=args.retry_invalid,
+        refine_screened=args.refine_screened,
         group_bonds=args.group_bonds,
         shared_jacobi=args.shared_jacobi,
         sweep_peak=args.sweep_peak,

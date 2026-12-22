@@ -96,7 +96,9 @@ class ForwardPlanner:
     library must be a trusted build of native_prefix.cpp. With sweep_peak
     the shared graph solver reduces the residual once per Jacobi sweep.
     With fuse_layout the same solver loads SWAP and gate output layouts
-    directly. Neither option changes ShortForward or the cost model.
+    directly. refine_screened requests additional checks on sensitive
+    accepted graph outputs and requires the native library. These options
+    do not change ShortForward or the cost model.
     """
 
     def __init__(
@@ -105,7 +107,13 @@ class ForwardPlanner:
         library: Path | None = None,
         sweep_peak: bool = False,
         fuse_layout: bool = False,
+        refine_screened: bool = False,
     ):
+        if type(refine_screened) is not bool:
+            raise TypeError("Expected a boolean refinement policy")
+        if refine_screened and library is None:
+            raise ValueError("Screened refinement requires a native library")
+        self._refine_screened = refine_screened
         if type(fuse_layout) is not bool:
             raise TypeError("Expected a boolean layout policy")
         self._fuse_layout = fuse_layout
@@ -167,6 +175,7 @@ class ForwardPlanner:
                 library=self._library,
                 preview_suffix=True,
                 parallel_retry=True,
+                refine_screened=self._refine_screened,
                 **options,
             )
         if key is not None:

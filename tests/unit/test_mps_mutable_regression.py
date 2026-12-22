@@ -116,3 +116,15 @@ def test_regression_recovers_optional_graph_flags(tmp_path, enabled):
     options, _ = regression._protocol(tmp_path)
     assert options["retry_invalid"] is enabled and options["sweep_peak"] is enabled
     assert options["fuse_layout"] is enabled
+
+
+def test_independent_anchor_blocks_release_even_when_methods_agree():
+    candidate = sample()
+    candidate["rows"][0]["anchor_delta"] = 1.1e-5
+    candidate["rows"][1]["direct"]["anchored"] = False
+    result = regression._compare(sample(), candidate)
+    assert not result["targets_met"]
+    assert [issue["flags"] for issue in result["issues"]] == [
+        ["candidate_anchor"],
+        ["candidate_direct_anchor"],
+    ]
