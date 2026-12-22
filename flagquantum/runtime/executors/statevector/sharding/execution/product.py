@@ -11,6 +11,7 @@ from ...environment import get_bool
 from ...forward import _ket_checkpoint_mode
 from ...kernel_dispatch import KernelDecision
 from ..communication.topology import joint_mode
+from . import product_graph
 from .cache import preparation_key, recent
 from .product_policy import ProductPolicy, signature
 
@@ -207,41 +208,71 @@ def allocate(self: _ShardedForwardSweep) -> None:
     )
 
 
-def run(self: _ShardedForwardSweep) -> None:
-    from flagquantum.simulation.kernels.triton.statevector.sharding import (
-        chain_cut,
-    )
+def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
+    if not self.product_plan:
+        from flagquantum.simulation.kernels.triton.statevector.sharding import chain_cut
 
-    from .product_graph import execute_product
+        return chain_cut.execute(self)
 
-    execute = execute_product if self.product_plan else chain_cut.execute
+    layers = self.layers
+    saved = layers.cut_accounting
+    if (
+        saved is not None
+        and self.full_cut
+        and self.cut_graph
+        and layers.product_policy is not None
+        and layers.factor_graph is saved[0]
+        and layers.cut_destination is not None
+        and layers.cut_runs is not None
+    ):
+        # The stream-local preparation already validated the circuit and
+        # graph options. Rebind a fresh output using the usual stream fences.
+        state = self.shard_state.amplitudes
+        assert state.shape == (1, (1 << self.ir.n_wires) // self.world_size)
+        assert state.is_contiguous()
+        self.cut_runs = layers.cut_runs
+        product_graph._replay_full(layers, saved[0], layers.cut_destination, state)
+        layers.cut_replays += 1
+        return saved[1], saved[2]
 
-    if self.product_plan:
-        from .auto_cut import fuse_steps
+    from .auto_cut import fuse_steps
 
-        if self.layers.cut_runs is None:
-            steps = self.product_plan.steps
-            if self.cut_fusion:
-                self.layers.cut_runs = fuse_steps(
-                    steps, complex_runs=getattr(self, "fuse_complex", False)
-                )
-            else:
-                self.layers.cut_runs = tuple((step, 1) for step in steps)
-            if self.product_init:
-                from .auto_cut import product_prefix
-
-                left = self.product_plan.split
-                self.layers.cut_runs = product_prefix(
-                    self.layers.cut_runs, left, self.ir.n_wires - left
-                )
-        self.cut_runs = self.layers.cut_runs
-        if self.full_cut and getattr(self, "window_sectors", False):
-            from .auto_cut import window_masks
-
-            self.layers.window_sectors = window_masks(
-                self.product_plan, self.world_size, self.ir.n_wires
+    if self.layers.cut_runs is None:
+        steps = self.product_plan.steps
+        if self.cut_fusion:
+            self.layers.cut_runs = fuse_steps(
+                steps, complex_runs=getattr(self, "fuse_complex", False)
             )
-    launches, self.peak_scratch = execute(self)
+        else:
+            self.layers.cut_runs = tuple((step, 1) for step in steps)
+        if self.product_init:
+            from .auto_cut import product_prefix
+
+            left = self.product_plan.split
+            self.layers.cut_runs = product_prefix(
+                self.layers.cut_runs, left, self.ir.n_wires - left
+            )
+    self.cut_runs = self.layers.cut_runs
+    if self.full_cut and getattr(self, "window_sectors", False):
+        from .auto_cut import window_masks
+
+        self.layers.window_sectors = window_masks(
+            self.product_plan, self.world_size, self.ir.n_wires
+        )
+    launches, scratch = product_graph.execute_product(self)
+    runner = layers.factor_graph
+    if (
+        self.full_cut
+        and self.cut_graph
+        and runner is not None
+        and layers.product_policy is not None
+    ):
+        layers.cut_accounting = (runner, launches, scratch)
+    return launches, scratch
+
+
+def run(self: _ShardedForwardSweep) -> None:
+    launches, self.peak_scratch = _execute(self)
     reason = "exact_real_cx_expansion"
     if self.product_plan and self.layers.factor_graph is not None:
         reason = (
