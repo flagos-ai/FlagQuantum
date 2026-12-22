@@ -78,6 +78,21 @@ def _replay_full(
         runner.stream.wait_event(completion)
 
 
+def _rank_local_end(sweep: Any, paired: bool) -> bool:
+    """Only paired full graphs can produce the final rank-local columns."""
+    if not (
+        paired and sweep.world_size in (8, 16) and getattr(sweep, "full_cut", False)
+    ):
+        return False
+    # Ordinary execution opts into pairing when preparing the graph. Resident
+    # execution supplies its own explicit column and final-stage settings.
+    return bool(
+        getattr(sweep, "local_end", False) and getattr(sweep, "compact_columns", False)
+        if hasattr(sweep, "local_end") or hasattr(sweep, "compact_columns")
+        else getattr(sweep, "pair_layers", False)
+    )
+
+
 def execute_product(sweep: Any) -> tuple[int, int]:
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         _factors,
@@ -148,13 +163,8 @@ def execute_product(sweep: Any) -> tuple[int, int]:
         )
     sectors = getattr(layers, "window_sectors", None)
     layers.paired_stages = stages
-    local_end = (
-        full
-        and compact
-        and stages is not None
-        and world in (8, 16)
-        and getattr(sweep, "local_end", False)
-    )
+    local_end = _rank_local_end(sweep, stages is not None)
+    compact = compact or local_end
     layers.local_end = local_end
     scratch = None
 
@@ -172,8 +182,8 @@ def execute_product(sweep: Any) -> tuple[int, int]:
                 vector,
                 slot,
                 scratch=scratch,
-                streaming=getattr(sweep, "streaming_store", False),
-                wide=getattr(sweep, "wide_rotations", False),
+                streaming=getattr(sweep, "streaming_store", True),
+                wide=getattr(sweep, "wide_rotations", True),
             )
         factors = _factors(runs, matrices, plan.paths, m, n, stages)
         if full:
