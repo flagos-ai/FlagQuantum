@@ -54,7 +54,9 @@ def timing(row: dict[str, Any], repeats: int) -> float:
 
 
 @torch.no_grad()
-def audit(layout: Path, reference: Path) -> dict[str, Any]:
+def audit(
+    layout: Path, reference: Path, *, compare_reverse: bool = False
+) -> dict[str, Any]:
     rows = [json.loads(s) for s in (layout / "rows.jsonl").read_text().splitlines()]
     refs = [
         json.loads(s) for s in (reference / "reference.jsonl").read_text().splitlines()
@@ -87,11 +89,22 @@ def audit(layout: Path, reference: Path) -> dict[str, Any]:
             row = rows[j * len(ORDER) + i]
             ranks = row["rank_ownership"]
             stream = (
-                layout_gates(case, original, parts, 1)
-                if on
+                layout_gates(case, original, parts, 1, reverse=compare_reverse and on)
+                if compare_reverse or on
                 else routed(original, centered=False)
             )
-            expected = dict(**meta, reuse_layout=on, layout_digest=gate_digest(stream))
+            expected = dict(
+                **meta,
+                reuse_layout=compare_reverse or on,
+                layout_digest=gate_digest(stream),
+            )
+            require(
+                all(
+                    r.get("reverse_layout", False) is (compare_reverse and on)
+                    for r in [row, *ranks]
+                ),
+                "layout mode",
+            )
             require(
                 all(
                     record[k] == v
@@ -191,6 +204,7 @@ def audit(layout: Path, reference: Path) -> dict[str, Any]:
             )
         )
     return dict(
+        compare_reverse=compare_reverse,
         blocks=len(rows),
         repeats=repeats,
         device=refs[0]["device_model"],
@@ -216,9 +230,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("layout", type=Path)
     parser.add_argument("reference", type=Path)
+    parser.add_argument("--compare-reverse", action="store_true")
     args = parser.parse_args()
     torch.set_num_threads(1)
-    print(json.dumps(audit(args.layout, args.reference), indent=2, allow_nan=False))
+    report = audit(args.layout, args.reference, compare_reverse=args.compare_reverse)
+    print(json.dumps(report, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

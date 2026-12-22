@@ -136,6 +136,8 @@ def layout_gates(
     original: list[Gate],
     ownership: tuple[tuple[int, ...], ...],
     local_world: int,
+    *,
+    reverse: bool = False,
 ) -> list[Gate]:
     """Lower exact layout steps to the same explicit adjacent gate interface."""
     from flagquantum.runtime.executors.mps.exact_layout import plan_exact_layout
@@ -148,6 +150,7 @@ def layout_gates(
         cutoff=0.0,
         ownership=ownership,
         local_world_size=local_world,
+        zero_input=reverse,
     )
     if plan is None:
         raise ValueError("No beneficial exact layout for this trial")
@@ -474,6 +477,7 @@ def _agree_inputs(
     auto_overlap: bool = False,
     repeats: int = 1,
     layout: bool | None = None,
+    reverse_layout: bool = False,
 ) -> tuple[list[Gate], dict[str, str]]:
     # Every rank participates even if a local archive is absent or corrupt.
     try:
@@ -488,6 +492,7 @@ def _agree_inputs(
             frozen=frozen,
             auto_overlap=auto_overlap,
             layout=layout,
+            reverse_layout=reverse_layout,
             repeats=repeats,
             digest=metadata.get("gate_sha256") or gate_digest(original),
         )
@@ -510,6 +515,7 @@ def measure(
     *,
     weighted: bool = False,
     layout: bool | None = None,
+    reverse_layout: bool = False,
     waves: bool = False,
     overlap: bool = False,
     auto_overlap: bool = False,
@@ -570,7 +576,8 @@ def measure(
     ):
         raise ValueError("Report reuse needs a fresh scope with fused planned exchange")
     original, input_metadata = _agree_inputs(
-        case, frozen_inputs, auto_overlap=auto_overlap, repeats=repeats, layout=layout
+        case, frozen_inputs, auto_overlap=auto_overlap, repeats=repeats,
+        layout=layout, reverse_layout=reverse_layout,
     )
     source = make_circuit(case, original, device)
     centered = cap_may_bind(source.to_ir(), (1,) * (case.wires - 1), case.cap)
@@ -608,6 +615,8 @@ def measure(
         )
     )
     layout_info = {}
+    if reverse_layout and not layout:
+        raise ValueError("Reverse layout requires exact layout reuse")
     if layout is not None:
         if (
             weighted
@@ -627,11 +636,13 @@ def measure(
         start_plan = time.perf_counter()
         if layout:
             gates = layout_gates(
-                case, original, ownership, int(os.environ["LOCAL_WORLD_SIZE"])
+                case, original, ownership, int(os.environ["LOCAL_WORLD_SIZE"]),
+                reverse=reverse_layout,
             )
         planning_ms = (time.perf_counter() - start_plan) * 1000
         layout_info = dict(
             reuse_layout=layout,
+            reverse_layout=reverse_layout,
             layout_digest=gate_digest(gates),
             layout_planning_ms=planning_ms,
         )

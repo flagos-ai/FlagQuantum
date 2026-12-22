@@ -83,3 +83,25 @@ def test_layout_timing_checks_slowest_rank_per_iteration() -> None:
         timing(row, 5)
     with pytest.raises(ValueError, match="samples"):
         timing(row, 6)
+
+
+@pytest.mark.parametrize("ranks,local", [(2, 1), (4, 2), (8, 8)])
+def test_zero_input_reverse_layout_never_adds_crossings(ranks, local):
+    improved = 0
+    for case in (SUITE[3], *ROUTING_CASES):
+        ownership = initial_mps_ownership(case.wires, ranks)
+        gates = trial_gates(case)
+        old = layout_gates(case, gates, ownership, local)
+        new = layout_gates(case, gates, ownership, local, reverse=True)
+        torch.testing.assert_close(
+            dense(case.wires, new), dense(case.wires, gates), atol=1e-12, rtol=1e-12
+        )
+        for stride in {1, local}:
+            cuts = {ownership[i][-1] for i in range(stride - 1, ranks - 1, stride)}
+            a, b = [
+                sum(len(w) == 2 and min(w) in cuts for w, _ in stream)
+                for stream in (old, new)
+            ]
+            assert b <= a
+            improved += b < a
+    assert improved

@@ -87,3 +87,76 @@ def test_route_guards(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     monkeypatch.setattr(state, "_fixed_gate_matrix", lambda name: torch.eye(4))
     assert exact_route(gates, state) is None
+
+
+@torch.no_grad()
+def test_reverse_route_permutes_nonidentical_product_sites(monkeypatch):
+    from flagquantum.simulation.mps.exact_routing import run_exact_route
+
+    monkeypatch.setenv("FQ_MPS_EXACT_ROUTE", "1")
+    monkeypatch.setenv("FQ_MPS_REVERSE_ROUTE", "1")
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "0")
+    c = Case("random", 10, 8, 32, 302)
+    original = gates_for(c)
+    instructions = tuple(
+        Instruction("prebuilt", w, matrix=m) for w, m in original
+    )
+    state = MPSState.zero(10, dtype=torch.complex64, config=MPSConfig(max_bond=32))
+    plan = exact_route(instructions, state)
+    assert plan is not None and plan.initial != tuple(range(10)) and plan.initial
+    assert plan.start == 10
+    for (q,), op in original[: plan.start]:
+        state.apply_one(op, q)
+    run_exact_route(instructions, state, plan)
+    actual = flatten([x[0] for x in state.tensors])
+    torch.testing.assert_close(actual, dense(10, original), atol=1e-5, rtol=1e-5)
+    assert not state.truncation_records
+    with pytest.raises(ValueError, match="product input"):
+        run_exact_route(instructions, state, plan)
+
+
+@pytest.mark.parametrize("width", [8, 9, 10, 11, 12])
+def test_reverse_route_restores_public_order(width):
+    from flagquantum.simulation.mps.exact_routing import _reverse_plan
+
+    topology = tuple(w for w, _ in gates_for(Case("random", width, 8, 64, 934)))
+    plan = _reverse_plan(topology, width)
+    order = list(plan.initial)
+    actual = 0
+    for wires, (swaps, sites) in zip(topology, plan.steps, strict=True):
+        for bond in swaps:
+            order[bond], order[bond + 1] = order[bond + 1], order[bond]
+        actual += len(swaps)
+        assert tuple(order[q] for q in sites) == wires
+        if len(wires) == 2:
+            assert abs(sites[0] - sites[1]) == 1
+    for bond in plan.restore:
+        order[bond], order[bond + 1] = order[bond + 1], order[bond]
+    assert order == list(range(width))
+    original = sum(2 * (abs(w[0] - w[1]) - 1) for w in topology if len(w) == 2)
+    assert plan.saved == original - actual - len(plan.restore)
+
+
+@torch.no_grad()
+def test_reverse_search_auto_and_opt_out(monkeypatch):
+    from flagquantum.simulation.mps import exact_routing as routing
+
+    gates = tuple(
+        Instruction("prebuilt", w, matrix=m)
+        for w, m in gates_for(Case("random", 10, 8, 32, 302))
+    )
+    state = MPSState.zero(10, dtype=torch.complex64, config=MPSConfig(max_bond=32))
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "0")
+    monkeypatch.setenv("FQ_MPS_EXACT_ROUTE", "1")
+    monkeypatch.setenv("FQ_MPS_REVERSE_ROUTE", "auto")
+    monkeypatch.setattr(routing, "_auto_enabled", lambda device: False)
+    old = exact_route(gates, state)
+    assert old is not None and not old.initial
+    monkeypatch.setattr(routing, "_auto_enabled", lambda device: True)
+    new = exact_route(gates, state)
+    assert new is not None and new.initial and new.saved > old.saved
+    monkeypatch.setenv("FQ_MPS_REVERSE_ROUTE", "0")
+    assert exact_route(gates, state) == old
+    monkeypatch.setenv("FQ_MPS_REVERSE_ROUTE", "1")
+    state.config = MPSConfig(max_bond=31)
+    assert exact_route(gates, state) is None

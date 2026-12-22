@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 
 from flagquantum.core.ir.circuit import Instruction
-from flagquantum.simulation.mps.exact_routing import ExactRoute, _plan
+from flagquantum.simulation.mps.exact_routing import ExactRoute, _plan, _reverse_plan
 
 from .state import validate_mps_ownership
 
@@ -18,14 +18,19 @@ def plan_exact_layout(
     cutoff: float,
     ownership: Sequence[Sequence[int]],
     local_world_size: int,
+    zero_input: bool = False,
 ) -> ExactRoute | None:
     """Prefer fewer node crossings, then fewer rank crossings, then fewer swaps.
 
     The caller starts at unit bonds and applies a zero-cutoff, no-grad
     forward with fixed contiguous shards. Every SWAP must be lowered
-    literally. The result includes the final restoration to logical order.
+    literally. Set zero_input only for an all-zero product state: the
+    initial permutation then needs no inter-rank transfers.
+    The result includes the final restoration to logical order.
     Return None to retain immediate restoration when no plan improves it.
     """
+    if type(zero_input) is not bool:
+        raise TypeError("Expected a boolean zero input flag")
     parts = validate_mps_ownership(ownership, wires, len(ownership))
     if local_world_size < 1 or len(parts) % local_world_size:
         raise ValueError("Expected equal-sized nodes")
@@ -65,14 +70,22 @@ def plan_exact_layout(
     )
     best = None
     best_cost = baseline
-    for pivot, metric in (
-        (None, coordinates),
-        (None, None),
-        (0, None),
-        (1, None),
-        (2, None),
-    ):
-        plan = _plan(gates, wires, 0, pivot, coordinates=metric)
+
+    def candidates() -> Iterator[ExactRoute]:
+        for pivot, metric in (
+            (None, coordinates),
+            (None, None),
+            (0, None),
+            (1, None),
+            (2, None),
+        ):
+            yield _plan(gates, wires, 0, pivot, coordinates=metric)
+        if zero_input and 8 <= wires <= 12 and len(gates) <= 512:
+            topology = tuple(tuple(g.wires) for g in gates)
+            for metric in (coordinates, None):
+                yield _reverse_plan(topology, wires, coordinates=metric)
+
+    for plan in candidates():
         if plan.saved <= 0:
             continue
         bonds = list(plan.restore)
@@ -81,6 +94,8 @@ def plan_exact_layout(
             if len(sites) == 2:
                 bonds.append(min(sites))
         score = cost(bonds)
+        if plan.initial and score[1] > best_cost[1]:
+            continue
         if score < best_cost and score[1] <= baseline[1]:
             best_cost, best = score, plan
     return best

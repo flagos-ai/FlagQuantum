@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import torch
 
@@ -21,6 +22,7 @@ class ExactRoute:
     steps: tuple[tuple[tuple[int, ...], tuple[int, ...]], ...]
     restore: tuple[int, ...]
     saved: int
+    initial: tuple[int, ...] = ()
 
 
 def _center(
@@ -104,6 +106,85 @@ def _plan(
     return ExactRoute(start, tuple(steps), tuple(restore), saved - len(restore))
 
 
+def _reverse_plan(
+    topology: tuple[tuple[int, ...], ...],
+    wires: int,
+    *,
+    coordinates: tuple[int, ...] | None = None,
+) -> ExactRoute:
+    """Work back from the public output order to a free product layout.
+
+    Keep only one path per layout. The stored path is a linked list of
+    forward steps. Swaps needed to bring a pair together in reverse are
+    undone *after* applying that gate in forward execution.
+    """
+    identity = tuple(range(wires))
+    distance = coordinates or identity
+    pairs = [w for w in reversed(topology) if len(w) == 2]
+    baseline = sum(2 * (abs(a - b) - 1) for a, b in pairs)
+    beam = {identity: (0, None)}
+    index = 0
+    for targets in reversed(topology):
+        if len(targets) == 1:
+            beam = {
+                order: (cost, ((order.index(targets[0]),), (), path))
+                for order, (cost, path) in beam.items()
+            }
+            continue
+        index += 1
+        upcoming = pairs[index : index + 4]
+        candidates = {}
+        a, b = targets
+        for order, (cost, path) in beam.items():
+            x, y = order.index(a), order.index(b)
+            left, right = sorted((x, y))
+            interior = order[left + 1 : right]
+            endpoints = (order[left], order[right])
+            for mid in range(left, right):
+                k = mid - left
+                layout = (
+                    order[:left]
+                    + interior[:k]
+                    + endpoints
+                    + interior[k:]
+                    + order[right + 1 :]
+                )
+                value = cost + distance[right] - distance[left]
+                if layout in candidates and candidates[layout][0] <= value:
+                    continue
+                sites = (mid, mid + 1) if x < y else (mid + 1, mid)
+                undo = (*range(mid + 1, right), *range(mid - 1, left - 1, -1))
+                candidates[layout] = value, (sites, undo, path)
+
+        def score(layout):
+            future = sum(
+                (4 - j) * abs(distance[layout.index(u)] - distance[layout.index(v)])
+                for j, (u, v) in enumerate(upcoming)
+            )
+            return 4 * candidates[layout][0] + future
+
+        beam = {k: candidates[k] for k in sorted(candidates, key=score)[:8]}
+    initial = min(beam, key=lambda key: beam[key][0])
+    path = beam[initial][1]
+    steps = []
+    swaps = ()
+    saved = baseline
+    while path is not None:
+        sites, undo, path = path
+        steps.append((swaps, sites))
+        saved -= len(undo)
+        swaps = undo
+    return ExactRoute(0, tuple(steps), swaps, saved, initial)
+
+
+@lru_cache(maxsize=64)
+def _product_plan(
+    topology: tuple[tuple[int, ...], ...], wires: int
+) -> ExactRoute:
+    """Cache only small topologies. Gates and product factors stay live."""
+    return _reverse_plan(topology, wires)
+
+
 def exact_route(
     instructions: tuple[Instruction, ...], state: MPSState
 ) -> ExactRoute | None:
@@ -168,6 +249,23 @@ def exact_route(
     )
     if best.saved < 8 or 5 * best.saved < original:
         return None
+    # Limit automatic search to measured widths and substantial swap work.
+    # An explicit switch is also useful for CPU correctness comparisons.
+    automatic = os.getenv("FQ_MPS_REVERSE_ROUTE", "auto") == "auto"
+    if (
+        8 <= n <= 12
+        and len(instructions) <= 512
+        and (
+            (original >= 64 and _auto_enabled(state.device))
+            if automatic
+            else _opt_in_environment_flag("FQ_MPS_REVERSE_ROUTE")
+        )
+    ):
+        first = next(i for i, g in enumerate(instructions) if len(g.wires) == 2)
+        topology = tuple(tuple(g.wires) for g in instructions[first:])
+        candidate = _product_plan(topology, n)
+        if candidate.saved - best.saved >= (6 if automatic else 1):
+            best = replace(candidate, start=first)
     expected = (
         torch.eye(4, dtype=state.dtype, device=state.device)
         .reshape(2, 2, 4)
@@ -183,6 +281,12 @@ def run_exact_route(
     instructions: tuple[Instruction, ...], state: MPSState, plan: ExactRoute
 ) -> None:
     """Preserve gate order and restore the public logical order before return."""
+    if plan.initial:
+        if any(d != 1 for d in state.bond_dims):
+            raise ValueError("Reverse routing requires a product input")
+        state.tensors = [state.tensors[i] for i in plan.initial]
+        if state.orthogonality_center is not None:
+            state.orthogonality_center = plan.initial.index(state.orthogonality_center)
     for gate, (swaps, sites) in zip(
         instructions[plan.start :], plan.steps, strict=True
     ):

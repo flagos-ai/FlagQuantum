@@ -23,6 +23,7 @@ def main() -> None:
     parser.add_argument("directory", type=Path)
     parser.add_argument("--repeats", type=int, default=7)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--compare-reverse", action="store_true")
     args = parser.parse_args()
     if args.repeats < 5:
         parser.error("Expected at least five repetitions")
@@ -52,7 +53,8 @@ def main() -> None:
                         case,
                         device,
                         args.repeats,
-                        layout=layout,
+                        layout=args.compare_reverse or layout,
+                        reverse_layout=args.compare_reverse and layout,
                         frozen_inputs=True,
                         balanced_reference=True,
                         validation_sites=path / str(i),

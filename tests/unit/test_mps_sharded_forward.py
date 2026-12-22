@@ -236,8 +236,10 @@ def test_stream_routes_initialized_before_circuit_work(
         auto_overlap: bool,
         repeats: int,
         layout: bool | None,
+        reverse_layout: bool,
     ) -> None:
         assert not auto_overlap and repeats == 5 and layout is None
+        assert not reverse_layout
         assert not torch.is_grad_enabled()
         raise RuntimeError("circuit setup")
 
