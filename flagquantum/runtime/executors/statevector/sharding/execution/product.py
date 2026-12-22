@@ -117,12 +117,22 @@ def configure(
     self.cut_fusion = bool(
         self.product_plan and get_bool("FQ_STATEVECTOR_CUT_FUSION", True)
     )
+    # Pair only full real layers. The schedule rejects unsupported gate orders.
+    self.pair_layers = bool(
+        self.product_plan
+        and not self.product_plan.tail
+        and not self.complex_cut
+        and self.cut_fusion
+        and get_bool("FQ_STATEVECTOR_PAIR_LAYERS", False)
+    )
+    self.bidirectional = self.pair_layers
     self.full_cut = self.cut_graph and full_requested
     self.product_init = self.cut_fusion and get_bool(
         "FQ_STATEVECTOR_PRODUCT_INIT", True
     )
     if self.product_plan and key is not None:
         key += (self.cut_graph, self.cut_fusion, self.full_cut, self.product_init)
+        key += (self.pair_layers,)
         if self.full_cut:
             key += (self.rank, self.cut_vector_write)
     return key, fast_cut, checked_program

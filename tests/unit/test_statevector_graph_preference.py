@@ -89,3 +89,84 @@ def test_public_graph_preference(
         obj.__init__(ir, device=torch.device("cuda", 0), local_world_size=8)
     assert bool(obj.product_plan) == (expected == "product")
     assert bool(obj.chain_directions) == (expected == "chain")
+
+
+@pytest.mark.parametrize("world", (8, 16))
+def test_pair_layers_separates_graph_keys(monkeypatch, world: int) -> None:
+    circuit = fq.Circuit(28)
+    for layer in range(4):
+        for q in range(28):
+            circuit.ry(q, (q + layer + 1) / 32)
+        for q in range(27):
+            if q != 13:
+                circuit.cx(q, q + 1)
+    for key in ("AUTO_CUT", "CUT_GRAPH", "CUT_FUSION", "CUT_FAST_PREP"):
+        monkeypatch.setenv("FQ_STATEVECTOR_" + key, "1")
+    monkeypatch.setattr(sweep.product, "_ket_checkpoint_mode", lambda: "none")
+    monkeypatch.setattr(sweep.product, "recent", SimpleNamespace(entry=None))
+    monkeypatch.setattr(sweep.product, "preparation_key", lambda *a, **kw: ("test",))
+    obj = object.__new__(sweep._ShardedForwardSweep)
+    obj.ir = circuit.to_ir()
+    obj.world_size = world
+    obj.rank = 0
+    obj.process_group = None
+    obj.resolved_device = torch.device("cuda", 0)
+    obj.dtype = torch.complex64
+    obj.local_world_size = 8
+    obj.persistent_wire_layout = False
+    obj.wire_layout = "canonical"
+    keys = []
+    for enabled in (False, True, False):
+        obj.auto_layout = True
+        monkeypatch.setenv("FQ_STATEVECTOR_PAIR_LAYERS", str(int(enabled)))
+        key, _, _ = sweep.product.configure(obj, True, False)
+        assert obj.pair_layers is enabled
+        assert obj.bidirectional is enabled
+        assert key is not None
+        keys.append(key)
+    assert keys[0] == keys[2] and keys[0] != keys[1]
+
+
+@pytest.mark.parametrize("paired", (False, True))
+def test_replay_keeps_captured_schedule(monkeypatch, paired: bool) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.runtime.executors.statevector.sharding.execution import (
+        product_graph,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.layers import (
+        LayerCache,
+    )
+    from flagquantum.simulation.kernels.triton.statevector.sharding import layer_pair
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("replay must not schedule layers again")
+
+    monkeypatch.setattr(layer_pair, "schedule", unexpected)
+    launches = []
+    monkeypatch.setattr(
+        product_graph, "_replay_to", lambda *args: launches.append(args)
+    )
+    graph = object()
+    stages = ((1, 0, 0, 0, 0),) * 4 if paired else None
+    layers = LayerCache(
+        paired_stages=stages,
+        factor_graph=graph,
+        chain_coefficients=torch.ones((1, 4)),
+        cut_destination=torch.empty((), dtype=torch.int64),
+    )
+    state = torch.empty((1, 1 << 17), dtype=torch.complex64)
+    obj = SimpleNamespace(
+        product_plan=auto_cut.Cut(10, 1, ()),
+        shard_state=SimpleNamespace(amplitudes=state),
+        layers=layers,
+        ir=SimpleNamespace(n_wires=20),
+        world_size=8,
+        rank=0,
+        cut_graph=True,
+        full_cut=True,
+        pair_layers=True,
+    )
+    product_graph.execute_product(obj)
+    assert layers.paired_stages is stages
+    assert layers.cut_replays == 1
+    assert launches == [(graph, layers.cut_destination, state)]

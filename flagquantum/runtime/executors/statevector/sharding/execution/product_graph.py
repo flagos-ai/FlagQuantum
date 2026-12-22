@@ -85,7 +85,13 @@ def execute_product(sweep: Any) -> tuple[int, int]:
         slot = layers.cut_destination
 
     stages = None
-    if getattr(sweep, "pair_layers", False) and not plan.tail and not plan.complex_path:
+    if layers.factor_graph is not None:
+        # Replay uses the exact schedule that was captured on this layer cache.
+        # None also records a rejected schedule, so skip re-planning that case.
+        stages = layers.paired_stages
+    elif (
+        getattr(sweep, "pair_layers", False) and not plan.tail and not plan.complex_path
+    ):
         from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (
             schedule,
         )
