@@ -291,17 +291,17 @@ class ProductSnapshot:
         )
 
     def validated_structure(self, program: object) -> CircuitIR | None:
-        """Reuse only the wire-bounds check on the identical frozen IR."""
+        """Reuse only the qubit bounds check on the identical frozen IR."""
         from flagquantum.circuit import Circuit
 
         if type(program) is Circuit:
             program = program.to_ir()
-        # CircuitIR.validate checks only immutable wire tuples and n_wires.
+        # CircuitIR.validate checks only immutable qubit tuples and the qubit count.
         # Mutable gate dictionaries still go through matches before graph use.
         return self.source if program is self.source else None
 
     def matches(self, ir: CircuitIR | None) -> bool:
-        # The IR and wire tuples are frozen, but params and metadata are not.
+        # The IR and qubit tuples are frozen, but params and metadata are not.
         # Exact identity is conservative for replaced floats, including signed zero.
         if ir is not self.source or any(self.empty_inputs):
             return False
