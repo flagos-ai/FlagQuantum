@@ -25,6 +25,35 @@ _DEFAULT = (LEVELS[0], 0)
 _TARGETS = frozenset(c.name for c in CASES if c.family == "brickwork")
 
 
+def _placement_policy(
+    row: Row, chosen: Row | None
+) -> tuple[tuple[float, int], bool]:
+    """Select a layout only when the independent replay confirmed the change.
+
+    A run without placement-plan bindings is a conservative default-layout
+    fallback. It is valid after a calibration candidate fails replay, but it
+    must not claim that the candidate was calibrated or applied.
+    """
+    plan_fields = (
+        "placement_plan_sha256",
+        "requested_cost_floor",
+        "placement_calibrated",
+    )
+    bound = any(key in row for key in plan_fields)
+    if chosen is None:
+        if row.get("placement_calibrated") is True:
+            raise ValueError("Unexpected calibrated placement for the GHZ control")
+        return _DEFAULT, bound
+    expected = chosen["cost_floor"], chosen["edge_sites"]
+    if not bound:
+        return _DEFAULT, False
+    if row.get("placement_calibrated") is not True:
+        raise ValueError("Unbound placement plan for a calibrated circuit")
+    if expected != _DEFAULT and not chosen["confirmed"]:
+        raise ValueError("Unconfirmed placement change")
+    return expected, True
+
+
 def _confirm(world: int, evidence: Evidence, report: list[Row]) -> None:
     calibration, raw, replay = evidence
     choices = verify_placement_replay(calibration, raw, replay)
@@ -36,18 +65,20 @@ def _confirm(world: int, evidence: Evidence, report: list[Row]) -> None:
     pairs = _index(replay, world)
     for case, row in zip(CASES, report, strict=True):
         item = choices.get(case.name)
-        if (
+        expected, bound = _placement_policy(row, item)
+        if bound and (
             row.get("placement_plan_sha256") != digest
             or row.get("placement_calibrated") is not (item is not None)
             or row.get("requested_cost_floor") != LEVELS[0]
             or _identity(row) != plan["identities"]
         ):
             raise ValueError("Unbound placement plan or device order")
-        expected = _DEFAULT
+        if not bound and any(
+            key in row
+            for key in ("placement_plan_sha256", "requested_cost_floor")
+        ):
+            raise ValueError("Partial placement-plan binding")
         if item is not None:
-            expected = item["cost_floor"], item["edge_sites"]
-            if expected != _DEFAULT and not item["confirmed"]:
-                raise ValueError("Unconfirmed placement change")
             trial = trials[case.name]["series"]
             blocks = pairs[case.name]["paired"]
             if any(row["samples_ms"] == x["samples_ms"] for x in [*trial, *blocks]):

@@ -136,3 +136,44 @@ def test_main_fails_when_any_registered_size_misses(monkeypatch, capsys, tmp_pat
         calibrated.main()
     assert error.value.code == 1
     assert json.loads(capsys.readouterr().out) == [{"target_met": False}]
+
+
+def test_rejected_candidate_requires_unbound_default_fallback():
+    chosen = {"cost_floor": 0.35, "edge_sites": 5, "confirmed": False}
+    fallback = {"cost_floor": 0.35, "edge_sites": 0}
+    assert calibrated._placement_policy(fallback, chosen) == ((0.35, 0), False)
+
+    bound = {
+        "cost_floor": 0.35,
+        "edge_sites": 5,
+        "placement_plan_sha256": "a" * 64,
+        "requested_cost_floor": 0.35,
+        "placement_calibrated": True,
+    }
+    with pytest.raises(ValueError, match="Unconfirmed placement change"):
+        calibrated._placement_policy(bound, chosen)
+
+
+def test_confirmed_candidate_requires_complete_plan_binding():
+    chosen = {"cost_floor": 0.35, "edge_sites": 5, "confirmed": True}
+    assert calibrated._placement_policy(
+        {
+            "cost_floor": 0.35,
+            "edge_sites": 5,
+            "placement_plan_sha256": "a" * 64,
+            "requested_cost_floor": 0.35,
+            "placement_calibrated": True,
+        },
+        chosen,
+    ) == ((0.35, 5), True)
+    with pytest.raises(ValueError, match="Unbound placement plan"):
+        calibrated._placement_policy(
+            {
+                "cost_floor": 0.35,
+                "edge_sites": 5,
+                "placement_plan_sha256": "a" * 64,
+                "requested_cost_floor": 0.35,
+                "placement_calibrated": False,
+            },
+            chosen,
+        )
