@@ -124,6 +124,7 @@ class _ShardedForwardSweep:
         wire_layout: str = "canonical",
         preferred_local_wires: Sequence[int] = (),
         persistent_wire_layout: bool | None = None,
+        require_product_graph: bool = False,
     ) -> None:
         """Resolve the plan, the layout, and every buffer the sweep needs."""
 
@@ -138,7 +139,14 @@ class _ShardedForwardSweep:
         self.preferred_local_wires = preferred_local_wires
         self.persistent_wire_layout = bool(persistent_wire_layout)
 
-        self.ir = ensure_circuit_ir(circuit_or_ir)
+        full_requested = get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", False)
+        self.ir = None
+        if full_requested and recent.entry is not None:
+            snapshot = recent.entry[1].layers.cut_snapshot
+            if snapshot is not None:
+                self.ir = snapshot.validated_structure(circuit_or_ir)
+        if self.ir is None:
+            self.ir = ensure_circuit_ir(circuit_or_ir)
         self.world_size = (
             dist.get_world_size(self.process_group) if dist.is_initialized() else 1
         )
@@ -200,6 +208,44 @@ class _ShardedForwardSweep:
             and get_bool("FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", True)
             and get_bool("FQ_STATEVECTOR_AUTO_LAYOUT", True)
         )
+        self.chain_directions = ()
+        self.product_plan = None
+        self.complex_cut = False
+        enable_wide = get_bool("FQ_STATEVECTOR_WINDOW_CUT", False)
+        enable_complex = get_bool("FQ_STATEVECTOR_COMPLEX_CUT", False)
+        checked_program = None
+        fast_cut = get_bool("FQ_STATEVECTOR_CUT_FAST_PREP", True)
+        auto_cut = get_bool("FQ_STATEVECTOR_AUTO_CUT", False)
+        if (
+            self.auto_layout and (auto_cut or get_bool("FQ_STATEVECTOR_CHAIN_CUT", False))
+            and self.world_size in (8, 16) and self.process_group is None
+            and _ket_checkpoint_mode() != "all"
+            and not torch.is_autocast_enabled("cuda")
+        ):
+            from .sharding.execution.chain_cut import directions
+
+            snapshot = (recent.entry[1].layers.cut_snapshot
+                        if fast_cut and auto_cut and recent.entry is not None else None)
+            if (snapshot is not None and snapshot.matches(self.ir)
+                    and (enable_complex or not snapshot.plan.complex_path)
+                    and (enable_wide or not snapshot.plan.tail)):
+                self.product_plan = snapshot.plan
+                checked_program = snapshot.program
+            else:
+                self.chain_directions = () if require_product_graph else directions(self.ir)
+            if auto_cut and not self.chain_directions and not self.product_plan:
+                from .sharding.execution.auto_cut import select
+
+                self.product_plan = select(self.ir, wide=enable_wide)
+                if (enable_complex and self.product_plan is None
+                        and 24 <= self.ir.n_wires <= 30 and not self.ir.measurements
+                        and not self.ir.observables and 1 <= len(self.ir.instructions) <= 256):
+                    from .sharding.execution.complex_cut import select_complex
+
+                    self.product_plan = select_complex(self.ir)
+            self.complex_cut = bool(self.product_plan and self.product_plan.complex_path)
+            if self.chain_directions or self.product_plan:
+                self.auto_layout = False
         self.merge_layout = self.auto_layout and get_bool(
             "FQ_STATEVECTOR_MERGE_EXCHANGES", True
         )
@@ -211,16 +257,31 @@ class _ShardedForwardSweep:
             self.local_world_size,
             self.persistent_wire_layout,
             self.wire_layout,
+            checked_program=checked_program,
         )
+        source_ir = self.ir
         if key is not None:
             cost_enabled = get_bool("FQ_STATEVECTOR_SHARD_COST", True)
             fusion = get_bool("FQ_STATEVECTOR_PLAN_FUSION", True)
-            key += (self.auto_layout, self.merge_layout, cost_enabled, fusion)
+            key += (self.auto_layout, self.merge_layout, cost_enabled, fusion, self.chain_directions, self.product_plan)
             if self.world_size > 2:
                 key += (
                     os.getenv("FQ_STATEVECTOR_RANK_COSTS"),
                     joint_mode(),
                 )
+        self.cut_vector_write = bool(
+            self.product_plan and self.product_plan.paths <= 4
+            and get_bool("FQ_STATEVECTOR_CUT_VECTOR_WRITE", True)
+        )
+        self.cut_graph = bool(self.product_plan and key is not None
+                              and get_bool("FQ_STATEVECTOR_CUT_GRAPH", False))
+        self.cut_fusion = bool(self.product_plan and get_bool("FQ_STATEVECTOR_CUT_FUSION", True))
+        self.full_cut = self.cut_graph and full_requested
+        self.product_init = self.cut_fusion and get_bool("FQ_STATEVECTOR_PRODUCT_INIT", True)
+        if self.product_plan and key is not None:
+            key += (self.cut_graph, self.cut_fusion, self.full_cut, self.product_init)
+            if self.full_cut:
+                key += (self.rank, self.cut_vector_write)
         cached = recent.entry if key is not None else None
         if cached is not None and cached[0] == key:
             prepared = cached[1]
@@ -253,10 +314,21 @@ class _ShardedForwardSweep:
                         self.layers,
                     ),
                 )
+        if fast_cut and self.product_plan and key is not None and checked_program is None:
+            from .sharding.execution.auto_cut import ProductSnapshot
+
+            self.layers.cut_snapshot = ProductSnapshot.create(source_ir, self.product_plan, key[0])
         if self.auto_layout and self.logical_to_physical != tuple(
             range(self.ir.n_wires)
         ):
             self.wire_layout = "communication_aware"
+        if fast_cut and self.product_plan:
+            # Product execution does not consume exchange queues, layout swaps,
+            # local partition decisions or the conventional CX scratch buffer.
+            self.exchange_workspace = None
+            self._allocate_cut_shard()
+            self._reset_counts()
+            return
         self.persistent_mapping = list(range(self.ir.n_wires))
         self.local_compilation = (
             self.persistent_plan is not None or self.world_size == 1
@@ -295,7 +367,10 @@ class _ShardedForwardSweep:
         )
         from .sharding.execution.graph import prepare_storage
 
-        prepare_storage(self)
+        if self.chain_directions or self.product_plan:
+            self._allocate_cut_shard()
+        else:
+            prepare_storage(self)
         state = self.shard_state.amplitudes
         self.shard_fusion = (
             self.world_size > 1
@@ -325,6 +400,19 @@ class _ShardedForwardSweep:
             if self.cx_segment_decision.accelerated and not self.auto_cx_segment
             else None
         )
+        self._reset_counts()
+
+    def _allocate_cut_shard(self) -> None:
+        from .local_execution import _wrap_shard
+
+        self.shard_state = _wrap_shard(
+            self.plan, self.rank,
+            torch.empty((1, (1 << self.ir.n_wires) // self.world_size),
+                        device=self.resolved_device, dtype=self.dtype),
+            compact_global_indices=True,
+        )
+
+    def _reset_counts(self) -> None:
         self.local_count = self.distributed_count = self.communication_count = 0
         self.communication_bytes = 0
         self.kernel_dispatch_evidence = KernelDispatchEvidence()
@@ -401,7 +489,7 @@ class _ShardedForwardSweep:
         with runtime_config(precision):
             batched = (
                 literal_matrices(self.ir.instructions, self.resolved_device)
-                if self.auto_layout
+                if self.auto_layout or self.chain_directions or self.product_plan
                 else ()
             )
             self.matrices = batched or tuple(
@@ -412,7 +500,52 @@ class _ShardedForwardSweep:
     def run(self) -> TorchDistributedStatevectorResult:
         """Execute the instruction stream and build the result."""
 
-        run_steps(self)
+        if self.chain_directions or self.product_plan:
+            from flagquantum.simulation.kernels.triton.statevector.sharding import chain_cut
+
+            execute = chain_cut.execute_product if self.product_plan else chain_cut.execute
+
+            if self.product_plan:
+                from .sharding.execution.auto_cut import fuse_steps
+
+                if self.layers.cut_runs is None:
+                    steps = self.product_plan.steps
+                    if self.cut_fusion:
+                        self.layers.cut_runs = fuse_steps(
+                            steps, complex_runs=getattr(self, "fuse_complex", False)
+                        )
+                    else:
+                        self.layers.cut_runs = tuple((step, 1) for step in steps)
+                    if self.product_init:
+                        from .sharding.execution.auto_cut import product_prefix
+
+                        left = self.product_plan.split
+                        self.layers.cut_runs = product_prefix(
+                            self.layers.cut_runs, left, self.ir.n_wires - left
+                        )
+                self.cut_runs = self.layers.cut_runs
+                if self.full_cut and getattr(self, "window_sectors", False):
+                    from .sharding.execution.auto_cut import window_masks
+
+                    self.layers.window_sectors = window_masks(
+                        self.product_plan, self.world_size, self.ir.n_wires
+                    )
+            launches, self.peak_scratch = execute(self)
+            reason = "exact_real_cx_expansion"
+            if self.product_plan and self.layers.factor_graph is not None:
+                reason = ("exact_real_cx_full_graph" if self.full_cut
+                          else "exact_real_cx_factor_graph")
+            self.local_count = self.index = len(self.ir.instructions)
+            if self.product_plan and self.product_plan.tail:
+                reason = reason.replace("real_cx", "window_cx")
+            if self.complex_cut:
+                reason = reason.replace("real_cx", "complex_parity")
+            self.kernel_dispatch_evidence.record(
+                KernelDecision("auto_cut" if self.product_plan else "chain_cut", "triton", reason),
+                count=launches,
+            )
+        else:
+            run_steps(self)
         return self._result()
 
     def _apply_swaps(self, index: int) -> int:

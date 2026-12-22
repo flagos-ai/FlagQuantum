@@ -40,6 +40,16 @@ class LayerCache:
         default_factory=dict
     )
     partitions: dict[tuple[int, int], Partition] = field(default_factory=dict)
+    cut_snapshot: object | None = None
+    cut_runs: tuple | None = None
+    window_sectors: tuple[int, int] | None = None
+    cut_destination: torch.Tensor | None = None
+    cut_replays: int = 0
+    factor_graph: object | None = None
+    origin_scratch: tuple[torch.Tensor, torch.Tensor] | None = None
+    factor_warmed: bool = False
+    factor_capture_attempted: bool = False
+    chain_coefficients: torch.Tensor | None = None
     replay: Replay | None = None
     variants: set[tuple[tuple[int, ...], ...]] = field(default_factory=set)
 

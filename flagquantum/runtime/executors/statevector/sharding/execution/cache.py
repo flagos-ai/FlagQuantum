@@ -73,6 +73,8 @@ def preparation_key(
     local_world_size: int,
     persistent: bool,
     qubit_layout: str,
+    *,
+    checked_program: tuple[object, ...] | None = None,
 ) -> tuple[object, ...] | None:
     if (
         world_size <= 1
@@ -86,7 +88,7 @@ def preparation_key(
         or cuda_stream_is_capturing(device)
     ):
         return None
-    program = static_program_key(ir)
+    program = checked_program if checked_program is not None else static_program_key(ir)
     if program is None:
         return None
     from ..communication.hierarchical import (
