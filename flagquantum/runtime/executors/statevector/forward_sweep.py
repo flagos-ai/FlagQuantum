@@ -74,6 +74,8 @@ from .local_gate_dispatch import (
 )
 from .planning import plan_distributed_statevector
 from .program_cache import remap_instruction_qubits
+from .sharded_fp64 import routes as fp64_routes
+from .sharded_fp64 import try_local as try_fp64
 from .sharding.execution import product
 from .sharding.execution.cache import PreparedForward, recent
 from .sharding.execution.layers import (
@@ -99,6 +101,7 @@ if TYPE_CHECKING:
 class _ShardedForwardSweep:
     """Execute a validated IR, keeping only this rank's shard."""
 
+    _fp64_routes = cached_property(fp64_routes)
     bidirectional: bool
     window_sectors: bool
     wide_rotations: bool
@@ -1146,6 +1149,8 @@ class _ShardedForwardSweep:
             local_output = (
                 self.shard_state.amplitudes if self.local_output_in_place else None
             )
+            if self.dtype == torch.complex128 and try_fp64(self, instruction, matrix):
+                return True
             cx_decision = self._local_cx if instruction.name == "cx" else None
             if cx_decision is not None:
                 self.kernel_dispatch_evidence.record(cx_decision)
