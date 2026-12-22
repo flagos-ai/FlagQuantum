@@ -658,3 +658,16 @@ forward outside inference mode and graph capture. It uses the existing
 double-precision Gram solver. If the projection checks fail, the entire
 group continues through the existing split policy. Different factor
 bases may change later truncation results, so this option defaults to off.
+
+## CPU QR recovery
+
+Eager exact two-site splits on CPU check complex64 QR factors before
+storing them. Compilation and function transforms such as vmap retain
+the tensor-only path. A nonfinite sum triggers an elementwise check, since finite entries
+can also overflow a reduction. Only matrices with nonfinite factors are
+retried in complex128. Successful retries keep the reduced QR width and
+the original storage dtype. Finite members of the same bucket retain
+their original factors. The split raises an error for nonfinite inputs
+on the retry path or if the replacement factors are nonfinite after
+conversion back to complex64. A finite result alone does not certify
+orthogonality or reconstruction accuracy.
