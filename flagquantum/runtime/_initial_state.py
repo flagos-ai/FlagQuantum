@@ -81,11 +81,15 @@ def validate_input_decision(
 
 
 def validate_input_options(
-    program: CircuitIR, decision: Mapping[str, object], resolved: Mapping[str, object]
+    program: CircuitIR,
+    decision: Mapping[str, object],
+    resolved: Mapping[str, object],
+    *,
+    method: str = "statevector",
 ) -> None:
     """Check execution settings after the unitary program has been validated."""
     if (
-        decision["method"] != "statevector"
+        decision["method"] != method
         or decision["backend"] != "pytorch"
         or decision["device"] != "cpu"
         or decision["batch_size"] != 1
@@ -94,7 +98,7 @@ def validate_input_options(
         or decision["allow_approximate"] is not False
         or decision["allow_backend_fallback"] is not False
         or resolved["shots"] is not None
-        or resolved["method"] not in ("auto", "statevector")
+        or resolved["method"] not in ("auto", method)
         or resolved["backend"] not in ("auto", "pytorch")
         or resolved["device"] not in ("auto", "cpu")
         or program.metadata.get("batch_size", 1) != 1
@@ -118,7 +122,7 @@ def validate_input_options(
     expected_bytes = (2**program.n_wires) * (
         16 if decision["precision"] == "complex128" else 8
     )
-    if decision["state_bytes"] != expected_bytes:
+    if method == "statevector" and decision["state_bytes"] != expected_bytes:
         raise ValidationError(
             "initial_state plan must account for the complete register"
         )

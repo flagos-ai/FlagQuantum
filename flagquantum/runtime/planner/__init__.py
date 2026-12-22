@@ -510,6 +510,7 @@ def plan_advanced(
     if (
         optimize
         and coupling_map is None
+        and state_mode != "tensor_network"
         and selected_config.backend == "triton"
         and selected_config.device.partition(":")[0] == "cuda"
         and getenv("FQ_RUST_STATIC_PIPELINE") is None
@@ -927,7 +928,7 @@ def plan(
         world_size=world_size,
         has_noise=noise_model is not None,
     )
-    if resolved.backend in {"jax", "triton"}:
+    if resolved.backend in {"jax", "triton"} and resolved.method == "auto":
         resolved = replace(resolved, method="statevector")
     if resolved.backend == "auto":
         backend_name = "pytorch"

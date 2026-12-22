@@ -1,0 +1,625 @@
+"""Exercise the public explicit route and named-input replay on NVIDIA CUDA."""
+
+import pytest
+import torch
+
+import flagquantum as fq
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_triton_tn_execution_and_gradient() -> None:
+    pytest.importorskip("triton")
+    c = fq.Circuit(2).ry(0, fq.Parameter("theta")).cx(0, 1)
+    options = fq.ExecutionOptions(
+        backend="triton",
+        method="tensor_network",
+        device="cuda:0",
+        precision="complex64",
+        require_gradients=True,
+        allow_backend_fallback=False,
+    )
+    source = c
+    for angle in [0.7, -1.2]:
+        theta = torch.tensor(angle, requires_grad=True)
+        result = fq.run(
+            source, options=options if source is c else None, inputs={"theta": theta}
+        )
+        source = result.plan
+        assert result.runtime["simulation_engine"] == "triton_cuda_tensor_network"
+        assert result.runtime["tn_triton_pairs"] == 3
+        assert result.runtime["tn_graph_phase"] == "autograd"
+        assert result.runtime["tn_native_pairs"] == 0
+        state = result.statevector().reshape(-1)
+        assert state.is_cuda
+        torch.testing.assert_close(state[3].real.cpu(), torch.sin(theta / 2))
+        state[3].real.backward()
+        torch.testing.assert_close(theta.grad, torch.cos(theta / 2) / 2)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_wide_bmm_grid_boundary() -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import matmul
+
+    # One more column than 65,535 blocks of 32. Check the tail and batch offsets.
+    left = torch.tensor([[[1 + 2j]], [[2 - 1j]]], device="cuda", dtype=torch.complex64)
+    right = torch.randn((2, 1, 65535 * 32 + 1), device="cuda", dtype=torch.complex64)
+    torch.testing.assert_close(
+        matmul(left, right, compute_dtype=torch.float32), left * right
+    )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_replay_updates_inputs_preserves_outputs_and_validates() -> None:
+    pytest.importorskip("triton")
+    from flagquantum.errors import ValidationError
+    from flagquantum.runtime.executors.tensor_network.triton_replay import _cache
+
+    _cache.entries.clear()
+    c = (
+        fq.Circuit(3)
+        .ry(0, fq.Parameter("x"))
+        .cx(0, 2)
+        .rz(2, fq.Parameter("z"))
+        .ry(1, fq.Parameter("x"))
+    )
+    options = fq.ExecutionOptions(
+        backend="triton",
+        device="cuda:0",
+        method="tensor_network",
+        precision="complex64",
+        require_gradients=False,
+    )
+    states = []
+    expected = []
+    plan = c
+    for i, (x, z) in enumerate([(0.1, 0.2), (-1.2, 0.5), (0.4, -0.8), (2.1, 0.7)]):
+        inputs = {"x": x, "z": z}
+        r = fq.run(plan, options=options if not i else None, inputs=inputs)
+        plan = r.plan
+        if i == 1:
+            plan = fq.ExecutionPlan.from_json(plan.to_json())
+        assert (
+            r.runtime["tn_graph_phase"] == ("warmup", "capture", "replay", "replay")[i]
+        )
+        assert r.runtime["tn_constants_reused"] == (i >= 2)
+        states.append(r.statevector())
+        ref = fq.Circuit(3).ry(0, x).cx(0, 2).rz(2, z).ry(1, x)
+        expected.append(
+            fq.run(
+                ref, options=fq.ExecutionOptions(device="cpu", method="statevector")
+            ).statevector()
+        )
+    for state, reference in zip(states, expected, strict=True):
+        torch.testing.assert_close(
+            state.cpu().flatten(), reference.flatten(), rtol=2e-5, atol=2e-6
+        )
+    with pytest.raises(ValidationError):
+        fq.run(plan, inputs={"x": float("nan"), "z": 0.2})
+    with pytest.raises(ValidationError):
+        fq.run(plan, inputs={"x": 1.0})
+    with torch.cuda.stream(torch.cuda.Stream()):
+        other = fq.run(plan, inputs={"x": 0.1, "z": 0.2})
+        assert other.runtime["tn_graph_phase"] == "warmup"
+        torch.testing.assert_close(
+            other.statevector().cpu().flatten(), expected[0].flatten()
+        )
+    assert (
+        fq.run(plan, inputs={"x": 0.4, "z": -0.8}).runtime["tn_graph_phase"] == "replay"
+    )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_static_plan_isolation_eviction_and_budget() -> None:
+    pytest.importorskip("triton")
+    from flagquantum.runtime.executors.tensor_network.triton_replay import _cache
+
+    _cache.entries.clear()
+    options = fq.ExecutionOptions(
+        backend="triton",
+        device="cuda:0",
+        method="tensor_network",
+        precision="complex64",
+        require_gradients=False,
+    )
+    plans = []
+    for angle in (0.5, 1.25, -0.7):
+        c = fq.Circuit(2).ry(0, angle).cx(0, 1)
+        plan = fq.plan(c, options=options)
+        plans.append(plan)
+        for phase in ("warmup", "capture", "replay"):
+            r = fq.run(plan)
+            assert r.runtime["tn_graph_phase"] == phase
+            torch.testing.assert_close(
+                r.statevector().flatten()[3].real.cpu(),
+                torch.sin(torch.tensor(angle / 2)),
+            )
+    assert len(_cache.entries) == 2
+    assert not fq.run(plans[0]).runtime["tn_schedule_hit"]
+    from dataclasses import replace
+
+    for _ in range(3):
+        r = fq.run(c, options=replace(options, memory_limit_bytes=2**25))
+        assert r.runtime["tn_graph_phase"] == "budget"
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_capture_refusal_preserves_eager_execution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.runtime.executors.tensor_network import triton_replay
+
+    triton_replay._cache.entries.clear()
+    options = fq.ExecutionOptions(
+        backend="triton",
+        device="cuda:0",
+        method="tensor_network",
+        precision="complex64",
+        require_gradients=False,
+    )
+    plan = fq.plan(fq.Circuit(2).h(0).cx(0, 1), options=options)
+    reference = fq.run(plan).statevector()
+    monkeypatch.setattr(
+        triton_replay, "capture_cuda_graph", lambda *args, **kwargs: None
+    )
+    for _ in range(2):
+        result = fq.run(plan)
+        assert result.runtime["tn_graph_phase"] == "declined"
+        assert result.runtime["tn_schedule_hit"]
+        torch.testing.assert_close(result.statevector(), reference)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("m", "k", "n"),
+    [
+        (4, 4, 65539),
+        (65539, 4, 4),
+        (8, 8, 32769),
+        (2, 2, 131073),
+        (65536, 4, 4),
+        (4, 4, 65536),
+        (32768, 8, 8),
+        (8, 32, 32768),
+        (16384, 16, 16),
+        (16, 4, 16384),
+        (8192, 32, 32),
+        (512, 4, 512),
+        (1024, 8, 256),
+        (4096, 16, 64),
+        (515, 8, 517),
+        (511, 4, 1027),
+        (1025, 2, 259),
+    ],
+)
+def test_narrow_pair_strides_and_tail(m: int, k: int, n: int) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import tn_matmul
+
+    a = torch.randn(1, k, m, device="cuda", dtype=torch.complex64).transpose(1, 2)
+    b = torch.randn(1, n, k, device="cuda", dtype=torch.complex64).transpose(1, 2)
+    actual = tn_matmul(a, b)
+    expected = torch.bmm(a, b)
+    torch.testing.assert_close(actual, expected, atol=3e-5, rtol=3e-5)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_rotation_replay_and_gradients_against_cpu() -> None:
+    pytest.importorskip("triton")
+    from flagquantum.runtime.executors.tensor_network.triton_replay import _cache
+
+    _cache.entries.clear()
+
+    def build(p):
+        return (
+            fq.Circuit(4)
+            .rx(0, p[0])
+            .ry(1, p[1])
+            .cx(0, 2)
+            .rz(2, p[2])
+            .rx(3, p[3])
+            .ry(2, p[4])
+            .cx(1, 3)
+            .rz(1, p[1])
+            .ry(3, p[5])
+        )
+
+    for train in (True, False):
+        c = build([fq.Parameter(f"p{i}") for i in range(6)])
+        opts = fq.ExecutionOptions(
+            backend="triton",
+            device="cuda:0",
+            method="tensor_network",
+            precision="complex64",
+            require_gradients=train,
+        )
+        plan = None
+        for step in range(4):
+            x = torch.linspace(-0.9, 0.7, 6).add_(step * 0.18).requires_grad_(train)
+            y = x.detach().clone().requires_grad_(train)
+            values = {f"p{i}": v for i, v in enumerate(x.unbind())}
+            actual = fq.run(
+                c if plan is None else plan,
+                options=opts if plan is None else None,
+                inputs=values,
+            )
+            plan = actual.plan
+            a = actual.statevector().flatten().cpu()
+            b = (
+                fq.run(
+                    build(y),
+                    options=fq.ExecutionOptions(
+                        backend="pytorch",
+                        device="cpu",
+                        method="statevector",
+                        require_gradients=train,
+                    ),
+                )
+                .statevector()
+                .flatten()
+            )
+            torch.testing.assert_close(a, b, rtol=3e-5, atol=3e-6)
+            if step >= 2:
+                assert actual.runtime["tn_batched_rotations"] == 7
+            if train:
+                w = torch.linspace(-1.0, 1.0, 16)
+                torch.testing.assert_close(
+                    torch.autograd.grad((w * (a.real + a.imag)).sum(), x)[0],
+                    torch.autograd.grad((w * (b.real + b.imag)).sum(), y)[0],
+                    atol=4e-6,
+                    rtol=4e-5,
+                )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_direct_replay_validates_without_materializing(monkeypatch) -> None:
+    from flagquantum.errors import CapabilityError, ValidationError
+    from flagquantum.runtime._runtime_inputs import RotationInputs
+    from flagquantum.runtime.executors.tensor_network.triton_replay import _cache
+
+    _cache.entries.clear()
+    x, y = fq.Parameter("x"), fq.Parameter("y")
+    circuit = fq.Circuit(2).rx(0, x).cx(0, 1).rz(1, y).ry(1, x).rx(0, y)
+    opts = fq.ExecutionOptions(
+        backend="triton",
+        device="cuda:0",
+        method="tensor_network",
+        precision="complex64",
+        require_gradients=False,
+    )
+    values = {"x": 0.75, "y": -0.25}
+    first = fq.run(circuit, inputs=values, options=opts)
+    plan = first.plan
+    second = fq.run(plan, inputs={"y": 0.5, "x": 0.125})
+    assert second.runtime["tn_graph_phase"] == "capture"
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            RotationInputs,
+            "materialize",
+            lambda *args: pytest.fail("rebuilt instructions on replay"),
+        )
+        for bad in (
+            {"x": 0.25},
+            dict(values, z=0.0),
+            dict(values, x=float("nan")),
+            dict(values, x=1e100),
+            dict(values, x=torch.tensor(0.75, dtype=torch.float64)),
+        ):
+            with pytest.raises(ValidationError):
+                fq.run(plan, inputs=bad)
+        with pytest.raises(CapabilityError):
+            fq.run(plan, inputs=dict(values, x=torch.tensor(0.75, requires_grad=True)))
+        actual = fq.run(plan, inputs=values)
+        assert actual.runtime["tn_graph_phase"] == "replay"
+        torch.testing.assert_close(actual.statevector(), first.statevector())
+        assert not torch.allclose(actual.statevector(), second.statevector())
+    _cache.entries.clear()
+    cold = fq.run(plan, inputs=values)
+    assert cold.runtime["tn_graph_phase"] == "warmup"
+    torch.testing.assert_close(cold.statevector(), first.statevector())
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("m", "n", "k", "offset"),
+    [(512, 512, 64, 0), (8192, 512, 128, 0), (1024, 256, 256, 1)],
+)
+def test_packed_complex_product(m, n, k, offset, monkeypatch):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
+
+    rng = torch.Generator(device="cuda").manual_seed(732)
+
+    def operand(h, w):
+        return torch.randn(
+            h * w + offset, dtype=torch.complex64, device="cuda", generator=rng
+        )[offset:].view(1, h, w)
+
+    a, b = operand(m, k), operand(k, n)
+    monkeypatch.setattr(
+        kernel, "matmul", lambda *a, **kw: pytest.fail("missed packed product")
+    )
+    actual = kernel.tn_matmul(a, b)
+    reference = torch.bmm(a.cdouble(), b.cdouble())
+    assert actual.dtype == torch.complex64
+    assert float((actual - reference).norm() / reference.norm()) < 1e-6
+    torch.testing.assert_close(actual.cdouble(), reference, atol=1e-4, rtol=1e-5)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("kind", ["strided", "tail", "autograd", "batch"])
+def test_packed_product_fallback(kind, monkeypatch):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
+
+    m = 513 if kind == "tail" else 512
+    batch = 2 if kind == "batch" else 1
+    a = torch.randn(
+        batch,
+        m,
+        128,
+        dtype=torch.complex64,
+        device="cuda",
+        requires_grad=kind == "autograd",
+    )
+    b = torch.randn(batch, 128, 512, dtype=torch.complex64, device="cuda")
+    if kind == "strided":
+        b = b.transpose(1, 2).contiguous().transpose(1, 2)
+    monkeypatch.setattr(kernel, "_packed_complex_product", None)
+    out = kernel.tn_matmul(a, b)
+    ref = torch.bmm(a.cdouble(), b.cdouble())
+    assert float((out.detach() - ref.detach()).norm() / ref.detach().norm()) < 1e-6
+    if kind == "autograd":
+        grad = torch.randn_like(out)
+        actual = torch.autograd.grad(out, a, grad)[0]
+        expected = torch.autograd.grad(ref, a, grad.cdouble())[0]
+        assert float((actual - expected).norm() / expected.norm()) < 1e-6
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("train", [False, True])
+def test_tn_fp64_named_roundtrip(train):
+    from flagquantum.errors import ValidationError
+    from flagquantum.runtime.executors.tensor_network.triton_replay import _cache
+
+    _cache.entries.clear()
+
+    def build(theta):
+        return (
+            fq.Circuit(2, dtype=torch.complex128)
+            .ry(0, theta)
+            .cx(0, 1)
+            .rz(1, theta)
+            .rx(0, theta)
+            .ry(1, theta)
+        )
+
+    opts = fq.ExecutionOptions(
+        backend="triton",
+        method="tensor_network",
+        device="cuda:0",
+        precision="complex128",
+        require_gradients=train,
+        allow_backend_fallback=False,
+    )
+    first = fq.run(build(fq.Parameter("theta")), options=opts, inputs={"theta": 0.4})
+    assert first.plan.state_bytes == (256 if train else 64)
+    plan = fq.ExecutionPlan.from_json(first.plan.to_json())
+    with pytest.raises(ValidationError):
+        fq.run(plan, inputs={"theta": torch.tensor(0.4, dtype=torch.float32)})
+    for step in range(3):
+        x = torch.tensor(
+            0.4 + (step + 1) * 2**-34, dtype=torch.float64, requires_grad=train
+        )
+        y = x.detach().clone().requires_grad_(train)
+        actual = fq.run(plan, inputs={"theta": x})
+        reference = fq.run(
+            build(y),
+            options=fq.ExecutionOptions(
+                backend="pytorch",
+                method="statevector",
+                device="cpu",
+                precision="complex128",
+                require_gradients=train,
+            ),
+        )
+        a, b = actual.statevector().cpu(), reference.statevector()
+        assert (
+            a.dtype == torch.complex128
+            and actual.runtime["tn_compute_precision"] == "float64"
+        )
+        assert actual.runtime["tn_native_pairs"] == 0
+        torch.testing.assert_close(a, b, rtol=2e-13, atol=2e-14)
+        if train:
+            torch.testing.assert_close(
+                torch.autograd.grad(a.real.sum(), x)[0],
+                torch.autograd.grad(b.real.sum(), y)[0],
+                rtol=2e-13,
+                atol=2e-14,
+            )
+        elif step == 2:
+            assert actual.runtime["tn_graph_phase"] == "replay"
+            assert actual.runtime["tn_batched_rotations"] == 4
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_tn_fp64_batch_and_adjoint(monkeypatch):
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import tn_matmul
+
+    a = torch.randn(
+        2, 13, 65, device="cuda", dtype=torch.complex128, requires_grad=True
+    )
+    b = (
+        torch.randn(2, 19, 65, device="cuda", dtype=torch.complex128)
+        .transpose(1, 2)
+        .requires_grad_()
+    )
+    expected = torch.bmm(a, b)
+    seed = torch.randn_like(expected)
+    ref = torch.autograd.grad(expected, (a, b), seed)
+    monkeypatch.setattr(
+        torch, "bmm", lambda *args: pytest.fail("unexpected native BMM")
+    )
+    out = tn_matmul(a, b)
+    torch.testing.assert_close(out, expected, rtol=1e-12, atol=1e-12)
+    for got, want in zip(torch.autograd.grad(out, (a, b), seed), ref, strict=True):
+        torch.testing.assert_close(got, want, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("m", "k", "n"), [(2, 2, 131073), (32768, 8, 8), (512, 128, 512), (512, 256, 512)]
+)
+def test_double_inference_products(m, k, n):
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import tn_matmul
+
+    rng = torch.Generator(device="cuda").manual_seed(181)
+    a = torch.randn(1, m, k, device="cuda", dtype=torch.complex128, generator=rng)
+    b = torch.randn(1, k, n, device="cuda", dtype=torch.complex128, generator=rng)
+    torch.testing.assert_close(tn_matmul(a, b), torch.bmm(a, b), rtol=2e-12, atol=2e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("m", "k", "n"),
+    [
+        (1, 2, 2),
+        (2, 1, 2),
+        (4, 4, 4),
+        (4, 8, 64),
+        (32, 16, 32),
+        (257, 2, 3),
+        (16, 4, 4096),
+    ],
+)
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_small_pairs(m, k, n, dtype, monkeypatch):
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
+
+    generator = torch.Generator(device="cuda").manual_seed(19)
+    a = torch.randn(1, k, m, device="cuda", dtype=dtype, generator=generator).transpose(
+        1, 2
+    )
+    b = torch.randn(1, n, k, device="cuda", dtype=dtype, generator=generator).transpose(
+        1, 2
+    )
+    expected = torch.bmm(a.to(torch.complex128), b.to(torch.complex128)).to(dtype)
+    monkeypatch.setattr(
+        kernel,
+        "_apply_fused_bmm" if dtype == torch.complex128 else "matmul",
+        lambda *a, **kw: pytest.fail("missed small dispatch"),
+    )
+    tol = 1e-13 if dtype == torch.complex128 else 3e-6
+    torch.testing.assert_close(kernel.tn_matmul(a, b), expected, rtol=tol, atol=tol)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("precision", ["complex64", "complex128"])
+def test_triton_auto_slice_and_budget_isolation(precision):
+    from random import Random
+
+    from flagquantum.runtime.executors.tensor_network.triton_replay import _cache
+
+    _cache.entries.clear()
+    rng = Random(42)
+    c = fq.Circuit(16)
+    for _ in range(6):
+        for q in range(16):
+            c.ry(q, 0.1).rz(q, -0.2)
+        order = list(range(16))
+        rng.shuffle(order)
+        for q in range(0, 16, 2):
+            c.cx(order[q], order[q + 1])
+    size = 2**16 * getattr(torch, precision).itemsize
+
+    def run(limit):
+        return fq.run(
+            c,
+            options=fq.ExecutionOptions(
+                backend="triton",
+                method="tensor_network",
+                device="cuda:0",
+                precision=precision,
+                memory_limit_bytes=limit,
+                require_gradients=False,
+                allow_backend_fallback=False,
+            ),
+        )
+
+    full = run(8 * size)
+    part = run(size)
+    assert full.runtime["tn_slices"] == 1
+    assert part.runtime["tn_slices"] == 4
+    assert part.runtime["tn_shared_pairs"] > 0
+    assert part.runtime["tn_slice_batch"] == 1
+    assert part.runtime["tn_triton_pairs"] < 4 * full.runtime["tn_triton_pairs"]
+    assert part.runtime["tn_graph_phase"] == "sliced"
+    assert part.runtime["tn_peak_intermediate_elements"] == 2**16
+    assert part.runtime["tn_unsliced_peak_elements"] == 2**18
+    assert not part.runtime["tn_schedule_hit"]
+    assert run(size).runtime["tn_schedule_hit"]
+    torch.testing.assert_close(full.statevector(), part.statevector())
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_packed_slice_groups_and_gradients(dtype, monkeypatch):
+    from flagquantum.simulation.tensor_network.local import build_local_tensor_network
+    from flagquantum.simulation.tensor_network.triton import execution as tn
+
+    c = fq.Circuit(3).h(0).cx(0, 1).ry(2, 0.7).cx(1, 2).rz(1, 0.3)
+    plan = build_local_tensor_network(c, device="cuda:0", dtype=dtype)
+    inputs = tuple(n.tensor.detach().requires_grad_() for n in plan.nodes)
+    path = ((3, 5), (3, 4)) + ((0, 1),) * (len(inputs) - 3)
+    full = tn.prepare(plan, path)
+    sliced = tn.prepare(plan, path, memory_limit=8 * dtype.itemsize)
+    reference = full.contract(inputs)
+    calls = []
+    multiply = tn._multiply
+
+    def record(left, right):
+        calls.append(left.shape[0])
+        return multiply(left, right)
+
+    monkeypatch.setattr(tn, "_multiply", record)
+    actual = sliced.contract(inputs)
+    assert calls.count(8) >= 2
+    assert len(calls) == sliced.pair_calls
+    torch.testing.assert_close(reference, actual)
+    da = torch.autograd.grad((reference.real + reference.imag).sum(), inputs)
+    db = torch.autograd.grad((actual.real + actual.imag).sum(), inputs)
+    for a, b in zip(da, db, strict=True):
+        torch.testing.assert_close(a, b)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_reused_tn_products_change_shape_and_strides(dtype):
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import tn_matmul
+
+    rng = torch.Generator(device="cuda").manual_seed(42)
+    for m, n, k in [
+        (1, 2, 2),
+        (2, 8, 2),
+        (4, 4, 4),
+        (8, 1, 2),
+        (32, 128, 4),
+        (32, 64, 8),
+        (32, 8192, 16),
+        (64, 4096, 32),
+    ]:
+        a = torch.randn(1, k, m, device="cuda", dtype=dtype, generator=rng).transpose(
+            1, 2
+        )
+        for transposed in [True, False]:
+            shape = (1, n, k) if transposed else (1, k, n)
+            b = torch.randn(shape, device="cuda", dtype=dtype, generator=rng)
+            if transposed:
+                b = b.transpose(1, 2)
+            result = tn_matmul(a, b)
+            expected = torch.bmm(a.to(torch.complex128), b.to(torch.complex128)).to(
+                dtype
+            )
+            tol = 6e-6 if dtype == torch.complex64 else 2e-12
+            torch.testing.assert_close(result, expected, rtol=tol, atol=tol)

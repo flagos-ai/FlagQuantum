@@ -21,6 +21,17 @@ if TYPE_CHECKING:
 _IMMUTABLE_GATE_PARAMETERS = (int, float, complex, bool, str, type(None))
 
 
+def _tn_cuda_route(decision: Mapping[str, Any], program: CircuitIR) -> bool:
+    return (
+        decision["backend"] == "triton"
+        and decision["method"] == "tensor_network"
+        and str(decision["device"]).partition(":")[0] == "cuda"
+        and decision["world_size"] == 1
+        and not program.measurements
+        and not program.observables
+    )
+
+
 def _static_cuda_route(decision: Mapping[str, Any], program: CircuitIR) -> bool:
     return (
         decision["backend"] == "triton"

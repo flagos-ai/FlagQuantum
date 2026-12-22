@@ -70,27 +70,34 @@ def _validate_triton(
     has_noise: bool,
     device: str,
 ) -> None:
-    """Admit static statevector workloads for the selected Triton device."""
+    """Admit static statevector and explicit CUDA tensor-network workloads."""
     cuda = device.split(":", 1)[0] == "cuda"
     route = "Triton CUDA" if cuda else "Triton-TLE"
     if world_size != 1 or options.batch_size != 1:
         raise CapabilityError(
             f"unified {route} execution currently requires one device and batch_size=1"
         )
-    if options.precision != "complex64":
+    if options.precision != "complex64" and not (
+        cuda
+        and options.method == "tensor_network"
+        and options.precision == "complex128"
+    ):
         raise CapabilityError(
             f"unified {route} execution currently supports complex64 only"
         )
-    if (
-        options.method not in {"auto", "statevector"}
-        or has_noise
-        or options.shots is not None
-    ):
+    methods = {"auto", "statevector"}
+    if cuda:
+        methods.add("tensor_network")
+    if options.method not in methods or has_noise or options.shots is not None:
+        if cuda and options.method == "tensor_network":
+            raise CapabilityError(
+                "Triton CUDA tensor network requires noiseless execution without shots"
+            )
         raise CapabilityError(
             f"unified {route} execution supports noiseless statevector without shots"
         )
     if any(item.metadata.get("is_channel") for item in program.instructions):
-        raise CapabilityError(f"{route} statevector does not support noise channels")
+        raise CapabilityError(f"{route} does not support noise channels")
     _validate_triton_instructions(program, cuda=cuda)
 
     from flagquantum.core.classical.control import is_classical_control_instruction

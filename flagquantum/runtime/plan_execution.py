@@ -238,6 +238,7 @@ def execute_plan(
     )
     bound_program = None
     direct_values = None
+    rotation_inputs = None
     named_inputs_required = has_runtime_inputs_extension(payload)
     if inputs is not None and not named_inputs_required:
         raise CapabilityError(
@@ -254,6 +255,7 @@ def execute_plan(
             prepared is not None
             and prepared.binding is not None
             and prepared.binding.direct
+            and payload["decision"]["method"] == "statevector"
         ):
             direct_values = checked_runtime_values(
                 execution_plan,
@@ -264,6 +266,17 @@ def execute_plan(
                 scalar=not torch.is_grad_enabled()
                 and len(prepared.program.instructions) < 12,
             )
+        elif (
+            prepared is not None
+            and prepared.binding is not None
+            and payload["decision"]["backend"] == "triton"
+            and payload["decision"]["method"] == "tensor_network"
+            and payload["decision"]["world_size"] == 1
+            and prepared.binding.rotation_slots
+        ):
+            from ._runtime_inputs import checked_rotation_inputs
+
+            rotation_inputs = checked_rotation_inputs(execution_plan, prepared, inputs)
         else:
             bound_program = bind_runtime_inputs(
                 execution_plan, inputs, prepared=prepared
@@ -437,7 +450,24 @@ def execute_plan(
             raise CapabilityError(
                 "unified JAX/TLE execution does not accept external states or noise"
             )
-        if decision["backend"] == "jax":
+        tn_metadata: dict[str, object] = {}
+        if decision["backend"] == "triton" and mode == "tensor_network":
+            from .executors.tensor_network.triton_replay import execute_circuit
+
+            state, tn_metadata = execute_circuit(
+                execution_ir,
+                str(decision["device"]),
+                decision["memory_limit_bytes"],
+                gradients=bool(decision["require_gradients"]),
+                rotation_inputs=rotation_inputs,
+                dtype=getattr(torch, precision),
+                binding=(
+                    (str(payload["identity"]), prepared.binding.dynamic)
+                    if prepared is not None and prepared.binding is not None
+                    else None
+                ),
+            )
+        elif decision["backend"] == "jax":
             from .executors.jax.statevector.local import (
                 execute_local_jax,
             )
@@ -514,7 +544,11 @@ def execute_plan(
                 distribution, _, _, _ = triton_compiler_provenance()
                 provider_metadata["compiler_distribution"] = distribution or "unknown"
                 provider_metadata["compiler_target"] = "cuda"
-                engine = "triton_cuda_statevector"
+                if mode == "tensor_network":
+                    engine = "triton_cuda_tensor_network"
+                    provider_metadata.update(tn_metadata)
+                else:
+                    engine = "triton_cuda_statevector"
             else:
                 from flagquantum.simulation.kernels.flagtree import require_flagos_tle
 
