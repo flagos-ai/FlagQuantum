@@ -156,3 +156,14 @@ ends, trading extra storage for fewer operations. A final left QR sweep
 moves the orthogonality center to the last site. The representation can
 differ from a sequence of two-site splits. Each pair counts as an eager
 region and generates no truncation record.
+
+### Double-precision SVD streams
+
+For local CUDA forwards under `torch.no_grad()`, set
+`FQ_MPS_DOUBLE_SVD_STREAMS=1` with `FQ_MPS_SVD_STREAMS=1` to solve
+independent complex128 matrices concurrently. The same double-precision
+`gesvd` solver handles each matrix. This requires a circuit batch size of
+one and at least eight equal square matrices of order 64 or 128. The
+double-precision option defaults to off even with `FQ_MPS_AUTO=1`.
+Concurrent solves can increase peak memory. Gradient tracking, inference
+mode and CUDA graph capture keep their existing behavior.
