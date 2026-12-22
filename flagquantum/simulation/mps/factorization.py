@@ -555,6 +555,7 @@ def _split_pair_matrix_bucket(
     allow_triton_qr: bool = False,
     balanced: bool = False,
     sharded: bool = False,
+    structural_cap: bool = False,
 ) -> tuple[tuple[torch.Tensor, torch.Tensor, MpsSplitInfo], ...]:
     """Split independent equal-shape pairs with one batched QR/SVD launch.
 
@@ -594,7 +595,9 @@ def _split_pair_matrix_bucket(
     pair = None
     if balanced:
         driver = svd_driver or config.svd_driver
-        if config.max_bond in (32, 64):
+        # An exact structural bound of 32 inside a wider circuit must
+        # retain the Jacobi basis for subsequent full-width splits.
+        if config.max_bond == 64 or (config.max_bond == 32 and not structural_cap):
             pair = try_wide_projection(matrices, config, driver, sharded=sharded)
         if pair is None:
             pair = _try_bucket_jacobi(matrices, config, driver, sharded=sharded)

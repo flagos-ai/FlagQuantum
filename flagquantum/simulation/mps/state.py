@@ -1336,6 +1336,7 @@ class MPSState(MPSPlanningMixin):
                 allow_triton_qr=_allow_pair_qr(self.config, len(self.tensors)),
                 balanced=balanced,
                 config=split_config,
+                structural_cap=split_config is not self.config,
             )
             for qubit, (left_out, right_out, split_info) in zip(
                 qubits, split, strict=True

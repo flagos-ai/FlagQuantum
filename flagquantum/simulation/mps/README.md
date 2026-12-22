@@ -653,8 +653,9 @@ memory. Sharded execution and gradient tracking remain unchanged.
 With the A800 automatic policy and balanced splits enabled, set
 `FQ_MPS_LOCAL_PROJECTION_32=1` to try the checked Gram projection for
 groups of 2 to 32 independent 64 by 64 complex64 matrices. This path
-requires a batch size of one, zero cutoff, a cap of 32 and a no-grad
-forward outside inference mode and graph capture. It uses the existing
+requires a batch size of one, zero cutoff, a circuit cap of 32 and a no-grad
+forward outside inference mode and graph capture. Temporary structural
+bounds of 32 in wider circuits keep the normal split path. It uses the existing
 double-precision Gram solver. If the projection checks fail, the entire
 group continues through the existing split policy. Different factor
 bases may change later truncation results, so this option defaults to off.

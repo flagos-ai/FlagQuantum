@@ -9,6 +9,7 @@ import torch
 
 from flagquantum.simulation.mps import factorization, wide_projection
 from flagquantum.simulation.mps.models import MPSConfig
+from flagquantum.simulation.mps.state import MPSState
 
 pytestmark = pytest.mark.unit
 
@@ -668,3 +669,35 @@ def test_local_capped_projection(monkeypatch: pytest.MonkeyPatch) -> None:
     x[1].zero_()
     x[1, 0].diagonal()[:33] = 1
     assert solve(x, cfg, "gesvd") is None
+
+
+@pytest.mark.parametrize("cap", [32, 64])
+@torch.no_grad()
+def test_local_projection_uses_circuit_cap(monkeypatch, cap):
+    calls = []
+
+    def project(matrix, config, *args, **kwargs):
+        calls.append("projection")
+        return None
+
+    def jacobi(matrix, config, *args, **kwargs):
+        assert matrix.shape == (2, 1, 64, 64)
+        assert config.max_bond == 32
+        calls.append("jacobi")
+        return None
+
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", "1")
+    monkeypatch.delenv("FQ_MPS_FIXED_RANK_QR", raising=False)
+    monkeypatch.setattr(factorization, "try_wide_projection", project)
+    monkeypatch.setattr(factorization, "_try_bucket_jacobi", jacobi)
+    bonds = (1, 32, 16, 32, 16, 32, 1)
+    rng = torch.Generator().manual_seed(16)
+    sites = [
+        torch.randn(1, left, 2, right, dtype=torch.complex64, generator=rng)
+        for left, right in zip(bonds[:-1], bonds[1:], strict=True)
+    ]
+    state = MPSState(sites, config=MPSConfig(max_bond=cap))
+    state._structural_rank = True
+    state.apply_two_bucket([torch.eye(4, dtype=torch.complex64)] * 2, [1, 3])
+    assert calls == (["jacobi"] if cap == 64 else ["projection", "jacobi"])
+    assert state.config.max_bond == cap
