@@ -191,7 +191,15 @@ def test_auto_cycle_device_and_solver(monkeypatch: pytest.MonkeyPatch) -> None:
         torch.cuda, "get_device_name", lambda device: "NVIDIA A800-SXM4-80GB"
     )
     assert _cycle_rank_enabled(device, torch.complex64, "gesvd")
-    assert not _cycle_rank_enabled(device, torch.complex128, "gesvd")
+    assert _cycle_rank_enabled(device, torch.complex128, "gesvd")
+    assert not _cycle_rank_enabled(device, torch.complex128, "gesvdj")
+    assert not _cycle_rank_enabled(torch.device("cpu"), torch.complex128, "gesvd")
+    with monkeypatch.context() as patch:
+        patch.setenv("FQ_MPS_AUTO", "0")
+        assert not _cycle_rank_enabled(device, torch.complex128, "gesvd")
+        patch.setenv("FQ_MPS_AUTO", "1")
+        patch.setattr(torch.cuda, "is_current_stream_capturing", lambda: True)
+        assert not _cycle_rank_enabled(device, torch.complex128, "gesvd")
     assert not _cycle_rank_enabled(device, torch.complex64, "gesvdj")
     assert not _cycle_rank_enabled(torch.device("cpu"), torch.complex64, "gesvd")
     with torch.inference_mode():
@@ -245,3 +253,35 @@ def test_precise_cpu_auto_closure(monkeypatch):
     assert inner(sites, sites).real == pytest.approx(0.919483841808821, abs=1e-4)
     monkeypatch.setenv("FQ_MPS_CYCLE_RANK", "0")
     assert run_mps(c, max_bond=case.cap).cycle_rank_count == 0
+
+
+@torch.no_grad()
+def test_double_cycle_preserves_capped_trajectory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from benchmarks.mps_forward_parity import dense, flatten
+    from benchmarks.mps_frozen_inputs import double_gates
+    from flagquantum.simulation.mps import local
+
+    case = STRESS[-2]
+    gates = double_gates(case)
+    circuit = fq.Circuit(case.wires, dtype=torch.complex128)
+    for wires, matrix in gates:
+        circuit.any(*wires, matrix=matrix, name="prebuilt")
+    monkeypatch.setattr(local, "_auto_enabled", lambda device: True)
+    monkeypatch.setenv("FQ_MPS_CYCLE_RANK", "auto")
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "0")
+    state = run_mps(circuit, max_bond=case.cap)
+    assert state.cycle_rank_count == 7
+    assert all(x.dtype == torch.complex128 for x in state.tensors)
+    actual = flatten([x[0] for x in state.tensors])
+    ideal = dense(case.wires, gates)
+    norm = torch.vdot(actual, actual).real.item()
+    physical = abs(torch.vdot(actual, ideal).item()) ** 2 / (
+        norm * torch.vdot(ideal, ideal).real.item()
+    )
+    # Independent 90-digit balanced SVD with the same ordered gate bytes.
+    assert norm == pytest.approx(0.9194833423835603, abs=1e-10, rel=0)
+    assert physical == pytest.approx(0.9092995083001043, abs=1e-11, rel=0)
+    gates[case.wires][1][0, 1] = 1e-20
+    assert run_mps(circuit, max_bond=case.cap).cycle_rank_count == 0

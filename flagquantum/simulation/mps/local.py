@@ -45,7 +45,9 @@ def _cycle_rank_enabled(
     ):
         return True
     return (
-        _jacobi_dtype_enabled(dtype) and svd_driver == "gesvd" and _auto_enabled(device)
+        dtype in (torch.complex64, torch.complex128)
+        and svd_driver == "gesvd"
+        and _auto_enabled(device)
     )
 
 

@@ -399,7 +399,7 @@ configuration. Compare regression reports only with matching flags.
 
 ## Automatic diagonal cycle rank
 
-With `FQ_MPS_AUTO=1` the local complex64 gesvd path on A800 checks
+With `FQ_MPS_AUTO=1` the local complex64 and complex128 GESVD paths on A800 check
 whether the first remote diagonal interaction closes an adjacent path.
 The input must be a single product state. Balanced no-grad execution,
 a zero cutoff and a cap above four are required. The automatic path
@@ -411,7 +411,8 @@ routing and applying the closure. See `cycle_rank_count` and the
 
 Set `FQ_MPS_CYCLE_RANK=0` to disable this bound or `1` to request it
 explicitly under the existing structural guards. Unset or `auto`
-uses the device policy. Sharded execution retains its separate opt-in.
+uses the device policy. The double-precision rank bound does not require
+a Jacobi kernel. Sharded execution retains its separate opt-in.
 
 ### Grouped short-bond SWAP reports
 
