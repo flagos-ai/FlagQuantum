@@ -903,7 +903,13 @@ class MPSState(MPSPlanningMixin):
 
         self._validate_qubit(int(qubit))
         tensor = self.tensors[int(qubit)]
-        view_shape = (self.bsz, 1, 1)
+        self.tensors[int(qubit)] = self._rotate_sites(name, tensor, angle)
+
+    def _rotate_sites(
+        self, name: str, tensor: torch.Tensor, angle: torch.Tensor
+    ) -> torch.Tensor:
+        """Rotate each row with its own angle, preserving scalar arithmetic."""
+        view_shape = (tensor.shape[0], 1, 1)
         if name == "rz":
             phase0 = torch.exp((-0.5j * angle).to(self.dtype)).reshape(view_shape)
             phase1 = torch.exp((0.5j * angle).to(self.dtype)).reshape(view_shape)
@@ -924,7 +930,7 @@ class MPSState(MPSPlanningMixin):
                 out1 = sin * zero + cos * one
             else:
                 raise ValueError(f"Unsupported parametric one-qubit gate {name!r}.")
-        self.tensors[int(qubit)] = torch.stack((out0, out1), dim=2)
+        return torch.stack((out0, out1), dim=2)
 
     def apply_channel_trajectory(
         self,
