@@ -129,18 +129,28 @@ def test_audit_schedule_counts(counts):
         _check_schedule(row, True)
 
 
+@pytest.mark.parametrize("shard_buckets", ["0", "1"])
 @torch.no_grad()
 def test_exact_expansion_buckets_preserve_records_and_state(
     monkeypatch: pytest.MonkeyPatch,
+    shard_buckets: str,
 ) -> None:
     if dist.is_initialized():
         pytest.skip("needs an isolated singleton process group")
-    for name in (
-        "FQ_MPS_PLANNED_EXCHANGE",
-        "FQ_TRITON_MPS_SHARDED",
-        "FQ_MPS_SHARD_BUCKETS",
-    ):
-        monkeypatch.setenv(name, "1")
+    from flagquantum.runtime.executors.mps import forward
+
+    monkeypatch.setenv("FQ_MPS_PLANNED_EXCHANGE", "1")
+    monkeypatch.setenv("FQ_TRITON_MPS_SHARDED", shard_buckets)
+    monkeypatch.setenv("FQ_MPS_SHARD_BUCKETS", shard_buckets)
+    original = forward.prepare_expansion_sites
+    packed = []
+
+    def record(*args):
+        sites = original(*args)
+        packed.extend(sites)
+        return sites
+
+    monkeypatch.setattr(forward, "prepare_expansion_sites", record)
     dist.init_process_group(
         backend="gloo", store=dist.HashStore(), rank=0, world_size=1
     )
@@ -165,6 +175,7 @@ def test_exact_expansion_buckets_preserve_records_and_state(
                 controlled_expansion=True,
                 inward_canonicalization=True,
             )
+            assert bool(packed) == (enabled == "1")
             assert len(out.truncation_records) == 13
             assert all(
                 r["method"] == "controlled_expansion" for r in out.truncation_records

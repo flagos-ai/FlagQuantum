@@ -348,6 +348,11 @@ def execute_torch_distributed_mps_forward(
         and (fixed_owners is not None or singleton)
         and _opt_in_environment_flag("FQ_MPS_EXPANSION_BUCKETS")
     )
+    # Native controlled endpoints can be packed with ordinary tensor
+    # operations on CPU. Keep graph replay and SVD buckets independent.
+    pack_controls = batch_expansion and (
+        can_bucket or (resolved_device.type == "cpu" and bsz == 1)
+    )
     expansion_sites: dict[int, torch.Tensor] = {}
     buckets = can_bucket and (balanced or batch_expansion)
     combine_boundary = buckets and _opt_in_environment_flag("FQ_MPS_BOUNDARY_BUCKETS")
@@ -501,7 +506,11 @@ def execute_torch_distributed_mps_forward(
                         device=resolved_device,
                         dtype=resolved_dtype,
                     ).diagonal(dim1=-2, dim2=-1)
-                if buckets and not expansion_sites and instruction.name in ("cx", "cz"):
+                if (
+                    pack_controls
+                    and not expansion_sites
+                    and instruction.name in ("cx", "cz")
+                ):
                     expansion_sites = prepare_expansion_sites(
                         ir.instructions, indices, offset, state.local_tensors
                     )

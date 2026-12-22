@@ -109,6 +109,9 @@ and world-size plans if the policy changes.
 Add `--expansion-buckets` to `--exact-controls --buckets --triton
 --planned-exchange` for a single-sample complex64 forward. Direct calls
 set `FQ_MPS_EXPANSION_BUCKETS=1` with the corresponding prerequisites.
+For CPU execution with a single sample and fixed ownership,
+`FQ_MPS_EXPANSION_BUCKETS=1` also enables native CX/CZ packing when
+controlled expansion is active. No Triton flags are required on CPU.
 After the complete circuit passes the width check, equal-shape endpoints
 of up to 32 disjoint CX or CZ gates share an expansion along the unchanged
 bond. Each rank packs only its own sites. Gate order, orientation, ownership
