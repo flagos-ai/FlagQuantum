@@ -103,11 +103,26 @@ class MPSState(MPSPlanningMixin):
         config: MPSConfig | None = None,
     ) -> "MPSState":
         out_dtype = dtype or getattr(torch, get_runtime_config().complex_dtype)
-        tensors = []
-        for _ in range(int(n_qubits)):
-            tensor = torch.zeros(bsz, 1, 2, 1, dtype=out_dtype, device=device)
-            tensor[:, 0, 0, 0] = 1
-            tensors.append(tensor)
+        if (
+            int(n_qubits) >= 256
+            and bsz == 1
+            and out_dtype == torch.complex64
+            and not torch.is_grad_enabled()
+            and _auto_enabled(torch.device(device))
+            and _opt_in_environment_flag("FQ_MPS_BATCH_ZERO", "1")
+        ):
+            # Disjoint views keep in-place writes local to each physical site.
+            sites = torch.zeros(
+                int(n_qubits), 1, 1, 2, 1, dtype=out_dtype, device=device
+            )
+            sites[..., 0, 0] = 1
+            tensors = list(sites.unbind())
+        else:
+            tensors = []
+            for _ in range(int(n_qubits)):
+                tensor = torch.zeros(bsz, 1, 2, 1, dtype=out_dtype, device=device)
+                tensor[:, 0, 0, 0] = 1
+                tensors.append(tensor)
         out = cls(tensors, config=config)
         out.orthogonality_center = 0
         out._canonical_center_valid = True
