@@ -246,6 +246,8 @@ class NativePrefixGraph(DualGraph):
     The original graph decision and retry schedule remain unchanged.
     """
 
+    _refinement_limits = (1e-8, 1e-7)
+
     def __init__(
         self,
         circuit,
@@ -292,12 +294,13 @@ class NativePrefixGraph(DualGraph):
         self.prefix_errors = None
         self.refinement_report = None
         state, decision = super().__call__(circuit)
+        f, norm = self._refinement_limits
         if (
             self._refine_screened
             and self._proposal is not None
             and decision.reason == "accepted"
             and decision.screened > 0
-            and (decision.infidelity > 1e-8 or decision.norm_delta > 1e-7)
+            and (decision.infidelity > f or decision.norm_delta > norm)
         ):
             _, gates = _inputs(circuit, self._cap)
             state = self._refine(state, _host_gates(gates))

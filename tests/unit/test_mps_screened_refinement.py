@@ -97,3 +97,99 @@ def test_anchor_exposes_common_error_without_changing_driver():
     result = direct_comparison([row], dict(graph=1.0, gesvd=3.0, gesvdj=4.0))
     assert result["best"] == "gesvd" and result["aligned"]
     assert not result["anchored"] and result["speedup"] == 3.0
+
+
+def test_frozen_updates_keep_topology_and_separate_calibration():
+    from benchmarks.mps_forward_parity import gate_digest
+    from benchmarks.mps_frozen_inputs import update_cases
+
+    digests = set()
+    for calibration, start, size in [(True, 48100, 24), (False, 52100, 32)]:
+        rows = list(update_cases(calibration=calibration))
+        assert [s for s, _, _ in rows] == [
+            s for i in range(2) for s in range(start + i, start + size, 2)
+        ]
+        assert [c.wires for _, c, _ in rows] == (
+            [9] * (size // 2) + [10] * (size // 2)
+        )
+        for _, case, gates in rows:
+            assert case.depth == 8 and case.cap == 7
+            digests.add(gate_digest(gates))
+    assert len(digests) == 56
+
+
+@pytest.mark.parametrize("profile,size", [("training", 3), ("direct", 7), ("probe", 4)])
+def test_update_schedule_balances_each_timed_position(profile, size):
+    from benchmarks.mps_update_forward import schedule, visit_count
+
+    for i in range(16):
+        orders = [schedule(profile, i, j) for j in range(1, visit_count(profile))]
+        assert len(orders) % size == 0
+        assert len(set(orders[0])) == size
+        for position in zip(*orders, strict=True):
+            for k in orders[0]:
+                assert position.count(k) == len(orders) // size
+
+
+def test_update_audit_rejects_skipped_solve_and_mutated_output():
+    from benchmarks.mps_update_audit import _verify_modes
+
+    report = dict(reason="accepted", screened=1, infidelity=1e-7, norm_delta=0.0)
+    sites = [torch.tensor([1.0])]
+    out = {
+        k: (1.0, sites, dict(report, refined=False if k == "after" else None), None, [])
+        for k in ("before", "after", "select")
+    }
+    _verify_modes(out, (26, "left"))
+    out["after"][2]["refined"] = None
+    with pytest.raises(ValueError, match="threshold"):
+        _verify_modes(out, (26, "left"))
+    out["after"][2]["refined"] = False
+    out["select"] = (1.0, [torch.tensor([0.0])], *out["select"][2:])
+    with pytest.raises(ValueError, match="unchanged"):
+        _verify_modes(out, (26, "left"))
+
+
+def test_update_summary_never_extrapolates_from_selected_inputs():
+    from benchmarks.mps_update_audit import summarize
+
+    rows = [
+        dict(
+            seed=i,
+            passed={"before": True},
+            times={"before": 1.0},
+            reports=[{"before": {"refined": None}}],
+            max_error={"before": 0.0},
+            direct={"before": d},
+        )
+        for i, d in enumerate(
+            [
+                dict(best="gesvd", anchored=True, speedup=2.0),
+                dict(best="gesvdj", anchored=False, speedup=4.0),
+                dict(best=None, speedup=None),
+            ]
+        )
+    ]
+    summary = summarize(rows)["before"]
+    assert summary["aligned_count"] == 1 and summary["aligned_speedup"] == 2.0
+    assert summary["suite_speedup"] is None
+    assert summary["no_driver"] == [2] and summary["unaligned"] == [1]
+
+
+def test_new_input_52110_still_triggers_standard_refinement(monkeypatch):
+    from benchmarks.mps_update_forward import _SelectiveGraph
+
+    # Recorded probe from the 9-wire plan after the initial backoff ended.
+    decision = native.GraphReport(
+        "accepted", 0, 1.9888762048392294e-7, 4.055416739645601e-7, 1
+    )
+    state = object()
+    monkeypatch.setattr(native.DualGraph, "__call__", lambda *args: (state, decision))
+    monkeypatch.setattr(native, "_inputs", lambda *args: (2, [((0,), torch.eye(2))]))
+    for cls, expected in [(native.NativePrefixGraph, True), (_SelectiveGraph, False)]:
+        graph = object.__new__(cls)
+        graph._cap, graph._proposal, graph._refine_screened = 7, (26, "left"), True
+        calls = []
+        monkeypatch.setattr(graph, "_attempt", lambda *a, **kw: calls.append(kw))
+        assert graph(None) == (state, decision)
+        assert bool(calls) == expected

@@ -157,3 +157,29 @@ def audit_sharded_inputs(
     if actual != expected:
         raise ValueError("Invalid frozen MPS input")
     return gates
+
+
+UPDATES_SHA256 = "b1abe068516e3695fe1ced4c43457e244e7acc5d42ff8970299b1ddc49131db1"
+
+
+def update_cases(*, calibration: bool = False):
+    """Yield fixed-topology parameter updates in resident-plan replay order.
+
+    Return the parameter seed separately from the topology case. Only the
+    gate values vary within a plan. The 24 calibration inputs are separate
+    from the 32 evaluation inputs and never enter their speed aggregate.
+    """
+    from dataclasses import replace
+
+    from benchmarks.mps_mutable_forward import control_cases
+
+    packed = FIXTURE.with_name("mps_updates_v1.zlib").read_bytes()
+    records = _decode(packed, UPDATES_SHA256)
+    start, count = (48100, 24) if calibration else (52100, 32)
+    for parity, (source, case) in enumerate(control_cases()[:2]):
+        wires = [w for w, _ in trial_gates(source)]
+        for seed in range(start + parity, start + count, 2):
+            gates = _materialize(replace(case, seed=seed), records)
+            if [w for w, _ in gates] != wires:
+                raise ValueError("Parameter update changed topology")
+            yield seed, case, gates
