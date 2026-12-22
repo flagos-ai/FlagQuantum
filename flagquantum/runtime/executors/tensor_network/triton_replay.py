@@ -115,7 +115,7 @@ def _inference(
         entry.declined = True
         return schedule.contract(operands), "declined"
     if dynamic is not None:
-        # The local builder emits one zero-state node per wire before the gates.
+        # The local builder emits one zero-state node per qubit before the gates.
         # Keep the upload source separate from the captured addresses.
         entry.staging = packed.clone()
         slices = torch.split(entry.staging, sizes)
