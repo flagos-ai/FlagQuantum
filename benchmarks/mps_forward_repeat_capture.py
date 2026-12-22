@@ -64,7 +64,7 @@ def _source_hash(root: Path) -> str:
     return h.hexdigest()
 
 
-def _worker(key: str, root: Path, dest: Path) -> None:
+def _worker(key: str, root: Path, dest: Path, *, pair_graph_projection: bool) -> None:
     # Load the implementation before adding the common benchmark modules.
     sys.path.insert(0, str(root))
     import flagquantum as fq
@@ -76,13 +76,11 @@ def _worker(key: str, root: Path, dest: Path) -> None:
     import torch
 
     from benchmarks.mps_forward_parity import gate_digest, stamp
-    from benchmarks.mps_forward_repeats import CASES, FLAGS, site_digest
+    from benchmarks.mps_forward_repeats import CASES, site_digest, worker_flags
     from benchmarks.mps_frozen_inputs import frozen_gates
 
     torch.set_num_threads(1)
-    os.environ.update(FLAGS)
-    if key == "auto":
-        os.environ["FQ_MPS_PRECISE_FORWARD"] = "auto"
+    os.environ.update(worker_flags(key, pair_graph_projection=pair_graph_projection))
     device = torch.device("cuda:0")
     if torch.cuda.device_count() != 1 or not torch.cuda.get_device_name().startswith(
         "NVIDIA A800"
@@ -144,7 +142,9 @@ def _worker(key: str, root: Path, dest: Path) -> None:
             _emit(key=key, i=i, digest=digest, ms=times, peaks=peaks, hashes=hashes)
 
 
-def collect(baseline: Path, candidate: Path, dest: Path) -> None:
+def collect(
+    baseline: Path, candidate: Path, dest: Path, *, pair_graph_projection: bool = False
+) -> None:
     from benchmarks.mps_forward_repeats import BLOCKS, CASES, KEYS, metadata
 
     index = os.environ.get("CUDA_VISIBLE_DEVICES", "")
@@ -168,7 +168,7 @@ def collect(baseline: Path, candidate: Path, dest: Path) -> None:
                         sys.executable,
                         "-u",
                         str(Path(__file__).resolve()),
-                        "--worker",
+                        "--worker-projection" if pair_graph_projection else "--worker",
                         k,
                         str(root.resolve()),
                         str(dest.resolve()),
@@ -184,7 +184,7 @@ def collect(baseline: Path, candidate: Path, dest: Path) -> None:
             stack.callback(worker.stdin.close)
             workers[k] = worker
         info = {k: _receive(p) for k, p in workers.items()}
-        metadata(info)
+        metadata(info, pair_graph_projection=pair_graph_projection)
         for k, root in zip(KEYS, (baseline, candidate), strict=True):
             if info[k]["source_sha256"] != _source_hash(root.resolve()):
                 raise RuntimeError("Unexpected source digest")
@@ -217,15 +217,26 @@ def collect(baseline: Path, candidate: Path, dest: Path) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) == 5 and sys.argv[1] == "--worker":
-        _worker(sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4]))
+    if len(sys.argv) == 5 and sys.argv[1] in ("--worker", "--worker-projection"):
+        _worker(
+            sys.argv[2],
+            Path(sys.argv[3]),
+            Path(sys.argv[4]),
+            pair_graph_projection=sys.argv[1] == "--worker-projection",
+        )
         return
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--pair-graph-projection", action="store_true")
     args = parser.parse_args()
-    collect(args.baseline, args.candidate, args.output)
+    collect(
+        args.baseline,
+        args.candidate,
+        args.output,
+        pair_graph_projection=args.pair_graph_projection,
+    )
 
 
 if __name__ == "__main__":

@@ -170,3 +170,26 @@ def test_source_identity_tracks_catalog(tmp_path):
     before = capture._source_hash(tmp_path)
     (tmp_path / "flagquantum/simulation/kernels/catalog/stub.py").write_text("a=2")
     assert capture._source_hash(tmp_path) != before
+
+
+def test_pair_graph_projection_requires_explicit_matching_audit(sample):
+    policy = repeat.worker_flags("auto", pair_graph_projection=True)
+    assert policy == dict(
+        info()["auto"]["flags"], FQ_MPS_PAIR_GRAPH="1", FQ_MPS_LOCAL_PROJECTION_32="1"
+    )
+    assert repeat.worker_flags("old", pair_graph_projection=True) == repeat.FLAGS
+    with pytest.raises(ValueError, match="flags"):
+        repeat.audit(sample, pair_graph_projection=True)
+    records = info()
+    records["auto"]["flags"] = policy
+    save(sample / "meta.json", records)
+    assert repeat.audit(sample, pair_graph_projection=True)["passed"]
+    with pytest.raises(ValueError, match="flags"):
+        repeat.audit(sample)
+    for key in ("FQ_MPS_PAIR_GRAPH", "FQ_MPS_LOCAL_PROJECTION_32"):
+        for worker in ("auto", "old"):
+            data = info()
+            data["auto"]["flags"] = policy.copy()
+            data[worker]["flags"][key] = "0"
+            with pytest.raises(ValueError, match="flags"):
+                repeat.metadata(data, pair_graph_projection=True)

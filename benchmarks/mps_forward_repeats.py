@@ -71,7 +71,18 @@ def _read(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def metadata(data: dict[str, Any]) -> None:
+def worker_flags(key: str, *, pair_graph_projection: bool = False) -> dict[str, str]:
+    """Keep the reference fixed for both candidate policies."""
+    _require(key in KEYS, "Unknown worker")
+    flags = FLAGS.copy()
+    if key == "auto":
+        flags["FQ_MPS_PRECISE_FORWARD"] = "auto"
+        if pair_graph_projection:
+            flags.update(FQ_MPS_PAIR_GRAPH="1", FQ_MPS_LOCAL_PROJECTION_32="1")
+    return flags
+
+
+def metadata(data: dict[str, Any], *, pair_graph_projection: bool = False) -> None:
     _require(set(data) == set(KEYS), "Unexpected workers")
     for key in KEYS:
         record = data[key]
@@ -85,7 +96,7 @@ def metadata(data: dict[str, Any]) -> None:
                 isinstance(value, str) and value and value == data["old"][field], field
             )
         _require(record["device"].startswith("NVIDIA A800"), "Expected an A800")
-        expected = FLAGS if key == "old" else dict(FLAGS, FQ_MPS_PRECISE_FORWARD="auto")
+        expected = worker_flags(key, pair_graph_projection=pair_graph_projection)
         _require(record["flags"] == expected, "Unexpected forward flags")
     _require(data["auto"]["pid"] != data["old"]["pid"], "Expected isolated workers")
 
@@ -268,9 +279,9 @@ def audit_case(path: Path, i: int) -> dict[str, Any]:
     )
 
 
-def audit(path: Path) -> dict[str, Any]:
+def audit(path: Path, *, pair_graph_projection: bool = False) -> dict[str, Any]:
     info = _read(path / "meta.json")
-    metadata(info)
+    metadata(info, pair_graph_projection=pair_graph_projection)
     results = []
     for i, case in enumerate(CASES):
         try:
@@ -308,10 +319,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--pair-graph-projection", action="store_true")
     args = parser.parse_args()
     if args.output.resolve().is_relative_to(args.folder.resolve()):
         parser.error("Write reports outside the raw data folder")
-    report = audit(args.folder)
+    report = audit(args.folder, pair_graph_projection=args.pair_graph_projection)
     args.output.write_text(
         json.dumps(report, allow_nan=False, indent=2) + "\n", encoding="utf-8"
     )

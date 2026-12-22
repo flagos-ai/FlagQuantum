@@ -40,3 +40,24 @@ candidate as well as the reference, retaining the per-case fastest arm.
 The 1.5x comparison threshold is one part of the release criteria. The
 separate old-version crossover regression and multi-rank scaling checks
 are still required. No backward pass or optimizer is included.
+
+### Check for regressions against an earlier engine
+
+Run the two-engine test separately on one idle A800. Use independent
+source trees and set CUDA_VISIBLE_DEVICES to one physical index with
+CUDA_DEVICE_ORDER=PCI_BUS_ID. The candidate below uses the same two
+additional switches as the cutoff comparison.
+
+```bash
+python -m benchmarks.mps_forward_repeat_capture --baseline "$OLD" --candidate "$NEW" \
+    --pair-graph-projection --output repeated
+python -m benchmarks.mps_forward_repeats repeated --pair-graph-projection \
+    --output regression.json
+```
+
+The switch enables FQ_MPS_PAIR_GRAPH and FQ_MPS_LOCAL_PROJECTION_32
+only in the candidate worker. Both commands must select the same policy.
+Omit the switch on both commands for the original automatic policy.
+The audit checks every timed output and all four alternating blocks.
+A block above 1.05 times the baseline median fails even when the pooled
+ratio passes. This test measures only the two FlagQuantum engines.
