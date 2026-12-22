@@ -25,10 +25,8 @@ def prepare_factors(
         return None
     n = ir.n_wires
     output_dtype = dt
-    real = (
-        not plan.tail
-        and plan.paths <= 16
-        and all(g.name != "rx" for g in ir.instructions)
+    real = (plan.tail > 0 or plan.paths <= 16) and all(
+        g.name != "rx" for g in ir.instructions
     )
     if real:
         dt = torch.float32 if dt == torch.complex64 else torch.float64
@@ -93,7 +91,7 @@ def prepare_factors(
         mid = plan.paths * widths[0]
         left = flat[:mid].reshape(plan.paths, widths[0])
         right = flat[mid:].reshape(plan.paths, widths[1])
-        if real:
+        if real and not plan.tail:
             from flagquantum.simulation.kernels.triton.statevector.literal import (
                 real_outer,
             )
@@ -101,11 +99,9 @@ def prepare_factors(
             return real_outer(left, right, output_dtype)
         state = left.T @ right
         if plan.tail:
-            state = (
-                state.reshape(widths[0], -1, 1 << plan.tail)
-                .transpose(0, 1)
-                .contiguous()
-            )
+            # Restore the outer qubits and widen real amplitudes in one copy.
+            state = state.reshape(widths[0], -1, 1 << plan.tail).transpose(0, 1)
+            state = state.to(output_dtype, memory_format=torch.contiguous_format)
         return state.flatten()
 
     return run

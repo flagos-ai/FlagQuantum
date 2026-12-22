@@ -173,3 +173,30 @@ def test_permutation_before_partial_rotation_layer(wire):
     ) / math.sqrt(2)
     torch.testing.assert_close(result[[target, control | target]], expected)
     assert float(result.norm()) == pytest.approx(1.0, abs=1e-6)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_real_window_reconstruction(dtype):
+    from flagquantum.runtime.executors.statevector.sharding.execution.auto_cut import (
+        select,
+    )
+
+    c = fq.Circuit(24, dtype=dtype).ry(0, math.pi / 2).ry(10, -math.pi / 2)
+    for _ in range(5):
+        c.cx(0, 23)
+    ir = c.to_ir()
+    plan = select(ir, wide=True)
+    assert plan is not None and plan.tail > 0
+    run = prepare_literal_statevector(ir, device=torch.device("cuda:0"), dtype=dtype)
+    assert run is not None
+    x = run()
+    y = run()
+    assert x.dtype == dtype and x.shape == (1 << 24,)
+    assert x.data_ptr() != y.data_ptr() and torch.equal(x, y)
+    assert x.imag.count_nonzero() == 0 and x.count_nonzero() == 4
+    control = (1 << 23) | 1
+    middle = 1 << 13
+    want = torch.tensor([0.5, -0.5, 0.5, -0.5], device=x.device, dtype=dtype)
+    torch.testing.assert_close(x[[0, middle, control, control | middle]], want)
