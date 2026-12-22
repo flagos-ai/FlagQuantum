@@ -627,6 +627,21 @@ def run_local_mps(
                 return mps._orthogonalize_left_single(
                     local_prefix=_opt_in_environment_flag("FQ_MPS_LOCAL_PREFIX", "1")
                 )
+    if (
+        not expand_controls
+        and spatial_bucket
+        and 10 <= mps.n_qubits <= 64
+        and mps.n_qubits < len(instructions) <= 256
+        and _opt_in_environment_flag("FQ_MPS_STRUCTURAL_RANK")
+        and _opt_in_environment_flag("FQ_MPS_SPATIAL_ONE_SITE")
+        and _opt_in_environment_flag("FQ_MPS_LOCAL_PACK", "1")
+        and _opt_in_environment_flag("FQ_MPS_PRODUCT_LAYERS", "1")
+        and _auto_enabled(mps.device)
+    ):
+        from .product_layers import try_product_layers
+
+        if try_product_layers(instructions, mps, fuse=fuse_single_qubit):
+            return mps
     product_swaps = not expand_controls and _product_swaps(instructions, mps)
     inactive = (
         _inactive_controls(instructions, mps)

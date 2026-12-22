@@ -566,3 +566,16 @@ The bound avoids rank truncation and does not bound floating-point drift.
 For balanced CPU complex64 forwards using the default gesvd driver,
 `FQ_MPS_PRECISE_FORWARD=1` also enables the proven rank-four diagonal
 cycle closure in auto mode. Set `FQ_MPS_CYCLE_RANK=0` to opt out.
+
+### Product layers in local forward execution
+
+With spatial bucketing, structural rank, spatial one-site execution and
+local packing enabled, A800 auto mode can batch independent product factors
+through exact swaps and proven inactive two-site gates. Set
+`FQ_MPS_PRODUCT_LAYERS=0` to disable this selection. The circuit must have
+10–64 sites, at most 256 prebuilt operations and equal nonzero local depths
+after fusion. The input must be a single complex64 product state with zero
+cutoff. Proofs reread the incoming factors and pair operators on each
+attempt. An unproven gate or unequal path depth leaves the input untouched
+for the normal execution loop. Output sites are disjoint views of the
+last batch. No dense state is built.
