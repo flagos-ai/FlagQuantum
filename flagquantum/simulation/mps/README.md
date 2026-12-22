@@ -57,6 +57,19 @@ diagnostics report the largest squared discarded singular-value norm across
 samples. Run `tests/unit/test_mps_batch_truncation.py` to check statevector
 conversion, pair splitting, bucketed splitting, and projected gradients.
 
+## CPU QR recovery
+
+Eager exact two-site splits on CPU check complex64 QR factors before
+storing them. Compilation and function transforms such as vmap retain
+the tensor-only path. A nonfinite sum triggers an elementwise check, since finite entries
+can also overflow a reduction. Only matrices with nonfinite factors are
+retried in complex128. Successful retries keep the reduced QR width and
+the original storage dtype. Finite members of the same bucket retain
+their original factors. The split raises an error for nonfinite inputs
+on the retry path or if the replacement factors are nonfinite after
+conversion back to complex64. A finite result alone does not certify
+orthogonality or reconstruction accuracy.
+
 ## Planning depends on the numerical state
 
 `MPSPlanningMixin` is an abstract base for diagnostics and local refinement
