@@ -10,6 +10,7 @@ __all__ = (
     "BatchedStatevectorTrajectoryResult",
     "merge_noisy_statevector_results",
     "DistributedStatevectorGatherResult",
+    "ResidentCutExecutor",
     "execute_torch_distributed_statevector",
     "gather_distributed_statevector",
     "execute_torch_distributed_statevector_reverse",
@@ -284,6 +285,10 @@ _EXPORTS = {
     "TorchDistributedStatevectorResult": (
         "flagquantum.runtime.executors.statevector.forward",
         "TorchDistributedStatevectorResult",
+    ),
+    "ResidentCutExecutor": (
+        "flagquantum.runtime.executors.statevector.resident",
+        "ResidentCutExecutor",
     ),
     "execute_torch_distributed_statevector": (
         "flagquantum.runtime.executors.statevector.forward_executor",
