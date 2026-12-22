@@ -342,23 +342,33 @@ class MPSState(MPSPlanningMixin):
         for qubit in range(self.n_qubits - 1):
             if qubit < consumed:
                 continue
-            if local_prefix and qubit >= retry_after and qubit + 64 < self.n_qubits:
-                stop = qubit + 64
-                sites = self.tensors[qubit:stop]
-                if all(x.shape == (1, 32, 2, 32) for x in sites):
-                    result = _replay(sites, False, polar=True, local_prefix=True)
-                    if result is not None:
-                        canonical, transfer = result
-                        self.tensors[qubit:stop] = canonical
-                        nxt = self.tensors[stop]
-                        self.tensors[stop] = (
-                            transfer[0] @ nxt.reshape(32, -1)
-                        ).reshape_as(nxt)
-                        consumed = stop
+            if local_prefix and qubit >= retry_after:
+                width = self.tensors[qubit].shape[1]
+                # Wider Gram chains lose orthogonality sooner. Retry a
+                # shorter prefix before paying for a full serial QR sweep.
+                lengths = (20, 10) if width == 64 else (64,) if width == 32 else ()
+                for length in lengths:
+                    stop = qubit + length
+                    if stop >= self.n_qubits:
                         continue
-                    # A rejected block has not touched the input. Sweep its
-                    # complete extent with regular QR before trying again.
-                    retry_after = stop
+                    sites = self.tensors[qubit:stop]
+                    if not all(x.shape == (1, width, 2, width) for x in sites):
+                        continue
+                    result = _replay(sites, False, polar=True, local_prefix=True)
+                    if result is None:
+                        # Rejected factors have not touched the inputs.
+                        retry_after = stop
+                        continue
+                    canonical, transfer = result
+                    self.tensors[qubit:stop] = canonical
+                    nxt = self.tensors[stop]
+                    self.tensors[stop] = (
+                        transfer[0] @ nxt.reshape(width, -1)
+                    ).reshape_as(nxt)
+                    consumed = retry_after = stop
+                    break
+                if qubit < consumed:
+                    continue
             tensor = self.tensors[qubit]
             _, left_dim, physical_dim, right_dim = tensor.shape
             matrix = tensor[0].reshape(left_dim * physical_dim, right_dim)

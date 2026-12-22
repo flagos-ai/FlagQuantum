@@ -570,8 +570,10 @@ def run_local_mps(
         expand_controls
         and spatial_bucket
         and 512 <= mps.n_qubits <= 1024
-        and len(instructions) <= 16384
-        and mps.config.max_bond == 32
+        and (
+            (mps.config.max_bond == 32 and len(instructions) <= 16384)
+            or (mps.config.max_bond == 64 and len(instructions) <= 20480)
+        )
         and mps.dtype == torch.complex64
         and _opt_in_environment_flag("FQ_MPS_SPATIAL_ONE_SITE")
         and _opt_in_environment_flag("FQ_TRITON_MPS_CONTROLLED")

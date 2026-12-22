@@ -287,6 +287,8 @@ def _replay(
     entry = _cache.entries.get(key)
     if entry is None:
         if len(_cache.entries) >= 8:
+            if local_prefix:
+                return None  # Use regular QR without growing the graph cache.
             if polar and sites[0].shape[1] == 32 and len(sites) > chain_limit():
                 return None  # Retry smaller groups without growing the cache.
             return _factor_chain(sites, right=right)

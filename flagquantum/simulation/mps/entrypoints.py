@@ -47,7 +47,7 @@ def run_mps(
 
     With auto routing, controlled expansion, spatial one-site batching and
     Triton controlled gates enabled, eligible A800 product-state runs at
-    cap 32 and 512–1024 sites may group site programs and replay checked
+    cap 32 or 64 and 512–1024 sites may group site programs and replay checked
     prefix sweeps. This trades extra workspace for fewer small launches.
     Set ``FQ_MPS_LOCAL_PREFIX=0`` for ordinary QR after grouping or
     ``FQ_MPS_LOCAL_EXPANSION=0`` to disable both optimizations.

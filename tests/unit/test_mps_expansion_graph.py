@@ -155,7 +155,8 @@ def test_local_expansion_rejects_unsupported_programs_before_update():
 
 @torch.no_grad()
 @pytest.mark.parametrize("accepted", [False, True])
-def test_local_prefix_complete_block_and_transfer(monkeypatch, accepted):
+@pytest.mark.parametrize("width", [32, 64])
+def test_local_prefix_complete_block_and_transfer(monkeypatch, accepted, width):
     from flagquantum.simulation.mps import canonical_chain
     from flagquantum.simulation.mps.state import MPSState
 
@@ -164,18 +165,22 @@ def test_local_prefix_complete_block_and_transfer(monkeypatch, accepted):
     def replay(sites, right, **options):
         calls.append(len(sites))
         assert not right and options == {"polar": True, "local_prefix": True}
-        if not accepted:
+        if not accepted or len(sites) == 20:
             return None
         canonical = []
-        transfer = torch.eye(32, dtype=sites[0].dtype)
+        transfer = torch.eye(width, dtype=sites[0].dtype)
         for site in sites:
-            matrix = (transfer @ site.reshape(32, -1)).reshape(64, 32)
+            matrix = (transfer @ site.reshape(width, -1)).reshape(2 * width, width)
             q, transfer = torch.linalg.qr(matrix, mode="reduced")
             canonical.append(q.reshape_as(site))
         return tuple(canonical), transfer.unsqueeze(0)
 
     monkeypatch.setattr(canonical_chain, "_replay", replay)
-    widths = [1, 2, 4, 8, 16] + [32] * 66 + [1]
+    widths = (
+        [1, 2, 4, 8, 16] + [32] * 66 + [1]
+        if width == 32
+        else [1, 2, 4, 8, 16, 32] + [64] * 21 + [1]
+    )
     rng = torch.Generator().manual_seed(70)
     tensors = [
         torch.randn(1, a, 2, b, generator=rng, dtype=torch.complex64) / (2 * a) ** 0.5
@@ -183,8 +188,19 @@ def test_local_prefix_complete_block_and_transfer(monkeypatch, accepted):
     ]
     expected = MPSState(tensors.copy()).orthogonalize_left()
     actual = MPSState(tensors.copy())._orthogonalize_left_single(local_prefix=True)
-    assert calls == [64]
+    assert calls == ([64] if width == 32 else [20, 10, 10])
     assert actual.orthogonality_center == len(tensors) - 1
     assert actual._canonical_center_valid
     for a, b in zip(actual.tensors, expected.tensors, strict=True):
         torch.testing.assert_close(a, b)
+
+
+@torch.no_grad()
+def test_local_prefix_full_cache_uses_regular_qr(monkeypatch):
+    from flagquantum.simulation.mps import canonical_chain as chain
+
+    entries = {i: object() for i in range(8)}
+    monkeypatch.setattr(chain._cache, "entries", entries)
+    site = torch.zeros(1, 64, 2, 64, dtype=torch.complex64)
+    assert chain._replay([site] * 20, False, polar=True, local_prefix=True) is None
+    assert len(entries) == 8
