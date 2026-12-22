@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import cast
 
 import torch
 
@@ -17,7 +18,7 @@ _ROTATIONS = {"rx": rx_mat, "ry": ry_mat, "rz": rz_mat}
 
 
 def _eligible(gate: Instruction, device: torch.device, n: int) -> bool:
-    if gate.metadata or getattr(gate, "parameter_slots", ()):
+    if gate.metadata or getattr(gate, "parameter_slots", {}):
         return False
     if any(not 0 <= q < n for q in gate.wires):
         return False
@@ -111,7 +112,7 @@ def _apply_layer(
         buckets.setdefault((gate.name, site.shape), []).append(gate)
     for (name, _), group in buckets.items():
         if name == "prebuilt":
-            matrices = torch.stack([g.matrix for g in group])
+            matrices = torch.stack(cast(list[torch.Tensor], [g.matrix for g in group]))
         else:
             # The exact route keeps Python float angles in double precision.
             # The capped route preserves the existing complex64 gate values.
@@ -123,8 +124,8 @@ def _apply_layer(
             matrices = _ROTATIONS[name](angles[:, None])
         wires = [g.wires[0] for g in group]
         sites = torch.cat([state.tensors[q] for q in wires])
-        output = torch.einsum("bij,bljr->blir", matrices.cdouble(), sites)
-        for q, site in zip(wires, output.split(1), strict=True):
+        output = torch.einsum("bij,bljr->blir", matrices.to(torch.complex128), sites)
+        for q, site in zip(wires, torch.split(output, 1), strict=True):
             state.tensors[q] = site
         state.spatial_one_site_bucket_count += 1
         state.spatial_one_site_bucketed_gate_count += len(group)
@@ -195,7 +196,7 @@ def _width_two_prefix(state: MPSState) -> bool:
     canonical = q.reshape(-1, 2, 2, 2)
     state.tensors = [
         canonical[:1, :1],
-        *canonical[1:].split(1),
+        *torch.split(canonical[1:], 1),
         last.reshape(1, 2, 2, 1),
     ]
     state.orthogonality_center = state.n_qubits - 1
@@ -207,13 +208,15 @@ def precise_forward(
     initial: MPSState, gates: tuple[Instruction, ...], *, width_two_only: bool = False
 ) -> MPSState | None:
     """Run adjacent CX and local layers from a fresh product state."""
+    cap = initial.config.max_bond
     device = initial.device
     n = initial.n_qubits
     if (
         not gates
         or initial.bsz != 1
         or initial.dtype != torch.complex64
-        or initial.config.max_bond not in range(1, 257)
+        or cap is None
+        or cap not in range(1, 257)
         or initial.config.cutoff != 0
         or torch.is_grad_enabled()
         or torch.is_inference_mode_enabled()
@@ -228,23 +231,23 @@ def precise_forward(
         # With forward adjacent CX, one doubling per cut gives exactly
         # n-1 pairs and no repeated cut. Do not opt into a capped solve.
         if (
-            initial.config.max_bond < 2
+            cap < 2
             or not _opt_in_environment_flag("FQ_MPS_CONTROLLED_EXPANSION")
             or sum(g.name == "cx" for g in gates) != n - 1
         ):
             return None
         exact = True
-    elif initial.config.max_bond > 64:
-        if wide_exact_bound(gates, device, n, initial.config.max_bond) is None:
+    elif cap > 64:
+        if wide_exact_bound(gates, device, n, cap) is None:
             return None
         exact = True
     else:
         exact = (
             _opt_in_environment_flag("FQ_MPS_CONTROLLED_EXPANSION")
-            and controlled_bond_bound(gates, initial.config.max_bond) is not None
+            and controlled_bond_bound(gates, cap) is not None
         )
     if not exact and (
-        initial.config.max_bond > 16
+        cap > 16
         or not initial._structural_rank
         or not _balanced_forward(initial.config, initial._cap_may_bind)
     ):
@@ -253,8 +256,8 @@ def precise_forward(
     # Use the batched Jacobi
     # solver with the usual checked gesvd fallback in factorization.py.
     config = replace(initial.config, svd_driver="gesvdj")
-    sites = torch.cat(initial.tensors).cdouble()
-    state = MPSState(list(sites.split(1)), config=config)
+    sites = torch.cat(initial.tensors).to(torch.complex128)
+    state = MPSState(list(torch.split(sites, 1)), config=config)
     state._structural_rank = True
     cx = state._fixed_gate_matrix("cx")
     start = 0
@@ -290,8 +293,8 @@ def precise_forward(
     for q, site in enumerate(state.tensors):
         groups.setdefault(site.shape, []).append(q)
     for wires in groups.values():
-        values = torch.cat([state.tensors[q] for q in wires]).cfloat()
-        for q, site in zip(wires, values.split(1), strict=True):
+        values = torch.cat([state.tensors[q] for q in wires]).to(torch.complex64)
+        for q, site in zip(wires, torch.split(values, 1), strict=True):
             state.tensors[q] = site
     state._structural_rank = False
     state.config = initial.config
