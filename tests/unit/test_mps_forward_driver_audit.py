@@ -3,9 +3,11 @@ import json
 import pytest
 import torch
 
+import benchmarks.mps_forward_crossover_audit as crossover
 import benchmarks.mps_forward_driver_audit as audit
 import benchmarks.mps_forward_driver_capture as capture
 import benchmarks.mps_forward_repeats as repeat
+from benchmarks.mps_forward_crossover import orders
 
 
 @pytest.fixture
@@ -119,3 +121,98 @@ def test_segmented_driver(monkeypatch):
     elapsed, _ = capture._run(case, "cycle_gesvd", 2, None, [None] * 3)
     assert elapsed == 2
     assert calls == [(4, 2, "gesvd", True, None), (case.cap, 1, "gesvd", True, mid)]
+
+
+@pytest.fixture
+def comparison(screen, tmp_path, monkeypatch):
+    monkeypatch.setattr(crossover, "CASES", audit.CASES)
+    qualification = audit.audit(screen)
+    meta = qualification["metadata"]
+    sess = {}
+    for pid, k in enumerate(["old", "auto", "cu"], 1):
+        worker = dict(
+            key=k, pid=pid, **{f: meta[f] for f in ("device", "torch", "token")}
+        )
+        if k == "cu":
+            worker["cu"] = meta["cu"]
+        else:
+            worker["flags"] = repeat.FLAGS if k == "old" else meta["flags"]
+        sess[k] = worker
+    root = tmp_path / "comparison"
+    root.mkdir()
+    (root / "session0.json").write_text(json.dumps(sess))
+    item = qualification["results"][0]
+    h = item["rows"][0]["h"]
+    (root / f"0-{h}.pt").write_bytes((screen / "case0" / f"{h}.pt").read_bytes())
+    rows = []
+    for j, order in enumerate(orders(tuple(item["eligible"]))):
+        for arm in order:
+            r = dict(j=j, i=0, digest=item["digest"], arm=arm)
+            if arm in repeat.KEYS:
+                r.update(
+                    key=arm, hashes=[h, h], ms=[1, 1], samples=[{}, {}], peaks=[12, 11]
+                )
+            else:
+                r.update(
+                    key="cu",
+                    rows=[dict(k=arm, h=h, ms=2 if arm == "gesvdr" else 3)] * 2,
+                )
+            rows.append(r)
+    (root / "b0-0.json").write_text(json.dumps(dict(session=0, rows=rows)))
+    return root, qualification
+
+
+def test_crossover_validates_every_driver(comparison):
+    root, qualification = comparison
+    report = crossover.audit(root, 0, qualification)
+    assert report["block_passed"] and report["geomean_speedup"] == 2
+    assert report["results"][0]["timing"]["all_samples"]["winner"] == "gesvdr"
+    assert (
+        not report["release_gate_allowed"] and not report["scalability_claim_allowed"]
+    )
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda rows: rows.pop(),
+        lambda rows: rows[0].update(digest="1" * 64),
+        lambda rows: rows[1].update(arm="old"),
+        lambda rows: rows[2]["rows"][0].update(error="runtime failure"),
+        lambda rows: rows[2]["rows"][0].update(k="gesvdr"),
+        lambda rows: rows[2]["rows"][0].update(h="a" * 64),
+        lambda rows: rows[3]["rows"][0].update(ms=False),
+        lambda rows: rows[0].update(peaks=[1]),
+    ],
+)
+def test_crossover_no_partial_aggregate(comparison, edit):
+    root, qualification = comparison
+    path = root / "b0-0.json"
+    doc = json.loads(path.read_text())
+    edit(doc["rows"])
+    path.write_text(json.dumps(doc))
+    report = crossover.audit(root, 0, qualification)
+    assert not report["paired"] and report["geomean_speedup"] is None
+    assert report["results"][0]["error"]
+
+
+def test_crossover_session_identity(comparison):
+    root, qualification = comparison
+    path = root / "session0.json"
+    data = json.loads(path.read_text())
+    data["cu"]["token"] = "f" * 64
+    path.write_text(json.dumps(data))
+    assert not crossover.audit(root, 0, qualification)["paired"]
+
+
+def test_crossover_reports_regression(comparison):
+    root, qualification = comparison
+    path = root / "b0-0.json"
+    data = json.loads(path.read_text())
+    for r in data["rows"]:
+        if r["key"] == "auto":
+            r["ms"] = [1.06, 1.06]
+    path.write_text(json.dumps(data))
+    report = crossover.audit(root, 0, qualification)
+    assert report["geomean_speedup"] > 1.5 and not report["block_passed"]
+    assert report["regressions"] == [audit.CASES[0].name]
