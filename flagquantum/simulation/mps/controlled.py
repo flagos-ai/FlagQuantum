@@ -57,6 +57,46 @@ def structural_rank_enabled(instructions: Iterable[Instruction]) -> bool:
     )
 
 
+def prebuilt_controlled_rank(instructions: Iterable[Instruction]) -> bool:
+    """Prove a sum of at most two product operators at every adjacent cut.
+
+    An exactly block-diagonal gate is P0 tensor A + P1 tensor B, with
+    P0 and P1 the computational basis projectors on the first wire.
+    Recheck matrix values on each invocation, including cached programs.
+    """
+    matrices: list[torch.Tensor] = []
+    for gate in instructions:
+        if len(gate.wires) == 1:
+            continue
+        matrix = gate.matrix
+        if (
+            len(gate.wires) != 2
+            or abs(gate.wires[0] - gate.wires[1]) != 1
+            or gate.name != "prebuilt"
+            or gate.params
+            or gate.metadata
+            or getattr(gate, "parameter_slots", ())
+            or not isinstance(matrix, torch.Tensor)
+            or matrix.shape != (4, 4)
+            or matrix.layout != torch.strided
+            or matrix.dtype != torch.complex128
+            or matrix.requires_grad
+            or matrix.device.type not in ("cpu", "cuda")
+            or (matrices and matrix.device != matrices[0].device)
+        ):
+            return False
+        matrices.append(matrix)
+    if not matrices:
+        return False
+    if matrices[0].is_cuda:
+        with torch.cuda.device(matrices[0].device):
+            if torch.cuda.is_current_stream_capturing():
+                return False
+    packed = torch.stack(matrices)
+    off = torch.stack((packed[:, :2, 2:], packed[:, 2:, :2]))
+    return bool(torch.isfinite(packed).all() & (off == 0).all())
+
+
 @lru_cache(maxsize=128)
 def _with_cap(config: MPSConfig, cap: int) -> MPSConfig:
     return replace(config, max_bond=cap)

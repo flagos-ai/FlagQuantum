@@ -607,3 +607,17 @@ norm before taking square roots. Their squared weight is included in
 the diagnostic even at full rank. Any invalid report rejects the whole
 bucket and returns to the usual batched SVD. CUDA graph capture and
 sharded execution are excluded. The first launch may incur compilation.
+
+### Rank bounds for explicit controlled matrices
+
+Set `FQ_MPS_PREBUILT_RANK=1` for a local, single-sample complex128
+balanced forward with zero cutoff and cap 32 or 64. Every two-site
+operation must carry an adjacent prebuilt 4 by 4 matrix with two exactly
+zero off-diagonal blocks. The two diagonal blocks give a decomposition
+into two product operators, so the next bond needs at most twice the
+current bond dimension. This bound never raises the caller's cap.
+
+The check runs again on every call, including cached programs. It can
+synchronize CUDA. A nonzero off-block entry, nonfinite value, unsupported
+gate or capture keeps the ordinary path. This option does not change
+the distributed policy. Existing numerical cutoffs still apply.

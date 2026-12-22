@@ -13,6 +13,7 @@ from ..kernels.dispatch import _opt_in_environment_flag
 from .controlled import (
     controlled_bond_bound,
     matching_prefix,
+    prebuilt_controlled_rank,
     simple_pair_topology,
     structural_rank_enabled,
 )
@@ -132,7 +133,18 @@ def run_mps(
         mps._cap_may_bind = cap_may_bind(ir, mps.bond_dims, max_bond)
     mps._structural_rank = _balanced_forward(
         mps.config, mps._cap_may_bind
-    ) and structural_rank_enabled(ir)
+    ) and (
+        structural_rank_enabled(ir)
+        or (
+            mps.dtype == torch.complex128
+            and mps.bsz == 1
+            and mps.config.max_bond in (32, 64)
+            and not torch.is_grad_enabled()
+            and not torch.is_inference_mode_enabled()
+            and _opt_in_environment_flag("FQ_MPS_PREBUILT_RANK")
+            and prebuilt_controlled_rank(ir)
+        )
+    )
     precision = os.getenv("FQ_MPS_PRECISE_FORWARD")
     if (
         (
