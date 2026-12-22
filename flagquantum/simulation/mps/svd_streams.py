@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 
@@ -37,12 +38,20 @@ def _streamed_svd(matrix: torch.Tensor, driver: str | None) -> _Factors | None:
         or matrix.requires_grad
         or torch.is_inference_mode_enabled()
         or not matrix.is_cuda
-        or matrix.dtype != torch.complex64
         or matrix.ndim != 4
         or matrix.shape[0] < 8
         or matrix.shape[1] != 1
         or matrix.shape[-2] != matrix.shape[-1]
         or matrix.shape[-1] not in (64, 128, 256)
+        or (
+            matrix.dtype != torch.complex64
+            and not (
+                matrix.dtype == torch.complex128
+                and matrix.shape[-1] in (64, 128)
+                and not torch.is_grad_enabled()
+                and os.getenv("FQ_MPS_DOUBLE_SVD_STREAMS") == "1"
+            )
+        )
         or _training_mode("FQ_MPS_SVD_STREAMS", matrix.device) != "1"
     ):
         return None

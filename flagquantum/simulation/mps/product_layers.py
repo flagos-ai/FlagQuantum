@@ -9,6 +9,8 @@ import torch
 
 from flagquantum.core.ir.circuit import Instruction
 
+from ..kernels.dispatch import _opt_in_environment_flag
+
 if TYPE_CHECKING:
     from .state import MPSState
 
@@ -26,7 +28,13 @@ def try_product_layers(
     if (
         torch.is_grad_enabled()
         or state.bsz != 1
-        or state.dtype != torch.complex64
+        or (
+            state.dtype != torch.complex64
+            and not (
+                state.dtype == torch.complex128
+                and _opt_in_environment_flag("FQ_MPS_DOUBLE_PRODUCT_LAYERS")
+            )
+        )
         or state.config.cutoff != 0
         or (state.config.max_bond is not None and state.config.max_bond < 1)
         or not 10 <= n <= 64
