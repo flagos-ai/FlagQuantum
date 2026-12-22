@@ -579,3 +579,17 @@ cutoff. Proofs reread the incoming factors and pair operators on each
 attempt. An unproven gate or unequal path depth leaves the input untouched
 for the normal execution loop. Output sites are disjoint views of the
 last batch. No dense state is built.
+
+## Packed diagonal expansion
+
+With the A800 forward policy, spatial one-site batching, controlled
+expansion and Triton controlled kernels enabled, a product-state chain
+of 10–32 sites can expand alternating layers as one batch. The program
+starts with a full layer of prebuilt one-site operators. Each of two to
+four rounds contains a directed diagonal sweep over all adjacent edges
+in ascending order followed by another full one-site layer. Zero cutoff
+and a cap covering all branches are required. Set
+`FQ_MPS_DIAGONAL_LAYERS=0` to disable the path. The ordinary final QR
+sweep is the default. With Triton QR enabled, setting
+`FQ_MPS_DIAGONAL_QR=1` also tries small reduced QR kernels in this sweep
+to trade latency for lower peak workspace.

@@ -333,7 +333,9 @@ class MPSState(MPSPlanningMixin):
             return self
         return self._orthogonalize_left_single()
 
-    def _orthogonalize_left_single(self, *, local_prefix: bool = False) -> "MPSState":
+    def _orthogonalize_left_single(
+        self, *, local_prefix: bool = False, small_qr: bool = False
+    ) -> "MPSState":
         """Use checked prefix factors only for eligible local expansion runs."""
         if local_prefix:
             from .canonical_chain import _replay
@@ -372,7 +374,13 @@ class MPSState(MPSPlanningMixin):
             tensor = self.tensors[qubit]
             _, left_dim, physical_dim, right_dim = tensor.shape
             matrix = tensor[0].reshape(left_dim * physical_dim, right_dim)
-            q, r = torch.linalg.qr(matrix, mode="reduced")
+            if small_qr:
+                from .factorization import _pair_qr
+
+                q, r = _pair_qr(matrix.unsqueeze(0), allow_triton=True)
+                q, r = q[0], r[0]
+            else:
+                q, r = torch.linalg.qr(matrix, mode="reduced")
             new_right_dim = q.shape[-1]
             self.tensors[qubit] = q.reshape(1, left_dim, physical_dim, new_right_dim)
             next_tensor = self.tensors[qubit + 1]

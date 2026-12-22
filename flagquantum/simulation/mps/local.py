@@ -601,6 +601,22 @@ def run_local_mps(
     if (
         expand_controls
         and spatial_bucket
+        and 10 <= mps.n_qubits <= 32
+        and _opt_in_environment_flag("FQ_MPS_DIAGONAL_LAYERS", "1")
+        and _opt_in_environment_flag("FQ_MPS_SPATIAL_ONE_SITE")
+        and _opt_in_environment_flag("FQ_TRITON_MPS_CONTROLLED")
+        and _auto_enabled(mps.device)
+    ):
+        from .diagonal_layers import try_diagonal_layers
+
+        if try_diagonal_layers(instructions, mps):
+            return mps._orthogonalize_left_single(
+                small_qr=_opt_in_environment_flag("FQ_MPS_DIAGONAL_QR")
+                and _opt_in_environment_flag("FQ_TRITON_MPS_QR")
+            )
+    if (
+        expand_controls
+        and spatial_bucket
         and 512 <= mps.n_qubits <= 1024
         and (
             (mps.config.max_bond == 32 and len(instructions) <= 16384)
