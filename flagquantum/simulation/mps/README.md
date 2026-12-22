@@ -499,3 +499,22 @@ output sites are disjoint views of a shared allocation. This can retain
 extra memory if one view outlives the rest. Temporary tensors can also
 consume more memory than the standard path. A matching capped trajectory
 can have poor overlap with the untruncated state when the cap is too small.
+
+### Avoiding truncation when controlled expansion fits
+
+With both `FQ_MPS_PRECISE_FORWARD=1` and `FQ_MPS_CONTROLLED_EXPANSION=1`,
+the same supported zero-state programs can use exact CX expansion through
+bond cap 64. Each forward adjacent CX doubles the width of its cut.
+The executor checks every cut against the requested cap before starting.
+This route keeps native Python rotation angles in float64, uses prebuilt
+complex64 matrices as supplied, batches independent endpoint expansions
+and runs a complex128 left QR sweep before returning complex64 sites.
+It avoids rank truncation but still incurs floating-point roundoff.
+The QR sweep and temporary sites may cost more than a capped solve.
+
+Call `run_mps_adaptive` from `flagquantum.simulation.mps.entrypoints` under
+`torch.no_grad()` with `exact_start=True`, zero error budget, zero cutoff
+and an explicit `max_bond_cap` larger than `initial_max_bond` to permit
+the existing planner to choose a proven bound before the first pass.
+When the expansion does not fit, the ordinary capped and adaptive policies
+remain in force. Check `final_plan.budget_satisfied` on the returned result.

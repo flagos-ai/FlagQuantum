@@ -136,7 +136,10 @@ def run_mps(
         os.getenv("FQ_MPS_PRECISE_FORWARD") == "1"
         and spatial_bucket
         and getattr(circuit_or_ir, "_inputs", None) is None
-        and mps._structural_rank
+        and (
+            mps._structural_rank
+            or _opt_in_environment_flag("FQ_MPS_CONTROLLED_EXPANSION")
+        )
     ):
         from .precise_forward import precise_forward
 

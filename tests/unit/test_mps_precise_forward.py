@@ -107,3 +107,50 @@ def test_precise_fallbacks(monkeypatch, mode):
             max_bond=32 if mode == "wide" else 16,
             cutoff=1e-6 if mode == "cutoff" else 0.0,
         )
+
+
+@torch.no_grad()
+@pytest.mark.parametrize("balanced", ["auto", "1"])
+def test_precise_exact_start(monkeypatch, balanced):
+    from flagquantum.simulation.mps.entrypoints import run_mps_adaptive
+
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", balanced)
+    c = circuit()
+    result = run_mps_adaptive(c, exact_start=True, initial_max_bond=2, max_bond_cap=32)
+    state = result.state
+    assert state.config.max_bond == 8
+    assert state.max_bond <= 8
+    assert state.controlled_expansion_count == 21
+    assert state.spatial_one_site_bucketed_gate_count == 48
+    assert not result.rerun and result.final_plan.budget_satisfied
+    assert not state.truncation_records and not state.truncation_errors
+    assert state._canonical_center_valid and state.orthogonality_center == 7
+    assert state.dtype == torch.complex64
+    torch.testing.assert_close(state.to_statevector(), c.state(), atol=2e-6, rtol=1e-5)
+
+
+@torch.no_grad()
+def test_expansion_honors_insufficient_cap(monkeypatch):
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    state = run_mps(circuit(), max_bond=4)
+    assert state.max_bond <= 4
+    assert not state.controlled_expansion_count
+    assert state.truncation_records
+    assert not state.adaptive_bond_plan(global_error_budget=0).budget_satisfied
+
+
+@torch.no_grad()
+def test_repeated_control_and_arbitrary_packed_endpoints(monkeypatch):
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    c = fq.Circuit(8, dtype=torch.complex64)
+    for q in range(8):
+        c.rx(q, 0.16 * q)
+    for q in (2, 0, 6, 2, 1, 5, 3, 4, 2, 2, 2, 2):
+        c.cx(q, q + 1)
+        if q == 1:
+            c.rz(2, -0.71)
+    state = run_mps(c, max_bond=64)
+    assert state.controlled_expansion_count == 12
+    assert state.spatial_one_site_bucketed_gate_count == 9
+    torch.testing.assert_close(state.to_statevector(), c.state(), atol=2e-6, rtol=1e-5)
