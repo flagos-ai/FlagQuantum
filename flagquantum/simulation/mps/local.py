@@ -424,6 +424,7 @@ def _apply_spatial_one_sites(
     mps: MPSState,
     *,
     pack: bool = False,
+    inactive: set[int] | None = None,
 ) -> int:
     """Batch disjoint explicit matrices without crossing a fusion boundary."""
     by_shape: dict[torch.Size, list[int]] = {}
@@ -432,7 +433,21 @@ def _apply_spatial_one_sites(
     end = start
     for cursor in range(position, len(program.operations)):
         op = program.operations[cursor]
-        if op.kind != "one" or op.instruction_indices[0] != end:
+        if op.instruction_indices[0] != end:
+            break
+        # Only cross complete operations proved to be identities on this
+        # invocation. A real swap changes wire ownership and ends the batch.
+        if (
+            inactive
+            and end in inactive
+            and all(
+                i == end + offset and i in inactive
+                for offset, i in enumerate(op.instruction_indices)
+            )
+        ):
+            end += len(op.instruction_indices)
+            continue
+        if op.kind != "one":
             break
         gate = instructions[end]
         wire = gate.wires[0]
@@ -450,8 +465,13 @@ def _apply_spatial_one_sites(
         seen.add(wire)
         by_shape.setdefault(mps.tensors[wire].shape, []).append(end)
         end += 1
-    if end - start < 4:
+    if len(seen) < 4:
         return start
+    skipped = end - start - len(seen)
+    if skipped:
+        mps.eager_two_site_regions += skipped
+        mps._canonical_center_valid = False
+        mps.orthogonality_center = None
     for shape, indices in by_shape.items():
         # Limit each packed operand to 65536 complex elements. Large sites
         # already qualify for the standard per-site contraction.
@@ -670,7 +690,7 @@ def run_local_mps(
         and _opt_in_environment_flag("FQ_MPS_SPATIAL_ONE_SITE")
     )
     pack_local = (
-        mps.n_qubits >= 256
+        mps.n_qubits >= 10
         and mps.bsz == 1
         and mps.dtype == torch.complex64
         and not torch.is_grad_enabled()
@@ -709,7 +729,12 @@ def run_local_mps(
             continue
         if batch_one and operation.kind == "one" and instruction.matrix is not None:
             consumed = _apply_spatial_one_sites(
-                instructions, program, position, mps, pack=pack_local
+                instructions,
+                program,
+                position,
+                mps,
+                pack=pack_local,
+                inactive=inactive if pack_local else None,
             )
             if consumed > group[0]:
                 continue

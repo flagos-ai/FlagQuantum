@@ -52,8 +52,9 @@ def run_mps(
     Set ``FQ_MPS_LOCAL_PREFIX=0`` for ordinary QR after grouping or
     ``FQ_MPS_LOCAL_EXPANSION=0`` to disable both optimizations.
 
-    For single-sample complex64 forwards from 256 sites, A800 auto mode
+    For single-sample complex64 forwards from 10 sites, A800 auto mode
     can initialize zero sites together and pack compatible gate matrices.
+    Disjoint gates can span operations proved inactive on this input.
     Set ``FQ_MPS_BATCH_ZERO=0`` or ``FQ_MPS_LOCAL_PACK=0`` to disable each
     optimization independently. These preserve the original split order.
 

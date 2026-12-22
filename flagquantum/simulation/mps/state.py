@@ -141,7 +141,7 @@ class MPSState(MPSPlanningMixin):
     ) -> "MPSState":
         out_dtype = dtype or getattr(torch, get_runtime_config().complex_dtype)
         if (
-            int(n_qubits) >= 256
+            int(n_qubits) >= 10
             and bsz == 1
             and out_dtype == torch.complex64
             and not torch.is_grad_enabled()

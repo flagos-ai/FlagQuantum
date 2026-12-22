@@ -108,12 +108,16 @@ def test_batch_zero_disjoint_sites_and_opt_out(monkeypatch):
         torch.testing.assert_close(site.flatten(), expected)
     assert result.tensors[1].storage_offset() == 2
     monkeypatch.setenv("FQ_MPS_BATCH_ZERO", "0")
-    assert state.MPSState.zero(256, dtype=torch.complex64).tensors[1].storage_offset() == 0
+    assert (
+        state.MPSState.zero(256, dtype=torch.complex64).tensors[1].storage_offset() == 0
+    )
 
 
 @pytest.mark.parametrize("mixed", [False, True])
 @torch.no_grad()
-def test_local_pack_reads_live_gates_and_shares_only_uniform_controls(monkeypatch, mixed):
+def test_local_pack_reads_live_gates_and_shares_only_uniform_controls(
+    monkeypatch, mixed
+):
     from flagquantum.simulation.mps import local
 
     monkeypatch.setattr(local, "_auto_enabled", lambda device: True)
@@ -182,15 +186,16 @@ def test_a800_local_pack_truncation_and_gate_updates(monkeypatch):
         for mode in ("0", "1"):
             monkeypatch.setenv("FQ_MPS_BATCH_ZERO", mode)
             monkeypatch.setenv("FQ_MPS_LOCAL_PACK", mode)
-            states.append(run_mps(ir, device="cuda:0", dtype=torch.complex64, max_bond=4))
+            states.append(
+                run_mps(ir, device="cuda:0", dtype=torch.complex64, max_bond=4)
+            )
         base, packed = states
         assert packed.spatial_one_site_bucketed_gate_count > 0
         assert packed.spatial_two_site_bucketed_gate_count > 0
         assert packed.truncation_records
         assert packed.truncation_records == base.truncation_records
         assert all(
-            torch.equal(a, b)
-            for a, b in zip(base.tensors, packed.tensors, strict=True)
+            torch.equal(a, b) for a, b in zip(base.tensors, packed.tensors, strict=True)
         )
         if saved is not None:
             assert any(
@@ -198,3 +203,60 @@ def test_a800_local_pack_truncation_and_gate_updates(monkeypatch):
                 for a, b in zip(saved, packed.tensors, strict=True)
             )
         saved = packed.tensors
+
+
+@pytest.mark.parametrize("n", [9, 10, 32])
+@torch.no_grad()
+def test_small_batch_zero_boundary(monkeypatch, n):
+    from flagquantum.simulation.mps import state
+
+    monkeypatch.setattr(state, "_auto_enabled", lambda device: True)
+    monkeypatch.setenv("FQ_MPS_BATCH_ZERO", "1")
+    result = state.MPSState.zero(n, dtype=torch.complex64)
+    assert result.tensors[1].storage_offset() == (2 if n >= 10 else 0)
+    result.tensors[0].zero_()
+    assert result.tensors[1].flatten().tolist() == [1, 0]
+    with torch.enable_grad():
+        assert (
+            state.MPSState.zero(n, dtype=torch.complex64).tensors[1].storage_offset()
+            == 0
+        )
+
+
+@pytest.mark.parametrize("n", [9, 10, 12])
+@pytest.mark.parametrize("swap", [True, False])
+@torch.no_grad()
+def test_pack_across_inactive_controls(monkeypatch, n, swap):
+    from flagquantum.simulation.mps import local
+
+    monkeypatch.setattr(local, "_auto_enabled", lambda device: True)
+    monkeypatch.setenv("FQ_MPS_STRUCTURAL_RANK", "1")
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "0")
+    monkeypatch.setenv("FQ_MPS_SPATIAL_ONE_SITE", "1")
+    monkeypatch.setenv("FQ_MPS_SPATIAL_BUCKET", "1")
+    c = fq.Circuit(n, dtype=torch.complex64)
+    phase = torch.eye(4, dtype=torch.complex64)
+    phase[3, 3] = 1j
+    exchange = torch.eye(4, dtype=torch.complex64)[[0, 2, 1, 3]]
+    for i in range(8):
+        matrix = torch.eye(2, dtype=torch.complex64)
+        if i % 2 == 0:
+            matrix = matrix.flip(0)
+        c.any(i, matrix=matrix, name="prebuilt")
+        c.any(i, n - 1, matrix=phase, name="prebuilt")
+        if swap and i == 3:
+            c.any(0, 5, matrix=exchange, name="prebuilt")
+    for change in (False, True):
+        if change:
+            phase[2, 2] = -1
+        monkeypatch.setenv("FQ_MPS_LOCAL_PACK", "0")
+        expected = run_mps(c, max_bond=32)
+        monkeypatch.setenv("FQ_MPS_LOCAL_PACK", "1")
+        actual = run_mps(c, max_bond=32)
+        torch.testing.assert_close(actual.to_statevector(), expected.to_statevector())
+        assert actual.eager_two_site_regions == expected.eager_two_site_regions
+        assert actual.orthogonality_center == expected.orthogonality_center
+        assert actual._canonical_center_valid == expected._canonical_center_valid
+        buckets = (2 if swap else 1) if n >= 10 and not change else 0
+        assert actual.spatial_one_site_bucket_count == buckets
+        assert actual.spatial_one_site_bucketed_gate_count == (8 if buckets else 0)
