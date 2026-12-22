@@ -19,6 +19,7 @@ def select(ir, *, wide=False):
             or not 1 <= len(ir.instructions) <= 256):
         return None
     topology = []
+    n = ir.n_wires
     for g in ir.instructions:
         if g.matrix is not None or g.metadata:
             return None
@@ -28,9 +29,10 @@ def select(ir, *, wide=False):
                 return None
         elif g.name != "cx" or len(g.wires) != 2 or g.params or g.wires[0] == g.wires[1]:
             return None
-        if any(not 0 <= w < ir.n_wires for w in g.wires):
+        wires = tuple(g.wires)
+        if not 0 <= wires[0] < n or (len(wires) == 2 and not 0 <= wires[1] < n):
             return None
-        topology.append(tuple(g.wires))
+        topology.append(wires)
     plan = _choose(ir.n_wires, tuple(topology))
     if plan is None and wide:
         return _choose(ir.n_wires, tuple(topology), True)
@@ -39,50 +41,82 @@ def select(ir, *, wide=False):
 
 @lru_cache(maxsize=128)
 def _choose(n, topology, wide=False):
-    # Bound factor widths and ensure complete output tiles for both GPU counts.
-    best = None
-    score = None
-    # A nonzero start groups both outer intervals in the second factor.
-    # Its low bits still contain every rank bit, even for a 16-GPU run.
-    cuts = ((width, start)
-            for width in range(max(10, n - 16), min(16, n - 10) + 1)
-            for start in (range(1, n - width - 3) if wide else (0,)))
-    for split, start in cuts:
-        sizes = (1 << split, 1 << (n - split))
-        order = (*range(start, start + split), *range(start), *range(start + split, n))
-        sides = [0] * n
-        masks = [0] * n
-        for pos, wire in enumerate(order):
-            sides[wire] = int(pos >= split)
-            masks[wire] = 1 << ((split if pos < split else n) - pos - 1)
-        paths = 1
-        rotations = work = 0
-        steps = []
-        for wires in topology:
-            c, t = wires[0], wires[-1]
-            side = sides[t]
-            work += paths * sizes[side]
-            if len(wires) == 1:
-                steps.append((side, masks[t], 0, "ry", rotations))
-                rotations += 1
-            elif sides[c] == sides[t]:
-                steps.append((side, masks[t], masks[c], "cx", 0))
-            else:
-                if paths == (256 if wide else 16):
-                    break
-                work += paths * sum(sizes)
-                steps.append((1 - side, masks[c], 0, "project", 0))
-                steps.append((side, masks[t], 0, "branch", 0))
-                paths *= 2
+    # Bit i denotes gate i. A CX crosses an interval exactly when the
+    # interval contains one endpoint. Prefix XOR preserves repeated gates.
+    endpoints = [0] * (n + 1)
+    targets = [0] * (n + 1)
+    rotations = False
+    for i, wires in enumerate(topology):
+        bit = 1 << i
+        targets[wires[-1] + 1] |= bit
+        if len(wires) == 1:
+            rotations = True
         else:
-            # Estimate factor traffic, including initialization. Avoid plans
-            # whose replicated work exceeds one full state traversal per GPU.
-            cost = work + paths * sum(sizes)
-            price = (paths, sum(sizes), cost) if wide else (cost,)
-            if rotations and cost <= (1 << (n + 2 if wide else n)) and (score is None or price < score):
+            endpoints[wires[0] + 1] |= bit
+            endpoints[wires[1] + 1] |= bit
+    if not rotations:
+        return None
+    for i in range(n):
+        endpoints[i + 1] ^= endpoints[i]
+        targets[i + 1] |= targets[i]
+
+    best = score = None
+    limit = 1 << (n + 2 if wide else n)
+    for split in range(max(10, n - 16), min(16, n - 10) + 1):
+        left, right = 1 << split, 1 << (n - split)
+        total = left + right
+        for start in (range(1, n - split - 3) if wide else (0,)):
+            stop = start + split
+            cross = endpoints[stop] ^ endpoints[start]
+            count = cross.bit_count()
+            if count > (8 if wide else 4):
+                continue
+            paths = 1 << count
+            if wide and score is not None and (paths, total) > score[:2]:
+                continue
+            # Each crossing doubles subsequent traffic. Charge its target
+            # before doubling. Extra crossing costs sum to (paths - 1) * total.
+            cost = (2 * paths - 1) * total
+            local = targets[stop] ^ targets[start]
+            begin = 0
+            weight = 1
+            while True:
+                end = (cross & -cross).bit_length() if cross else len(topology)
+                hits = ((local >> begin) & ((1 << (end - begin)) - 1)).bit_count()
+                cost += weight * (hits * left + (end - begin - hits) * right)
+                if not cross:
+                    break
+                begin = end
+                weight *= 2
+                cross &= cross - 1
+            price = (paths, total, cost) if wide else (cost,)
+            if cost <= limit and (score is None or price < score):
                 score = price
-                best = Cut(split, paths, tuple(steps), tail=(n - start - split if wide else 0))
-    return best
+                best = split, start, paths
+    if best is None:
+        return None
+
+    split, start, paths = best
+    order = (*range(start, start + split), *range(start), *range(start + split, n))
+    sides = [0] * n
+    masks = [0] * n
+    for pos, wire in enumerate(order):
+        sides[wire] = int(pos >= split)
+        masks[wire] = 1 << ((split if pos < split else n) - pos - 1)
+    steps = []
+    ordinal = 0
+    for wires in topology:
+        c, t = wires[0], wires[-1]
+        side = sides[t]
+        if len(wires) == 1:
+            steps.append((side, masks[t], 0, "ry", ordinal))
+            ordinal += 1
+        elif sides[c] == side:
+            steps.append((side, masks[t], masks[c], "cx", 0))
+        else:
+            steps.append((1 - side, masks[c], 0, "project", 0))
+            steps.append((side, masks[t], 0, "branch", 0))
+    return Cut(split, paths, tuple(steps), tail=(n - start - split if wide else 0))
 
 
 def product_prefix(runs, left, right):
