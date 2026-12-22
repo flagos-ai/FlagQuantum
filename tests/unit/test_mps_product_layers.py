@@ -14,8 +14,9 @@ from flagquantum.simulation.mps.state import MPSState
 pytestmark = pytest.mark.unit
 
 
-def make_program(device="cpu", reverse=False, fused=False, *, hadamard=False):
-    dtype = torch.complex64
+def make_program(
+    device="cpu", reverse=False, fused=False, *, hadamard=False, dtype=torch.complex64
+):
     eye = torch.eye(4, dtype=dtype, device=device)
     swap = eye[[0, 2, 1, 3]]
     controlled = eye[[0, 3, 2, 1]] if reverse else eye[[0, 1, 3, 2]]
@@ -39,6 +40,7 @@ def make_program(device="cpu", reverse=False, fused=False, *, hadamard=False):
     return c, controlled
 
 
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("fused", [False, True])
 @pytest.mark.parametrize(
@@ -54,10 +56,16 @@ def make_program(device="cpu", reverse=False, fused=False, *, hadamard=False):
     ],
 )
 @torch.no_grad()
-def test_product_layers_permute_and_recheck(monkeypatch, device, reverse, fused):
+def test_product_layers_permute_and_recheck(monkeypatch, device, reverse, fused, dtype):
     monkeypatch.setattr(local, "_auto_enabled", lambda device: True)
     monkeypatch.setenv("FQ_MPS_SPATIAL_BUCKET", "1")
-    c, control = make_program(device, reverse, fused)
+    c, control = make_program(device, reverse, fused, dtype=dtype)
+    if dtype == torch.complex128:
+        monkeypatch.delenv("FQ_MPS_DOUBLE_PRODUCT_LAYERS", raising=False)
+        monkeypatch.setenv("FQ_MPS_PRODUCT_LAYERS", "1")
+        assert run_mps(c, max_bond=32).local_swap_count > 0
+        monkeypatch.setenv("FQ_MPS_DOUBLE_PRODUCT_LAYERS", "1")
+    tol = 2e-12 if dtype == torch.complex128 else 2e-5
     for changed in (False, True):
         if changed:
             control.mul_(1j)
@@ -66,8 +74,9 @@ def test_product_layers_permute_and_recheck(monkeypatch, device, reverse, fused)
         monkeypatch.setenv("FQ_MPS_PRODUCT_LAYERS", "1")
         result = run_mps(c, max_bond=32)
         torch.testing.assert_close(
-            result.to_statevector(), expected.to_statevector(), atol=2e-5, rtol=2e-5
+            result.to_statevector(), expected.to_statevector(), atol=tol, rtol=tol
         )
+        assert result.dtype == dtype
         if not changed:
             assert result.eager_two_site_regions == 4
             assert result.max_bond == 1

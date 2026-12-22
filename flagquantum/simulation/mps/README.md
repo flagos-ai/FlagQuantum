@@ -116,7 +116,10 @@ one site can keep its batch allocation alive.
 ## Product-state layers
 
 Set both `FQ_MPS_AUTO=1` and `FQ_MPS_PRODUCT_LAYERS=1` to try this path on
-an A800 with spatial bucketing. It requires one complex64 product state,
+an A800 with spatial bucketing. For complex128, also set
+`FQ_MPS_DOUBLE_PRODUCT_LAYERS=1`. The extra switch defaults to off.
+Site tensors and gate products retain the input precision. The path
+requires one complex64 or complex128 product state,
 zero cutoff, 10–64 sites and at most 256 prebuilt gates. Gradients,
 inference mode and graph capture keep the normal route.
 
