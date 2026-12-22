@@ -594,3 +594,16 @@ and a cap covering all branches are required. Set
 sweep is the default. With Triton QR enabled, setting
 `FQ_MPS_DIAGONAL_QR=1` also tries small reduced QR kernels in this sweep
 to trade latency for lower peak workspace.
+
+### Double-precision Jacobi buckets
+
+Set `FQ_MPS_DOUBLE_BUCKET=1` together with `FQ_TRITON_MPS_JACOBI=1`
+and `FQ_TRITON_MPS_JACOBI_DOUBLE=roundoff` to batch independent
+complex128 splits in a local balanced CUDA forward. Each block solves
+one matrix of at most 32 by 32. This requires a single circuit, no
+gradients, a zero cutoff, the GESVD policy and a bond cap through 64.
+The kernel zeros singular values at or below 1e-14 times the Frobenius
+norm before taking square roots. Their squared weight is included in
+the diagnostic even at full rank. Any invalid report rejects the whole
+bucket and returns to the usual batched SVD. CUDA graph capture and
+sharded execution are excluded. The first launch may incur compilation.

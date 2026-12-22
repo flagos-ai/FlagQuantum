@@ -426,6 +426,7 @@ IMPLEMENTATIONS: tuple[KernelImplementation, ...] = (
         "mps.jacobi",
         "balanced_jacobi_bucket",
         layouts=("mps_pair_bucket",),
+        dtypes=("complex64", "complex128"),
     ),
     _triton(
         "FQKI-TRITON-MPS-016-A",

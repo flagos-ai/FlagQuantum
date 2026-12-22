@@ -367,24 +367,26 @@ _Bucket = tuple[torch.Tensor, torch.Tensor, list[tuple[float, float]]]
 
 
 def balanced_jacobi_bucket(
-    x: torch.Tensor, rank: int, *, device_report: bool = False
+    x: torch.Tensor, rank: int, *, device_report: bool = False, roundoff: bool = False
 ) -> _Bucket | _DeviceSplit | None:
     """Split independent bonds of one circuit, rejecting the entire bucket on failure."""
     if (
         not x.is_cuda
-        or x.dtype != torch.complex64
+        or x.dtype not in (torch.complex64, torch.complex128)
+        or (roundoff and x.dtype != torch.complex128)
+        or (x.dtype == torch.complex128 and device_report)
         or x.requires_grad
         or x.ndim != 4
         or not 2 <= x.shape[0] <= 65535
         or x.shape[1] != 1
         or not 1 <= rank <= min(x.shape[-2:])
-        or max(x.shape[-2:]) > 64
+        or max(x.shape[-2:]) > (32 if x.dtype == torch.complex128 else 64)
     ):
         return None
     # Graph callers must validate every report row before using the outputs.
     if device_report:
         return _launch_device(x, rank)
-    return _launch(x, rank)
+    return _launch(x, rank, roundoff=roundoff)
 
 
 def _tile(rows: int, cols: int, *, edge: bool = False) -> tuple[int, int, bool]:

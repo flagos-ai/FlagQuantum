@@ -100,12 +100,12 @@ class _BucketJacobi(Protocol):
     ) -> _DeviceSplit | None: ...
 
 
-@lru_cache(maxsize=1)
-def _bucket_jacobi_launcher() -> _BucketJacobi:
+@lru_cache(maxsize=2)
+def _bucket_jacobi_launcher(dtype: str = "complex64") -> _BucketJacobi:
     request = KernelRequest(
         semantic_id="mps.factorization.balanced_jacobi_bucket.local",
         device="cuda",
-        dtype="complex64",
+        dtype=dtype,
         layout="mps_pair_bucket",
         direction="forward",
         addressing=("local",),
@@ -116,7 +116,10 @@ def _bucket_jacobi_launcher() -> _BucketJacobi:
         implementation_id="FQKI-TRITON-MPS-015-A",
         description="MPS balanced Jacobi bucket",
     )
-    return cast(_BucketJacobi, _load_cataloged_kernel(implementation))
+    kernel = _load_cataloged_kernel(implementation)
+    if dtype == "complex128":
+        kernel = partial(kernel, roundoff=True)
+    return cast(_BucketJacobi, kernel)
 
 
 def _try_bucket_jacobi(
@@ -126,9 +129,18 @@ def _try_bucket_jacobi(
     *,
     sharded: bool = False,
 ) -> _BucketSplit | None:
+    double = matrix.dtype == torch.complex128
     if (
         not matrix.is_cuda
-        or matrix.dtype != torch.complex64
+        or matrix.dtype not in (torch.complex64, torch.complex128)
+        or (
+            double
+            and (
+                sharded
+                or os.getenv("FQ_TRITON_MPS_JACOBI_DOUBLE") != "roundoff"
+                or not _opt_in_environment_flag("FQ_MPS_DOUBLE_BUCKET")
+            )
+        )
         or matrix.requires_grad
         or torch.is_grad_enabled()
         or matrix.ndim != 4
@@ -139,7 +151,7 @@ def _try_bucket_jacobi(
         or config.cutoff != 0
         or config.max_bond is None
         or not 1 <= config.max_bond <= 64
-        or max(matrix.shape[-2:]) > 64
+        or max(matrix.shape[-2:]) > (32 if double else 64)
         or (max(matrix.shape[-2:]) > 32 and matrix.shape[0] < 8)
         or (
             not sharded and _training_mode("FQ_TRITON_MPS_JACOBI", matrix.device) != "1"
@@ -147,9 +159,10 @@ def _try_bucket_jacobi(
     ):
         return None
     with torch.profiler.record_function("flagquantum::mps::balanced_jacobi_bucket"):
-        return _bucket_jacobi_launcher()(
-            matrix, min(config.max_bond, *matrix.shape[-2:])
+        solve = (
+            _bucket_jacobi_launcher("complex128") if double else _bucket_jacobi_launcher()
         )
+        return solve(matrix, min(config.max_bond, *matrix.shape[-2:]))
 
 
 def _try_narrow_jacobi(

@@ -588,3 +588,39 @@ def test_roundoff_weight(monkeypatch: pytest.MonkeyPatch, rank: int) -> None:
         torch.testing.assert_close(a @ b, expected, rtol=1e-12, atol=1e-30)
         lost = float(x[:, kept:].abs().square().sum())
         assert tail == pytest.approx(lost, rel=1e-12, abs=1e-42)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@cuda
+@torch.no_grad()
+@pytest.mark.parametrize("rows,cols,rank", [(8, 16, 8), (32, 32, 16), (32, 16, 13)])
+def test_double_bucket_dispatch(
+    monkeypatch: pytest.MonkeyPatch, rows: int, cols: int, rank: int
+) -> None:
+    rng = torch.Generator().manual_seed(421)
+    x = torch.randn(5, 1, cols, rows, dtype=torch.complex128, generator=rng).cuda().mH
+    config = MPSConfig(max_bond=rank)
+    route = svd_dispatch._try_bucket_jacobi
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI", "1")
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "roundoff")
+    monkeypatch.delenv("FQ_MPS_DOUBLE_BUCKET", raising=False)
+    assert route(x, config, "gesvd") is None
+    monkeypatch.setenv("FQ_MPS_DOUBLE_BUCKET", "1")
+    assert route(x, config, "gesvd", sharded=True) is None
+    assert route(x, config, "gesvdj") is None
+    assert route(x.repeat(1, 1, 5, 1), config, "gesvd") is None
+    result = route(x, config, "gesvd")
+    assert result is not None
+    a, b, diagnostics = result
+    u, s, vh = torch.linalg.svd(x.contiguous(), full_matrices=False, driver="gesvd")
+    target = (u[..., :rank] * s[..., None, :rank]) @ vh[..., :rank, :]
+    torch.testing.assert_close(a @ b, target, rtol=1e-10, atol=1e-11)
+    for i, (_, tail) in enumerate(diagnostics):
+        expected = float(s[i, :, rank:].square().sum())
+        assert tail == pytest.approx(expected, rel=1e-10, abs=1e-24)
+    bad = x.clone()
+    bad[2, 0, 0, 0] = float("nan")
+    assert route(bad, config, "gesvd") is None
+    monkeypatch.setenv("FQ_TRITON_MPS_JACOBI_DOUBLE", "1")
+    assert route(x, config, "gesvd") is None
