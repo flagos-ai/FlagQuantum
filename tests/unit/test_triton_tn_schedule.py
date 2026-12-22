@@ -1,0 +1,312 @@
+"""Verify scheduling independently of CUDA and reject accidental CPU execution."""
+
+import pytest
+import torch
+
+import flagquantum as fq
+from flagquantum.errors import CapabilityError
+from flagquantum.simulation.tensor_network.local import build_local_tensor_network
+from flagquantum.simulation.tensor_network.triton import execution as tn
+
+
+@pytest.mark.parametrize("width", [1, 2, 5, 8])
+def test_dynamic_positions_and_axes(
+    monkeypatch: pytest.MonkeyPatch, width: int
+) -> None:
+    c = fq.Circuit(width)
+    for q in range(width):
+        c.ry(q, 0.1 * (q + 1)).rz(q, 0.2)
+    for q in reversed(range(width - 1)):
+        c.cx(q + 1, q)
+    plan = build_local_tensor_network(c)
+    values = tuple(n.tensor for n in plan.nodes)
+    expected = fq.run(
+        c, options=fq.ExecutionOptions(method="statevector", device="cpu")
+    ).statevector()
+    monkeypatch.setattr(tn, "_multiply", torch.bmm)
+    for path in (None, ((1, 0),) * (len(values) - 1)):
+        schedule = tn.prepare(plan, path)
+        assert len(schedule.path) == len(values) - 1
+        with pytest.raises(CapabilityError, match="CUDA"):
+            schedule.contract(values)
+        actual = schedule._replay(values)
+        torch.testing.assert_close(actual.flatten(), expected.flatten())
+
+
+def test_partial_and_invalid_path() -> None:
+    plan = build_local_tensor_network(fq.Circuit(2).h(0).cx(0, 1))
+    for path in ((), ((0, 0),), ((0, 5),)):
+        with pytest.raises(ValueError):
+            tn.prepare(plan, path)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"device": "flagos"},
+        {"device": "cuda", "batch_size": 2},
+    ],
+)
+def test_unsupported_routes_fail_before_launch(settings: dict) -> None:
+    with pytest.raises(CapabilityError):
+        fq.plan(
+            fq.Circuit(2, bsz=settings.get("batch_size", 1)).h(0),
+            options=fq.ExecutionOptions(
+                backend="triton", method="tensor_network", **settings
+            ),
+        )
+
+
+def test_tail_dp_keeps_peak_and_respects_explicit_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _dynamic_path_from_pair_steps,
+    )
+
+    c = fq.Circuit(16)
+    for layer in range(4):
+        for q in range(16):
+            c.ry(q, 0.12 * q + layer).rz(q, 0.33)
+        for q in range(layer % 2, 15, 2):
+            c.cx(q, q + 1)
+    plan = build_local_tensor_network(c)
+    greedy = _dynamic_path_from_pair_steps(plan.nodes, plan.quality_greedy_path())
+    explicit = tn.prepare(plan, greedy)
+    optimized = tn.prepare(plan)
+    assert explicit.path == greedy
+    assert optimized.strategy == "quality_greedy_tail_dp"
+    assert optimized.path[:-11] == greedy[:-11]
+    assert optimized.peak_elements <= explicit.peak_elements
+    assert optimized.estimated_cost < explicit.estimated_cost
+    operands = tuple(n.tensor for n in plan.nodes)
+    monkeypatch.setattr(tn, "_multiply", torch.bmm)
+    torch.testing.assert_close(
+        optimized._replay(operands), explicit._replay(operands), atol=2e-6, rtol=2e-5
+    )
+
+
+def test_batched_rotations_rebuild_every_dynamic_gate_and_gradient() -> None:
+    from flagquantum.simulation.tensor_network.triton.rotations import RotationBatch
+
+    def build(x: torch.Tensor):
+        c = (
+            fq.Circuit(3)
+            .rx(0, x[0])
+            .ry(1, x[1])
+            .rz(2, x[2])
+            .cx(1, 0)
+            .ry(1, x[0])
+            .rx(2, x[3])
+        )
+        return c.to_ir()
+
+    first = build_local_tensor_network(build(torch.zeros(4)))
+    template = torch.cat([n.tensor.flatten() for n in first.nodes])
+    saved = template.clone()
+    shapes = tuple(tuple(n.tensor.shape) for n in first.nodes)
+    batch = RotationBatch.compile(
+        build(torch.zeros(4)), (0, 1, 2, 4, 5), shapes, torch.device("cpu")
+    )
+    assert batch is not None
+    assert (
+        RotationBatch.compile(
+            build(torch.zeros(4)), (0, 1, 2, 3, 4), shapes, torch.device("cpu")
+        )
+        is None
+    )
+    for sign in (-1, 1):
+        x = (sign * torch.linspace(-0.36, 1.18, 4)).requires_grad_()
+        a = batch.update(build(x), template)
+        y = x.detach().clone().requires_grad_()
+        b = torch.cat(
+            [n.tensor.flatten() for n in build_local_tensor_network(build(y)).nodes]
+        )
+        torch.testing.assert_close(a, b)
+        torch.testing.assert_close(template, saved)
+        weight = torch.linspace(0.01, 1.0, len(a))
+        torch.testing.assert_close(
+            torch.autograd.grad((a.real * weight + a.imag).sum(), x)[0],
+            torch.autograd.grad((b.real * weight + b.imag).sum(), y)[0],
+        )
+
+
+def test_direct_rotation_slots_reuse_names_and_reject_expressions() -> None:
+    from flagquantum.runtime._runtime_inputs import (
+        RotationInputs,
+        prepare_binding_template,
+    )
+
+    x, y = fq.Parameter("x"), fq.Parameter("y")
+
+    def build(last):
+        return fq.Circuit(2).rx(0, x).cx(0, 1).rz(1, y).ry(1, x).rx(0, last).to_ir()
+
+    program = build(y)
+    template = prepare_binding_template(program)
+    assert template is not None
+    assert template.rotation_slots == ((0, "x"), (2, "y"), (3, "x"), (4, "y"))
+    inputs = RotationInputs(template, {"y": 0.75, "x": -0.25})
+    assert inputs.by_instruction() == {0: -0.25, 2: 0.75, 3: -0.25, 4: 0.75}
+    bound = inputs.materialize(program)
+    assert all(
+        bound.instructions[i].params["theta"] == v
+        for i, v in inputs.by_instruction().items()
+    )
+    assert program.instructions[0].params["theta"] is x
+    expr = prepare_binding_template(build(2 * y))
+    assert expr is not None and not expr.rotation_slots
+    program.instructions[0].params["theta"] = y
+    assert not template.unchanged()
+
+
+def test_fp64_admission_stays_specific_to_cuda_tn(monkeypatch):
+    from flagquantum.runtime import simulation_routes
+
+    monkeypatch.setattr(simulation_routes, "_require_triton_cuda", lambda _: None)
+    monkeypatch.setattr(
+        "flagquantum.runtime.backend_registry.resolve_platform_device", torch.device
+    )
+
+    def opts(method):
+        return fq.ExecutionOptions(
+            backend="triton", device="cuda:0", method=method, precision="complex128"
+        )
+
+    circuit = fq.Circuit(2, dtype=torch.complex128).h(0).cx(0, 1)
+    plan = fq.plan(circuit, options=opts("tensor_network"))
+    assert plan.state_bytes == 64
+    with pytest.raises(CapabilityError, match="complex64 only"):
+        fq.plan(circuit, options=opts("statevector"))
+
+
+def test_fp64_suffix_is_deterministic_and_bounded():
+    from math import prod
+    from random import Random
+
+    from flagquantum.simulation.tensor_network.local import (
+        build_shape_only_tensor_network,
+    )
+
+    rng = Random(7)
+    c = fq.Circuit(20)
+    for _ in range(6):
+        for q in range(20):
+            c.ry(q, 0.1).rz(q, -0.2)
+        order = list(range(20))
+        rng.shuffle(order)
+        for q in range(0, 20, 2):
+            c.cx(order[q], order[q + 1])
+    single = build_shape_only_tensor_network(c.to_ir(), dtype=torch.complex64)
+    double = build_shape_only_tensor_network(c.to_ir(), dtype=torch.complex128)
+    from flagquantum.simulation.tensor_network.triton.tail import _select_cached
+
+    _select_cached.cache_clear()
+    baseline = tn.prepare(single)
+    selected = tn.prepare(double)
+    assert baseline.strategy != "quality_greedy_fp64_multistart"
+    assert selected.strategy == "quality_greedy_fp64_multistart"
+    assert _select_cached.cache_info().misses == 2
+    clone = build_shape_only_tensor_network(c.to_ir(), dtype=torch.complex128)
+    assert selected.path == tn.prepare(clone).path
+    assert _select_cached.cache_info().hits == 1
+    assert tn.prepare(double, baseline.path).path == baseline.path
+    assert selected.peak_elements <= baseline.peak_elements
+    assert selected.estimated_cost < baseline.estimated_cost
+    assert sum(prod(x[2]) for x in selected.layouts) <= sum(
+        prod(x[2]) for x in baseline.layouts
+    )
+
+
+def test_fp32_large_suffix_reduces_graph_memory():
+    from math import prod
+    from random import Random
+
+    from flagquantum.simulation.tensor_network.local import (
+        build_shape_only_tensor_network,
+    )
+
+    rng = Random(7)
+    circuit = fq.Circuit(22)
+    for _ in range(6):
+        for q in range(22):
+            circuit.ry(q, 0.1).rz(q, -0.2)
+        order = list(range(22))
+        rng.shuffle(order)
+        for q in range(0, 22, 2):
+            circuit.cx(order[q], order[q + 1])
+    plan = build_shape_only_tensor_network(circuit.to_ir(), dtype=torch.complex64)
+    schedule = tn.prepare(plan)
+    assert schedule.strategy == "quality_greedy_fp32_multistart"
+    assert sum(prod(x[2]) for x in schedule.layouts) * 8 < 512 * 1024**2
+    assert tn.prepare(plan, schedule.path).strategy == "explicit"
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_fixed_path_slices_preserve_output_and_gradient(monkeypatch, dtype):
+    c = fq.Circuit(3).h(0).cx(0, 1).ry(2, 0.7).cx(1, 2).rz(1, 0.3)
+    plan = build_local_tensor_network(c, dtype=dtype)
+    operands = tuple(node.tensor.detach().requires_grad_() for node in plan.nodes)
+    path = ((3, 5), (3, 4)) + ((0, 1),) * (len(operands) - 3)
+    full = tn.prepare(plan, path)
+    sliced = tn.prepare(plan, path, memory_limit=8 * dtype.itemsize)
+    assert sliced.slices == 16 and sliced.path == full.path
+    assert sliced.work.lanes == 8 and sliced.work.packed
+    assert sliced.pair_calls < len(path) * sliced.slices
+    assert sliced.peak_elements == 8 < full.peak_elements
+    assert not set(sliced.cuts).intersection(plan.output_labels)
+    with pytest.raises(CapabilityError, match="full output"):
+        tn.prepare(plan, path, memory_limit=8 * dtype.itemsize - 1)
+    monkeypatch.setattr(tn, "_multiply", torch.bmm)
+    a, b = full._replay(operands), sliced._replay(operands)
+    torch.testing.assert_close(a, b)
+    da = torch.autograd.grad((a.real + a.imag).sum(), operands)
+    db = torch.autograd.grad((b.real + b.imag).sum(), operands)
+    for x, y in zip(da, db, strict=True):
+        torch.testing.assert_close(x, y)
+
+
+@pytest.mark.parametrize("width,depth", [(1, 1), (6, 0), (8, 3), (17, 4), (20, 6)])
+def test_incremental_path_matches_reference(width, depth):
+    from random import Random
+
+    from flagquantum.simulation.tensor_network.local import (
+        build_shape_only_tensor_network,
+    )
+
+    c = fq.Circuit(width)
+    rng = Random(7)
+    for q in range(width):
+        c.h(q)
+    for _ in range(depth):
+        order = list(range(width))
+        rng.shuffle(order)
+        for i in range(0, width - 1, 2):
+            c.cx(order[i], order[i + 1])
+        for q in order:
+            c.ry(q, 0.5)
+    plan = build_shape_only_tensor_network(c.to_ir(), dtype=torch.complex128)
+    reference = plan.quality_greedy_path()
+    path = tn._greedy_path(plan)
+    assert path == tn._dynamic_path_from_pair_steps(plan.nodes, reference)
+    assert (
+        tn._pair_steps_from_dynamic_path(plan.nodes, plan.output_labels, path)
+        == reference
+    )
+
+
+def test_general_hyperedge_uses_reference_planner():
+    from dataclasses import replace
+
+    from flagquantum.simulation.tensor_network.models import TensorNetworkNode
+
+    template = build_local_tensor_network(fq.Circuit(2).h(0))
+    nodes = tuple(
+        TensorNetworkNode(torch.empty(2, 3), (0, 1), str(i)) for i in range(3)
+    )
+    plan = replace(template, nodes=nodes, output_labels=(0,))
+    path = tn._greedy_path(plan)
+    assert (
+        tn._pair_steps_from_dynamic_path(nodes, (0,), path)
+        == plan.quality_greedy_path()
+    )
