@@ -141,7 +141,7 @@ def _rotate_disjoint_sites(
             or gate.name not in ("rx", "ry", "rz")
             or gate.matrix is not None
             or gate.metadata
-            or getattr(gate, "parameter_slots", ())
+            or getattr(gate, "parameter_slots", {})
             or len(gate.params) != 1
             or type(gate.params.get("theta")) is not float
         ):
@@ -168,8 +168,8 @@ def _rotate_disjoint_sites(
             )
             sites = torch.cat([mps.tensors[q] for q in wires])
             out = mps._rotate_sites(name, sites, angles)
-            for q, site in zip(wires, out.split(1), strict=True):
-                mps.tensors[q] = site
+            for q, site in zip(wires, out.unbind(), strict=True):
+                mps.tensors[q] = site.unsqueeze(0)
     return start + len(seen)
 
 
