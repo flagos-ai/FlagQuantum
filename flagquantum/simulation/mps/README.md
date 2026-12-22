@@ -75,3 +75,12 @@ state still produces a valid bond profile.
 draw used by the published Runtime result method. It receives retained states
 and the caller generator, preserves per-batch RNG order and never reconstructs
 a dense state. Lifecycle and result evidence remain Runtime.
+
+## Zero-state allocation on A800
+
+With `FQ_MPS_AUTO=1`, a single-sample complex64 forward from 256 sites
+can initialize all zero-state sites in one allocation. This path needs
+gradients disabled and runs outside inference mode and CUDA graph capture.
+Sites are disjoint views of the same allocation, so retaining an individual
+site can keep the full initial buffer alive. Set `FQ_MPS_BATCH_ZERO=0` to
+keep independent allocations.
