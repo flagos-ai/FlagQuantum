@@ -200,3 +200,28 @@ def test_real_window_reconstruction(dtype):
     middle = 1 << 13
     want = torch.tensor([0.5, -0.5, 0.5, -0.5], device=x.device, dtype=dtype)
     torch.testing.assert_close(x[[0, middle, control, control | middle]], want)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("paired", [False, True])
+def test_first_low_rotation_consumes_permuted_product(dtype, paired):
+    from flagquantum.simulation.kernels.triton.statevector.literal import prepare_layers
+
+    circuit = fq.Circuit(24, dtype=dtype).rx(0, math.pi / 2)
+    high = 1 << 23
+    if paired:
+        for control in range(12):
+            circuit.cx(control, control + 12)
+        circuit.ry(6, 0.0)
+        high |= 1 << 11
+    circuit.cx(0, 23).ry(23, math.pi / 2)
+    run = prepare_layers(circuit.to_ir(), dtype)
+    state = run()
+    assert state.dtype == dtype and state.shape == (1 << 24,)
+    assert torch.count_nonzero(state) == 4
+    expected = torch.tensor([1, 1, 1j, -1j], device=state.device, dtype=dtype) / 2
+    torch.testing.assert_close(state[[0, 1, high, high + 1]], expected)
+    other = run()
+    assert state.data_ptr() != other.data_ptr() and torch.equal(state, other)
