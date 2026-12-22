@@ -106,6 +106,13 @@ def controlled_fits(
     Distributed ranks only use structural IR decisions. A single local
     executor can additionally verify carried diagonals and bridge gaps.
     """
+    return controlled_bond_bound(instructions, cap, local=local) is not None
+
+
+def controlled_bond_bound(
+    instructions: Iterable[Instruction], cap: int, *, local: bool = False
+) -> int | None:
+    """Return the largest expanded cut width, or None without a fit proof."""
     widths: dict[int, int] = {}
     matrices: list[torch.Tensor] = []
     for gate in instructions:
@@ -116,10 +123,10 @@ def controlled_fits(
             or gate.metadata
             or getattr(gate, "parameter_slots", ())
         ):
-            return False
+            return None
         start, end = sorted(gate.wires)
         if start == end or (not local and end - start != 1):
-            return False
+            return None
         if gate.matrix is not None:
             matrix = gate.matrix
             if not (
@@ -131,18 +138,20 @@ def controlled_fits(
                 and matrix.layout == torch.strided
                 and matrix.is_complex()
             ):
-                return False
+                return None
             matrices.append(matrix)
         elif gate.name == "rzz":
             if set(gate.params) != {"theta"}:
-                return False
+                return None
         elif gate.name not in ("cx", "cz") or gate.params:
-            return False
+            return None
         for cut in range(start, end):
             widths[cut] = 2 * widths.get(cut, 1)
             if widths[cut] > min(cap, 64):
-                return False
-    return bool(widths) and _diagonal_matrices(matrices)
+                return None
+    if not widths or not _diagonal_matrices(matrices):
+        return None
+    return max(widths.values())
 
 
 def _diagonal_matrices(matrices: list[torch.Tensor]) -> bool:

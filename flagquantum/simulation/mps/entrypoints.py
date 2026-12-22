@@ -9,8 +9,14 @@ import torch
 
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
-from .controlled import matching_prefix, simple_pair_topology, structural_rank_enabled
-from .forward_plan import cap_may_bind
+from ..kernels.dispatch import _opt_in_environment_flag
+from .controlled import (
+    controlled_bond_bound,
+    matching_prefix,
+    simple_pair_topology,
+    structural_rank_enabled,
+)
+from .forward_plan import cap_may_bind, reduced_bond_bound
 from .local import run_local_mps
 from .models import MPSAdaptiveRunResult, MPSConfig, TruncatedGradient
 from .noisy import run_local_noisy_mps_trajectory
@@ -191,12 +197,56 @@ def run_mps_adaptive(
     max_bond_cap: int | None = None,
     cutoff: float = 0.0,
     growth_factor: float = 2.0,
+    exact_start: bool = False,
     bsz: int = 1,
     device: torch.device | str = "cpu",
     dtype: torch.dtype | None = None,
     truncated_gradient: TruncatedGradient = "refuse",
 ) -> MPSAdaptiveRunResult:
-    """Run MPS with one adaptive rerun driven by observed truncation hotspots."""
+    """Run MPS with at most one rerun driven by observed truncation hotspots.
+
+    With exact_start=True, allow a larger initial bond for a zero-budget
+    forward from the default product state, within an explicit max_bond_cap.
+    The initial state and plan describe the actual first pass. A structural
+    fit excludes rank truncation, not floating-point error. If no bound fits,
+    retain the measured adaptive policy and inspect final_plan.budget_satisfied.
+    """
+    if type(exact_start) is not bool:
+        raise TypeError("exact_start must be a boolean.")
+    if (
+        exact_start
+        and not torch.is_grad_enabled()
+        and global_error_budget == 0
+        and cutoff == 0
+        and type(initial_max_bond) is int
+        and type(max_bond_cap) is int
+        and 0 < initial_max_bond < max_bond_cap
+        and getattr(circuit_or_ir, "_inputs", None) is None
+        and getattr(circuit_or_ir, "bsz", bsz) == 1
+    ):
+        ir = ensure_circuit_ir(circuit_or_ir)
+        # Match the split strategy used by run_local_mps. A low operator
+        # Schmidt rank alone does not bound ordinary reduced SVD shapes.
+        bound = None
+        if _opt_in_environment_flag("FQ_MPS_CONTROLLED_EXPANSION"):
+            bound = controlled_bond_bound(ir, max_bond_cap, local=True)
+        # A short or repeatedly touched cut may cost less with ordinary
+        # splits. In that case expansion will decline the smaller cap.
+        # Forced balanced routing can move both endpoints, unlike the
+        # single-sided route modeled by reduced_bond_bound.
+        if (bound is None or bound > initial_max_bond) and (
+            os.getenv("FQ_MPS_BALANCED_SVD") != "1"
+            or all(abs(g.wires[0] - g.wires[1]) == 1 for g in ir if len(g.wires) == 2)
+        ):
+            reduced = reduced_bond_bound(
+                ir,
+                (1,) * (ir.n_wires - 1),
+                max_bond_cap if bound is None else bound - 1,
+            )
+            if reduced is not None:
+                bound = reduced
+        if bound is not None:
+            initial_max_bond = max(initial_max_bond, bound)
 
     initial = run_mps(
         circuit_or_ir,

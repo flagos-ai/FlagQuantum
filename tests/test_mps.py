@@ -1208,3 +1208,94 @@ def test_mps_planning_requires_a_concrete_numerical_state() -> None:
     profile = state.bond_profile()
     assert profile.n_qubits == 2
     assert profile.state_norm_min == pytest.approx(1.0)
+
+
+@torch.no_grad()
+@pytest.mark.parametrize("expansion,expected", [(True, 2), (False, 4)])
+def test_adaptive_exact_start_uses_actual_split_policy(monkeypatch, expansion, expected):
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", str(int(expansion)))
+    c = fq.Circuit(4, dtype=torch.complex128)
+    c.h(0).cx(0, 1).h(2).cx(2, 3).cx(1, 2)
+    result = run_mps_adaptive(c, initial_max_bond=1, max_bond_cap=16, exact_start=True)
+    assert not result.rerun
+    assert result.initial_state is result.state
+    assert result.initial_plan.current_max_bond == expected
+    assert result.final_plan.budget_satisfied
+    assert not result.state.truncation_records
+    torch.testing.assert_close(result.to_statevector(), c.state())
+
+
+@torch.no_grad()
+def test_adaptive_exact_start_prefers_smaller_reduced_width(monkeypatch):
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    c = fq.Circuit(2)
+    c.h(0)
+    for _ in range(5):
+        c.cx(0, 1)
+    result = fqr.run_native(
+        c, mode="adaptive_mps", initial_max_bond=1, max_bond_cap=32, exact_start=True
+    )
+    assert result.initial_plan.current_max_bond == 2
+    assert result.final_plan.budget_satisfied and not result.rerun
+    torch.testing.assert_close(result.to_statevector(), c.state())
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        dict(max_bond_cap=None),
+        dict(max_bond_cap=3),
+        dict(max_bond_cap=8, global_error_budget=1.0),
+        dict(max_bond_cap=8, cutoff=1e-6),
+    ],
+)
+@torch.no_grad()
+def test_adaptive_exact_start_preserves_fallback(monkeypatch, options):
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "0")
+    c = fq.Circuit(4)
+    c.h(0).cx(0, 1).h(2).cx(2, 3).cx(1, 2)
+    base = run_mps_adaptive(c, **options)
+    result = run_mps_adaptive(c, exact_start=True, **options)
+    assert result.initial_plan == base.initial_plan
+    assert result.final_plan == base.final_plan
+    assert result.rerun == base.rerun
+    torch.testing.assert_close(result.to_statevector(), base.to_statevector())
+
+
+def test_adaptive_exact_start_only_in_no_grad():
+    c = fq.Circuit(2)
+    c.h(0).cx(0, 1)
+    with torch.enable_grad():
+        result = run_mps_adaptive(c, max_bond_cap=2, exact_start=True)
+        assert result.initial_plan.current_max_bond == 1
+        assert result.rerun
+    with pytest.raises(TypeError, match="exact_start"):
+        run_mps_adaptive(c, exact_start="false")
+
+
+@torch.no_grad()
+@pytest.mark.parametrize("balanced", ["auto", "1"])
+def test_adaptive_exact_start_checks_remote_routing(monkeypatch, balanced):
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "0")
+    monkeypatch.setenv("FQ_MPS_BALANCED_SVD", balanced)
+    c = fq.Circuit(6, dtype=torch.complex128)
+    c.h(5).cx(5, 0).ry(2, 0.51).cx(2, 4)
+    result = run_mps_adaptive(c, initial_max_bond=1, max_bond_cap=8, exact_start=True)
+    if balanced == "1":
+        assert result.initial_plan.current_max_bond == 1
+    else:
+        assert result.initial_plan.current_max_bond > 1
+        assert result.final_plan.budget_satisfied and not result.rerun
+        torch.testing.assert_close(result.to_statevector(), c.state())
+
+
+@torch.no_grad()
+def test_adaptive_exact_start_does_not_claim_success_past_cap(monkeypatch):
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    c = fq.Circuit(6)
+    for q in range(3):
+        c.h(q).cx(q, q + 3)
+    result = run_mps_adaptive(c, initial_max_bond=1, max_bond_cap=2, exact_start=True)
+    assert result.initial_plan.current_max_bond == 1
+    assert result.final_plan.current_max_bond == 2
+    assert result.rerun and not result.final_plan.budget_satisfied
