@@ -521,9 +521,23 @@ remain in force. Check `final_plan.budget_satisfied` on the returned result.
 
 ### Width-two exact expansion
 
+For exact expansion, each adjacent CX appends the same branch index
+at its two endpoints. Consecutive CX gates can therefore batch factors
+at different sites by their position on each wire. A local rotation ends
+the run. Each wire retains its own factor order, including repeated cuts.
+This scheduling does not apply to truncated splits.
+
+Set `FQ_MPS_PRECISE_FORWARD=auto` with `FQ_MPS_AUTO=1` and
+`FQ_MPS_CONTROLLED_EXPANSION=1` to select the double working path only
+for eligible A800 forwards of at least 64 sites with a cap from 2 to 64
+and exactly one forward CX on every cut. Other programs keep ordinary
+routing. This mode requires spatial batching and the width-two scan to
+be enabled. Use `FQ_MPS_PRECISE_FORWARD=1` to explicitly request double
+working precision on other eligible inputs, including capped solves.
+
 The precise controlled-expansion path on CUDA uses a parallel prefix scan
 before writing the returned complex64 sites when the chain has at least
-128 sites and every internal bond has width two. It composes the local
+64 sites and every internal bond has width two. It composes the local
 4-by-4 Gram transfer maps in complex128, checks the resulting isometries
 and their reconstruction of the weighted sites, and only then replaces
 the chain. Exact zero pivots use orthogonal completion. A failed check

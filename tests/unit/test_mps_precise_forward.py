@@ -254,3 +254,91 @@ def test_wide_exact_bound_guards(monkeypatch):
     assert bound(ops=gates + (Instruction("cx", (1, 0)),)) is None
     monkeypatch.setenv("FQ_MPS_WIDE_EXACT", "0")
     assert bound() is None
+
+
+@pytest.mark.parametrize(
+    "cuts",
+    [
+        (0, 1, 2, 3, 4, 5, 6),
+        (6, 5, 4, 3, 2, 1, 0),
+        (1, 2, 4, 0, 1, 3, 4, 3, 5, 6, 2),
+    ],
+)
+@torch.no_grad()
+def test_cx_endpoint_levels_preserve_each_site(cuts, monkeypatch):
+    from flagquantum.core.ir.circuit import Instruction
+
+    rng = torch.Generator().manual_seed(49)
+    sites = [
+        torch.randn(1, 1, 2, 1, dtype=torch.complex128, generator=rng) for _ in range(8)
+    ]
+    gates = tuple(Instruction("cx", (q, q + 1)) for q in cuts)
+    expected = precise.MPSState([s.clone() for s in sites])
+    for gate in gates:
+        precise._expand_layer(expected, (gate,))
+    actual = precise.MPSState(sites)
+    calls = []
+    original = precise.expand_controlled_site
+
+    def count(site, **kwargs):
+        calls.append(site.shape[0])
+        return original(site, **kwargs)
+
+    monkeypatch.setattr(precise, "expand_controlled_site", count)
+    precise._expand_layer(actual, gates)
+    assert actual.controlled_expansion_count == len(cuts)
+    assert sum(calls) == 2 * len(cuts)
+    if len(cuts) == 7:
+        assert len(calls) == 3
+    for a, b in zip(actual.tensors, expected.tensors, strict=True):
+        assert torch.equal(a, b)
+
+
+@torch.no_grad()
+def test_cx_endpoint_levels_stop_at_local_rotations(monkeypatch):
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    c = fq.Circuit(8, dtype=torch.complex64)
+    for q in range(8):
+        c.rx(q, 0.27 * (q + 1))
+    for q in range(7):
+        c.cx(q, q + 1)
+    c.ry(4, -0.91)
+    for q in reversed(range(7)):
+        c.cx(q, q + 1)
+    state = run_mps(c, max_bond=4)
+    assert state.controlled_expansion_count == 14
+    torch.testing.assert_close(state.to_statevector(), c.state(), atol=2e-6, rtol=1e-5)
+
+
+@torch.no_grad()
+def test_width_two_auto_requires_every_cut_once(monkeypatch):
+    from flagquantum.simulation.mps import entrypoints
+
+    monkeypatch.setenv("FQ_MPS_CONTROLLED_EXPANSION", "1")
+    monkeypatch.setenv("FQ_MPS_PRECISE_FORWARD", "auto")
+    monkeypatch.setenv("FQ_MPS_WIDTH_TWO_PREFIX", "1")
+    monkeypatch.setattr(entrypoints, "_auto_enabled", lambda _device: True)
+    decisions = []
+    original = precise.precise_forward
+
+    def observe(*args, **kwargs):
+        out = original(*args, **kwargs)
+        decisions.append(out is not None)
+        return out
+
+    monkeypatch.setattr(precise, "precise_forward", observe)
+    c = fq.Circuit(64, dtype=torch.complex64)
+    c.ry(0, 0.81)
+    for q in range(62):
+        c.cx(q, q + 1)
+    run_mps(c, max_bond=2)
+    c.cx(62, 63)
+    state = run_mps(c, max_bond=2)
+    assert state.controlled_expansion_count == 63
+    assert not state.truncation_records
+    c.cx(21, 22)
+    run_mps(c, max_bond=4)
+    assert decisions == [False, True, False]
+    monkeypatch.setenv("FQ_MPS_WIDTH_TWO_PREFIX", "0")
+    run_mps(c, max_bond=4)
+    assert len(decisions) == 3

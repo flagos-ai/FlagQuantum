@@ -66,17 +66,38 @@ def wide_exact_bound(
     return width
 
 
-def _expand_layer(state: MPSState, gates: tuple[Instruction, ...]) -> None:
-    """Expand disjoint CX endpoints together without crossing a dependency."""
-    buckets: dict[tuple[bool, torch.Size], list[int]] = {}
-    for gate in gates:
-        for index, q in enumerate(gate.wires):
-            buckets.setdefault((index == 0, state.tensors[q].shape), []).append(q)
-    for (control, _), wires in buckets.items():
-        sites = torch.cat([state.tensors[q] for q in wires])
-        values = expand_controlled_site(sites, control=control, left=control, gate="cx")
-        for q, site in zip(wires, values.split(1), strict=True):
-            state.tensors[q] = site
+def _expand_layer(
+    state: MPSState, gates: tuple[Instruction, ...], *, disjoint: bool = False
+) -> None:
+    """Batch local CX factors by their position on each wire.
+
+    Expansion appends matching branch indices to two independent tensors.
+    Only endpoints on the same wire have a data dependency. Their order
+    must agree even across repeated cuts, until the next local gate.
+    """
+    levels: list[list[tuple[int, bool]]] = []
+    if disjoint:
+        levels.append([(q, i == 0) for g in gates for i, q in enumerate(g.wires)])
+    else:
+        depth: dict[int, int] = {}
+        for gate in gates:
+            for index, q in enumerate(gate.wires):
+                level = depth.get(q, 0)
+                if level == len(levels):
+                    levels.append([])
+                levels[level].append((q, index == 0))
+                depth[q] = level + 1
+    for endpoints in levels:
+        buckets: dict[tuple[bool, torch.Size], list[int]] = {}
+        for q, control in endpoints:
+            buckets.setdefault((control, state.tensors[q].shape), []).append(q)
+        for (control, _), wires in buckets.items():
+            sites = torch.cat([state.tensors[q] for q in wires])
+            values = expand_controlled_site(
+                sites, control=control, left=control, gate="cx"
+            )
+            for q, site in zip(wires, torch.split(values, 1), strict=True):
+                state.tensors[q] = site
     state.controlled_expansion_count += len(gates)
     state.eager_two_site_regions += len(gates)
 
@@ -183,7 +204,7 @@ def _width_two_prefix(state: MPSState) -> bool:
 
 
 def precise_forward(
-    initial: MPSState, gates: tuple[Instruction, ...]
+    initial: MPSState, gates: tuple[Instruction, ...], *, width_two_only: bool = False
 ) -> MPSState | None:
     """Run adjacent CX and local layers from a fresh product state."""
     device = initial.device
@@ -199,10 +220,21 @@ def precise_forward(
         or device.type not in {"cpu", "cuda"}
         or (device.type == "cuda" and torch.cuda.is_current_stream_capturing())
         or any(width != 1 for width in initial.bond_dims)
+        or (width_two_only and controlled_bond_bound(gates, 2) != 2)
         or not all(_eligible(g, device, n) for g in gates)
     ):
         return None
-    if initial.config.max_bond > 64:
+    if width_two_only:
+        # With forward adjacent CX, one doubling per cut gives exactly
+        # n-1 pairs and no repeated cut. Do not opt into a capped solve.
+        if (
+            initial.config.max_bond < 2
+            or not _opt_in_environment_flag("FQ_MPS_CONTROLLED_EXPANSION")
+            or sum(g.name == "cx" for g in gates) != n - 1
+        ):
+            return None
+        exact = True
+    elif initial.config.max_bond > 64:
         if wide_exact_bound(gates, device, n, initial.config.max_bond) is None:
             return None
         exact = True
@@ -232,20 +264,22 @@ def precise_forward(
         end = start
         while end < len(gates):
             gate = gates[end]
-            if (gate.name == "cx") != pair or not seen.isdisjoint(gate.wires):
+            if (gate.name == "cx") != pair:
+                break
+            if not (pair and exact) and not seen.isdisjoint(gate.wires):
                 break
             seen.update(gate.wires)
             end += 1
         layer = gates[start:end]
         if pair and exact:
-            _expand_layer(state, layer)
+            _expand_layer(state, layer, disjoint=len(seen) == 2 * len(layer))
         elif pair:
             state.apply_two_bucket([cx] * len(layer), [g.wires[0] for g in layer])
         else:
             _apply_layer(state, layer, exact=exact)
         start = end
     if exact and not (
-        n >= 128
+        n >= 64
         and device.type == "cuda"
         and _opt_in_environment_flag("FQ_MPS_WIDTH_TWO_PREFIX", "1")
         and _width_two_prefix(state)

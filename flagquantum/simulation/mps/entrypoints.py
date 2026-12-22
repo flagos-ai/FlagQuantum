@@ -132,8 +132,19 @@ def run_mps(
     mps._structural_rank = _balanced_forward(
         mps.config, mps._cap_may_bind
     ) and structural_rank_enabled(ir)
+    precision = os.getenv("FQ_MPS_PRECISE_FORWARD")
     if (
-        os.getenv("FQ_MPS_PRECISE_FORWARD") == "1"
+        (
+            precision == "1"
+            or (
+                precision == "auto"
+                and mps.n_qubits >= 64
+                and max_bond in range(2, 65)
+                and _auto_enabled(mps.device)
+                and _opt_in_environment_flag("FQ_MPS_WIDTH_TWO_PREFIX", "1")
+                and _opt_in_environment_flag("FQ_MPS_CONTROLLED_EXPANSION")
+            )
+        )
         and spatial_bucket
         and getattr(circuit_or_ir, "_inputs", None) is None
         and (
@@ -143,7 +154,7 @@ def run_mps(
     ):
         from .precise_forward import precise_forward
 
-        result = precise_forward(mps, tuple(ir))
+        result = precise_forward(mps, tuple(ir), width_two_only=precision == "auto")
         if result is not None:
             return result
     if (
