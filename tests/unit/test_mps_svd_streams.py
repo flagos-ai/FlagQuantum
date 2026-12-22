@@ -90,3 +90,34 @@ def test_repeated_projected_splits(monkeypatch: pytest.MonkeyPatch) -> None:
             expected = grad
         else:
             torch.testing.assert_close(grad, expected, atol=0, rtol=0)
+
+
+@cuda
+@pytest.mark.gpu
+@pytest.mark.parametrize("width", [64, 128])
+def test_double_forward_streams(monkeypatch: pytest.MonkeyPatch, width: int) -> None:
+    monkeypatch.setenv("FQ_MPS_SVD_STREAMS", "1")
+    monkeypatch.delenv("FQ_MPS_DOUBLE_SVD_STREAMS", raising=False)
+    solve = svd_streams._streamed_svd
+    with torch.cuda.stream(torch.cuda.Stream()):
+        x = torch.randn(13, 1, width, width, dtype=torch.complex128, device="cuda")
+        with torch.no_grad():
+            assert solve(x, "gesvd") is None
+        monkeypatch.setenv("FQ_MPS_DOUBLE_SVD_STREAMS", "1")
+        assert solve(x, "gesvd") is None
+        with torch.no_grad():
+            assert solve(x.detach().requires_grad_(), "gesvd") is None
+            with torch.inference_mode():
+                assert solve(x, "gesvd") is None
+            wide = x.new_empty((8, 1, 256, 256))
+            assert solve(wide, "gesvd") is None
+            assert solve(x[:7], "gesvd") is None
+            assert solve(x[..., :32, :32], "gesvd") is None
+            assert solve(x, "gesvdj") is None
+            expected = torch.linalg.svd(x, full_matrices=False, driver="gesvd")
+            actual = solve(x, "gesvd")
+            assert actual is not None
+            for a, b in zip(actual, expected, strict=True):
+                torch.testing.assert_close(a, b, atol=0, rtol=0)
+            monkeypatch.setenv("FQ_MPS_SVD_STREAMS", "0")
+            assert solve(x, "gesvd") is None
