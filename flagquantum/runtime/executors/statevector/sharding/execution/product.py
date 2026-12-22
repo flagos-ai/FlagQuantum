@@ -12,12 +12,66 @@ from ...forward import _ket_checkpoint_mode
 from ...kernel_dispatch import KernelDecision
 from ..communication.topology import joint_mode
 from .cache import preparation_key, recent
+from .product_policy import ProductPolicy, signature
 
 if TYPE_CHECKING:
     from ...forward_sweep import _ShardedForwardSweep
 
 
 def configure(
+    self: _ShardedForwardSweep, full_requested: bool, require_product_graph: bool
+) -> tuple[tuple[object, ...] | None, bool, tuple[object, ...] | None]:
+    cached = recent.entry
+    if not (
+        full_requested
+        and self.auto_layout
+        and not require_product_graph
+        and cached is not None
+    ):
+        return _configure(self, full_requested, require_product_graph)
+    layers = cached[1].layers
+    snapshot = layers.cut_snapshot
+    if (
+        snapshot is None
+        or snapshot.source is not self.ir
+        or not hasattr(layers, "product_policy")
+    ):
+        return _configure(self, full_requested, require_product_graph)
+    context = signature(self)
+    policy = layers.product_policy
+    if policy is not None and policy.context == context and snapshot.matches(self.ir):
+        self.chain_directions = ()
+        self.product_plan = snapshot.plan
+        self.complex_cut = snapshot.plan.complex_path
+        self.auto_layout = self.merge_layout = False
+        self.cut_vector_write = policy.vector
+        self.cut_graph = self.full_cut = True
+        self.cut_fusion = policy.fusion
+        self.pair_layers = self.bidirectional = policy.pair
+        self.product_init = policy.initialize
+        return cached[0], True, snapshot.program
+    result = _configure(self, full_requested, require_product_graph)
+    key, fast, program = result
+    if (
+        context is not None
+        and fast
+        and self.full_cut
+        and program is snapshot.program
+        and self.product_plan is snapshot.plan
+        and key == cached[0]
+        and context == signature(self)
+    ):
+        layers.product_policy = ProductPolicy(
+            context,
+            self.cut_vector_write,
+            self.cut_fusion,
+            self.pair_layers,
+            self.product_init,
+        )
+    return result
+
+
+def _configure(
     self: _ShardedForwardSweep, full_requested: bool, require_product_graph: bool
 ) -> tuple[tuple[object, ...] | None, bool, tuple[object, ...] | None]:
     self.chain_directions = ()
