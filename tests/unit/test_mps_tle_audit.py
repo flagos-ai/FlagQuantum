@@ -687,3 +687,96 @@ def test_shard_digest_binds_logical_values_and_site_metadata():
     for other in (x, y.flatten(), y.cdouble(), y + 1):
         assert base != _shard_digest({1: x, 3: other})
     assert base != _shard_digest({1: x, 2: y})
+
+
+def _exact_bridge_rows():
+    from benchmarks.mps_bridge_modes import BRIDGE
+
+    rows = _write_rows()
+    for row in rows:
+        choice = BRIDGE[row["planned_transport"]]
+        local = choice.local != "nccl"
+        row["case"]["cap"] = 32
+        row["cuquantum_mps"]["double"] = True
+        row.update(
+            controlled_expansions=5115,
+            exact_controls=True,
+            expansion_buckets=True,
+            inward_canonicalization=True,
+            canonical_center=512,
+            reference_norm2=1.0,
+            fidelity_vs_untruncated=1.0,
+            all_rank_tle_calls=112 if local else 0,
+        )
+        for metric in row["cuquantum_mps"]["metrics"].values():
+            metric["reference"] = 1.0
+        row["communication"]["p2p_by_scope"] = dict(
+            intra_node=dict(sends=2, payload_bytes=16384),
+            inter_node=dict(sends=1, payload_bytes=8192),
+        )
+        if choice.flagcx:
+            row["flagcx_rank_traffic"][1:3] = [[28, 229376, 0, 0], [0, 0, 28, 229376]]
+        for i, rank in enumerate(row["rank_ownership"]):
+            row["local_rank_transfers"][i]["calls"] = {str(i ^ 1): 28 if local else 0}
+            dst = (1, 2, None, 2)[i]
+            rank.update(
+                boundary_bytes=0,
+                boundary_messages=0,
+                sends_by_peer={} if dst is None else {str(dst): [1, 8192]},
+            )
+            remote = choice.flagcx and i in (1, 2)
+            rank["p2p"].update(
+                logical_tensor_count=int(i != 2),
+                logical_payload_bytes=8192 * int(i != 2),
+                physical_message_count=2 if i in (1, 2) else 1,
+                stream_ordered_count=2 if i in (1, 2) else 1,
+                local_exchange_bytes=8192 if local else 0,
+                local_exchange_count=int(local),
+                local_overlap_count=0,
+                remote_exchange_count=int(remote),
+                remote_exchange_bytes=8192 if remote else 0,
+                remote_overlap_count=0,
+            )
+    return rows
+
+
+def test_exact_bridge_accepts_inward_only_and_matches_frozen_inputs():
+    from benchmarks.mps_tle_audit import check_flagcx_bridge
+
+    rows = _exact_bridge_rows()
+    report = check_flagcx_bridge(rows, exact=True)
+    assert report["cap"] == 32
+    assert report["reference_dtype"] == "complex128"
+    assert report["deferred_combined_speedup"] == pytest.approx(8 / 6**0.5)
+    with pytest.raises(ValueError):
+        check_flagcx_bridge(rows)
+    with pytest.raises(ValueError):
+        check_flagcx_bridge(_write_rows(), exact=True)
+
+
+def test_exact_bridge_rejects_extra_sends_and_incomplete_expansion():
+    from copy import deepcopy
+
+    from benchmarks.mps_tle_audit import check_flagcx_bridge
+
+    source = _exact_bridge_rows()
+    changes = ("expansion", "local", "remote", "extra", "payload", "ideal", "precision")
+    for key in changes:
+        rows = deepcopy(source)
+        row = rows[6]
+        if key == "expansion":
+            row["controlled_expansions"] -= 1
+        elif key == "local":
+            row["local_rank_transfers"][2]["calls"].clear()
+        elif key == "remote":
+            row["flagcx_rank_traffic"][2][0] = 28
+        elif key == "extra":
+            row["rank_ownership"][2]["sends_by_peer"]["1"] = [1, 8192]
+        elif key == "precision":
+            del row["cuquantum_mps"]["double"]
+        elif key == "payload":
+            row["rank_ownership"][1]["sends_by_peer"]["2"] = [1, 4096]
+        else:
+            row["reference_norm2"] = 0.99
+        with pytest.raises(ValueError):
+            check_flagcx_bridge(rows, exact=True)

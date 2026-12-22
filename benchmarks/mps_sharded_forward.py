@@ -369,6 +369,7 @@ def _cuquantum_check(
     capped: Sites | None = None,
     *,
     cuq_cycle: bool = False,
+    cuq_double: bool = False,
 ) -> dict[str, Any]:
     """Compare the gathered sharded state to strict cuTensorNet outside timing."""
     try:
@@ -379,7 +380,17 @@ def _cuquantum_check(
             for w, g in gates
         ]
         evidence: dict[str, Any] = {}
-        _, other = run_cuquantum(case, operands, "gesvd", True)
+        if cuq_double:
+            if cuq_cycle or capped is None or not requires_unit_fidelity(case):
+                raise ValueError("Double reference requires a fixed exact comparison")
+            evidence["double"] = True
+            promoted = [(w, op.cdouble()) for w, op in operands]
+            _, other = run_cuquantum(case, promoted, "gesvd", True, double=True)
+            if not all(x.dtype == torch.complex128 for x in other):
+                raise ValueError("Expected complex128 cuQuantum output")
+            other = [x.to(actual[0].device) for x in other]
+        else:
+            _, other = run_cuquantum(case, operands, "gesvd", True)
         if cuq_cycle:
             if capped is None:
                 raise ValueError(
@@ -556,6 +567,7 @@ def measure(
     local_exchange: _LocalExchange | None = None,
     check_cuquantum: bool = False,
     cuq_cycle: bool = False,
+    cuq_double: bool = False,
     validation_sites: Path | None = None,
     verify_replays: bool = False,
     balanced_reference: bool = False,
@@ -567,6 +579,15 @@ def measure(
     outward_splits: bool = False,
     edge_sites: int = 0,
 ) -> dict[str, Any] | None:
+    if cuq_double and not (
+        check_cuquantum
+        and not cuq_cycle
+        and frozen_inputs
+        and balanced_reference
+        and verify_replays
+        and requires_unit_fidelity(case)
+    ):
+        raise ValueError("Double reference requires exact frozen replay validation")
     if cuq_cycle and not (
         check_cuquantum
         and frozen_inputs
@@ -920,6 +941,7 @@ def measure(
                 ref_norm,
                 capped,
                 cuq_cycle=cuq_cycle,
+                cuq_double=cuq_double,
             )
             if check_cuquantum
             else None

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import struct
 import zlib
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -120,6 +121,9 @@ def trial_gates(case: Case) -> list[Gate]:
 def sharded_gates(case: Case) -> tuple[list[Gate], dict[str, str]]:
     from benchmarks.mps_forward_parity import gate_digest
 
+    # The exact and capped exchange comparisons must replay identical gates.
+    if case.name in ("brickwork-1024-10-32-302", "brickwork-1024-10-32-303"):
+        case = replace(case, cap=16)
     if case.name == "brickwork-1024-10-16-303":
         archive = RECEIVE_SHA256
         packed = FIXTURE.with_name("mps_receive_303.zlib").read_bytes()

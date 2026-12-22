@@ -170,3 +170,39 @@ def test_secondary_exchange_snapshot_uses_sharded_archive(tmp_path, wires, cap):
     _check_cuquantum(row, case, "test")
     with pytest.raises(ValueError, match="rank-bounded"):
         _check_cuquantum(dict(row, input_archive_sha256="0" * 64), case, "test")
+
+
+def test_double_validation_promotes_frozen_operands_only(monkeypatch):
+    case = SUITE[1]
+    gates = trial_gates(case)
+    zero = torch.tensor([1, 0], dtype=torch.complex64).view(1, 2, 1)
+    sites = [zero] * case.wires
+    target = [x.cdouble() for x in sites]
+    monkeypatch.setitem(sys.modules, "cuquantum", SimpleNamespace(__version__="test"))
+    original = torch.Tensor.to
+
+    def move(tensor, device, *args, **kwargs):
+        return original(
+            tensor, "cpu" if device == "cuda:0" else device, *args, **kwargs
+        )
+
+    def solve(spec, operands, driver, check, *, double):
+        assert spec == case and double and check and driver == "gesvd"
+        for (w, operator), (wires, matrix) in zip(operands, gates, strict=True):
+            assert w == list(wires)
+            assert operator.dtype == torch.complex128
+            assert torch.equal(operator.reshape_as(matrix), matrix.cdouble())
+        return 0.0, target
+
+    monkeypatch.setattr(torch.Tensor, "to", move)
+    monkeypatch.setattr(bench, "run_cuquantum", solve)
+    args = case, gates, sites, target, 1.0, 1.0, 1.0, target
+    result = bench._cuquantum_check(*args, cuq_double=True)
+    assert result["passed"] and result["double"]
+    row = dict(cuquantum_mps=result, norm2=1.0, fidelity_vs_untruncated=1.0)
+    _check_cuquantum(row, case, "test", double=True)
+    with pytest.raises(ValueError, match="cuQuantum"):
+        _check_cuquantum(row, case, "test")
+    assert not bench._cuquantum_check(*args, cuq_double=True, cuq_cycle=True)["passed"]
+    monkeypatch.setattr(bench, "run_cuquantum", lambda *a, **kw: (0.0, sites))
+    assert not bench._cuquantum_check(*args, cuq_double=True)["passed"]

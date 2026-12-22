@@ -225,6 +225,7 @@ def main() -> None:
         raise ValueError("Requires contiguous uniform rank layout")
     cross = os.environ.get("MPS_FLAGCX_BRIDGE") == "1"
     writes = os.environ.get("MPS_FLAGCX_WRITES") == "1"
+    exact = os.environ.get("MPS_FLAGCX_EXACT") == "1"
     torch.cuda.set_device(local)
     device = torch.device("cuda", local)
     dist.init_process_group("nccl", device_id=device, timeout=timedelta(seconds=120))
@@ -236,6 +237,7 @@ def main() -> None:
             device=local,
             cross=cross,
             writes=writes,
+            exact=exact,
             frozen=frozen,
             polar=polar,
         )
@@ -247,12 +249,15 @@ def main() -> None:
         raise RuntimeError("Unexpected node mapping")
     if any(
         v["writes"] != writes
+        or v["exact"] != exact
         or v["cross"] != cross
         or v["polar"] != polar
         or v["frozen"] != frozen
         for v in hosts
     ):
         raise RuntimeError("Inconsistent exchange settings")
+    if exact and not writes:
+        raise ValueError("Exact bridge comparison requires MPS_FLAGCX_WRITES")
     if writes and not cross:
         raise ValueError("Write comparison requires MPS_FLAGCX_BRIDGE")
     if cross and (world != 2 * width or polar or not frozen):
@@ -428,6 +433,9 @@ def main() -> None:
         )
         for key in flags.split():
             os.environ["FQ_MPS_" + key] = "1"
+    if exact:
+        cases = ((1024, 10, 32, 302),)
+        os.environ["FQ_MPS_EXPANSION_BUCKETS"] = "1"
     if polar:
         cases = ((512, 10, 32, 302),)
         order = ("nccl", "pull", "push", "push", "pull", "nccl")
@@ -491,6 +499,7 @@ def main() -> None:
                         overlap=trial and mode != "scheduled",
                         check_cuquantum=trial,
                         verify_replays=writes,
+                        cuq_double=exact,
                         balanced_reference=True,
                         frozen_inputs=frozen,
                         stagger_cuts=True,

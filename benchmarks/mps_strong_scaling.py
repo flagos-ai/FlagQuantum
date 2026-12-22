@@ -113,10 +113,13 @@ def _expected_sends(
     return sends, boundary
 
 
-def _check_cuquantum(row: Row, case: Case, version: str) -> None:
+def _check_cuquantum(
+    row: Row, case: Case, version: str, *, double: bool = False
+) -> None:
     report = row["cuquantum_mps"]
     if (
         not version
+        or report.get("double", False) is not double
         or report.get("version") != version
         or report.get("passed") is not True
         or "error" in report

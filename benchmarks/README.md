@@ -1078,6 +1078,19 @@ are computed outside the timer and add a device-to-host copy between
 iterations. Compare modes within the same run. The six- and eight-block
 legacy formats cover only final-state validation.
 
+To run the eight-mode comparison at bond cap 32 set
+`MPS_FLAGCX_EXACT=1` alongside `MPS_FLAGCX_WRITES=1` on both hosts.
+Pass `exact=True` to `check_flagcx_bridge` for this separate result file.
+The same archived depth-ten inputs have at most five CX gates per cut.
+All 5115 CX gates can therefore expand without exchanging site tensors.
+Each cut carries a single 8192-byte complex64 matrix toward site 512
+during final canonicalization. The receiving endpoint may send nothing.
+The exact trial checks each output against the ideal state, a capped CPU
+reference and an untimed complex128 NetworkState GESVD solve using the
+promoted complex64 gate values. This higher-precision reference is for
+accuracy only. It is ineligible for the complex64 speed comparison.
+Compare transport modes within one cap and reference precision.
+
 Use the same audit command. A speedup above one favors the candidate.
 `deferred_combined_speedup` compares the combined path to all NCCL.
 `deferred_flagcx_incremental_speedup` holds local deferred writes fixed.

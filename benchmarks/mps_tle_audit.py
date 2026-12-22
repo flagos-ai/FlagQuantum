@@ -100,9 +100,13 @@ def _traffic(
     count = [0] * w
     local_receives = [0] * w
     traffic = [[0, 0], [0, 0]]
-    if polar:
-        _require(b["canonical_center"] == 256)
-        center = next(i for i, r in enumerate(ranks) if 256 in r["sites"])
+    # At cap 32 every cut in the frozen depth-ten circuit can expand
+    # exactly. Only the final inward sweep crosses ownership boundaries.
+    inward = polar or (writes and b["case"]["cap"] == 32)
+    if inward:
+        site = b["case"]["wires"] // 2
+        _require(b["canonical_center"] == site)
+        center = next(i for i, r in enumerate(ranks) if site in r["sites"])
     for i, r in enumerate(ranks):
         _require(
             (r["rank"], r["node_rank"], r["local_rank"]) == (i, i // width, i % width)
@@ -114,7 +118,7 @@ def _traffic(
         )
         _require(r["sites"])
         sends = r["sends_by_peer"]
-        if polar:
+        if inward:
             # A single width-32 complex64 transfer per cut, toward the center.
             dst = i + 1 if i < center else i - 1
             expected = {} if i == center else {str(dst): [1, 8192]}
@@ -147,7 +151,7 @@ def _traffic(
         )
         _require(
             type(submitted) is int
-            and 0 <= submitted <= (local_receives[i] if overlap and not polar else 0)
+            and 0 <= submitted <= (local_receives[i] if overlap and not inward else 0)
         )
         _require(p["physical_message_count"] == p["stream_ordered_count"] == count[i])
         _require(
@@ -157,11 +161,12 @@ def _traffic(
     if writes:
         for i, item in enumerate(b["local_rank_transfers"]):
             expected_calls = {}
-            for peer, (sent, _) in ranks[i]["sends_by_peer"].items():
-                j = int(peer)
+            for j in (i - 1, i + 1):
                 if i // width == j // width:
-                    received = ranks[j]["sends_by_peer"][str(i)][0]
-                    expected_calls[peer] = (sent + received) * (n + 1) if hybrid else 0
+                    sent = ranks[i]["sends_by_peer"].get(str(j), (0, 0))[0]
+                    received = ranks[j]["sends_by_peer"].get(str(i), (0, 0))[0]
+                    calls = (sent + received) * (n + 1)
+                    expected_calls[str(j)] = calls if hybrid else 0
             _require(
                 item["protocol"] == BRIDGE[mode].local
                 and item["calls"] == expected_calls
@@ -172,7 +177,7 @@ def _traffic(
         _require(w == 2 * width and b["flagcx_probe_steps"] == 32 and traffic[1][0] > 0)
         if BRIDGE[mode].flagcx:
             for src, dst in ((width - 1, width), (width, width - 1)):
-                sent, payload = ranks[src]["sends_by_peer"][str(dst)]
+                sent, payload = ranks[src]["sends_by_peer"].get(str(dst), (0, 0))
                 remote[src][:2] = [sent, payload]
                 remote[dst][2:] = [sent, payload]
         expected = [[v * (1 + n) for v in item] for item in remote]
@@ -311,12 +316,15 @@ def polar_speedups(
     return {"blocks": blocks, "speedup_vs_nccl": comparisons}
 
 
-def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def check_flagcx_bridge(
+    rows: list[dict[str, Any]], *, exact: bool = False
+) -> dict[str, Any]:
     """Verify both seeds and compare latency, tails and total slowest-rank time."""
     from statistics import geometric_mean
 
     _require(len(rows) in (6, 8, 16))
-    _receive(rows, bridge=True)
+    _require(type(exact) is bool and (not exact or len(rows) == 16))
+    _receive(rows, bridge=True, exact=exact)
     blocks = _latency_blocks(rows)
 
     def effects(key: str) -> dict[str, float]:
@@ -353,6 +361,8 @@ def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
     return dict(
         blocks=blocks,
+        cap=rows[0]["case"]["cap"],
+        reference_dtype="complex128" if exact else "complex64",
         **effects("median_ms"),
         p90=effects("p90_ms"),
         worst=effects("max_ms"),
@@ -361,7 +371,9 @@ def check_flagcx_bridge(rows: list[dict[str, Any]]) -> dict[str, Any]:
     )
 
 
-def _receive(rows: list[dict[str, Any]], *, bridge: bool) -> list[int]:
+def _receive(
+    rows: list[dict[str, Any]], *, bridge: bool, exact: bool = False
+) -> list[int]:
     from dataclasses import asdict
 
     from benchmarks.mps_frozen_inputs import audit_sharded_inputs
@@ -376,11 +388,21 @@ def _receive(rows: list[dict[str, Any]], *, bridge: bool) -> list[int]:
     _require(len(rows) == 6 or (bridge and len(rows) in (8, 16)))
     version = rows[0]["cuquantum_mps"]["version"]
     for i, row in enumerate(rows):
-        case = Case("brickwork", 1024, 10, 16, 302 + i // (len(rows) // 2))
+        seed = 302 + i // (len(rows) // 2)
+        case = Case("brickwork", 1024, 10, 32 if exact else 16, seed)
         _require(row["case"] == asdict(case))
         gates = audit_sharded_inputs(case, row, rows[0], same_case=False)
         _require(not bridge or gates is not None)
-        _check_cuquantum(row, case, version)
+        if exact:
+            _require(
+                row["exact_controls"] is True
+                and row["expansion_buckets"] is True
+                and row["inward_canonicalization"] is True
+                and row["controlled_expansions"] == 5115
+                and abs(row["reference_norm2"] - 1) <= 1e-4
+                and all(rank["boundary_bytes"] == 0 for rank in row["rank_ownership"])
+            )
+        _check_cuquantum(row, case, version, double=exact)
         _check_balanced_reference(row, case)
         _check_packed_reports(row, row["world_size"], True)
         _check_schedule(row, True)
