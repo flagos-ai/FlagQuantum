@@ -635,3 +635,36 @@ def test_half_shard_policy(monkeypatch: pytest.MonkeyPatch, sites: int) -> None:
         monkeypatch.setenv(key, "0")
         assert not half(sites, 64)
         monkeypatch.setenv(key, "1")
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@torch.no_grad()
+def test_local_capped_projection(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(wide_projection, "_auto_enabled", lambda device: True)
+    monkeypatch.delenv("FQ_MPS_LOCAL_PROJECTION_32", raising=False)
+    x = _random()[:, :, :64, :64].cuda()
+    cfg = MPSConfig(max_bond=32)
+    solve = wide_projection.try_wide_projection
+    assert solve(x, cfg, "gesvd") is None
+    monkeypatch.setenv("FQ_MPS_LOCAL_PROJECTION_32", "1")
+    assert solve(x[:1], cfg, "gesvd") is None
+    assert solve(x[0], cfg, "gesvd") is None
+    assert solve(x, MPSConfig(max_bond=64), "gesvd") is None
+    assert solve(x, cfg, "gesvdj") is None
+    assert solve(x, MPSConfig(max_bond=32, cutoff=1e-5), "gesvd") is None
+    assert solve(x.cdouble(), cfg, "gesvd") is None
+    with torch.enable_grad():
+        assert solve(x, cfg, "gesvd") is None
+    with torch.inference_mode():
+        assert solve(x, cfg, "gesvd") is None
+    result = solve(x, cfg, "gesvd")
+    assert result is not None
+    left, right, _ = result
+    u, s, vh = torch.linalg.svd(x.cpu().cdouble(), full_matrices=False)
+    expected = (u[..., :32] * s[..., :32].unsqueeze(-2)) @ vh[..., :32, :]
+    torch.testing.assert_close(
+        left.cpu().cdouble() @ right.cpu().cdouble(), expected, rtol=2e-6, atol=2e-6
+    )
+    x[1].zero_()
+    x[1, 0].diagonal()[:33] = 1
+    assert solve(x, cfg, "gesvd") is None

@@ -560,7 +560,7 @@ def _split_pair_matrix_bucket(
     pair = None
     if balanced:
         driver = svd_driver or config.svd_driver
-        if config.max_bond == 64 or (sharded and config.max_bond == 32):
+        if config.max_bond in (32, 64):
             pair = try_wide_projection(matrices, config, driver, sharded=sharded)
         if pair is None:
             pair = _try_bucket_jacobi(matrices, config, driver, sharded=sharded)

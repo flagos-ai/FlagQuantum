@@ -531,7 +531,14 @@ def try_wide_projection(
     if not config.allow_wide_projection or config.limit_shard_projection:
         return None
     cap = config.max_bond
-    if sharded and matrix.shape[-2:] == (64, 64):
+    if matrix.shape[-2:] == (64, 64):
+        if not sharded and not (
+            cap == 32
+            and matrix.ndim == 4
+            and matrix.shape[0] >= 2
+            and _opt_in_environment_flag("FQ_MPS_LOCAL_PROJECTION_32")
+        ):
+            return None
         if cap not in (32, 64):
             return None
     elif cap != 64 or matrix.shape[-2:] not in _SHAPES:
