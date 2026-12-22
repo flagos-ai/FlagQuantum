@@ -50,6 +50,9 @@ class LayerCache:
     window_sectors: tuple[int, int] | None = None
     cut_destination: torch.Tensor | None = None
     cut_replays: int = 0
+    cut_origin: (
+        tuple[CUDAGraphReplay, torch.Tensor, torch.cuda.Stream, torch.cuda.Event] | None
+    ) = None
     factor_graph: CUDAGraphReplay | None = None
     origin_scratch: tuple[torch.Tensor, torch.Tensor] | None = None
     factor_warmed: bool = False
