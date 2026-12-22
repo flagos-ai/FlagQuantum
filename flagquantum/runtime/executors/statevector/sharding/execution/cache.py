@@ -11,10 +11,12 @@ from typing import TYPE_CHECKING
 import torch
 
 from flagquantum.compute.local.pytorch import (
-    cuda_current_stream,
-    cuda_stream_is_capturing,
+    cuda_current_stream as cuda_current_stream,
 )
-from flagquantum.core.runtime_config import get_runtime_config
+from flagquantum.compute.local.pytorch import (
+    cuda_stream_is_capturing as cuda_stream_is_capturing,
+)
+from flagquantum.core.runtime_config import get_runtime_config as get_runtime_config
 
 from ...environment import get_bool
 

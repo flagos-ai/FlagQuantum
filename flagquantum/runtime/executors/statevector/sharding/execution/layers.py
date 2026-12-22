@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from ...forward_sweep import _ShardedForwardSweep
     from ..planning.partition import Partition
     from .auto_cut import ProductSnapshot, Runs
+    from .product_policy import ProductPolicy
     from .replay import Replay
 
 
@@ -42,6 +43,7 @@ class LayerCache:
         default_factory=dict
     )
     partitions: dict[tuple[int, int], Partition] = field(default_factory=dict)
+    product_policy: ProductPolicy | None = None
     cut_snapshot: ProductSnapshot | None = None
     paired_stages: tuple[tuple[int, int, int, int, int], ...] | None = None
     cut_runs: Runs | None = None
