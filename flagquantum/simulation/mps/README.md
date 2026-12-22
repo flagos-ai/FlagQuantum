@@ -638,3 +638,12 @@ input buffers. The executor copies the output sites, checks every
 diagnostic and commits the run only if every split passes. A rejected
 run returns to the ordinary per-gate path. An unsupported shape, a full
 cache or a nondefault stream retains eager grouped execution.
+
+### Double-precision forward SVD streams
+
+Set `FQ_MPS_DOUBLE_SVD_STREAMS=1` together with `FQ_MPS_SVD_STREAMS=1`
+to run independent complex128 CUDA `gesvd` calls concurrently. This local
+path requires `torch.no_grad()` outside inference mode, batch size one, and
+at least eight independent square matrices of order 64 or 128. It keeps
+the same solver and precision. Concurrent solves may increase peak GPU
+memory. Sharded execution and gradient tracking remain unchanged.

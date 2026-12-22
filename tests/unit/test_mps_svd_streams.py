@@ -189,3 +189,30 @@ def test_shard_solver_failure_drains_and_retries(
             torch.testing.assert_close(value, reference, atol=0, rtol=0)
     finally:
         factorization.reset_mps_svd_fallback_stats()
+
+
+@cuda
+@pytest.mark.gpu
+@pytest.mark.parametrize("width", [64, 128])
+def test_double_forward_streams(monkeypatch, width):
+    monkeypatch.setenv("FQ_MPS_SVD_STREAMS", "1")
+    monkeypatch.delenv("FQ_MPS_DOUBLE_SVD_STREAMS", raising=False)
+    solve = svd_streams._streamed_svd
+    with torch.cuda.stream(torch.cuda.Stream()):
+        x = torch.randn(13, 1, width, width, dtype=torch.complex128, device="cuda")
+        with torch.no_grad():
+            assert solve(x, "gesvd") is None
+        monkeypatch.setenv("FQ_MPS_DOUBLE_SVD_STREAMS", "1")
+        assert solve(x, "gesvd") is None
+        with torch.no_grad():
+            assert solve(x, "gesvd", shard_streams=True) is None
+            assert solve(x[:7], "gesvd") is None
+            assert solve(x[..., :32, :32], "gesvd") is None
+            assert solve(x, "gesvdj") is None
+            expected = torch.linalg.svd(x, full_matrices=False, driver="gesvd")
+            actual = solve(x, "gesvd")
+            assert actual is not None
+            for a, b in zip(actual, expected, strict=True):
+                torch.testing.assert_close(a, b, atol=0, rtol=0)
+            monkeypatch.setenv("FQ_MPS_SVD_STREAMS", "0")
+            assert solve(x, "gesvd") is None

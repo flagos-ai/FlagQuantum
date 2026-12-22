@@ -48,8 +48,17 @@ def _streamed_svd(
         or matrix.requires_grad
         or torch.is_inference_mode_enabled()
         or not matrix.is_cuda
-        or matrix.dtype != torch.complex64
         or matrix.ndim != 4
+        or (
+            matrix.dtype != torch.complex64
+            and not (
+                matrix.dtype == torch.complex128
+                and not shard_streams
+                and not torch.is_grad_enabled()
+                and matrix.shape[-1] in (64, 128)
+                and _opt_in_environment_flag("FQ_MPS_DOUBLE_SVD_STREAMS")
+            )
+        )
         or matrix.shape[0] < (2 if small_group else 8)
         or matrix.shape[1] != 1
         or matrix.shape[-2] != matrix.shape[-1]
