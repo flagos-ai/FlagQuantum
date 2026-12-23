@@ -549,7 +549,7 @@ def write_product(
             world,
             paths,
             slot is not None,
-            compact,
+            compact and not fp64,
             fp64=fp64,
         )
 
