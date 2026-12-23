@@ -94,9 +94,9 @@ def _rank_local_end(sweep: Any, paired: bool) -> bool:
 
 
 def execute_product(sweep: Any) -> tuple[int, int]:
-    from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
-        _factors,
-        _local_product,
+    from flagquantum.simulation.statevector.triton.sharding_execution import (
+        chain_factors,
+        local_product,
         write_product,
     )
 
@@ -154,11 +154,11 @@ def execute_product(sweep: Any) -> tuple[int, int]:
     elif (
         getattr(sweep, "pair_layers", False) and not plan.tail and not plan.complex_path
     ):
-        from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (
-            schedule,
+        from flagquantum.simulation.statevector.triton.sharding_execution import (
+            schedule_layer_pairs,
         )
 
-        stages = schedule(
+        stages = schedule_layer_pairs(
             runs, m, n, plan.paths, getattr(sweep, "bidirectional", False)
         )
     sectors = getattr(layers, "window_sectors", None)
@@ -170,7 +170,7 @@ def execute_product(sweep: Any) -> tuple[int, int]:
 
     def compute() -> torch.Tensor:
         if local_end:
-            return _local_product(
+            return local_product(
                 runs,
                 stages,
                 matrices,
@@ -185,7 +185,7 @@ def execute_product(sweep: Any) -> tuple[int, int]:
                 streaming=getattr(sweep, "streaming_store", True),
                 wide=getattr(sweep, "wide_rotations", True),
             )
-        factors = _factors(runs, matrices, plan.paths, m, n, stages)
+        factors = chain_factors(runs, matrices, plan.paths, m, n, stages)
         if full:
             write_product(
                 factors,
@@ -270,11 +270,11 @@ def execute_product(sweep: Any) -> tuple[int, int]:
     if stages is not None:
         scratch += (m + n) * plan.paths
         if local_end and plan.paths == 4 and getattr(sweep, "wide_rotations", True):
-            from flagquantum.simulation.kernels.triton.statevector.sharding.chain_boundary import (
-                eligible,
+            from flagquantum.simulation.statevector.triton.sharding_execution import (
+                chain_boundary_eligible,
             )
 
-            if eligible(stages, plan.paths, m, n, world):
+            if chain_boundary_eligible(stages, plan.paths, m, n, world):
                 # Two factor launches followed by the rank-local outer product.
                 return 3, scratch * 4
         initial = 1 if local_end else 2

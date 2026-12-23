@@ -359,8 +359,8 @@ class ResidentCutExecutor:
 
     def _capture_destinations(self, layers: LayerCache) -> _DestinationBindings | None:
         from flagquantum.compute.local.pytorch import capture_cuda_graph
-        from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
-            _local_product,
+        from flagquantum.simulation.statevector.triton.sharding_execution import (
+            local_product,
         )
 
         snapshot = layers.cut_snapshot
@@ -378,7 +378,7 @@ class ResidentCutExecutor:
             slot = torch.empty_like(layers.cut_destination)
 
             def compute(slot: torch.Tensor = slot) -> torch.Tensor:
-                return _local_product(
+                return local_product(
                     runs,
                     layers.paired_stages,
                     matrices,
@@ -630,9 +630,9 @@ class ResidentCutExecutor:
         self, count: int, layers: LayerCache, output: torch.Tensor
     ) -> None:
         from flagquantum.compute.local.pytorch import capture_cuda_graph
-        from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
-            _factors,
-            _local_product,
+        from flagquantum.simulation.statevector.triton.sharding_execution import (
+            chain_factors,
+            local_product,
             write_product,
         )
 
@@ -654,7 +654,7 @@ class ResidentCutExecutor:
                 if i:
                     slot.add_(stride)
                 if getattr(layers, "local_end", False):
-                    factors = _local_product(
+                    factors = local_product(
                         runs,
                         layers.paired_stages,
                         matrices,
@@ -669,7 +669,7 @@ class ResidentCutExecutor:
                         wide=self._wide_rotations,
                     )
                     continue
-                factors = _factors(
+                factors = chain_factors(
                     runs,
                     matrices,
                     plan.paths,

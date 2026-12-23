@@ -1315,6 +1315,7 @@ def _explicit_layout_sweep(swaps, persistent_plan):
         rank=0,
         world_size=16,
         local_world_size=8,
+        dtype=torch.complex64,
         plan=SimpleNamespace(rank_address_bits=4),
         process_group=None,
         layout_send_buffer=torch.zeros_like(amplitudes),

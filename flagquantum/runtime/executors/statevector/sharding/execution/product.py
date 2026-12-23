@@ -211,9 +211,11 @@ def allocate(self: _ShardedForwardSweep) -> None:
 
 def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
     if not self.product_plan:
-        from flagquantum.simulation.kernels.triton.statevector.sharding import chain_cut
+        from flagquantum.simulation.statevector.triton.sharding_execution import (
+            execute_chain,
+        )
 
-        return chain_cut.execute(self)
+        return execute_chain(self)
 
     layers = self.layers
     saved = layers.cut_accounting
