@@ -1,8 +1,7 @@
 """Safety boundaries for reusing product-cut factors across sweeps."""
 
 import sys
-from types import ModuleType
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import pytest
 import torch
@@ -194,7 +193,6 @@ def test_cached_writer_records_capture_refusal_and_falls_back(monkeypatch):
 
     def refuse(device, inputs, execute, *, warmed):
         captured.append((device, inputs, execute, warmed))
-        return None
 
     monkeypatch.setattr(product_graph, "cuda_stream_is_capturing", lambda _: False)
     monkeypatch.setattr(

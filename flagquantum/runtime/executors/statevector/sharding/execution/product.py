@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 
@@ -23,6 +23,8 @@ from .cache import preparation_key, recent
 from .product_policy import ProductPolicy, signature
 
 if TYPE_CHECKING:
+    from flagquantum.compute.local.pytorch import CUDAGraphReplay
+
     from ...forward_sweep import _ShardedForwardSweep
 
 
@@ -271,7 +273,9 @@ def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
         state = self.shard_state.amplitudes
         assert state.shape == (1, (1 << self.ir.n_wires) // self.world_size)
         assert state.is_contiguous()
-        self.cut_runs = layers.cut_runs
+        cut_runs = layers.cut_runs
+        assert cut_runs is not None
+        self.cut_runs = cut_runs
         if cached_writer:
             factor_output = getattr(layers, "factor_output", None)
             assert factor_output is not None
@@ -288,8 +292,9 @@ def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
                     saved[2],
                 )
         else:
+            replay_runner = cast("CUDAGraphReplay", saved[0])
             product_graph._replay_full(
-                layers, saved[0], layers.cut_destination, state
+                layers, replay_runner, layers.cut_destination, state
             )
             launches = saved[1]
         layers.cut_replays += 1
