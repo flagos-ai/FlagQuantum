@@ -103,24 +103,24 @@ def routes(sweep: _ShardedForwardSweep) -> dict[int, KernelDecision]:
 
 def try_matrix(
     sweep: _ShardedForwardSweep,
-    wires: tuple[int, ...],
+    qubits: tuple[int, ...],
     matrix: torch.Tensor,
     gate_count: int = 1,
     *,
     diagonal: bool = False,
 ) -> bool:
-    """Route a fully rank-local one- or two-wire FP64 matrix through Triton."""
+    """Route a fully rank-local one- or two-qubit FP64 matrix through Triton."""
 
     if (
         sweep.dtype != torch.complex128
         or not sweep._fp64_routes
-        or len(wires) not in (1, 2)
-        or any(wire in sweep.plan.sharded_qubits for wire in wires)
+        or len(qubits) not in (1, 2)
+        or any(qubit in sweep.plan.sharded_qubits for qubit in qubits)
     ):
         return False
     state = sweep.shard_state.amplitudes
     local_bits = sweep.plan.n_qubits - len(sweep.plan.sharded_qubits)
-    bits = tuple(local_bits - 1 - wire for wire in wires)
+    bits = tuple(local_bits - 1 - qubit for qubit in qubits)
     updated = apply_local(
         state,
         matrix,
