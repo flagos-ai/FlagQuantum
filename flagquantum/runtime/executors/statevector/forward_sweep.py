@@ -160,6 +160,7 @@ class _ShardedForwardSweep:
         self.wire_layout = wire_layout
         self.preferred_local_wires = preferred_local_wires
         self.persistent_wire_layout = bool(persistent_wire_layout)
+        self.require_product_graph = require_product_graph
 
         full_requested = get_bool(
             "FQ_STATEVECTOR_CUT_FULL_GRAPH", DEFAULT_CUT_FULL_GRAPH
@@ -235,6 +236,9 @@ class _ShardedForwardSweep:
         key, fast_cut, checked_program = product.configure(
             self, full_requested, require_product_graph
         )
+        factors = get_bool("FQ_STATEVECTOR_CUT_CACHE_FACTORS", False)
+        eligible = self.cut_graph and self.full_cut and not require_product_graph
+        self.factor_cache_enabled = bool(eligible and factors)
         cached_entry = recent.entry if key is not None else None
         if cached_entry is not None and cached_entry[0] == key:
             prepared = cached_entry[1]

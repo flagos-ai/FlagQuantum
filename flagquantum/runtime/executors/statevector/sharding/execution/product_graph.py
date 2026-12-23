@@ -15,6 +15,21 @@ from flagquantum.compute.local.pytorch import (
     cuda_stream_is_capturing,
 )
 
+from ...environment import get_bool
+
+
+def _cache_factors(sweep: Any) -> bool:
+    """Reuse circuit factors only for immutable, fully captured programs."""
+    prepared = getattr(sweep, "factor_cache_enabled", None)
+    if prepared is not None:
+        return bool(prepared)
+    return bool(
+        getattr(sweep, "cut_graph", False)
+        and getattr(sweep, "full_cut", False)
+        and not getattr(sweep, "require_product_graph", False)
+        and get_bool("FQ_STATEVECTOR_CUT_CACHE_FACTORS", False)
+    )
+
 
 def _replay_to(
     runner: CUDAGraphReplay | None,
@@ -93,6 +108,98 @@ def _rank_local_end(sweep: Any, paired: bool) -> bool:
     )
 
 
+def _write_cached_product(sweep: Any, storage: torch.Tensor) -> torch.Tensor:
+    """Write a reusable factor tensor into the current sweep's output shard."""
+    from flagquantum.simulation.statevector.triton.sharding_execution import (
+        write_product,
+    )
+
+    plan = sweep.product_plan
+    m = 1 << plan.split
+    n = 1 << (sweep.ir.n_wires - plan.split)
+    world = sweep.world_size
+    layers = sweep.layers
+    slot = layers.cut_destination
+    vector = getattr(sweep, "cut_vector_write", True)
+    if getattr(layers, "local_end", False):
+        write_product(
+            storage,
+            None,
+            0,
+            m,
+            n // world,
+            1,
+            plan.paths,
+            vector,
+            slot,
+            compact=True,
+            streaming=getattr(sweep, "streaming_store", True),
+        )
+        return storage
+
+    write_product(
+        storage,
+        None,
+        sweep.rank,
+        m,
+        n,
+        world,
+        plan.paths,
+        vector,
+        slot,
+        plan.tail,
+        getattr(sweep, "packed_complex", False),
+        getattr(sweep, "compact_columns", False),
+        getattr(layers, "window_sectors", None),
+    )
+    return storage
+
+
+def _cached_writer_launches(sweep: Any) -> int:
+    """Count launches in a cached writer replay, excluding factor construction."""
+    layers = sweep.layers
+    local_end = getattr(layers, "local_end", False)
+    compact = getattr(sweep, "compact_columns", False) or local_end
+    plan = sweep.product_plan
+    gather = int(compact and not plan.tail and sweep.world_size > 1 and not local_end)
+    return 1 + gather
+
+
+def _replay_cached_product(
+    sweep: Any,
+    storage: torch.Tensor,
+    state: torch.Tensor,
+) -> int:
+    """Replay only the rank-local writer while retaining immutable factors."""
+    layers = sweep.layers
+    slot = layers.cut_destination
+    assert slot is not None
+    runner = getattr(layers, "cut_writer_graph", None)
+    if runner is None and not getattr(layers, "cut_writer_capture_attempted", False):
+        if cuda_stream_is_capturing(state.device):
+            _write_cached_product(sweep, storage)
+            return _cached_writer_launches(sweep)
+        from flagquantum.compute.local.pytorch import capture_cuda_graph
+
+        layers.cut_writer_capture_attempted = True
+
+        def write_only() -> torch.Tensor:
+            return _write_cached_product(sweep, storage)
+
+        runner = capture_cuda_graph(
+            state.device,
+            (storage, slot),
+            write_only,
+            warmed=True,
+        )
+        layers.cut_writer_graph = runner
+    if runner is not None:
+        _replay_full(layers, runner, slot, state)
+    else:
+        _write_cached_product(sweep, storage)
+    return _cached_writer_launches(sweep)
+
+
 def execute_product(sweep: Any) -> tuple[int, int]:
     from flagquantum.simulation.statevector.triton.sharding_execution import (
         chain_factors,
@@ -146,8 +253,10 @@ def execute_product(sweep: Any) -> tuple[int, int]:
             )
         slot = layers.cut_destination
 
+    cache_factors = _cache_factors(sweep)
+    reused_storage = getattr(layers, "factor_output", None) if cache_factors else None
     stages = None
-    if getattr(layers, "factor_graph", None) is not None:
+    if getattr(layers, "factor_graph", None) is not None or reused_storage is not None:
         # Replay uses the exact schedule that was captured on this layer cache.
         # None also records a rejected schedule, so skip re-planning that case.
         stages = layers.paired_stages
@@ -167,6 +276,7 @@ def execute_product(sweep: Any) -> tuple[int, int]:
     compact = compact or local_end
     layers.local_end = local_end
     scratch = None
+    cached_launches = None
 
     def compute() -> torch.Tensor:
         if local_end:
@@ -205,7 +315,7 @@ def execute_product(sweep: Any) -> tuple[int, int]:
         return factors
 
     runner = None
-    if getattr(sweep, "cut_graph", False):
+    if reused_storage is None and getattr(sweep, "cut_graph", False):
         from flagquantum.compute.local.pytorch import capture_cuda_graph
 
         if not layers.factor_capture_attempted and getattr(
@@ -237,11 +347,17 @@ def execute_product(sweep: Any) -> tuple[int, int]:
         layers.factor_warmed = True
     if full:
         assert slot is not None
-        if runner is None:
+        if reused_storage is not None:
+            cached_launches = _replay_cached_product(sweep, reused_storage, state)
+        elif runner is None:
             slot.fill_(state.data_ptr())
-            compute()
+            storage = compute()
+            if cache_factors:
+                layers.factor_output = storage
         else:
             _replay_full(layers, runner, slot, state)
+            if cache_factors:
+                layers.factor_output = runner.output
             layers.cut_replays += 1
         scratch = (
             (m + n) * plan.paths * (2 if plan.complex_path else 1)
@@ -276,14 +392,24 @@ def execute_product(sweep: Any) -> tuple[int, int]:
 
             if chain_boundary_eligible(stages, plan.paths, m, n, world):
                 # Two factor launches followed by the rank-local outer product.
-                return 3, scratch * 4
+                return (
+                    cached_launches if cached_launches is not None else 3,
+                    scratch * 4,
+                )
         initial = 1 if local_end else 2
         return (
-            initial + 2 * (len(stages) - 1) + 1 + 1 + gather,
+            (
+                cached_launches
+                if cached_launches is not None
+                else initial + 2 * (len(stages) - 1) + 1 + 1 + gather
+            ),
             scratch * matrices.element_size(),
         )
     if any(width > 1 and step[3] == "cx" for step, width in runs):
         scratch += max(m, n) * plan.paths
     if runner is not None and not full:
         scratch += storage.numel()
-    return len(runs) + 1 + gather, scratch * matrices.element_size()
+    return (
+        cached_launches if cached_launches is not None else len(runs) + 1 + gather,
+        scratch * matrices.element_size(),
+    )
