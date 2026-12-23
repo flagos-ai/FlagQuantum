@@ -300,7 +300,8 @@ def _is_sharded_control_cx_noop(sweep: _ShardedForwardSweep, index: int) -> bool
     if control not in sharded or target in sharded:
         return False
     rank_shift = len(sharded) - sharded.index(control) - 1
-    return ((rank >> rank_shift) & 1) == 0
+    owns_control_zero: bool = ((rank >> rank_shift) & 1) == 0
+    return owns_control_zero
 
 
 def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:

@@ -164,8 +164,12 @@ class _ShardedForwardSweep:
         self.persistent_wire_layout = bool(persistent_wire_layout)
 
         full_requested = get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", False)
-        cached = cached_ir(circuit_or_ir)
-        self.ir = cached if cached is not None else ensure_circuit_ir(circuit_or_ir)
+        cached_structure = cached_ir(circuit_or_ir)
+        self.ir = (
+            cached_structure
+            if cached_structure is not None
+            else ensure_circuit_ir(circuit_or_ir)
+        )
         self.world_size = (
             dist.get_world_size(self.process_group) if dist.is_initialized() else 1
         )
@@ -231,9 +235,9 @@ class _ShardedForwardSweep:
         key, fast_cut, checked_program = product.configure(
             self, full_requested, require_product_graph
         )
-        cached = recent.entry if key is not None else None
-        if cached is not None and cached[0] == key:
-            prepared = cached[1]
+        cached_entry = recent.entry if key is not None else None
+        if cached_entry is not None and cached_entry[0] == key:
+            prepared = cached_entry[1]
             self.ir = prepared.ir
             self.logical_to_physical = prepared.mapping
             self.persistent_plan = prepared.layout

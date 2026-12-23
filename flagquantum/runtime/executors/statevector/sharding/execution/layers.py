@@ -266,7 +266,7 @@ def try_shard_layers(sweep: _ShardedForwardSweep, index: int) -> int | None:
     plans = sweep.layers.plans
     if key not in plans:
         plans[key] = _compile_layer(sweep, index, offline)
-    plan = plans[key]
+    plan: LayerPlan | None = plans[key]
     if plan is None:
         return None
     state = sweep.shard_state.amplitudes

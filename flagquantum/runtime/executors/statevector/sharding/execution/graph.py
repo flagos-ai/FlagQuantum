@@ -126,7 +126,7 @@ def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None
         scope.release()
     graph: ShardGraph | Regions | None = None
     if not fresh and sweep.auto_layout and plan is not None and plan.rank == sweep.rank:
-        if scope is not None and scope.owner is plan:
+        if plan is not None and scope is not None and scope.owner is plan:
             graph = plan.graph
         elif scope is None:
             graph = plan.regions

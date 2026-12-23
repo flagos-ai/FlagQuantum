@@ -389,7 +389,7 @@ def try_partition(sweep: _ShardedForwardSweep, index: int) -> int | None:
     cache = sweep.layers.partitions
     if key not in cache:
         cache[key] = _compile(sweep, index)
-    plan = cache[key]
+    plan: Partition = cache[key]
     sweep.partition_end = plan.stop
     if not plan.tiles:
         return None
