@@ -695,6 +695,36 @@ def _wide_complex128_tile(
     return None
 
 
+def _complex128_layout_tile(
+    rows: int,
+    columns: int,
+    reduction: int,
+    dtype: torch.dtype,
+    right_column_layout: tuple[int, ...],
+) -> tuple[int, int, int] | None:
+    """Select measured FP64 tiles for large, scattered direct-layout products."""
+    if (
+        dtype != torch.complex128
+        or rows * columns < 2**28
+        or columns % 32 != 0
+    ):
+        return None
+    if reduction == 16 and rows == 16:
+        # More physical address sectors benefit from a longer single-warp tile.
+        tile_n = (
+            64
+            if len(right_column_layout) >= 8 and columns % 64 == 0
+            else 32
+        )
+        return 16, tile_n, 1
+    if reduction == 16 and rows >= 32 and rows % 32 == 0:
+        # A 32x32 FP64 tile already fills one warp's useful register budget.
+        return 32, 32, 1
+    if reduction == 8 and rows == 8 and columns % 64 == 0:
+        return 8, 64, 1
+    return None
+
+
 def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     """Specialize inference pairs while retaining BMM autograd."""
     batch, rows, k = left.shape
@@ -848,8 +878,32 @@ def tn_matmul_layout(
         right_column_layout,
     ) = descriptors
     out = torch.empty((1, rows, columns), dtype=left.dtype, device=left.device)
+    layout_tile = _complex128_layout_tile(
+        rows,
+        columns,
+        reduction,
+        left.dtype,
+        right_column_layout,
+    )
     wide = _wide_complex128_tile(rows, columns, reduction, left.dtype)
-    if wide is not None:
+    if layout_tile is not None:
+        tile_m, tile_n, num_warps = layout_tile
+        _interleaved_layout_product[(rows * columns // (tile_m * tile_n),)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(out),
+            columns,
+            reduction,
+            left_row_layout,
+            left_reduction_layout,
+            right_reduction_layout,
+            right_column_layout,
+            reduction,
+            tile_m,
+            tile_n,
+            num_warps=num_warps,
+        )
+    elif wide is not None:
         wide_tm, wide_tn, num_warps, num_stages = wide
         _interleaved_layout_product[(rows * columns // (wide_tm * wide_tn),)](
             torch.view_as_real(left),
