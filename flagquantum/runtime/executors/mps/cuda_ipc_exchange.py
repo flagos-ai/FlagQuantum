@@ -597,7 +597,7 @@ class CudaIpcExchange(
         deadline = self._deadline(self._timeout_seconds, "finish exchange")
 
         while True:
-            self._pump_control()
+            self._pump_control(stop_after_peer_finish=True)
             self._advance_incoming()
             unmatched = sorted(
                 sequence
@@ -977,7 +977,7 @@ class CudaIpcExchange(
             return slot
         return None
 
-    def _pump_control(self) -> None:
+    def _pump_control(self, *, stop_after_peer_finish: bool = False) -> None:
         while True:
             message = self._control_call(
                 "poll CUDA IPC control plane",
@@ -991,6 +991,8 @@ class CudaIpcExchange(
                 self._accept_acknowledgement(message)
             elif isinstance(message, CudaIpcFinishSubmitted):
                 self._accept_peer_finish(message)
+                if stop_after_peer_finish:
+                    return
             elif isinstance(message, CudaIpcReceiveWindowOffer):
                 self._protocol_failure(
                     "received a duplicate receive window offer after startup"

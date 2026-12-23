@@ -95,6 +95,32 @@ class _MemoryControlNetwork:
             return message
 
 
+class _CloseAfterFinishControlNetwork(_MemoryControlNetwork):
+    """Report EOF as soon as a peer publishes its terminal finish message."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._closed_recipients: set[str] = set()
+
+    def publish(
+        self, sender: str, recipient: str, message: CudaIpcControlMessage
+    ) -> None:
+        super().publish(sender, recipient, message)
+        if isinstance(message, CudaIpcFinishSubmitted):
+            with self._lock:
+                self._closed_recipients.add(recipient)
+
+    def poll(self, recipient: str, sender: str) -> CudaIpcControlMessage | None:
+        message = super().poll(recipient, sender)
+        if message is not None:
+            return message
+        with self._lock:
+            closed = recipient in self._closed_recipients
+        if closed:
+            raise CudaIpcProtocolError("peer closed the control socket")
+        return None
+
+
 class _MemoryControlPlane:
     """Endpoint-scoped view of the shared control router."""
 
@@ -268,6 +294,7 @@ def _open_pair(
     slot_bytes: int = 64,
     timeout_seconds: float = 1.0,
     runtime: _MemoryRuntime | None = None,
+    control_network: _MemoryControlNetwork | None = None,
 ) -> tuple[
     CudaIpcExchange[
         _Tensor,
@@ -291,7 +318,9 @@ def _open_pair(
 ]:
     if runtime is None:
         runtime = _MemoryRuntime()
-    control = _MemoryControlNetwork()
+    control = (
+        _MemoryControlNetwork() if control_network is None else control_network
+    )
     left_device = CudaIpcDevice("worker-0", "node-0", 0)
     right_device = CudaIpcDevice("worker-1", "node-0", 0)
 
@@ -531,6 +560,19 @@ def test_peer_finish_rejects_new_send_and_receive() -> None:
             CudaIpcExchangeError, match="cannot receive after peer finished"
         ):
             right.receive(_Tensor(right_device, bytearray(1)))
+    finally:
+        left.close()
+        right.close()
+
+
+def test_finish_succeeds_when_peer_closes_immediately_after_finish() -> None:
+    control = _CloseAfterFinishControlNetwork()
+    left, right, _runtime, _left_device, _right_device = _open_pair(
+        slot_count=1,
+        control_network=control,
+    )
+    try:
+        _finish_pair(left, right)
     finally:
         left.close()
         right.close()
