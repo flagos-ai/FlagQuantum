@@ -54,6 +54,13 @@ class _Cache(local):
 _cache = _Cache()
 
 
+def _graph_memory_limit(device: torch.device, output_bytes: int) -> int:
+    """Bound retained private-pool bytes for one captured graph."""
+    total_bytes = torch.cuda.get_device_properties(device).total_memory
+    floor = min(2 * 1024**3, total_bytes // 3)
+    return min(max(floor, 2 * output_bytes), 20 * 1024**3)
+
+
 def _lookup(
     plan: TensorNetworkContractionPlan,
     key: tuple[object, ...],
@@ -103,8 +110,11 @@ def _inference(
         packed.numel() + sum(x[2][0] * x[2][1] * x[2][2] for x in schedule.layouts)
     )
     # Allow output-dominated graphs, reserving room for independent clones.
+    # Forced captures showed moderate pools of 0.53-1.02 GiB cut latency by
+    # 8-20x, so admit up to 2 GiB on devices where that is at most a third of
+    # total memory while keeping the existing estimate and free-memory guards.
     output_bytes = packed.element_size() * prod(schedule.layouts[-1][2])
-    limit = min(max(512 * 1024**2, 2 * output_bytes), 20 * 1024**3)
+    limit = _graph_memory_limit(device, output_bytes)
     if estimate > min(limit, cuda_free_bytes(device) // 3):
         entry.declined = True
         return schedule.contract(operands), "memory"
