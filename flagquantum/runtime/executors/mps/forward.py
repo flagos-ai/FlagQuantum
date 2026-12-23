@@ -29,8 +29,10 @@ from .compiled_layers import (
     require_layer_cache_drained,
 )
 from .distribution import (
+    _plan_mps_rebalance,
     apply_rank_boundary_gate,
     global_mps_bond_dimensions,
+    migrate_mps_partitions,
     rebalance_mps_if_needed,
 )
 from .errors import (
@@ -114,6 +116,19 @@ def execute_torch_distributed_mps_forward(
                 "not one-site or adjacent two-site; route it before MPS execution"
             )
     ownership = initial_mps_ownership(ir.n_wires, world_size)
+    planned_rebalance = None
+    plan_rebalances = cutoff == 0 and rebalance_threshold != float("inf")
+    if plan_rebalances:
+        planned_rebalance = _plan_mps_rebalance(
+            ir.instructions,
+            n_qubits=ir.n_wires,
+            world_size=world_size,
+            batch_size=bsz,
+            element_size=torch.empty((), dtype=resolved_dtype).element_size(),
+            max_bond=max_bond,
+            cutoff=cutoff,
+            threshold=rebalance_threshold,
+        )
     # |0> is written as a device-side comparison rather than by assigning the
     # integer 1 into a slice: assigning a host scalar lifts one fresh device
     # scalar per owned site, which a profiler records as a host-to-device copy
@@ -162,6 +177,7 @@ def execute_torch_distributed_mps_forward(
     layer_sequence = 0
     outputs: tuple[torch.Tensor, ...]
     split_info: Mapping[str, Any] | None
+    two_site_gate_index = 0
     for instruction_index, instruction in enumerate(ir.instructions):
         if (
             compile_site_kernels
@@ -266,14 +282,29 @@ def execute_torch_distributed_mps_forward(
             if record is not None:
                 local_truncation_records.append(record)
         if len(wires) == 2:
-            rebalanced, event_messages, event_bytes = rebalance_mps_if_needed(
-                state, rebalance_threshold
-            )
-            rebalance_messages += event_messages
-            rebalance_bytes += event_bytes
-            if rebalanced:
-                rebalances += 1
-                history.append(state.ownership)
+            two_site_gate_index += 1
+            if plan_rebalances:
+                if (
+                    planned_rebalance is not None
+                    and two_site_gate_index == planned_rebalance[0]
+                    and state.ownership != planned_rebalance[1]
+                ):
+                    event_messages, event_bytes = migrate_mps_partitions(
+                        state, planned_rebalance[1]
+                    )
+                    rebalance_messages += event_messages
+                    rebalance_bytes += event_bytes
+                    rebalances += 1
+                    history.append(state.ownership)
+            elif rebalance_threshold != float("inf"):
+                rebalanced, event_messages, event_bytes = rebalance_mps_if_needed(
+                    state, rebalance_threshold
+                )
+                rebalance_messages += event_messages
+                rebalance_bytes += event_bytes
+                if rebalanced:
+                    rebalances += 1
+                    history.append(state.ownership)
         if instruction_index in layer_ends:
             sequence, layer_start, kind, prepared_entries = layer_ends.pop(
                 instruction_index
