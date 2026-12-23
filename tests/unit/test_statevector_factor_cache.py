@@ -18,9 +18,7 @@ from flagquantum.runtime.executors.statevector.sharding.execution.product import
 
 def _fake_writer(monkeypatch):
     calls = []
-    module = ModuleType(
-        "flagquantum.simulation.statevector.triton.sharding_execution"
-    )
+    module = ModuleType("flagquantum.simulation.statevector.triton.sharding_execution")
     module.write_product = lambda *args, **kwargs: calls.append((args, kwargs))
     monkeypatch.setitem(sys.modules, module.__name__, module)
     return calls

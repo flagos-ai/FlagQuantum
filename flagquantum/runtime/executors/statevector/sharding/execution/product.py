@@ -246,10 +246,9 @@ def _saved_replay(
     if getattr(layers, "factor_graph", None) is saved[0]:
         return False
     if getattr(layers, "cut_writer_graph", None) is saved[0]:
-        if (
-            getattr(layers, "factor_output", None) is None
-            or not product_graph._cache_factors(self)
-        ):
+        if getattr(
+            layers, "factor_output", None
+        ) is None or not product_graph._cache_factors(self):
             return None
         return False
     return None
@@ -279,9 +278,7 @@ def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
         if cached_writer:
             factor_output = getattr(layers, "factor_output", None)
             assert factor_output is not None
-            launches = product_graph._replay_cached_product(
-                self, factor_output, state
-            )
+            launches = product_graph._replay_cached_product(self, factor_output, state)
             if layers.cut_writer_graph is not None:
                 # Promote the writer graph to the ordinary captured path. It
                 # then needs only the same runner check and replay as a full
@@ -330,10 +327,7 @@ def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
         self.full_cut
         and self.cut_graph
         and layers.product_policy is not None
-        and (
-            runner is not None
-            or getattr(layers, "factor_output", None) is not None
-        )
+        and (runner is not None or getattr(layers, "factor_output", None) is not None)
     ):
         layers.cut_accounting = (runner, launches, scratch)
     return launches, scratch

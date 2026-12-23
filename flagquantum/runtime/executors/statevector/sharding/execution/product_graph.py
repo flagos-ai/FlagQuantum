@@ -161,12 +161,7 @@ def _cached_writer_launches(sweep: Any) -> int:
     local_end = getattr(layers, "local_end", False)
     compact = getattr(sweep, "compact_columns", False) or local_end
     plan = sweep.product_plan
-    gather = int(
-        compact
-        and not plan.tail
-        and sweep.world_size > 1
-        and not local_end
-    )
+    gather = int(compact and not plan.tail and sweep.world_size > 1 and not local_end)
     return 1 + gather
 
 
@@ -180,9 +175,7 @@ def _replay_cached_product(
     slot = layers.cut_destination
     assert slot is not None
     runner = getattr(layers, "cut_writer_graph", None)
-    if runner is None and not getattr(
-        layers, "cut_writer_capture_attempted", False
-    ):
+    if runner is None and not getattr(layers, "cut_writer_capture_attempted", False):
         if cuda_stream_is_capturing(state.device):
             _write_cached_product(sweep, storage)
             return _cached_writer_launches(sweep)
@@ -263,10 +256,7 @@ def execute_product(sweep: Any) -> tuple[int, int]:
     cache_factors = _cache_factors(sweep)
     reused_storage = getattr(layers, "factor_output", None) if cache_factors else None
     stages = None
-    if (
-        getattr(layers, "factor_graph", None) is not None
-        or reused_storage is not None
-    ):
+    if getattr(layers, "factor_graph", None) is not None or reused_storage is not None:
         # Replay uses the exact schedule that was captured on this layer cache.
         # None also records a rejected schedule, so skip re-planning that case.
         stages = layers.paired_stages
@@ -358,9 +348,7 @@ def execute_product(sweep: Any) -> tuple[int, int]:
     if full:
         assert slot is not None
         if reused_storage is not None:
-            cached_launches = _replay_cached_product(
-                sweep, reused_storage, state
-            )
+            cached_launches = _replay_cached_product(sweep, reused_storage, state)
         elif runner is None:
             slot.fill_(state.data_ptr())
             storage = compute()

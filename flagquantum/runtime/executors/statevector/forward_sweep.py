@@ -236,14 +236,9 @@ class _ShardedForwardSweep:
         key, fast_cut, checked_program = product.configure(
             self, full_requested, require_product_graph
         )
-        # Resolve the immutable feature switch while preparing the sweep. The
-        # timed forward path only consumes the prepared eligibility bit.
-        self.factor_cache_enabled = bool(
-            self.cut_graph
-            and self.full_cut
-            and not require_product_graph
-            and get_bool("FQ_STATEVECTOR_CUT_CACHE_FACTORS", False)
-        )
+        factors = get_bool("FQ_STATEVECTOR_CUT_CACHE_FACTORS", False)
+        eligible = self.cut_graph and self.full_cut and not require_product_graph
+        self.factor_cache_enabled = bool(eligible and factors)
         cached_entry = recent.entry if key is not None else None
         if cached_entry is not None and cached_entry[0] == key:
             prepared = cached_entry[1]
