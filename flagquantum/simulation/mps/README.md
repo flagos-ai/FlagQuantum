@@ -160,6 +160,26 @@ moves the orthogonality center to the last site. The representation can
 differ from a sequence of two-site splits. Each pair counts as an eager
 region and generates no truncation record.
 
+## Symmetric factors in capped local forwards
+
+Set `FQ_MPS_BALANCED_SVD=1` to split each two-site matrix with a
+symmetric distribution of its singular values. This option is off by
+default. It applies to local pair updates under `torch.no_grad()` with a
+finite bond cap, zero cutoff and fixed-rank QR disabled. Both individual
+and spatially batched updates use the same rule.
+
+For a retained SVD `U S Vh`, the left site receives `U sqrt(S)` and the
+right site receives `sqrt(S) Vh`. The option also replaces full-rank QR
+before the first truncation. Those earlier factors affect the matrix
+seen by a later capped split. Full-rank splits do not add truncation
+records. The resulting tensors need not be isometric, so the center
+must be reestablished before using canonical identities.
+
+Use this option when matching a reference with the same factor placement
+and SWAP order. It can change the approximate state and discarded weights.
+SVD can cost more than QR. The option does not change remote gate routing
+or guarantee a smaller error against untruncated evolution.
+
 ### Double-precision SVD streams
 
 For local CUDA forwards under `torch.no_grad()`, set
