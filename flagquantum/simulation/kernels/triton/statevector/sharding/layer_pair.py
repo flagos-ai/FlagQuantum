@@ -332,6 +332,24 @@ def factors(
         x, tmp = scratch
     fp64 = matrices.dtype == torch.float64
     left, right = m.bit_length() - 1, n.bit_length() - 1
+    if shard is not None and wide and paths == 4:
+        from .chain_boundary import _compact_chain, _compact_expand, eligible
+
+        rank, world = shard
+        if eligible(stages, paths, m, n, world):
+            _compact_chain[(128,)](
+                matrices,
+                tmp,
+                runs[0][0][2],
+                runs[1][0][2],
+                left,
+                right,
+                *stages[0][3:],
+                *stages[2][3:],
+            )
+            size = paths * (m + n // world)
+            _compact_expand[(size // 256,)](tmp, x, rank, m, n, world)
+            return x[:size]
     # Keep low rotations and their order intact. A larger high pass groups
     # adjacent columns of long rows into the same memory transactions.
     high_log = 10 if wide and shard is not None and left >= 10 and right >= 15 else 8
