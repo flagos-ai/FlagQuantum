@@ -779,18 +779,10 @@ def test_pull_request_coverage_always_excludes_slow_conformance() -> None:
         "github.event_name == 'pull_request'",
         "github.event_name != 'pull_request'",
     }
-    assert (
-        "and not slow"
-        in steps["github.event_name == 'pull_request'"]
-    )
-    assert (
-        "and not slow"
-        not in steps["github.event_name != 'pull_request'"]
-    )
+    assert "and not slow" in steps["github.event_name == 'pull_request'"]
+    assert "and not slow" not in steps["github.event_name != 'pull_request'"]
     plan = next(
-        step
-        for step in _steps("ci.yml", "coverage-plan")
-        if step.get("id") == "plan"
+        step for step in _steps("ci.yml", "coverage-plan") if step.get("id") == "plan"
     )
     assert (
         'if [ "$GITHUB_EVENT_NAME" = pull_request ]; then\n'
