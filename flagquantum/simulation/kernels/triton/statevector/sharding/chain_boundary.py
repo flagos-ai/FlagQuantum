@@ -18,8 +18,8 @@ else:
 def eligible(stages: Stages, paths: int, m: int, n: int, world: int) -> bool:
     """Require a full chain on each side after the initial split.
 
-    Each stage contributes one bit linking the low eight wires to the
-    remaining wires. The two cross-cut gates must double the live paths
+    Each stage contributes one bit linking the low eight qubits to the
+    remaining qubits. The two cross-cut gates must double the live paths
     at stages zero and two. The scratch tile needs 128 * 256 floats.
     """
     if not (
