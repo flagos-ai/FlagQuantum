@@ -152,6 +152,15 @@ synchronizes CUDA and is disabled during graph capture. A different
 pair operator, an unsupported instruction or a failed equality check
 keeps the whole circuit on the usual execution path.
 
+With `FQ_MPS_PRODUCT_FORWARD=1`, a certified swap circuit can also fold
+all single-site gates carried by each logical factor into one matrix
+history and apply the histories in a single batched contraction. This
+covers batched and complex128 states on CPU and CUDA. The executor first
+validates every instruction without writing state, caps the padded matrix
+history at 1,048,576 elements, and commits the new site tensors only after
+the complete action succeeds. CUDA graph capture and the same cutoff,
+gradient, bond-width and exact-SWAP requirements apply.
+
 ## Open chains of diagonal gates
 
 On A800, enable `FQ_MPS_AUTO=1` and `FQ_MPS_DIAGONAL_LAYERS=1` with
