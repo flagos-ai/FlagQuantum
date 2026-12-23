@@ -56,7 +56,7 @@ from ....simulation.statevector.operations import (
 )
 from ...distributed.flagos_runtime import current_flagos_device
 from .cx_segment_dispatch import _triton_local_cx_segment_tensor_decision
-from .environment import get_bool
+from .environment import DEFAULT_CUT_FULL_GRAPH, get_bool
 from .forward_rzz_segment import apply_native_rzz_segment
 from .kernel_dispatch import KernelDecision, KernelDispatchEvidence
 from .layout import (
@@ -161,7 +161,9 @@ class _ShardedForwardSweep:
         self.preferred_local_wires = preferred_local_wires
         self.persistent_wire_layout = bool(persistent_wire_layout)
 
-        full_requested = get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", False)
+        full_requested = get_bool(
+            "FQ_STATEVECTOR_CUT_FULL_GRAPH", DEFAULT_CUT_FULL_GRAPH
+        )
         cached_structure = cached_ir(circuit_or_ir)
         self.ir = (
             cached_structure

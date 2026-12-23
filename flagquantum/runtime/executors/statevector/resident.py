@@ -27,7 +27,14 @@ from flagquantum.compute.local.pytorch import (
 )
 from flagquantum.core.runtime_config import get_runtime_config
 
-from .environment import get_bool
+from .environment import (
+    DEFAULT_AUTO_CUT,
+    DEFAULT_COMPLEX_CUT,
+    DEFAULT_CUT_FULL_GRAPH,
+    DEFAULT_CUT_GRAPH,
+    DEFAULT_WINDOW_CUT,
+    get_bool,
+)
 from .forward import TorchDistributedStatevectorResult, _ket_checkpoint_mode
 from .forward_sweep import _ShardedForwardSweep
 from .kernel_dispatch import KernelDispatchEvidence
@@ -36,9 +43,9 @@ from .models import StatevectorShardState
 from .sharding.execution.cache import recent
 
 _REQUIRED = (
-    ("AUTO_CUT", False),
-    ("CUT_GRAPH", False),
-    ("CUT_FULL_GRAPH", False),
+    ("AUTO_CUT", DEFAULT_AUTO_CUT),
+    ("CUT_GRAPH", DEFAULT_CUT_GRAPH),
+    ("CUT_FULL_GRAPH", DEFAULT_CUT_FULL_GRAPH),
     ("CUT_FAST_PREP", True),
     ("PLAN_CACHE", True),
     ("AUTO_LAYOUT", True),
@@ -46,8 +53,8 @@ _REQUIRED = (
 )
 _PLAN = (
     ("PAIR_LAYERS", False),
-    ("WINDOW_CUT", False),
-    ("COMPLEX_CUT", False),
+    ("WINDOW_CUT", DEFAULT_WINDOW_CUT),
+    ("COMPLEX_CUT", DEFAULT_COMPLEX_CUT),
     ("PRODUCT_INIT", True),
     ("CUT_FUSION", True),
     ("CUT_VECTOR_WRITE", True),
@@ -87,8 +94,8 @@ def _parse_flags() -> tuple[bool, ...]:
         )
     return (
         get_bool("FQ_STATEVECTOR_PAIR_LAYERS", False),
-        get_bool("FQ_STATEVECTOR_WINDOW_CUT", False),
-        get_bool("FQ_STATEVECTOR_COMPLEX_CUT", False),
+        get_bool("FQ_STATEVECTOR_WINDOW_CUT", DEFAULT_WINDOW_CUT),
+        get_bool("FQ_STATEVECTOR_COMPLEX_CUT", DEFAULT_COMPLEX_CUT),
         get_bool("FQ_STATEVECTOR_PRODUCT_INIT", True),
         get_bool("FQ_STATEVECTOR_CUT_FUSION", True),
         get_bool("FQ_STATEVECTOR_CUT_VECTOR_WRITE", True),

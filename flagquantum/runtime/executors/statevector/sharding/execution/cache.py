@@ -18,7 +18,7 @@ from flagquantum.compute.local.pytorch import (
 )
 from flagquantum.core.runtime_config import get_runtime_config as get_runtime_config
 
-from ...environment import get_bool
+from ...environment import DEFAULT_CUT_FULL_GRAPH, get_bool
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
@@ -48,7 +48,7 @@ recent = _Recent()
 
 def cached_ir(circuit_or_ir: object) -> CircuitIR | None:
     """Recover a validated immutable IR from the current preparation only."""
-    if not get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", False):
+    if not get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", DEFAULT_CUT_FULL_GRAPH):
         return None
     if recent.entry is None:
         return None

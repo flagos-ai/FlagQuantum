@@ -182,6 +182,14 @@ def test_flag_cache_falls_back_for_replaced_environ(monkeypatch):
     assert resident._raw_flags() is None
 
 
+def test_resident_defaults_enable_exact_product_graph(monkeypatch):
+    for name, _ in resident._REQUIRED + resident._PLAN:
+        monkeypatch.delenv("FQ_STATEVECTOR_" + name, raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    monkeypatch.setattr(resident, "_ket_checkpoint_mode", lambda: "none")
+    assert resident._parse_flags() == (False, True, True, True, True, True)
+
+
 @pytest.mark.parametrize("origin,fast", [(False, False), (False, True), (True, False)])
 def test_reservation_requires_origin_and_fast(monkeypatch, origin, fast):
     monkeypatch.setattr(resident.dist, "is_initialized", lambda: True)
