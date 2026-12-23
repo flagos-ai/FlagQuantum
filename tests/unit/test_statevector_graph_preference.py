@@ -16,6 +16,189 @@ class ReachedCacheError(Exception):
     """Stop at the first point after route selection."""
 
 
+_CUT_FLAGS = (
+    "AUTO_CUT",
+    "CUT_GRAPH",
+    "CUT_FULL_GRAPH",
+    "CUT_FAST_PREP",
+    "CHAIN_CUT",
+    "WINDOW_CUT",
+    "COMPLEX_CUT",
+    "CUT_FUSION",
+    "CUT_VECTOR_WRITE",
+    "PRODUCT_INIT",
+    "PAIR_LAYERS",
+    "AUTO_LAYOUT",
+    "PERSISTENT_WIRE_LAYOUT",
+)
+
+
+def _clear_cut_flags(monkeypatch) -> None:
+    for name in _CUT_FLAGS:
+        monkeypatch.delenv("FQ_STATEVECTOR_" + name, raising=False)
+
+
+def _configure_product(
+    monkeypatch,
+    circuit: fq.Circuit,
+    *,
+    world: int = 8,
+    flags: dict[str, bool] | None = None,
+):
+    _clear_cut_flags(monkeypatch)
+    for name, enabled in (flags or {}).items():
+        monkeypatch.setenv("FQ_STATEVECTOR_" + name, "1" if enabled else "0")
+    monkeypatch.setattr(sweep.product, "_ket_checkpoint_mode", lambda: "none")
+    monkeypatch.setattr(sweep.product, "recent", SimpleNamespace(entry=None))
+    monkeypatch.setattr(sweep.product, "preparation_key", lambda *a, **kw: ("test",))
+    obj = SimpleNamespace(
+        auto_layout=True,
+        dtype=torch.complex64,
+        world_size=world,
+        local_world_size=8,
+        rank=0,
+        process_group=None,
+        ir=circuit.to_ir(),
+        resolved_device=torch.device("cuda", 0),
+        persistent_wire_layout=False,
+        wire_layout="canonical",
+    )
+    key, fast, checked_program = sweep.product.configure(obj, True, False)
+    return obj, key, fast, checked_program
+
+
+def _wide_ladder(n: int, depth: int = 4) -> fq.Circuit:
+    circuit = fq.Circuit(n)
+    for layer in range(depth):
+        for wire in range(n):
+            circuit.ry(wire, 0.21 * (wire + layer))
+        for wire in range(n - 1):
+            if wire != n // 2 - 2:
+                circuit.cx(wire, wire + 1)
+        for wire in range(0, n // 2, 3):
+            circuit.cx(wire, n - 1 - wire)
+    return circuit
+
+
+def test_defaults_enable_exact_product_graph(monkeypatch) -> None:
+    circuit = fq.Circuit(24)
+    for wire in range(24):
+        circuit.ry(wire, (wire + 1) / 32)
+    for wire in range(23):
+        circuit.cx(wire, wire + 1)
+    obj, key, fast, checked_program = _configure_product(monkeypatch, circuit)
+    assert obj.product_plan is not None
+    assert not obj.product_plan.complex_path
+    assert obj.cut_graph is True
+    assert obj.full_cut is True
+    assert obj.cut_fusion is True
+    assert obj.product_init is True
+    assert obj.cut_vector_write is True
+    assert obj.pair_layers is True
+    assert obj.bidirectional is True
+    assert key is not None
+    assert fast is True
+    assert checked_program is None
+
+
+def test_pair_layers_can_be_disabled(monkeypatch) -> None:
+    circuit = fq.Circuit(24)
+    for wire in range(24):
+        circuit.ry(wire, (wire + 1) / 32)
+    for wire in range(23):
+        circuit.cx(wire, wire + 1)
+    obj, key, _, _ = _configure_product(
+        monkeypatch, circuit, flags={"PAIR_LAYERS": False}
+    )
+    assert obj.cut_graph is True
+    assert obj.pair_layers is False
+    assert obj.bidirectional is False
+    assert key is not None
+
+
+def test_defaults_enable_wide_product_cut(monkeypatch) -> None:
+    circuit = _wide_ladder(24)
+    assert auto_cut.select(circuit.to_ir()) is None
+    obj, key, _, _ = _configure_product(monkeypatch, circuit, world=16)
+    assert obj.product_plan is not None
+    assert obj.product_plan.tail >= 4
+    assert obj.cut_graph is True
+    assert obj.full_cut is True
+    assert key is not None
+
+
+def test_window_cut_can_be_disabled(monkeypatch) -> None:
+    obj, _, _, _ = _configure_product(
+        monkeypatch,
+        _wide_ladder(24),
+        world=16,
+        flags={"WINDOW_CUT": False, "COMPLEX_CUT": False},
+    )
+    assert obj.product_plan is None
+    assert obj.cut_graph is False
+    assert obj.full_cut is False
+
+
+@pytest.mark.parametrize("disabled", (None, "COMPLEX_CUT"))
+def test_defaults_enable_complex_product_cut(monkeypatch, disabled: str | None) -> None:
+    circuit = fq.Circuit(28)
+    circuit.rx(1, 0.33)
+    for wire in range(27):
+        circuit.cx(wire, 27)
+    flags = {disabled: False} if disabled else None
+    obj, _, _, _ = _configure_product(monkeypatch, circuit, world=16, flags=flags)
+    if disabled:
+        assert obj.product_plan is None
+        assert obj.cut_graph is False
+        assert obj.full_cut is False
+    else:
+        assert obj.product_plan is not None
+        assert obj.product_plan.complex_path is True
+        assert obj.cut_graph is True
+        assert obj.full_cut is True
+
+
+def test_default_full_graph_reuses_cached_ir(monkeypatch) -> None:
+    _clear_cut_flags(monkeypatch)
+    circuit = fq.Circuit(24)
+    for wire in range(24):
+        circuit.ry(wire, (wire + 1) / 32)
+    for wire in range(23):
+        circuit.cx(wire, wire + 1)
+    ir = circuit.to_ir()
+    from flagquantum.runtime.executors.statevector.sharding.execution import cache
+
+    plan = auto_cut.select(ir)
+    program = cache.static_program_key(ir)
+    assert plan is not None and program is not None
+    snapshot = auto_cut.ProductSnapshot.create(ir, plan, program)
+    assert snapshot is not None and snapshot.matches(ir)
+    entry = ((), SimpleNamespace(layers=SimpleNamespace(cut_snapshot=snapshot)))
+    monkeypatch.setattr(cache.recent, "entry", entry)
+    monkeypatch.setattr(
+        sweep,
+        "dist",
+        SimpleNamespace(
+            is_initialized=lambda: True,
+            get_world_size=lambda group: 16,
+            get_rank=lambda group: 0,
+            get_backend=lambda group: "nccl",
+        ),
+    )
+    observed = {}
+
+    def stop(self, full_requested, require_product_graph):
+        observed["full_requested"] = full_requested
+        observed["ir"] = self.ir
+        raise ReachedCacheError
+
+    monkeypatch.setattr(sweep.product, "configure", stop)
+    obj = object.__new__(sweep._ShardedForwardSweep)
+    with torch.set_grad_enabled(False), pytest.raises(ReachedCacheError):
+        obj.__init__(ir, device=torch.device("cuda", 0), local_world_size=8)
+    assert observed == {"full_requested": True, "ir": ir}
+
+
 @pytest.mark.parametrize("world", (8, 16))
 @pytest.mark.parametrize(
     ("disabled", "expected"),
@@ -172,7 +355,7 @@ def test_auto_cut_accepts_native_complex64_and_complex128(
         assert not obj.product_plan.complex_path
         assert not obj.product_plan.tail
         assert not obj.cut_graph
-        assert not obj.pair_layers
+        assert obj.pair_layers
 
 
 @pytest.mark.parametrize("world", (8, 16))

@@ -27,7 +27,15 @@ from flagquantum.compute.local.pytorch import (
 )
 from flagquantum.core.runtime_config import get_runtime_config
 
-from .environment import get_bool
+from .environment import (
+    DEFAULT_AUTO_CUT,
+    DEFAULT_COMPLEX_CUT,
+    DEFAULT_CUT_FULL_GRAPH,
+    DEFAULT_CUT_GRAPH,
+    DEFAULT_PAIR_LAYERS,
+    DEFAULT_WINDOW_CUT,
+    get_bool,
+)
 from .forward import TorchDistributedStatevectorResult, _ket_checkpoint_mode
 from .forward_sweep import _ShardedForwardSweep
 from .kernel_dispatch import KernelDispatchEvidence
@@ -36,18 +44,18 @@ from .models import StatevectorShardState
 from .sharding.execution.cache import recent
 
 _REQUIRED = (
-    ("AUTO_CUT", False),
-    ("CUT_GRAPH", False),
-    ("CUT_FULL_GRAPH", False),
+    ("AUTO_CUT", DEFAULT_AUTO_CUT),
+    ("CUT_GRAPH", DEFAULT_CUT_GRAPH),
+    ("CUT_FULL_GRAPH", DEFAULT_CUT_FULL_GRAPH),
     ("CUT_FAST_PREP", True),
     ("PLAN_CACHE", True),
     ("AUTO_LAYOUT", True),
     ("PERSISTENT_WIRE_LAYOUT", True),
 )
 _PLAN = (
-    ("PAIR_LAYERS", False),
-    ("WINDOW_CUT", False),
-    ("COMPLEX_CUT", False),
+    ("PAIR_LAYERS", DEFAULT_PAIR_LAYERS),
+    ("WINDOW_CUT", DEFAULT_WINDOW_CUT),
+    ("COMPLEX_CUT", DEFAULT_COMPLEX_CUT),
     ("PRODUCT_INIT", True),
     ("CUT_FUSION", True),
     ("CUT_VECTOR_WRITE", True),
@@ -86,9 +94,9 @@ def _parse_flags() -> tuple[bool, ...]:
             "Resident execution requires cached automatic full cut graphs"
         )
     return (
-        get_bool("FQ_STATEVECTOR_PAIR_LAYERS", False),
-        get_bool("FQ_STATEVECTOR_WINDOW_CUT", False),
-        get_bool("FQ_STATEVECTOR_COMPLEX_CUT", False),
+        get_bool("FQ_STATEVECTOR_PAIR_LAYERS", DEFAULT_PAIR_LAYERS),
+        get_bool("FQ_STATEVECTOR_WINDOW_CUT", DEFAULT_WINDOW_CUT),
+        get_bool("FQ_STATEVECTOR_COMPLEX_CUT", DEFAULT_COMPLEX_CUT),
         get_bool("FQ_STATEVECTOR_PRODUCT_INIT", True),
         get_bool("FQ_STATEVECTOR_CUT_FUSION", True),
         get_bool("FQ_STATEVECTOR_CUT_VECTOR_WRITE", True),
@@ -296,7 +304,9 @@ class ResidentCutExecutor:
                 sweep.compact_columns = getattr(self, "_compact_columns", False)
                 sweep.packed_complex = getattr(self, "_packed_complex", False)
                 sweep.fuse_complex = getattr(self, "_fuse_complex", False)
-                sweep.pair_layers = get_bool("FQ_STATEVECTOR_PAIR_LAYERS", False)
+                sweep.pair_layers = get_bool(
+                    "FQ_STATEVECTOR_PAIR_LAYERS", DEFAULT_PAIR_LAYERS
+                )
                 result = sweep.run()
             if sweep.layers.factor_graph is None:
                 raise RuntimeError("Full product graph was not captured")

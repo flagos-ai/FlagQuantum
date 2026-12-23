@@ -4,6 +4,13 @@ from __future__ import annotations
 
 import os
 
+DEFAULT_AUTO_CUT = True
+DEFAULT_CUT_GRAPH = True
+DEFAULT_CUT_FULL_GRAPH = True
+DEFAULT_PAIR_LAYERS = True
+DEFAULT_WINDOW_CUT = True
+DEFAULT_COMPLEX_CUT = True
+
 
 def get_bool(name: str, default: bool) -> bool:
     return os.getenv(name, "1" if default else "0").strip().lower() in {
@@ -21,4 +28,13 @@ def mode() -> str:
     return value
 
 
-__all__ = ("get_bool", "mode")
+__all__ = (
+    "DEFAULT_AUTO_CUT",
+    "DEFAULT_COMPLEX_CUT",
+    "DEFAULT_CUT_FULL_GRAPH",
+    "DEFAULT_CUT_GRAPH",
+    "DEFAULT_PAIR_LAYERS",
+    "DEFAULT_WINDOW_CUT",
+    "get_bool",
+    "mode",
+)

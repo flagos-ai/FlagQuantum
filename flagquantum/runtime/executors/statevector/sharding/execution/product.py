@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from ...environment import get_bool
+from ...environment import (
+    DEFAULT_AUTO_CUT,
+    DEFAULT_COMPLEX_CUT,
+    DEFAULT_CUT_GRAPH,
+    DEFAULT_PAIR_LAYERS,
+    DEFAULT_WINDOW_CUT,
+    get_bool,
+)
 from ...forward import _ket_checkpoint_mode
 from ...kernel_dispatch import KernelDecision
 from ..communication.topology import joint_mode
@@ -78,12 +85,12 @@ def _configure(
     self.chain_directions = ()
     self.product_plan = None
     self.complex_cut = False
-    enable_wide = get_bool("FQ_STATEVECTOR_WINDOW_CUT", False)
-    enable_complex = get_bool("FQ_STATEVECTOR_COMPLEX_CUT", False)
+    enable_wide = get_bool("FQ_STATEVECTOR_WINDOW_CUT", DEFAULT_WINDOW_CUT)
+    enable_complex = get_bool("FQ_STATEVECTOR_COMPLEX_CUT", DEFAULT_COMPLEX_CUT)
     checked_program = None
     graph_enabled = False
     fast_cut = get_bool("FQ_STATEVECTOR_CUT_FAST_PREP", True)
-    auto_cut = get_bool("FQ_STATEVECTOR_AUTO_CUT", False)
+    auto_cut = get_bool("FQ_STATEVECTOR_AUTO_CUT", DEFAULT_AUTO_CUT)
     if (
         self.auto_layout
         and self.dtype in (torch.complex64, torch.complex128)
@@ -95,7 +102,9 @@ def _configure(
     ):
         from .chain_cut import directions
 
-        graph_enabled = auto_cut and get_bool("FQ_STATEVECTOR_CUT_GRAPH", False)
+        graph_enabled = auto_cut and get_bool(
+            "FQ_STATEVECTOR_CUT_GRAPH", DEFAULT_CUT_GRAPH
+        )
         # Resolve the live policy before reusing a previous graph plan.
         prefer_graph = auto_cut and full_requested and fast_cut and graph_enabled
         if not require_product_graph and not prefer_graph:
@@ -179,7 +188,7 @@ def _configure(
         and not self.product_plan.tail
         and not self.complex_cut
         and self.cut_fusion
-        and get_bool("FQ_STATEVECTOR_PAIR_LAYERS", False)
+        and get_bool("FQ_STATEVECTOR_PAIR_LAYERS", DEFAULT_PAIR_LAYERS)
     )
     self.bidirectional = self.pair_layers
     self.full_cut = self.cut_graph and full_requested
