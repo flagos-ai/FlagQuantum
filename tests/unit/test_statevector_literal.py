@@ -77,6 +77,7 @@ def test_reject_unhandled_semantics():
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 @pytest.mark.parametrize("matching", [True, False])
@@ -111,6 +112,7 @@ def test_fresh_canonical_amplitudes(dtype, matching):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 def test_real_reconstruction(dtype):
@@ -132,6 +134,7 @@ def test_literal_width_limits(width):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize("unpaired", [0, 13, 24])
 def test_unpaired_wire_at_noncanonical_positions(unpaired):
@@ -152,6 +155,7 @@ def test_unpaired_wire_at_noncanonical_positions(unpaired):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize("wire", [1, 22])
 def test_permutation_before_partial_rotation_layer(wire):
@@ -176,6 +180,7 @@ def test_permutation_before_partial_rotation_layer(wire):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 def test_real_window_reconstruction(dtype):
@@ -203,6 +208,7 @@ def test_real_window_reconstruction(dtype):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 @pytest.mark.parametrize("paired", [False, True])

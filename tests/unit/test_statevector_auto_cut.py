@@ -177,6 +177,8 @@ def test_shard_writer(world, paths, dtype, rtol, atol):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("crossings", [0, 1, 4])
 @pytest.mark.parametrize("full", [False, True])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_fp64_product_gpu(crossings, full):
     from flagquantum.runtime.executors.statevector.sharding.execution.product_graph import (
         execute_product,
@@ -240,6 +242,8 @@ def test_fp64_product_gpu(crossings, full):
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_fp64_full_graph_rebinds_output_pointer():
     """Captured native-FP64 writers must honor each fresh complex128 target."""
     from flagquantum.runtime.executors.statevector.sharding.execution.product_graph import (

@@ -61,6 +61,8 @@ def test_pair_layers(n, flip):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("flip", [True, False])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_fp64_pair_layers(flip):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         _factors,
@@ -183,6 +185,8 @@ def test_local_finish(n, world, kind):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world", [8, 16])
 @pytest.mark.parametrize("kind", ["forward", "reverse", "left", "right"])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_fp64_local_finish(world, kind):
     from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (
         factors,
@@ -238,6 +242,8 @@ def test_final_chain_rank_columns(right, world):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world", [8, 16])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_fp64_final_chain_rank_columns(world):
     """Native FP64 high passes preserve every rank-local final column."""
     from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (

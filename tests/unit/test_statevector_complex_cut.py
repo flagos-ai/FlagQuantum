@@ -160,6 +160,8 @@ def test_packed_complex_words(world, paths):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("indirect", [False, True])
 @pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_fp64_complex_write(indirect, compact):
     from flagquantum.simulation.kernels.triton.statevector.sharding.complex_cut import (
         write,
