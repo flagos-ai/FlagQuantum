@@ -75,9 +75,9 @@ def _flattened_offset(
 
 @jit
 def _layout_offset(
-    index,
+    index: tl.tensor,
     packed_layout: tl.constexpr,
-):
+) -> int | tl.tensor:
     """Decode a grouped tensor position without materializing a permutation."""
     offset = 0
     remaining = index
@@ -703,19 +703,11 @@ def _complex128_layout_tile(
     right_column_layout: tuple[int, ...],
 ) -> tuple[int, int, int] | None:
     """Select measured FP64 tiles for large, scattered direct-layout products."""
-    if (
-        dtype != torch.complex128
-        or rows * columns < 2**28
-        or columns % 32 != 0
-    ):
+    if dtype != torch.complex128 or rows * columns < 2**28 or columns % 32 != 0:
         return None
     if reduction == 16 and rows == 16:
         # More physical address sectors benefit from a longer single-warp tile.
-        tile_n = (
-            64
-            if len(right_column_layout) >= 8 and columns % 64 == 0
-            else 32
-        )
+        tile_n = 64 if len(right_column_layout) >= 8 and columns % 64 == 0 else 32
         return 16, tile_n, 1
     if reduction == 16 and rows >= 32 and rows % 32 == 0:
         # A 32x32 FP64 tile already fills one warp's useful register budget.

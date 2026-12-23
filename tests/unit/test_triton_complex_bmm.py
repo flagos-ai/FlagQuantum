@@ -14,29 +14,30 @@ pytestmark = [pytest.mark.unit, pytest.mark.triton, pytest.mark.gpu]
 
 def test_complex128_layout_tile_uses_measured_fp64_dispatch() -> None:
     scattered = tuple(range(23))
-    assert _complex128_layout_tile(
-        16, 2**24, 16, torch.complex128, scattered
-    ) == (16, 64, 1)
-    assert _complex128_layout_tile(
-        16, 2**24, 16, torch.complex128, (1, 2, 3)
-    ) == (16, 32, 1)
-    assert _complex128_layout_tile(
-        64, 2**22, 16, torch.complex128, (1, 2, 3)
-    ) == (32, 32, 1)
-    assert _complex128_layout_tile(
-        8, 2**25, 8, torch.complex128, (1, 2, 3, 4)
-    ) == (8, 64, 1)
-    assert (
-        _complex128_layout_tile(16, 2**24, 16, torch.complex64, scattered)
-        is None
+    assert _complex128_layout_tile(16, 2**24, 16, torch.complex128, scattered) == (
+        16,
+        64,
+        1,
     )
-    assert (
-        _complex128_layout_tile(16, 2**23, 16, torch.complex128, scattered)
-        is None
+    assert _complex128_layout_tile(16, 2**24, 16, torch.complex128, (1, 2, 3)) == (
+        16,
+        32,
+        1,
     )
+    assert _complex128_layout_tile(64, 2**22, 16, torch.complex128, (1, 2, 3)) == (
+        32,
+        32,
+        1,
+    )
+    assert _complex128_layout_tile(8, 2**25, 8, torch.complex128, (1, 2, 3, 4)) == (
+        8,
+        64,
+        1,
+    )
+    assert _complex128_layout_tile(16, 2**24, 16, torch.complex64, scattered) is None
+    assert _complex128_layout_tile(16, 2**23, 16, torch.complex128, scattered) is None
     assert (
-        _complex128_layout_tile(16, 2**24 - 1, 16, torch.complex128, scattered)
-        is None
+        _complex128_layout_tile(16, 2**24 - 1, 16, torch.complex128, scattered) is None
     )
 
 
