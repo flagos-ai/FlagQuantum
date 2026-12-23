@@ -218,6 +218,41 @@ def allocate(self: _ShardedForwardSweep) -> None:
     )
 
 
+def _saved_replay(
+    self: _ShardedForwardSweep,
+    saved: tuple[object, int, int] | None,
+) -> bool | None:
+    """Return whether saved accounting is a factor or cached-writer replay."""
+    layers = self.layers
+    if (
+        saved is None
+        or not self.full_cut
+        or not self.cut_graph
+        or layers.product_policy is None
+        or layers.cut_destination is None
+        or layers.cut_runs is None
+    ):
+        return None
+    if saved[0] is None:
+        if (
+            getattr(layers, "factor_graph", None) is not None
+            or getattr(layers, "factor_output", None) is None
+            or not product_graph._cache_factors(self)
+        ):
+            return None
+        return True
+    if getattr(layers, "factor_graph", None) is saved[0]:
+        return False
+    if getattr(layers, "cut_writer_graph", None) is saved[0]:
+        if (
+            getattr(layers, "factor_output", None) is None
+            or not product_graph._cache_factors(self)
+        ):
+            return None
+        return False
+    return None
+
+
 def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
     if not self.product_plan:
         from flagquantum.simulation.statevector.triton.sharding_execution import (
@@ -228,24 +263,37 @@ def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
 
     layers = self.layers
     saved = layers.cut_accounting
-    if (
-        saved is not None
-        and self.full_cut
-        and self.cut_graph
-        and layers.product_policy is not None
-        and layers.factor_graph is saved[0]
-        and layers.cut_destination is not None
-        and layers.cut_runs is not None
-    ):
+    cached_writer = _saved_replay(self, saved)
+    if cached_writer is not None:
+        assert saved is not None and layers.cut_destination is not None
         # The stream-local preparation already validated the circuit and
         # graph options. Rebind a fresh output using the usual stream fences.
         state = self.shard_state.amplitudes
         assert state.shape == (1, (1 << self.ir.n_wires) // self.world_size)
         assert state.is_contiguous()
         self.cut_runs = layers.cut_runs
-        product_graph._replay_full(layers, saved[0], layers.cut_destination, state)
+        if cached_writer:
+            factor_output = getattr(layers, "factor_output", None)
+            assert factor_output is not None
+            launches = product_graph._replay_cached_product(
+                self, factor_output, state
+            )
+            if layers.cut_writer_graph is not None:
+                # Promote the writer graph to the ordinary captured path. It
+                # then needs only the same runner check and replay as a full
+                # factor graph, without repeating cache predicates or counts.
+                layers.cut_accounting = (
+                    layers.cut_writer_graph,
+                    saved[1],
+                    saved[2],
+                )
+        else:
+            product_graph._replay_full(
+                layers, saved[0], layers.cut_destination, state
+            )
+            launches = saved[1]
         layers.cut_replays += 1
-        return saved[1], saved[2]
+        return launches, saved[2]
 
     from .auto_cut import fuse_steps
 
@@ -276,8 +324,11 @@ def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
     if (
         self.full_cut
         and self.cut_graph
-        and runner is not None
         and layers.product_policy is not None
+        and (
+            runner is not None
+            or getattr(layers, "factor_output", None) is not None
+        )
     ):
         layers.cut_accounting = (runner, launches, scratch)
     return launches, scratch
@@ -292,6 +343,12 @@ def run(self: _ShardedForwardSweep) -> None:
             if self.full_cut
             else "exact_real_cx_factor_graph"
         )
+    elif (
+        self.product_plan
+        and getattr(self.layers, "factor_output", None) is not None
+        and getattr(self.layers, "cut_replays", 0) > 0
+    ):
+        reason = "exact_real_cx_reused_factors"
     self.local_count = self.index = len(self.ir.instructions)
     if self.product_plan and self.product_plan.tail:
         reason = reason.replace("real_cx", "window_cx")
