@@ -28,9 +28,7 @@ def test_main_smoke_checks_installation_outside_the_checkout(tmp_path: Path) -> 
     assert "rustup toolchain install 1.89.0 --profile minimal" in tooling
     assert "setuptools-rust==1.14.0" in tooling
     build_step = next(
-        step
-        for step in steps
-        if step.get("name") == "Build and inspect the wheel"
+        step for step in steps if step.get("name") == "Build and inspect the wheel"
     )
     build = build_step["run"]
     assert "python -m build --wheel --no-isolation" in build
