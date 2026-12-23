@@ -82,6 +82,53 @@ def test_fp64_pair_layers(flip):
     torch.testing.assert_close(new, old, rtol=2e-12, atol=2e-14)
 
 
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("world", [8, 16])
+@pytest.mark.parametrize("flip", [True, False])
+def test_fp64_local_product_compact_write(world, flip):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
+        _local_product,
+    )
+    from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (
+        schedule,
+    )
+
+    runs, paths, m, k = make_plan(24, flip)
+    stages = schedule(runs, m, k, paths)
+    assert stages is not None and len(stages) == 4
+    theta = torch.arange(4 * 24, device="cuda", dtype=torch.float64) * 0.173
+    mat = torch.stack([theta.cos(), -theta.sin(), theta.sin(), theta.cos()], 1)
+    state = torch.empty(
+        (1, m * (k // world)),
+        device="cuda",
+        dtype=torch.complex128,
+    )
+    rank = world - 1
+    slot = torch.tensor(state.data_ptr(), device="cuda", dtype=torch.int64)
+    storage = _local_product(
+        runs,
+        stages,
+        mat,
+        paths,
+        m,
+        k,
+        rank,
+        world,
+        True,
+        slot,
+    )
+    left = storage[: paths * m].view(paths, m)
+    right = storage[paths * m :].view(paths, k // world)
+    expected = left.transpose(0, 1) @ right
+    torch.testing.assert_close(
+        state.real.view_as(expected),
+        expected,
+        rtol=2e-12,
+        atol=2e-14,
+    )
+    assert not state.imag.count_nonzero()
+
+
 def chain_plan(n, directions):
     circuit = fq.Circuit(n)
     for layer, reverse in enumerate(directions):
