@@ -57,6 +57,8 @@ def test_window_rejects_high_connectivity():
     "dtype,rtol,atol",
     [(torch.float32, 2e-5, 6e-5), (torch.float64, 2e-12, 2e-14)],
 )
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_window_output(world, tail, paths, dtype, rtol, atol):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         write_product,
@@ -86,6 +88,8 @@ def test_window_output(world, tail, paths, dtype, rtol, atol):
     "dtype,atol",
     [(torch.complex64, 1e-5), (torch.complex128, 2e-12)],
 )
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_window_random_rings(seed, crossings, world, dtype, atol):
     import random
     from types import SimpleNamespace
@@ -168,6 +172,8 @@ def test_window_sector_support(n, world):
     "dtype,rtol,atol",
     [(torch.float32, 1e-5, 1e-5), (torch.float64, 2e-12, 2e-14)],
 )
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_window_sector_sum(world, paths, dtype, rtol, atol):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         write_product,

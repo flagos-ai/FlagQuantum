@@ -7,6 +7,8 @@ import flagquantum as fq
 from flagquantum.simulation.mps import local, run_mps
 from flagquantum.simulation.mps.state import MPSState
 
+pytestmark = pytest.mark.unit
+
 
 @pytest.fixture
 def widths(monkeypatch):
@@ -74,6 +76,8 @@ def test_live_tensor_barrier(widths):
     assert not torch.equal(first.tensors[4], second.tensors[4])
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @torch.no_grad()
 def test_rotation_cuda_parity(monkeypatch):
     monkeypatch.setenv("FQ_MPS_AUTO", "1")

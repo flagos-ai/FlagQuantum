@@ -89,6 +89,8 @@ def test_cx_projector_paths(forward):
     "dtype,rtol,atol",
     [(torch.complex64, 1e-4, 1e-6), (torch.complex128, 2e-12, 2e-14)],
 )
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_real_chain_kernels(pattern, dtype, rtol, atol):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         execute,

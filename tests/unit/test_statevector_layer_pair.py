@@ -38,6 +38,8 @@ def make_plan(n, flip):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("n", [24, 25, 28, 29, 30])
 @pytest.mark.parametrize("flip", [True, False])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_pair_layers(n, flip):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         _factors,
@@ -59,6 +61,8 @@ def test_pair_layers(n, flip):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("flip", [True, False])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_fp64_pair_layers(flip):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         _factors,
@@ -81,6 +85,8 @@ def test_fp64_pair_layers(flip):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world", [8, 16])
 @pytest.mark.parametrize("flip", [True, False])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_fp64_local_product_compact_write(world, flip):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         _local_product,
@@ -146,6 +152,8 @@ def chain_plan(n, directions):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("n", [24, 25, 28, 29, 30])
 @pytest.mark.parametrize("directions", [(0, 1, 0, 1), (1, 0, 1, 0), (1, 1, 1), (0, 0)])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_bidirectional(n, directions):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         _factors,
@@ -168,6 +176,7 @@ def test_bidirectional(n, directions):
     torch.testing.assert_close(new, old, rtol=1e-5, atol=2e-6)
 
 
+@pytest.mark.triton
 def test_flip_propagation():
     pytest.importorskip("triton")
     from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (
@@ -193,6 +202,8 @@ def test_flip_propagation():
 @pytest.mark.parametrize("world", [8, 16])
 @pytest.mark.parametrize("n", [24, 25, 28, 29, 30])
 @pytest.mark.parametrize("kind", ["forward", "reverse", "left", "right"])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_local_finish(n, world, kind):
     from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (
         factors,
@@ -223,6 +234,8 @@ def test_local_finish(n, world, kind):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world", [8, 16])
 @pytest.mark.parametrize("kind", ["forward", "reverse", "left", "right"])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_fp64_local_finish(world, kind):
     from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (
         factors,
@@ -255,6 +268,8 @@ def test_fp64_local_finish(world, kind):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world", [8, 16])
 @pytest.mark.parametrize("right", range(10, 17))
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_final_chain_rank_columns(right, world):
     """Every compact right column agrees with the full, unsharded factor."""
     from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (
@@ -276,6 +291,8 @@ def test_final_chain_rank_columns(right, world):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world", [8, 16])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_fp64_final_chain_rank_columns(world):
     """Native FP64 high passes preserve every rank-local final column."""
     from flagquantum.simulation.kernels.triton.statevector.sharding.layer_pair import (

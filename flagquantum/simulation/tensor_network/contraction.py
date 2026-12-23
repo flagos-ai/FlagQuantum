@@ -17,6 +17,7 @@ from .models import (
 )
 from .path_search import (
     _QUALITY_MULTISTART_PATH_CACHE,
+    _acquire_labels,
     _contract_nodes_beam,
     _contract_nodes_greedy,
     _contract_nodes_optimal,
@@ -31,6 +32,7 @@ from .path_search import (
     _product,
     _profile_cache_key,
     _quality_multistart_cache_key,
+    _release_labels,
     _SearchNode,
     _tree_from_steps,
 )
@@ -224,6 +226,10 @@ def _pair_steps_from_dynamic_path(
     active: list[_Node] = list(nodes)
     final_outputs = set(int(label) for label in output_labels)
     steps: list[PairContractionStep] = []
+    # Pair outputs keep the original extents. Only the two operands and
+    # their replacement change the live label counts.
+    dims = _label_dims(active)
+    counts = _label_counts(active)
     for step_index, pair in enumerate(path):
         if len(pair) != 2:
             raise ValueError("contraction path entries require exactly two positions")
@@ -234,8 +240,6 @@ def _pair_steps_from_dynamic_path(
             and left_index != right_index
         ):
             raise ValueError("contraction path position is out of range")
-        dims = _label_dims(active)
-        counts = _label_counts(active)
         left = active[left_index]
         right = active[right_index]
         cost, intermediate, pair_outputs, _ = _estimate_pair(
@@ -259,6 +263,9 @@ def _pair_steps_from_dynamic_path(
                 intermediate_size=intermediate,
             )
         )
+        _release_labels(counts, left.labels)
+        _release_labels(counts, right.labels)
+        _acquire_labels(counts, pair_outputs)
         for index in sorted((left_index, right_index), reverse=True):
             active.pop(index)
         active.append(

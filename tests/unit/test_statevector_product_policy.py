@@ -103,6 +103,10 @@ def test_live_settings(monkeypatch, prepared, key):
             monkeypatch.setitem(obj.ir.instructions[0].params, "theta", 1.125)
         elif key == "metadata":
             monkeypatch.setitem(obj.ir.metadata, "changed", True)
+        elif key == "FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE":
+            current = os.getenv(key)
+            value = "bfloat16" if current == "float16" else "float16"
+            monkeypatch.setenv(key, value)
         else:
             value = "0" if os.getenv(key) == "1" else "1"
             monkeypatch.setenv(key, value)

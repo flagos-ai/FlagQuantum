@@ -25,6 +25,7 @@ def _stages(m=2048, n=8192):
         (131072, 8192, 8, False),
     ],
 )
+@pytest.mark.triton
 def test_boundary_geometry(m, n, world, allowed):
     pytest.importorskip("triton")
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_boundary import (
@@ -48,6 +49,7 @@ def test_boundary_geometry(m, n, world, allowed):
         (0, 4, -8192),
     ],
 )
+@pytest.mark.triton
 def test_reject_unmatched_chains(stage, field, value):
     pytest.importorskip("triton")
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_boundary import (
@@ -60,6 +62,8 @@ def test_reject_unmatched_chains(stage, field, value):
 
 
 @pytest.mark.parametrize("rank,world", [(0, 8), (15, 16)])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_chain_boundary_matches_original_factors(rank, world, monkeypatch):
     import os
 

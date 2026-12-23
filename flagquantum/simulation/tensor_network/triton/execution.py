@@ -1,0 +1,434 @@
+"""Exact CUDA contraction of a fixed, optionally sliced circuit tensor network."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from heapq import heappop, heappush
+from math import prod
+
+import torch
+
+from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.errors import CapabilityError
+from flagquantum.simulation.gate_matrix import gate_matrix
+from flagquantum.simulation.kernels.real_imag import (
+    _canonical_bmm_layout,
+    _CanonicalBMMLayout,
+    _group_axes,
+)
+
+from ..contraction import _dynamic_path_from_pair_steps, _pair_steps_from_dynamic_path
+from ..models import PairContractionStep, TensorNetworkContractionPlan
+from ..stages import pair_equation
+from .tail import select_tail
+
+Path = tuple[tuple[int, int], ...]
+
+
+def _multiply(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import tn_matmul
+
+    return tn_matmul(left, right)
+
+
+def _pair(
+    left: torch.Tensor, right: torch.Tensor, layout: _CanonicalBMMLayout
+) -> torch.Tensor:
+    lp, rp, (batch, rows, cols), shape, order, groups = layout
+    reduction = prod(groups[2])
+    a = _group_axes(left, lp, (batch, rows, reduction))
+    b = _group_axes(right, rp, (batch, reduction, cols))
+    out = _multiply(a.resolve_conj().resolve_neg(), b.resolve_conj().resolve_neg())
+    return out.reshape(shape).permute(order)
+
+
+# Stable tensor IDs let each disjoint subtree run at its own frequency.
+_Op = tuple[int, int, int]
+
+
+@dataclass(frozen=True)
+class SliceWork:
+    shared: tuple[_Op, ...]
+    packed: tuple[_Op, ...]
+    serial: tuple[_Op, ...]
+    lanes: int
+    packed_inputs: frozenset[int]
+    packed_outputs: frozenset[int]
+
+
+def _slice_work(
+    path: Path,
+    layouts: tuple[_CanonicalBMMLayout, ...],
+    axes: tuple[tuple[int, int, int], ...],
+    slices: int,
+    limit: int,
+    lanes: int,
+) -> SliceWork:
+    """Partition a binary tree into reusable, batchable and per-slice work."""
+    if lanes < 1 or slices % lanes:
+        raise ValueError("slice batch must divide the slice count")
+    live = list(range(len(path) + 1))
+    dependent = {node for node, _, _ in axes}
+    serial_nodes = set()
+    shared, packed, serial = [], [], []
+    packed_inputs: set[int] = set()
+    packed_outputs = set()
+    for step, ((i, j), layout) in enumerate(zip(path, layouts, strict=True)):
+        a, b = live[i], live[j]
+        result = len(path) + 1 + step
+        op = (a, b, result)
+        live.pop(max(i, j))
+        live.pop(min(i, j))
+        live.append(result)
+        if a not in dependent and b not in dependent:
+            shared.append(op)
+            continue
+        dependent.add(result)
+        batch, m, n = layout[2]
+        k = prod(layout[5][2])
+        # Keep packed inputs, copies and outputs inside the pair budget.
+        size = lanes * batch * max(m * k, k * n, m * n)
+        if (
+            step < len(path) - 1
+            and lanes > 1
+            and a not in serial_nodes
+            and b not in serial_nodes
+            and size <= min(limit, 2**16)
+            and lanes * batch <= 65535
+        ):
+            packed.append(op)
+            packed_inputs.update((a, b))
+            packed_outputs.add(result)
+        else:
+            serial.append(op)
+            serial_nodes.add(result)
+    return SliceWork(
+        tuple(shared),
+        tuple(packed),
+        tuple(serial),
+        lanes,
+        frozenset(packed_inputs - packed_outputs),
+        frozenset(packed_outputs - packed_inputs),
+    )
+
+
+def _batched_pair(
+    left: torch.Tensor, right: torch.Tensor, layout: _CanonicalBMMLayout, lanes: int
+) -> torch.Tensor:
+    lp, rp, (batch, m, n), shape, order, groups = layout
+    k = prod(groups[2])
+    a = _group_axes(left, (0, *(i + 1 for i in lp)), (lanes * batch, m, k))
+    b = _group_axes(right, (0, *(i + 1 for i in rp)), (lanes * batch, k, n))
+    result = _multiply(a.resolve_conj().resolve_neg(), b.resolve_conj().resolve_neg())
+    return result.reshape(lanes, *shape).permute(0, *(i + 1 for i in order))
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """Pair positions index the live operands before removal and append."""
+
+    path: Path
+    layouts: tuple[_CanonicalBMMLayout, ...]
+    order: tuple[int, ...]
+    shapes: tuple[tuple[int, ...], ...]
+    peak_elements: int
+    estimated_cost: int
+    strategy: str
+    cuts: tuple[int, ...] = ()
+    axes: tuple[tuple[int, int, int], ...] = ()
+    unsliced_peak: int = 0
+    work: SliceWork | None = None
+
+    @property
+    def pair_calls(self) -> int:
+        if self.work is None:
+            return len(self.path)
+        w = self.work
+        return (
+            len(w.shared)
+            + len(w.packed) * (self.slices // w.lanes)
+            + len(w.serial) * self.slices
+        )
+
+    @property
+    def slices(self) -> int:
+        return 1 << len(self.cuts)
+
+    def contract(self, operands: tuple[torch.Tensor, ...]) -> torch.Tensor:
+        if tuple(tuple(x.shape) for x in operands) != self.shapes:
+            raise ValueError("operands do not match the scheduled shapes")
+        device = operands[0].device
+        dtype = operands[0].dtype
+        if (
+            device.type != "cuda"
+            or dtype not in (torch.complex64, torch.complex128)
+            or any(x.device != device or x.dtype != dtype for x in operands)
+        ):
+            raise CapabilityError(
+                "Triton TN requires uniform complex64 or complex128 operands on one CUDA device"
+            )
+        with torch.get_device_module(device).device(device):
+            return self._replay(operands)
+
+    def _replay(self, operands: tuple[torch.Tensor, ...]) -> torch.Tensor:
+        if not self.cuts:
+            return self._single(operands)
+        w = self.work
+        assert w is not None
+        offset = len(operands)
+        common = dict(enumerate(operands))
+        for a, b, out in w.shared:
+            common[out] = _pair(
+                common.pop(a), common.pop(b), self.layouts[out - offset]
+            )
+        # Only numerical results from this invocation are shared. No values
+        # or autograd graphs are stored on the cached schedule.
+        total = None
+        for start in range(0, self.slices, w.lanes):
+            views = []
+            for index in range(start, start + w.lanes):
+                live = common.copy()
+                for node, axis, bit in self.axes:
+                    live[node] = live[node].narrow(axis, (index >> bit) & 1, 1)
+                views.append(live)
+            packed = {}
+            for key in w.packed_inputs:
+                parts = [v.pop(key) for v in views]
+                packed[key] = (
+                    parts[0].expand(w.lanes, *parts[0].shape)
+                    if all(t is parts[0] for t in parts)
+                    else torch.stack(parts)
+                )
+                del parts
+            for a, b, out in w.packed:
+                packed[out] = _batched_pair(
+                    packed.pop(a), packed.pop(b), self.layouts[out - offset], w.lanes
+                )
+            for key in w.packed_outputs:
+                for live, tensor in zip(views, packed.pop(key).unbind(), strict=True):
+                    live[key] = tensor
+                del tensor
+            for live in views:
+                for a, b, out in w.serial:
+                    live[out] = _pair(
+                        live.pop(a), live.pop(b), self.layouts[out - offset]
+                    )
+                part = live.pop(2 * offset - 2).permute(self.order)
+                if total is None:
+                    total = part
+                elif total.requires_grad or part.requires_grad:
+                    # Custom autograd functions may return views. In-place
+                    # addition would invalidate their backward rule.
+                    total = total + part
+                else:
+                    total.add_(part)
+                del part
+        assert total is not None
+        return total
+
+    def _single(self, operands: tuple[torch.Tensor, ...]) -> torch.Tensor:
+        live = list(operands)
+        for (i, j), layout in zip(self.path, self.layouts, strict=True):
+            out = _pair(live[i], live[j], layout)
+            live.pop(max(i, j))
+            live.pop(min(i, j))
+            live.append(out)
+        return live[0].permute(self.order)
+
+
+def _cuts(
+    steps: tuple[PairContractionStep, ...], outputs: tuple[int, ...], limit: int
+) -> tuple[int, ...]:
+    """Cover oversized pair outputs with binary internal edges on a fixed path."""
+    sizes = [step.intermediate_size for step in steps]
+    if sizes and sizes[-1] > limit:
+        raise CapabilityError("Triton TN full output exceeds memory limit")
+    edges = [
+        {
+            label
+            for label, dim in zip(step.output_labels, step.output_shape, strict=True)
+            if dim == 2 and label not in outputs
+        }
+        for step in steps
+    ]
+    selected: list[int] = []
+    while max(sizes, default=0) > limit:
+        largest = max(range(len(sizes)), key=sizes.__getitem__)
+        candidates = edges[largest].difference(selected)
+        if not candidates or len(selected) >= 8:
+            raise CapabilityError(
+                "Triton TN memory limit requires unsupported cuts or more than 256 slices"
+            )
+        # Prefer edges shared by several oversized intermediates.
+        label = max(
+            sorted(candidates),
+            key=lambda k: sum(
+                size
+                for size, labels in zip(sizes, edges, strict=True)
+                if size > limit and k in labels
+            ),
+        )
+        selected.append(label)
+        for i, labels in enumerate(edges):
+            if label in labels:
+                sizes[i] //= 2
+    return tuple(selected)
+
+
+def _greedy_path(plan: TensorNetworkContractionPlan) -> Path:
+    """Match quality_greedy for ordinary circuit edges. Keep general plans intact."""
+    masks = []
+    bits: dict[int, int] = {}
+    counts: dict[int, int] = {}
+    outputs = set(plan.output_labels)
+
+    def general() -> Path:
+        return _dynamic_path_from_pair_steps(plan.nodes, plan.quality_greedy_path())
+
+    for node in plan.nodes:
+        mask = 0
+        if len(set(node.labels)) != len(node.labels):
+            return general()
+        for label, dim in zip(node.labels, node.tensor.shape, strict=True):
+            if dim == 1 and label in outputs:
+                continue
+            if dim != 2:
+                return general()
+            mask |= bits.setdefault(label, 1 << len(bits))
+            counts[label] = counts.get(label, 0) + 1
+        masks.append(mask)
+    if any(count != (1 if label in outputs else 2) for label, count in counts.items()):
+        return general()
+    return _binary_path(masks)
+
+
+def _binary_path(masks: list[int]) -> Path:
+    # Stable IDs increase in live-list order, preserving the planner's tie break.
+    # Every non-output bit occurs twice. A merge cancels shared indices, so
+    # scores between untouched operands cannot change.
+    active: dict[int, int] = {}
+    heap: list[tuple[int, int, int, int]] = []
+    path = []
+
+    def add(key: int, mask: int) -> None:
+        for other, x in active.items():
+            common = (x & mask).bit_count()
+            if common:
+                # Cost width is output width + common, hence redundant.
+                heappush(heap, (-common, (x ^ mask).bit_count(), other, key))
+        active[key] = mask
+
+    for index, mask in enumerate(masks):
+        add(index, mask)
+    while len(active) > 1:
+        while heap:
+            _, _, a, b = heappop(heap)
+            if a in active and b in active:
+                break
+        else:
+            # Disconnected components only have outer products left.
+            a, b = sorted(sorted(active, key=lambda i: active[i].bit_count())[:2])
+        order = list(active)
+        path.append((order.index(a), order.index(b)))
+        add(len(masks) + len(path) - 1, active.pop(a) ^ active.pop(b))
+    return tuple(path)
+
+
+def prepare(
+    plan: TensorNetworkContractionPlan,
+    path: Path | None = None,
+    *,
+    memory_limit: int | None = None,
+) -> Schedule:
+    """Lower all pairs once, including output permutations, without launching kernels."""
+    if not plan.nodes:
+        raise CapabilityError("Triton TN requires at least one operand")
+    strategy = "explicit"
+    if path is None:
+        path = _greedy_path(plan)
+        path, strategy = select_tail(plan, path)
+    steps = _pair_steps_from_dynamic_path(plan.nodes, plan.output_labels, path)
+    shapes = tuple(tuple(node.tensor.shape) for node in plan.nodes)
+    peak = max((step.intermediate_size for step in steps), default=prod(shapes[0]))
+    cuts: tuple[int, ...] = ()
+    axes: tuple[tuple[int, int, int], ...] = ()
+    itemsize = plan.nodes[0].tensor.element_size()
+    limit = 2**30 if memory_limit is None else min(2**30, memory_limit // itemsize)
+    if peak > limit:
+        if not steps:
+            raise CapabilityError("Triton TN full output exceeds memory limit")
+        cuts = _cuts(steps, plan.output_labels, limit)
+        axes = tuple(
+            (i, axis, cuts.index(label))
+            for i, node in enumerate(plan.nodes)
+            for axis, label in enumerate(node.labels)
+            if label in cuts
+        )
+        nodes = list(plan.nodes)
+        for i, axis, _ in axes:
+            node = nodes[i]
+            nodes[i] = replace(node, tensor=node.tensor.narrow(axis, 0, 1))
+        steps = _pair_steps_from_dynamic_path(nodes, plan.output_labels, path)
+        if max(step.intermediate_size for step in steps) > limit:
+            raise CapabilityError("Triton TN sliced intermediate exceeds memory limit")
+        strategy += "_sliced"
+    live = [torch.empty(shape, device="meta") for shape in shapes]
+    for i, axis, _ in axes:
+        live[i] = live[i].narrow(axis, 0, 1)
+    layouts = []
+    labels = plan.nodes[0].labels
+    for (i, j), step in zip(path, steps, strict=True):
+        # Reorder the smaller operands before the last product when possible.
+        labels = plan.output_labels if step is steps[-1] else step.output_labels
+        equation = pair_equation(step.left_labels, step.right_labels, labels)
+        layout = _canonical_bmm_layout(equation, live[i], live[j])
+        if layout is None or layout[2][0] > 65535:
+            raise CapabilityError("pair cannot be lowered to a Triton CUDA BMM")
+        # The real/imag kernel uses signed 32-bit float offsets.
+        if max(live[i].numel(), live[j].numel(), prod(step.output_shape)) > 2**30:
+            raise CapabilityError("complex BMM exceeds the 32-bit offset range")
+        layouts.append(layout)
+        live.pop(max(i, j))
+        live.pop(min(i, j))
+        live.append(torch.empty(step.output_shape, device="meta"))
+    slices = 1 << len(cuts)
+    # For short runs the cost of stacking and splitting exceeds the launch savings.
+    lanes = 8 if slices >= 8 else 1
+    work = (
+        _slice_work(path, tuple(layouts), axes, slices, limit, lanes) if cuts else None
+    )
+    cost = sum(step.estimated_cost for step in steps) * slices
+    if work:
+        cost -= (slices - 1) * sum(
+            steps[out - len(shapes)].estimated_cost for _, _, out in work.shared
+        )
+    return Schedule(
+        path,
+        tuple(layouts),
+        tuple(labels.index(k) for k in plan.output_labels),
+        shapes,
+        max((step.intermediate_size for step in steps), default=prod(shapes[0])),
+        cost,
+        strategy,
+        cuts,
+        axes,
+        peak,
+        work,
+    )
+
+
+def refresh_inputs(
+    program: CircuitIR, slots: tuple[tuple[int, torch.Tensor], ...]
+) -> bool:
+    """Update only symbolic gates in a private packed copy of a sealed circuit."""
+    for index, target in slots:
+        matrix = gate_matrix(
+            program.instructions[index],
+            bsz=1,
+            device=target.device,
+            dtype=target.dtype,
+        )
+        if matrix.requires_grad or matrix.numel() != target.numel():
+            return False
+        target.copy_(matrix.reshape_as(target))
+    return True

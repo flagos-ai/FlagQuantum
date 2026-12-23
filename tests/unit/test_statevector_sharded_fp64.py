@@ -55,6 +55,7 @@ def test_fp64_declines_unsupported_inputs(monkeypatch):
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize("bits", [(0,), (17,), (2, 18), (18, 2)])
 @torch.no_grad()

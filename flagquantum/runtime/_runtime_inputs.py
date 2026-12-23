@@ -139,15 +139,23 @@ def validate_runtime_decision(
         raise ValidationError(
             "runtime input device decision disagrees with resolved device"
         )
+    tn = resolved["method"] == "tensor_network"
+    if tn and (
+        backend != "triton"
+        or device.partition(":")[0] != "cuda"
+        or requested_backend != "triton"
+    ):
+        raise CapabilityError("tensor network runtime inputs require Triton CUDA")
     try:
         validate_input_options(
             program,
             {**decision, "backend": "pytorch", "device": "cpu"},
             {**resolved, "backend": "pytorch", "device": "cpu"},
+            method="tensor_network" if tn else "statevector",
         )
     except CapabilityError as error:
         raise CapabilityError(
-            "runtime inputs require exact unbatched Torch, JAX or Triton statevector execution"
+            "runtime inputs require exact unbatched statevector or Triton CUDA tensor network execution"
         ) from error
     limit = decision["memory_limit_bytes"]
     state_bytes = decision["state_bytes"]
@@ -230,6 +238,24 @@ class _BindingTemplate:
         from .executors.statevector.graphs.adaptive import NamedReplay
 
         return NamedReplay(self.graph_structure)
+
+    @cached_property
+    def rotation_slots(self) -> tuple[tuple[int, str], ...]:
+        """Only direct scalar rotations can bypass instruction materialization."""
+        if not self.direct or len(self.dynamic) < 4:
+            return ()
+        slots = []
+        for i in self.dynamic:
+            gate, _ = self.guards[i]
+            theta = gate.params.get("theta")
+            if (
+                gate.name not in ("rx", "ry", "rz")
+                or len(gate.params) != 1
+                or type(theta) is not Parameter
+            ):
+                return ()
+            slots.append((i, theta.name))
+        return tuple(slots)
 
     def unchanged(self) -> bool:
         # Layer and instruction objects are frozen, their mappings are not.
@@ -346,7 +372,12 @@ def plan_runtime_inputs(
         program_constraints=circuit_execution_constraints(circuit),
     )
     if (
-        resolved.method not in ("auto", "statevector")
+        (
+            resolved.method not in ("auto", "statevector")
+            and not (
+                resolved.backend == "triton" and resolved.method == "tensor_network"
+            )
+        )
         or resolved.backend not in ("auto", "pytorch", "torch", "jax", "triton")
         or resolved.device.split(":", 1)[0] not in ("auto", "cpu", "cuda", "flagos")
         or resolved.target not in ("auto", "state")
@@ -357,7 +388,7 @@ def plan_runtime_inputs(
         or resolve_distributed_backend_policy().effective_world_size != 1
     ):
         raise CapabilityError(
-            "runtime inputs require exact unbatched Torch, JAX or Triton statevector execution"
+            "runtime inputs require exact unbatched statevector or Triton CUDA tensor network execution"
         )
     from .simulation_routes import validate_simulation_route
 
@@ -396,7 +427,9 @@ def plan_runtime_inputs(
         source,
         complex_bytes=16 if resolved.precision == "complex128" else 8,
         memory_limit_bytes=resolved.memory_limit_bytes,
-        state_mode="statevector",
+        state_mode=(
+            "tensor_network" if resolved.method == "tensor_network" else "statevector"
+        ),
         require_gradients=resolved.require_gradients,
         allow_approximate=False,
         optimize=False,
@@ -440,7 +473,15 @@ def bind_runtime_inputs(
             "live layers differ from the sealed symbolic template",
         )
     checked = checked_runtime_values(
-        plan, program, payload, inputs, template.names if template is not None else None
+        plan,
+        program,
+        payload,
+        inputs,
+        template.names if template is not None else None,
+        scalar=template is not None
+        and template.direct
+        and plan.state_mode == "tensor_network"
+        and len(template.dynamic) >= 4,
     )
     if template is not None:
         return template.bind(program, checked)
@@ -467,7 +508,7 @@ def checked_runtime_values(
     scalar = (
         scalar
         and not decision["require_gradients"]
-        and decision["precision"] == "complex64"
+        and decision["precision"] in ("complex64", "complex128")
     )
     if (
         scalar
@@ -478,7 +519,11 @@ def checked_runtime_values(
     ):
         # Match checked float32 rounding (including overflow) without a
         # short-lived CPU tensor for each plain Python angle.
-        angles = {name: c_float(value).value for name, value in inputs.items()}
+        angles = (
+            inputs.copy()
+            if decision["precision"] == "complex128"
+            else {name: c_float(value).value for name, value in inputs.items()}
+        )
         if not all(map(isfinite, angles.values())):
             raise ValidationError("runtime angles must be finite")
         return angles
@@ -492,3 +537,30 @@ def checked_runtime_values(
     if scalar:
         return {name: float(value.item()) for name, value in checked.items()}
     return checked
+
+
+@dataclass(frozen=True)
+class RotationInputs:
+    """One attempt's validated values. Never store these in the replay cache."""
+
+    template: _BindingTemplate
+    values: Mapping[str, torch.Tensor | float]
+
+    def by_instruction(self) -> dict[int, torch.Tensor | float]:
+        return {i: self.values[name] for i, name in self.template.rotation_slots}
+
+    def materialize(self, program: CircuitIR) -> CircuitIR:
+        return self.template.bind(program, self.values)
+
+
+def checked_rotation_inputs(
+    plan: ExecutionPlan, prepared: _LocalStatevectorExecution, inputs: object
+) -> RotationInputs:
+    """Validate a sealed direct-rotation plan, deferring the IR until a cache miss."""
+    template = prepared.binding
+    if template is None or not template.rotation_slots:
+        raise ValueError("expected a direct rotation template")
+    values = checked_runtime_values(
+        plan, prepared.program, prepared.payload, inputs, template.names, scalar=True
+    )
+    return RotationInputs(template, values)

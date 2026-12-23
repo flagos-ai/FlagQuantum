@@ -92,7 +92,7 @@ def prepare_factors(
         left = flat[:mid].reshape(plan.paths, widths[0])
         right = flat[mid:].reshape(plan.paths, widths[1])
         if real and not plan.tail:
-            from flagquantum.simulation.kernels.triton.statevector.literal import (
+            from flagquantum.simulation.statevector.triton.literal import (
                 real_outer,
             )
 

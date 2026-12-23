@@ -89,7 +89,7 @@ def prepare_literal_statevector(
         owner = cuda_current_stream(device)
         compute = prepare_factors(ir, owner.device, dtype)
         if compute is None:
-            from flagquantum.simulation.kernels.triton.statevector.literal import (
+            from flagquantum.simulation.statevector.triton.literal import (
                 prepare_layers,
             )
 

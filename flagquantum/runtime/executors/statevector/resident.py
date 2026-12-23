@@ -307,6 +307,7 @@ class ResidentCutExecutor:
         self._launch = _replay_to
         if self._origin_replay:
             completion = CUDAPlatformRuntime().event(self._device)
+            record: Callable[[CUDAStream], None] = completion.record
             origin = context[0]
 
             def replay(
@@ -324,7 +325,7 @@ class ResidentCutExecutor:
                 try:
                     runner.graph.replay()
                 finally:
-                    completion.record(origin)
+                    record(origin)
                     runner.stream.wait_event(completion)
 
             self._launch = replay
@@ -358,8 +359,8 @@ class ResidentCutExecutor:
 
     def _capture_destinations(self, layers: LayerCache) -> _DestinationBindings | None:
         from flagquantum.compute.local.pytorch import capture_cuda_graph
-        from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
-            _local_product,
+        from flagquantum.simulation.statevector.triton.sharding_execution import (
+            local_product,
         )
 
         snapshot = layers.cut_snapshot
@@ -377,7 +378,7 @@ class ResidentCutExecutor:
             slot = torch.empty_like(layers.cut_destination)
 
             def compute(slot: torch.Tensor = slot) -> torch.Tensor:
-                return _local_product(
+                return local_product(
                     runs,
                     layers.paired_stages,
                     matrices,
@@ -425,7 +426,8 @@ class ResidentCutExecutor:
         # Preparation already ordered the private replay before this stream.
         owned = getattr(self._layers, "origin_scratch", None) is not None
         launch = graph.graph.replay
-        record, wait = completion.record, graph.stream.wait_event
+        record: Callable[[CUDAStream], None] = completion.record
+        wait = graph.stream.wait_event
         capture_device = self._device
         autocast, mode = torch.is_autocast_enabled, torch.is_inference_mode_enabled
 
@@ -628,9 +630,9 @@ class ResidentCutExecutor:
         self, count: int, layers: LayerCache, output: torch.Tensor
     ) -> None:
         from flagquantum.compute.local.pytorch import capture_cuda_graph
-        from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
-            _factors,
-            _local_product,
+        from flagquantum.simulation.statevector.triton.sharding_execution import (
+            chain_factors,
+            local_product,
             write_product,
         )
 
@@ -652,7 +654,7 @@ class ResidentCutExecutor:
                 if i:
                     slot.add_(stride)
                 if getattr(layers, "local_end", False):
-                    factors = _local_product(
+                    factors = local_product(
                         runs,
                         layers.paired_stages,
                         matrices,
@@ -667,7 +669,7 @@ class ResidentCutExecutor:
                         wide=self._wide_rotations,
                     )
                     continue
-                factors = _factors(
+                factors = chain_factors(
                     runs,
                     matrices,
                     plan.paths,

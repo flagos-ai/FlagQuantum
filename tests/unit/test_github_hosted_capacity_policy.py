@@ -363,7 +363,7 @@ def test_migrated_cpu_jobs_keep_frameworks_and_processes_isolated(job: str) -> N
         assert not any("pip install" in step.get("run", "") for step in steps)
     else:
         assert definition["timeout-minutes"] == (
-            "${{ github.event_name == 'pull_request' && needs.plan.outputs.full != 'true' && 60 || matrix.timeout-minutes }}"
+            "${{ github.event_name == 'pull_request' && 60 || matrix.timeout-minutes }}"
         )
     if job == "coverage-shard":
         assert " ".join(definition["runs-on"].split()) == (
@@ -769,28 +769,26 @@ def test_coverage_uses_the_planned_bounded_xdist_policy() -> None:
             assert token in command
 
 
-def test_pull_request_coverage_deduplicates_full_slow_conformance() -> None:
+def test_pull_request_coverage_always_excludes_slow_conformance() -> None:
     steps = {
         str(step.get("if", "")): str(step.get("run", ""))
         for step in _steps("ci.yml", "coverage-shard")
         if "python -m pytest" in str(step.get("run", ""))
     }
     assert set(steps) == {
-        "github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'",
-        "github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'",
+        "github.event_name == 'pull_request'",
+        "github.event_name != 'pull_request'",
     }
-    assert (
-        "and not slow"
-        in steps[
-            "github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'"
-        ]
+    assert "and not slow" in steps["github.event_name == 'pull_request'"]
+    assert "and not slow" not in steps["github.event_name != 'pull_request'"]
+    plan = next(
+        step for step in _steps("ci.yml", "coverage-plan") if step.get("id") == "plan"
     )
     assert (
-        "and not slow"
-        not in steps[
-            "github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'"
-        ]
-    )
+        'if [ "$GITHUB_EVENT_NAME" = pull_request ]; then\n'
+        '  marker="$marker and not slow"\n'
+        "fi"
+    ) in str(plan.get("run", ""))
 
 
 def test_coverage_shards_are_combined_before_the_policy_is_enforced() -> None:
@@ -1161,8 +1159,7 @@ def test_queue_uses_full_integration_suites_and_preserves_required_check_names()
     coverage = next(
         s
         for s in _steps("ci.yml", "coverage-shard")
-        if s.get("if")
-        == "github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'"
+        if s.get("if") == "github.event_name != 'pull_request'"
     )
     assert "and not slow" not in coverage["run"]
     contexts = {job.get("name", key) for key, job in jobs.items()}

@@ -32,6 +32,7 @@ from ._triton_plan_snapshot import (
     _encode_triton_snapshot,
     _named_snapshot,
     _static_cuda_route,
+    _tn_cuda_route,
     _uses_triton_cuda_execution,
 )
 
@@ -485,7 +486,7 @@ def remember_triton_inputs(
 ) -> _LocalStatevectorExecution | None:
     """Reuse the decoded template only after payload and route validation."""
     decision = payload["decision"]
-    if not _static_cuda_route(decision, program):
+    if not (_tn_cuda_route(decision, program) or _static_cuda_route(decision, program)):
         return None
     from ._runtime_inputs import prepare_binding_template
 
@@ -508,6 +509,8 @@ def remember_triton_cuda_execution(
 ) -> _LocalStatevectorExecution | None:
     """Retain a validated, detached snapshot for static CUDA Triton replay."""
 
+    if not payload["extensions"] and _tn_cuda_route(payload["decision"], program):
+        return remember_triton_inputs(plan, payload, program)
     if not _uses_triton_cuda_execution(payload, program):
         return None
     return _attach_triton_cuda_execution(plan, payload, program, route_admitted=True)
