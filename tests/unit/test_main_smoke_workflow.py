@@ -20,13 +20,21 @@ def test_main_smoke_checks_installation_outside_the_checkout(tmp_path: Path) -> 
     assert events["push"] == {"branches": ["main"]}
     assert "merge_group" not in events
     steps = document["jobs"]["installed-wheel-smoke"]["steps"]
-    build = next(
+    tooling = next(
         step["run"]
         for step in steps
-        if step.get("name") == "Build and inspect the wheel"
+        if step.get("name") == "Install the CPU build floor and smoke tooling"
     )
+    assert "rustup toolchain install 1.89.0 --profile minimal" in tooling
+    assert "setuptools-rust==1.14.0" in tooling
+    build_step = next(
+        step for step in steps if step.get("name") == "Build and inspect the wheel"
+    )
+    build = build_step["run"]
     assert "python -m build --wheel --no-isolation" in build
     assert "verify_distribution_artifacts.py dist" in build
+    assert build_step["env"]["FQ_BUILD_RUST_COMPILER"] == "1"
+    assert build_step["env"]["RUSTUP_TOOLCHAIN"] == "1.89.0"
     command = next(
         step["run"]
         for step in steps
@@ -36,6 +44,7 @@ def test_main_smoke_checks_installation_outside_the_checkout(tmp_path: Path) -> 
     sources = (
         "tests/smoke/test_smoke_baseline.py",
         "tools/release/check_main_smoke_qec_wheel.py",
+        "tools/validation/verify_installed_rust_compiler.py",
         "examples/qec/ai_predecoder.py",
     )
     for name in sources:
@@ -103,6 +112,11 @@ def test_main_smoke_checks_installation_outside_the_checkout(tmp_path: Path) -> 
     assert recorded[5:] == [
         (smoke_dir.resolve(), smoke_python, "-I -"),
         (smoke_dir.resolve(), smoke_python, "-I -m pytest test_smoke_baseline.py -q"),
+        (
+            smoke_dir.resolve(),
+            smoke_python,
+            "-I verify_installed_rust_compiler.py",
+        ),
         (smoke_dir.resolve(), smoke_python, "-I check_main_smoke_qec_wheel.py"),
     ]
     probe = payload.read_text()
