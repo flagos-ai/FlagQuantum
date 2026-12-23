@@ -8,8 +8,11 @@ import torch
 
 from flagquantum.compute.local.pytorch import (
     CUDAGraphReplay,
+    CUDAPlatformRuntime,
+    cuda_current_device,
     cuda_current_stream,
     cuda_stream_context,
+    cuda_stream_is_capturing,
 )
 
 
@@ -29,6 +32,65 @@ def _replay_to(
         slot.fill_(state.data_ptr())
         runner.graph.replay()
     caller.wait_stream(runner.stream)
+
+
+def _replay_full(
+    layers: Any,
+    runner: CUDAGraphReplay,
+    slot: torch.Tensor,
+    state: torch.Tensor,
+) -> None:
+    """Replay on the allocation stream after a synchronized private launch."""
+    if (
+        getattr(layers, "product_policy", None) is None
+        or not state.is_cuda
+        or state.device != slot.device
+        or cuda_current_device() != state.device.index
+        or cuda_stream_is_capturing(state.device)
+    ):
+        layers.cut_origin = None
+        _replay_to(runner, slot, state)
+        return
+
+    caller = cuda_current_stream(state.device)
+    saved = layers.cut_origin
+    if (
+        saved is None
+        or saved[0] is not runner
+        or saved[1] is not slot
+        or saved[2] != caller
+    ):
+        layers.cut_origin = None
+        _replay_to(runner, slot, state)
+        # The caller now waits for all preceding use of the graph workspace.
+        event = CUDAPlatformRuntime().event(state.device)
+        layers.cut_origin = (runner, slot, caller, event)
+        return
+
+    # Only the private capture pool needs a fence. Both the pointer update and
+    # the fresh output allocation are ordered on the caller's stream.
+    completion = saved[3]
+    slot.fill_(state.data_ptr())
+    try:
+        runner.graph.replay()
+    finally:
+        completion.record(caller)
+        runner.stream.wait_event(completion)
+
+
+def _rank_local_end(sweep: Any, paired: bool) -> bool:
+    """Only paired full graphs can produce the final rank-local columns."""
+    if not (
+        paired and sweep.world_size in (8, 16) and getattr(sweep, "full_cut", False)
+    ):
+        return False
+    # Ordinary execution opts into pairing when preparing the graph. Resident
+    # execution supplies its own explicit column and final-stage settings.
+    return bool(
+        getattr(sweep, "local_end", False) and getattr(sweep, "compact_columns", False)
+        if hasattr(sweep, "local_end") or hasattr(sweep, "compact_columns")
+        else getattr(sweep, "pair_layers", False)
+    )
 
 
 def execute_product(sweep: Any) -> tuple[int, int]:
@@ -101,13 +163,8 @@ def execute_product(sweep: Any) -> tuple[int, int]:
         )
     sectors = getattr(layers, "window_sectors", None)
     layers.paired_stages = stages
-    local_end = (
-        full
-        and compact
-        and stages is not None
-        and world in (8, 16)
-        and getattr(sweep, "local_end", False)
-    )
+    local_end = _rank_local_end(sweep, stages is not None)
+    compact = compact or local_end
     layers.local_end = local_end
     scratch = None
 
@@ -125,8 +182,8 @@ def execute_product(sweep: Any) -> tuple[int, int]:
                 vector,
                 slot,
                 scratch=scratch,
-                streaming=getattr(sweep, "streaming_store", False),
-                wide=getattr(sweep, "wide_rotations", False),
+                streaming=getattr(sweep, "streaming_store", True),
+                wide=getattr(sweep, "wide_rotations", True),
             )
         factors = _factors(runs, matrices, plan.paths, m, n, stages)
         if full:
@@ -184,7 +241,7 @@ def execute_product(sweep: Any) -> tuple[int, int]:
             slot.fill_(state.data_ptr())
             compute()
         else:
-            _replay_to(runner, slot, state)
+            _replay_full(layers, runner, slot, state)
             layers.cut_replays += 1
         scratch = (
             (m + n) * plan.paths * (2 if plan.complex_path else 1)
