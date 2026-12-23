@@ -160,6 +160,26 @@ moves the orthogonality center to the last site. The representation can
 differ from a sequence of two-site splits. Each pair counts as an eager
 region and generates no truncation record.
 
+## Symmetric factors in capped local forwards
+
+Set `FQ_MPS_BALANCED_SVD=1` to split each two-site matrix with a
+symmetric distribution of its singular values. This option is off by
+default. It applies to local pair updates under `torch.no_grad()` with a
+finite bond cap, zero cutoff and fixed-rank QR disabled. Both individual
+and spatially batched updates use the same rule.
+
+For a retained SVD `U S Vh`, the left site receives `U sqrt(S)` and the
+right site receives `sqrt(S) Vh`. The option also replaces full-rank QR
+before the first truncation. Those earlier factors affect the matrix
+seen by a later capped split. Full-rank splits do not add truncation
+records. The resulting tensors need not be isometric, so the center
+must be reestablished before using canonical identities.
+
+Use this option when matching a reference with the same factor placement
+and SWAP order. It can change the approximate state and discarded weights.
+SVD can cost more than QR. The option does not change remote gate routing
+or guarantee a smaller error against untruncated evolution.
+
 ### Double-precision SVD streams
 
 For local CUDA forwards under `torch.no_grad()`, set
@@ -170,3 +190,18 @@ one and at least eight equal square matrices of order 64 or 128. The
 double-precision option defaults to off even with `FQ_MPS_AUTO=1`.
 Concurrent solves can increase peak memory. Gradient tracking, inference
 mode and CUDA graph capture keep their existing behavior.
+
+## Spatial one-site forward contractions
+
+Set `FQ_MPS_SPATIAL_ONE_SITE=1` with spatial bucketing enabled to group
+independent explicit 2×2 gates in a single-sample, no-grad local forward.
+The executor stops at repeated wires, existing fused operations and other
+instruction types. Runs of at least four gates group sites by identical
+tensor shape. Each chunk contains at most 128 sites and at most 65536
+complex input elements. Singletons retain the normal site path.
+
+The existing MPS-003 dispatch evaluates the packed contraction volume and
+uses its normal fallback below the Triton threshold. This can change
+rounding before later SVDs. Use `spatial_one_site_bucket_count` to count
+packed contractions and `spatial_one_site_bucketed_gate_count` to count
+their constituent gates.

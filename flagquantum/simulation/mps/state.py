@@ -19,6 +19,7 @@ from ..statevector.operations import _apply_matrix
 from .canonical import move_orthogonality_center as _move_orthogonality_center
 from .canonical import sweep_center_left as _sweep_center_left
 from .factorization import (
+    _balanced_forward,
     _discarded_weight,
     _select_rank,
     _split_pair_matrix,
@@ -53,6 +54,8 @@ class MPSState(MPSPlanningMixin):
         self.truncation_records: list[MPSTruncationRecord] = []
         self.orthogonality_center: int | None = None
         self._canonical_center_valid = False
+        self.spatial_one_site_bucket_count = 0
+        self.spatial_one_site_bucketed_gate_count = 0
         self.triton_one_site_regions = 0
         self.triton_two_site_regions = 0
         self.eager_two_site_regions = 0
@@ -1099,6 +1102,7 @@ class MPSState(MPSPlanningMixin):
             return
         if (
             not reverse
+            and not _balanced_forward(self.config)
             and (
                 pair := _try_gate_qr(
                     left, matrix, right, self.config, len(self.tensors)
@@ -1184,8 +1188,10 @@ class MPSState(MPSPlanningMixin):
         canonical_split = self._split_preserves_center(int(left_qubit))
         bsz, left_dim, _, _, right_dim = theta.shape
         matrix = theta.reshape(bsz, left_dim * 2, 2 * right_dim)
+        balanced = _balanced_forward(self.config)
         left_tensor, right_tensor, split_info = _split_pair_matrix(
             matrix,
+            balanced=balanced,
             left_dim=left_dim,
             right_dim=right_dim,
             allow_triton_qr=_allow_pair_qr(self.config, len(self.tensors)),
@@ -1194,9 +1200,11 @@ class MPSState(MPSPlanningMixin):
         self.tensors[left_qubit] = left_tensor
         self.tensors[left_qubit + 1] = right_tensor
         self.orthogonality_center = int(left_qubit) + 1
-        self._canonical_center_valid = canonical_split
+        self._canonical_center_valid = canonical_split and not balanced
         discarded_weight = float(split_info["discarded_weight"])
-        if split_info["method"] == "svd":
+        if split_info["method"] == "svd" and not (
+            balanced and split_info["rank"] == split_info["original_rank"]
+        ):
             self.svd_gradient_method = str(split_info.get("gradient_method", "exact"))
             self.truncation_records.append(
                 MPSTruncationRecord(

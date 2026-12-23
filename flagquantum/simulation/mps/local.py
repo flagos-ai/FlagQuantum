@@ -13,6 +13,7 @@ from ..gate_matrix import gate_matrix
 from ..kernels.dispatch import _opt_in_environment_flag
 from ..matrices import ry_mat, rz_mat
 from .models import CompiledMPSProgram
+from .one_site_dispatch import _apply_mps_one_site
 from .state import MPSState
 from .training_policy import _auto_enabled, _training_mode, cuda_stream_is_capturing
 from .training_rotations import _training_rotations
@@ -173,6 +174,74 @@ def _rotate_disjoint_sites(
     return start + len(seen)
 
 
+def _apply_spatial_one_sites(
+    instructions: tuple[Instruction, ...],
+    program: CompiledMPSProgram,
+    start: int,
+    mps: MPSState,
+) -> int:
+    """Batch disjoint explicit one-site matrices without crossing a barrier."""
+    buckets: dict[torch.Size, list[int]] = {}
+    seen: set[int] = set()
+    cursor = start
+    while cursor < len(program.operations):
+        operation = program.operations[cursor]
+        if operation.kind != "one" or len(operation.instruction_indices) != 1:
+            break
+        index = operation.instruction_indices[0]
+        gate = instructions[index]
+        wire = gate.wires[0]
+        if (
+            wire in seen
+            or not isinstance(gate.matrix, torch.Tensor)
+            or gate.matrix.shape != (2, 2)
+            or gate.matrix.layout != torch.strided
+            or gate.metadata
+            or gate.params
+            or getattr(gate, "parameter_slots", {})
+        ):
+            break
+        mps._validate_qubit(wire)
+        seen.add(wire)
+        buckets.setdefault(mps.tensors[wire].shape, []).append(index)
+        cursor += 1
+    if cursor - start < 4:
+        return start
+
+    for shape, indices in buckets.items():
+        # Bound temporary site storage when outer bonds grow.
+        width = min(128, 65536 // max(1, shape.numel()))
+        if width < 2 or len(indices) == 1:
+            for index in indices:
+                mps.apply_instruction(instructions[index])
+            continue
+        for offset in range(0, len(indices), width):
+            chunk = indices[offset : offset + width]
+            if len(chunk) == 1:
+                mps.apply_instruction(instructions[chunk[0]])
+                continue
+            wires = [instructions[index].wires[0] for index in chunk]
+            gates = torch.stack(
+                [
+                    gate_matrix(
+                        instructions[index],
+                        bsz=1,
+                        device=mps.device,
+                        dtype=mps.dtype,
+                    )
+                    for index in chunk
+                ]
+            )
+            sites = torch.cat([mps.tensors[wire] for wire in wires])
+            output, routed = _apply_mps_one_site(sites, gates)
+            for wire, site in zip(wires, output.unbind(0), strict=True):
+                mps.tensors[wire] = site.unsqueeze(0)
+            mps.triton_one_site_regions += int(routed)
+            mps.spatial_one_site_bucket_count += 1
+            mps.spatial_one_site_bucketed_gate_count += len(chunk)
+    return cursor
+
+
 def run_local_mps(
     ir: CircuitIR,
     mps: MPSState,
@@ -248,6 +317,12 @@ def run_local_mps(
         and _auto_enabled(mps.device)
         and _opt_in_environment_flag("FQ_MPS_ROTATION_BUCKETS", "1")
     )
+    batch_one = (
+        spatial_bucket
+        and not torch.is_grad_enabled()
+        and mps.bsz == 1
+        and _opt_in_environment_flag("FQ_MPS_SPATIAL_ONE_SITE")
+    )
     consumed = 0
     warned_dense_fallback = False
     for position, operation in enumerate(program.operations):
@@ -264,6 +339,10 @@ def run_local_mps(
             and instruction.name in ("rx", "ry", "rz")
         ):
             consumed = _rotate_disjoint_sites(instructions, program, position, mps)
+            if consumed > position:
+                continue
+        if batch_one and operation.kind == "one" and instruction.matrix is not None:
+            consumed = _apply_spatial_one_sites(instructions, program, position, mps)
             if consumed > position:
                 continue
         if operation.kind == "dense_fallback":
