@@ -108,7 +108,11 @@ def test_fp64_sweep_guards(monkeypatch, world, in_place, grad, device):
         assert sweep._fp64_routes == {}
 
 
-def test_local_double_rank_bits_and_new_storage(monkeypatch):
+@pytest.mark.parametrize(
+    ("name", "wires", "bits"),
+    [("cx", (0, 3), (3, 0)), ("swap", (3, 0), (0, 3))],
+)
+def test_local_double_rank_bits_and_new_storage(monkeypatch, name, wires, bits):
     from types import SimpleNamespace
 
     from flagquantum.runtime.executors.statevector.forward_sweep import (
@@ -127,13 +131,119 @@ def test_local_double_rank_bits_and_new_storage(monkeypatch):
     sweep.shard_state = StatevectorShardState(2, object(), x, torch.empty(0))
     sweep._fp64_routes = {2: object()}
 
-    def launch(state, matrix, bits, routes, evidence):
-        assert state is x and bits == (3, 0)
+    def launch(state, matrix, seen_bits, routes, evidence):
+        assert state is x and seen_bits == bits
         return state + 1
 
     monkeypatch.setattr(sharded_fp64, "apply_local", launch)
-    instruction = SimpleNamespace(name="cx", wires=(0, 3))
+    instruction = SimpleNamespace(name=name, wires=wires)
     assert sweep._local(0, instruction, torch.eye(4, dtype=x.dtype), False)
     assert sweep.local_count == 1 and sweep.peak_scratch == x.nbytes
     assert sweep.shard_state.rank == 2
     assert torch.equal(sweep.shard_state.amplitudes, x + 1)
+
+
+@pytest.mark.parametrize(
+    ("name", "wires", "width", "bits"),
+    [("rz", (3,), 2, (0,)), ("rzz", (0, 3), 4, (3, 0))],
+)
+def test_local_fp64_diagonal_uses_matrix_kernel(monkeypatch, name, wires, width, bits):
+    from types import SimpleNamespace
+
+    from flagquantum.runtime.executors.statevector.forward_sweep import (
+        _ShardedForwardSweep,
+    )
+    from flagquantum.runtime.executors.statevector.models import StatevectorShardState
+
+    sweep = object.__new__(_ShardedForwardSweep)
+    sweep.plan = SimpleNamespace(n_qubits=7, sharded_qubits=(4, 5, 6))
+    sweep.dtype = torch.complex128
+    sweep.local_count = sweep.local_diagonal_count = sweep.peak_scratch = 0
+    sweep.local_output_in_place = False
+    sweep.chunk_amplitudes = 16
+    sweep.kernel_dispatch_evidence = KernelDispatchEvidence()
+    x = torch.zeros(1, 16, dtype=sweep.dtype)
+    sweep.shard_state = StatevectorShardState(2, object(), x, torch.empty(0))
+    sweep._fp64_routes = {len(wires): object()}
+
+    def launch(state, matrix, seen_bits, routes, evidence):
+        assert state is x and seen_bits == bits
+        return state + 1
+
+    monkeypatch.setattr(sharded_fp64, "apply_local", launch)
+    instruction = SimpleNamespace(name=name, wires=wires, matrix=None)
+    matrix = torch.eye(width, dtype=x.dtype)
+    assert sweep._diagonal(0, instruction, matrix)
+    assert sweep.local_count == 1
+    assert sweep.local_diagonal_count == 1
+    assert sweep.peak_scratch == x.nbytes
+    assert torch.equal(sweep.shard_state.amplitudes, x + 1)
+
+
+def test_sharded_diagonal_stays_on_diagonal_path(monkeypatch):
+    from types import SimpleNamespace
+
+    from flagquantum.runtime.executors.statevector import forward_sweep
+    from flagquantum.runtime.executors.statevector.models import StatevectorShardState
+
+    sweep = object.__new__(forward_sweep._ShardedForwardSweep)
+    sweep.plan = SimpleNamespace(n_qubits=7, sharded_qubits=(4, 5, 6))
+    sweep.dtype = torch.complex128
+    sweep.local_count = sweep.local_diagonal_count = sweep.peak_scratch = 0
+    sweep.local_output_in_place = False
+    sweep.chunk_amplitudes = 16
+    sweep.shard_state = StatevectorShardState(
+        2, object(), torch.zeros(1, 16, dtype=sweep.dtype), torch.empty(0)
+    )
+    sweep._fp64_routes = {1: object()}
+    instruction = SimpleNamespace(name="rz", wires=(6,), matrix=None)
+    seen = []
+
+    def diagonal(state, matrix, wires, **kwargs):
+        seen.append((tuple(wires), kwargs["output"]))
+        return state, 7
+
+    monkeypatch.setattr(forward_sweep, "_vectorized_local_diagonal_gate", diagonal)
+    monkeypatch.setattr(
+        sharded_fp64, "apply_local", lambda *args: pytest.fail("local FP64 route")
+    )
+    assert sweep._diagonal(0, instruction, torch.eye(2, dtype=sweep.dtype))
+    assert seen == [((6,), None)]
+    assert sweep.local_count == 1 and sweep.local_diagonal_count == 1
+
+
+def test_cross_wire_block_fuses_a_local_double_pair(monkeypatch):
+    from types import SimpleNamespace
+
+    from flagquantum.runtime.executors.statevector.forward_sweep import (
+        _ShardedForwardSweep,
+    )
+    from flagquantum.runtime.executors.statevector.models import StatevectorShardState
+
+    sweep = object.__new__(_ShardedForwardSweep)
+    sweep.local_compilation = True
+    sweep.plan = SimpleNamespace(n_qubits=7, sharded_qubits=(4, 5, 6))
+    sweep.persistent_mapping = list(range(7))
+    sweep.dtype = torch.complex128
+    sweep.local_count = sweep.peak_scratch = 0
+    sweep.swaps_before = {}
+    instructions = tuple(
+        SimpleNamespace(wires=(wire,), matrix=None, params=()) for wire in (0, 3, 1)
+    )
+    sweep.ir = SimpleNamespace(instructions=instructions)
+    sweep.matrices = tuple(torch.eye(2, dtype=sweep.dtype) for _ in instructions)
+    x = torch.zeros(1, 16, dtype=sweep.dtype)
+    sweep.shard_state = StatevectorShardState(2, object(), x, torch.empty(0))
+    sweep._fp64_routes = {2: object()}
+    sweep.kernel_dispatch_evidence = KernelDispatchEvidence()
+    seen = []
+
+    def launch(state, matrix, bits, routes, evidence):
+        seen.append((matrix.shape, bits))
+        return state + 1
+
+    monkeypatch.setattr(sharded_fp64, "apply_local", launch)
+    monkeypatch.delenv("FQ_STATEVECTOR_LOCAL_BLOCK_FUSION", raising=False)
+    assert sweep._local_block_fusion(0, instructions[0], sweep.matrices[0], False) == 2
+    assert seen == [((4, 4), (3, 0))]
+    assert sweep.local_count == 2

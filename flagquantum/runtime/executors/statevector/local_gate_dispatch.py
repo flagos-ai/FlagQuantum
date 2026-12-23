@@ -16,6 +16,7 @@ sweep, the reversible adjoint sweep, and their tests read them from one place.
 from __future__ import annotations
 
 import os
+from typing import TYPE_CHECKING
 
 import torch
 
@@ -23,6 +24,9 @@ from flagquantum.simulation.kernels.catalog import KernelRequest
 from flagquantum.simulation.kernels.triton import FLAT_LOCAL_MAX_AMPLITUDES
 
 from .kernel_dispatch import KernelDecision, select_cataloged_triton_kernel
+
+if TYPE_CHECKING:
+    from .forward_sweep import _ShardedForwardSweep
 
 _TRITON_LOCAL_1Q_DEFAULT_SHAPES = frozenset((1, 1 << e) for e in (10, 16, 20, 24))
 _TRITON_LOCAL_CX_DEFAULT_SHAPES = frozenset({(1, 1 << 24)})
@@ -36,7 +40,7 @@ def _flat_local_address_supported(amplitudes: torch.Tensor) -> bool:
     instead of faulting the CUDA context.
     """
 
-    return amplitudes.numel() <= FLAT_LOCAL_MAX_AMPLITUDES
+    return int(amplitudes.numel()) <= FLAT_LOCAL_MAX_AMPLITUDES
 
 
 def _streaming_shard_supported(shape: tuple[int, ...]) -> bool:
@@ -69,6 +73,24 @@ def _prefer_separate_local_gates(width: int, decision: KernelDecision) -> bool:
     separate_bytes = width * 2 * 8
     indexed_bytes = 3 * 2 * 8 + 3 * 8
     return separate_bytes < indexed_bytes
+
+
+def _local_kernel_decision(sweep: _ShardedForwardSweep, *, cx: bool) -> KernelDecision:
+    state = sweep.shard_state.amplitudes
+    select = _triton_local_cx_decision if cx else _triton_local_1q_decision
+    return select(
+        runtime_supported=state.is_contiguous(),
+        device_type=state.device.type,
+        dtype=str(state.dtype).removeprefix("torch."),
+        addressable=_flat_local_address_supported(state),
+        shape=(int(state.shape[0]), int(state.shape[1])),
+        sharded_forward=(
+            sweep.world_size > 1
+            and sweep.local_output_in_place
+            and state.device.type == "cuda"
+            and state.dtype == torch.complex64
+        ),
+    )
 
 
 def _triton_local_1q_requested(
@@ -155,6 +177,7 @@ def _triton_local_cx_decision(
 
 __all__ = (
     "_flat_local_address_supported",
+    "_local_kernel_decision",
     "_shard_fusion_shard",
     "_triton_local_1q_decision",
     "_triton_local_1q_requested",

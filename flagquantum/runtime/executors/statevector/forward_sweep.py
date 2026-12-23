@@ -65,17 +65,15 @@ from .layout import (
     schedule_statevector_dependency_dag,
 )
 from .local_gate_dispatch import (
-    _flat_local_address_supported,
+    _local_kernel_decision,
     _prefer_separate_local_gates,
     _shard_fusion_shard,
     _streaming_shard,
-    _triton_local_1q_decision,
-    _triton_local_cx_decision,
 )
 from .planning import plan_distributed_statevector
 from .program_cache import remap_instruction_qubits
 from .sharded_fp64 import routes as fp64_routes
-from .sharded_fp64 import try_local as try_fp64
+from .sharded_fp64 import try_matrix as try_fp64
 from .sharding.execution import product
 from .sharding.execution.cache import PreparedForward, cached_ir, recent
 from .sharding.execution.layers import (
@@ -840,21 +838,7 @@ class _ShardedForwardSweep:
         return cursor
 
     def _local_decision(self, *, cx: bool) -> KernelDecision:
-        state = self.shard_state.amplitudes
-        select = _triton_local_cx_decision if cx else _triton_local_1q_decision
-        return select(
-            runtime_supported=state.is_contiguous(),
-            device_type=state.device.type,
-            dtype=str(state.dtype).removeprefix("torch."),
-            addressable=_flat_local_address_supported(state),
-            shape=(int(state.shape[0]), int(state.shape[1])),
-            sharded_forward=(
-                self.world_size > 1
-                and self.local_output_in_place
-                and state.device.type == "cuda"
-                and state.dtype == torch.complex64
-            ),
-        )
+        return _local_kernel_decision(self, cx=cx)
 
     # Device, dtype and shard shape are invariant within this forward sweep.
     # Resolve the live overrides again for each new execution.
@@ -899,6 +883,8 @@ class _ShardedForwardSweep:
         if len(matrices) == 1:
             return None
         combined = _statevector_operations._compose_gate_matrices(matrices)
+        if try_fp64(self, (wire,), combined, len(matrices)):
+            return cursor
         self.shard_state, scratch = _vectorized_local_gate(
             self.shard_state,
             combined,
@@ -1008,6 +994,9 @@ class _ShardedForwardSweep:
                 block_wires.append(candidate_wire)
                 block_cursor += 1
             if len(block_instructions) > 1:
+                combined_pair = _tensor_product_matrices(block_matrices[:2])
+                if try_fp64(self, tuple(block_wires[:2]), combined_pair, 2):
+                    return index + 2
                 if (
                     self.world_size > 1
                     and self.local_output_in_place
@@ -1123,6 +1112,8 @@ class _ShardedForwardSweep:
         """Apply a diagonal gate locally, or report it cannot."""
 
         if _is_diagonal_instruction(instruction):
+            if try_fp64(self, instruction.wires, matrix, diagonal=True):
+                return True
             self.shard_state, scratch = _vectorized_local_diagonal_gate(
                 self.shard_state,
                 matrix,
@@ -1152,7 +1143,7 @@ class _ShardedForwardSweep:
             local_output = (
                 self.shard_state.amplitudes if self.local_output_in_place else None
             )
-            if self.dtype == torch.complex128 and try_fp64(self, instruction, matrix):
+            if try_fp64(self, instruction.wires, matrix):
                 return True
             cx_decision = self._local_cx if instruction.name == "cx" else None
             if cx_decision is not None:
