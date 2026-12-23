@@ -124,6 +124,136 @@ def _product_swaps(instructions: tuple[Instruction, ...], mps: MPSState) -> bool
     return True
 
 
+def _product_forward(
+    instructions: tuple[Instruction, ...],
+    mps: MPSState,
+    *,
+    parameter_bindings: tuple[torch.Tensor, ...] | None = None,
+) -> bool:
+    """Fold product-state gates into one batched action per logical factor."""
+    if (
+        torch.is_grad_enabled()
+        or not _opt_in_environment_flag("FQ_MPS_PRODUCT_FORWARD")
+        or mps.config.cutoff != 0
+        or mps.device.type not in ("cpu", "cuda")
+        or mps.dtype not in (torch.complex64, torch.complex128)
+        or any(width != 1 for width in mps.bond_dims)
+        or len(instructions) * mps.bsz > 1_048_576
+    ):
+        return False
+    if mps.device.type == "cuda" and cuda_stream_is_capturing(mps.device):
+        return False
+
+    order = list(range(mps.n_qubits))
+    histories: list[list[torch.Tensor]] = [[] for _ in order]
+    swap_matrices: list[torch.Tensor] = []
+    native_swap = False
+    swap_count = 0
+    for gate in instructions:
+        if len(gate.wires) == 1:
+            wire = gate.wires[0]
+            mps._validate_qubit(wire)
+            if gate.metadata:
+                return False
+            try:
+                matrix = gate_matrix(
+                    gate,
+                    bsz=mps.bsz,
+                    device=mps.device,
+                    dtype=mps.dtype,
+                    parameter_bindings=parameter_bindings,
+                )
+            except Exception:  # Let the ordinary path own refusal.
+                return False
+            if matrix.ndim == 2 and matrix.shape == (2, 2):
+                matrix = matrix.unsqueeze(0).expand(mps.bsz, 2, 2)
+            elif matrix.shape != (mps.bsz, 2, 2):
+                return False
+            histories[order[int(wire)]].append(matrix)
+            continue
+        if (
+            len(gate.wires) != 2
+            or gate.wires[0] == gate.wires[1]
+            or gate.metadata
+            or gate.params
+            or getattr(gate, "parameter_slots", {})
+        ):
+            return False
+        a, b = (int(wire) for wire in gate.wires)
+        mps._validate_qubit(a)
+        mps._validate_qubit(b)
+        if gate.name == "swap" and gate.matrix is None:
+            native_swap = True
+        elif (
+            gate.name in ("prebuilt", "swap")
+            and type(gate.matrix) is torch.Tensor
+            and gate.matrix.shape == (4, 4)
+            and gate.matrix.layout == torch.strided
+            and gate.matrix.dtype == mps.dtype
+            and gate.matrix.device == mps.device
+        ):
+            swap_matrices.append(gate.matrix)
+        else:
+            return False
+        order[a], order[b] = order[b], order[a]
+        swap_count += 1
+    if swap_count == 0:
+        return False
+    if native_swap:
+        fixed = mps._fixed_gate_matrix("swap")
+        if fixed.shape != (4, 4) or fixed.layout != torch.strided:
+            return False
+        swap_matrices.append(fixed)
+    expected = (
+        torch.eye(4, dtype=mps.dtype, device=mps.device)
+        .view(2, 2, 4)
+        .transpose(0, 1)
+        .reshape(4, 4)
+    )
+    for start in range(0, len(swap_matrices), 1024):
+        block = torch.stack(swap_matrices[start : start + 1024])
+        if not torch.equal(block, expected.expand_as(block)):
+            return False
+
+    if not any(histories):
+        mps.tensors[:] = [mps.tensors[factor] for factor in order]
+    else:
+        depth = max(len(gates) for gates in histories)
+        if depth * mps.n_qubits * mps.bsz > 1_048_576:
+            return False
+        identity = (
+            torch.eye(2, dtype=mps.dtype, device=mps.device)
+            .unsqueeze(0)
+            .expand(mps.bsz, 2, 2)
+        )
+        sites = torch.stack(
+            [tensor.reshape(mps.bsz, 2) for tensor in mps.tensors], dim=0
+        ).reshape(mps.n_qubits * mps.bsz, 2, 1)
+        accumulated = (
+            identity.unsqueeze(0)
+            .expand(mps.n_qubits, -1, -1, -1)
+            .reshape(mps.n_qubits * mps.bsz, 2, 2)
+        )
+        for level in range(depth):
+            step = torch.stack(
+                [
+                    gates[level] if level < len(gates) else identity
+                    for gates in histories
+                ],
+                dim=0,
+            ).reshape(mps.n_qubits * mps.bsz, 2, 2)
+            accumulated = step @ accumulated
+        output = (accumulated @ sites).reshape(mps.n_qubits, mps.bsz, 2)
+        factors = [
+            output[factor].reshape(mps.bsz, 1, 2, 1) for factor in range(mps.n_qubits)
+        ]
+        mps.tensors[:] = [factors[factor] for factor in order]
+    mps.eager_two_site_regions += swap_count
+    mps._canonical_center_valid = False
+    mps.orthogonality_center = None
+    return True
+
+
 def _packed_rotations(
     instructions: tuple[Instruction, ...],
     program: CompiledMPSProgram,
@@ -337,6 +467,8 @@ def run_local_mps(
 
         if try_product_layers(instructions, mps, fuse=fuse_single_qubit):
             return mps
+    if _product_forward(instructions, mps, parameter_bindings=parameter_bindings):
+        return mps
     product_swaps = _product_swaps(instructions, mps)
     # Narrow basis programs can also carry a rank-one storage proof.
     # Leave ordinary narrow rotation and entangling workloads unchanged.
