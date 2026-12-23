@@ -13,6 +13,7 @@ from flagquantum.errors import CapabilityError
 from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.kernels.real_imag import (
     _canonical_bmm_layout,
+    _canonical_layout_requires_materialization,
     _CanonicalBMMLayout,
     _group_axes,
 )
@@ -23,6 +24,7 @@ from ..stages import pair_equation
 from .tail import select_tail
 
 Path = tuple[tuple[int, int], ...]
+_MAX_DIRECT_LAYOUT_AXES = 32
 
 
 def _multiply(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -31,11 +33,85 @@ def _multiply(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     return tn_matmul(left, right)
 
 
+def _pack_stride_layout(
+    shape: tuple[int, ...], strides: tuple[int, ...]
+) -> tuple[int, ...] | None:
+    """Pack a logical axis group for direct Triton address generation."""
+    merged: list[tuple[int, int]] = []
+    for dimension, stride in zip(shape, strides, strict=True):
+        dimension, stride = int(dimension), int(stride)
+        if dimension == 1:
+            continue
+        if merged and dimension * stride == merged[-1][1]:
+            merged[-1] = (merged[-1][0] * dimension, stride)
+        else:
+            merged.append((dimension, stride))
+    if len(merged) > _MAX_DIRECT_LAYOUT_AXES:
+        return None
+    # The kernel peels the least-significant logical axis first.
+    return tuple((stride << 32) | dimension for dimension, stride in reversed(merged))
+
+
+def _pair_layout_descriptors(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    layout: _CanonicalBMMLayout,
+) -> tuple[tuple[int, ...], ...] | None:
+    """Describe grouped strides directly for an unsliced inference pair."""
+    left_permutation, right_permutation, _, _, _, groups = layout
+    batch_shape, left_shape, reduction_shape, right_shape = groups
+    if prod(batch_shape) != 1:
+        return None
+    batch_rank = len(batch_shape)
+    left_rank = len(left_shape)
+    reduction_rank = len(reduction_shape)
+    left_axes = left_permutation[batch_rank : batch_rank + left_rank]
+    left_reduction_axes = left_permutation[batch_rank + left_rank :]
+    right_reduction_axes = right_permutation[batch_rank : batch_rank + reduction_rank]
+    right_axes = right_permutation[batch_rank + reduction_rank :]
+    descriptors = (
+        _pack_stride_layout(left_shape, tuple(left.stride(axis) for axis in left_axes)),
+        _pack_stride_layout(
+            reduction_shape,
+            tuple(left.stride(axis) for axis in left_reduction_axes),
+        ),
+        _pack_stride_layout(
+            reduction_shape,
+            tuple(right.stride(axis) for axis in right_reduction_axes),
+        ),
+        _pack_stride_layout(
+            right_shape, tuple(right.stride(axis) for axis in right_axes)
+        ),
+    )
+    if any(descriptor is None for descriptor in descriptors):
+        return None
+    return descriptors  # type: ignore[return-value]
+
+
 def _pair(
     left: torch.Tensor, right: torch.Tensor, layout: _CanonicalBMMLayout
 ) -> torch.Tensor:
     lp, rp, (batch, rows, cols), shape, order, groups = layout
     reduction = prod(groups[2])
+    if (
+        left.is_cuda
+        and right.is_cuda
+        and left.device == right.device
+        and left.dtype == right.dtype
+        and left.dtype in (torch.complex64, torch.complex128)
+        and not (left.requires_grad or right.requires_grad)
+        and not (left.is_conj() or left.is_neg() or right.is_conj() or right.is_neg())
+        and _canonical_layout_requires_materialization(left, right, layout)
+    ):
+        descriptors = _pair_layout_descriptors(left, right, layout)
+        if descriptors is not None:
+            from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
+                tn_matmul_layout,
+            )
+
+            direct = tn_matmul_layout(left, right, layout, descriptors)
+            if direct is not None:
+                return direct
     a = _group_axes(left, lp, (batch, rows, reduction))
     b = _group_axes(right, rp, (batch, reduction, cols))
     out = _multiply(a.resolve_conj().resolve_neg(), b.resolve_conj().resolve_neg())
