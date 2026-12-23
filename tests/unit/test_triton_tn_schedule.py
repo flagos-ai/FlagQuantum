@@ -42,6 +42,56 @@ def test_partial_and_invalid_path() -> None:
             tn.prepare(plan, path)
 
 
+def test_wide_scrambled_pairs_use_rank_safe_grouping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A transposed operand above PyTorch's 25-dimensional copy limit must work."""
+    rank = 28
+    alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    output = ("a", "b")
+    contracted = tuple(alphabet[2 : 2 + rank])
+    left_labels = (output[0], *contracted)
+    right_labels = (*reversed(contracted), output[1])
+    extents = {label: 2 if index < 3 else 1 for index, label in enumerate(contracted)}
+    left = torch.randn(
+        [2 if label == output[0] else extents.get(label, 1) for label in left_labels]
+    )
+    right = torch.randn([extents.get(label, 1) for label in right_labels])
+    equation = f"{''.join(left_labels)},{''.join(right_labels)}->{''.join(output)}"
+    layout = tn._canonical_bmm_layout(equation, left, right)
+    assert layout is not None
+    assert right.ndim == rank + 1
+    assert not right.permute(layout[1]).is_contiguous()
+
+    group_axes = tn._group_axes
+    grouped = []
+
+    def recording_group_axes(tensor, permutation, shape):
+        grouped.append((tensor.ndim, shape))
+        return group_axes(tensor, permutation, shape)
+
+    monkeypatch.setattr(tn, "_group_axes", recording_group_axes)
+    monkeypatch.setattr(tn, "_multiply", torch.bmm)
+    expected_right = right.reshape(2, 2, 2, 1).permute(2, 1, 0, 3)
+    expected = torch.bmm(
+        left.reshape(1, 2, 8), expected_right.reshape(1, 8, 1)
+    ).squeeze(0)
+
+    actual = tn._pair(left, right, layout)
+    torch.testing.assert_close(actual, expected)
+    assert [shape for _, shape in grouped] == [(1, 2, 8), (1, 8, 1)]
+
+    grouped.clear()
+    batched_left = left.unsqueeze(0).expand(2, *left.shape)
+    batched_right = right.unsqueeze(0).expand(2, *right.shape)
+    batched = tn._batched_pair(batched_left, batched_right, layout, lanes=2)
+    torch.testing.assert_close(batched, torch.stack((expected, expected)))
+    assert [shape for _, shape in grouped] == [
+        (2, 2, 8),
+        (2, 8, 1),
+    ]
+
+
 @pytest.mark.parametrize(
     "settings",
     [

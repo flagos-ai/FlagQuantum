@@ -14,6 +14,7 @@ from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.kernels.real_imag import (
     _canonical_bmm_layout,
     _CanonicalBMMLayout,
+    _group_axes,
 )
 
 from ..contraction import _dynamic_path_from_pair_steps, _pair_steps_from_dynamic_path
@@ -35,8 +36,8 @@ def _pair(
 ) -> torch.Tensor:
     lp, rp, (batch, rows, cols), shape, order, groups = layout
     reduction = prod(groups[2])
-    a = left.permute(lp).reshape(batch, rows, reduction)
-    b = right.permute(rp).reshape(batch, reduction, cols)
+    a = _group_axes(left, lp, (batch, rows, reduction))
+    b = _group_axes(right, rp, (batch, reduction, cols))
     out = _multiply(a.resolve_conj().resolve_neg(), b.resolve_conj().resolve_neg())
     return out.reshape(shape).permute(order)
 
@@ -116,8 +117,8 @@ def _batched_pair(
 ) -> torch.Tensor:
     lp, rp, (batch, m, n), shape, order, groups = layout
     k = prod(groups[2])
-    a = left.permute(0, *(i + 1 for i in lp)).reshape(lanes * batch, m, k)
-    b = right.permute(0, *(i + 1 for i in rp)).reshape(lanes * batch, k, n)
+    a = _group_axes(left, (0, *(i + 1 for i in lp)), (lanes * batch, m, k))
+    b = _group_axes(right, (0, *(i + 1 for i in rp)), (lanes * batch, k, n))
     result = _multiply(a.resolve_conj().resolve_neg(), b.resolve_conj().resolve_neg())
     return result.reshape(lanes, *shape).permute(0, *(i + 1 for i in order))
 
