@@ -373,6 +373,71 @@ def test_split_dot_narrow_products_route_and_match(
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize(
+    ("m", "n", "strided", "block", "fixed"),
+    [
+        (256, 4096, False, 256, 1),
+        (32, 512, False, 256, 1),
+        (17, 1031, True, 256, 1),
+        (4, 8, False, 32, 0),
+    ],
+)
+def test_wide_outer_products_route_to_narrow_product(
+    m, n, strided, block, fixed, dtype, monkeypatch
+) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
+
+    rng = torch.Generator(device="cuda").manual_seed(953)
+    if strided:
+        left_storage = torch.randn(1, m, 5, dtype=dtype, device="cuda", generator=rng)
+        right_storage = torch.randn(
+            1, 3, n * 3, dtype=dtype, device="cuda", generator=rng
+        )
+        a = left_storage[:, :, :1]
+        b = right_storage[:, :1, ::3]
+        assert not a.is_contiguous() and not b.is_contiguous()
+    else:
+        a = torch.randn(1, m, 1, dtype=dtype, device="cuda", generator=rng)
+        b = torch.randn(1, 1, n, dtype=dtype, device="cuda", generator=rng)
+
+    expected = torch.bmm(a.to(torch.complex128), b.to(torch.complex128)).to(dtype)
+    original = kernel._narrow_product
+    calls = []
+
+    class RecordNarrow:
+        def __getitem__(self, grid):
+            def launch(*args, **kwargs):
+                calls.append((grid, args[-2], args[-1], kwargs))
+                return original[grid](*args, **kwargs)
+
+            return launch
+
+    monkeypatch.setattr(kernel, "_narrow_product", RecordNarrow())
+    monkeypatch.setattr(
+        kernel,
+        "_apply_fused_bmm",
+        lambda *args: pytest.fail("missed narrow outer product"),
+    )
+    monkeypatch.setattr(
+        kernel,
+        "matmul",
+        lambda *args, **kwargs: pytest.fail("missed narrow outer product"),
+    )
+    actual = kernel.tn_matmul(a, b)
+
+    assert len(calls) == 1
+    grid, seen_block, seen_fixed, launch_kwargs = calls[0]
+    assert grid == ((m * n + block - 1) // block,)
+    assert (seen_block, seen_fixed) == (block, fixed)
+    if fixed:
+        assert launch_kwargs == {"num_warps": 8, "num_stages": 1}
+    tol = 2e-5 if dtype == torch.complex64 else 2e-12
+    torch.testing.assert_close(actual, expected, atol=tol / 10, rtol=tol)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_split_dot_product_replays_in_cuda_graph() -> None:
     pytest.importorskip("triton")
     from flagquantum.simulation.kernels.triton.numerics.complex_bmm import tn_matmul
