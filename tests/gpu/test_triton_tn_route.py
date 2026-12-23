@@ -1,5 +1,7 @@
 """Exercise the public explicit route and named-input replay on NVIDIA CUDA."""
 
+import string
+
 import pytest
 import torch
 
@@ -480,6 +482,78 @@ def test_double_inference_products(m, k, n):
     a = torch.randn(1, m, k, device="cuda", dtype=torch.complex128, generator=rng)
     b = torch.randn(1, k, n, device="cuda", dtype=torch.complex128, generator=rng)
     torch.testing.assert_close(tn_matmul(a, b), torch.bmm(a, b), rtol=2e-12, atol=2e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_direct_layout_pair_avoids_high_rank_materialization(dtype, monkeypatch):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.real_imag import (
+        _canonical_bmm_layout,
+        _canonical_layout_requires_materialization,
+        _group_axes,
+    )
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm
+    from flagquantum.simulation.tensor_network.triton import execution
+
+    labels = iter(string.ascii_letters)
+    row_labels = [next(labels) for _ in range(16)]
+    singleton_labels = [next(labels) for _ in range(9)]
+    column_label = next(labels)
+    reduced_label = next(labels)
+    left_labels = reduced_label + "".join(list(reversed(row_labels)) + singleton_labels)
+    right_labels = reduced_label + column_label
+    output_labels = "".join(row_labels + singleton_labels) + column_label
+    equation = f"{left_labels},{right_labels}->{output_labels}"
+    left_shape = (4,) + (2,) * 16 + (1,) * 9
+    right_shape = (4, 4)
+
+    # Both the 26-dimensional left operand and its gaps exercise address
+    # decoding that cannot rely on a contiguous canonical reshape.
+    generator = torch.Generator(device="cuda").manual_seed(2718)
+    contiguous_strides = [1] * len(left_shape)
+    for axis in range(len(left_shape) - 2, -1, -1):
+        contiguous_strides[axis] = contiguous_strides[axis + 1] * left_shape[axis + 1]
+    storage = torch.randn(
+        2 * left_shape[0] * 2**16 + 7,
+        device="cuda",
+        dtype=dtype,
+        generator=generator,
+    )
+    left = torch.as_strided(
+        storage,
+        size=left_shape,
+        stride=tuple(2 * stride for stride in contiguous_strides),
+        storage_offset=3,
+    )
+    right = torch.randn(right_shape, device="cuda", dtype=dtype, generator=generator)
+    layout = _canonical_bmm_layout(equation, left, right)
+    assert layout is not None
+    assert _canonical_layout_requires_materialization(left, right, layout)
+
+    left_permutation, right_permutation, (_, rows, columns), shape, order, _ = layout
+    a = _group_axes(left, left_permutation, (1, rows, 4))
+    b = _group_axes(right, right_permutation, (1, 4, columns))
+    expected = torch.bmm(a, b).reshape(shape).permute(order)
+
+    calls = []
+    direct = complex_bmm.tn_matmul_layout
+
+    def record(*args):
+        calls.append(True)
+        return direct(*args)
+
+    monkeypatch.setattr(complex_bmm, "tn_matmul_layout", record)
+    monkeypatch.setattr(
+        execution,
+        "_group_axes",
+        lambda *args: pytest.fail("materialized a direct-layout operand"),
+    )
+    actual = execution._pair(left, right, layout)
+    assert calls == [True]
+    assert actual.stride() == expected.stride()
+    tol = 2e-4 if dtype == torch.complex64 else 2e-10
+    torch.testing.assert_close(actual, expected, rtol=tol, atol=tol / 10)
 
 
 def test_wide_complex128_tile_is_limited_to_large_short_products() -> None:

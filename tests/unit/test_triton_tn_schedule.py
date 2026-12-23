@@ -1,5 +1,7 @@
 """Verify scheduling independently of CUDA and reject accidental CPU execution."""
 
+from math import prod
+
 import pytest
 import torch
 
@@ -9,6 +11,42 @@ from flagquantum.simulation.tensor_network.local import build_local_tensor_netwo
 from flagquantum.simulation.tensor_network.triton import execution as tn
 
 pytestmark = pytest.mark.unit
+
+
+def test_packed_stride_layout_matches_grouped_row_major_offsets() -> None:
+    def offsets(
+        shape: tuple[int, ...],
+        strides: tuple[int, ...],
+        packed: tuple[int, ...],
+    ) -> list[int]:
+        values = []
+        for index in range(prod(shape)):
+            remaining = index
+            offset = 0
+            for axis in packed:
+                dimension = axis & 0xFFFFFFFF
+                offset += (remaining % dimension) * (axis >> 32)
+                remaining //= dimension
+            values.append(offset)
+        return values
+
+    for shape, strides in (
+        ((16, 8), (8, 1)),
+        ((16, 8), (16, 1)),
+        ((16, 8), (64, 1)),
+    ):
+        packed = tn._pack_stride_layout(shape, strides)
+        assert packed is not None
+        expected = [
+            left * strides[0] + right * strides[1]
+            for left in range(shape[0])
+            for right in range(shape[1])
+        ]
+        assert offsets(shape, strides, packed) == expected
+    contiguous = tn._pack_stride_layout((16, 8), (8, 1))
+    assert contiguous == ((1 << 32) | 128,)
+    assert tn._pack_stride_layout((3,) * 32, (1000,) * 32) is not None
+    assert tn._pack_stride_layout((3,) * 33, (1000,) * 33) is None
 
 
 @pytest.mark.parametrize("width", [1, 2, 5, 8])
