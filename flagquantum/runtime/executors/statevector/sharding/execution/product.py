@@ -175,7 +175,7 @@ def _configure(
             )
     self.cut_vector_write = bool(
         self.product_plan
-        and self.product_plan.paths <= 4
+        and (self.product_plan.paths <= 4 or self.product_plan.paths == 16)
         and get_bool("FQ_STATEVECTOR_CUT_VECTOR_WRITE", True)
     )
     self.cut_graph = bool(self.product_plan and key is not None and graph_enabled)

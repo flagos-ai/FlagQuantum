@@ -204,9 +204,10 @@ def test_fp64_complex_write(indirect, compact):
 )
 @pytest.mark.parametrize("world,rank", [(8, 7), (16, 3)])
 @pytest.mark.parametrize("indirect", [False, True])
+@pytest.mark.parametrize("streaming", [False, True])
 @pytest.mark.gpu
 @pytest.mark.triton
-def test_compact_columns(paths, complex_path, world, rank, indirect):
+def test_compact_columns(paths, complex_path, world, rank, indirect, streaming):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         write_product,
     )
@@ -219,6 +220,17 @@ def test_compact_columns(paths, complex_path, world, rank, indirect):
     write_product(storage, expected, rank, m, n, world, paths, True, packed=True)
     slot = torch.tensor(actual.data_ptr(), device="cuda") if indirect else None
     write_product(
-        storage, actual, rank, m, n, world, paths, True, slot, packed=True, compact=True
+        storage,
+        actual,
+        rank,
+        m,
+        n,
+        world,
+        paths,
+        True,
+        slot,
+        packed=True,
+        compact=True,
+        streaming=streaming,
     )
     assert torch.equal(actual.view(torch.int64), expected.view(torch.int64))
