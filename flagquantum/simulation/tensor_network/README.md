@@ -427,11 +427,15 @@ steps = plan.quality_multistart_path(repeats=512, triton_device=torch.device("cu
 
 The host generates one baseline and the seeded greedy candidates. Triton
 reduces each candidate to peak intermediate size, total estimated cost and
-total intermediate size. The host chooses the first lexicographic minimum.
+total intermediate size. The host ranks candidates by peak first, then
+`cost + write_weight * writes`, rejecting candidates with greater peak memory
+before considering traffic. `write_weight` defaults to 8 for the measured A800
+FP64 write cost and can be set to 0 for the previous product-only objective.
 This call bypasses the Python result cache. Omit `triton_device` for cached
 Python scoring with unrestricted integer precision. The device route requires
 each cost and size to be nonnegative and at most `(2**63 - 1) // steps_per_path`
-for nonempty paths. It raises on unsafe input or unavailable dependencies.
+for nonempty paths, divided by `1 + write_weight`. It raises on unsafe input
+or unavailable dependencies.
 
 Run the parity tests and benchmark from the repository root.
 
@@ -459,8 +463,8 @@ For binary networks, generate and rank the candidate paths on CUDA.
 steps = plan.device_multistart_path(device=torch.device("cuda:0"), repeats=128, seed=0)
 ```
 
-This requires PyTorch with CUDA and Triton. It accepts 1 to 128 nodes and up
-to 256 distinct labels of dimension one or two, with no repeated label within
+This requires PyTorch with CUDA and Triton. It accepts 1 to 512 nodes and up
+to 512 distinct labels of dimension one or two, with no repeated label within
 a node. Above 32 nodes, search tracks pairs sharing a dimension-two label.
 For connected networks where all nontrivial dimensions are two, each internal label
 appears twice and each output appears once, a fused Triton program handles
@@ -469,7 +473,8 @@ distinct pair keys without sorting. Other networks use the general PyTorch
 generator. It remaps endpoints after each contraction, masks loops and duplicates,
 and switches to all pairs when that table is smaller or only outer products
 remain. Trial batches shrink with the pair table and label count. At 64
-nodes and above the baseline uses the host treewidth heuristic.
+nodes and above the baseline uses the host treewidth heuristic. Networks above
+128 nodes require the fused connected binary-bond route.
 If any selected step exceeds the conservative int64 sum bound, the call
 raises `OverflowError`. Use Python scoring for larger metrics.
 The search uploads the network before the trial loop, uses a private device generator
@@ -516,9 +521,9 @@ PYTHONPATH=. python -m benchmarks.runners.tn.benchmark_path_scores --budget-only
 This measures warm search on an 8 by 8 closed binary grid at 50 and 200 ms
 with three seeds. The serial reference uses independent one-trial
 `RandomGreedyOptimizer` calls with acceleration and parallelism disabled,
-checking time after each candidate. Both sides select the lexicographic
-minimum of peak size, estimated cost and total writes and verify the winner
-by replay. Reported elapsed time includes replay and excludes numerical
+checking time after each candidate. The native side ranks peak size first,
+then `cost + write_weight * writes`, and verifies the winner by replay.
+Reported elapsed time includes replay and excludes numerical
 contraction. Without the pinned reference, CUDA runs report only fused
 samples. Omit `--cuda` to run only the pinned reference.
 

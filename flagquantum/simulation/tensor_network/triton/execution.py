@@ -88,6 +88,92 @@ def _pair_layout_descriptors(
     return descriptors  # type: ignore[return-value]
 
 
+def _reorder_free_axes_by_stride(
+    layout: _CanonicalBMMLayout,
+    left: torch.Tensor,
+    right: torch.Tensor,
+) -> _CanonicalBMMLayout:
+    """Order output groups from major to minor physical strides.
+
+    The canonical output order is private to a pair contraction: its final
+    permutation restores the logical tensor axes. Ordering free axes by
+    decreasing source stride makes adjacent rows and columns contiguous in
+    storage, which both increases transaction utilization and lets the direct
+    Triton address decoder merge adjacent axes.
+    """
+    (
+        left_permutation,
+        right_permutation,
+        (batch, rows, columns),
+        _,
+        output_order,
+        (batch_shape, left_shape, contracted_shape, right_shape),
+    ) = layout
+    batch_rank = len(batch_shape)
+    left_rank = len(left_shape)
+    contracted_rank = len(contracted_shape)
+    right_rank = len(right_shape)
+
+    def stride_order(
+        tensor: torch.Tensor, axes: tuple[int, ...]
+    ) -> tuple[int, ...]:
+        return tuple(
+            sorted(
+                range(len(axes)),
+                key=lambda index: -tensor.stride(axes[index]),
+            )
+        )
+
+    left_axes = left_permutation[
+        batch_rank : batch_rank + left_rank
+    ]
+    right_axes = right_permutation[
+        batch_rank + contracted_rank :
+    ]
+    left_order = stride_order(left, left_axes)
+    right_order = stride_order(right, right_axes)
+    if left_order == tuple(range(left_rank)) and right_order == tuple(
+        range(right_rank)
+    ):
+        return layout
+
+    def inverse(order: tuple[int, ...]) -> tuple[int, ...]:
+        result = [0] * len(order)
+        for new_index, old_index in enumerate(order):
+            result[old_index] = new_index
+        return tuple(result)
+
+    inverse_left = inverse(left_order)
+    inverse_right = inverse(right_order)
+    old_to_new = tuple(range(batch_rank)) + tuple(
+        batch_rank + inverse_left[index] for index in range(left_rank)
+    ) + tuple(
+        batch_rank
+        + left_rank
+        + inverse_right[index]
+        for index in range(right_rank)
+    )
+    new_left_permutation = (
+        left_permutation[:batch_rank]
+        + tuple(left_axes[index] for index in left_order)
+        + left_permutation[batch_rank + left_rank :]
+    )
+    new_right_permutation = (
+        right_permutation[: batch_rank + contracted_rank]
+        + tuple(right_axes[index] for index in right_order)
+    )
+    new_left_shape = tuple(left_shape[index] for index in left_order)
+    new_right_shape = tuple(right_shape[index] for index in right_order)
+    return (
+        new_left_permutation,
+        new_right_permutation,
+        (batch, rows, columns),
+        (*batch_shape, *new_left_shape, *new_right_shape),
+        tuple(old_to_new[index] for index in output_order),
+        (batch_shape, new_left_shape, contracted_shape, new_right_shape),
+    )
+
+
 def _pair(
     left: torch.Tensor, right: torch.Tensor, layout: _CanonicalBMMLayout
 ) -> torch.Tensor:
@@ -460,13 +546,18 @@ def prepare(
         layout = _canonical_bmm_layout(equation, live[i], live[j])
         if layout is None or layout[2][0] > 65535:
             raise CapabilityError("pair cannot be lowered to a Triton CUDA BMM")
+        layout = _reorder_free_axes_by_stride(layout, live[i], live[j])
         # The real/imag kernel uses signed 32-bit float offsets.
         if max(live[i].numel(), live[j].numel(), prod(step.output_shape)) > 2**30:
             raise CapabilityError("complex BMM exceeds the 32-bit offset range")
         layouts.append(layout)
         live.pop(max(i, j))
         live.pop(min(i, j))
-        live.append(torch.empty(step.output_shape, device="meta"))
+        # Pair kernels write the canonical buffer contiguously and return a
+        # permuted view. Preserve those physical strides for the next pair.
+        live.append(
+            torch.empty(layout[3], device="meta").permute(layout[4])
+        )
     slices = 1 << len(cuts)
     # For short runs the cost of stacking and splitting exceeds the launch savings.
     lanes = 8 if slices >= 8 else 1

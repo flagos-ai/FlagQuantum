@@ -49,6 +49,80 @@ def test_packed_stride_layout_matches_grouped_row_major_offsets() -> None:
     assert tn._pack_stride_layout((3,) * 33, (1000,) * 33) is None
 
 
+def test_pair_layout_orders_free_axes_by_physical_stride(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tn, "_multiply", torch.bmm)
+    left = torch.arange(120.0, dtype=torch.float64).reshape(2, 3, 4, 5)
+    left = left.permute(2, 1, 0, 3)
+    right = torch.arange(30.0, dtype=torch.float64).reshape(5, 6)
+    equation = "abcx,xd->abcd"
+    layout = tn._canonical_bmm_layout(equation, left, right)
+    assert layout is not None
+    before = tn._pair_layout_descriptors(left, right, layout)
+
+    reordered = tn._reorder_free_axes_by_stride(layout, left, right)
+    after = tn._pair_layout_descriptors(left, right, reordered)
+
+    assert before is not None and after is not None
+    assert sum(len(group) for group in after) < sum(len(group) for group in before)
+    assert reordered[0] == (2, 1, 0, 3)
+    assert reordered[1] == (0, 1)
+    assert reordered[3] == (2, 3, 4, 6)
+    assert reordered[4] == (2, 1, 0, 3)
+    assert reordered[5] == ((), (2, 3, 4), (5,), (6,))
+    assert tn._reorder_free_axes_by_stride(reordered, left, right) == reordered
+
+    expected = torch.einsum(equation, left, right)
+    actual = tn._pair(left, right, reordered)
+    assert actual.shape == (4, 3, 2, 6)
+    torch.testing.assert_close(actual, expected)
+
+
+def test_prepare_preserves_permuted_intermediate_strides(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.models import (
+        TensorNetworkContractionPlan,
+        TensorNetworkNode,
+    )
+
+    tensors = (
+        torch.arange(24.0, dtype=torch.float64).reshape(2, 3, 4),
+        torch.arange(24.0, dtype=torch.float64).reshape(3, 4, 2),
+        torch.arange(2.0, dtype=torch.float64).reshape(2, 1),
+    )
+    labels = ((0, 4, 1), (4, 1, 2), (2, 3))
+    nodes = tuple(
+        TensorNetworkNode(tensor, axes, str(index))
+        for index, (tensor, axes) in enumerate(zip(tensors, labels, strict=True))
+    )
+    plan = TensorNetworkContractionPlan(
+        n_qubits=1,
+        bsz=1,
+        nodes=nodes,
+        output_labels=(0, 4, 3),
+        path=(),
+    )
+    path = ((0, 1), (0, 1))
+    schedule = tn.prepare(plan, path)
+
+    # The first pair returns a canonical buffer before restoring the logical
+    # output order. Its real strides make the second pair swap right free axes.
+    assert schedule.layouts[0][4] == (1, 0, 2)
+    assert schedule.layouts[1][1] == (2, 1, 0)
+    assert schedule.layouts[1][4] == (2, 1, 0)
+    assert schedule.layouts[1][5][3] == (3, 2)
+
+    monkeypatch.setattr(tn, "_multiply", torch.bmm)
+    expected = torch.einsum("abc,bcd,de->abe", *tensors)
+    torch.testing.assert_close(schedule._replay(tensors), expected)
+
+    sliced = tn.prepare(plan, path, memory_limit=6 * tensors[0].element_size())
+    assert sliced.slices > 1
+    torch.testing.assert_close(sliced._replay(tensors), expected)
+
+
 @pytest.mark.parametrize("width", [1, 2, 5, 8])
 def test_dynamic_positions_and_axes(
     monkeypatch: pytest.MonkeyPatch, width: int
