@@ -11,8 +11,11 @@ from flagquantum.compute.local.pytorch import (
     CUDAPlatformRuntime,
     cuda_current_device,
     cuda_current_stream,
+    cuda_current_stream_handle,
     cuda_stream_context,
+    cuda_stream_handle,
     cuda_stream_is_capturing,
+    cuda_write_pointer_async,
 )
 
 from ...environment import get_bool
@@ -67,30 +70,31 @@ def _replay_full(
         _replay_to(runner, slot, state)
         return
 
-    caller = cuda_current_stream(state.device)
     saved = layers.cut_origin
     if (
-        saved is None
-        or saved[0] is not runner
-        or saved[1] is not slot
-        or saved[2] != caller
+        saved is not None
+        and saved[0] is runner
+        and saved[1] is slot
+        and saved[2] == cuda_current_stream_handle(state.device)
     ):
-        layers.cut_origin = None
-        _replay_to(runner, slot, state)
-        # The caller now waits for all preceding use of the graph workspace.
-        event = CUDAPlatformRuntime().event(state.device)
-        layers.cut_origin = (runner, slot, caller, event)
+        completion = saved[4]
+        caller = saved[3]
+        pointer = state.data_ptr()
+        if not cuda_write_pointer_async(slot, pointer, saved[2]):
+            slot.fill_(pointer)
+        try:
+            runner.graph.replay()
+        finally:
+            completion.record(caller)
+            runner.stream.wait_event(completion)
         return
 
-    # Only the private capture pool needs a fence. Both the pointer update and
-    # the fresh output allocation are ordered on the caller's stream.
-    completion = saved[3]
-    slot.fill_(state.data_ptr())
-    try:
-        runner.graph.replay()
-    finally:
-        completion.record(caller)
-        runner.stream.wait_event(completion)
+    layers.cut_origin = None
+    _replay_to(runner, slot, state)
+    # The caller now waits for all preceding use of the graph workspace.
+    caller = cuda_current_stream(state.device)
+    event = CUDAPlatformRuntime().event(state.device)
+    layers.cut_origin = (runner, slot, cuda_stream_handle(caller), caller, event)
 
 
 def _rank_local_end(sweep: Any, paired: bool) -> bool:

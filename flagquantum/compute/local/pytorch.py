@@ -9,10 +9,11 @@ from _thread import LockType
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from threading import Lock, Thread
 from time import perf_counter
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import torch
 
@@ -359,6 +360,12 @@ def cuda_device_count() -> int:
 
 
 def cuda_current_device() -> int:
+    raw = getattr(torch._C, "_cuda_getDevice", None)
+    if raw is not None:
+        try:
+            return int(raw())
+        except (AttributeError, RuntimeError, TypeError):
+            pass
     return int(torch.cuda.current_device())
 
 
@@ -479,6 +486,13 @@ def cuda_current_stream(device: torch.device | None = None) -> torch.cuda.Stream
 
 
 def cuda_stream_is_capturing(device: torch.device) -> bool:
+    index = device.index
+    raw = getattr(torch._C, "_cuda_isCurrentStreamCapturing", None)
+    if index is not None and raw is not None and cuda_current_device() == index:
+        try:
+            return bool(raw())
+        except (AttributeError, RuntimeError, TypeError):
+            pass
     with torch.cuda.device(device):
         return torch.cuda.is_current_stream_capturing()
 
@@ -516,7 +530,78 @@ def cuda_stream_handle(stream: Any) -> int:
 
 def cuda_current_stream_handle(device: torch.device) -> int:
     """Return the current stream handle expected by native decoder kernels."""
+    index = device.index if device.index is not None else cuda_current_device()
+    raw = getattr(torch._C, "_cuda_getCurrentRawStream", None)
+    if raw is not None:
+        try:
+            return int(raw(index))
+        except (AttributeError, RuntimeError, TypeError):
+            pass
     return cuda_stream_handle(cuda_current_stream(device))
+
+
+_cuda_stream_write_failed = False
+
+
+@lru_cache(maxsize=1)
+def _cuda_stream_write_value64() -> Callable[..., int] | None:
+    """Load the CUDA 13 stream-memory-op ABI, with the legacy symbol fallback."""
+    try:
+        driver = ctypes.CDLL("libcuda.so.1")
+    except OSError:
+        return None
+    for name in ("cuStreamWriteValue64_v2", "cuStreamWriteValue64"):
+        try:
+            writer = getattr(driver, name)
+        except AttributeError:
+            continue
+        writer.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint64,
+            ctypes.c_uint64,
+            ctypes.c_uint,
+        ]
+        writer.restype = ctypes.c_int
+        return cast(Callable[..., int], writer)
+    return None
+
+
+def cuda_write_pointer_async(
+    slot: torch.Tensor, value: int, stream_handle: int
+) -> bool:
+    """Write one aligned pointer slot on a stream, or return False to fall back."""
+    global _cuda_stream_write_failed
+    if (
+        _cuda_stream_write_failed
+        or not slot.is_cuda
+        or slot.dtype != torch.int64
+        or slot.numel() != 1
+        or not slot.is_contiguous()
+    ):
+        return False
+    pointer = slot.data_ptr()
+    if pointer & 7 or slot.device.index != cuda_current_device():
+        return False
+    target = int(value)
+    if target < 0 or target >= 1 << 64:
+        return False
+    writer = _cuda_stream_write_value64()
+    if writer is None:
+        return False
+    result = int(
+        writer(
+            ctypes.c_void_p(int(stream_handle)),
+            ctypes.c_uint64(pointer),
+            ctypes.c_uint64(target),
+            0,
+        )
+    )
+    if result != 0:
+        # A valid slot on the active device cannot recover from an unsupported
+        # stream operation, so keep later calls on the PyTorch fallback.
+        _cuda_stream_write_failed = True
+        return False
+    return True
 
 
 def cuda_event_query(event: Any) -> bool:
