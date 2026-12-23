@@ -18,7 +18,6 @@ Related documents:
 - [IR Phase 0–1 implementation plan](../architecture/MULTI_LEVEL_IR_PHASE_0_1_EXECUTION_PLAN.md)
 - [IR Phase 0 exit audit](../development/IR_PHASE_0_EXIT_AUDIT.md)
 - [IR implementation status](../development/IR_IMPLEMENTATION_STATUS.md)
-- [IR Phase 2 entry and Batch A approval packet](../development/IR_PHASE_2_ENTRY_APPROVAL_PACKET.md)
 - [Quafu Provider and portal task contract](../development/API_CHANGE_PROPOSAL_012_QUAFU_PROVIDER_CONTRACT.md)
 - [Stage 2 Quafu entry audit](../development/STAGE_2_QUAFU_ENTRY_AUDIT.md)
 - [Public API protection](../development/PUBLIC_API_PROTECTION.md)
