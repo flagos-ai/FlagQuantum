@@ -44,12 +44,17 @@ def test_complex_rejects_dynamic_rotation():
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("fused", [False, True])
-def test_complex_gpu(reverse, fused):
+@pytest.mark.parametrize(
+    "dtype,rtol,atol",
+    [(torch.complex64, 1e-4, 1e-6), (torch.complex128, 2e-12, 2e-14)],
+)
+def test_complex_gpu(reverse, fused, dtype, rtol, atol):
     from flagquantum.runtime.executors.statevector.sharding.execution.product_graph import (
         execute_product,
     )
 
-    c = fq.Circuit(20)
+    c = fq.Circuit(20, dtype=dtype)
+    factor_dtype = torch.float64 if dtype == torch.complex128 else torch.float32
     for j in range(2):
         for i in range(20):
             (c.rx, c.ry, c.rz)[(i + j) % 3](i, (i - j - 4) / 7)
@@ -65,14 +70,14 @@ def test_complex_gpu(reverse, fused):
         if gate.name == "cx":
             matrices.append(None)
             continue
-        half = torch.tensor(gate.params["theta"] / 2)
+        half = torch.tensor(gate.params["theta"] / 2, dtype=factor_dtype)
         co, si = float(half.cos()), float(half.sin())
         mat = {
             "rx": [[co, -1j * si], [-1j * si, co]],
             "ry": [[co, -si], [si, co]],
             "rz": [[co - 1j * si, 0], [0, co + 1j * si]],
         }[gate.name]
-        matrices.append(torch.tensor(mat, dtype=torch.complex64, device="cuda"))
+        matrices.append(torch.tensor(mat, dtype=dtype, device="cuda"))
     sweep = SimpleNamespace(
         ir=ir,
         matrices=matrices,
@@ -86,16 +91,16 @@ def test_complex_gpu(reverse, fused):
     for rank in range(8):
         sweep.rank = rank
         sweep.shard_state.amplitudes = torch.empty(
-            (1, 1 << 17), device="cuda", dtype=torch.complex64
+            (1, 1 << 17), device="cuda", dtype=dtype
         )
         execute_product(sweep)
         shards.append(sweep.shard_state.amplitudes)
     restored = torch.cat(shards).T.contiguous().flatten().cpu()
     torch.testing.assert_close(
         restored,
-        c.state(refresh=True).flatten().to(torch.complex64),
-        rtol=1e-4,
-        atol=1e-6,
+        c.state(refresh=True).flatten(),
+        rtol=rtol,
+        atol=atol,
     )
 
 
@@ -146,6 +151,44 @@ def test_packed_complex_words(world, paths):
                 True,
             )
             assert torch.equal(state.view(torch.int64), ref.view(torch.int64))
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("indirect", [False, True])
+@pytest.mark.parametrize("compact", [False, True])
+def test_fp64_complex_write(indirect, compact):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.complex_cut import (
+        write,
+    )
+
+    m, n, world, paths, rank = 64, 1024, 8, 4, 5
+    storage = torch.randn((paths * (m + n), 2), device="cuda", dtype=torch.float64)
+    left = torch.view_as_complex(storage[: paths * m]).view(paths, m)
+    right = torch.view_as_complex(storage[paths * m :]).view(paths, n)
+    expected = torch.empty((1, m * n // world), device="cuda", dtype=torch.complex128)
+    write(storage, expected, rank, m, n, world, paths, None, compact=compact)
+    actual = torch.empty_like(expected)
+    slot = (
+        torch.tensor(actual.data_ptr(), device="cuda", dtype=torch.int64)
+        if indirect
+        else None
+    )
+    write(
+        storage,
+        None if indirect else actual,
+        rank,
+        m,
+        n,
+        world,
+        paths,
+        slot,
+        compact=compact,
+    )
+    reference = torch.zeros((1, m * n // world), device="cuda", dtype=torch.complex128)
+    for p in range(paths):
+        reference += torch.outer(left[p], right[p, rank::world]).reshape(1, -1)
+    torch.testing.assert_close(actual, reference, rtol=2e-12, atol=2e-14)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")

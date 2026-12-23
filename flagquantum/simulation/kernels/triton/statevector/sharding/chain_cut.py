@@ -85,28 +85,43 @@ def _write(
     paths: tl.constexpr,
     indirect: tl.constexpr = False,
     packed: tl.constexpr = False,
+    fp64: tl.constexpr = False,
 ) -> None:
     if indirect:
         if packed:
             out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.int64))
+        elif fp64:
+            out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.float64))
         else:
             out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.float32))
     row = tl.program_id(0) * 32 + tl.arange(0, 32)
     col = tl.program_id(1) * 64 + tl.arange(0, 64)
-    k = tl.arange(0, 16)
-    a = tl.load(
-        x_ptr + row[:, None] + k[None, :] * m, mask=k[None, :] < paths, other=0.0
-    )
-    b = tl.load(
-        y_ptr + k[:, None] * n + col[None, :] * world + rank,
-        mask=k[:, None] < paths,
-        other=0.0,
-    )
-    value = tl.dot(a, b, input_precision="ieee")
+    if fp64:
+        value = tl.zeros((32, 64), tl.float64)
+        for k in tl.static_range(paths):
+            a = tl.load(x_ptr + row + k * m)
+            b = tl.load(y_ptr + k * n + col * world + rank)
+            value = tl.fma(a[:, None], b[None, :], value)
+    else:
+        k = tl.arange(0, 16)
+        a = tl.load(
+            x_ptr + row[:, None] + k[None, :] * m,
+            mask=k[None, :] < paths,
+            other=0.0,
+        )
+        b = tl.load(
+            y_ptr + k[:, None] * n + col[None, :] * world + rank,
+            mask=k[:, None] < paths,
+            other=0.0,
+        )
+        value = tl.dot(a, b, input_precision="ieee")
     offset = row[:, None] * (n // world) + col[None, :]
     if packed:
         bits = value.to(tl.uint32, bitcast=True).to(tl.uint64)
         tl.store(out_ptr + offset, bits.to(tl.int64, bitcast=True))
+    elif fp64:
+        tl.store(out_ptr + offset * 2, value)
+        tl.store(out_ptr + offset * 2 + 1, 0.0)
     else:
         tl.store(out_ptr + offset * 2, value)
         tl.store(out_ptr + offset * 2 + 1, 0.0)
@@ -129,7 +144,7 @@ def execute(sweep: Any) -> tuple[int, int]:
             ]
         ).view(-1, 2 * h, 4)
         sweep.layers.chain_coefficients = matrices
-    x = torch.zeros((2, 16, m), device=state.device, dtype=torch.float32)
+    x = torch.zeros((2, 16, m), device=state.device, dtype=matrices.dtype)
     y = torch.empty_like(x)
     x[:, 0, 0] = 1.0
     paths = 1
@@ -145,9 +160,17 @@ def execute(sweep: Any) -> tuple[int, int]:
         launches += 1
         x, y = y, x
     _write[(m // 32, m // (64 * sweep.world_size))](
-        x[0], x[1], torch.view_as_real(state), sweep.rank, m, m, sweep.world_size, paths
+        x[0],
+        x[1],
+        torch.view_as_real(state),
+        sweep.rank,
+        m,
+        m,
+        sweep.world_size,
+        paths,
+        fp64=matrices.dtype == torch.float64,
     )
-    return launches + 1, (2 * x.numel() + matrices.numel()) * 4
+    return launches + 1, (2 * x.numel() + matrices.numel()) * matrices.element_size()
 
 
 @jit(do_not_specialize=["bit", "control", "ordinal"])
@@ -193,13 +216,20 @@ def _cx_run(x_ptr: tl.tensor, y_ptr: tl.tensor, mask: tl.tensor) -> None:
 
 @jit
 def _initial_product(
-    x_ptr: tl.tensor, mat_ptr: tl.tensor, mask: tl.tensor, width: tl.constexpr
+    x_ptr: tl.tensor,
+    mat_ptr: tl.tensor,
+    mask: tl.tensor,
+    width: tl.constexpr,
+    fp64: tl.constexpr = False,
 ) -> None:
     # Evaluate amplitudes of independent rotations on |0>, with the inverse
     # of the first adjacent cx run folded into the computational basis index.
     i = tl.program_id(0) * 256 + tl.arange(0, 256)
     source = i ^ ((i >> 1) & mask)
-    x = tl.full((256,), 1.0, tl.float32)
+    if fp64:
+        x = tl.full((256,), 1.0, tl.float64)
+    else:
+        x = tl.full((256,), 1.0, tl.float32)
     for w in tl.static_range(width):
         c = tl.load(mat_ptr + 4 * w)
         s = tl.load(mat_ptr + 4 * w + 2)
@@ -236,7 +266,13 @@ def _factors(
         size = (m, n)[side]
         span = live * size
         if mode == "init":
-            _initial_product[(size // 256,)](x, matrices[ordinal:], control, bit)
+            _initial_product[(size // 256,)](
+                x,
+                matrices[ordinal:],
+                control,
+                bit,
+                fp64=matrices.dtype == torch.float64,
+            )
         elif width > 1 and mode == "ry":
             start = bit.bit_length() - width
             # The single-side grid has side index zero. Point Mat at the
@@ -270,11 +306,15 @@ def _write_short(
     indirect: tl.constexpr = False,
     row_major: tl.constexpr = False,
     streaming: tl.constexpr = False,
+    fp64: tl.constexpr = False,
 ) -> None:
     if indirect:
-        out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.int64))
+        if fp64:
+            out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.float64))
+        else:
+            out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.int64))
     # Avoid a padded 16-wide contraction for short expansions. Each lane
-    # writes a complete complex64 element with a zero imaginary component.
+    # writes a complete real factor element with a zero imaginary component.
     rows: tl.constexpr = 8 if row_major else 32
     if row_major:
         # Walk contiguous columns before moving to the next row tile.
@@ -284,21 +324,32 @@ def _write_short(
     else:
         row = tl.program_id(0) * rows + tl.arange(0, rows)
         col = tl.program_id(1) * 64 + tl.arange(0, 64)
-    value = tl.full((rows, 64), 0.0, tl.float32)
+    if fp64:
+        value = tl.full((rows, 64), 0.0, tl.float64)
+    else:
+        value = tl.full((rows, 64), 0.0, tl.float32)
     for k in tl.static_range(paths):
         a = tl.load(x_ptr + k * m + row)
         b = tl.load(y_ptr + k * n + col * world + rank)
         value = tl.fma(a[:, None], b[None, :], value)
     offset = row[:, None] * (n // world) + col[None, :]
-    bits = value.to(tl.uint32, bitcast=True).to(tl.uint64)
-    if streaming:
-        # Each address is written once. The much smaller factor rows are
-        # read repeatedly while the output passes through the cache.
-        tl.store(
-            out_ptr + offset, bits.to(tl.int64, bitcast=True), cache_modifier=".cs"
-        )
+    if fp64:
+        pair = tl.join(value, tl.zeros((rows, 64), tl.float64))
+        pointers = out_ptr + offset[:, :, None] * 2 + tl.arange(0, 2)[None, None, :]
+        if streaming:
+            tl.store(pointers, pair, cache_modifier=".cs")
+        else:
+            tl.store(pointers, pair)
     else:
-        tl.store(out_ptr + offset, bits.to(tl.int64, bitcast=True))
+        bits = value.to(tl.uint32, bitcast=True).to(tl.uint64)
+        if streaming:
+            # Each address is written once. The much smaller factor rows are
+            # read repeatedly while the output passes through the cache.
+            tl.store(
+                out_ptr + offset, bits.to(tl.int64, bitcast=True), cache_modifier=".cs"
+            )
+        else:
+            tl.store(out_ptr + offset, bits.to(tl.int64, bitcast=True))
 
 
 @jit
@@ -326,9 +377,13 @@ def _window_sum(
     indirect: tl.constexpr,
     row: tl.constexpr = 0,
     col: tl.constexpr = 0,
+    fp64: tl.constexpr = False,
 ) -> None:
     if indirect:
-        out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.int64))
+        if fp64:
+            out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.float64))
+        else:
+            out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.int64))
     rows = tl.program_id(0) * 64 + tl.arange(0, 64)
     cols = tl.program_id(1) * 64 + tl.arange(0, 64)
     if row != 0:
@@ -342,21 +397,40 @@ def _window_sum(
     else:
         first = 0
     count: tl.constexpr = paths // 4 if row != 0 else paths
-    total = tl.full((64, 64), 0.0, tl.float32)
-    for block in range(tl.cdiv(count, 32)):
-        k = first + block * 32 + tl.arange(0, 32)
-        a = tl.load(
-            x_ptr + k[None, :] * m + rows[:, None], k[None, :] < paths, other=0.0
-        )
-        b = tl.load(
-            y_ptr + k[:, None] * n + cols[None, :], k[:, None] < paths, other=0.0
-        )
-        total = tl.dot(a, b, total, input_precision="ieee")
+    if fp64:
+        total = tl.zeros((64, 64), tl.float64)
+        for block in range(tl.cdiv(count, 32)):
+            base = first + block * 32
+            for offset in tl.static_range(32):
+                k = base + offset
+                valid = k < first + count
+                a = tl.load(x_ptr + k * m + rows, mask=valid, other=0.0)
+                b = tl.load(y_ptr + k * n + cols, mask=valid, other=0.0)
+                total = tl.fma(a[:, None], b[None, :], total)
+    else:
+        total = tl.full((64, 64), 0.0, tl.float32)
+        for block in range(tl.cdiv(count, 32)):
+            k = first + block * 32 + tl.arange(0, 32)
+            a = tl.load(
+                x_ptr + k[None, :] * m + rows[:, None],
+                k[None, :] < first + count,
+                other=0.0,
+            )
+            b = tl.load(
+                y_ptr + k[:, None] * n + cols[None, :],
+                k[:, None] < first + count,
+                other=0.0,
+            )
+            total = tl.dot(a, b, total, input_precision="ieee")
     # Undo [middle, prefix, suffix] while omitting the low rank bits.
     base = (cols // tail) * (m * tail) + (cols % tail)
     index = rows[:, None] * tail + base[None, :]
-    bits = total.to(tl.uint32, bitcast=True).to(tl.uint64)
-    tl.store(out_ptr + index, bits.to(tl.int64, bitcast=True))
+    if fp64:
+        tl.store(out_ptr + index * 2, total)
+        tl.store(out_ptr + index * 2 + 1, 0.0)
+    else:
+        bits = total.to(tl.uint32, bitcast=True).to(tl.uint64)
+        tl.store(out_ptr + index, bits.to(tl.int64, bitcast=True))
 
 
 def write_product(
@@ -376,10 +450,15 @@ def write_product(
     *,
     streaming: bool = False,
 ) -> None:
+    fp64 = storage.dtype == torch.float64
+    if storage.dtype not in (torch.float32, torch.float64):
+        raise TypeError("product factors must use float32 or float64")
+    if fp64 and packed:
+        raise NotImplementedError("complex128 factors cannot use packed stores")
     if tail:
         if slot is None:
             assert state is not None
-            out = state.view(torch.int64)
+            out = torch.view_as_real(state) if fp64 else state.view(torch.int64)
         else:
             out = slot
         y = storage[m * paths :].view(paths, n)[:, rank::world].contiguous()
@@ -393,6 +472,7 @@ def write_product(
             paths,
             slot is not None,
             *(sectors or (0, 0)),
+            fp64=fp64,
         )
         return
     if storage.ndim == 2:
@@ -408,7 +488,7 @@ def write_product(
     if vector and paths <= 4:
         if slot is None:
             assert state is not None
-            out = state.view(torch.int64)
+            out = torch.view_as_real(state) if fp64 else state.view(torch.int64)
         else:
             out = slot
         if (
@@ -430,18 +510,47 @@ def write_product(
                 True,
                 True,
                 streaming,
-                num_warps=1,
+                fp64=fp64,
+                # complex128 stores twice as many bytes per output element as
+                # complex64. A full CTA keeps the rank-local write saturated;
+                # the packed complex64 path remains tuned for one warp.
+                num_warps=16 if fp64 else 1,
             )
             return
-        _write_short[grid](storage, y, out, rank, m, n, world, paths, slot is not None)
+        _write_short[grid](
+            storage,
+            y,
+            out,
+            rank,
+            m,
+            n,
+            world,
+            paths,
+            slot is not None,
+            fp64=fp64,
+        )
     else:
         if slot is not None:
             out = slot
         else:
             assert state is not None
-            out = state.view(torch.int64) if compact else torch.view_as_real(state)
+            out = (
+                torch.view_as_real(state)
+                if fp64 or not compact
+                else state.view(torch.int64)
+            )
         _write[grid](
-            storage, y, out, rank, m, n, world, paths, slot is not None, compact
+            storage,
+            y,
+            out,
+            rank,
+            m,
+            n,
+            world,
+            paths,
+            slot is not None,
+            compact,
+            fp64=fp64,
         )
 
 

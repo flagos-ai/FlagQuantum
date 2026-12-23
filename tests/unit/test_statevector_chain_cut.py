@@ -85,20 +85,35 @@ def test_cx_projector_paths(forward):
 @pytest.mark.parametrize(
     "pattern", [(True,), (False, False), (True, False, True, False)]
 )
-def test_real_chain_kernels(pattern):
+@pytest.mark.parametrize(
+    "dtype,rtol,atol",
+    [(torch.complex64, 1e-4, 1e-6), (torch.complex128, 2e-12, 2e-14)],
+)
+def test_real_chain_kernels(pattern, dtype, rtol, atol):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         execute,
     )
 
     # The launch dimensions also permit a smaller full-state reference.
     n = 20
-    c = _circuit(n, pattern)
+    c = fq.Circuit(n, dtype=dtype)
+    for layer, forward in enumerate(pattern):
+        for w in range(n):
+            c.ry(w, (w - 3 * layer) / 7)
+        for i in range(n - 1):
+            if forward:
+                c.cx(i, i + 1)
+            else:
+                c.cx(n - i - 1, n - i - 2)
     matrices = []
     for g in c.to_ir().instructions:
         if g.name == "ry":
-            t = torch.tensor(g.params["theta"] / 2)
+            factor_dtype = torch.float64 if dtype == torch.complex128 else torch.float32
+            t = torch.tensor(g.params["theta"] / 2, dtype=factor_dtype)
             co, si = t.cos(), t.sin()
-            matrices.append(torch.tensor([[co, -si], [si, co]], device="cuda"))
+            matrices.append(
+                torch.tensor([[co, -si], [si, co]], device="cuda", dtype=factor_dtype)
+            )
         else:
             matrices.append(None)
     sweep = SimpleNamespace(
@@ -113,14 +128,14 @@ def test_real_chain_kernels(pattern):
     for rank in range(8):
         sweep.rank = rank
         sweep.shard_state.amplitudes = torch.empty(
-            (1, 1 << (n - 3)), device="cuda", dtype=torch.complex64
+            (1, 1 << (n - 3)), device="cuda", dtype=dtype
         )
         execute(sweep)
         shards.append(sweep.shard_state.amplitudes)
     restored = torch.cat(shards).T.contiguous().flatten().cpu()
     torch.testing.assert_close(
         restored,
-        c.state(refresh=True).flatten().to(torch.complex64),
-        rtol=1e-4,
-        atol=1e-6,
+        c.state(refresh=True).flatten().cpu(),
+        rtol=rtol,
+        atol=atol,
     )

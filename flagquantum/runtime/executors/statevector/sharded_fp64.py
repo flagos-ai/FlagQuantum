@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from flagquantum.core.ir.circuit import Instruction
 from flagquantum.simulation.kernels.catalog import KernelPrecision, KernelRequest
 from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
 
@@ -102,23 +101,38 @@ def routes(sweep: _ShardedForwardSweep) -> dict[int, KernelDecision]:
     return decisions((state.shape[0], state.shape[1]))
 
 
-def try_local(
-    sweep: _ShardedForwardSweep, instruction: Instruction, matrix: torch.Tensor
+def try_matrix(
+    sweep: _ShardedForwardSweep,
+    qubits: tuple[int, ...],
+    matrix: torch.Tensor,
+    gate_count: int = 1,
+    *,
+    diagonal: bool = False,
 ) -> bool:
-    if sweep._fp64_routes and (len(instruction.wires) == 1 or instruction.name == "cx"):
-        state = sweep.shard_state.amplitudes
-        local_bits = sweep.plan.n_qubits - len(sweep.plan.sharded_qubits)
-        bits = tuple(local_bits - 1 - q for q in instruction.wires)
-        updated = apply_local(
-            state,
-            matrix,
-            bits,
-            sweep._fp64_routes,
-            sweep.kernel_dispatch_evidence,
-        )
-        if updated is not None:
-            sweep.shard_state = replace(sweep.shard_state, amplitudes=updated)
-            sweep.peak_scratch = max(sweep.peak_scratch, state.nbytes)
-            sweep.local_count += 1
-            return True
-    return False
+    """Route a fully rank-local one- or two-qubit FP64 matrix through Triton."""
+
+    if (
+        sweep.dtype != torch.complex128
+        or not sweep._fp64_routes
+        or len(qubits) not in (1, 2)
+        or any(qubit in sweep.plan.sharded_qubits for qubit in qubits)
+    ):
+        return False
+    state = sweep.shard_state.amplitudes
+    local_bits = sweep.plan.n_qubits - len(sweep.plan.sharded_qubits)
+    bits = tuple(local_bits - 1 - qubit for qubit in qubits)
+    updated = apply_local(
+        state,
+        matrix,
+        bits,
+        sweep._fp64_routes,
+        sweep.kernel_dispatch_evidence,
+    )
+    if updated is None:
+        return False
+    sweep.shard_state = replace(sweep.shard_state, amplitudes=updated)
+    sweep.peak_scratch = max(sweep.peak_scratch, state.nbytes)
+    sweep.local_count += gate_count
+    if diagonal:
+        sweep.local_diagonal_count += 1
+    return True

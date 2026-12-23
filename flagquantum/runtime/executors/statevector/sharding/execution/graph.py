@@ -126,7 +126,7 @@ def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None
         scope.release()
     graph: ShardGraph | Regions | None = None
     if not fresh and sweep.auto_layout and plan is not None and plan.rank == sweep.rank:
-        if scope is not None and scope.owner is plan:
+        if plan is not None and scope is not None and scope.owner is plan:
             graph = plan.graph
         elif scope is None:
             graph = plan.regions
@@ -209,7 +209,7 @@ def _needs_hierarchical_storage(sweep: _ShardedForwardSweep) -> bool:
         or state.shape[0] != 1
         or not state.is_contiguous()
         or not state.is_cuda
-        or state.dtype != torch.complex64
+        or state.dtype not in (torch.complex64, torch.complex128)
         or rank_bits != 4
         or local_bits < 4
         or state.shape[1] != 1 << local_bits

@@ -131,10 +131,17 @@ def _rotate_pairs(
 
 @jit
 def _seed(
-    mat_ptr: tl.tensor, idx: tl.tensor, mask: tl.tensor, width: tl.constexpr
+    mat_ptr: tl.tensor,
+    idx: tl.tensor,
+    mask: tl.tensor,
+    width: tl.constexpr,
+    fp64: tl.constexpr = False,
 ) -> tl.tensor:
     source = idx ^ ((idx >> 1) & mask)
-    x = tl.full((256,), 1.0, tl.float32)
+    if fp64:
+        x = tl.full((256,), 1.0, tl.float64)
+    else:
+        x = tl.full((256,), 1.0, tl.float32)
     for w in tl.static_range(width):
         c = tl.load(mat_ptr + 4 * w)
         s = tl.load(mat_ptr + 4 * w + 2)
@@ -164,6 +171,7 @@ def _stage(
     rank: tl.tensor = 0,
     keep_stride: tl.constexpr = 1,
     log: tl.constexpr = 8,
+    fp64: tl.constexpr = False,
 ) -> None:
     tile: tl.constexpr = 1 << log
     lane = tl.arange(0, tile)
@@ -204,7 +212,7 @@ def _stage(
                     # First stage has just one parent. Build its requested
                     # entries in registers after undoing this stage's CXs.
                     init = initial0 if side == 0 else initial1
-                    v = _seed(x_ptr + 4 * side * left, j, init, bits)
+                    v = _seed(x_ptr + 4 * side * left, j, init, bits, fp64=fp64)
                 else:
                     v = tl.load(x_ptr + base + (parent << bits) + j)
                 value = tl.where((op > 0) & (((idx & op) != 0) != child), 0.0, v)
@@ -245,6 +253,7 @@ def _begin(
     left: tl.constexpr,
     right: tl.constexpr,
     paths: tl.constexpr,
+    fp64: tl.constexpr = False,
 ) -> None:
     # Put both disjoint products on one grid. Only path zero is live.
     pid = tl.program_id(0)
@@ -254,7 +263,13 @@ def _begin(
             base: tl.constexpr = side * paths * (1 << left)
             i = (pid - side * (1 << (left - 8))) * 256 + tl.arange(0, 256)
             mask = mask0 if side == 0 else mask1
-            x = _seed(mat_ptr + 4 * side * left, i, mask, width)
+            x = _seed(
+                mat_ptr + 4 * side * left,
+                i,
+                mask,
+                width,
+                fp64=fp64,
+            )
             tl.store(x_ptr + base + i, x)
 
 
@@ -315,6 +330,7 @@ def factors(
         tmp = torch.empty_like(x)
     else:
         x, tmp = scratch
+    fp64 = matrices.dtype == torch.float64
     left, right = m.bit_length() - 1, n.bit_length() - 1
     # Keep low rotations and their order intact. A larger high pass groups
     # adjacent columns of long rows into the same memory transactions.
@@ -324,11 +340,22 @@ def factors(
         for side, size in enumerate((m, n)):
             (_, bits, mask, _, ordinal), _ = runs[side]
             _initial_product[(size // 256,)](
-                x[side * paths * m :], matrices[ordinal:], mask, bits
+                x[side * paths * m :],
+                matrices[ordinal:],
+                mask,
+                bits,
+                fp64=fp64,
             )
     elif len(stages) == 1:
         _begin[((m + n) // 256,)](
-            x, matrices, runs[0][0][2], runs[1][0][2], left, right, paths
+            x,
+            matrices,
+            runs[0][0][2],
+            runs[1][0][2],
+            left,
+            right,
+            paths,
+            fp64=fp64,
         )
     for i, (live, a, b, c, d) in enumerate(stages):
         grid = (live * (m + n) // 256,)
@@ -355,6 +382,7 @@ def factors(
                 paths,
                 2,
                 a < 0 or b < 0,
+                fp64=fp64,
             )
             return tmp
         mat = matrices[(i + 1) * (left + right) :]
@@ -376,10 +404,24 @@ def factors(
                 True,
                 runs[0][0][2],
                 runs[1][0][2],
+                fp64=fp64,
             )
         else:
             _stage[grid](
-                x, tmp, mat, a, b, c, d, live, left, right, paths, 0, a < 0 or b < 0
+                x,
+                tmp,
+                mat,
+                a,
+                b,
+                c,
+                d,
+                live,
+                left,
+                right,
+                paths,
+                0,
+                a < 0 or b < 0,
+                fp64=fp64,
             )
         if (
             shard is not None
@@ -410,10 +452,25 @@ def factors(
                 rank=rank,
                 keep_stride=stride,
                 log=high_log,
+                fp64=fp64,
             )
             return x[: paths * (m + n // world)]
         high_grid = (live * (m + n) // block_high,)
         _stage[high_grid](
-            tmp, x, mat, 0, 0, 0, 0, live, left, right, paths, 1, False, log=high_log
+            tmp,
+            x,
+            mat,
+            0,
+            0,
+            0,
+            0,
+            live,
+            left,
+            right,
+            paths,
+            1,
+            False,
+            log=high_log,
+            fp64=fp64,
         )
     raise ValueError("The paired schedule requires at least one stage")

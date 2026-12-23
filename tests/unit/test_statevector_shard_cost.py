@@ -1,6 +1,7 @@
 """Rank-invariant layout and local startup scoring."""
 
 import pytest
+import torch
 
 import flagquantum as fq
 from flagquantum.runtime.executors.statevector.sharding.planning.cost import ShardCost
@@ -14,6 +15,22 @@ def test_exchange_and_memory_priors():
     assert model.exchange(1) > model.tile((3, 4)) > ShardCost(21).tile((3, 4))
     assert model.tile((0, 1, 2, 3)) > model.tile((2, 3, 4, 5))
     assert ShardCost(26, link=90000).exchange(1) > model.exchange(1)
+
+
+def test_fp64_cost_uses_double_width_state_shards():
+    fp64 = ShardCost.for_topology(
+        24,
+        world_size=16,
+        local_world_size=8,
+        state_dtype=torch.complex128,
+    )
+    fp32 = ShardCost.for_topology(24, world_size=16, local_world_size=8)
+
+    assert fp64.state_dtype == torch.complex128
+    assert fp64.shard_bytes == 2 * fp32.shard_bytes
+    assert fp64.exchange(2) > fp32.exchange(2)
+    with pytest.raises(ValueError, match="complex64 or complex128"):
+        ShardCost(24, state_dtype=torch.float64)
 
 
 @pytest.mark.parametrize(

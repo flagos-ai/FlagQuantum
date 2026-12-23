@@ -317,7 +317,11 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
 
             fusion = sweep.auto_layout and get_bool("FQ_STATEVECTOR_PLAN_FUSION", True)
             paths = fusion and get_bool("FQ_STATEVECTOR_SHARD_PATHS", True)
-            model = ShardCost(local, local_replay=paths)
+            model = ShardCost(
+                local,
+                local_replay=paths,
+                state_dtype=getattr(torch, sweep.ir.dtype),
+            )
             missing = missing_variants(sweep.matrices[index].device)
             order = min(
                 _candidate_orders(axes, order),
@@ -385,7 +389,7 @@ def try_partition(sweep: _ShardedForwardSweep, index: int) -> int | None:
     cache = sweep.layers.partitions
     if key not in cache:
         cache[key] = _compile(sweep, index)
-    plan = cache[key]
+    plan: Partition = cache[key]
     sweep.partition_end = plan.stop
     if not plan.tiles:
         return None
