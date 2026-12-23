@@ -87,12 +87,12 @@ scaling targets, and sixty-four-card weak scaling target remain incomplete.
 
 ## Raw evidence
 
-The complete eight-rank outputs are stored outside the source tree:
+The complete eight-rank outputs are stored with the audit:
 
 ```text
-work/p182/ipc-exchange-micro.json
+artifacts/validation/mps_cuda_ipc_exchange_a800_20261223/forward-method-order.json
 SHA-256 9c202ecb3c4829bd06387aa4c0dca5470e992ca2d4135cdf86bf50b220ec2919
-work/p182/ipc-exchange-micro-reverse.json
+artifacts/validation/mps_cuda_ipc_exchange_a800_20261223/reverse-method-order.json
 SHA-256 5e67c3b0e290773c59c981fba54915c5ad5bce16f09459426d31c7fc880ab92f
 ```
 
