@@ -53,33 +53,44 @@ def test_window_rejects_high_connectivity():
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world,tail,paths", [(8, 4, 8), (16, 4, 64), (16, 7, 256)])
+@pytest.mark.parametrize(
+    "dtype,rtol,atol",
+    [(torch.float32, 2e-5, 6e-5), (torch.float64, 2e-12, 2e-14)],
+)
 @pytest.mark.gpu
 @pytest.mark.triton
-def test_window_output(world, tail, paths):
+def test_window_output(world, tail, paths, dtype, rtol, atol):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         write_product,
     )
 
     m, n = 128, 1024
-    storage = torch.randn(paths * (m + n), device="cuda")
+    storage = torch.randn(paths * (m + n), device="cuda", dtype=dtype)
     a = storage[: paths * m].reshape(paths, m)
     b = storage[paths * m :].reshape(paths, n)
-    expected = (a.double().T @ b.double()).float()
+    expected = a.double().T @ b.double()
+    if dtype == torch.float32:
+        expected = expected.float()
     logical = expected.view(m, -1, 1 << tail).transpose(0, 1).reshape(-1, world)
+    state_dtype = torch.complex128 if dtype == torch.float64 else torch.complex64
     for rank in (0, 1, world - 1):
-        state = torch.empty((1, m * n // world), device="cuda", dtype=torch.complex64)
+        state = torch.empty((1, m * n // world), device="cuda", dtype=state_dtype)
         write_product(storage, state, rank, m, n, world, paths, False, tail=tail)
         torch.testing.assert_close(
-            state.real.flatten(), logical[:, rank], rtol=2e-5, atol=6e-5
+            state.real.flatten(), logical[:, rank], rtol=rtol, atol=atol
         )
         assert not state.imag.count_nonzero()
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("seed,crossings,world", [(17, 0, 8), (73, 1, 16), (91, 4, 8)])
+@pytest.mark.parametrize(
+    "dtype,atol",
+    [(torch.complex64, 1e-5), (torch.complex128, 2e-12)],
+)
 @pytest.mark.gpu
 @pytest.mark.triton
-def test_window_random_rings(seed, crossings, world):
+def test_window_random_rings(seed, crossings, world, dtype, atol):
     import random
     from types import SimpleNamespace
 
@@ -88,16 +99,19 @@ def test_window_random_rings(seed, crossings, world):
     )
 
     rng = random.Random(seed)
-    c = fq.Circuit(24, device=torch.device("cuda"), dtype=torch.complex64)
+    factor_dtype = torch.float64 if dtype == torch.complex128 else torch.float32
+    c = fq.Circuit(24, device=torch.device("cuda"), dtype=dtype)
     groups = [list(range(5, 17)), [*range(5), *range(17, 24)]]
     matrices = []
     for layer in range(4):
         for w in rng.sample(range(24), 24):
             angle = rng.uniform(-3.0, 3.0)
             c.ry(w, angle)
-            half = torch.tensor(angle / 2)
+            half = torch.tensor(angle / 2, dtype=factor_dtype)
             co, si = float(half.cos()), float(half.sin())
-            matrices.append(torch.tensor([[co, -si], [si, co]], device="cuda"))
+            matrices.append(
+                torch.tensor([[co, -si], [si, co]], device="cuda", dtype=factor_dtype)
+            )
         for group in groups:
             rng.shuffle(group)
             for a, b in zip(group, group[1:] + group[:1], strict=True):
@@ -119,17 +133,15 @@ def test_window_random_rings(seed, crossings, world):
         cut_runs=fuse_steps(plan.steps),
         shard_state=SimpleNamespace(),
     )
-    shards = torch.empty(
-        (world, (1 << 24) // world), device="cuda", dtype=torch.complex64
-    )
+    shards = torch.empty((world, (1 << 24) // world), device="cuda", dtype=dtype)
     for rank in range(world):
         sweep.rank = rank
         sweep.shard_state.amplitudes = shards[rank : rank + 1]
         execute_product(sweep)
     restored = shards.T.contiguous().flatten()
     reference = c.state(refresh=True).flatten().to(restored)
-    assert (restored - reference).abs().max() < 1e-5
-    assert torch.linalg.vector_norm(restored - reference) < 1e-5
+    assert (restored - reference).abs().max() < atol
+    assert torch.linalg.vector_norm(restored - reference) < atol
 
 
 @pytest.mark.parametrize("n", [24, 25, 28, 29])
@@ -156,15 +168,19 @@ def test_window_sector_support(n, world):
 @pytest.mark.parametrize("world", [8, 16])
 @pytest.mark.parametrize("paths", [128, 256])
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    "dtype,rtol,atol",
+    [(torch.float32, 1e-5, 1e-5), (torch.float64, 2e-12, 2e-14)],
+)
 @pytest.mark.gpu
 @pytest.mark.triton
-def test_window_sector_sum(world, paths):
+def test_window_sector_sum(world, paths, dtype, rtol, atol):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         write_product,
     )
 
     m, n = 256, 4096
-    storage = torch.randn(paths * (m + n), device="cuda")
+    storage = torch.randn(paths * (m + n), device="cuda", dtype=dtype)
     a = storage[: paths * m].view(paths, m)
     b = storage[paths * m :].view(paths, n)
     k = torch.arange(paths, device="cuda")[:, None]
@@ -172,11 +188,12 @@ def test_window_sector_sum(world, paths):
     j = torch.arange(n, device="cuda") // world
     a.masked_fill_(((i ^ (i >> 7)) & 1) != k // (paths // 2), 0)
     b.masked_fill_((((j >> 2) ^ (j >> 4)) & 1) != (k // (paths // 4)) % 2, 0)
+    state_dtype = torch.complex128 if dtype == torch.float64 else torch.complex64
     for rank in (0, world - 1):
-        ref = torch.empty((1, m * n // world), device="cuda", dtype=torch.complex64)
+        ref = torch.empty((1, m * n // world), device="cuda", dtype=state_dtype)
         out = torch.empty_like(ref)
         write_product(storage, ref, rank, m, n, world, paths, False, tail=6)
         write_product(
             storage, out, rank, m, n, world, paths, False, tail=6, sectors=(129, 20)
         )
-        torch.testing.assert_close(out, ref, rtol=1e-5, atol=1e-5)
+        torch.testing.assert_close(out, ref, rtol=rtol, atol=atol)

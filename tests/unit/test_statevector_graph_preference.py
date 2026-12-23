@@ -91,6 +91,90 @@ def test_public_graph_preference(
     assert bool(obj.chain_directions) == (expected == "chain")
 
 
+def test_auto_layout_accepts_complex128(monkeypatch) -> None:
+    circuit = fq.Circuit(24, dtype=torch.complex128)
+    for wire in range(24):
+        circuit.ry(wire, (wire + 1) / 32)
+    for wire in range(23):
+        circuit.cx(wire, wire + 1)
+    for key in (
+        "AUTO_LAYOUT",
+        "PERSISTENT_WIRE_LAYOUT",
+        "AUTO_CUT",
+        "CUT_GRAPH",
+        "CUT_FULL_GRAPH",
+        "CUT_FAST_PREP",
+        "CUT_FUSION",
+    ):
+        monkeypatch.setenv("FQ_STATEVECTOR_" + key, "1")
+    monkeypatch.setattr(
+        sweep,
+        "dist",
+        SimpleNamespace(
+            is_initialized=lambda: True,
+            get_world_size=lambda group: 16,
+            get_rank=lambda group: 0,
+            get_backend=lambda group: "nccl",
+        ),
+    )
+    observed = {}
+
+    def stop(self, *args, **kwargs):
+        observed["auto_layout"] = self.auto_layout
+        observed["dtype"] = self.dtype
+        raise ReachedCacheError
+
+    monkeypatch.setattr(sweep.product, "configure", stop)
+    obj = object.__new__(sweep._ShardedForwardSweep)
+    with torch.set_grad_enabled(False), pytest.raises(ReachedCacheError):
+        obj.__init__(
+            circuit.to_ir(),
+            device=torch.device("cuda", 0),
+            dtype=torch.complex128,
+            local_world_size=8,
+        )
+    assert observed == {"auto_layout": True, "dtype": torch.complex128}
+
+
+@pytest.mark.parametrize(
+    ("dtype", "selected"),
+    [(torch.complex64, True), (torch.complex128, True)],
+)
+def test_auto_cut_accepts_native_complex64_and_complex128(
+    monkeypatch, dtype: torch.dtype, selected: bool
+) -> None:
+    circuit = fq.Circuit(24, dtype=dtype)
+    for wire in range(24):
+        circuit.ry(wire, (wire + 1) / 32)
+    for wire in range(23):
+        circuit.cx(wire, wire + 1)
+    # Break the pure directional-chain pattern so AUTO_CUT must build a
+    # product plan for both supported state dtypes.
+    circuit.cx(0, 23)
+    monkeypatch.setenv("FQ_STATEVECTOR_AUTO_CUT", "1")
+    monkeypatch.setattr(sweep.product, "_ket_checkpoint_mode", lambda: "none")
+    monkeypatch.setattr(sweep.product, "preparation_key", lambda *args, **kwargs: None)
+    obj = SimpleNamespace(
+        auto_layout=True,
+        dtype=dtype,
+        world_size=16,
+        local_world_size=8,
+        process_group=None,
+        ir=circuit.to_ir(),
+        resolved_device=torch.device("cuda", 0),
+        persistent_wire_layout=False,
+        wire_layout="canonical",
+    )
+    sweep.product._configure(obj, False, False)
+    assert bool(obj.product_plan or obj.chain_directions) is selected
+    if dtype == torch.complex128:
+        assert obj.product_plan is not None
+        assert not obj.product_plan.complex_path
+        assert not obj.product_plan.tail
+        assert not obj.cut_graph
+        assert not obj.pair_layers
+
+
 @pytest.mark.parametrize("world", (8, 16))
 def test_pair_layers_separates_graph_keys(monkeypatch, world: int) -> None:
     circuit = fq.Circuit(28)

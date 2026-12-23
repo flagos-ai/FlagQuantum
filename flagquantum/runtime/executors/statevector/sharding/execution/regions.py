@@ -35,10 +35,16 @@ class Regions:
     spans: dict[int, Region] = field(default_factory=dict)
 
 
-def _spans(plan: Replay, shard_bytes: int) -> dict[int, Region]:
+def _spans(
+    plan: Replay,
+    shard_bytes: int,
+    *,
+    state_dtype: torch.dtype = torch.complex64,
+) -> dict[int, Region]:
     # Estimate exposed host dispatch after a streaming pass. Longer bridge
     # kernels are assumed to hide their dispatch completely.
-    cost = ShardCost(shard_bytes.bit_length() - 4)
+    local_bits = (shard_bytes // state_dtype.itemsize).bit_length() - 1
+    cost = ShardCost(local_bits, state_dtype=state_dtype)
     copy_us = 2 * shard_bytes / cost.memory
     exposed = cost.launch - copy_us
     if exposed <= 0:
@@ -88,7 +94,11 @@ def try_regions(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
     state = sweep.shard_state.amplitudes
     regions = plan.regions
     if regions is None:
-        spans = _spans(plan, state.numel() * state.element_size())
+        spans = _spans(
+            plan,
+            state.numel() * state.element_size(),
+            state_dtype=state.dtype,
+        )
         if not spans:
             plan.skip_regions = True
             return False

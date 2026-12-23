@@ -46,6 +46,18 @@ class _Recent(local):
 recent = _Recent()
 
 
+def cached_ir(circuit_or_ir: object) -> CircuitIR | None:
+    """Recover a validated immutable IR from the current preparation only."""
+    if not get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", False):
+        return None
+    if recent.entry is None:
+        return None
+    snapshot = recent.entry[1].layers.cut_snapshot
+    if snapshot is None:
+        return None
+    return snapshot.validated_structure(circuit_or_ir)
+
+
 def static_program_key(ir: CircuitIR) -> tuple[object, ...] | None:
     """Key only literal gates. Mutable tensor values must be read on each run."""
     if ir.observables or ir.measurements or len(ir.instructions) > 4096:
@@ -81,7 +93,7 @@ def preparation_key(
     if (
         world_size <= 1
         or device.type != "cuda"
-        or dtype != torch.complex64
+        or dtype not in (torch.complex64, torch.complex128)
         or qubit_layout != "canonical"
         or torch.is_grad_enabled()
         or torch.is_autocast_enabled("cuda")
@@ -94,14 +106,21 @@ def preparation_key(
     if program is None:
         return None
     from ..communication.hierarchical import (
+        configured_cross_dtype,
+        configured_cross_scale,
         configured_dynamic_int8,
         configured_dynamic_int8_block_size,
     )
+
+    configured = configured_cross_dtype(dtype)
+    cross_dtype = str(configured).removeprefix("torch.")
+    cross_scale = str(configured_cross_scale(configured))
 
     # Only stream-local reads of the matrices are allowed. Replay storage is private
     # to this stream and never doubles as a returned shard.
     return (
         program,
+        dtype,
         world_size,
         local_world_size,
         persistent,
@@ -113,20 +132,8 @@ def preparation_key(
         get_bool("FQ_STATEVECTOR_HIERARCHICAL_PIPELINE", True),
         get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False),
         get_bool("FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", True),
-        os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
-        .strip()
-        .lower(),
-        os.getenv(
-            "FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE",
-            (
-                "1.0"
-                if os.getenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
-                .strip()
-                .lower()
-                == "complex64"
-                else "1024.0"
-            ),
-        ).strip(),
+        cross_dtype,
+        cross_scale,
         configured_dynamic_int8(),
         str(configured_dynamic_int8_block_size()),
         os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8").strip().lower(),

@@ -1,6 +1,7 @@
 """Multi-bit layout legality is independent of the local GPU and artifact cache."""
 
 from collections import Counter
+from dataclasses import replace
 from random import Random
 
 import pytest
@@ -556,6 +557,8 @@ def test_cached_schedule_rebinds_angles_and_respects_traffic(monkeypatch, seed):
     monkeypatch.setattr(multi, "_dependencies", lambda *args: pytest.fail("cache miss"))
     assert _check(circuit(0.9), 8) is plan
     key = multi._placement_key(circuit(0.2), 3)
+    fp64_key = multi._placement_key(replace(circuit(0.2), dtype="complex128"), 3)
+    assert fp64_key != key
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "0")
     assert multi._placement_key(circuit(0.2), 3) != key
 

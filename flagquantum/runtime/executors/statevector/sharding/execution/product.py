@@ -86,6 +86,7 @@ def _configure(
     auto_cut = get_bool("FQ_STATEVECTOR_AUTO_CUT", False)
     if (
         self.auto_layout
+        and self.dtype in (torch.complex64, torch.complex128)
         and (auto_cut or get_bool("FQ_STATEVECTOR_CHAIN_CUT", False))
         and self.world_size in (8, 16)
         and self.process_group is None

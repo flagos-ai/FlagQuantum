@@ -101,6 +101,13 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
             if following and following[0][0] == 6:
                 gather[pos + 1] = cast(list[torch.Tensor], layer)
 
+    # Only the first low tile can consume the product directly. If it is
+    # absent, later stripes need the materialized, permuted input.
+    first = (
+        cast(list[Block], remaining[0][1]) if remaining and not remaining[0][0] else []
+    )
+    fuse_seed = bool(first and first[0][0] == 6)
+
     def run() -> torch.Tensor:
         assert not layers[0][0] and layers[1][0]
         x = torch.empty(size, device="cuda", dtype=dt)
@@ -112,7 +119,8 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
         else:
             _products[(entries // 128, 2)](seed, f, half)
             tables = cast(list[torch.Tensor], layers[1][1])
-        _seed[(size // 256,)](f, torch.view_as_real(x), *tables, half)
+        if not fuse_seed:
+            _seed[(size // 256,)](f, torch.view_as_real(x), *tables, half)
         y = torch.empty_like(x)
         for pos, (cx, data) in enumerate(remaining):
             if cx:
@@ -140,9 +148,10 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
                             num_warps=4,
                         )
                     else:
-                        inverse = gather.get(pos)
+                        from_product = fuse_seed and pos == 0
+                        inverse = tables if from_product else gather.get(pos)
                         _rot[(size // 2048,)](
-                            torch.view_as_real(x),
+                            f if from_product else torch.view_as_real(x),
                             torch.view_as_real(y),
                             a,
                             mask,
@@ -151,6 +160,7 @@ def prepare_layers(ir: CircuitIR, dt: torch.dtype) -> Callable[[], torch.Tensor]
                             inverse[0] if inverse else None,
                             inverse[1] if inverse else None,
                             half,
+                            from_product,
                             num_warps=4,
                         )
                     x, y = y, x

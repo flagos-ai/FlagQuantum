@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import torch
+
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
 
@@ -42,6 +44,7 @@ class ShardCost:
     local_replay: bool = False
     cross_node_rank_bits: frozenset[int] = frozenset()
     cross_node_scale: float = 4.0
+    state_dtype: torch.dtype = torch.complex64
 
     def __post_init__(self) -> None:
         bits = frozenset(int(bit) for bit in self.cross_node_rank_bits)
@@ -49,6 +52,8 @@ class ShardCost:
             raise ValueError("cross-node rank bits must be non-negative")
         if self.cross_node_scale <= 0:
             raise ValueError("cross_node_scale must be positive")
+        if self.state_dtype not in (torch.complex64, torch.complex128):
+            raise ValueError("state_dtype must be complex64 or complex128")
         object.__setattr__(self, "cross_node_rank_bits", bits)
 
     @classmethod
@@ -63,6 +68,7 @@ class ShardCost:
         launch: float = 28.0,
         local_replay: bool = False,
         cross_node_scale: float = 4.0,
+        state_dtype: torch.dtype = torch.complex64,
     ) -> ShardCost:
         """Price rank-address links that cross a node boundary.
 
@@ -92,11 +98,12 @@ class ShardCost:
             launch=launch,
             local_replay=local_replay,
             cross_node_scale=cross_node_scale,
+            state_dtype=state_dtype,
         )
 
     @property
     def shard_bytes(self) -> int:
-        return 8 << self.local_bits
+        return self.state_dtype.itemsize << self.local_bits
 
     def exchange(self, half_shards: int) -> float:
         # One pack and one unpack per exchanged half.

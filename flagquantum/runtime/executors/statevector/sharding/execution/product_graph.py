@@ -147,7 +147,7 @@ def execute_product(sweep: Any) -> tuple[int, int]:
         slot = layers.cut_destination
 
     stages = None
-    if layers.factor_graph is not None:
+    if getattr(layers, "factor_graph", None) is not None:
         # Replay uses the exact schedule that was captured on this layer cache.
         # None also records a rejected schedule, so skip re-planning that case.
         stages = layers.paired_stages
@@ -269,10 +269,21 @@ def execute_product(sweep: Any) -> tuple[int, int]:
         scratch += plan.paths * (n // world) * (2 if plan.complex_path else 1)
     if stages is not None:
         scratch += (m + n) * plan.paths
+        if local_end and plan.paths == 4 and getattr(sweep, "wide_rotations", True):
+            from flagquantum.simulation.kernels.triton.statevector.sharding.chain_boundary import (
+                eligible,
+            )
+
+            if eligible(stages, plan.paths, m, n, world):
+                # Two factor launches followed by the rank-local outer product.
+                return 3, scratch * 4
         initial = 1 if local_end else 2
-        return initial + 2 * (len(stages) - 1) + 1 + 1 + gather, scratch * 4
+        return (
+            initial + 2 * (len(stages) - 1) + 1 + 1 + gather,
+            scratch * matrices.element_size(),
+        )
     if any(width > 1 and step[3] == "cx" for step, width in runs):
         scratch += max(m, n) * plan.paths
     if runner is not None and not full:
         scratch += storage.numel()
-    return len(runs) + 1 + gather, scratch * 4
+    return len(runs) + 1 + gather, scratch * matrices.element_size()

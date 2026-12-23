@@ -12,6 +12,8 @@ from itertools import combinations, groupby
 from threading import local as thread_local
 from typing import TYPE_CHECKING, NamedTuple
 
+import torch
+
 from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 
 from ...environment import get_bool
@@ -425,6 +427,7 @@ def _placement_key(
         ir.n_wires - bits,
         world_size=1 << bits,
         local_world_size=local_world_size,
+        state_dtype=getattr(torch, ir.dtype),
     )
     if (
         "FQ_STATEVECTOR_RANK_COSTS" in os.environ
@@ -435,6 +438,7 @@ def _placement_key(
     return (
         ir.n_wires,
         bits,
+        model.state_dtype,
         local_world_size if local_world_size is not None else 1 << bits,
         model.cross_node_rank_bits,
         model.cross_node_scale,
@@ -503,7 +507,10 @@ def multi_layout(
     ):
         return ir, identity, None
     model = ShardCost.for_topology(
-        local, world_size=world_size, local_world_size=local_world_size
+        local,
+        world_size=world_size,
+        local_world_size=local_world_size,
+        state_dtype=getattr(torch, ir.dtype),
     )
     topology_enabled = get_bool("FQ_STATEVECTOR_SHARD_COST", True) and (
         "FQ_STATEVECTOR_RANK_COSTS" in os.environ or bool(model.cross_node_rank_bits)

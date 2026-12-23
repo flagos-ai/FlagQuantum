@@ -663,7 +663,7 @@ def submit_cross_first(
     # Launch the remote half first, then spend the network wait on the
     # first intra-node swap and its ready local gate batch.
     remote_source = state_view.select(1 + self.q_by_bit[3], send_value)
-    if send_half.dtype == torch.complex64:
+    if self.cross_dtype == self.state_dtype and self.cross_dtype.is_complex:
         send_half.view(half_shape).copy_(remote_source)
     else:
         transport._encode_cross(remote_source, send_half, self.cross_scale)
@@ -712,7 +712,7 @@ def submit_cross_first(
     incoming_target = incoming_send.view(half_shape)
     if self.half_permute:
         incoming_target = incoming_target.permute(self.half_permute)
-    if receive_half.dtype == torch.complex64:
+    if self.cross_dtype == self.state_dtype and self.cross_dtype.is_complex:
         incoming_target.copy_(receive_half.view(half_shape))
     else:
         transport._decode_cross(receive_half, incoming_target, self.cross_scale)

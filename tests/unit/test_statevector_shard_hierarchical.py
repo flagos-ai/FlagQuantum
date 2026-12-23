@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import threading
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ import pytest
 import torch
 import torch.distributed as dist
 
+import flagquantum as fq
 from flagquantum.runtime.executors.statevector.forward import (
     StatevectorExchangeWorkspace,
 )
@@ -25,6 +27,7 @@ from flagquantum.runtime.executors.statevector.sharding.communication.hierarchic
     HierarchicalExchange,
     bind_hierarchical,
 )
+from flagquantum.runtime.executors.statevector.sharding.execution import replay
 from flagquantum.runtime.executors.statevector.sharding.planning.cost import ShardCost
 
 pytestmark = pytest.mark.unit
@@ -116,9 +119,10 @@ def _bit_view(tensor: torch.Tensor, position: int, value: int) -> torch.Tensor:
 def _reference_shards(
     q_by_bit: tuple[int, int, int, int] = _Q_BY_BIT,
     full: torch.Tensor | None = None,
+    dtype: torch.dtype = torch.complex64,
 ) -> tuple[list[torch.Tensor], list[torch.Tensor]]:
     if full is None:
-        full = torch.arange(1 << _N_QUBITS, dtype=torch.float32).to(torch.complex64)
+        full = torch.arange(1 << _N_QUBITS, dtype=torch.float32).to(dtype)
     initial = list(full.view(16, _SHARD_ELEMENTS).unbind())
     indices = torch.arange(1 << _N_QUBITS)
     for bit in range(_RANK_BITS):
@@ -282,6 +286,7 @@ def test_node_groups_are_created_in_one_order_and_cached(monkeypatch):
     "name,dtype",
     [
         ("complex64", torch.complex64),
+        ("complex128", torch.complex128),
         ("float16", torch.float16),
         ("bfloat16", torch.bfloat16),
         ("int8", torch.int8),
@@ -293,22 +298,44 @@ def test_allocate_hierarchical_transport_uses_compact_cross_buffers(name, dtype)
         hierarchical.allocate_hierarchical_transport(state, dtype)
     )
     expected_shape = (
-        (1, _SHARD_ELEMENTS // 2)
-        if dtype == torch.complex64
-        else (1, _SHARD_ELEMENTS // 2, 2)
+        (1, _SHARD_ELEMENTS // 2) if dtype.is_complex else (1, _SHARD_ELEMENTS // 2, 2)
     )
     assert send.shape == receive.shape == expected_shape
     assert send.dtype == receive.dtype == dtype
     assert full_send.shape == full_receive.shape == state.shape
     assert full_send.dtype == full_receive.dtype == state.dtype
-    bytes_per_complex = dtype.itemsize * (1 if dtype == torch.complex64 else 2)
-    expected_cross_bytes = _SHARD_BYTES // 16 * bytes_per_complex
+    bytes_per_complex = dtype.itemsize if dtype.is_complex else 2 * dtype.itemsize
+    expected_cross_bytes = (_SHARD_ELEMENTS // 2) * bytes_per_complex
     assert send.numel() * send.element_size() == expected_cross_bytes
+
+
+def test_cross_dtype_defaults_follow_state_precision(monkeypatch):
+    monkeypatch.delenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE", raising=False)
+    assert hierarchical.configured_cross_dtype() == torch.complex64
+    assert hierarchical.configured_cross_dtype(torch.complex128) == torch.complex128
+    assert hierarchical.configured_cross_scale(torch.complex128) == 1.0
+
+    sweep = _sweep(state=torch.zeros((1, _SHARD_ELEMENTS), dtype=torch.complex128))
+    sweep.swaps_before = {_INSTRUCTION_INDEX: _swaps()}
+    monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_DYNAMIC_INT8", "1")
+    assert hierarchical.hierarchical_dynamic_int8(sweep) is False
+    assert hierarchical.hierarchical_cross_dtype(sweep) == torch.complex128
+
+    # A complex64 state cannot silently widen to complex128 transport buffers.
+    monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_DYNAMIC_INT8", "0")
+    wide = _sweep()
+    wide.swaps_before = {_INSTRUCTION_INDEX: _swaps()}
+    monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex128")
+    with pytest.raises(ValueError, match="larger element size"):
+        hierarchical.hierarchical_cross_dtype(wide)
 
 
 def test_cross_configuration_rejects_invalid_dtype_and_scale(monkeypatch):
     monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "float32")
-    with pytest.raises(ValueError, match="complex64, float16, bfloat16, or int8"):
+    with pytest.raises(
+        ValueError, match="complex64, complex128, float16, bfloat16, or int8"
+    ):
         hierarchical.configured_cross_dtype()
 
     monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "int8")
@@ -316,6 +343,26 @@ def test_cross_configuration_rejects_invalid_dtype_and_scale(monkeypatch):
         monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE", scale)
         with pytest.raises(ValueError, match="finite positive number"):
             hierarchical.configured_cross_scale(torch.int8)
+
+
+def test_literal_matrices_preserve_complex128_precision():
+    theta = math.pi + 1e-9
+    circuit = fq.Circuit(2, dtype=torch.complex128)
+    circuit.rx(0, theta).rx(1, theta + 1e-9).cx(0, 1)
+    instructions = circuit.to_ir().instructions
+
+    fp64 = replay.literal_matrices(
+        instructions, torch.device("cpu"), dtype=torch.complex128
+    )
+    fp32 = replay.literal_matrices(
+        instructions, torch.device("cpu"), dtype=torch.complex64
+    )
+
+    assert len(fp64) == len(fp32) == len(instructions)
+    assert all(matrix.dtype == torch.complex128 for matrix in fp64)
+    assert all(matrix.dtype == torch.complex64 for matrix in fp32)
+    assert fp64[0][0, 0].item() == pytest.approx(math.cos(theta / 2), abs=1e-15)
+    assert abs(fp64[0][0, 0].item() - fp32[0][0, 0].item()) > 1e-8
 
 
 def test_dynamic_int8_configuration_defaults_and_rejects_invalid(monkeypatch):
@@ -400,6 +447,35 @@ def test_reduced_cross_codec_round_trip_preserves_small_amplitudes(dtype, tolera
     torch.testing.assert_close(source, original, rtol=0, atol=0)
 
 
+def test_complex128_cross_codec_round_trip_is_exact():
+    generator = torch.Generator().manual_seed(29)
+    source = torch.complex(
+        torch.randn(
+            (1, _SHARD_ELEMENTS // 2), generator=generator, dtype=torch.float64
+        ),
+        torch.randn(
+            (1, _SHARD_ELEMENTS // 2), generator=generator, dtype=torch.float64
+        ),
+    )
+    original = source.clone()
+    packed = torch.empty_like(source)
+    decoded = torch.empty_like(source)
+
+    hierarchical._encode_cross(source, packed, 1.0)
+    hierarchical._decode_cross(packed, decoded, 1.0)
+
+    assert packed.dtype == decoded.dtype == torch.complex128
+    assert torch.equal(packed, original)
+    assert torch.equal(decoded, original)
+    assert torch.equal(source, original)
+
+    mismatched = torch.empty((1, _SHARD_ELEMENTS // 4), dtype=torch.complex128)
+    with pytest.raises(ValueError, match="encode buffer size mismatch"):
+        hierarchical._encode_cross(source, mismatched, 1.0)
+    with pytest.raises(ValueError, match="decode buffer size mismatch"):
+        hierarchical._decode_cross(source, mismatched, 1.0)
+
+
 def test_int8_cross_codec_rounds_and_saturates_symmetrically():
     source = torch.tensor(
         [[0.25 + 0.75j, -0.25 - 0.75j, 2.0 - 2.0j, 0.001 + 0.0j]],
@@ -454,6 +530,7 @@ def test_reduced_cross_falls_back_when_any_boundary_is_not_hierarchical(
     "cross_dtype_name,scale",
     [
         ("complex64", 1.0),
+        ("complex128", 1.0),
         ("float16", 1024.0),
         ("bfloat16", 1024.0),
         ("int8", 512.0),
@@ -468,7 +545,11 @@ def test_sixteen_rank_layout_exchange_matches_reference(
     scale,
 ):
     cross_dtype = getattr(torch, cross_dtype_name)
-    reduced = cross_dtype != torch.complex64
+    state_dtype = (
+        torch.complex128 if cross_dtype == torch.complex128 else torch.complex64
+    )
+    reduced = not cross_dtype.is_complex
+    shard_bytes = _SHARD_ELEMENTS * state_dtype.itemsize
     monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", "1")
     monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_PIPELINE", "1" if pipeline else "0")
     monkeypatch.setenv("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", "0")
@@ -495,7 +576,7 @@ def test_sixteen_rank_layout_exchange_matches_reference(
         ).to(torch.complex64) / (1 << _N_QUBITS) ** 0.5
         initial, expected = _reference_shards(q_by_bit, full=full)
     else:
-        initial, expected = _reference_shards(q_by_bit)
+        initial, expected = _reference_shards(q_by_bit, dtype=state_dtype)
     sweeps = []
     for rank in range(16):
         sweep = _sweep(rank, state=initial[rank].clone().view(1, -1))
@@ -521,6 +602,7 @@ def test_sixteen_rank_layout_exchange_matches_reference(
         and exchange.first_half == (((rank >> 3) & 1) if active_pipeline else None)
         and exchange.cross_first is cross_first
         and exchange.cross_dtype == cross_dtype
+        and exchange.intra_dtype == state_dtype
         and exchange.cross_scale == scale
         for rank, exchange in enumerate(exchanges)
     )
@@ -700,17 +782,17 @@ def test_sixteen_rank_layout_exchange_matches_reference(
             rtol=0,
             atol=0.002 if reduced else 0,
         )
-        bytes_per_complex = cross_dtype.itemsize * (
-            1 if cross_dtype == torch.complex64 else 2
+        bytes_per_complex = (
+            cross_dtype.itemsize if cross_dtype.is_complex else 2 * cross_dtype.itemsize
         )
-        expected_inter_bytes = _SHARD_BYTES // 16 * bytes_per_complex
+        expected_inter_bytes = (_SHARD_ELEMENTS // 2) * bytes_per_complex
         assert sweep.communication_count == 8
-        assert sweep.communication_bytes == 7 * _SHARD_BYTES // 8 + expected_inter_bytes
-        assert sweep.peak_scratch >= 4 * _SHARD_BYTES
+        assert sweep.communication_bytes == 7 * shard_bytes // 8 + expected_inter_bytes
+        assert sweep.peak_scratch >= 4 * shard_bytes
         assert sweep.persistent_mapping == expected_mapping
         workspace = sweep.exchange_workspace
         assert workspace.intra_node_message_count == 7
-        assert workspace.intra_node_bytes == 7 * _SHARD_BYTES // 8
+        assert workspace.intra_node_bytes == 7 * shard_bytes // 8
         assert workspace.inter_node_message_count == 1
         assert workspace.inter_node_bytes == expected_inter_bytes
         assert workspace.pipeline_prefetch_count == int(active_pipeline)
@@ -1934,10 +2016,80 @@ def test_post_cross_node_uses_peer_xor_eight(monkeypatch):
     ]
 
 
+def test_post_cross_node_sends_complex128_as_real_float64(monkeypatch):
+    send = torch.complex(
+        torch.arange(6, dtype=torch.float64),
+        torch.arange(6, dtype=torch.float64) + 0.5,
+    ).view(1, 6)
+    receive = torch.empty_like(send)
+    operations = []
+    work = object()
+
+    class Op:
+        def __init__(self, kind, tensor, peer, group=None, tag=0):
+            self.kind = kind
+            self.tensor = tensor
+            self.peer = peer
+            self.group = group
+            self.tag = tag
+
+    def batch(ops):
+        operations.extend(ops)
+        return (work,)
+
+    monkeypatch.setattr(
+        hierarchical,
+        "dist",
+        SimpleNamespace(
+            isend="isend",
+            irecv="irecv",
+            P2POp=Op,
+            batch_isend_irecv=batch,
+        ),
+    )
+    works = hierarchical._post_cross_node(send, receive, rank=5, tag=91)
+    assert works == [work]
+    assert len(operations) == 2
+    for op, original in zip(operations, (send, receive), strict=True):
+        assert op.tensor.dtype == torch.float64
+        assert op.tensor.ndim == 1
+        assert op.tensor.numel() == 2 * original.numel()
+        assert op.tensor.data_ptr() == original.data_ptr()
+        assert op.peer == 13
+        assert op.tag == 91
+    assert (
+        operations[0].tensor.tolist() == torch.view_as_real(send).reshape(-1).tolist()
+    )
+    assert send.dtype == receive.dtype == torch.complex128
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_preparation_cache_keys_fp32_and_fp64_state(monkeypatch, dtype):
+    from flagquantum.runtime.executors.statevector.sharding.execution import cache
+
+    monkeypatch.setattr(cache, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(cache, "cuda_current_stream", lambda _: 17)
+
+    with torch.no_grad():
+        key = cache.preparation_key(
+            None,  # type: ignore[arg-type]
+            torch.device("cuda"),
+            dtype,
+            world_size=16,
+            local_world_size=8,
+            persistent=True,
+            qubit_layout="canonical",
+            checked_program=("literal-program",),
+        )
+    assert key is not None
+    assert key[1] is dtype
+
+
 @pytest.mark.parametrize(
     "cross_dtype_name,scale,atol",
     [
         ("complex64", 1.0, 0.0),
+        ("complex128", 1.0, 0.0),
         ("float16", 4096.0, 1.0e-3),
         ("bfloat16", 4096.0, 2.0e-3),
     ],
@@ -1946,6 +2098,9 @@ def test_sixteen_rank_direct_exchange_matches_reference(
     monkeypatch, cross_dtype_name, scale, atol
 ):
     cross_dtype = getattr(torch, cross_dtype_name)
+    state_dtype = (
+        torch.complex128 if cross_dtype == torch.complex128 else torch.complex64
+    )
     monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", "1")
     monkeypatch.setenv("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", "1")
     monkeypatch.setenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", "inter_node")
@@ -1964,14 +2119,14 @@ def test_sixteen_rank_direct_exchange_matches_reference(
     full = torch.complex(
         torch.randn(1 << _N_QUBITS, generator=generator),
         torch.randn(1 << _N_QUBITS, generator=generator),
-    )
+    ).to(state_dtype)
     full /= full.norm()
     initial, expected = _reference_shards(full=full)
     swaps = _swaps()
     sweeps = []
     layout_shape = (
         (1, _SHARD_ELEMENTS // 2)
-        if cross_dtype == torch.complex64
+        if cross_dtype.is_complex
         else (1, _SHARD_ELEMENTS // 2, 2)
     )
     for rank in range(16):
@@ -1985,6 +2140,7 @@ def test_sixteen_rank_direct_exchange_matches_reference(
     assert all(
         exchange.direct
         and exchange.cross_dtype == cross_dtype
+        and exchange.intra_dtype == state_dtype
         and exchange.cross_scale == scale
         and exchange.q_by_bit == _Q_BY_BIT
         and exchange.parts == 15
@@ -2004,7 +2160,9 @@ def test_sixteen_rank_direct_exchange_matches_reference(
         rank = thread_state.rank
         assert group is world_group
         expected_dtype = (
-            torch.float32 if cross_dtype == torch.complex64 else cross_dtype
+            torch.float64
+            if cross_dtype == torch.complex128
+            else torch.float32 if cross_dtype == torch.complex64 else cross_dtype
         )
         assert source.shape == (16, _SHARD_ELEMENTS // 8)
         assert output.shape == source.shape
@@ -2057,7 +2215,7 @@ def test_sixteen_rank_direct_exchange_matches_reference(
             expected_mapping[a],
         )
     bytes_per_complex = (
-        8 if cross_dtype == torch.complex64 else 2 * cross_dtype.itemsize
+        cross_dtype.itemsize if cross_dtype.is_complex else 2 * cross_dtype.itemsize
     )
     per_peer_bytes = (_SHARD_ELEMENTS // 16) * bytes_per_complex
     for rank, sweep in enumerate(sweeps):
@@ -2097,6 +2255,36 @@ def test_direct4_topology_transport_scales_with_cross_precision(monkeypatch):
     assert reduced.inter_node_bytes == full.inter_node_bytes // 2
     assert reduced.messages == full.messages == 15
     assert reduced.cost < full.cost
+
+
+def test_fp64_topology_transport_uses_state_without_dynamic_int8(monkeypatch):
+    monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", "0")
+    monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_FIRST", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_DYNAMIC_INT8", "1")
+    monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_INT8_BLOCK_SIZE", "2")
+    monkeypatch.delenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE", raising=False)
+    swaps = _swaps()
+    fp32 = ShardCost(5, cross_node_rank_bits=frozenset({3}))
+    fp64 = ShardCost(
+        5,
+        cross_node_rank_bits=frozenset({3}),
+        state_dtype=torch.complex128,
+    )
+
+    transport = topology.boundary_transport(fp64, 4, swaps)
+    fp32_transport = topology.boundary_transport(fp32, 4, swaps)
+
+    assert fp64.shard_bytes == 2 * fp32.shard_bytes
+    assert fp32_transport.path == "hierarchical-int8"
+    assert transport.path == "hierarchical"
+    assert transport.intra_node_bytes == 7 * fp64.shard_bytes // 8
+    assert transport.inter_node_bytes == fp64.shard_bytes // 2
+    assert transport.sent_bytes == (
+        transport.intra_node_bytes + transport.inter_node_bytes
+    )
+    assert transport.messages == 8
 
 
 def test_direct4_topology_transport_dynamic_int8(monkeypatch):
@@ -2495,6 +2683,15 @@ def test_replay_key_tracks_hierarchical_setting(monkeypatch):
         dynamic_resized = replay._key(sweep)
         monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "float16")
         dynamic_float16 = replay._key(sweep)
+        sweep.shard_state = SimpleNamespace(
+            amplitudes=torch.empty(1, dtype=torch.complex128)
+        )
+        monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE", "complex64")
+        monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE", "1.0")
+        explicit_complex64 = replay._key(sweep)
+        monkeypatch.delenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_DTYPE")
+        monkeypatch.delenv("FQ_STATEVECTOR_HIERARCHICAL_CROSS_SCALE")
+        fp64_default = replay._key(sweep)
     finally:
         recent.entry = prior_entry
     assert (
@@ -2508,6 +2705,9 @@ def test_replay_key_tracks_hierarchical_setting(monkeypatch):
         and dynamic_enabled is not None
         and dynamic_resized is not None
         and dynamic_float16 is not None
+        and explicit_complex64 is not None
+        and fp64_default is not None
+        and fp64_default != explicit_complex64
     )
     assert (
         disabled[:-9]

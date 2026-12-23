@@ -65,17 +65,17 @@ from .layout import (
     schedule_statevector_dependency_dag,
 )
 from .local_gate_dispatch import (
-    _flat_local_address_supported,
+    _local_kernel_decision,
     _prefer_separate_local_gates,
     _shard_fusion_shard,
     _streaming_shard,
-    _triton_local_1q_decision,
-    _triton_local_cx_decision,
 )
 from .planning import plan_distributed_statevector
 from .program_cache import remap_instruction_qubits
+from .sharded_fp64 import routes as fp64_routes
+from .sharded_fp64 import try_matrix as try_fp64
 from .sharding.execution import product
-from .sharding.execution.cache import PreparedForward, recent
+from .sharding.execution.cache import PreparedForward, cached_ir, recent
 from .sharding.execution.layers import (
     LayerCache,
     layer_options,
@@ -99,6 +99,7 @@ if TYPE_CHECKING:
 class _ShardedForwardSweep:
     """Execute a validated IR, keeping only this rank's shard."""
 
+    _fp64_routes = cached_property(fp64_routes)
     bidirectional: bool
     window_sectors: bool
     wide_rotations: bool
@@ -161,13 +162,11 @@ class _ShardedForwardSweep:
         self.persistent_wire_layout = bool(persistent_wire_layout)
 
         full_requested = get_bool("FQ_STATEVECTOR_CUT_FULL_GRAPH", False)
-        cached_ir = None
-        if full_requested and recent.entry is not None:
-            snapshot = recent.entry[1].layers.cut_snapshot
-            if snapshot is not None:
-                cached_ir = snapshot.validated_structure(circuit_or_ir)
+        cached_structure = cached_ir(circuit_or_ir)
         self.ir = (
-            cached_ir if cached_ir is not None else ensure_circuit_ir(circuit_or_ir)
+            cached_structure
+            if cached_structure is not None
+            else ensure_circuit_ir(circuit_or_ir)
         )
         self.world_size = (
             dist.get_world_size(self.process_group) if dist.is_initialized() else 1
@@ -220,7 +219,7 @@ class _ShardedForwardSweep:
                 or (self.world_size, self.local_world_size) == (16, 8)
             )
             and self.backend == "nccl"
-            and self.dtype == torch.complex64
+            and self.dtype in (torch.complex64, torch.complex128)
             and self.wire_layout == "canonical"
             and not self.preferred_local_wires
             and 20 <= self.ir.n_wires - (self.world_size.bit_length() - 1) <= 30
@@ -234,9 +233,9 @@ class _ShardedForwardSweep:
         key, fast_cut, checked_program = product.configure(
             self, full_requested, require_product_graph
         )
-        cached = recent.entry if key is not None else None
-        if cached is not None and cached[0] == key:
-            prepared = cached[1]
+        cached_entry = recent.entry if key is not None else None
+        if cached_entry is not None and cached_entry[0] == key:
+            prepared = cached_entry[1]
             self.ir = prepared.ir
             self.logical_to_physical = prepared.mapping
             self.persistent_plan = prepared.layout
@@ -438,7 +437,11 @@ class _ShardedForwardSweep:
         )
         with runtime_config(precision):
             batched = (
-                literal_matrices(self.ir.instructions, self.resolved_device)
+                literal_matrices(
+                    self.ir.instructions,
+                    self.resolved_device,
+                    dtype=self.dtype,
+                )
                 if self.auto_layout or self.chain_directions or self.product_plan
                 else ()
             )
@@ -500,6 +503,7 @@ class _ShardedForwardSweep:
                         self.ir.n_wires - bits,
                         world_size=self.world_size,
                         local_world_size=self.local_world_size,
+                        state_dtype=self.dtype,
                     ),
                     bits,
                     instruction_swaps,
@@ -834,21 +838,7 @@ class _ShardedForwardSweep:
         return cursor
 
     def _local_decision(self, *, cx: bool) -> KernelDecision:
-        state = self.shard_state.amplitudes
-        select = _triton_local_cx_decision if cx else _triton_local_1q_decision
-        return select(
-            runtime_supported=state.is_contiguous(),
-            device_type=state.device.type,
-            dtype=str(state.dtype).removeprefix("torch."),
-            addressable=_flat_local_address_supported(state),
-            shape=(int(state.shape[0]), int(state.shape[1])),
-            sharded_forward=(
-                self.world_size > 1
-                and self.local_output_in_place
-                and state.device.type == "cuda"
-                and state.dtype == torch.complex64
-            ),
-        )
+        return _local_kernel_decision(self, cx=cx)
 
     # Device, dtype and shard shape are invariant within this forward sweep.
     # Resolve the live overrides again for each new execution.
@@ -893,6 +883,8 @@ class _ShardedForwardSweep:
         if len(matrices) == 1:
             return None
         combined = _statevector_operations._compose_gate_matrices(matrices)
+        if try_fp64(self, (wire,), combined, len(matrices)):
+            return cursor
         self.shard_state, scratch = _vectorized_local_gate(
             self.shard_state,
             combined,
@@ -1002,6 +994,9 @@ class _ShardedForwardSweep:
                 block_wires.append(candidate_wire)
                 block_cursor += 1
             if len(block_instructions) > 1:
+                combined_pair = _tensor_product_matrices(block_matrices[:2])
+                if try_fp64(self, tuple(block_wires[:2]), combined_pair, 2):
+                    return index + 2
                 if (
                     self.world_size > 1
                     and self.local_output_in_place
@@ -1117,6 +1112,8 @@ class _ShardedForwardSweep:
         """Apply a diagonal gate locally, or report it cannot."""
 
         if _is_diagonal_instruction(instruction):
+            if try_fp64(self, instruction.wires, matrix, diagonal=True):
+                return True
             self.shard_state, scratch = _vectorized_local_diagonal_gate(
                 self.shard_state,
                 matrix,
@@ -1146,6 +1143,8 @@ class _ShardedForwardSweep:
             local_output = (
                 self.shard_state.amplitudes if self.local_output_in_place else None
             )
+            if try_fp64(self, instruction.wires, matrix):
+                return True
             cx_decision = self._local_cx if instruction.name == "cx" else None
             if cx_decision is not None:
                 self.kernel_dispatch_evidence.record(cx_decision)
