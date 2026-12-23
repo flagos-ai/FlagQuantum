@@ -1158,6 +1158,11 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     # Tiny contractions otherwise execute four padded dot products.
     small = k in (1, 2, 4, 8, 16) and 0 < outputs < 2**18
     narrow = min(rows, cols) <= 8 and k in (2, 4, 8)
+    outer = (
+        k == 1
+        and 0 < outputs <= 2**30
+        and not (left.is_conj() or left.is_neg() or right.is_conj() or right.is_neg())
+    )
     split_blocks = (
         _split_dot_blocks(rows, cols, k, left.dtype)
         if not (left.is_conj() or left.is_neg() or right.is_conj() or right.is_neg())
@@ -1169,6 +1174,7 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         and right.shape[:2] == (1, k)
         and (
             small
+            or outer
             or split
             or (packed and outputs <= 2**30)
             or ((tiled or narrow) and 2**18 <= outputs <= 2**30)
@@ -1250,6 +1256,12 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
             block = max(32, triton.next_power_of_2(rows * cols))
             _narrow_product[(1,)](
                 *args, block, 2 if k == 2 else 0, num_warps=block // 32
+            )
+        elif outer:
+            # A single reduction step is a pure outer product.  One unrolled
+            # 256-output block beats the padded BMM tile on wide operands.
+            _narrow_product[(triton.cdiv(outputs, 256),)](
+                *args, 256, 1, num_warps=8, num_stages=1
             )
         elif tiled:
             wide = _wide_complex128_tile(rows, cols, k, left.dtype)
