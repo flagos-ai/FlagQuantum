@@ -209,6 +209,197 @@ def test_narrow_pair_strides_and_tail(m: int, k: int, n: int) -> None:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_direct_narrow_layout_product_does_not_materialize(dtype, monkeypatch) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.tensor_network.triton import execution
+
+    rng = torch.Generator(device="cuda").manual_seed(907)
+    # Merging the two row axes requires a copy: their physical strides are not
+    # in the logical row-major order.
+    left = torch.randn(2, 4, 2, dtype=dtype, device="cuda", generator=rng).permute(
+        2, 1, 0
+    )
+    right = torch.randn(2, 2, dtype=dtype, device="cuda", generator=rng)
+    layout = (
+        (0, 1, 2),
+        (0, 1),
+        (1, 8, 2),
+        (2, 4, 2),
+        (0, 1, 2),
+        ((), (2, 4), (2,), (2,)),
+    )
+    monkeypatch.setattr(
+        execution,
+        "_group_axes",
+        lambda *args: pytest.fail("layout product materialized an operand"),
+    )
+
+    actual = execution._pair(left, right, layout)
+    reference = torch.bmm(left.reshape(1, 8, 2), right[None])[0].reshape(2, 4, 2)
+    tolerance = 2e-5 if dtype == torch.complex64 else 2e-12
+    torch.testing.assert_close(actual, reference, atol=tolerance, rtol=tolerance)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_direct_tall_narrow_layout_product_handles_long_reduction(
+    dtype, monkeypatch
+) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.tensor_network.triton import execution
+
+    dim = 1024
+    rng = torch.Generator(device="cuda").manual_seed(911)
+    left = torch.randn(32, 32, dim, dtype=dtype, device="cuda", generator=rng).permute(
+        1, 0, 2
+    )
+    right = torch.randn(dim, 1, dtype=dtype, device="cuda", generator=rng)
+    layout = (
+        (0, 1, 2),
+        (0, 1),
+        (1, dim, 1),
+        (32, 32, 1),
+        (0, 1, 2),
+        ((), (32, 32), (dim,), (1,)),
+    )
+    monkeypatch.setattr(
+        execution,
+        "_group_axes",
+        lambda *args: pytest.fail("layout product materialized an operand"),
+    )
+
+    actual = execution._pair(left, right, layout)
+    reference = torch.bmm(left.reshape(1, dim, dim), right[None])[0]
+    reference = reference.reshape(32, 32, 1)
+    tolerance = 3e-5 if dtype == torch.complex64 else 2e-12
+    torch.testing.assert_close(actual, reference, atol=tolerance, rtol=tolerance)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_fp64_three_m_layout_product_materializes_before_contraction(
+    monkeypatch,
+) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.tensor_network.triton import execution
+
+    dim = 1024
+    rng = torch.Generator(device="cuda").manual_seed(919)
+    left = torch.randn(
+        1, 32, 32, dim, dtype=torch.complex128, device="cuda", generator=rng
+    ).permute(0, 2, 1, 3)
+    right = torch.randn(
+        1, dim, dim, dtype=torch.complex128, device="cuda", generator=rng
+    )
+    layout = (
+        (0, 1, 2, 3),
+        (0, 1, 2),
+        (1, dim, dim),
+        (1, 32, 32, dim),
+        (0, 1, 2, 3),
+        ((1,), (32, 32), (dim,), (dim,)),
+    )
+    original = execution._group_axes
+    groups = []
+
+    def record(*args):
+        groups.append(args)
+        return original(*args)
+
+    monkeypatch.setattr(execution, "_group_axes", record)
+
+    actual = execution._pair(left, right, layout)
+    assert len(groups) == 2
+    reference = torch.bmm(left.reshape(1, dim, dim), right).reshape(1, 32, 32, dim)
+    torch.testing.assert_close(actual, reference, rtol=2e-12, atol=2e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize(
+    ("m", "k", "n", "strided"),
+    [
+        (1, 512, 1, False),
+        (7, 1024, 5, False),
+        (8, 8192, 8, False),
+        (3, 2048, 5, True),
+    ],
+)
+def test_split_dot_narrow_products_route_and_match(
+    m, k, n, strided, dtype, monkeypatch
+):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
+
+    rng = torch.Generator(device="cuda").manual_seed(881)
+    if strided:
+        left_storage = torch.randn(
+            1, k, m + 2, dtype=dtype, device="cuda", generator=rng
+        )
+        right_storage = torch.randn(
+            1, n + 2, k, dtype=dtype, device="cuda", generator=rng
+        )
+        a = left_storage[:, :, :m].transpose(1, 2)
+        b = right_storage[:, :n, :].transpose(1, 2)
+        assert not a.is_contiguous() and not b.is_contiguous()
+    else:
+        a = torch.randn(1, m, k, dtype=dtype, device="cuda", generator=rng)
+        b = torch.randn(1, k, n, dtype=dtype, device="cuda", generator=rng)
+
+    expected = torch.bmm(a.to(torch.complex128), b.to(torch.complex128)).to(dtype)
+    original = kernel._split_dot_product
+    calls = []
+
+    def record(left, right, out, blocks):
+        calls.append(blocks)
+        return original(left, right, out, blocks)
+
+    monkeypatch.setattr(kernel, "_split_dot_product", record)
+    monkeypatch.setattr(
+        kernel,
+        "_apply_fused_bmm",
+        lambda *args: pytest.fail("missed split-dot product"),
+    )
+    monkeypatch.setattr(
+        kernel,
+        "matmul",
+        lambda *args, **kwargs: pytest.fail("missed split-dot product"),
+    )
+    actual = kernel.tn_matmul(a, b)
+
+    assert calls == [min(128, (k + 511) // 512)]
+    tol = 2e-5 if dtype == torch.complex64 else 2e-12
+    torch.testing.assert_close(actual, expected, atol=tol / 10, rtol=tol)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_split_dot_product_replays_in_cuda_graph() -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import tn_matmul
+
+    rng = torch.Generator(device="cuda").manual_seed(887)
+    left = torch.randn(
+        1, 1, 16384, dtype=torch.complex128, device="cuda", generator=rng
+    )
+    right = torch.randn(
+        1, 16384, 1, dtype=torch.complex128, device="cuda", generator=rng
+    )
+    tn_matmul(left, right)
+    torch.cuda.synchronize()
+
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        captured = tn_matmul(left, right)
+    graph.replay()
+    torch.testing.assert_close(captured, torch.bmm(left, right), rtol=2e-12, atol=2e-12)
+
+    left.normal_(generator=rng)
+    right.normal_(generator=rng)
+    graph.replay()
+    torch.testing.assert_close(captured, torch.bmm(left, right), rtol=2e-12, atol=2e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_rotation_replay_and_gradients_against_cpu() -> None:
     pytest.importorskip("triton")
     from flagquantum.runtime.executors.tensor_network.triton_replay import _cache
@@ -349,6 +540,146 @@ def test_packed_complex_product(m, n, k, offset, monkeypatch):
     assert actual.dtype == torch.complex64
     assert float((actual - reference).norm() / reference.norm()) < 1e-6
     torch.testing.assert_close(actual.cdouble(), reference, atol=1e-4, rtol=1e-5)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("dim", "expected_tile"),
+    [
+        (64, (16, 16, 16, 4, 3)),
+        (256, (16, 16, 16, 4, 3)),
+    ],
+)
+def test_packed_complex128_product_routes_by_tile(dim, expected_tile, monkeypatch):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
+
+    rng = torch.Generator(device="cuda").manual_seed(977)
+    a = torch.randn(1, dim, dim, dtype=torch.complex128, device="cuda", generator=rng)
+    b = torch.randn(1, dim, dim, dtype=torch.complex128, device="cuda", generator=rng)
+    reference = torch.bmm(a, b)
+    selected = []
+    original = kernel._packed_complex_tile
+
+    def record(rows, cols, reduction, dtype):
+        result = original(rows, cols, reduction, dtype)
+        selected.append(result)
+        return result
+
+    monkeypatch.setattr(kernel, "_packed_complex_tile", record)
+    monkeypatch.setattr(
+        kernel,
+        "_apply_fused_bmm",
+        lambda *args: pytest.fail("missed packed complex128 product"),
+    )
+    actual = kernel.tn_matmul(a, b)
+
+    assert selected == [expected_tile]
+    assert actual.dtype == torch.complex128
+    assert float((actual - reference).norm() / reference.norm()) < 1e-12
+    torch.testing.assert_close(actual, reference, rtol=2e-12, atol=2e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("dim", "expected_tile"),
+    [
+        (512, (16, 32, 16, 4, 3, 4)),
+    ],
+)
+def test_four_dot_complex128_product_routes_by_tile(dim, expected_tile, monkeypatch):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
+
+    rng = torch.Generator(device="cuda").manual_seed(983)
+    a = torch.randn(1, dim, dim, dtype=torch.complex128, device="cuda", generator=rng)
+    b = torch.randn(1, dim, dim, dtype=torch.complex128, device="cuda", generator=rng)
+    reference = torch.bmm(a, b)
+    selected = []
+    original = kernel._four_dot_complex128_tile
+
+    def record(rows, cols, reduction, dtype):
+        result = original(rows, cols, reduction, dtype)
+        selected.append(result)
+        return result
+
+    monkeypatch.setattr(kernel, "_four_dot_complex128_tile", record)
+    monkeypatch.setattr(
+        kernel,
+        "_apply_fused_bmm",
+        lambda *args: pytest.fail("missed four-dot complex128 product"),
+    )
+    actual = kernel.tn_matmul(a, b)
+
+    assert selected == [expected_tile]
+    assert actual.dtype == torch.complex128
+    assert float((actual - reference).norm() / reference.norm()) < 1e-12
+    torch.testing.assert_close(actual, reference, rtol=2e-12, atol=2e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("dim", "expected_tile"),
+    [
+        (768, (32, 64, 16, 4, 3)),
+        (1024, (32, 64, 16, 4, 3)),
+    ],
+)
+def test_three_m_complex128_product_routes_by_tile(dim, expected_tile, monkeypatch):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
+
+    rng = torch.Generator(device="cuda").manual_seed(991)
+    a = torch.randn(1, dim, dim, dtype=torch.complex128, device="cuda", generator=rng)
+    b = torch.randn(1, dim, dim, dtype=torch.complex128, device="cuda", generator=rng)
+    reference = torch.bmm(a, b)
+    selected = []
+    original = kernel._three_m_complex128_tile
+
+    def record(rows, cols, reduction, dtype):
+        result = original(rows, cols, reduction, dtype)
+        selected.append(result)
+        return result
+
+    monkeypatch.setattr(kernel, "_three_m_complex128_tile", record)
+    monkeypatch.setattr(
+        kernel,
+        "_apply_fused_bmm",
+        lambda *args: pytest.fail("missed three-m complex128 product"),
+    )
+    actual = kernel.tn_matmul(a, b)
+
+    assert selected == [expected_tile]
+    assert actual.dtype == torch.complex128
+    assert float((actual - reference).norm() / reference.norm()) < 1e-12
+    torch.testing.assert_close(actual, reference, rtol=2e-12, atol=2e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_three_m_complex128_keeps_imag_dominant_precision(monkeypatch):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
+
+    dim = 768
+    rng = torch.Generator(device="cuda").manual_seed(997)
+
+    def randn(scale: float) -> torch.Tensor:
+        return (
+            torch.randn(1, dim, dim, dtype=torch.float64, device="cuda", generator=rng)
+            * scale
+        )
+
+    a = torch.complex(randn(1e-8), randn(1.0))
+    b = torch.complex(randn(1e-8), randn(1.0))
+    reference = torch.bmm(a, b)
+    actual = kernel.tn_matmul(a, b)
+    difference = actual - reference
+    assert float(torch.linalg.vector_norm(torch.view_as_real(difference)[..., 0])) < (
+        1e-12 * float(torch.linalg.vector_norm(torch.view_as_real(reference)[..., 0]))
+    )
+    assert float(torch.linalg.vector_norm(torch.view_as_real(difference)[..., 1])) < (
+        1e-12 * float(torch.linalg.vector_norm(torch.view_as_real(reference)[..., 1]))
+    )
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
