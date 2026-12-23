@@ -10,19 +10,30 @@ from typing import NamedTuple
 
 import torch
 
-from .models import PairContractionStep, TensorNetworkNode
-from .path_search import _contract_nodes_greedy, _label_counts, _label_dims, _path_score
+from .models import (
+    DEFAULT_WRITE_WEIGHT,
+    PairContractionStep,
+    TensorNetworkNode,
+)
+from .path_search import (
+    _contract_nodes_greedy,
+    _label_counts,
+    _label_dims,
+    _path_score,
+    _validate_write_weight,
+    _weighted_path_score,
+)
 
 
 def _incidence(
     nodes: Sequence[TensorNetworkNode], outputs: Sequence[int], device: torch.device
 ) -> torch.Tensor:
     """Encode node membership, protected labels and nontrivial dimensions once."""
-    if not 1 <= len(nodes) <= 128:
-        raise ValueError("device search requires 1 to 128 nodes")
+    if not 1 <= len(nodes) <= 512:
+        raise ValueError("device search requires 1 to 512 nodes")
     dims = _label_dims(nodes)
-    if len(dims) > 256 or any(dim not in (1, 2) for dim in dims.values()):
-        raise ValueError("device search supports up to 256 labels of dimension 1 or 2")
+    if len(dims) > 512 or any(dim not in (1, 2) for dim in dims.values()):
+        raise ValueError("device search supports up to 512 labels of dimension 1 or 2")
     if any(len(set(node.labels)) != len(node.labels) for node in nodes):
         raise ValueError("device search requires distinct labels within each node")
     if len(set(outputs)) != len(outputs) or not set(outputs).issubset(dims):
@@ -115,6 +126,7 @@ def _generate(
     graph: tuple[torch.Tensor, int] | None = None,
     treewidth_first: bool = False,
     bond_masks: torch.Tensor | None = None,
+    write_weight: int = 0,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Generate dynamic pairs and [size, cost] rows without host synchronization."""
     if bond_masks is not None and graph is not None:
@@ -125,7 +137,7 @@ def _generate(
         pairs, logs = generate_bonds(
             bond_masks, graph[0], draws, treewidth_first=treewidth_first
         )
-        return pairs, _expand_metrics(logs)
+        return pairs, _expand_metrics(logs, write_weight)
 
     device = network.device
     batch, steps = draws.shape
@@ -170,11 +182,11 @@ def _generate(
         cost = (union & binary).sum(2)
         eliminated = (union & ~result).sum(2)
 
-        # Base 257 covers counts up to 256. Pair order breaks ties.
-        key = (-eliminated * 257 + size) * 257 + cost
+        # Base 513 covers counts up to 512. Pair order breaks ties.
+        key = (-eliminated * 513 + size) * 513 + cost
         if treewidth_first:
-            key[0] = (size[0] * 257 + cost[0]) * 257 - eliminated[0]
-        key = (key * 257 - common) * (n * n) + left * n + right
+            key[0] = (size[0] * 513 + cost[0]) * 513 - eliminated[0]
+        key = (key * 513 - common) * (n * n) + left * n + right
         key.masked_fill_(
             (degree[:, None] > 0) & ~connected, torch.iinfo(torch.int64).max
         )
@@ -200,21 +212,28 @@ def _generate(
             survivors = live.gather(1, keep.unsqueeze(2).expand(-1, -1, live.size(2)))
             merged = result.gather(1, index.unsqueeze(2).expand(-1, -1, live.size(2)))
             live = torch.cat((survivors, merged), dim=1)
-    return pairs, _expand_metrics(metrics)
+    return pairs, _expand_metrics(metrics, write_weight)
 
 
-def _expand_metrics(metrics: torch.Tensor) -> torch.Tensor:
+def _expand_metrics(metrics: torch.Tensor, write_weight: int = 0) -> torch.Tensor:
     steps = metrics.size(2)
     # Convert only selected log2 metrics. Zero flags an unsafe exponent
     # without ever shifting out of range or overflowing a later reduction.
-    limit = (((1 << 63) - 1) // max(1, steps)).bit_length() - 1
+    factor = max(1, steps * (1 + write_weight))
+    if factor > (1 << 63) - 1:
+        return torch.zeros_like(metrics, dtype=torch.int64)
+    limit = (((1 << 63) - 1) // factor).bit_length() - 1
     return torch.where(metrics <= limit, 1 << metrics.clamp_max(limit), 0)
 
 
-def _winner(scores: torch.Tensor) -> torch.Tensor:
-    """Keep the first minimum of (peak, total cost, total writes)."""
+def _winner(
+    scores: torch.Tensor, write_weight: int = DEFAULT_WRITE_WEIGHT
+) -> torch.Tensor:
+    """Keep the first minimum of peak, weighted traffic, writes and cost."""
     active = torch.ones_like(scores[:, 0], dtype=torch.bool)
-    for column in scores.unbind(1):
+    peak, cost, writes = scores.unbind(1)
+    columns = (peak, cost + write_weight * writes, writes, cost)
+    for column in columns:
         active &= (
             column == column.masked_fill(~active, torch.iinfo(torch.int64).max).amin()
         )
@@ -236,6 +255,7 @@ def search_device_trials(
     repeats: int,
     seed: int,
     max_time: float | None = None,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> DeviceSearchResult:
     """Generate device candidates in bounded batches and replay the winner."""
     if max_time is not None and (
@@ -247,6 +267,7 @@ def search_device_trials(
         raise ValueError("device search requires CUDA")
     if type(repeats) is not int or repeats < 1:
         raise ValueError("repeats must be a positive integer")
+    _validate_write_weight(write_weight)
     from flagquantum.simulation.kernels.triton.numerics.path_scores import reduce_paths
 
     network = _incidence(nodes, outputs, device)
@@ -255,6 +276,10 @@ def search_device_trials(
     rng = torch.Generator(device=device).manual_seed(seed)
     graph = _sparse_edges(nodes, device) if len(nodes) > 32 else None
     masks = _bond_masks(nodes, outputs, graph) if graph is not None else None
+    if len(nodes) > 128 and masks is None:
+        raise ValueError(
+            "device search above 128 nodes requires a connected binary bond network"
+        )
     batch_size = 128
     if graph is not None:
         endpoints, components = graph
@@ -286,10 +311,11 @@ def search_device_trials(
             graph=graph,
             treewidth_first=start == 0 and len(nodes) >= 64,
             bond_masks=masks,
+            write_weight=write_weight,
         )
         unsafe |= (metrics == 0).any()
         scores = reduce_paths(metrics)
-        index = _winner(scores)
+        index = _winner(scores, write_weight)
         candidate = torch.cat(
             (scores.index_select(0, index), pairs.index_select(0, index).flatten(1)),
             dim=1,
@@ -298,7 +324,9 @@ def search_device_trials(
             winner = candidate
         else:
             finalists = torch.stack((winner, candidate))
-            winner = finalists.index_select(0, _winner(finalists[:, :3]))[0]
+            winner = finalists.index_select(
+                0, _winner(finalists[:, :3], write_weight)
+            )[0]
         start += count
         if deadline is not None and start < repeats:
             # A scalar read waits for the queued batch before checking the clock.
@@ -315,4 +343,8 @@ def search_device_trials(
     _, steps = _contract_nodes_greedy(nodes, outputs, dry_run=True, replay_pairs=replay)
     if list(_path_score(steps)) != row[:3]:
         raise RuntimeError("device candidate score disagrees with host replay")
+    if _weighted_path_score(row[:3], write_weight) != _weighted_path_score(
+        list(_path_score(steps)), write_weight
+    ):
+        raise RuntimeError("device candidate objective disagrees with host replay")
     return DeviceSearchResult(steps, start + 1)

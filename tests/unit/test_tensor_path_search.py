@@ -88,6 +88,53 @@ def test_beam_search_rejects_noninteger_width(
         )
 
 
+def test_weighted_beam_and_exact_search_choose_different_winners() -> None:
+    labels = ((1, 3), (1, 7), (3, 6), (4, 5, 7, 2))
+    dimensions = {1: 2, 2: 2, 3: 2, 4: 4, 5: 2, 6: 4, 7: 4}
+    outputs = (2, 4, 5, 6)
+    nodes = tuple(
+        TensorNetworkNode(
+            torch.empty(
+                tuple(dimensions[label] for label in axes),
+                device="meta",
+                dtype=torch.float64,
+            ),
+            axes,
+            str(index),
+        )
+        for index, axes in enumerate(labels)
+    )
+
+    def beam(weight: int):
+        return path_search._contract_nodes_beam(
+            nodes, outputs, dry_run=True, beam_width=4, write_weight=weight
+        )[1]
+
+    def optimal(weight: int):
+        return path_search._contract_nodes_optimal(
+            nodes, outputs, dry_run=True, write_weight=weight
+        )[1]
+
+    for search in (beam, optimal):
+        product_first = path_search._path_score(search(0))
+        weighted = path_search._path_score(search(8))
+        assert product_first == (64, 272, 104)
+        assert weighted == (64, 304, 88)
+        assert path_search._weighted_path_score(
+            product_first, 8
+        ) > path_search._weighted_path_score(weighted, 8)
+
+
+@pytest.mark.parametrize("strategy", ["beam", "optimal"])
+@pytest.mark.parametrize("weight", [-1, True, 1.5])
+def test_weighted_search_rejects_invalid_write_weight(
+    strategy: str, weight: int
+) -> None:
+    search = getattr(path_search, f"_contract_nodes_{strategy}")
+    with pytest.raises(ValueError, match="write_weight"):
+        search(_nodes(), (0, 2), dry_run=True, write_weight=weight)
+
+
 @pytest.mark.parametrize("width", [True, 1.5])
 @pytest.mark.parametrize("warm_cache", [False, True])
 @pytest.mark.parametrize("strategy", ["beam", "beam_sliced"])

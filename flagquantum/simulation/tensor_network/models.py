@@ -14,6 +14,12 @@ _Z_OBSERVABLE_NODE_CACHE: dict[
     tuple[int, tuple[int, ...], str, torch.dtype], tuple[torch.Tensor, ...]
 ] = {}
 
+# One intermediate element is written once per contraction while a product
+# combines a multiply and an addition. On an A800 in FP64 the write traffic
+# costs roughly eight times as much as a product, so multistart candidates are
+# ranked by peak first and ``cost + write_weight * writes`` second.
+DEFAULT_WRITE_WEIGHT = 8
+
 
 @dataclass(frozen=True)
 class TensorNode:
@@ -232,18 +238,28 @@ class _TensorNetworkPathPlan:
         return steps
 
     def quality_multistart_path(
-        self, *, repeats: int = 4, triton_device: torch.device | None = None
+        self,
+        *,
+        repeats: int = 4,
+        triton_device: torch.device | None = None,
+        write_weight: int = DEFAULT_WRITE_WEIGHT,
     ) -> tuple[PairContractionStep, ...]:
         """Choose among a baseline and seeded greedy paths.
 
         Pass a CUDA device to batch the final score reductions with Triton.
         Candidate generation stays on the host. The default uses Python integers.
+        Candidates are ranked by peak first, then product count plus
+        ``write_weight`` times the intermediate write traffic.
         """
 
         from .path_search import _contract_nodes_quality_multistart
 
         return _contract_nodes_quality_multistart(
-            self.nodes, self.output_labels, repeats=repeats, triton_device=triton_device
+            self.nodes,
+            self.output_labels,
+            repeats=repeats,
+            triton_device=triton_device,
+            write_weight=write_weight,
         )
 
     def device_multistart_path(
@@ -253,11 +269,13 @@ class _TensorNetworkPathPlan:
         repeats: int = 128,
         seed: int = 0,
         max_time: float | None = None,
+        write_weight: int = DEFAULT_WRITE_WEIGHT,
     ) -> tuple[PairContractionStep, ...]:
-        """Search binary networks of up to 128 nodes with device-native random trials.
+        """Search binary networks of up to 512 nodes with device-native random trials.
 
         Requires CUDA and Triton. The device RNG differs from Python's RNG.
         Only the selected path is reconstructed as host step records.
+        Above 128 nodes the network must use connected binary bonds.
         max_time is a soft deadline in seconds checked after each batch.
         repeats caps random trials regardless of the deadline.
         """
@@ -270,6 +288,7 @@ class _TensorNetworkPathPlan:
             repeats=repeats,
             seed=seed,
             max_time=max_time,
+            write_weight=write_weight,
         ).steps
 
     def quality_reconfigured_path(self) -> tuple[PairContractionStep, ...]:
@@ -279,23 +298,41 @@ class _TensorNetworkPathPlan:
 
         return _contract_nodes_quality_reconfigured(self.nodes, self.output_labels)
 
-    def beam_path(self, *, beam_width: int = 8) -> tuple[PairContractionStep, ...]:
+    def beam_path(
+        self,
+        *,
+        beam_width: int = 8,
+        write_weight: int = DEFAULT_WRITE_WEIGHT,
+    ) -> tuple[PairContractionStep, ...]:
         """Return a beam-search contraction path."""
 
         from .path_search import _contract_nodes_beam
 
         _, steps = _contract_nodes_beam(
-            self.nodes, self.output_labels, dry_run=True, beam_width=beam_width
+            self.nodes,
+            self.output_labels,
+            dry_run=True,
+            beam_width=beam_width,
+            write_weight=write_weight,
         )
         return steps
 
-    def optimal_path(self, *, max_nodes: int = 7) -> tuple[PairContractionStep, ...]:
+    def optimal_path(
+        self,
+        *,
+        max_nodes: int = 7,
+        write_weight: int = DEFAULT_WRITE_WEIGHT,
+    ) -> tuple[PairContractionStep, ...]:
         """Return an exact small-network path, falling back to beam for larger networks."""
 
         from .path_search import _contract_nodes_optimal
 
         _, steps = _contract_nodes_optimal(
-            self.nodes, self.output_labels, dry_run=True, max_nodes=max_nodes
+            self.nodes,
+            self.output_labels,
+            dry_run=True,
+            max_nodes=max_nodes,
+            write_weight=write_weight,
         )
         return steps
 

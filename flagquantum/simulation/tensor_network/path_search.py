@@ -18,6 +18,7 @@ from flagquantum.simulation.kernels.complex_bmm import (
 from flagquantum.simulation.kernels.real_imag import complex_einsum_pair
 
 from .models import (
+    DEFAULT_WRITE_WEIGHT,
     CompiledTNStagePlan,
     PairContractionStep,
     TensorNetworkNode,
@@ -610,6 +611,7 @@ def _contract_nodes_quality_multistart(
     seed: int = 0,
     random_pool_size: int = 4,
     triton_device: torch.device | None = None,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[PairContractionStep, ...]:
     if type(repeats) is not int:
         raise ValueError("quality multistart repeats must be an integer")
@@ -619,12 +621,14 @@ def _contract_nodes_quality_multistart(
         raise ValueError("quality multistart pool size must be an integer")
     if random_pool_size < 1:
         raise ValueError("quality multistart pool size must be positive")
+    _validate_write_weight(write_weight)
     cache_key = _quality_multistart_cache_key(
         nodes,
         output_labels,
         repeats=repeats,
         seed=seed,
         random_pool_size=random_pool_size,
+        write_weight=write_weight,
     )
     if triton_device is None:
         cached = _QUALITY_MULTISTART_PATH_CACHE.get(cache_key)
@@ -651,10 +655,33 @@ def _contract_nodes_quality_multistart(
         candidates.append(steps)
     if triton_device is not None:
         scores = _triton_path_scores(candidates, triton_device)
-        return candidates[min(range(len(candidates)), key=scores.__getitem__)]
-    best = min(candidates, key=_path_score)
+        return candidates[
+            min(
+                range(len(candidates)),
+                key=lambda index: _weighted_path_score(
+                    scores[index], write_weight
+                ),
+            )
+        ]
+    best = min(
+        candidates,
+        key=lambda steps: _weighted_path_score(_path_score(steps), write_weight),
+    )
     _QUALITY_MULTISTART_PATH_CACHE[cache_key] = best
     return best
+
+
+def _validate_write_weight(write_weight: int) -> None:
+    if type(write_weight) is not int or write_weight < 0:
+        raise ValueError("write_weight must be a nonnegative integer")
+
+
+def _weighted_path_score(
+    score: Sequence[int], write_weight: int
+) -> tuple[int, int, int, int]:
+    """Rank by peak, then product plus weighted write traffic, then traffic."""
+    peak, cost, writes = score
+    return (peak, cost + write_weight * writes, writes, cost)
 
 
 def _quality_multistart_cache_key(
@@ -664,6 +691,7 @@ def _quality_multistart_cache_key(
     repeats: int = 4,
     seed: int = 0,
     random_pool_size: int = 4,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[Any, ...]:
     return (
         _profile_cache_key(
@@ -678,6 +706,7 @@ def _quality_multistart_cache_key(
         int(repeats),
         int(seed),
         int(random_pool_size),
+        int(write_weight),
     )
 
 
@@ -895,8 +924,12 @@ def _contract_nodes_quality_reconfigured(
     *,
     max_subtree_leaves: int = 7,
     max_reconfiguration_nodes: int = 64,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[PairContractionStep, ...]:
-    baseline = _contract_nodes_quality_multistart(nodes, output_labels)
+    _validate_write_weight(write_weight)
+    baseline = _contract_nodes_quality_multistart(
+        nodes, output_labels, write_weight=write_weight
+    )
     if len(nodes) > int(max_reconfiguration_nodes):
         return baseline
     root = _tree_from_steps(nodes, baseline)
@@ -916,6 +949,7 @@ def _contract_nodes_quality_reconfigured(
             boundary,
             dry_run=True,
             max_nodes=max_subtree_leaves,
+            write_weight=write_weight,
         )
         replacement_local = _tree_from_steps(subnodes, exact_steps)
         ordered_leaves = tuple(sorted(leaves))
@@ -946,7 +980,9 @@ def _contract_nodes_quality_reconfigured(
             nodes,
             output_labels,
         )
-        if _path_score(proposal_steps) < _path_score(current_steps):
+        if _weighted_path_score(
+            _path_score(proposal_steps), write_weight
+        ) < _weighted_path_score(_path_score(current_steps), write_weight):
             root = proposal_root
             current_steps = proposal_steps
     return current_steps
@@ -959,6 +995,7 @@ def _contract_nodes_beam(
     *,
     dry_run: Literal[False] = False,
     beam_width: int = 8,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[torch.Tensor, tuple[PairContractionStep, ...]]: ...
 
 
@@ -969,6 +1006,7 @@ def _contract_nodes_beam(
     *,
     dry_run: bool,
     beam_width: int = 8,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[_SearchTensor, tuple[PairContractionStep, ...]]: ...
 
 
@@ -978,19 +1016,23 @@ def _contract_nodes_beam(
     *,
     dry_run: bool = False,
     beam_width: int = 8,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[_SearchTensor, tuple[PairContractionStep, ...]]:
     _validate_beam_width(beam_width)
+    _validate_write_weight(write_weight)
     if not nodes:
         raise ValueError("Cannot contract an empty tensor network.")
     final_outputs = set(output_labels)
-    beams: list[tuple[int, int, int, list[_Node], list[PairContractionStep]]] = [
-        (0, 0, 0, list(nodes), [])
+    beams: list[
+        tuple[int, int, int, int, list[_Node], list[PairContractionStep]]
+    ] = [
+        (0, 0, 0, 0, list(nodes), [])
     ]
-    while len(beams[0][3]) > 1:
+    while len(beams[0][4]) > 1:
         candidates: list[
-            tuple[int, int, int, list[_Node], list[PairContractionStep]]
+            tuple[int, int, int, int, list[_Node], list[PairContractionStep]]
         ] = []
-        for total_cost, peak, _, active, steps in beams:
+        for total_cost, peak, total_writes, _, active, steps in beams:
             dims = _label_dims(active)
             counts = _label_counts(active)
             for left_idx in range(len(active)):
@@ -1038,14 +1080,33 @@ def _contract_nodes_beam(
                     new_active.append(new_node)
                     new_cost = total_cost + cost
                     new_peak = max(peak, intermediate)
+                    new_writes = total_writes + intermediate
                     candidates.append(
-                        (new_cost, new_peak, len(steps) + 1, new_active, steps + [step])
+                        (
+                            new_cost,
+                            new_peak,
+                            new_writes,
+                            len(steps) + 1,
+                            new_active,
+                            steps + [step],
+                        )
                     )
-        candidates.sort(key=lambda item: (item[1], item[0], item[2]))
+        candidates.sort(
+            key=lambda item: _weighted_path_score(
+                (item[1], item[0], item[2]), write_weight
+            )
+            + (item[3],)
+        )
         beams = candidates[:beam_width]
-    best = min(beams, key=lambda item: (item[1], item[0], item[2]))
-    final = best[3][0]
-    return _reorder_final_tensor(final, output_labels, dry_run=dry_run), tuple(best[4])
+    best = min(
+        beams,
+        key=lambda item: _weighted_path_score(
+            (item[1], item[0], item[2]), write_weight
+        )
+        + (item[3],),
+    )
+    final = best[4][0]
+    return _reorder_final_tensor(final, output_labels, dry_run=dry_run), tuple(best[5])
 
 
 @overload
@@ -1055,6 +1116,7 @@ def _contract_nodes_optimal(
     *,
     dry_run: Literal[False] = False,
     max_nodes: int = 7,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[torch.Tensor, tuple[PairContractionStep, ...]]: ...
 
 
@@ -1065,6 +1127,7 @@ def _contract_nodes_optimal(
     *,
     dry_run: bool,
     max_nodes: int = 7,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[_SearchTensor, tuple[PairContractionStep, ...]]: ...
 
 
@@ -1074,10 +1137,16 @@ def _contract_nodes_optimal(
     *,
     dry_run: bool = False,
     max_nodes: int = 7,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[_SearchTensor, tuple[PairContractionStep, ...]]:
+    _validate_write_weight(write_weight)
     if len(nodes) > int(max_nodes):
         return _contract_nodes_beam(
-            nodes, output_labels, dry_run=dry_run, beam_width=16
+            nodes,
+            output_labels,
+            dry_run=dry_run,
+            beam_width=16,
+            write_weight=write_weight,
         )
     if not nodes:
         raise ValueError("Cannot contract an empty tensor network.")
@@ -1090,13 +1159,27 @@ def _contract_nodes_optimal(
         steps: tuple[PairContractionStep, ...],
         cost_so_far: int,
         peak_so_far: int,
-    ) -> tuple[int, int, tuple[PairContractionStep, ...], tuple[_Node, ...]]:
+        writes_so_far: int,
+    ) -> tuple[
+        int,
+        int,
+        int,
+        tuple[PairContractionStep, ...],
+        tuple[_Node, ...],
+    ]:
         if len(active) == 1:
-            return peak_so_far, cost_so_far, steps, active
+            return peak_so_far, cost_so_far, writes_so_far, steps, active
         dims = _label_dims(active)
         counts = _label_counts(active)
         best: (
-            tuple[int, int, tuple[PairContractionStep, ...], tuple[_Node, ...]] | None
+            tuple[
+                int,
+                int,
+                int,
+                tuple[PairContractionStep, ...],
+                tuple[_Node, ...],
+            ]
+            | None
         ) = None
         for left_idx in range(len(active)):
             for right_idx in range(left_idx + 1, len(active)):
@@ -1146,17 +1229,32 @@ def _contract_nodes_optimal(
                     steps + (step,),
                     cost_so_far + cost,
                     max(peak_so_far, intermediate),
+                    writes_so_far + intermediate,
                 )
-                if best is None or (candidate[0], candidate[1], len(candidate[2])) < (
-                    best[0],
-                    best[1],
-                    len(best[2]),
-                ):
+                candidate_key = (
+                    candidate[0],
+                    candidate[1] + write_weight * candidate[2],
+                    candidate[2],
+                    candidate[1],
+                    len(candidate[3]),
+                )
+                best_key = (
+                    None
+                    if best is None
+                    else (
+                        best[0],
+                        best[1] + write_weight * best[2],
+                        best[2],
+                        best[1],
+                        len(best[3]),
+                    )
+                )
+                if best_key is None or candidate_key < best_key:
                     best = candidate
         if best is None:
             raise ValueError("Tensor network requires at least two nodes to contract.")
         return best
 
-    _, _, steps, final_nodes = search(tuple(nodes), (), 0, 0)
+    _, _, _, steps, final_nodes = search(tuple(nodes), (), 0, 0, 0)
     final = final_nodes[0]
     return _reorder_final_tensor(final, output_labels, dry_run=dry_run), steps
