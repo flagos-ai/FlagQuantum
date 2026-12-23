@@ -16,6 +16,7 @@ from flagquantum.runtime.executors.mps.cuda_ipc_control import (
     _encode_control_frame,
 )
 from flagquantum.runtime.executors.mps.cuda_ipc_exchange import (
+    MAX_TRANSFER_METADATA_BYTES,
     CudaIpcAcknowledgementSubmitted,
     CudaIpcControlMessage,
     CudaIpcDataSubmitted,
@@ -125,6 +126,32 @@ def test_round_trip_preserves_each_peer_direction_and_fifo_order(
         slot=0,
     )
     assert control_pair.left.poll("right") is None
+
+
+def test_data_submission_metadata_round_trips(
+    control_pair: _ControlPair,
+) -> None:
+    message = CudaIpcDataSubmitted(
+        sequence=4,
+        slot=1,
+        byte_length=96,
+        metadata=b"tensor-header-" + b"x" * 17,
+    )
+
+    control_pair.left.publish("right", message)
+    assert control_pair.right.poll("left") == message
+
+
+def test_data_submission_rejects_oversized_metadata() -> None:
+    message = CudaIpcDataSubmitted(
+        sequence=0,
+        slot=0,
+        byte_length=1,
+        metadata=b"x" * (MAX_TRANSFER_METADATA_BYTES + 1),
+    )
+
+    with pytest.raises(ValueError, match="metadata exceeds"):
+        _encode_control_frame(message)
 
 
 def test_publish_writes_one_complete_frame_with_sendall(

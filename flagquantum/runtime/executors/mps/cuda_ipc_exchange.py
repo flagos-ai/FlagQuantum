@@ -51,6 +51,9 @@ class CudaIpcCleanupError(CudaIpcExchangeError):
         super().__init__("CUDA IPC cleanup failed: " + "; ".join(self.failures))
 
 
+MAX_TRANSFER_METADATA_BYTES = 1024
+
+
 @dataclass(frozen=True)
 class CudaIpcDevice:
     """Identity of one CUDA endpoint in a trusted process topology."""
@@ -95,6 +98,7 @@ class CudaIpcDataSubmitted:
     sequence: int
     slot: int
     byte_length: int
+    metadata: bytes = b""
 
 
 @dataclass(frozen=True)
@@ -386,7 +390,7 @@ class CudaIpcExchange(
         self._next_received_ack_sequence = 0
         self._send_records: dict[int, _TransferRecord] = {}
         self._receive_records: dict[int, _TransferRecord] = {}
-        self._receive_destinations: dict[int, tuple[TensorT, int]] = {}
+        self._receive_destinations: dict[int, tuple[TensorT, int, bytes | None]] = {}
         self._incoming_data: dict[int, CudaIpcDataSubmitted] = {}
         self._send_slot_sequences: list[int | None] = [None] * self._slot_count
         self._incoming_slot_sequences: list[int | None] = [None] * self._slot_count
@@ -423,24 +427,33 @@ class CudaIpcExchange(
         self,
         source: TensorT,
         *,
+        metadata: bytes = b"",
         timeout_seconds: float | None = None,
     ) -> CudaIpcTransfer:
         """Enqueue one source tensor into an acknowledged peer-owned slot."""
         self._require_operational("send")
-        metadata = self._tensor_metadata("inspect send source", source)
-        if not metadata.contiguous:
+        tensor_metadata = self._tensor_metadata("inspect send source", source)
+        if not tensor_metadata.contiguous:
             raise CudaIpcTensorError("CUDA IPC send source must be contiguous")
-        if metadata.device_index != self._local.device_index:
+        if tensor_metadata.device_index != self._local.device_index:
             raise CudaIpcTensorError(
                 "CUDA IPC send source must be on the local device: "
                 f"expected={self._local.device_index}, "
-                f"actual={metadata.device_index}"
+                f"actual={tensor_metadata.device_index}"
             )
-        byte_length = metadata.byte_length
+        byte_length = tensor_metadata.byte_length
         if byte_length <= 0 or byte_length > self._slot_bytes:
             raise CudaIpcTensorError(
                 "CUDA IPC send byte length must fit one slot: "
                 f"byte_length={byte_length}, slot_bytes={self._slot_bytes}"
+            )
+        if not isinstance(metadata, bytes):
+            raise CudaIpcTensorError("CUDA IPC transfer metadata must be bytes")
+        if len(metadata) > MAX_TRANSFER_METADATA_BYTES:
+            raise CudaIpcTensorError(
+                "CUDA IPC transfer metadata exceeds the configured bound: "
+                f"byte_length={len(metadata)}, "
+                f"maximum={MAX_TRANSFER_METADATA_BYTES}"
             )
 
         duration = self._timeout_seconds
@@ -491,6 +504,7 @@ class CudaIpcExchange(
             sequence=sequence,
             slot=slot,
             byte_length=byte_length,
+            metadata=metadata,
         )
         self._control_call(
             f"publish data submission for send sequence {sequence}",
@@ -509,25 +523,45 @@ class CudaIpcExchange(
         self._stats.payload_bytes_sent += byte_length
         return ticket
 
-    def receive(self, destination: TensorT) -> CudaIpcTransfer:
+    def receive(
+        self,
+        destination: TensorT,
+        *,
+        expected_metadata: bytes | None = None,
+    ) -> CudaIpcTransfer:
         """Register a borrowed destination for the next ordered payload."""
         self._require_operational("receive")
         self._pump_control()
         if self._peer_finished:
             raise CudaIpcExchangeError("cannot receive after peer finished")
-        metadata = self._tensor_metadata("inspect receive destination", destination)
-        if not metadata.contiguous:
+        tensor_metadata = self._tensor_metadata(
+            "inspect receive destination",
+            destination,
+        )
+        if not tensor_metadata.contiguous:
             raise CudaIpcTensorError("CUDA IPC receive destination must be contiguous")
-        if metadata.device_index != self._local.device_index:
+        if tensor_metadata.device_index != self._local.device_index:
             raise CudaIpcTensorError(
                 "CUDA IPC receive destination must be on the local device: "
                 f"expected={self._local.device_index}, "
-                f"actual={metadata.device_index}"
+                f"actual={tensor_metadata.device_index}"
             )
-        if metadata.byte_length <= 0:
+        if tensor_metadata.byte_length <= 0:
             raise CudaIpcTensorError(
                 "CUDA IPC receive destination must have positive byte length"
             )
+        if expected_metadata is not None:
+            if not isinstance(expected_metadata, bytes):
+                raise CudaIpcTensorError(
+                    "CUDA IPC expected transfer metadata must be bytes or None"
+                )
+            if len(expected_metadata) > MAX_TRANSFER_METADATA_BYTES:
+                raise CudaIpcTensorError(
+                    "CUDA IPC expected transfer metadata exceeds the configured "
+                    "bound: "
+                    f"byte_length={len(expected_metadata)}, "
+                    f"maximum={MAX_TRANSFER_METADATA_BYTES}"
+                )
 
         sequence = self._next_receive_sequence
         self._next_receive_sequence += 1
@@ -540,10 +574,36 @@ class CudaIpcExchange(
         self._receive_records[sequence] = _TransferRecord(ticket=ticket)
         self._receive_destinations[sequence] = (
             destination,
-            metadata.byte_length,
+            tensor_metadata.byte_length,
+            expected_metadata,
         )
         self._advance_incoming()
         return ticket
+
+    def incoming_metadata(self, *, timeout_seconds: float | None = None) -> bytes:
+        """Wait for, but do not consume, metadata for the next ordered payload."""
+        self._require_operational("inspect incoming transfer metadata")
+        duration = self._timeout_seconds
+        if timeout_seconds is not None:
+            duration = _positive_finite(timeout_seconds, "timeout_seconds")
+        deadline = self._deadline(duration, "incoming transfer metadata")
+        while True:
+            self._pump_control()
+            message = self._incoming_data.get(self._next_ack_sequence)
+            if message is not None:
+                return message.metadata
+            if self._peer_finished:
+                raise CudaIpcExchangeError(
+                    "peer finished before publishing the next incoming payload"
+                )
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                raise CudaIpcDeadlineError(
+                    "timed out waiting for incoming CUDA IPC transfer metadata"
+                )
+            started = self._clock()
+            self._sleep(min(self._poll_interval_seconds, remaining))
+            self._stats.host_wait_seconds += max(0.0, self._clock() - started)
 
     def wait(
         self,
@@ -1101,7 +1161,13 @@ class CudaIpcExchange(
             if message is None or destination_entry is None or record is None:
                 return
 
-            destination, capacity = destination_entry
+            destination, capacity, expected_metadata = destination_entry
+            if expected_metadata is not None and message.metadata != expected_metadata:
+                self._state = "failed"
+                raise CudaIpcProtocolError(
+                    "received transfer metadata does not match the expected "
+                    f"metadata: sequence={sequence}"
+                )
             if message.byte_length > capacity:
                 self._state = "failed"
                 raise CudaIpcTensorError(

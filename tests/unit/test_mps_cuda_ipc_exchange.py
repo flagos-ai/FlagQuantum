@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import pytest
 
 from flagquantum.runtime.executors.mps.cuda_ipc_exchange import (
+    MAX_TRANSFER_METADATA_BYTES,
     CudaIpcCleanupError,
     CudaIpcControlMessage,
     CudaIpcDataSubmitted,
@@ -409,6 +410,66 @@ def test_exchange_copies_bidirectionally_with_receiver_owned_events() -> None:
     assert runtime.released_imported_allocations == 6
     assert runtime.released_local_events == 12
     assert runtime.released_peer_events == 12
+
+
+def test_incoming_metadata_is_available_before_receive_registration() -> None:
+    left, right, _runtime, left_device, right_device = _open_pair(slot_count=2)
+    try:
+        metadata = b"tensor-shape-and-dtype"
+        sender = _Tensor(left_device, bytearray(b"descriptor-first"))
+        destination = _Tensor(right_device, bytearray(len(sender.payload)))
+
+        send_ticket = left.send(sender, metadata=metadata)
+        assert right.incoming_metadata(timeout_seconds=1.0) == metadata
+        receive_ticket = right.receive(
+            destination,
+            expected_metadata=metadata,
+        )
+        left.wait(send_ticket)
+        right.wait(receive_ticket)
+
+        assert bytes(destination.payload) == bytes(sender.payload)
+        _finish_pair(left, right)
+    finally:
+        left.close()
+        right.close()
+
+
+def test_receive_metadata_mismatch_fails_closed() -> None:
+    left, right, _runtime, left_device, right_device = _open_pair(slot_count=1)
+    try:
+        sender = _Tensor(left_device, bytearray(b"payload"))
+        destination = _Tensor(right_device, bytearray(len(sender.payload)))
+
+        left.send(sender, metadata=b"expected-a")
+        assert right.incoming_metadata(timeout_seconds=1.0) == b"expected-a"
+        with pytest.raises(CudaIpcProtocolError, match="metadata"):
+            right.receive(destination, expected_metadata=b"expected-b")
+
+        assert left.stats().payloads_sent == 1
+        assert right.stats().payloads_received == 0
+        with pytest.raises(CudaIpcExchangeError, match="fail-closed"):
+            right.send(sender)
+    finally:
+        left.close()
+        right.close()
+
+
+def test_send_rejects_oversized_metadata_without_poisoning_exchange() -> None:
+    left, right, _runtime, left_device, _right_device = _open_pair(slot_count=1)
+    try:
+        source = _Tensor(left_device, bytearray(b"payload"))
+        with pytest.raises(CudaIpcTensorError, match="metadata exceeds"):
+            left.send(
+                source,
+                metadata=b"x" * (MAX_TRANSFER_METADATA_BYTES + 1),
+            )
+
+        assert left.stats().payloads_sent == 0
+        assert left.poll() is None
+    finally:
+        left.close()
+        right.close()
 
 
 def test_receive_window_ring_survives_sparse_one_at_a_time_sends() -> None:
