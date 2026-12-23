@@ -11,6 +11,7 @@ from ...environment import (
     DEFAULT_AUTO_CUT,
     DEFAULT_COMPLEX_CUT,
     DEFAULT_CUT_GRAPH,
+    DEFAULT_PAIR_LAYERS,
     DEFAULT_WINDOW_CUT,
     get_bool,
 )
@@ -187,7 +188,7 @@ def _configure(
         and not self.product_plan.tail
         and not self.complex_cut
         and self.cut_fusion
-        and get_bool("FQ_STATEVECTOR_PAIR_LAYERS", False)
+        and get_bool("FQ_STATEVECTOR_PAIR_LAYERS", DEFAULT_PAIR_LAYERS)
     )
     self.bidirectional = self.pair_layers
     self.full_cut = self.cut_graph and full_requested

@@ -32,6 +32,7 @@ from .environment import (
     DEFAULT_COMPLEX_CUT,
     DEFAULT_CUT_FULL_GRAPH,
     DEFAULT_CUT_GRAPH,
+    DEFAULT_PAIR_LAYERS,
     DEFAULT_WINDOW_CUT,
     get_bool,
 )
@@ -52,7 +53,7 @@ _REQUIRED = (
     ("PERSISTENT_WIRE_LAYOUT", True),
 )
 _PLAN = (
-    ("PAIR_LAYERS", False),
+    ("PAIR_LAYERS", DEFAULT_PAIR_LAYERS),
     ("WINDOW_CUT", DEFAULT_WINDOW_CUT),
     ("COMPLEX_CUT", DEFAULT_COMPLEX_CUT),
     ("PRODUCT_INIT", True),
@@ -93,7 +94,7 @@ def _parse_flags() -> tuple[bool, ...]:
             "Resident execution requires cached automatic full cut graphs"
         )
     return (
-        get_bool("FQ_STATEVECTOR_PAIR_LAYERS", False),
+        get_bool("FQ_STATEVECTOR_PAIR_LAYERS", DEFAULT_PAIR_LAYERS),
         get_bool("FQ_STATEVECTOR_WINDOW_CUT", DEFAULT_WINDOW_CUT),
         get_bool("FQ_STATEVECTOR_COMPLEX_CUT", DEFAULT_COMPLEX_CUT),
         get_bool("FQ_STATEVECTOR_PRODUCT_INIT", True),
@@ -303,7 +304,9 @@ class ResidentCutExecutor:
                 sweep.compact_columns = getattr(self, "_compact_columns", False)
                 sweep.packed_complex = getattr(self, "_packed_complex", False)
                 sweep.fuse_complex = getattr(self, "_fuse_complex", False)
-                sweep.pair_layers = get_bool("FQ_STATEVECTOR_PAIR_LAYERS", False)
+                sweep.pair_layers = get_bool(
+                    "FQ_STATEVECTOR_PAIR_LAYERS", DEFAULT_PAIR_LAYERS
+                )
                 result = sweep.run()
             if sweep.layers.factor_graph is None:
                 raise RuntimeError("Full product graph was not captured")

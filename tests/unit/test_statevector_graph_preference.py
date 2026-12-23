@@ -94,9 +94,26 @@ def test_defaults_enable_exact_product_graph(monkeypatch) -> None:
     assert obj.cut_fusion is True
     assert obj.product_init is True
     assert obj.cut_vector_write is True
+    assert obj.pair_layers is True
+    assert obj.bidirectional is True
     assert key is not None
     assert fast is True
     assert checked_program is None
+
+
+def test_pair_layers_can_be_disabled(monkeypatch) -> None:
+    circuit = fq.Circuit(24)
+    for wire in range(24):
+        circuit.ry(wire, (wire + 1) / 32)
+    for wire in range(23):
+        circuit.cx(wire, wire + 1)
+    obj, key, _, _ = _configure_product(
+        monkeypatch, circuit, flags={"PAIR_LAYERS": False}
+    )
+    assert obj.cut_graph is True
+    assert obj.pair_layers is False
+    assert obj.bidirectional is False
+    assert key is not None
 
 
 def test_defaults_enable_wide_product_cut(monkeypatch) -> None:
@@ -338,7 +355,7 @@ def test_auto_cut_accepts_native_complex64_and_complex128(
         assert not obj.product_plan.complex_path
         assert not obj.product_plan.tail
         assert not obj.cut_graph
-        assert not obj.pair_layers
+        assert obj.pair_layers
 
 
 @pytest.mark.parametrize("world", (8, 16))

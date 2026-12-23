@@ -187,6 +187,8 @@ def test_resident_defaults_enable_exact_product_graph(monkeypatch):
         monkeypatch.delenv("FQ_STATEVECTOR_" + name, raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
     monkeypatch.setattr(resident, "_ket_checkpoint_mode", lambda: "none")
+    assert resident._parse_flags() == (True, True, True, True, True, True)
+    monkeypatch.setenv("FQ_STATEVECTOR_PAIR_LAYERS", "0")
     assert resident._parse_flags() == (False, True, True, True, True, True)
 
 
