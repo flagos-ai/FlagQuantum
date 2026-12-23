@@ -85,6 +85,8 @@ def test_fp64_pair_layers(flip):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("world", [8, 16])
 @pytest.mark.parametrize("flip", [True, False])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_fp64_local_product_compact_write(world, flip):
     from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
         _local_product,
