@@ -170,3 +170,18 @@ one and at least eight equal square matrices of order 64 or 128. The
 double-precision option defaults to off even with `FQ_MPS_AUTO=1`.
 Concurrent solves can increase peak memory. Gradient tracking, inference
 mode and CUDA graph capture keep their existing behavior.
+
+## Spatial one-site forward contractions
+
+Set `FQ_MPS_SPATIAL_ONE_SITE=1` with spatial bucketing enabled to group
+independent explicit 2×2 gates in a single-sample, no-grad local forward.
+The executor stops at repeated wires, existing fused operations and other
+instruction types. Runs of at least four gates group sites by identical
+tensor shape. Each chunk contains at most 128 sites and at most 65536
+complex input elements. Singletons retain the normal site path.
+
+The existing MPS-003 dispatch evaluates the packed contraction volume and
+uses its normal fallback below the Triton threshold. This can change
+rounding before later SVDs. Use `spatial_one_site_bucket_count` to count
+packed contractions and `spatial_one_site_bucketed_gate_count` to count
+their constituent gates.
