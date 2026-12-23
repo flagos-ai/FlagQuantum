@@ -101,10 +101,8 @@ def _product_swaps(instructions: tuple[Instruction, ...], mps: MPSState) -> bool
             return False
     if not native and not matrices:
         return False
-    if mps.device.type == "cuda":
-        with torch.cuda.device(mps.device):
-            if torch.cuda.is_current_stream_capturing():
-                return False
+    if mps.device.type == "cuda" and cuda_stream_is_capturing(mps.device):
+        return False
     # Recheck carried values on every invocation, including cached programs.
     # The fixed gate registry can also be overridden by the caller.
     if native:
