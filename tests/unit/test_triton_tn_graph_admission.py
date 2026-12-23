@@ -11,6 +11,8 @@ from flagquantum.runtime.executors.tensor_network.triton_replay import (
     _graph_memory_limit,
 )
 
+pytestmark = pytest.mark.unit
+
 GIB = 1024**3
 
 
