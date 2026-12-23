@@ -67,6 +67,8 @@ def test_short_and_batched_programs_stay_scalar(monkeypatch):
     assert not run_mps(c.to_ir(), bsz=2).spatial_one_site_bucket_count
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @torch.no_grad()
 def test_cuda_bucket_reaches_one_site_kernel(monkeypatch):
     if not torch.cuda.is_available():
