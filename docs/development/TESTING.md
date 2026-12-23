@@ -1268,9 +1268,10 @@ selected tests, source scope, exclusions, or coverage floors. The configuration
 does not request branch coverage or dynamic contexts. Older interpreter and SDK
 lanes retain their own coverage configuration.
 
-Ordinary PR coverage excludes `slow`. The original 50-iteration induced-color
-and 100-iteration minimum-coloring Notebook acceptances carry that marker; their
-problem sizes, optimizer budgets and complete numerical assertions are retained.
+PR coverage excludes `slow`, including full-matrix pull requests. The original
+50-iteration induced-color and 100-iteration minimum-coloring Notebook
+acceptances carry that marker; their problem sizes, optimizer budgets and
+complete numerical assertions are retained.
 PR coverage keeps the two nonzero-parameter complete-state Circuit comparisons,
 bit-order and phase checks, model constraints, sampling and rejection tests. A
 two-iteration optimizer orchestration check uses an explicit probability-reader
@@ -1284,10 +1285,10 @@ python -m pytest tests/integration/test_synthesis_induced_color_notebook.py \
 ```
 
 The `nightly` tier and manual dispatch of `ci.yml` include these full tests. PR
-shards retain a 60-minute budget. In a full-acceptance plan only shards containing
-these two tests receive 120 minutes and separate slots; a one-shard plan sums the
-two finite budgets. These are scheduling limits, not measured completion times.
-No coverage floor or numerical tolerance is lowered.
+shards retain a 60-minute budget. In a manual or scheduled full-acceptance plan
+only shards containing these two tests receive 120 minutes and separate slots;
+a one-shard plan sums the two finite budgets. These are scheduling limits, not
+measured completion times. No coverage floor or numerical tolerance is lowered.
 
 The offline action measures the runner service before entering Docker. Containers
 inherit that CPU and memory budget and receive explicit CPU, memory, and affinity

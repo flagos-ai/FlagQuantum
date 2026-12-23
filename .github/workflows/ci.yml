@@ -3406,7 +3406,7 @@ jobs:
         id: plan
         run: |
           marker="(smoke or unit or integration or jax) and not qiskit and not cudaq and not triton and not ftqc_reference and not graphviz_render"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "${{ needs.plan.outputs.full }}" != true ]; then
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             marker="$marker and not slow"
           fi
           plan_root="$(mktemp -d "$RUNNER_TEMP/fq-coverage-plan.XXXXXXXX")"
@@ -3447,8 +3447,9 @@ jobs:
       actions: read
       contents: read
       packages: read
-    # Explicit full runs retain the existing long-test shard budgets.
-    timeout-minutes: ${{ github.event_name == 'pull_request' && needs.plan.outputs.full != 'true' && 60 || matrix.timeout-minutes }}
+    # PRs always exclude slow acceptance tests and retain a 60-minute budget.
+    # Manual and scheduled full runs retain the long-test shard budgets.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || matrix.timeout-minutes }}
     env:
       # Python 3.12 line coverage: retain the same measured lines without
       # tracing every repeated optimizer instruction through CTracer.
@@ -3577,7 +3578,7 @@ jobs:
           python -c "import jax; assert jax.default_backend() == 'cpu'"
           python -c "from pyscf import ao2mo, gto, scf"
       - name: Run this exact coverage partition (pull requests)
-        if: github.event_name == 'pull_request' && needs.plan.outputs.full != 'true'
+        if: github.event_name == 'pull_request'
         env:
           FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-stage.outputs.path }}
         run: |
@@ -3589,7 +3590,7 @@ jobs:
             -p tools.ci.pytest_shard --cov=flagquantum --cov-report= \
             -p tools.ci.pytest_stack_watchdog --fq-stack-dump-after=300 -o faulthandler_timeout=0
       - name: Run this exact coverage partition (integration revisions)
-        if: github.event_name != 'pull_request' || needs.plan.outputs.full == 'true'
+        if: github.event_name != 'pull_request'
         env:
           FQ_COVERAGE_PLAN: ${{ steps.coverage-plan-stage.outputs.path }}
         run: |
