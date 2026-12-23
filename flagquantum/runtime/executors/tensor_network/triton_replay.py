@@ -19,6 +19,7 @@ from flagquantum.compute.local.pytorch import (
     cuda_stream_is_capturing,
     current_cuda_device,
 )
+from flagquantum.compute.local.registry import get_platform_runtime
 from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.errors import CapabilityError
 from flagquantum.simulation.tensor_network.local import build_local_tensor_network
@@ -56,7 +57,9 @@ _cache = _Cache()
 
 def _graph_memory_limit(device: torch.device, output_bytes: int) -> int:
     """Bound retained private-pool bytes for one captured graph."""
-    total_bytes = torch.cuda.get_device_properties(device).total_memory
+    total_bytes = get_platform_runtime(device.type).memory_snapshot(device).total_bytes
+    if total_bytes is None:
+        raise RuntimeError(f"Platform did not report total memory for {device}")
     floor = min(2 * 1024**3, total_bytes // 3)
     return min(max(floor, 2 * output_bytes), 20 * 1024**3)
 

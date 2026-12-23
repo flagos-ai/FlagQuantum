@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from flagquantum.compute.local.contracts import MemorySnapshot
+from flagquantum.runtime.executors.tensor_network import triton_replay
 from flagquantum.runtime.executors.tensor_network.triton_replay import (
     _graph_memory_limit,
 )
@@ -13,10 +15,13 @@ GIB = 1024**3
 
 
 def _device(monkeypatch: pytest.MonkeyPatch, total_gib: int) -> torch.device:
+    runtime = SimpleNamespace(
+        memory_snapshot=lambda _: MemorySnapshot(total_bytes=total_gib * GIB)
+    )
     monkeypatch.setattr(
-        torch.cuda,
-        "get_device_properties",
-        lambda _: SimpleNamespace(total_memory=total_gib * GIB),
+        triton_replay,
+        "get_platform_runtime",
+        lambda _: runtime,
     )
     return torch.device("cuda:0")
 
