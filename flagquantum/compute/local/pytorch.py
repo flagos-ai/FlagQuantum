@@ -629,7 +629,10 @@ class CUDAGraphReplay:
     )
 
     def replay(
-        self, *, upload: tuple[torch.Tensor, torch.Tensor] | None = None
+        self,
+        *,
+        upload: tuple[torch.Tensor, torch.Tensor] | None = None,
+        contiguous: bool = False,
     ) -> torch.Tensor:
         """Serialize input writes, launch and clone without exposing graph storage."""
         caller = torch.cuda.current_stream(self.output.device)
@@ -649,7 +652,7 @@ class CUDAGraphReplay:
                 if upload[1].is_cuda:
                     upload[1].record_stream(caller)
                 try:
-                    return self._launch(upload)
+                    return self._launch(upload, contiguous)
                 finally:
                     # Order reuse of the capture pool and any later private
                     # launch after the clone, including on an exceptional exit.
@@ -663,21 +666,27 @@ class CUDAGraphReplay:
             if torch.cuda.current_device() == self.output.device.index:
                 torch.cuda.set_stream(self.stream)
                 try:
-                    result = self._launch(upload)
+                    result = self._launch(upload, contiguous)
                 finally:
                     torch.cuda.set_stream(caller)
             else:
                 with torch.cuda.stream(self.stream):
-                    result = self._launch(upload)
+                    result = self._launch(upload, contiguous)
             caller.wait_stream(self.stream)
             result.record_stream(caller)
             return result
 
-    def _launch(self, upload: tuple[torch.Tensor, torch.Tensor] | None) -> torch.Tensor:
+    def _launch(
+        self,
+        upload: tuple[torch.Tensor, torch.Tensor] | None,
+        contiguous: bool = False,
+    ) -> torch.Tensor:
         if upload is not None:
             destination, source = upload
             destination.copy_(source, non_blocking=True)
         self.graph.replay()
+        if contiguous:
+            return self.output.clone(memory_format=torch.contiguous_format)
         return self.output.clone()
 
 

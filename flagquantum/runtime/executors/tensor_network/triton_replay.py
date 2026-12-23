@@ -61,7 +61,33 @@ def _graph_memory_limit(device: torch.device, output_bytes: int) -> int:
     if total_bytes is None:
         raise RuntimeError(f"Platform did not report total memory for {device}")
     floor = min(2 * 1024**3, total_bytes // 3)
-    return min(max(floor, 2 * output_bytes), 20 * 1024**3)
+    # Forced captures retained at most 4.25 times the output state. Five times
+    # leaves headroom for allocator block rounding while the absolute cap and
+    # the live free-memory guard below still bound unrelated memory pressure.
+    return min(max(floor, 5 * output_bytes), 20 * 1024**3)
+
+
+def _graph_memory_estimate(schedule: Schedule, element_size: int) -> int:
+    """Estimate a graph pool from the peak live set, including pair copies."""
+    sizes = [prod(shape) for shape in schedule.shapes]
+    live_bytes = sum(sizes)
+    peak_bytes = live_bytes
+    for (left_index, right_index), layout in zip(
+        schedule.path, schedule.layouts, strict=True
+    ):
+        left = sizes[left_index]
+        right = sizes[right_index]
+        output = prod(layout[2])
+        # A pair may hold both permuted operands and its output together with
+        # all unrelated live intermediates.
+        peak_bytes = max(peak_bytes, live_bytes + left + right + output)
+        live_bytes += output - left - right
+        sizes.pop(max(left_index, right_index))
+        sizes.pop(min(left_index, right_index))
+        sizes.append(output)
+    # Across the forced A800 captures, allocator rounding and fragmentation
+    # held the private pool within 1.42 times this peak. Round up with 1.5x.
+    return 3 * peak_bytes * element_size // 2
 
 
 def _lookup(
@@ -97,7 +123,10 @@ def _inference(
     packed = torch.cat([t.reshape(-1) for t in operands])
     if entry.graph is not None:
         assert entry.buffer is not None
-        return entry.graph.replay(upload=(entry.buffer, packed)), "replay"
+        return (
+            entry.graph.replay(upload=(entry.buffer, packed), contiguous=True),
+            "replay",
+        )
     sizes = [t.numel() for t in operands]
     views = tuple(
         t.view(shape)
@@ -109,13 +138,10 @@ def _inference(
         return state, "warmup"
     # Avoid retaining large private pools. This is an admission estimate, not
     # a memory guarantee. Memory-limited requests never enter this path.
-    estimate = packed.element_size() * (
-        packed.numel() + sum(x[2][0] * x[2][1] * x[2][2] for x in schedule.layouts)
-    )
+    estimate = _graph_memory_estimate(schedule, packed.element_size())
     # Allow output-dominated graphs, reserving room for independent clones.
-    # Forced captures showed moderate pools of 0.53-1.02 GiB cut latency by
-    # 8-20x, so admit up to 2 GiB on devices where that is at most a third of
-    # total memory while keeping the existing estimate and free-memory guards.
+    # Forced captures showed moderate pools cut eager latency by 8-20x and
+    # remain bounded by both the output-relative limit and live free memory.
     output_bytes = packed.element_size() * prod(schedule.layouts[-1][2])
     limit = _graph_memory_limit(device, output_bytes)
     if estimate > min(limit, cuda_free_bytes(device) // 3):
@@ -135,7 +161,7 @@ def _inference(
         entry.slots = tuple((index, slices[width + index]) for index in dynamic)
     entry.buffer = packed
     entry.graph = graph
-    return graph.replay(), "capture"
+    return graph.replay(contiguous=True), "capture"
 
 
 def _result(
@@ -235,7 +261,9 @@ def execute_circuit(
                         True,
                     )
                 assert cached.graph is not None and cached.buffer is not None
-                state = cached.graph.replay(upload=(cached.buffer, packed))
+                state = cached.graph.replay(
+                    upload=(cached.buffer, packed), contiguous=True
+                )
                 return _result(cached, state, "replay", True, True)
             if (
                 phase is None
@@ -247,7 +275,9 @@ def execute_circuit(
             ):
                 if refresh_inputs(program, cached.slots):
                     _cache.entries.move_to_end(key)
-                    state = cached.graph.replay(upload=(cached.buffer, cached.staging))
+                    state = cached.graph.replay(
+                        upload=(cached.buffer, cached.staging), contiguous=True
+                    )
                     return _result(cached, state, "replay", True, True)
                 phase = "autograd"
 
