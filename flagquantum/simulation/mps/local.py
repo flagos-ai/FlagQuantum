@@ -198,7 +198,7 @@ def _apply_spatial_one_sites(
             or gate.matrix.layout != torch.strided
             or gate.metadata
             or gate.params
-            or getattr(gate, "parameter_slots", ())
+            or getattr(gate, "parameter_slots", {})
         ):
             break
         mps._validate_qubit(wire)
@@ -234,8 +234,8 @@ def _apply_spatial_one_sites(
             )
             sites = torch.cat([mps.tensors[wire] for wire in wires])
             output, routed = _apply_mps_one_site(sites, gates)
-            for wire, site in zip(wires, output.split(1), strict=True):
-                mps.tensors[wire] = site
+            for wire, site in zip(wires, output.unbind(0), strict=True):
+                mps.tensors[wire] = site.unsqueeze(0)
             mps.triton_one_site_regions += int(routed)
             mps.spatial_one_site_bucket_count += 1
             mps.spatial_one_site_bucketed_gate_count += len(chunk)
