@@ -69,9 +69,7 @@ def apply_rank_boundary_gate(
 def global_mps_tensor_bytes(state: RankOwnedMPSState) -> tuple[int, ...]:
     """Collect the current per-site tensor footprint on every rank."""
     reference = next(iter(state.local_tensors.values()))
-    sizes = torch.zeros(
-        (state.n_qubits,), dtype=torch.int64, device=reference.device
-    )
+    sizes = torch.zeros((state.n_qubits,), dtype=torch.int64, device=reference.device)
     one = torch.ones((), dtype=torch.int64, device=reference.device)
     for qubit, tensor in state.local_tensors.items():
         sizes[qubit] = one * _tensor_nbytes(tensor)
@@ -145,9 +143,7 @@ def _mps_migration_rank_work(
     return tuple(work)
 
 
-def _add_rank_work(
-    left: tuple[int, ...], right: tuple[int, ...]
-) -> tuple[int, ...]:
+def _add_rank_work(left: tuple[int, ...], right: tuple[int, ...]) -> tuple[int, ...]:
     return tuple(before + delta for before, delta in zip(left, right, strict=True))
 
 
@@ -171,11 +167,7 @@ def _plan_mps_rebalance(
     and boundary work over the whole remaining circuit, adds the migration
     work, and chooses the checkpoint that minimizes the largest rank total.
     """
-    if (
-        world_size <= 1
-        or cutoff != 0
-        or threshold == float("inf")
-    ):
+    if world_size <= 1 or cutoff != 0 or threshold == float("inf"):
         return None
     bonds = [
         min(int(wire) for wire in instruction.wires)
@@ -224,14 +216,10 @@ def _plan_mps_rebalance(
     for gate_index in range(1, len(gate_site_bytes)):
         site_bytes = gate_site_bytes[gate_index - 1]
         rank_bytes = tuple(
-            sum(site_bytes[site] for site in owned)
-            for owned in initial_ownership
+            sum(site_bytes[site] for site in owned) for owned in initial_ownership
         )
         positive = [value for value in rank_bytes if value > 0]
-        if (
-            not positive
-            or max(positive) / min(positive) < threshold
-        ):
+        if not positive or max(positive) / min(positive) < threshold:
             continue
         candidate = _weighted_ownership(site_bytes, world_size)
         if candidate == initial_ownership:
