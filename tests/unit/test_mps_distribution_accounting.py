@@ -23,10 +23,14 @@ import pytest
 import torch
 import torch.distributed as dist
 
+import flagquantum as fq
+import flagquantum.runtime.executors.mps.forward as mps_forward
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.executors.mps.canonicalization import (
     canonicalize_rank_owned_mps,
 )
 from flagquantum.runtime.executors.mps.distribution import (
+    _plan_mps_rebalance,
     global_mps_bond_dimensions,
     global_mps_tensor_bytes,
     rebalance_mps_if_needed,
@@ -142,6 +146,68 @@ def test_an_unbounded_threshold_does_not_rebalance(process_group: None) -> None:
 
     assert rebalance_mps_if_needed(state, float("inf")) == (False, 0, 0)
     assert state.ownership == before
+
+
+def _two_site_circuit(gate_count: int) -> fq.Circuit:
+    circuit = fq.Circuit(4)
+    for index in range(gate_count):
+        left = index % 3
+        circuit.rxx(left, left + 1, theta=0.01 * (index + 1))
+    return circuit
+
+
+def test_structural_plan_rebalances_skewed_two_site_work() -> None:
+    circuit = fq.Circuit(8)
+    for layer in range(8):
+        for left in range(layer % 2, 3, 2):
+            circuit.rxx(left, left + 1, theta=0.01 * (layer + left + 1))
+    ir = ensure_circuit_ir(circuit)
+
+    planned = _plan_mps_rebalance(
+        ir.instructions,
+        n_qubits=8,
+        world_size=4,
+        batch_size=1,
+        element_size=8,
+        max_bond=16,
+        cutoff=0.0,
+        threshold=1.5,
+    )
+
+    assert planned is not None
+    gate_index, ownership = planned
+    assert 1 <= gate_index < 16
+    assert tuple(site for shard in ownership for site in shard) == tuple(range(8))
+    assert all(ownership)
+
+
+def test_structural_plan_refuses_data_dependent_cutoff() -> None:
+    ir = ensure_circuit_ir(_two_site_circuit(4))
+
+    assert (
+        _plan_mps_rebalance(
+            ir.instructions,
+            n_qubits=4,
+            world_size=2,
+            batch_size=1,
+            element_size=8,
+            max_bond=4,
+            cutoff=1e-12,
+            threshold=1.5,
+        )
+        is None
+    )
+
+
+def test_untruncated_execution_avoids_runtime_rebalance_probes(
+    process_group: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail_probe(*args: object, **kwargs: object) -> tuple[bool, int, int]:
+        raise AssertionError("untruncated execution must use its structural plan")
+
+    monkeypatch.setattr(mps_forward, "rebalance_mps_if_needed", fail_probe)
+
+    mps_forward.execute_torch_distributed_mps_forward(_two_site_circuit(6))
 
 
 def test_canonicalization_reports_each_counter_in_its_own_column(
