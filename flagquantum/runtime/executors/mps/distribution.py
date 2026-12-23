@@ -136,7 +136,7 @@ def _mps_migration_rank_work(
     old_owners = _mps_owner_lookup(old, len(site_bytes))
     new_owners = _mps_owner_lookup(new, len(site_bytes))
     work = [0] * len(old)
-    for qubit, (source, target) in enumerate(zip(old_owners, new_owners)):
+    for qubit, (source, target) in enumerate(zip(old_owners, new_owners, strict=True)):
         if source == target:
             continue
         transfer_work = byte_cost * int(site_bytes[qubit])
@@ -148,7 +148,7 @@ def _mps_migration_rank_work(
 def _add_rank_work(
     left: tuple[int, ...], right: tuple[int, ...]
 ) -> tuple[int, ...]:
-    return tuple(before + delta for before, delta in zip(left, right))
+    return tuple(before + delta for before, delta in zip(left, right, strict=True))
 
 
 def _plan_mps_rebalance(
@@ -213,7 +213,7 @@ def _plan_mps_rebalance(
 
     initial_gate_work = tuple(
         _mps_gate_rank_work(initial_ownership, bond, sizes)
-        for bond, sizes in zip(gate_bonds, gate_site_bytes)
+        for bond, sizes in zip(gate_bonds, gate_site_bytes, strict=True)
     )
     zero_work = tuple(0 for _ in range(world_size))
     prefix: list[tuple[int, ...]] = [zero_work]
