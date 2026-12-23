@@ -86,6 +86,8 @@ def _write(
     indirect: tl.constexpr = False,
     packed: tl.constexpr = False,
     fp64: tl.constexpr = False,
+    row_major: tl.constexpr = False,
+    streaming: tl.constexpr = False,
 ) -> None:
     if indirect:
         if packed:
@@ -94,8 +96,17 @@ def _write(
             out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.float64))
         else:
             out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.float32))
-    row = tl.program_id(0) * 32 + tl.arange(0, 32)
-    col = tl.program_id(1) * 64 + tl.arange(0, 64)
+    rows: tl.constexpr = 32
+    if row_major:
+        # Keep adjacent output tiles on neighboring rows so the full graph
+        # writes each rank-local shard in address order.
+        pid = tl.program_id(0)
+        col_tiles: tl.constexpr = n // (64 * world)
+        row = pid // col_tiles * rows + tl.arange(0, rows)
+        col = pid % col_tiles * 64 + tl.arange(0, 64)
+    else:
+        row = tl.program_id(0) * rows + tl.arange(0, rows)
+        col = tl.program_id(1) * 64 + tl.arange(0, 64)
     if fp64:
         value = tl.zeros((32, 64), tl.float64)
         for k in tl.static_range(paths):
@@ -104,21 +115,32 @@ def _write(
             value = tl.fma(a[:, None], b[None, :], value)
     else:
         k = tl.arange(0, 16)
-        a = tl.load(
-            x_ptr + row[:, None] + k[None, :] * m,
-            mask=k[None, :] < paths,
-            other=0.0,
-        )
-        b = tl.load(
-            y_ptr + k[:, None] * n + col[None, :] * world + rank,
-            mask=k[:, None] < paths,
-            other=0.0,
-        )
+        if paths == 16:
+            a = tl.load(x_ptr + row[:, None] + k[None, :] * m)
+            b = tl.load(y_ptr + k[:, None] * n + col[None, :] * world + rank)
+        else:
+            a = tl.load(
+                x_ptr + row[:, None] + k[None, :] * m,
+                mask=k[None, :] < paths,
+                other=0.0,
+            )
+            b = tl.load(
+                y_ptr + k[:, None] * n + col[None, :] * world + rank,
+                mask=k[:, None] < paths,
+                other=0.0,
+            )
         value = tl.dot(a, b, input_precision="ieee")
     offset = row[:, None] * (n // world) + col[None, :]
     if packed:
         bits = value.to(tl.uint32, bitcast=True).to(tl.uint64)
-        tl.store(out_ptr + offset, bits.to(tl.int64, bitcast=True))
+        if streaming:
+            tl.store(
+                out_ptr + offset,
+                bits.to(tl.int64, bitcast=True),
+                cache_modifier=".cs",
+            )
+        else:
+            tl.store(out_ptr + offset, bits.to(tl.int64, bitcast=True))
     elif fp64:
         tl.store(out_ptr + offset * 2, value)
         tl.store(out_ptr + offset * 2 + 1, 0.0)
@@ -539,19 +561,43 @@ def write_product(
                 if fp64 or not compact
                 else state.view(torch.int64)
             )
-        _write[grid](
-            storage,
-            y,
-            out,
-            rank,
-            m,
-            n,
-            world,
-            paths,
-            slot is not None,
-            compact and not fp64,
-            fp64=fp64,
-        )
+        if (
+            vector
+            and paths == 16
+            and compact
+            and not fp64
+            and m % 32 == 0
+            and n % 64 == 0
+        ):
+            _write[(m * n // (32 * 64),)](
+                storage,
+                y,
+                out,
+                rank,
+                m,
+                n,
+                world,
+                paths,
+                slot is not None,
+                True,
+                row_major=True,
+                streaming=streaming,
+                num_warps=4,
+            )
+        else:
+            _write[grid](
+                storage,
+                y,
+                out,
+                rank,
+                m,
+                n,
+                world,
+                paths,
+                slot is not None,
+                compact and not fp64,
+                fp64=fp64,
+            )
 
 
 def _local_product(

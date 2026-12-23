@@ -181,7 +181,7 @@ class ResidentCutExecutor:
     cache_destinations captures four additional graphs for recurring allocation
     addresses. Each replay still requires a newly allocated live destination.
     wide_rotations widens the high-bit pass for long right factors.
-    streaming_store requests streaming writes for compact four-path local products.
+    streaming_store requests streaming writes for compact local products.
     origin_workspace keeps paired local scratch on the guarded replay stream.
     bind_reserved prebinds the guarded overlap_context launch for the current stream.
     overlap_context permits private, reserved graph launches before checking
