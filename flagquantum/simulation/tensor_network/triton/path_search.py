@@ -71,7 +71,7 @@ def prewarm_binary_search(
     if (
         len(path) < 2
         or not _parallel_search_available()
-        or BINARY_SEARCH_WORKERS > first_batch
+        or first_batch < BINARY_SEARCH_WORKERS
     ):
         return False
     masks = _binary_masks(plan)

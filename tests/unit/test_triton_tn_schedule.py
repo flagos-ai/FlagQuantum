@@ -1167,21 +1167,12 @@ def test_tree_refinement_matches_independent_reference(write_weight: int) -> Non
             )
 
 
-def test_optimal_suffix_pairs_and_snapshot_match_reference() -> None:
+def test_optimal_suffix_matches_reference_snapshots() -> None:
     from flagquantum.simulation.tensor_network.triton.tail import (
         _cost,
         _optimal_suffix,
-        _subset_pairs,
-        _subset_splits,
     )
 
-    for size in range(1, 7):
-        splits = _subset_splits(size)
-        pairs = _subset_pairs(size)
-        assert pairs == tuple(
-            tuple((a, subset ^ a) for a in splits[subset])
-            for subset in range(1 << size)
-        )
     cases = [
         (
             (1009, 96, 512, 257, 158),
@@ -1208,61 +1199,83 @@ def test_optimal_suffix_pairs_and_snapshot_match_reference() -> None:
         assert after[0] + after[1] < before[0] + before[1]
 
 
-def test_optimal_suffix_caches_complete_pairs_under_small_peak() -> None:
+def test_optimal_suffix_vectorized_matches_reference_on_random_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from random import Random
+
     from flagquantum.simulation.tensor_network.triton.tail import (
-        _SUBSET_PAIRS_CACHE,
+        _cost,
         _optimal_suffix,
-        _subset_splits,
+        _optimal_suffix_python,
     )
 
-    live = (98, 10632, 12556, 6, 1024, 4608, 16, 1088, 176, 1, 2561)
-    small_peak_path = (
-        (4, 7),
-        (0, 9),
-        (2, 8),
-        (3, 4),
-        (3, 4),
-        (2, 5),
-        (2, 3),
-        (0, 1),
-        (0, 2),
-        (0, 1),
-    )
-    large_peak_path = (
-        (6, 9),
-        (0, 6),
-        (3, 8),
-        (3, 5),
-        (4, 6),
-        (3, 4),
-        (3, 4),
-        (1, 2),
-        (0, 2),
-        (0, 1),
-    )
-    size = len(live)
-    total = 1 << size
-    masks = [0] * total
-    for subset in range(1, total):
-        bit = subset & -subset
-        masks[subset] = masks[subset ^ bit] ^ live[bit.bit_length() - 1]
+    rng = Random(20261225)
+    from flagquantum.simulation.tensor_network.triton import tail
 
-    _SUBSET_PAIRS_CACHE.clear()
     try:
-        _optimal_suffix(small_peak_path, list(live))
-        assert any(
-            subset & (subset - 1) != 0 and (1 << masks[subset].bit_count()) > 16
-            for subset in range(1, total)
-        )
-        splits = _subset_splits(size)
-        cached = _SUBSET_PAIRS_CACHE[size]
-        assert cached == tuple(
-            tuple((a, subset ^ a) for a in splits[subset]) for subset in range(total)
-        )
-
-        cached_result = _optimal_suffix(large_peak_path, list(live))
-        _SUBSET_PAIRS_CACHE.clear()
-        fresh_result = _optimal_suffix(large_peak_path, list(live))
-        assert cached_result == fresh_result
+        for window in range(1, 9):
+            monkeypatch.setattr(tail, "TAIL_DP_WINDOW", window)
+            for _ in range(30):
+                node_count = rng.randint(2, 10)
+                masks = [0] * node_count
+                for bit in range(rng.randint(node_count - 1, 2 * node_count + 2)):
+                    left, right = rng.sample(range(node_count), 2)
+                    masks[left] ^= 1 << bit
+                    masks[right] ^= 1 << bit
+                active = list(range(node_count))
+                path: list[tuple[int, int]] = []
+                for _ in range(node_count - 1):
+                    left, right = sorted(rng.sample(range(len(active)), 2))
+                    path.append((left, right))
+                    active.pop(right)
+                    active.pop(left)
+                    active.append(-1)
+                frozen_path = tuple(path)
+                expected = _optimal_suffix_python(frozen_path, masks.copy())
+                actual = _optimal_suffix(frozen_path, masks.copy())
+                assert actual == expected
+                assert _cost(masks, actual)[2] <= _cost(masks, frozen_path)[2]
     finally:
-        _SUBSET_PAIRS_CACHE.clear()
+        tail.TAIL_DP_WINDOW = 11
+
+
+def test_optimal_suffix_vectorized_preserves_tied_edge_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import tail
+
+    monkeypatch.setattr(tail, "TAIL_DP_WINDOW", 6)
+    masks = [3, 3, 12, 12, 48, 48]
+    path = ((0, 1), (0, 1), (0, 1), (0, 1), (0, 1))
+    actual = tail._optimal_suffix(path, masks.copy())
+    assert actual == tail._optimal_suffix_python(path, masks.copy())
+
+
+def test_optimal_suffix_large_integer_cost_uses_reference_fallback() -> None:
+    from flagquantum.simulation.tensor_network.triton.tail import (
+        _optimal_suffix,
+        _optimal_suffix_python,
+    )
+
+    masks = [1 << 100, 1 << 100]
+    path = ((0, 1),)
+    assert _optimal_suffix(path, masks.copy()) == _optimal_suffix_python(
+        path, masks.copy()
+    )
+
+
+def test_suffix_layers_cache_is_bounded() -> None:
+    from flagquantum.simulation.tensor_network.triton.tail import _suffix_layers
+
+    _suffix_layers.cache_clear()
+    try:
+        layers = _suffix_layers(5)
+        assert len(layers) == 4
+        assert _suffix_layers(5) is layers
+        cache = _suffix_layers.cache_info()
+        assert cache.maxsize == 4
+        assert cache.hits == 1
+        assert cache.misses == 1
+    finally:
+        _suffix_layers.cache_clear()

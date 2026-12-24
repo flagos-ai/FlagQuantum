@@ -3,18 +3,30 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from math import comb
 from random import Random
 
+import numpy as np
 import torch
+from numpy.typing import NDArray
 
 from ..models import TensorNetworkContractionPlan
 
 Path = tuple[tuple[int, int], ...]
+SuffixLayer = tuple[
+    NDArray[np.uint32],
+    NDArray[np.uint32],
+    NDArray[np.uint32],
+    NDArray[np.int64],
+    NDArray[np.uint32],
+]
 
 # Exhaustive suffix DP grows as 3**window. Replay across random, brickwall and
 # grid networks retains the useful improvements at 11 nodes while cutting the
 # transition count to roughly one third of the previous 12-node window.
 TAIL_DP_WINDOW = 11
+_NUMPY_SUFFIX_MAX_SIZE = 16
+_INT64_MAX = (1 << 63) - 1
 
 
 def select_tail(plan: TensorNetworkContractionPlan, path: Path) -> tuple[Path, str]:
@@ -92,87 +104,196 @@ def _select_dp_masks(path: Path, masks: tuple[int, ...]) -> tuple[Path, str]:
     return baseline, strategy
 
 
-def _optimal_suffix(path: Path, live: list[int]) -> Path:
+@lru_cache(maxsize=4)
+def _suffix_layers(size: int) -> tuple[SuffixLayer, ...]:
+    """Cache vectorized split indices grouped by parent cardinality."""
+    total = 1 << size
+    cardinality = np.fromiter(
+        (int(value).bit_count() for value in range(total)),
+        dtype=np.uint8,
+        count=total,
+    )
+    axes = np.arange(size, dtype=np.uint32)
+    layers: list[SuffixLayer] = []
+    for count in range(2, size + 1):
+        parents = np.flatnonzero(cardinality == count).astype(np.uint32)
+        dense_full = (1 << count) - 1
+        dense_left = []
+        first = (dense_full - 1) & dense_full
+        half = dense_full >> 1
+        while first > half:
+            dense_left.append(first)
+            first = (first - 1) & dense_full
+        dense = np.asarray(dense_left, dtype=np.uint32)
+        _, columns = np.nonzero((parents[:, None] >> axes) & 1)
+        positions = columns.reshape(-1, count).astype(np.uint32)
+        expanded = np.zeros((parents.size, dense.size), dtype=np.uint32)
+        for axis in range(count):
+            flags = (dense >> axis) & 1
+            expanded |= flags[None, :] << positions[:, axis][:, None]
+        left = expanded.reshape(-1)
+        parent = np.repeat(parents, dense.size)
+        right = parent ^ left
+        offsets = np.arange(0, parent.size, dense.size, dtype=np.int64)
+        layers.append((left, right, parent, offsets, parents))
+    return tuple(layers)
+
+
+def _suffix_bounds(path: Path, live: list[int]) -> tuple[int, list[int], int, int]:
+    """Apply the greedy prefix and measure the incumbent tail budgets."""
     cut = max(0, len(live) - TAIL_DP_WINDOW)
+    masks = live.copy()
     for i, j in path[:cut]:
-        merged = live[i] ^ live[j]
-        live.pop(max(i, j))
-        live.pop(min(i, j))
-        live.append(merged)
-    # Prohibit an increase in the original peak intermediate size.
-    original = live.copy()
+        masks.append(masks.pop(max(i, j)) ^ masks.pop(min(i, j)))
+    original = masks.copy()
     peak = cost = 0
     for i, j in path[cut:]:
         a, b = original[i], original[j]
         size = 1 << (a ^ b).bit_count()
         peak = max(peak, size)
         cost += (1 << (a | b).bit_count()) + size
+        merged = a ^ b
         original.pop(max(i, j))
         original.pop(min(i, j))
-        original.append(a ^ b)
+        original.append(merged)
+    return cut, masks, peak, cost
 
-    total = 1 << len(live)
-    masks = [0] * total
-    popcounts = [0] * total
-    scores = [cost + 1] * total
-    split = [0] * total
-    pair_count = len(live)
-    subset_pairs = _SUBSET_PAIRS_CACHE.get(pair_count)
-    build_subset_pairs = subset_pairs is None
-    pair_rows: list[tuple[tuple[int, int], ...]] | None = None
-    if build_subset_pairs:
-        pair_rows = [()] * total
-    powers = [
-        1 << width for width in range(max(mask.bit_length() for mask in live) + 1)
-    ]
+
+def _optimal_suffix(path: Path, live: list[int]) -> Path:
+    """Return the exact suffix path through vectorized subset DP.
+
+    Split relaxations are evaluated in layers by parent cardinality. Packing
+    each candidate with its split index preserves the original edge order for
+    tied costs. Inputs whose costs or subset indices do not fit vectorized
+    integer arithmetic use the reference Python implementation.
+    """
+    cut, masks, peak, cost = _suffix_bounds(path, live)
+    size = len(masks)
+    if size < 2:
+        return path
+
+    all_axes = 0
+    for mask in masks:
+        all_axes |= mask
+    axis_count = all_axes.bit_count()
+    sentinel = cost + 1
+    max_layer_edges = max(
+        comb(size, count) * ((1 << (count - 1)) - 1) for count in range(2, size + 1)
+    )
+    shift = max(1, (max_layer_edges - 1).bit_length())
+    child_edge_mask = (1 << shift) - 1
+    max_power = 1 << axis_count
+    candidate_limit = 2 * sentinel + 2 * max_power
+    packed_limit = (sentinel << shift) | child_edge_mask
+    if (
+        size > _NUMPY_SUFFIX_MAX_SIZE
+        or candidate_limit > _INT64_MAX
+        or packed_limit > _INT64_MAX
+    ):
+        return _optimal_suffix_python(path, live)
+
+    total = 1 << size
+    subset_masks = [0] * total
+    subset_populations = [0] * total
     for subset in range(1, total):
         bit = subset & -subset
         previous = subset ^ bit
-        mask = masks[previous] ^ live[bit.bit_length() - 1]
-        masks[subset] = mask
+        mask = subset_masks[previous] ^ masks[bit.bit_length() - 1]
+        subset_masks[subset] = mask
+        subset_populations[subset] = mask.bit_count()
+
+    powers = np.asarray(
+        [1 << width for width in range(axis_count + 1)],
+        dtype=np.int64,
+    )
+    populations = np.asarray(subset_populations, dtype=np.int64)
+    scores = np.full(total, sentinel, dtype=np.int64)
+    scores[0] = 0
+    for index in range(size):
+        scores[1 << index] = 0
+    split = np.zeros(total, dtype=np.uint32)
+    for left, right, parent, offsets, parent_ids in _suffix_layers(size):
+        width = (populations[left] + populations[right] + populations[parent]) >> 1
+        candidates = np.minimum(
+            scores[left] + scores[right] + powers[width] + powers[populations[parent]],
+            sentinel,
+        )
+        edge_ids = np.arange(left.size, dtype=np.int64)
+        packed = (candidates << shift) | edge_ids
+        minimum = np.minimum.reduceat(packed, offsets)
+        improved = (minimum >> shift) < sentinel
+        improved &= powers[populations[parent_ids]] <= peak
+        if np.any(improved):
+            selected = parent_ids[improved]
+            scores[selected] = minimum[improved] >> shift
+            selected_edges = minimum[improved] & child_edge_mask
+            split[selected] = left[selected_edges]
+    if int(scores[-1]) >= cost:
+        return path
+
+    active = [1 << i for i in range(len(masks))]
+    result = list(path[:cut])
+    split_list = split.tolist()
+
+    def emit(subset: int) -> None:
+        a = split_list[subset]
+        if not a:
+            return
+        b = subset ^ a
+        emit(a)
+        emit(b)
+        i, j = active.index(a), active.index(b)
+        result.append((i, j))
+        active.remove(a)
+        active.remove(b)
+        active.append(subset)
+
+    emit(total - 1)
+    return tuple(result)
+
+
+def _optimal_suffix_python(path: Path, live: list[int]) -> Path:
+    """Reference suffix DP using Python integers for fallback cost ranges."""
+    cut, masks, peak, cost = _suffix_bounds(path, live)
+    total = 1 << len(masks)
+    subset_masks = [0] * total
+    populations = [0] * total
+    powers = [
+        1 << width for width in range(max(mask.bit_length() for mask in masks) + 1)
+    ]
+    sentinel = cost + 1
+    scores = [sentinel] * total
+    split = [0] * total
+    scores[0] = 0
+    for index in range(len(masks)):
+        scores[1 << index] = 0
+    for subset in range(1, total):
+        bit = subset & -subset
+        previous = subset ^ bit
+        mask = subset_masks[previous] ^ masks[bit.bit_length() - 1]
+        subset_masks[subset] = mask
         count = mask.bit_count()
-        popcounts[subset] = count
-        if previous == 0:
-            scores[subset] = 0
+        populations[subset] = count
+        if previous == 0 or powers[count] > peak:
             continue
-        if pair_rows is not None:
-            # Cache every split even when the peak bound skips evaluating this
-            # subset so a later call with a higher peak sees the full table.
-            first = (subset - 1) & subset
-            half = subset >> 1
-            current_pairs = []
-            while first > half:
-                current_pairs.append((first, subset ^ first))
-                first = (first - 1) & subset
-            pair_rows[subset] = tuple(current_pairs)
         size = powers[count]
-        if size > peak:
-            continue
-        # Enumerate each unordered split once.
-        bound = cost + 1 - size
-        if pair_rows is not None:
-            row = pair_rows[subset]
-        else:
-            assert subset_pairs is not None
-            row = subset_pairs[subset]
-        for a, b in row:
-            partial = scores[a] + scores[b]
+        bound = sentinel - size
+        first = (subset - 1) & subset
+        half = subset >> 1
+        while first > half:
+            partial = scores[first] + scores[subset ^ first]
             if partial < bound:
-                # The children are disjoint, so their union population follows
-                # from the three cached subset populations without rebuilding
-                # the union mask in the innermost transition loop.
-                width = (popcounts[a] + popcounts[b] + count) >> 1
+                width = (populations[first] + populations[subset ^ first] + count) >> 1
                 candidate = partial + powers[width]
                 if candidate < bound:
                     bound = candidate
-                    split[subset] = a
+                    split[subset] = first
+            first = (first - 1) & subset
         scores[subset] = bound + size
-    if build_subset_pairs:
-        assert pair_rows is not None
-        _cache_subset_pairs(pair_count, tuple(pair_rows))
     if scores[-1] >= cost:
         return path
-    active = [1 << i for i in range(len(live))]
+
+    active = [1 << i for i in range(len(masks))]
     result = list(path[:cut])
 
     def emit(subset: int) -> None:
@@ -190,65 +311,6 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
 
     emit(total - 1)
     return tuple(result)
-
-
-@lru_cache(maxsize=4)
-def _subset_splits(size: int) -> tuple[tuple[int, ...], ...]:
-    """Cache the ordered bipartitions used by suffix DP for a fixed arity."""
-    total = 1 << size
-    splits: list[tuple[int, ...]] = [()] * total
-    for subset in range(1, total):
-        if subset & (subset - 1) == 0:
-            continue
-        half = subset // 2
-        first = (subset - 1) & subset
-        ordered = []
-        while first > half:
-            ordered.append(first)
-            first = (first - 1) & subset
-        splits[subset] = tuple(ordered)
-    return tuple(splits)
-
-
-_SUBSET_PAIRS_CACHE: dict[int, tuple[tuple[tuple[int, int], ...], ...]] = {}
-
-
-def _cache_subset_pairs(
-    size: int, pairs: tuple[tuple[tuple[int, int], ...], ...]
-) -> None:
-    """Store split pairs with the same four-entry LRU bound as before."""
-    _SUBSET_PAIRS_CACHE.pop(size, None)
-    _SUBSET_PAIRS_CACHE[size] = pairs
-    while len(_SUBSET_PAIRS_CACHE) > 4:
-        _SUBSET_PAIRS_CACHE.pop(next(iter(_SUBSET_PAIRS_CACHE)))
-
-
-def _subset_pairs(size: int) -> tuple[tuple[tuple[int, int], ...], ...]:
-    """Cache split pairs so the inner DP loop avoids an XOR per transition."""
-    cached = _SUBSET_PAIRS_CACHE.pop(size, None)
-    if cached is not None:
-        _SUBSET_PAIRS_CACHE[size] = cached
-        return cached
-    total = 1 << size
-    pairs: list[tuple[tuple[int, int], ...]] = [()] * total
-    for subset in range(1, total):
-        first = (subset - 1) & subset
-        half = subset >> 1
-        row: list[tuple[int, int]] = []
-        while first > half:
-            row.append((first, subset ^ first))
-            first = (first - 1) & subset
-        pairs[subset] = tuple(row)
-    result = tuple(pairs)
-    _cache_subset_pairs(size, result)
-    return result
-
-
-def _clear_subset_pairs() -> None:
-    _SUBSET_PAIRS_CACHE.clear()
-
-
-_subset_pairs.cache_clear = _clear_subset_pairs  # type: ignore[attr-defined]
 
 
 def _cost(live: list[int], path: Path) -> tuple[int, int, int]:
