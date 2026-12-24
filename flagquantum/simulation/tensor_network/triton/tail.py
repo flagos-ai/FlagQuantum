@@ -16,9 +16,9 @@ Path = tuple[tuple[int, int], ...]
 SuffixLayer = tuple[
     NDArray[np.uint32],
     NDArray[np.uint32],
-    NDArray[np.uint32],
     NDArray[np.int64],
     NDArray[np.uint32],
+    NDArray[np.int64],
 ]
 
 # Exhaustive suffix DP grows as 3**window. Replay across random, brickwall and
@@ -134,9 +134,41 @@ def _suffix_layers(size: int) -> tuple[SuffixLayer, ...]:
         left = expanded.reshape(-1)
         parent = np.repeat(parents, dense.size)
         right = parent ^ left
-        offsets = np.arange(0, parent.size, dense.size, dtype=np.int64)
-        layers.append((left, right, parent, offsets, parents))
+        offsets = np.arange(0, left.size, dense.size, dtype=np.int64)
+        edge_ids = np.arange(left.size, dtype=np.int64)
+        layers.append((left, right, offsets, parents, edge_ids))
     return tuple(layers)
+
+
+def _subset_populations(masks: list[int], total: int) -> NDArray[np.int64]:
+    """Count set axes for every subset after compacting sparse label bits."""
+    all_axes = 0
+    for mask in masks:
+        all_axes |= mask
+    bit_indices: dict[int, int] = {}
+    remaining = all_axes
+    while remaining:
+        low = remaining & -remaining
+        bit_indices[low] = len(bit_indices)
+        remaining ^= low
+
+    compact = np.zeros(1, dtype=np.uint64)
+    for mask in masks:
+        dense = 0
+        remaining = mask
+        while remaining:
+            low = remaining & -remaining
+            dense |= 1 << bit_indices[low]
+            remaining ^= low
+        compact = np.concatenate((compact, compact ^ np.uint64(dense)))
+    count = getattr(np, "bitwise_count", None)
+    if count is not None:
+        return count(compact).astype(np.int64, copy=False)
+    return np.fromiter(
+        (int(value).bit_count() for value in compact.tolist()),
+        dtype=np.int64,
+        count=total,
+    )
 
 
 def _suffix_bounds(path: Path, live: list[int]) -> tuple[int, list[int], int, int]:
@@ -193,41 +225,54 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
         return _optimal_suffix_python(path, live)
 
     total = 1 << size
-    subset_masks = [0] * total
-    subset_populations = [0] * total
-    for subset in range(1, total):
-        bit = subset & -subset
-        previous = subset ^ bit
-        mask = subset_masks[previous] ^ masks[bit.bit_length() - 1]
-        subset_masks[subset] = mask
-        subset_populations[subset] = mask.bit_count()
-
-    powers = np.asarray(
-        [1 << width for width in range(axis_count + 1)],
-        dtype=np.int64,
-    )
-    populations = np.asarray(subset_populations, dtype=np.int64)
+    populations = _subset_populations(masks, total)
+    self_cost = np.left_shift(np.int64(1), populations)
     scores = np.full(total, sentinel, dtype=np.int64)
     scores[0] = 0
     for index in range(size):
         scores[1 << index] = 0
     split = np.zeros(total, dtype=np.uint32)
-    for left, right, parent, offsets, parent_ids in _suffix_layers(size):
-        width = (populations[left] + populations[right] + populations[parent]) >> 1
-        candidates = np.minimum(
-            scores[left] + scores[right] + powers[width] + powers[populations[parent]],
-            sentinel,
-        )
-        edge_ids = np.arange(left.size, dtype=np.int64)
-        packed = (candidates << shift) | edge_ids
-        minimum = np.minimum.reduceat(packed, offsets)
-        improved = (minimum >> shift) < sentinel
-        improved &= powers[populations[parent_ids]] <= peak
+    for left, right, offsets, parent_ids, edge_ids in _suffix_layers(size):
+        group = left.size // parent_ids.size
+        allowed = self_cost[parent_ids] <= peak
+        allowed_count = int(np.count_nonzero(allowed))
+        if allowed_count == 0:
+            continue
+        if allowed_count == parent_ids.size:
+            selected_left = left
+            selected_right = right
+            selected_parents = parent_ids
+            packed_edges = edge_ids
+            selected_offsets = offsets
+        else:
+            selected_left = left.reshape(-1, group)[allowed].reshape(-1)
+            selected_right = right.reshape(-1, group)[allowed].reshape(-1)
+            selected_parents = parent_ids[allowed]
+            packed_edges = np.arange(selected_left.size, dtype=np.int64)
+            selected_offsets = np.arange(
+                0, selected_left.size, group, dtype=np.int64
+            )
+
+        widths = (
+            populations[selected_left] + populations[selected_right]
+        ).reshape(-1, group)
+        widths += populations[selected_parents][:, None]
+        widths >>= 1
+        partial = (
+            scores[selected_left] + scores[selected_right]
+        ).reshape(-1, group) + np.left_shift(np.int64(1), widths)
+        partial = partial.reshape(-1)
+        np.minimum(partial, sentinel, out=partial)
+        np.left_shift(partial, shift, out=partial)
+        np.bitwise_or(partial, packed_edges, out=partial)
+        minimum = np.minimum.reduceat(partial, selected_offsets)
+        candidates = (minimum >> shift) + self_cost[selected_parents]
+        improved = candidates < sentinel
         if np.any(improved):
-            selected = parent_ids[improved]
-            scores[selected] = minimum[improved] >> shift
-            selected_edges = minimum[improved] & child_edge_mask
-            split[selected] = left[selected_edges]
+            selected = selected_parents[improved]
+            scores[selected] = candidates[improved]
+            chosen_edges = minimum[improved] & child_edge_mask
+            split[selected] = selected_left[chosen_edges]
     if int(scores[-1]) >= cost:
         return path
 

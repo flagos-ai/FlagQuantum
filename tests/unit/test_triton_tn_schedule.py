@@ -1252,6 +1252,43 @@ def test_optimal_suffix_vectorized_preserves_tied_edge_order(
     assert actual == tail._optimal_suffix_python(path, masks.copy())
 
 
+def test_optimal_suffix_peak_pruning_matches_reference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import tail
+
+    monkeypatch.setattr(tail, "TAIL_DP_WINDOW", 8)
+    cases = (
+        (
+            (0xF0F, 0x0FF, 0x333, 0x555, 0xAAA, 0xCCC),
+            ((0, 1), (0, 2), (0, 1), (0, 1), (0, 1)),
+        ),
+        (
+            (1 << 90, 1 << 90, 1 << 95, 1 << 95, 1 << 100, 1 << 100),
+            ((2, 3), (0, 2), (0, 1), (0, 1), (0, 1)),
+        ),
+    )
+    for masks, path in cases:
+        expected = tail._optimal_suffix_python(path, list(masks))
+        actual = tail._optimal_suffix(path, list(masks))
+        assert actual == expected
+        assert tail._cost(list(masks), actual)[2] <= tail._cost(
+            list(masks), path
+        )[2]
+
+
+def test_optimal_suffix_populations_without_bitwise_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import tail
+
+    masks = [0xF0F, 0x0FF, 0x333, 0x555, 0xAAA, 0xCCC]
+    path = ((0, 1), (0, 2), (0, 1), (0, 1), (0, 1))
+    expected = tail._optimal_suffix(path, list(masks))
+    monkeypatch.setattr(tail.np, "bitwise_count", None)
+    assert tail._optimal_suffix(path, list(masks)) == expected
+
+
 def test_optimal_suffix_large_integer_cost_uses_reference_fallback() -> None:
     from flagquantum.simulation.tensor_network.triton.tail import (
         _optimal_suffix,
