@@ -26,6 +26,10 @@ HeapEntry = tuple[int, int, int, int, int]
 # of wall-clock jitter. H800 replay first showed a gain at W16, where the peak
 # intermediate contains 2**16 elements.
 BINARY_SEARCH_TRIALS = 64
+# Most searches either improve quickly or never replace the incumbent. Stop
+# after this many complete trials only when the incumbent still wins; an early
+# improvement always continues through the full deterministic budget.
+BINARY_SEARCH_EARLY_STOP_TRIALS = 24
 BINARY_SEARCH_POOL_SIZE = 4
 # Tree rotation makes a cheap quality estimate for every randomized seed. Only
 # the strongest estimates need the more expensive exact suffix DP.
@@ -87,50 +91,88 @@ def _search_cached(
     initial_state = _prepare_binary_search(masks)
     suffix_candidates: list[tuple[tuple[int, int, int, int], int, Path]] = []
 
-    for seed in range(BINARY_SEARCH_TRIALS):
-        if _randomized_binary_path is _DEFAULT_RANDOMIZED_BINARY_PATH:
-            raw, raw_cost = _randomized_binary_path_with_cost(
-                masks,
-                seed=seed,
-                pool_size=BINARY_SEARCH_POOL_SIZE,
-                initial_state=initial_state,
-            )
-        else:
-            raw = _randomized_binary_path(
-                masks,
-                seed=seed,
-                pool_size=BINARY_SEARCH_POOL_SIZE,
-                initial_state=initial_state,
-            )
-            raw_cost = _path_cost(masks, raw)
-        if raw_cost[2] >= MIN_ROTATION_PEAK_ELEMENTS:
-            if (
-                _refine_masks is _DEFAULT_REFINE_MASKS
-                and _path_cost is _DEFAULT_PATH_COST
-            ):
-                refined, _, refined_cost = _refine_masks_with_cost(
-                    masks, raw, raw_cost
+    start = 0
+    while start < BINARY_SEARCH_TRIALS:
+        stop = BINARY_SEARCH_TRIALS
+        if start == 0 and 0 < BINARY_SEARCH_EARLY_STOP_TRIALS < BINARY_SEARCH_TRIALS:
+            stop = BINARY_SEARCH_EARLY_STOP_TRIALS
+        for seed in range(start, stop):
+            if _randomized_binary_path is _DEFAULT_RANDOMIZED_BINARY_PATH:
+                raw, raw_cost = _randomized_binary_path_with_cost(
+                    masks,
+                    seed=seed,
+                    pool_size=BINARY_SEARCH_POOL_SIZE,
+                    initial_state=initial_state,
                 )
             else:
-                refined, _ = _refine_masks(masks, raw, raw_cost)
-                refined_cost = _path_cost(masks, refined)
-        else:
-            refined = raw
-            refined_cost = raw_cost
-        suffix_candidates.append((_search_rank(refined_cost), seed, raw))
+                raw = _randomized_binary_path(
+                    masks,
+                    seed=seed,
+                    pool_size=BINARY_SEARCH_POOL_SIZE,
+                    initial_state=initial_state,
+                )
+                raw_cost = _path_cost(masks, raw)
+            if raw_cost[2] >= MIN_ROTATION_PEAK_ELEMENTS:
+                if (
+                    _refine_masks is _DEFAULT_REFINE_MASKS
+                    and _path_cost is _DEFAULT_PATH_COST
+                ):
+                    refined, _, refined_cost = _refine_masks_with_cost(
+                        masks, raw, raw_cost
+                    )
+                else:
+                    refined, _ = _refine_masks(masks, raw, raw_cost)
+                    refined_cost = _path_cost(masks, refined)
+            else:
+                refined = raw
+                refined_cost = raw_cost
+            suffix_candidates.append((_search_rank(refined_cost), seed, raw))
 
-        if refined not in seen:
-            seen.add(refined)
-            if (
-                refined_cost[2] <= incumbent_cost[2]
-                and refined_cost[0] <= incumbent_cost[0]
-                and refined_cost[1] <= incumbent_cost[1]
-                and _search_rank(refined_cost) < _search_rank(raw_best_cost)
-            ):
-                raw_best = refined
-                raw_best_cost = refined_cost
+            if refined not in seen:
+                seen.add(refined)
+                if (
+                    refined_cost[2] <= incumbent_cost[2]
+                    and refined_cost[0] <= incumbent_cost[0]
+                    and refined_cost[1] <= incumbent_cost[1]
+                    and _search_rank(refined_cost) < _search_rank(raw_best_cost)
+                ):
+                    raw_best = refined
+                    raw_best_cost = refined_cost
 
+        if stop < BINARY_SEARCH_TRIALS and raw_best != incumbent:
+            # A raw-tree improvement already guarantees full-budget
+            # continuation, so its suffix ranking can wait for the final pass.
+            start = stop
+            continue
+        best, best_cost = _finish_binary_search(
+            masks,
+            incumbent,
+            incumbent_cost,
+            raw_best,
+            raw_best_cost,
+            seen,
+            suffix_candidates,
+        )
+        if best == incumbent or stop == BINARY_SEARCH_TRIALS:
+            return best, best != incumbent
+        start = stop
+    return incumbent, False
+
+
+def _finish_binary_search(
+    masks: tuple[int, ...],
+    incumbent: Path,
+    incumbent_cost: tuple[int, int, int],
+    raw_best: Path,
+    raw_best_cost: tuple[int, int, int],
+    raw_seen: set[Path],
+    suffix_candidates: list[tuple[tuple[int, int, int, int], int, Path]],
+) -> tuple[Path, tuple[int, int, int]]:
+    """Rank and refine candidates accumulated by the deterministic trials."""
     suffix_candidates.sort()
+    best = incumbent
+    best_cost = incumbent_cost
+    seen = set(raw_seen)
     # Reuse the bounded suffix DP without paying for the incumbent-only
     # multistart portfolio or repeating suffix DP for every randomized seed.
     for _, _, raw in suffix_candidates[:BINARY_SEARCH_SUFFIX_CANDIDATES]:
@@ -164,7 +206,7 @@ def _search_cached(
     if _search_rank(raw_best_cost) < _search_rank(best_cost):
         best = raw_best
         best_cost = raw_best_cost
-    return best, best != incumbent
+    return best, best_cost
 
 
 def _search_rank(cost: tuple[int, int, int]) -> tuple[int, int, int, int]:
@@ -222,9 +264,7 @@ def _prepare_binary_search(masks: tuple[int, ...]) -> _BinarySearchState:
             left, right = sorted((new_id, other))
             heapq.heappush(heap, (-common, output, union, left, right))
 
-    powers = tuple(
-        1 << index for index in range(max(max_bits, 2 * n - 1) + 1)
-    )
+    powers = tuple(1 << index for index in range(max(max_bits, 2 * n - 1) + 1))
     node_bits = powers[: 2 * n - 1]
     return _BinarySearchState(
         tuple(owner0),

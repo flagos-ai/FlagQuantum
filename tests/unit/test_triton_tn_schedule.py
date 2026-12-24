@@ -618,6 +618,107 @@ def test_binary_path_search_accepts_pareto_improvement(
     assert changed
 
 
+def test_binary_path_search_stops_after_unchanged_early_trials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    candidate = ((0, 1), (0, 2), (0, 1), (0, 1))
+    seeds = []
+
+    def randomized(*_args, **kwargs):
+        seeds.append(kwargs["seed"])
+        return candidate
+
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 8)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_EARLY_STOP_TRIALS", 2)
+    monkeypatch.setattr(path_search, "_randomized_binary_path", randomized)
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, path: (path, "quality_greedy"),
+    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == incumbent
+    assert not changed
+    assert seeds == [0, 1]
+
+
+def test_binary_path_search_continues_after_early_improvement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    intermediate = ((0, 2), (2, 3), (0, 1), (0, 1))
+    best = ((0, 2), (2, 3), (0, 2), (0, 1))
+
+    def randomized(*_args, **kwargs):
+        return best if kwargs["seed"] >= 2 else intermediate
+
+    def search(full_budget: bool, trials: list[int]):
+        seeds = []
+
+        def record(*_args, **kwargs):
+            seeds.append(kwargs["seed"])
+            return randomized(*_args, **kwargs)
+
+        monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 8)
+        monkeypatch.setattr(
+            path_search,
+            "BINARY_SEARCH_EARLY_STOP_TRIALS",
+            8 if full_budget else 2,
+        )
+        monkeypatch.setattr(path_search, "_randomized_binary_path", record)
+        monkeypatch.setattr(
+            path_search,
+            "_select_search_masks",
+            lambda _masks, path: (path, "quality_greedy"),
+        )
+        result = path_search._search_cached.__wrapped__(masks, incumbent, False)
+        trials.extend(seeds)
+        return result
+
+    full_trials: list[int] = []
+    early_trials: list[int] = []
+    full = search(True, full_trials)
+    early = search(False, early_trials)
+    assert full_trials == list(range(8))
+    assert early_trials == list(range(8))
+    assert early == full == (best, True)
+
+
+def test_binary_path_search_disables_early_stop_for_small_budgets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    candidate = ((0, 1), (0, 2), (0, 1), (0, 1))
+    seeds = []
+
+    def randomized(*_args, **kwargs):
+        seeds.append(kwargs["seed"])
+        return candidate
+
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 4)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_EARLY_STOP_TRIALS", 24)
+    monkeypatch.setattr(path_search, "_randomized_binary_path", randomized)
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, path: (path, "quality_greedy"),
+    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == incumbent
+    assert not changed
+    assert seeds == [0, 1, 2, 3]
+
+
 def test_binary_path_search_limits_exact_suffix_dp_to_top_candidates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
