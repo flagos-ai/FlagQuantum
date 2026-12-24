@@ -263,6 +263,26 @@ def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
         return execute_chain(self)
 
     layers = self.layers
+    fast = getattr(layers, "cut_fast_accounting", None)
+    if (
+        fast is not None
+        and self.full_cut
+        and self.cut_graph
+        and self.factor_cache_enabled
+        and layers.product_policy is not None
+        and layers.factor_output is not None
+    ):
+        runner, slot, launches, scratch = fast
+        state = self.shard_state.amplitudes
+        assert state.shape == (1, (1 << self.ir.n_wires) // self.world_size)
+        assert state.is_contiguous()
+        cut_runs = layers.cut_runs
+        assert cut_runs is not None
+        self.cut_runs = cut_runs
+        product_graph._replay_full(layers, runner, slot, state)
+        layers.cut_replays += 1
+        return launches, scratch
+
     saved = layers.cut_accounting
     cached_writer = _saved_replay(self, saved)
     if cached_writer is not None:
@@ -285,6 +305,12 @@ def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
                 # factor graph, without repeating cache predicates or counts.
                 layers.cut_accounting = (
                     layers.cut_writer_graph,
+                    saved[1],
+                    saved[2],
+                )
+                layers.cut_fast_accounting = (
+                    layers.cut_writer_graph,
+                    layers.cut_destination,
                     saved[1],
                     saved[2],
                 )
