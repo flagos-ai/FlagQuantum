@@ -366,10 +366,8 @@ def test_partial_send_failure_fails_closed() -> None:
 
 
 def test_send_rejects_invalid_tensors_before_touching_exchange() -> None:
-    non_contiguous = torch.arange(6, dtype=torch.uint8).reshape(2, 3).t()
     candidates: list[Any] = [
         torch.empty((0,), dtype=torch.uint8),
-        non_contiguous,
         torch.ones((1,) * 17, dtype=torch.uint8),
         torch.ones(17, dtype=torch.uint8),
         torch.ones(2, dtype=torch.uint16),
@@ -386,6 +384,33 @@ def test_send_rejects_invalid_tensors_before_touching_exchange() -> None:
 
         assert link.left.stats().logical_messages_sent == 0
         assert link.left_exchange.poll() is None
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        torch.arange(24, dtype=torch.float32).reshape(4, 6).t(),
+        torch.arange(5, dtype=torch.float32).reshape(1, 5).expand(3, 5),
+        torch.tensor([1.0 + 2.0j, 3.0 - 4.0j]).reshape(2, 1).t().conj(),
+    ],
+)
+def test_send_normalizes_non_contiguous_logical_tensors(
+    source: torch.Tensor,
+) -> None:
+    total_bytes = source.numel() * source.element_size()
+    with _open_tensor_link(
+        slot_count=2,
+        slot_bytes=max(1, total_bytes // 2),
+        max_tensor_bytes=total_bytes,
+    ) as link:
+        received = _roundtrip(link.left, source, link.right)
+
+        assert received.is_contiguous()
+        assert received.dtype == source.dtype
+        assert received.shape == source.shape
+        assert torch.equal(received, source)
+        assert link.left.stats().payload_bytes_sent == total_bytes
+        assert link.right.stats().payload_bytes_received == total_bytes
 
 
 def test_receive_rejects_oversized_logical_tensor_and_fails_closed() -> None:

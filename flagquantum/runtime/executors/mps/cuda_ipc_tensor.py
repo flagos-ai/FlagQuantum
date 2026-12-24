@@ -100,8 +100,6 @@ def _tensor_description(
             f"CUDA IPC tensor message requires torch.Tensor, received "
             f"{type(tensor).__name__}"
         )
-    if not tensor.is_contiguous():
-        raise CudaIpcTensorError("CUDA IPC tensor message must be contiguous")
     dtype = tensor.dtype
     if dtype not in _DTYPE_CODES:
         raise CudaIpcTensorError(f"unsupported CUDA IPC tensor dtype: {dtype}")
@@ -261,9 +259,19 @@ class CudaIpcTensorTransport:
         *,
         timeout_seconds: float | None = None,
     ) -> None:
-        """Send one contiguous tensor as ordered, acknowledged chunks."""
+        """Send one tensor as ordered, acknowledged chunks.
+
+        Non-contiguous, conjugated, and negative-view tensors are normalized
+        to the contiguous logical layout on the tensor's current PyTorch
+        stream before the IPC send stream is ordered after that work.
+        """
         self._require_operational("send")
-        dtype, shape, total_bytes = _tensor_description(tensor)
+        if not isinstance(tensor, torch.Tensor):
+            _tensor_description(tensor)
+        send_tensor = tensor.resolve_conj().resolve_neg()
+        if not send_tensor.is_contiguous():
+            send_tensor = send_tensor.contiguous()
+        dtype, shape, total_bytes = _tensor_description(send_tensor)
         if total_bytes > self._max_tensor_bytes:
             raise CudaIpcTensorError(
                 "CUDA IPC tensor message exceeds the configured bound: "
@@ -277,11 +285,11 @@ class CudaIpcTensorTransport:
                 f"chunks={chunk_count}, maximum={_UINT32_MAX}"
             )
         self._order_after_tensor_stream(
-            tensor,
+            send_tensor,
             self._exchange.send_stream,
             operation="send",
         )
-        raw = _byte_view(tensor)
+        raw = _byte_view(send_tensor)
         completed_chunks = 0
         for chunk_index in range(chunk_count):
             chunk_offset = chunk_index * chunk_bytes
