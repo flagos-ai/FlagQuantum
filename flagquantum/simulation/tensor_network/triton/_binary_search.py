@@ -6,6 +6,7 @@ import _thread
 import heapq
 import pickle
 import sys
+from bisect import insort_right
 from dataclasses import dataclass
 from functools import lru_cache
 from random import Random
@@ -505,6 +506,7 @@ def _randomized_binary_path_with_cost(
     random = rng.random
     heappop = heapq.heappop
     heappush = heapq.heappush
+    insort = insort_right
     n = len(masks)
     node_count = 2 * n - 1
     values = list(masks) + [0] * (n - 1)
@@ -516,6 +518,7 @@ def _randomized_binary_path_with_cost(
     owner0 = list(initial_state.owner0)
     owner1 = list(initial_state.owner1)
     heap = list(initial_state.heap)
+    window: list[tuple[int, int, int, int, int]] = []
     smallest: list[tuple[int, int]] | None = None
     # Live node IDs grow monotonically, so a bitset maps one to its current
     # pair position by counting surviving lower IDs in a single C-level op.
@@ -528,26 +531,20 @@ def _randomized_binary_path_with_cost(
     active_count = n
     products = writes = peak = 0
     while active_count > 1:
-        valid: list[tuple[int, int, int, int, int]] = []
-        while heap:
+        while len(window) < pool_size and heap:
             entry = heappop(heap)
-            left = entry[3]
-            right = entry[4]
-            if alive[left] and alive[right]:
-                valid.append(entry)
-                if len(valid) == pool_size:
-                    break
-        if valid:
-            choices = len(valid)
+            candidate_left = entry[3]
+            candidate_right = entry[4]
+            if alive[candidate_left] and alive[candidate_right]:
+                window.append(entry)
+        if window:
+            choices = len(window)
             rank = min(choices - 1, int(random() ** 2 * choices))
-            entry = valid[rank]
+            entry = window.pop(rank)
             new_size = entry[1]
             union_size = entry[2]
             left = entry[3]
             right = entry[4]
-            valid.pop(rank)
-            for unused in valid:
-                heappush(heap, unused)
         else:
             if smallest is None:
                 # Pair candidates normally cover the whole contraction. Only
@@ -575,7 +572,7 @@ def _randomized_binary_path_with_cost(
             left_pos, right_pos = right_pos, left_pos
         path.append((left_pos, right_pos))
         merged = values[left] ^ values[right]
-        if not valid:
+        if not window:
             new_size = merged.bit_count()
         products += powers[union_size]
         written = powers[new_size]
@@ -586,6 +583,14 @@ def _randomized_binary_path_with_cost(
         alive[right] = False
         live_nodes &= ~(node_bits[left] | node_bits[right])
         live_nodes |= node_bits[next_id]
+        if window:
+            window = [entry for entry in window if alive[entry[3]] and alive[entry[4]]]
+        while len(window) < pool_size and heap:
+            entry = heappop(heap)
+            candidate_left = entry[3]
+            candidate_right = entry[4]
+            if alive[candidate_left] and alive[candidate_right]:
+                window.append(entry)
 
         # Update bond owners and collect live neighbours in one pass over the
         # merged mask. A binary bond has at most two owners, so no second scan
@@ -629,16 +634,20 @@ def _randomized_binary_path_with_cost(
             if not common:
                 continue
             total_size = new_size + sizes[other]
-            heappush(
-                heap,
-                (
-                    -common,
-                    total_size - 2 * common,
-                    total_size - common,
-                    other,
-                    next_id,
-                ),
+            candidate = (
+                -common,
+                total_size - 2 * common,
+                total_size - common,
+                other,
+                next_id,
             )
+            if len(window) < pool_size:
+                insort(window, candidate)
+            elif candidate < window[-1]:
+                heappush(heap, window.pop())
+                insort(window, candidate)
+            else:
+                heappush(heap, candidate)
         next_id += 1
         active_count -= 1
     return tuple(path), (products, writes, peak)

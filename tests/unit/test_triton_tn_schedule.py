@@ -964,6 +964,108 @@ def test_randomized_binary_path_is_deterministic_and_matches_snapshot() -> None:
         assert len(first) == len(masks) - 1
 
 
+def _reference_randomized_binary_path_with_cost(
+    masks: tuple[int, ...], seed: int, pool_size: int
+) -> tuple[tuple[tuple[int, int], ...], tuple[int, int, int]]:
+    """Keep every live candidate in a list and pick from its sorted best k."""
+    from random import Random
+
+    from flagquantum.simulation.tensor_network.triton.path_search import (
+        _prepare_binary_search,
+    )
+
+    rng = Random(seed)
+    values = list(masks)
+    sizes = [mask.bit_count() for mask in masks]
+    live = list(range(len(masks)))
+    alive = [True] * (2 * len(masks) - 1)
+    pool = list(_prepare_binary_search(masks).heap)
+    path: list[tuple[int, int]] = []
+    products = writes = peak = 0
+    while len(live) > 1:
+        valid = sorted(entry for entry in pool if alive[entry[3]] and alive[entry[4]])[
+            :pool_size
+        ]
+        if valid:
+            rank = min(len(valid) - 1, int(rng.random() ** 2 * len(valid)))
+            entry = valid[rank]
+            pool.remove(entry)
+            new_size = entry[1]
+            union_size = entry[2]
+            left = entry[3]
+            right = entry[4]
+        else:
+            left, right = sorted(sorted(live, key=lambda node: (sizes[node], node))[:2])
+            union_size = (values[left] | values[right]).bit_count()
+            new_size = union_size
+        left_pos = live.index(left)
+        right_pos = live.index(right)
+        if right_pos < left_pos:
+            left_pos, right_pos = right_pos, left_pos
+        path.append((left_pos, right_pos))
+        merged = values[left] ^ values[right]
+        products += 1 << union_size
+        written = 1 << new_size
+        writes += written
+        if written > peak:
+            peak = written
+        alive[left] = False
+        alive[right] = False
+        live.remove(left)
+        live.remove(right)
+        values.append(merged)
+        sizes.append(new_size)
+        next_id = len(masks) + len(path) - 1
+        alive[next_id] = True
+        live.append(next_id)
+        for other in live:
+            if other == next_id:
+                continue
+            common = (merged & values[other]).bit_count()
+            if not common:
+                continue
+            total_size = new_size + sizes[other]
+            pool.append(
+                (
+                    -common,
+                    total_size - 2 * common,
+                    total_size - common,
+                    other,
+                    next_id,
+                )
+            )
+    return tuple(path), (products, writes, peak)
+
+
+@pytest.mark.parametrize(
+    ("masks", "pools"),
+    [
+        ((3, 6, 12, 24, 0), (1, 2, 4, 8)),
+        ((3, 3, 12, 12), (1, 2, 3)),
+        ((3, 3, 12, 24, 48), (1, 2, 5)),
+        ((3, 5, 6, 24, 40, 48), (2, 4, 8)),
+    ],
+)
+def test_randomized_binary_path_best_k_window_matches_explicit_candidate_pool(
+    masks: tuple[int, ...], pools: tuple[int, ...]
+) -> None:
+    from flagquantum.simulation.tensor_network.triton.path_search import (
+        _prepare_binary_search,
+        _randomized_binary_path_with_cost,
+    )
+
+    for pool_size in pools:
+        for seed in range(12):
+            state = _prepare_binary_search(masks)
+            actual = _randomized_binary_path_with_cost(
+                masks, seed=seed, pool_size=pool_size, initial_state=state
+            )
+            expected = _reference_randomized_binary_path_with_cost(
+                masks, seed, pool_size
+            )
+            assert actual == expected
+
+
 def _reference_tree_refine(
     masks: tuple[int, ...],
     path: tuple[tuple[int, int], ...],
