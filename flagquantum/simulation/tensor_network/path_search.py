@@ -23,21 +23,11 @@ from .models import (
     PairContractionStep,
     TensorNetworkNode,
 )
-from .stages import (
-    compile_contraction_stages as _compile_contraction_stages,
-)
-from .stages import (
-    einsum_pair_by_labels as _einsum_pair_by_labels,
-)
-from .stages import (
-    einsum_reorder_by_labels as _einsum_reorder_by_labels,
-)
-from .stages import (
-    execute_contraction_stages as _execute_contraction_stages,
-)
-from .stages import (
-    pair_equation as _pair_equation,
-)
+from .stages import compile_contraction_stages as _compile_contraction_stages
+from .stages import einsum_pair_by_labels as _einsum_pair_by_labels
+from .stages import einsum_reorder_by_labels as _einsum_reorder_by_labels
+from .stages import execute_contraction_stages as _execute_contraction_stages
+from .stages import pair_equation as _pair_equation
 
 _CONTRACTION_PATH_CACHE: dict[
     tuple[Any, ...], tuple[tuple[int, int, tuple[int, ...]], ...]
