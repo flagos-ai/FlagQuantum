@@ -63,6 +63,95 @@ so a double precision run can require eager execution for a circuit
 that fits the capture budget at complex64. Inference and first-order
 gradients are supported. The existing gradient and address limits apply.
 
+## Measured results on one A800-SXM4-80GB
+
+The measurements in this section use one NVIDIA A800-SXM4-80GB with PyTorch
+2.13.0+cu130, Triton 3.7.1 and cuQuantum 26.12.0. Timings are warm CUDA Graph
+median replay times. Each cuTensorNet comparison uses the matching complex
+precision. For the circuit networks, both engines contract the identical
+inputs through the same explicit path. These results cover this device and
+software configuration and do not establish multi-GPU or cross-architecture
+performance.
+
+### FP32 circuit networks
+
+The network is a width-by-depth circuit with depth eight. The ratio is
+FlagQuantum Triton TN time divided by cuTensorNet time, so values below one
+are faster.
+
+| Width | FlagQuantum | cuTensorNet | Triton / cuTensorNet | Relative L2 vs cuTensorNet |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 2.323 ms | 3.320 ms | 0.700 | 2.57e-6 |
+| 11 | 12.654 ms | 21.048 ms | 0.601 | 3.26e-6 |
+| 12 | 92.072 ms | 158.117 ms | 0.582 | 4.95e-6 |
+
+The W12 case used the compensated three-product path for all 98 eligible
+kernel launches, with zero generic Triton pair routes and no backend
+fallback.
+
+### FP64 circuit network
+
+For the width-12, depth-eight network, both engines used the same 236-pair
+path and complex128 arithmetic. FlagQuantum measured 160.032 ms and
+cuTensorNet measured 182.070 ms, a time ratio of 0.879 or a 1.14x speedup.
+The relative L2 difference was 1.53e-14. The pair route counters were 132
+generic Triton batched products, 49 three-product `32x64` kernels, seven
+one-level Strassen contractions, 14 Strassen prepare kernels and seven
+Strassen combine kernels. No pair was dispatched to a non-Triton backend.
+
+### FP64 4096-cubed matrix product
+
+The public production entry point contracted two complex128 matrices through
+one level of Strassen and seven 2048-cubed three-product sub-GEMMs. It
+measured 23.120 ms against 26.240 ms for cuTensorNet, a ratio of 0.881, and
+won all 31 paired samples. The relative L2 difference against cuBLAS FP64
+was 5.23e-15. The three-product kernel used 158 registers, zero spills and
+49152 bytes of shared memory. Prepare and combine used 80 and 127 registers
+with zero spills.
+
+### FP32 three-product Split-K validation
+
+Across 53 measured complex64 matrix shapes where the compensated Split-K
+policy applied, all 53 beat cuTensorNet. The geometric mean speedup was
+1.431x, the median Triton-to-cuTensorNet time ratio was 0.722, and the
+largest relative L2 error against an FP64 reference was 2.88e-7. The selected
+split counts were 8 for 20 shapes, 4 for 19, 16 for five, 6 for five, 3 for
+three and 12 for one.
+
+### FP64 wide tile and outer-product layout
+
+Four large complex128 products were validated with a `32x128` output tile,
+`tk=16`, four warps, three stages, a 64-row group and a three-dimensional
+grid. The 254-register kernel had zero spills and used 81920 bytes of shared
+memory. Relative L2 error against cuBLAS was between 2.14e-15 and 3.02e-15.
+The raw kernel produced bitwise-identical output over repeated CUDA Graph
+replays after input replacement; this validates the isolated kernel graph
+and not a graph of the complete public tensor-network API.
+
+For the width-12 FP64 circuit, all eight distinct outer products had
+`rows=256`, `cols=65536` and `16,777,216` outputs. Writing each outer product
+directly into its consumer's physical layout measured 0.146 ms instead of
+0.272 ms for the linear-order kernel, a 1.86x improvement. The production
+executor uses this tiled physical-order output path for the circuit result
+above.
+
+### Test coverage
+
+On the CUDA test host, the following suites passed on the submitted branch:
+
+```bash
+python -m pytest \
+  tests/unit/test_triton_complex_bmm.py \
+  tests/unit/test_triton_tn_schedule.py \
+  tests/gpu/test_triton_tn_route.py -q
+```
+
+Result: 237 passed. The suite covers direct strided layouts without operand
+materialization, FP64 imaginary-dominant accuracy, layout scheduling,
+outer-product output hints, Split-K routing and guarded precision paths.
+The full repository suite was not run in this environment. Multi-GPU
+execution and H100/H800 measurements were not part of this validation.
+
 ## Compare with cuTensorNet
 
 Install the optional cuQuantum Python bindings for the CUDA version in use.
