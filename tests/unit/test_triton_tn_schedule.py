@@ -503,6 +503,121 @@ def test_fp32_large_suffix_reduces_graph_memory():
     assert tn.prepare(plan, schedule.path).strategy == "explicit"
 
 
+def test_pruned_multistart_matches_reference_portfolio() -> None:
+    from random import Random
+
+    from flagquantum.simulation.tensor_network.triton.tail import _cost, _multistart
+
+    def reference_candidate(
+        live: list[int], bias: float, bonus: float, seed: int
+    ) -> tuple[tuple[int, int], ...]:
+        rng = Random(seed)
+        active: list[int] = []
+        masks = live.copy()
+        sizes = [mask.bit_count() for mask in masks]
+        edges: list[tuple[int, int, float]] = []
+
+        def add(i: int) -> None:
+            for j in active:
+                common = (masks[i] & masks[j]).bit_count()
+                if common:
+                    width = sizes[i] + sizes[j] - 2 * common
+                    score = width - bonus * common - bias * max(sizes[i], sizes[j])
+                    edges.append((j, i, score))
+            active.append(i)
+
+        for i in range(len(live)):
+            add(i)
+        pairs = []
+        while len(active) > 1:
+            best = float("inf")
+            if edges:
+                for j, i, base in edges:
+                    score = base + 1.5 * rng.random()
+                    if score < best:
+                        best = score
+                        lo, hi = j, i
+                edges = [
+                    edge
+                    for edge in edges
+                    if edge[0] != lo
+                    and edge[1] != lo
+                    and edge[0] != hi
+                    and edge[1] != hi
+                ]
+            else:
+                lo, hi = sorted(sorted(active, key=sizes.__getitem__)[:2])
+            pairs.append((active.index(lo), active.index(hi)))
+            active.remove(hi)
+            active.remove(lo)
+            masks.append(masks[lo] ^ masks[hi])
+            sizes.append(masks[-1].bit_count())
+            add(len(masks) - 1)
+        return tuple(pairs)
+
+    def reference_multistart(
+        masks: list[int], baseline: tuple[tuple[int, int], ...]
+    ) -> tuple[tuple[int, int], ...]:
+        products, writes, peak = _cost(masks, baseline)
+        if products < 2**24:
+            return baseline
+        original = best = products + 2 * writes
+        result = baseline
+        for count in (22, 28, 36):
+            cut = len(masks) - count
+            if cut < 0:
+                continue
+            live = masks.copy()
+            for i, j in baseline[:cut]:
+                live.append(live.pop(max(i, j)) ^ live.pop(min(i, j)))
+            old_products, old_writes, _ = _cost(live, baseline[cut:])
+            for bias in (0.9, 1.1):
+                for bonus in (0.5, 0.0):
+                    for seed in (1, 2, 3):
+                        candidate = reference_candidate(live, bias, bonus, seed)
+                        work, size, high = _cost(live, candidate)
+                        if high > peak or size > old_writes or work > old_products:
+                            continue
+                        score = original + work - old_products + 2 * (size - old_writes)
+                        if score < best:
+                            best = score
+                            result = baseline[:cut] + candidate
+        return result if 10 * best <= 9 * original else baseline
+
+    rng = Random(20261225)
+    eligible = changed = 0
+    for index in range(128):
+        nodes = rng.choice((22, 24, 28, 30, 36, 38))
+        masks = [0] * nodes
+        for axis in range(rng.randint(2 * nodes, 3 * nodes)):
+            left, right = rng.sample(range(nodes), 2)
+            bit = 1 << axis
+            masks[left] |= bit
+            masks[right] |= bit
+
+        active = list(masks)
+        baseline: list[tuple[int, int]] = []
+        if index % 2:
+            baseline = list(
+                reference_candidate(masks, 1.1, 0.5, rng.randrange(1, 1000))
+            )
+        else:
+            while len(active) > 1:
+                i, j = sorted(rng.sample(range(len(active)), 2))
+                baseline.append((i, j))
+                active.append(active.pop(j) ^ active.pop(i))
+
+        products = _cost(masks, baseline)[0]
+        eligible += products >= 2**24
+        expected = reference_multistart(masks, tuple(baseline))
+        actual = _multistart(list(masks), tuple(baseline))
+        assert actual == expected
+        changed += expected != tuple(baseline)
+
+    assert eligible >= 80
+    assert changed >= 70
+
+
 def test_binary_path_search_skips_small_networks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

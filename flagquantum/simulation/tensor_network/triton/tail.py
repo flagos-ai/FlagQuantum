@@ -14,6 +14,7 @@ from numpy.typing import NDArray
 from ..models import TensorNetworkContractionPlan
 
 Path = tuple[tuple[int, int], ...]
+_WindowFeature = tuple[int, int, int, int, int]
 SuffixLayer = tuple[
     NDArray[np.uint32],
     NDArray[np.uint32],
@@ -374,54 +375,110 @@ def _cost(live: list[int], path: Path) -> tuple[int, int, int]:
     return products, writes, peak
 
 
-def _candidate(live: list[int], bias: float, bonus: float, seed: int) -> Path:
-    """Favor connected pairs that eliminate shared axes and consume large inputs."""
-    rng = Random(seed)
-    # Stable IDs keep surviving edges in the original traversal order.
-    # Only edges incident on the new operand need fresh scores.
-    active: list[int] = []
-    masks = live.copy()
-    sizes = [x.bit_count() for x in masks]
-    edges: list[tuple[int, int, float]] = []
+def _initial_edges(
+    features: tuple[_WindowFeature, ...],
+    bias: float,
+    bonus: float,
+) -> list[tuple[int, int, float]]:
+    """Render connected pairs once for all three seeds."""
+    return [
+        (j, i, width - bonus * common - bias * largest)
+        for j, i, width, common, largest in features
+    ]
 
-    def add(i: int) -> None:
-        for j in active:
-            common = (masks[i] & masks[j]).bit_count()
-            if common:
-                width = sizes[i] + sizes[j] - 2 * common
-                score = width - bonus * common - bias * max(sizes[i], sizes[j])
-                edges.append((j, i, score))
-        active.append(i)
 
+def _window_features(
+    live: list[int],
+) -> tuple[list[int], tuple[_WindowFeature, ...]]:
+    """Precompute topology shared by all twelve candidates in this window."""
+    sizes = [mask.bit_count() for mask in live]
+    features: list[_WindowFeature] = []
     for i in range(len(live)):
-        add(i)
-    pairs = []
+        mask_i = live[i]
+        size_i = sizes[i]
+        for j in range(i):
+            common = (mask_i & live[j]).bit_count()
+            if common:
+                size_j = sizes[j]
+                width = size_i + size_j - 2 * common
+                features.append((j, i, width, common, max(size_i, size_j)))
+    return sizes, tuple(features)
+
+
+def _candidate_pruned(
+    live: list[int],
+    window_sizes: list[int],
+    initial_edges: list[tuple[int, int, float]],
+    bias: float,
+    bonus: float,
+    seed: int,
+    *,
+    work_limit: int,
+    writes_limit: int,
+    peak_limit: int,
+    baseline_score: int,
+    best_score: int,
+) -> tuple[Path | None, int, int, int]:
+    """Return a candidate only while its monotone lower bound can still win."""
+    rng = Random(seed)
+    rng_random = rng.random
+    active = list(range(len(live)))
+    masks = live.copy()
+    sizes = window_sizes.copy()
+    edges = initial_edges.copy()
+    pairs: list[tuple[int, int]] = []
+    work = writes = high = 0
     while len(active) > 1:
         best = float("inf")
         if edges:
             for j, i, base in edges:
-                score = base + 1.5 * rng.random()
+                score = base + 1.5 * rng_random()
                 if score < best:
                     best = score
                     lo, hi = j, i
             edges = [
-                e
-                for e in edges
-                if e[0] != lo and e[1] != lo and e[0] != hi and e[1] != hi
+                edge
+                for edge in edges
+                if edge[0] != lo and edge[1] != lo and edge[0] != hi and edge[1] != hi
             ]
         else:
             lo, hi = sorted(sorted(active, key=sizes.__getitem__)[:2])
         pairs.append((active.index(lo), active.index(hi)))
         active.remove(hi)
         active.remove(lo)
-        masks.append(masks[lo] ^ masks[hi])
-        sizes.append(masks[-1].bit_count())
-        add(len(masks) - 1)
-    return tuple(pairs)
+        mask_lo = masks[lo]
+        mask_hi = masks[hi]
+        merged = mask_lo ^ mask_hi
+        masks.append(merged)
+        size = merged.bit_count()
+        sizes.append(size)
+        output_elements = 1 << size
+        work += 1 << (mask_lo | mask_hi).bit_count()
+        writes += output_elements
+        high = max(high, output_elements)
+        if (
+            high > peak_limit
+            or writes > writes_limit
+            or work > work_limit
+            or baseline_score + work - work_limit + 2 * (writes - writes_limit)
+            >= best_score
+        ):
+            return None, work, writes, high
+        new_node = len(masks) - 1
+        new_size = sizes[new_node]
+        for j in active:
+            common = (merged & masks[j]).bit_count()
+            if common:
+                other_size = sizes[j]
+                width = new_size + other_size - 2 * common
+                edge_score = width - bonus * common - bias * max(new_size, other_size)
+                edges.append((j, new_node, edge_score))
+        active.append(new_node)
+    return tuple(pairs), work, writes, high
 
 
 def _multistart(masks: list[int], baseline: Path) -> Path:
-    """Try bounded seeded suffixes for expensive or memory-heavy paths."""
+    """Preserve the bounded seeded portfolio while rejecting hopeless trials."""
     products, writes, peak = _cost(masks, baseline)
     if products < 2**24:
         return baseline
@@ -437,12 +494,25 @@ def _multistart(masks: list[int], baseline: Path) -> Path:
         for i, j in baseline[:cut]:
             live.append(live.pop(max(i, j)) ^ live.pop(min(i, j)))
         old_products, old_writes, _ = _cost(live, baseline[cut:])
+        window_sizes, features = _window_features(live)
         for bias in (0.9, 1.1):
             for bonus in (0.5, 0.0):
+                initial_edges = _initial_edges(features, bias, bonus)
                 for seed in (1, 2, 3):
-                    candidate = _candidate(live, bias, bonus, seed)
-                    work, size, high = _cost(live, candidate)
-                    if high > peak or size > old_writes or work > old_products:
+                    candidate, work, size, _high = _candidate_pruned(
+                        live,
+                        window_sizes,
+                        initial_edges,
+                        bias,
+                        bonus,
+                        seed,
+                        work_limit=old_products,
+                        writes_limit=old_writes,
+                        peak_limit=peak,
+                        baseline_score=original,
+                        best_score=best,
+                    )
+                    if candidate is None:
                         continue
                     score = original + work - old_products + 2 * (size - old_writes)
                     if score < best:
