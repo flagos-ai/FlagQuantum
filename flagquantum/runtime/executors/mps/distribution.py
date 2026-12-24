@@ -16,17 +16,16 @@ from ....simulation.mps.rank_local import (
 from ....simulation.mps.rank_local import (
     tensor_nbytes as _tensor_nbytes,
 )
+from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
 from .state import RankOwnedMPSState, _owner, _weighted_ownership
-from .transport import (
-    _recv_tensor_p2p,
-    _send_tensor_p2p,
-)
 
 
 def apply_rank_boundary_gate(
     state: RankOwnedMPSState,
     instruction: Instruction,
     matrix: torch.Tensor,
+    *,
+    transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
 ) -> tuple[int, int, dict[str, Any] | None]:
     """Execute one adjacent two-site gate whose tensors have different owners."""
     first, second = (int(wire) for wire in instruction.wires)
@@ -39,13 +38,13 @@ def apply_rank_boundary_gate(
     if state.rank == right_rank:
         right = state.local_tensors[right_wire]
         sent_bytes += _tensor_nbytes(right)
-        _send_tensor_p2p(right, dst=left_rank)
-        updated = _recv_tensor_p2p(src=left_rank, reference=right)
+        transport.send(right, dst=left_rank)
+        updated = transport.receive(src=left_rank, reference=right)
         state.local_tensors[right_wire] = updated
         sent_bytes += _tensor_nbytes(updated)
     elif state.rank == left_rank:
         left = state.local_tensors[left_wire]
-        right = _recv_tensor_p2p(src=right_rank, reference=reference)
+        right = transport.receive(src=right_rank, reference=reference)
         received_bytes = _tensor_nbytes(right)
         left, right, split_info = _apply_two_mps_tensors_with_info(
             left,
@@ -60,7 +59,7 @@ def apply_rank_boundary_gate(
             "bond": left_wire,
             "source": "rank_boundary_gate",
         }
-        _send_tensor_p2p(right, dst=right_rank)
+        transport.send(right, dst=right_rank)
         sent_bytes += received_bytes + _tensor_nbytes(right)
     messages = 2 if state.rank in {left_rank, right_rank} else 0
     return messages, sent_bytes, record
@@ -254,7 +253,10 @@ def _plan_mps_rebalance(
 
 
 def migrate_mps_partitions(
-    state: RankOwnedMPSState, ownership: tuple[tuple[int, ...], ...]
+    state: RankOwnedMPSState,
+    ownership: tuple[tuple[int, ...], ...],
+    *,
+    transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
 ) -> tuple[int, int]:
     """Move site tensors to a new validated ownership plan."""
     old = state.ownership
@@ -269,9 +271,9 @@ def migrate_mps_partitions(
             tensor = state.local_tensors.pop(wire)
             byte_count += _tensor_nbytes(tensor)
             messages += 1
-            _send_tensor_p2p(tensor, dst=target)
+            transport.send(tensor, dst=target)
         elif state.rank == target:
-            tensor = _recv_tensor_p2p(src=source, reference=reference)
+            tensor = transport.receive(src=source, reference=reference)
             state.local_tensors[wire] = tensor
             byte_count += _tensor_nbytes(tensor)
             messages += 1
@@ -280,7 +282,10 @@ def migrate_mps_partitions(
 
 
 def rebalance_mps_if_needed(
-    state: RankOwnedMPSState, threshold: float
+    state: RankOwnedMPSState,
+    threshold: float,
+    *,
+    transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
 ) -> tuple[bool, int, int]:
     """Rebalance rank ownership when the measured byte ratio crosses a threshold."""
     if threshold == float("inf"):
@@ -299,7 +304,7 @@ def rebalance_mps_if_needed(
     ownership = _weighted_ownership(sizes, state.world_size)
     if ownership == state.ownership:
         return False, 0, 0
-    messages, byte_count = migrate_mps_partitions(state, ownership)
+    messages, byte_count = migrate_mps_partitions(state, ownership, transport=transport)
     return True, messages, byte_count
 
 
