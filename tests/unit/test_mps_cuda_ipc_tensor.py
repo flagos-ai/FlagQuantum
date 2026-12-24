@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
+from unittest.mock import PropertyMock, patch
 
 import pytest
 import torch
@@ -260,6 +261,30 @@ def test_chunked_messages_wrap_across_slots() -> None:
         assert link.left.stats().payload_bytes_sent == total_bytes
         assert link.right.stats().payload_bytes_received == total_bytes
         assert link.left.stats().maximum_message_bytes == 80
+
+
+def test_cuda_tensor_orders_send_and_receive_streams_once_per_message() -> None:
+    message = torch.arange(40, dtype=torch.uint8)
+    producer_stream = object()
+    with (
+        patch.object(
+            torch.Tensor,
+            "is_cuda",
+            new_callable=PropertyMock,
+            return_value=True,
+        ),
+        patch("torch.cuda.current_stream", return_value=producer_stream),
+    ):
+        with _open_tensor_link(
+            slot_count=2,
+            slot_bytes=16,
+            max_tensor_bytes=64,
+        ) as link:
+            received = _roundtrip(link.left, message, link.right)
+
+    assert torch.equal(received, message)
+    assert link.left_exchange.send_stream.waited_for == [producer_stream]
+    assert link.right_exchange.receive_stream.waited_for == [producer_stream]
 
 
 def test_transport_carries_messages_in_both_directions() -> None:

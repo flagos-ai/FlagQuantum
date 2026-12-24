@@ -414,6 +414,16 @@ class CudaIpcExchange(
         """Fixed byte length of every exchange slot."""
         return self._slot_bytes
 
+    @property
+    def send_stream(self) -> StreamT:
+        """Stream that enqueues copies into peer-owned receive slots."""
+        return self._send_stream
+
+    @property
+    def receive_stream(self) -> StreamT:
+        """Stream that enqueues copies from local receive slots."""
+        return self._receive_stream
+
     def stats(self) -> CudaIpcExchangeStats:
         """Return a snapshot of local CUDA IPC statistics."""
         return self._stats.snapshot()

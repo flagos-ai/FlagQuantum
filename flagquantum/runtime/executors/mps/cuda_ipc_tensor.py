@@ -274,6 +274,11 @@ class CudaIpcTensorTransport:
                 "CUDA IPC tensor chunk count exceeds the wire bound: "
                 f"chunks={chunk_count}, maximum={_UINT32_MAX}"
             )
+        self._order_after_tensor_stream(
+            tensor,
+            self._exchange.send_stream,
+            operation="send",
+        )
         raw = _byte_view(tensor)
         completed_chunks = 0
         for chunk_index in range(chunk_count):
@@ -364,6 +369,11 @@ class CudaIpcTensorTransport:
             dtype=first.dtype,
             device=resolved_device,
         )
+        self._order_after_tensor_stream(
+            destination,
+            self._exchange.receive_stream,
+            operation="receive",
+        )
         raw = _byte_view(destination)
         expected_offset = 0
         for chunk_index in range(first.chunk_count):
@@ -434,6 +444,34 @@ class CudaIpcTensorTransport:
             raise CudaIpcExchangeError(
                 f"cannot {action} CUDA IPC tensor message after fail-closed error"
             )
+
+    @staticmethod
+    def _order_after_tensor_stream(
+        tensor: torch.Tensor,
+        stream: Any,
+        *,
+        operation: str,
+    ) -> None:
+        """Order one IPC stream after work on a CUDA tensor's current stream."""
+        if not tensor.is_cuda:
+            return
+        try:
+            current = torch.cuda.current_stream(tensor.device)
+            wait_stream = getattr(stream, "wait_stream", None)
+            if not callable(wait_stream):
+                raise CudaIpcTensorError(
+                    f"CUDA IPC {operation} stream does not support waiting on "
+                    "the tensor's current PyTorch stream"
+                )
+            wait_stream(current)
+        except CudaIpcTensorError:
+            raise
+        except Exception as exc:
+            raise CudaIpcTensorError(
+                f"failed to order CUDA IPC {operation} stream after the "
+                "tensor's current PyTorch stream: "
+                f"{type(exc).__name__}: {exc}"
+            ) from exc
 
 
 __all__ = (

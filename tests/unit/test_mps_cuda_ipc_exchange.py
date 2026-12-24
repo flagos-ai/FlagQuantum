@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pytest
 
@@ -39,6 +39,14 @@ class _Tensor:
 class _Stream:
     owner: CudaIpcDevice
     direction: str
+    waited_for: list[object] = field(
+        default_factory=list,
+        compare=False,
+        repr=False,
+    )
+
+    def wait_stream(self, other: object) -> None:
+        self.waited_for.append(other)
 
 
 @dataclass(eq=False)
