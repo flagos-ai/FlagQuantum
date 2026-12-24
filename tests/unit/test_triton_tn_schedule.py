@@ -618,6 +618,101 @@ def test_binary_path_search_accepts_pareto_improvement(
     assert changed
 
 
+def test_binary_path_search_limits_exact_suffix_dp_to_top_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search, tail
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    candidate = ((0, 2), (2, 3), (0, 2), (0, 1))
+    calls = 0
+    original = path_search._select_search_masks
+
+    def select(masks, path):
+        nonlocal calls
+        calls += 1
+        return original(masks, path)
+
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 6)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_SUFFIX_CANDIDATES", 2)
+    monkeypatch.setattr(
+        path_search,
+        "_randomized_binary_path",
+        lambda *_args, **_kwargs: candidate,
+    )
+    monkeypatch.setattr(path_search, "_select_search_masks", select)
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == candidate
+    assert changed
+    assert calls == 2
+    assert tail.TAIL_DP_WINDOW == 11
+
+
+def test_binary_path_search_keeps_strictly_better_raw_refinement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    candidate = ((0, 2), (2, 3), (0, 2), (0, 1))
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 1)
+    monkeypatch.setattr(
+        path_search,
+        "_randomized_binary_path",
+        lambda *_args, **_kwargs: candidate,
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, _path: (incumbent, "quality_greedy"),
+    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == candidate
+    assert changed
+
+
+def test_binary_path_search_preserves_suffix_winner_on_equal_rank(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    raw = ((0, 2), (2, 3), (0, 2), (0, 1))
+    suffix = ((0, 1), (0, 3), (1, 2), (0, 1))
+    costs = {
+        incumbent: (64, 33, 16),
+        raw: (37, 14, 8),
+        suffix: (37, 14, 8),
+    }
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 1)
+    monkeypatch.setattr(
+        path_search,
+        "_randomized_binary_path",
+        lambda *_args, **_kwargs: raw,
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_refine_masks",
+        lambda _masks, path, _cost: (path, False),
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, _path: (suffix, "quality_greedy_tail_dp"),
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_path_cost",
+        lambda _masks, path: costs[path],
+    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == suffix
+    assert changed
+
+
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 def test_fixed_path_slices_preserve_output_and_gradient(monkeypatch, dtype):
     c = fq.Circuit(3).h(0).cx(0, 1).ry(2, 0.7).cx(1, 2).rz(1, 0.3)

@@ -26,6 +26,9 @@ HeapEntry = tuple[int, int, int, int, int]
 # intermediate contains 2**16 elements.
 BINARY_SEARCH_TRIALS = 64
 BINARY_SEARCH_POOL_SIZE = 4
+# Tree rotation makes a cheap quality estimate for every randomized seed. Only
+# the strongest estimates need the more expensive exact suffix DP.
+BINARY_SEARCH_SUFFIX_CANDIDATES = 4
 MIN_BINARY_SEARCH_PEAK_ELEMENTS = 1 << 16
 
 
@@ -74,8 +77,11 @@ def _search_cached(
     incumbent_cost = _path_cost(masks, incumbent)
     best = incumbent
     best_cost = incumbent_cost
+    raw_best = incumbent
+    raw_best_cost = incumbent_cost
     seen = {incumbent}
     initial_state = _prepare_binary_search(masks)
+    suffix_candidates: list[tuple[tuple[int, int, int, int], int, Path]] = []
 
     for seed in range(BINARY_SEARCH_TRIALS):
         raw = _randomized_binary_path(
@@ -84,8 +90,29 @@ def _search_cached(
             pool_size=BINARY_SEARCH_POOL_SIZE,
             initial_state=initial_state,
         )
-        # Reuse the bounded suffix DP without paying for the incumbent-only
-        # multistart portfolio on every randomized seed.
+        raw_cost = _path_cost(masks, raw)
+        if raw_cost[2] >= MIN_ROTATION_PEAK_ELEMENTS:
+            refined, _ = _refine_masks(masks, raw, raw_cost)
+        else:
+            refined = raw
+        refined_cost = _path_cost(masks, refined)
+        suffix_candidates.append((_search_rank(refined_cost), seed, raw))
+
+        if refined not in seen:
+            seen.add(refined)
+            if (
+                refined_cost[2] <= incumbent_cost[2]
+                and refined_cost[0] <= incumbent_cost[0]
+                and refined_cost[1] <= incumbent_cost[1]
+                and _search_rank(refined_cost) < _search_rank(raw_best_cost)
+            ):
+                raw_best = refined
+                raw_best_cost = refined_cost
+
+    suffix_candidates.sort()
+    # Reuse the bounded suffix DP without paying for the incumbent-only
+    # multistart portfolio or repeating suffix DP for every randomized seed.
+    for _, _, raw in suffix_candidates[:BINARY_SEARCH_SUFFIX_CANDIDATES]:
         tail, _ = _select_search_masks(masks, raw)
         tail_cost = _path_cost(masks, tail)
         if tail_cost[2] >= MIN_ROTATION_PEAK_ELEMENTS:
@@ -95,17 +122,20 @@ def _search_cached(
         if refined in seen:
             continue
         seen.add(refined)
-        products, writes, peak = _path_cost(masks, refined)
+        cost = _path_cost(masks, refined)
         if (
-            peak > incumbent_cost[2]
-            or products > incumbent_cost[0]
-            or writes > incumbent_cost[1]
+            cost[2] > incumbent_cost[2]
+            or cost[0] > incumbent_cost[0]
+            or cost[1] > incumbent_cost[1]
         ):
             continue
-        cost = (products, writes, peak)
         if _search_rank(cost) < _search_rank(best_cost):
             best = refined
             best_cost = cost
+    # Preserve the suffix-DP winner when a raw-tree rotation only ties it.
+    if _search_rank(raw_best_cost) < _search_rank(best_cost):
+        best = raw_best
+        best_cost = raw_best_cost
     return best, best != incumbent
 
 
