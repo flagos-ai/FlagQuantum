@@ -1,6 +1,6 @@
 # Teaching tools only; install FlagQuantum separately from the selected checkout.
-jupyterlab>=4.6.2,<5
-ipykernel>=6,<7
-matplotlib>=3.8,<4
-nbformat>=5,<6
-nbclient>=0.10,<0.11
+jupyterlab>=4.7.0,<5
+ipykernel>=7.4.0,<8
+matplotlib>=3.11.2,<4
+nbformat>=5.11.1,<6
+nbclient>=0.11.0,<0.12
