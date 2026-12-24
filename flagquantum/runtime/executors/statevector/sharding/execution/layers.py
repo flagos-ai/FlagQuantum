@@ -52,6 +52,9 @@ class LayerCache:
     cut_replays: int = 0
     # Counts belong to the captured graph, never to an output shard.
     cut_accounting: tuple[CUDAGraphReplay | None, int, int] | None = None
+    # Steady-state writer replay skips rediscovering the same captured plan on
+    # every fresh sweep. The device capture query and stream fences still run.
+    cut_fast_accounting: tuple[CUDAGraphReplay, torch.Tensor, int, int] | None = None
     cut_origin: (
         tuple[CUDAGraphReplay, torch.Tensor, int, CUDAStream, CUDAEvent] | None
     ) = None

@@ -6,6 +6,7 @@ import pytest
 import torch
 
 from flagquantum.runtime.executors.statevector.sharding.execution import (
+    product,
     product_graph,
 )
 
@@ -173,3 +174,87 @@ def test_replay_full_private_path_clears_unusable_origin(
     product_graph._replay_full(layers, runner, slot, state)
     assert calls == [("private", runner, slot, state)]
     assert layers.cut_origin is None
+
+
+def test_execute_replays_promoted_writer_without_rediscovering_plan(monkeypatch):
+    runner = object()
+    slot = object()
+    state = SimpleNamespace(
+        shape=(1, 1 << 24),
+        is_contiguous=lambda: True,
+    )
+    layers = SimpleNamespace(
+        cut_fast_accounting=(runner, slot, 3, 17),
+        product_policy=object(),
+        factor_output=object(),
+        cut_runs=((),),
+        cut_replays=4,
+    )
+    sweep = SimpleNamespace(
+        product_plan=object(),
+        full_cut=True,
+        cut_graph=True,
+        factor_cache_enabled=True,
+        layers=layers,
+        shard_state=SimpleNamespace(amplitudes=state),
+        ir=SimpleNamespace(n_wires=27),
+        world_size=8,
+    )
+    replays = []
+    monkeypatch.setattr(
+        product_graph,
+        "_replay_full",
+        lambda *args: replays.append(args),
+    )
+    monkeypatch.setattr(
+        product,
+        "_saved_replay",
+        lambda *args: pytest.fail("promoted writer must not rediscover its plan"),
+    )
+
+    assert product._execute(sweep) == (3, 17)
+    assert replays == [(layers, runner, slot, state)]
+    assert sweep.cut_runs is layers.cut_runs
+    assert layers.cut_replays == 5
+
+
+@pytest.mark.parametrize(
+    "guard",
+    ["full_cut", "cut_graph", "factor_cache_enabled"],
+)
+def test_execute_keeps_capture_guards_before_writer_fast_path(monkeypatch, guard):
+    runner = object()
+    layer_values = {
+        "cut_fast_accounting": (runner, object(), 3, 17),
+        "cut_accounting": None,
+        "product_policy": object(),
+        "factor_output": object(),
+        "cut_runs": (),
+        "cut_replays": 4,
+    }
+    layers = SimpleNamespace(**layer_values)
+    sweep_values = {
+        "product_plan": object(),
+        "full_cut": True,
+        "cut_graph": True,
+        "factor_cache_enabled": True,
+        "layers": layers,
+        "shard_state": SimpleNamespace(amplitudes=object()),
+        "ir": SimpleNamespace(n_wires=27),
+        "world_size": 8,
+    }
+    sweep_values[guard] = False
+    sweep = SimpleNamespace(**sweep_values)
+    monkeypatch.setattr(
+        product_graph,
+        "_replay_full",
+        lambda *args: pytest.fail("a disabled capture guard must block the fast path"),
+    )
+    monkeypatch.setattr(
+        product,
+        "_saved_replay",
+        lambda *args: (_ for _ in ()).throw(RuntimeError("normal path")),
+    )
+
+    with pytest.raises(RuntimeError, match="normal path"):
+        product._execute(sweep)
