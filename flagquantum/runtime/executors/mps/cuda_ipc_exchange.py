@@ -11,6 +11,7 @@ import math
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Generic, Literal, NoReturn, Protocol, TypeVar, Union
 
 
@@ -127,23 +128,25 @@ class CudaIpcControlPlane(Protocol):
         """Return the next message without blocking, or ``None`` if unavailable."""
 
 
-TensorT = TypeVar("TensorT")
+TensorT = TypeVar("TensorT", contravariant=True)
 AllocationT = TypeVar("AllocationT")
 ImportedMemoryT = TypeVar("ImportedMemoryT")
 LocalEventT = TypeVar("LocalEventT")
 PeerEventT = TypeVar("PeerEventT")
-StreamT = TypeVar("StreamT")
+StreamT = TypeVar("StreamT", contravariant=True)
 _ResultT = TypeVar("_ResultT")
 
 
-class CudaIpcRuntime(Protocol[  # type: ignore[type-var]
-    TensorT,
-    AllocationT,
-    ImportedMemoryT,
-    LocalEventT,
-    PeerEventT,
-    StreamT,
-]):
+class CudaIpcRuntime(
+    Protocol[
+        TensorT,
+        AllocationT,
+        ImportedMemoryT,
+        LocalEventT,
+        PeerEventT,
+        StreamT,
+    ]
+):
     """Operations required from a real CUDA IPC adapter.
 
     ``TensorT`` is borrowed for the duration of an asynchronous copy and its
@@ -462,15 +465,14 @@ class CudaIpcExchange(
             self._stats.backpressure_waits += 1
             self._sleep(min(self._poll_interval_seconds, remaining))
         if wait_started is not None:
-            self._stats.host_wait_seconds += max(
-                0.0, self._clock() - wait_started
-            )
+            self._stats.host_wait_seconds += max(0.0, self._clock() - wait_started)
 
         sequence = self._next_send_sequence
         self._next_send_sequence += 1
         self._runtime_call(
             f"copy send sequence {sequence} into peer slot {slot}",
-            lambda: self._runtime.copy_to_peer(
+            partial(
+                self._runtime.copy_to_peer,
                 source,
                 self._peer_memory[slot],
                 byte_length,
@@ -479,8 +481,10 @@ class CudaIpcExchange(
         )
         self._runtime_call(
             f"record peer data event for send sequence {sequence}",
-            lambda: self._runtime.record_peer_event(
-                self._peer_data_events[slot], self._send_stream
+            partial(
+                self._runtime.record_peer_event,
+                self._peer_data_events[slot],
+                self._send_stream,
             ),
         )
         submission = CudaIpcDataSubmitted(
@@ -490,7 +494,7 @@ class CudaIpcExchange(
         )
         self._control_call(
             f"publish data submission for send sequence {sequence}",
-            lambda: self._control_plane.publish(self._peer.participant, submission),
+            partial(self._control_plane.publish, self._peer.participant, submission),
         )
 
         ticket = CudaIpcTransfer(
@@ -513,9 +517,7 @@ class CudaIpcExchange(
             raise CudaIpcExchangeError("cannot receive after peer finished")
         metadata = self._tensor_metadata("inspect receive destination", destination)
         if not metadata.contiguous:
-            raise CudaIpcTensorError(
-                "CUDA IPC receive destination must be contiguous"
-            )
+            raise CudaIpcTensorError("CUDA IPC receive destination must be contiguous")
         if metadata.device_index != self._local.device_index:
             raise CudaIpcTensorError(
                 "CUDA IPC receive destination must be on the local device: "
@@ -574,12 +576,10 @@ class CudaIpcExchange(
             self._sleep(min(self._poll_interval_seconds, remaining))
             self._stats.host_wait_seconds += max(0.0, self._clock() - started)
 
-        stream = (
-            self._send_stream if transfer.kind == "send" else self._receive_stream
-        )
+        stream = self._send_stream if transfer.kind == "send" else self._receive_stream
         self._runtime_call(
             f"synchronize {transfer.kind} transfer {transfer.sequence}",
-            lambda: self._runtime.synchronize_stream(stream),
+            partial(self._runtime.synchronize_stream, stream),
         )
         record.completed = True
         if transfer.kind == "send":
@@ -612,22 +612,24 @@ class CudaIpcExchange(
 
             if not self._finish_published:
                 sends_acked = all(
-                    record.acknowledged
-                    for record in self._send_records.values()
+                    record.acknowledged for record in self._send_records.values()
                 )
                 receives_acked = all(
-                    record.acknowledged
-                    for record in self._receive_records.values()
+                    record.acknowledged for record in self._receive_records.values()
                 )
                 if sends_acked and receives_acked:
                     self._runtime_call(
                         "synchronize CUDA IPC send stream before finish",
-                        lambda: self._runtime.synchronize_stream(self._send_stream),
+                        partial(
+                            self._runtime.synchronize_stream,
+                            self._send_stream,
+                        ),
                     )
                     self._runtime_call(
                         "synchronize CUDA IPC receive stream before finish",
-                        lambda: self._runtime.synchronize_stream(
-                            self._receive_stream
+                        partial(
+                            self._runtime.synchronize_stream,
+                            self._receive_stream,
                         ),
                     )
                     for record in self._send_records.values():
@@ -638,8 +640,7 @@ class CudaIpcExchange(
                     self._receive_records.clear()
                     self._receive_destinations.clear()
                     if any(
-                        sequence is not None
-                        for sequence in self._send_slot_sequences
+                        sequence is not None for sequence in self._send_slot_sequences
                     ) or any(
                         sequence is not None
                         for sequence in self._incoming_slot_sequences
@@ -650,8 +651,10 @@ class CudaIpcExchange(
                     finish = CudaIpcFinishSubmitted()
                     self._control_call(
                         "publish CUDA IPC finish",
-                        lambda finish=finish: self._control_plane.publish(
-                            self._peer.participant, finish
+                        partial(
+                            self._control_plane.publish,
+                            self._peer.participant,
+                            finish,
                         ),
                     )
                     self._finish_published = True
@@ -693,7 +696,9 @@ class CudaIpcExchange(
             self._cleanup_error = CudaIpcCleanupError(failures)
             raise self._cleanup_error
 
-    def __enter__(self) -> CudaIpcExchange[
+    def __enter__(
+        self,
+    ) -> CudaIpcExchange[
         TensorT,
         AllocationT,
         ImportedMemoryT,
@@ -704,7 +709,12 @@ class CudaIpcExchange(
         self._require_open("enter context")
         return self
 
-    def __exit__(self, exc_type: object, exc: BaseException | None, tb: object) -> bool:
+    def __exit__(
+        self,
+        exc_type: object,
+        exc: BaseException | None,
+        tb: object,
+    ) -> Literal[False]:
         if exc is not None:
             pending = self._pending_description()
             if pending:
@@ -742,7 +752,7 @@ class CudaIpcExchange(
         try:
             self._runtime_call(
                 "validate same-host CUDA IPC support",
-                lambda: self._runtime.validate_peer(self._local, self._peer),
+                partial(self._runtime.validate_peer, self._local, self._peer),
             )
         except CudaIpcRuntimeError as exc:
             raise CudaIpcSupportError(
@@ -752,32 +762,30 @@ class CudaIpcExchange(
         for slot in range(self._slot_count):
             allocation = self._runtime_call(
                 f"allocate receive slot {slot}",
-                lambda: self._runtime.allocate(self._local, self._slot_bytes),
+                partial(self._runtime.allocate, self._local, self._slot_bytes),
             )
             self._local_allocations.append(allocation)
             self._add_resource(
                 f"local receive allocation slot={slot}",
-                lambda allocation=allocation: self._runtime.release_allocation(
-                    allocation
-                ),
+                partial(self._runtime.release_allocation, allocation),
             )
             local_data = self._runtime_call(
                 f"create data event slot {slot}",
-                lambda: self._runtime.create_event(self._local),
+                partial(self._runtime.create_event, self._local),
             )
             self._local_data_events.append(local_data)
             self._add_resource(
                 f"local data event slot={slot}",
-                lambda event=local_data: self._runtime.release_local_event(event),
+                partial(self._runtime.release_local_event, local_data),
             )
             local_ack = self._runtime_call(
                 f"create acknowledgement event slot {slot}",
-                lambda: self._runtime.create_event(self._local),
+                partial(self._runtime.create_event, self._local),
             )
             self._local_ack_events.append(local_ack)
             self._add_resource(
                 f"local acknowledgement event slot={slot}",
-                lambda event=local_ack: self._runtime.release_local_event(event),
+                partial(self._runtime.release_local_event, local_ack),
             )
 
         offers = self._runtime_call(
@@ -786,7 +794,7 @@ class CudaIpcExchange(
         )
         self._control_call(
             "publish receiver window offer",
-            lambda: self._control_plane.publish(self._peer.participant, offers),
+            partial(self._control_plane.publish, self._peer.participant, offers),
         )
         remote_offer = self._poll_offer(
             self._deadline(self._timeout_seconds, "receive window offer")
@@ -796,36 +804,36 @@ class CudaIpcExchange(
         for slot, handle in enumerate(remote_offer.memory_handles):
             memory = self._runtime_call(
                 f"import peer receive allocation slot {slot}",
-                lambda handle=handle: self._runtime.import_allocation(
-                    handle, self._local
+                partial(
+                    self._runtime.import_allocation,
+                    handle,
+                    self._local,
                 ),
             )
             self._peer_memory.append(memory)
             self._add_resource(
                 f"peer receive allocation slot={slot}",
-                lambda memory=memory: self._runtime.release_imported_allocation(
-                    memory
-                ),
+                partial(self._runtime.release_imported_allocation, memory),
             )
         for slot, handle in enumerate(remote_offer.data_event_handles):
             event = self._runtime_call(
                 f"open peer data event slot {slot}",
-                lambda handle=handle: self._runtime.open_event(handle, self._local),
+                partial(self._runtime.open_event, handle, self._local),
             )
             self._peer_data_events.append(event)
             self._add_resource(
                 f"peer data event slot={slot}",
-                lambda event=event: self._runtime.release_peer_event(event),
+                partial(self._runtime.release_peer_event, event),
             )
         for slot, handle in enumerate(remote_offer.acknowledgement_event_handles):
             event = self._runtime_call(
                 f"open peer acknowledgement event slot {slot}",
-                lambda handle=handle: self._runtime.open_event(handle, self._local),
+                partial(self._runtime.open_event, handle, self._local),
             )
             self._peer_ack_events.append(event)
             self._add_resource(
                 f"peer acknowledgement event slot={slot}",
-                lambda event=event: self._runtime.release_peer_event(event),
+                partial(self._runtime.release_peer_event, event),
             )
 
     def _make_offer(self) -> CudaIpcReceiveWindowOffer:
@@ -854,7 +862,7 @@ class CudaIpcExchange(
                 )
             message = self._control_call(
                 "poll receive window offer",
-                lambda: self._control_plane.poll(self._peer.participant),
+                partial(self._control_plane.poll, self._peer.participant),
             )
             if message is not None:
                 if not isinstance(message, CudaIpcReceiveWindowOffer):
@@ -968,7 +976,7 @@ class CudaIpcExchange(
     ) -> CudaIpcTensorMetadata:
         return self._runtime_call(
             operation,
-            lambda: self._runtime.tensor_metadata(tensor),
+            partial(self._runtime.tensor_metadata, tensor),
         )
 
     def _available_send_slot(self) -> int | None:
@@ -981,7 +989,7 @@ class CudaIpcExchange(
         while True:
             message = self._control_call(
                 "poll CUDA IPC control plane",
-                lambda: self._control_plane.poll(self._peer.participant),
+                partial(self._control_plane.poll, self._peer.participant),
             )
             if message is None:
                 return
@@ -1047,9 +1055,7 @@ class CudaIpcExchange(
         self._next_incoming_data_sequence += 1
         self._advance_incoming()
 
-    def _accept_acknowledgement(
-        self, message: CudaIpcAcknowledgementSubmitted
-    ) -> None:
+    def _accept_acknowledgement(self, message: CudaIpcAcknowledgementSubmitted) -> None:
         if self._peer_finished:
             self._protocol_failure("received acknowledgement after peer finish")
         if message.sequence != self._next_received_ack_sequence:
@@ -1075,8 +1081,10 @@ class CudaIpcExchange(
             )
         self._runtime_call(
             f"wait for peer acknowledgement sequence {message.sequence}",
-            lambda: self._runtime.wait_peer_event(
-                self._send_stream, self._peer_ack_events[message.slot]
+            partial(
+                self._runtime.wait_peer_event,
+                self._send_stream,
+                self._peer_ack_events[message.slot],
             ),
         )
         record.acknowledged = True
@@ -1103,25 +1111,27 @@ class CudaIpcExchange(
                 )
             self._runtime_call(
                 f"wait for peer data event sequence {sequence}",
-                lambda slot=message.slot: self._runtime.wait_local_event(
-                    self._receive_stream, self._local_data_events[slot]
+                partial(
+                    self._runtime.wait_local_event,
+                    self._receive_stream,
+                    self._local_data_events[message.slot],
                 ),
             )
             self._runtime_call(
                 f"copy received sequence {sequence} from local slot {message.slot}",
-                lambda slot=message.slot,
-                target=destination,
-                length=message.byte_length: self._runtime.copy_from_allocation(
-                    self._local_allocations[slot],
-                    target,
-                    length,
+                partial(
+                    self._runtime.copy_from_allocation,
+                    self._local_allocations[message.slot],
+                    destination,
+                    message.byte_length,
                     self._receive_stream,
                 ),
             )
             self._runtime_call(
                 f"record acknowledgement event sequence {sequence}",
-                lambda slot=message.slot: self._runtime.record_local_event(
-                    self._local_ack_events[slot],
+                partial(
+                    self._runtime.record_local_event,
+                    self._local_ack_events[message.slot],
                     self._receive_stream,
                 ),
             )
@@ -1131,8 +1141,10 @@ class CudaIpcExchange(
             )
             self._control_call(
                 f"publish acknowledgement sequence {sequence}",
-                lambda acknowledgement=acknowledgement: self._control_plane.publish(
-                    self._peer.participant, acknowledgement
+                partial(
+                    self._control_plane.publish,
+                    self._peer.participant,
+                    acknowledgement,
                 ),
             )
             del self._incoming_data[sequence]

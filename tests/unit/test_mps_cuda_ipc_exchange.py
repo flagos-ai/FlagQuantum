@@ -67,9 +67,9 @@ class _MemoryControlNetwork:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._inboxes: dict[
-            str, deque[tuple[str, CudaIpcControlMessage]]
-        ] = defaultdict(deque)
+        self._inboxes: dict[str, deque[tuple[str, CudaIpcControlMessage]]] = (
+            defaultdict(deque)
+        )
 
     def view(self, participant: str) -> "_MemoryControlPlane":
         return _MemoryControlPlane(self, participant)
@@ -318,15 +318,11 @@ def _open_pair(
 ]:
     if runtime is None:
         runtime = _MemoryRuntime()
-    control = (
-        _MemoryControlNetwork() if control_network is None else control_network
-    )
+    control = _MemoryControlNetwork() if control_network is None else control_network
     left_device = CudaIpcDevice("worker-0", "node-0", 0)
     right_device = CudaIpcDevice("worker-1", "node-0", 0)
 
-    def build(
-        local: CudaIpcDevice, peer: CudaIpcDevice
-    ) -> CudaIpcExchange[
+    def build(local: CudaIpcDevice, peer: CudaIpcDevice) -> CudaIpcExchange[
         _Tensor,
         _Allocation,
         _ImportedAllocation,
@@ -370,10 +366,10 @@ def _finish_pair(left: CudaIpcExchange, right: CudaIpcExchange) -> None:
 def _inject_peer_message(
     endpoint: CudaIpcExchange, message: CudaIpcControlMessage
 ) -> None:
-    control = endpoint._control_plane  # noqa: SLF001 - inject a peer protocol fault
-    control._network.publish(  # noqa: SLF001
-        endpoint._peer.participant,  # noqa: SLF001
-        endpoint._local.participant,  # noqa: SLF001
+    control = endpoint._control_plane
+    control._network.publish(
+        endpoint._peer.participant,
+        endpoint._local.participant,
         message,
     )
 

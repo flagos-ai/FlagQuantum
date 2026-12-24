@@ -2,26 +2,28 @@
 
 from __future__ import annotations
 
+# ruff: noqa: N802, N815
 import ctypes
 import importlib
 import struct
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Any, Iterator
+from typing import Any
 
 import pytest
 
 from flagquantum.runtime.executors.mps.cuda_ipc_cuda import (
-    NATIVE_IPC_HANDLE_BYTES,
-    CudaIpcAllocation,
-    CudaIpcCudaRuntime,
-    CudaIpcImportedMemory,
     _HANDLE_EVENT,
     _HANDLE_MAGIC,
     _HANDLE_MEMORY,
     _HANDLE_STRUCT,
     _HANDLE_VERSION,
+    NATIVE_IPC_HANDLE_BYTES,
+    CudaIpcAllocation,
+    CudaIpcCudaRuntime,
+    CudaIpcImportedMemory,
     _decode_handle,
     _encode_handle,
 )
@@ -172,9 +174,7 @@ class _FakeCudaRuntime:
         raw = struct.pack("!Q", address)
         return (0, self.cudaIpcMemHandle_t(raw))
 
-    def cudaIpcOpenMemHandle(
-        self, native: Any, flags: int
-    ) -> tuple[int, ...]:
+    def cudaIpcOpenMemHandle(self, native: Any, flags: int) -> tuple[int, ...]:
         self._record("cudaIpcOpenMemHandle", _native_bytes(native), flags)
         error = self._error("cudaIpcOpenMemHandle")
         if error:
@@ -478,9 +478,7 @@ def test_imported_allocation_release_is_idempotent_and_blocks_reuse(
             "invalid magic",
         ),
         (
-            lambda raw: raw[:8]
-            + struct.pack("!H", _HANDLE_VERSION + 1)
-            + raw[10:],
+            lambda raw: raw[:8] + struct.pack("!H", _HANDLE_VERSION + 1) + raw[10:],
             "unsupported CUDA IPC handle version",
         ),
         (

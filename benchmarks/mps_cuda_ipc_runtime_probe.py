@@ -10,7 +10,6 @@ import sys
 import traceback
 from dataclasses import asdict
 
-
 PAYLOAD_COUNTS = (1, 31, 4096, 65536, 262144, 7, 65536)
 DTYPE_BYTES = 4
 SLOT_COUNT = 2
@@ -62,9 +61,7 @@ def participant_main(
         control = CudaIpcSocketControlPlane({peer_name: control_socket})
         runtime = CudaIpcCudaRuntime()
         send_stream = torch.cuda.Stream(device=torch.device("cuda", device_index))
-        receive_stream = torch.cuda.Stream(
-            device=torch.device("cuda", device_index)
-        )
+        receive_stream = torch.cuda.Stream(device=torch.device("cuda", device_index))
         exchange = CudaIpcExchange(
             runtime,
             control,

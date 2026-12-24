@@ -93,9 +93,7 @@ def _offer(slot_count: int = 2) -> CudaIpcReceiveWindowOffer:
         slot_count=slot_count,
         slot_bytes=128,
         memory_handles=tuple(f"memory-{slot}".encode() for slot in range(slot_count)),
-        data_event_handles=tuple(
-            f"data-{slot}".encode() for slot in range(slot_count)
-        ),
+        data_event_handles=tuple(f"data-{slot}".encode() for slot in range(slot_count)),
         acknowledgement_event_handles=tuple(
             f"ack-{slot}".encode() for slot in range(slot_count)
         ),
@@ -118,9 +116,9 @@ def test_round_trip_preserves_each_peer_direction_and_fifo_order(
         CudaIpcAcknowledgementSubmitted(sequence=3, slot=0),
     )
 
-    assert tuple(
-        control_pair.right.poll("left") for _ in range(len(messages))
-    ) == messages
+    assert (
+        tuple(control_pair.right.poll("left") for _ in range(len(messages))) == messages
+    )
     assert control_pair.right.poll("left") is None
     assert control_pair.left.poll("right") == CudaIpcAcknowledgementSubmitted(
         sequence=3,
@@ -184,9 +182,7 @@ def test_multiple_peer_channels_keep_independent_fifo_state() -> None:
     first_left, first_right = socket.socketpair()
     second_left, second_right = socket.socketpair()
     try:
-        left = CudaIpcSocketControlPlane(
-            {"first": first_left, "second": second_left}
-        )
+        left = CudaIpcSocketControlPlane({"first": first_left, "second": second_left})
         first = CudaIpcSocketControlPlane({"left": first_right})
         second = CudaIpcSocketControlPlane({"left": second_right})
         first_message = CudaIpcDataSubmitted(sequence=0, slot=0, byte_length=1)

@@ -6,12 +6,13 @@ import ctypes
 import importlib
 import struct
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
-from typing import Any, ContextManager
+from typing import Any
 
 import torch
 
+from flagquantum.compute.local.pytorch import cuda_device_context
 from flagquantum.runtime.executors.mps.cuda_ipc_exchange import (
     CudaIpcDevice,
     CudaIpcRuntimeError,
@@ -27,6 +28,10 @@ _HANDLE_VERSION = 1
 _HANDLE_MEMORY = 1
 _HANDLE_EVENT = 2
 _HANDLE_STRUCT = struct.Struct("!8sHBBIQ64s")
+
+
+def _cuda_ipc_device_context(device_index: int) -> AbstractContextManager[Any]:
+    return cuda_device_context(torch.device("cuda", device_index))
 
 
 def _encode_handle(
@@ -80,9 +85,7 @@ def _decode_handle(
     if magic != _HANDLE_MAGIC:
         raise CudaIpcRuntimeError("encoded CUDA IPC handle has invalid magic")
     if version != _HANDLE_VERSION:
-        raise CudaIpcRuntimeError(
-            f"unsupported CUDA IPC handle version: {version}"
-        )
+        raise CudaIpcRuntimeError(f"unsupported CUDA IPC handle version: {version}")
     if kind != expected_kind:
         raise CudaIpcRuntimeError(
             f"unexpected CUDA IPC handle kind: expected={expected_kind}, actual={kind}"
@@ -172,13 +175,11 @@ class CudaIpcCudaRuntime:
         self,
         *,
         cuda_runtime: Any | None = None,
-        device_context: Callable[[int], ContextManager[Any]] | None = None,
+        device_context: Callable[[int], AbstractContextManager[Any]] | None = None,
     ) -> None:
-        self._runtime = (
-            _load_cuda_runtime() if cuda_runtime is None else cuda_runtime
-        )
+        self._runtime = _load_cuda_runtime() if cuda_runtime is None else cuda_runtime
         self._device_context = (
-            torch.cuda.device if device_context is None else device_context
+            _cuda_ipc_device_context if device_context is None else device_context
         )
 
     def validate_peer(self, local: CudaIpcDevice, peer: CudaIpcDevice) -> None:
@@ -218,9 +219,7 @@ class CudaIpcCudaRuntime:
             byte_length=byte_length,
         )
 
-    def allocate(
-        self, device: CudaIpcDevice, byte_length: int
-    ) -> CudaIpcAllocation:
+    def allocate(self, device: CudaIpcDevice, byte_length: int) -> CudaIpcAllocation:
         if byte_length <= 0:
             raise CudaIpcRuntimeError(
                 f"CUDA IPC allocation byte length must be positive: {byte_length}"
@@ -251,9 +250,7 @@ class CudaIpcCudaRuntime:
                 "cudaIpcGetMemHandle",
                 self._api("cudaIpcGetMemHandle")(allocation.address),
             )
-        raw = self._native_handle_bytes(
-            native, operation="cudaIpcGetMemHandle"
-        )
+        raw = self._native_handle_bytes(native, operation="cudaIpcGetMemHandle")
         return _encode_handle(
             raw,
             kind=_HANDLE_MEMORY,
@@ -331,9 +328,7 @@ class CudaIpcCudaRuntime:
                 "cudaIpcGetEventHandle",
                 self._api("cudaIpcGetEventHandle")(event.native),
             )
-        raw = self._native_handle_bytes(
-            native, operation="cudaIpcGetEventHandle"
-        )
+        raw = self._native_handle_bytes(native, operation="cudaIpcGetEventHandle")
         return _encode_handle(
             raw,
             kind=_HANDLE_EVENT,
@@ -351,9 +346,7 @@ class CudaIpcCudaRuntime:
             )
         event._released = True
 
-    def open_event(
-        self, handle: bytes, device: CudaIpcDevice
-    ) -> CudaIpcOpenedEvent:
+    def open_event(self, handle: bytes, device: CudaIpcDevice) -> CudaIpcOpenedEvent:
         owner_device_index, byte_length, raw = _decode_handle(
             handle, expected_kind=_HANDLE_EVENT
         )
@@ -444,9 +437,7 @@ class CudaIpcCudaRuntime:
         )
         if not contiguous:
             raise CudaIpcTensorError("CUDA IPC receive destination must be contiguous")
-        stream_raw, stream_device = self._stream_info(
-            stream, "CUDA IPC receive stream"
-        )
+        stream_raw, stream_device = self._stream_info(stream, "CUDA IPC receive stream")
         if source.device.device_index != destination_device:
             raise CudaIpcTensorError(
                 "CUDA IPC receive slot is on a different device: "
@@ -678,9 +669,7 @@ class CudaIpcCudaRuntime:
         return native
 
     @staticmethod
-    def _tensor_info(
-        tensor: Any, operation: str
-    ) -> tuple[int, int, int, bool]:
+    def _tensor_info(tensor: Any, operation: str) -> tuple[int, int, int, bool]:
         try:
             if not bool(tensor.is_cuda):
                 raise CudaIpcTensorError(
@@ -752,6 +741,4 @@ class CudaIpcCudaRuntime:
     @staticmethod
     def _require_live_opened_event(event: CudaIpcOpenedEvent) -> None:
         if event._released:
-            raise CudaIpcRuntimeError(
-                "opened CUDA IPC event has already been released"
-            )
+            raise CudaIpcRuntimeError("opened CUDA IPC event has already been released")

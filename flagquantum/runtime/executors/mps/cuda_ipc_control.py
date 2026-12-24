@@ -7,7 +7,7 @@ import struct
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import NoReturn, Protocol
 
 from flagquantum.runtime.executors.mps.cuda_ipc_exchange import (
     CudaIpcAcknowledgementSubmitted,
@@ -88,8 +88,7 @@ def _handles(
 
 
 def _encode_message(message: CudaIpcControlMessage) -> bytes:
-    message_type = type(message)
-    if message_type is CudaIpcReceiveWindowOffer:
+    if isinstance(message, CudaIpcReceiveWindowOffer):
         slot_count = _uint(message.slot_count, "slot_count", _UINT32_MAX, minimum=1)
         slot_bytes = _uint(message.slot_bytes, "slot_bytes", _UINT64_MAX, minimum=1)
         memory = _handles(
@@ -107,32 +106,27 @@ def _encode_message(message: CudaIpcControlMessage) -> bytes:
             "acknowledgement_event_handles",
             slot_count=slot_count,
         )
-        body = bytearray(
-            _OFFER.pack(_TAG_RECEIVE_WINDOW, slot_count, slot_bytes)
-        )
+        body = bytearray(_OFFER.pack(_TAG_RECEIVE_WINDOW, slot_count, slot_bytes))
         for handle in (*memory, *data, *acknowledgement):
             body.extend(_HANDLE_LENGTH.pack(len(handle)))
             body.extend(handle)
         return bytes(body)
-    if message_type is CudaIpcDataSubmitted:
+    if isinstance(message, CudaIpcDataSubmitted):
         return _DATA.pack(
             _TAG_DATA_SUBMITTED,
             _uint(message.sequence, "sequence", _UINT64_MAX),
             _uint(message.slot, "slot", _UINT32_MAX),
             _uint(message.byte_length, "byte_length", _UINT64_MAX, minimum=1),
         )
-    if message_type is CudaIpcAcknowledgementSubmitted:
+    if isinstance(message, CudaIpcAcknowledgementSubmitted):
         return _ACKNOWLEDGEMENT.pack(
             _TAG_ACKNOWLEDGEMENT_SUBMITTED,
             _uint(message.sequence, "sequence", _UINT64_MAX),
             _uint(message.slot, "slot", _UINT32_MAX),
         )
-    if message_type is CudaIpcFinishSubmitted:
+    if isinstance(message, CudaIpcFinishSubmitted):
         return _FINISH.pack(_TAG_FINISH)
-    raise ValueError(
-        "unsupported CUDA IPC control message "
-        f"{type(message).__name__}"
-    )
+    raise ValueError(f"unsupported CUDA IPC control message {type(message).__name__}")
 
 
 def _encode_control_frame(message: CudaIpcControlMessage) -> bytes:
@@ -254,9 +248,7 @@ class CudaIpcSocketControlPlane:
                 or not participant
                 or participant.strip() != participant
             ):
-                raise ValueError(
-                    "peer participant must be a non-empty trimmed string"
-                )
+                raise ValueError("peer participant must be a non-empty trimmed string")
             if participant in channels:
                 raise ValueError(f"duplicate peer participant: {participant}")
             channels[participant] = _PeerChannel(socket=control_socket)
@@ -315,7 +307,7 @@ class CudaIpcSocketControlPlane:
         peer_participant: str,
         detail: str,
         cause: Exception,
-    ) -> None:
+    ) -> NoReturn:
         message = (
             f"CUDA IPC control channel for peer {peer_participant!r} "
             f"is fail-closed: {detail}"
