@@ -589,9 +589,7 @@ def test_binary_path_search_rejects_individual_metric_regressions(
         "_select_search_masks",
         lambda _masks, path: (path, "quality_greedy"),
     )
-    result, changed = path_search._search_cached.__wrapped__(
-        masks, incumbent, False
-    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
     assert result == incumbent
     assert not changed
 
@@ -615,9 +613,7 @@ def test_binary_path_search_accepts_pareto_improvement(
         "_select_search_masks",
         lambda _masks, path: (path, "quality_greedy"),
     )
-    result, changed = path_search._search_cached.__wrapped__(
-        masks, incumbent, False
-    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
     assert result == candidate
     assert changed
 
@@ -962,12 +958,8 @@ def test_tree_refinement_matches_independent_reference(write_weight: int) -> Non
             live.append(-1)
         frozen_masks = tuple(masks)
         frozen_path = tuple(path)
-        expected = _reference_tree_refine(
-            frozen_masks, frozen_path, write_weight
-        )
-        actual = _refine_cached.__wrapped__(
-            frozen_masks, frozen_path, write_weight
-        )
+        expected = _reference_tree_refine(frozen_masks, frozen_path, write_weight)
+        actual = _refine_cached.__wrapped__(frozen_masks, frozen_path, write_weight)
         assert actual == expected
         before = _path_cost(frozen_masks, frozen_path)
         after = _path_cost(frozen_masks, actual)
