@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path as _FilePath
 from random import Random
+from typing import Literal, overload
 
 DEFAULT_ROTATION_WRITE_WEIGHT = 2
 
@@ -70,6 +71,26 @@ def _refine_masks(
     """Refine already validated binary masks while preserving their peak."""
     refined, changed, _ = _refine_masks_with_cost(masks, path, original, write_weight)
     return refined, changed
+
+
+@overload
+def _refine_cached(
+    masks: tuple[int, ...],
+    path: Path,
+    write_weight: int,
+    *,
+    with_cost: Literal[False] = False,
+) -> Path: ...
+
+
+@overload
+def _refine_cached(
+    masks: tuple[int, ...],
+    path: Path,
+    write_weight: int,
+    *,
+    with_cost: Literal[True],
+) -> tuple[Path, tuple[int, int, int]]: ...
 
 
 @lru_cache(maxsize=64)
@@ -386,6 +407,15 @@ Path = tuple[tuple[int, int], ...]
 
 
 HeapEntry = tuple[int, int, int, int, int]
+_SerializedSearchState = tuple[
+    tuple[int, ...],
+    tuple[int, ...],
+    tuple[int, ...],
+    tuple[HeapEntry, ...],
+    tuple[int, ...],
+    tuple[int, ...],
+    tuple[int, ...],
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -399,6 +429,9 @@ class _BinarySearchState:
     node_bits: tuple[int, ...]
     below: tuple[int, ...]
     powers: tuple[int, ...]
+
+
+_WorkerState = _BinarySearchState | _SerializedSearchState
 
 
 def _prepare_binary_search(masks: tuple[int, ...]) -> _BinarySearchState:
@@ -656,7 +689,7 @@ def _trial_result(
 def _worker_trial_chunk(
     payload: tuple[
         tuple[int, ...],
-        tuple[object, ...],
+        _WorkerState,
         tuple[int, ...],
         bool,
         int,
@@ -672,9 +705,11 @@ def _worker_trial_chunk(
     ]
 ]:
     masks, raw_state, seeds, refine, pool_size, threshold = payload
-    state = raw_state
-    if not isinstance(state, _BinarySearchState):
-        state = _BinarySearchState(*state)
+    state = (
+        raw_state
+        if isinstance(raw_state, _BinarySearchState)
+        else _BinarySearchState(*raw_state)
+    )
     return [
         _trial_result(
             masks,
@@ -752,15 +787,16 @@ class _WorkerPool:
 
     def map(
         self,
-        payloads: list[
+        payloads: tuple[
             tuple[
                 tuple[int, ...],
-                tuple[object, ...],
+                _WorkerState,
                 tuple[int, ...],
                 bool,
                 int,
                 int,
-            ]
+            ],
+            ...,
         ],
     ) -> list[
         tuple[
@@ -929,7 +965,7 @@ def run_parallel_trials(
         state.powers,
     )
     chunks = tuple(seeds[index::workers] for index in range(workers))
-    payloads = [
+    payloads = tuple(
         (
             masks,
             state_tuple,
@@ -939,7 +975,7 @@ def run_parallel_trials(
             min_rotation_peak_elements,
         )
         for chunk in chunks
-    ]
+    )
     with _WORKER_POOL_LOCK:
         try:
             pool = _get_worker_pool_locked(workers)

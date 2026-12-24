@@ -119,6 +119,7 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
     pair_count = len(live)
     subset_pairs = _SUBSET_PAIRS_CACHE.get(pair_count)
     build_subset_pairs = subset_pairs is None
+    pair_rows: list[tuple[tuple[int, int], ...]] | None = None
     if build_subset_pairs:
         pair_rows = [()] * total
     powers = [
@@ -134,7 +135,7 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
         if previous == 0:
             scores[subset] = 0
             continue
-        if build_subset_pairs:
+        if pair_rows is not None:
             # Cache every split even when the peak bound skips evaluating this
             # subset so a later call with a higher peak sees the full table.
             first = (subset - 1) & subset
@@ -149,7 +150,11 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
             continue
         # Enumerate each unordered split once.
         bound = cost + 1 - size
-        row = pair_rows[subset] if build_subset_pairs else subset_pairs[subset]
+        if pair_rows is not None:
+            row = pair_rows[subset]
+        else:
+            assert subset_pairs is not None
+            row = subset_pairs[subset]
         for a, b in row:
             partial = scores[a] + scores[b]
             if partial < bound:
@@ -163,6 +168,7 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
                     split[subset] = a
         scores[subset] = bound + size
     if build_subset_pairs:
+        assert pair_rows is not None
         _cache_subset_pairs(pair_count, tuple(pair_rows))
     if scores[-1] >= cost:
         return path
@@ -224,11 +230,11 @@ def _subset_pairs(size: int) -> tuple[tuple[tuple[int, int], ...], ...]:
         _SUBSET_PAIRS_CACHE[size] = cached
         return cached
     total = 1 << size
-    pairs = [()] * total
+    pairs: list[tuple[tuple[int, int], ...]] = [()] * total
     for subset in range(1, total):
         first = (subset - 1) & subset
         half = subset >> 1
-        row = []
+        row: list[tuple[int, int]] = []
         while first > half:
             row.append((first, subset ^ first))
             first = (first - 1) & subset

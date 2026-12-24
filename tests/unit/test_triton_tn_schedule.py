@@ -1251,15 +1251,13 @@ def test_optimal_suffix_caches_complete_pairs_under_small_peak() -> None:
     try:
         _optimal_suffix(small_peak_path, list(live))
         assert any(
-            subset & (subset - 1) != 0
-            and (1 << masks[subset].bit_count()) > 16
+            subset & (subset - 1) != 0 and (1 << masks[subset].bit_count()) > 16
             for subset in range(1, total)
         )
         splits = _subset_splits(size)
         cached = _SUBSET_PAIRS_CACHE[size]
         assert cached == tuple(
-            tuple((a, subset ^ a) for a in splits[subset])
-            for subset in range(total)
+            tuple((a, subset ^ a) for a in splits[subset]) for subset in range(total)
         )
 
         cached_result = _optimal_suffix(large_peak_path, list(live))
