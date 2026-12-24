@@ -324,9 +324,9 @@ def search_device_trials(
             winner = candidate
         else:
             finalists = torch.stack((winner, candidate))
-            winner = finalists.index_select(
-                0, _winner(finalists[:, :3], write_weight)
-            )[0]
+            winner = finalists.index_select(0, _winner(finalists[:, :3], write_weight))[
+                0
+            ]
         start += count
         if deadline is not None and start < repeats:
             # A scalar read waits for the queued batch before checking the clock.

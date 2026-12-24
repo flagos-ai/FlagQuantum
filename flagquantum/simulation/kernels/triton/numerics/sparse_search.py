@@ -66,11 +66,7 @@ def _search(
         if treewidth_first:
             quality = tl.where(trial == 0, size * 513 + cost, quality)
         # For binary bonds, size and shared determine cost and vice versa.
-        key = (
-            quality.to(tl.int64) * 262144
-            + lo.to(tl.int64) * 512
-            + hi.to(tl.int64)
-        )
+        key = quality.to(tl.int64) * 262144 + lo.to(tl.int64) * 512 + hi.to(tl.int64)
         key = tl.where(lo != hi, key, sentinel)
         # Parallel edges have identical keys. Skip all copies of each minimum
         # together so that the random pool samples distinct pairs.

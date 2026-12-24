@@ -114,9 +114,7 @@ def _reorder_free_axes_by_stride(
     contracted_rank = len(contracted_shape)
     right_rank = len(right_shape)
 
-    def stride_order(
-        tensor: torch.Tensor, axes: tuple[int, ...]
-    ) -> tuple[int, ...]:
+    def stride_order(tensor: torch.Tensor, axes: tuple[int, ...]) -> tuple[int, ...]:
         return tuple(
             sorted(
                 range(len(axes)),
@@ -124,12 +122,8 @@ def _reorder_free_axes_by_stride(
             )
         )
 
-    left_axes = left_permutation[
-        batch_rank : batch_rank + left_rank
-    ]
-    right_axes = right_permutation[
-        batch_rank + contracted_rank :
-    ]
+    left_axes = left_permutation[batch_rank : batch_rank + left_rank]
+    right_axes = right_permutation[batch_rank + contracted_rank :]
     left_order = stride_order(left, left_axes)
     right_order = stride_order(right, right_axes)
     if left_order == tuple(range(left_rank)) and right_order == tuple(
@@ -145,22 +139,20 @@ def _reorder_free_axes_by_stride(
 
     inverse_left = inverse(left_order)
     inverse_right = inverse(right_order)
-    old_to_new = tuple(range(batch_rank)) + tuple(
-        batch_rank + inverse_left[index] for index in range(left_rank)
-    ) + tuple(
-        batch_rank
-        + left_rank
-        + inverse_right[index]
-        for index in range(right_rank)
+    old_to_new = (
+        tuple(range(batch_rank))
+        + tuple(batch_rank + inverse_left[index] for index in range(left_rank))
+        + tuple(
+            batch_rank + left_rank + inverse_right[index] for index in range(right_rank)
+        )
     )
     new_left_permutation = (
         left_permutation[:batch_rank]
         + tuple(left_axes[index] for index in left_order)
         + left_permutation[batch_rank + left_rank :]
     )
-    new_right_permutation = (
-        right_permutation[: batch_rank + contracted_rank]
-        + tuple(right_axes[index] for index in right_order)
+    new_right_permutation = right_permutation[: batch_rank + contracted_rank] + tuple(
+        right_axes[index] for index in right_order
     )
     new_left_shape = tuple(left_shape[index] for index in left_order)
     new_right_shape = tuple(right_shape[index] for index in right_order)
@@ -555,9 +547,7 @@ def prepare(
         live.pop(min(i, j))
         # Pair kernels write the canonical buffer contiguously and return a
         # permuted view. Preserve those physical strides for the next pair.
-        live.append(
-            torch.empty(layout[3], device="meta").permute(layout[4])
-        )
+        live.append(torch.empty(layout[3], device="meta").permute(layout[4]))
     slices = 1 << len(cuts)
     # For short runs the cost of stacking and splitting exceeds the launch savings.
     lanes = 8 if slices >= 8 else 1

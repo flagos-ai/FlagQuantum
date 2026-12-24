@@ -219,5 +219,10 @@ def test_invalid_write_weight_rejected_before_device_work(weight: int) -> None:
 
     with pytest.raises(ValueError, match="write_weight"):
         search_device_trials(
-            [], (), device=torch.device("cuda"), seed=0, repeats=128, write_weight=weight
+            [],
+            (),
+            device=torch.device("cuda"),
+            seed=0,
+            repeats=128,
+            write_weight=weight,
         )

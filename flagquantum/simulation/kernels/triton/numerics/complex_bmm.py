@@ -822,7 +822,7 @@ def _split_dot_blocks(
         return None
     return min(
         _SPLIT_DOT_MAX_BLOCKS,
-        triton.cdiv(reduction, _SPLIT_DOT_BLOCK_K),
+        (reduction + _SPLIT_DOT_BLOCK_K - 1) // _SPLIT_DOT_BLOCK_K,
     )
 
 

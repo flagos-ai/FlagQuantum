@@ -658,9 +658,7 @@ def _contract_nodes_quality_multistart(
         return candidates[
             min(
                 range(len(candidates)),
-                key=lambda index: _weighted_path_score(
-                    scores[index], write_weight
-                ),
+                key=lambda index: _weighted_path_score(scores[index], write_weight),
             )
         ]
     best = min(
@@ -1023,9 +1021,7 @@ def _contract_nodes_beam(
     if not nodes:
         raise ValueError("Cannot contract an empty tensor network.")
     final_outputs = set(output_labels)
-    beams: list[
-        tuple[int, int, int, int, list[_Node], list[PairContractionStep]]
-    ] = [
+    beams: list[tuple[int, int, int, int, list[_Node], list[PairContractionStep]]] = [
         (0, 0, 0, 0, list(nodes), [])
     ]
     while len(beams[0][4]) > 1:
@@ -1100,9 +1096,7 @@ def _contract_nodes_beam(
         beams = candidates[:beam_width]
     best = min(
         beams,
-        key=lambda item: _weighted_path_score(
-            (item[1], item[0], item[2]), write_weight
-        )
+        key=lambda item: _weighted_path_score((item[1], item[0], item[2]), write_weight)
         + (item[3],),
     )
     final = best[4][0]
