@@ -158,7 +158,7 @@ SHA-256 checksums.
 ## Optional OpenFermion object migration
 
 The `openfermion` extra is a separate scientific interoperability installation,
-owned by Ecosystem maintainers. It pins OpenFermion 1.7.1, the release verified
+owned by Ecosystem maintainers. It pins OpenFermion 1.8.1, the release verified
 with real ordered operator products, sparse actions, and native measurement
 consumers. It is excluded from core, `all`, and `interop-all`. The dedicated
 Python 3.10/3.12 workflow installs the extra and checks the resolved environment

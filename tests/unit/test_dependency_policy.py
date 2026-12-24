@@ -323,10 +323,10 @@ def test_recorded_versions_must_match_the_declared_range() -> None:
     )
 
     policy, pyproject = _inputs()
-    policy["tested"]["ruff"] = ["0.15.0", "0.17.0"]
+    policy["tested"]["ruff"] = ["0.15.0", "0.18.0"]
     errors = policy_errors(policy, pyproject)
     assert any(
-        "recorded dependency 'ruff' records '0.17.0'" in error for error in errors
+        "recorded dependency 'ruff' records '0.18.0'" in error for error in errors
     )
 
 

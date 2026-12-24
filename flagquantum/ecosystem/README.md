@@ -382,7 +382,7 @@ It must not own simulation, model construction, encoding, chemistry drivers or
 runtime selection. Native modules
 never depend on this adapter. No adapter registry entry or root API is added.
 
-For an old-object migration, install `openfermion==1.7.1` separately in the
+For an old-object migration, install `openfermion==1.8.1` separately in the
 interoperability environment; upstream also installs its own dependencies,
 including Cirq. Neither package is required by the native core. This experimental
 boundary is verified against that upstream release; it does not promise complete

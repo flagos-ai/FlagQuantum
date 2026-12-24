@@ -182,7 +182,7 @@ Routing and low-rank evolution retain separate responsibilities.
 
 Core/native fermionic workflows require neither OpenFermion nor Cirq. The
 repository still offers `cirq-core` through optional Cirq interoperability
-extras. The separately installed `openfermion==1.7.1` extra is excluded from
+extras. The separately installed `openfermion==1.8.1` extra is excluded from
 core, `all`, and `interop-all`; upstream may bring Cirq transitively when that
 explicit extra is installed. This migration removes the native science path's
 need for Cirq, not the independently maintained optional Cirq adapter. Optional
@@ -267,7 +267,7 @@ preparation, evolution, Fourier, sector reduction, orbital-gradient and Hubbard
 workflows. The adapter scenario also imports the conversion module without
 loading upstream and checks the missing-dependency error on explicit calls.
 Provider replacement tests cover native conversion semantics and object
-ownership. They complement the real OpenFermion 1.7.1 tests in
+ownership. They complement the real OpenFermion 1.8.1 tests in
 `.github/workflows/openfermion-interop.yml`; they do not prove compatibility
 with arbitrary upstream versions or types.
 
@@ -300,7 +300,7 @@ All rows retain bounded local CPU scope and experimental maturity.
 
 Commands in this table require the named PR's checkout until it merges.
 Do not present the examples or adapters as available on the checked main.
-The optional object tests require separately installed OpenFermion 1.7.1;
+The optional object tests require separately installed OpenFermion 1.8.1;
 they belong to the dedicated upstream lane, not native coverage. That upstream
 installation may include Cirq, while native chemistry and training remain
 independent. MolecularData HDF5 input already on main is a file reader, not the
