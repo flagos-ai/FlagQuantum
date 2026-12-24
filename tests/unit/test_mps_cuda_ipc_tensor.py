@@ -58,8 +58,8 @@ class _TorchMemoryRuntime(_MemoryRuntime):
         allocation = destination.allocation
         if allocation.owner.participant == stream.owner.participant:
             raise RuntimeError("send destination is not peer-owned")
-        raw = memoryview(source.reshape(-1).view(torch.uint8).numpy()).cast("B")
-        allocation.payload[:byte_length] = raw[:byte_length]
+        raw = source.reshape(-1).view(torch.uint8)
+        allocation.payload[:byte_length] = bytes(raw[:byte_length].tolist())
 
     def copy_from_allocation(
         self,
@@ -72,8 +72,13 @@ class _TorchMemoryRuntime(_MemoryRuntime):
             raise TypeError("test runtime requires a tensor receive destination")
         if source.owner != stream.owner or destination.device.type != "cpu":
             raise RuntimeError("receive copy must remain on the receiver")
-        raw = memoryview(destination.reshape(-1).view(torch.uint8).numpy()).cast("B")
-        raw[:byte_length] = bytes(source.payload[:byte_length])
+        raw = destination.reshape(-1).view(torch.uint8)
+        incoming = torch.frombuffer(
+            source.payload,
+            dtype=torch.uint8,
+            count=byte_length,
+        )
+        raw[:byte_length].copy_(incoming)
 
 
 @dataclass(frozen=True)

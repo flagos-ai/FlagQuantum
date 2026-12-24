@@ -1,14 +1,15 @@
 {
-  "code_commit": "10665db8ba76fa95d7d9ce3baee733bdbba5973c",
-  "command": "CUDA_VISIBLE_DEVICES=0,1 PYTHONPATH=$dst /root/liuwei/FlagQuantum/.conda-root/envs/flagquantum-dev/bin/python benchmarks/mps_cuda_ipc_tensor_probe.py",
+  "source_revision": "10665db8ba76fa95d7d9ce3baee733bdbba5973c",
+  "source_revision_origin": "producing_host_history",
+  "command": "CUDA_VISIBLE_DEVICES=0,1 PYTHONPATH=$dst <redacted-path> benchmarks/mps_cuda_ipc_tensor_probe.py",
   "host": "jp-a800-171",
-  "hostname": "bm-baai-dx-zone1-lc-a800-80g-15-171",
+  "hostname": "redacted",
   "probe": "mps_cuda_ipc_tensor_transport",
   "recorded_utc": "2026-12-24T00:00:00Z",
   "runs": [
     {
       "parent": {
-        "cuda_bindings": "/root/liuwei/FlagQuantum/.conda-root/envs/flagquantum-dev/lib/python3.12/site-packages/cuda/bindings/runtime.cpython-312-x86_64-linux-gnu.so",
+        "cuda_bindings": "<redacted-path>",
         "host": "bm-baai-dx-zone1-lc-a800-80g-15-171",
         "pid": 1679668,
         "torch": "2.13.0+cu130",
@@ -626,7 +627,7 @@
     },
     {
       "parent": {
-        "cuda_bindings": "/root/liuwei/FlagQuantum/.conda-root/envs/flagquantum-dev/lib/python3.12/site-packages/cuda/bindings/runtime.cpython-312-x86_64-linux-gnu.so",
+        "cuda_bindings": "<redacted-path>",
         "host": "bm-baai-dx-zone1-lc-a800-80g-15-171",
         "pid": 1680124,
         "torch": "2.13.0+cu130",
@@ -1244,7 +1245,7 @@
     },
     {
       "parent": {
-        "cuda_bindings": "/root/liuwei/FlagQuantum/.conda-root/envs/flagquantum-dev/lib/python3.12/site-packages/cuda/bindings/runtime.cpython-312-x86_64-linux-gnu.so",
+        "cuda_bindings": "<redacted-path>",
         "host": "bm-baai-dx-zone1-lc-a800-80g-15-171",
         "pid": 1680501,
         "torch": "2.13.0+cu130",
