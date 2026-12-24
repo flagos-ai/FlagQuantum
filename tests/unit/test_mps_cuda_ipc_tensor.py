@@ -274,13 +274,13 @@ def test_cuda_tensor_orders_send_and_receive_streams_once_per_message() -> None:
             return_value=True,
         ),
         patch("torch.cuda.current_stream", return_value=producer_stream),
-    ):
-        with _open_tensor_link(
+        _open_tensor_link(
             slot_count=2,
             slot_bytes=16,
             max_tensor_bytes=64,
-        ) as link:
-            received = _roundtrip(link.left, message, link.right)
+        ) as link,
+    ):
+        received = _roundtrip(link.left, message, link.right)
 
     assert torch.equal(received, message)
     assert link.left_exchange.send_stream.waited_for == [producer_stream]
