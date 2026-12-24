@@ -111,8 +111,7 @@ def prewarm_binary_search_from_plan(
     ):
         return None
     if not any(
-        node.tensor.numel() >= MIN_BINARY_SEARCH_PEAK_ELEMENTS
-        for node in plan.nodes
+        node.tensor.numel() >= MIN_BINARY_SEARCH_PEAK_ELEMENTS for node in plan.nodes
     ):
         return None
     return _prewarm_new_worker_pool(BINARY_SEARCH_WORKERS)
