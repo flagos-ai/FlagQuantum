@@ -1,0 +1,301 @@
+"""Verify dependency-free path-search workers and their safe fallback."""
+
+from __future__ import annotations
+
+import os
+
+import pytest
+
+from flagquantum.simulation.tensor_network.triton import (
+    _binary_search,
+    path_search,
+)
+
+pytestmark = pytest.mark.unit
+
+MASKS = (10, 5, 19, 0, 28)
+INCUMBENT = ((0, 1), (0, 1), (0, 1), (0, 1))
+CANDIDATE = ((0, 2), (2, 3), (0, 2), (0, 1))
+
+
+@pytest.fixture(autouse=True)
+def _clean_search_workers() -> None:
+    _binary_search._close_worker_pool()
+    yield
+    _binary_search._close_worker_pool()
+
+
+def _chain_masks(count: int) -> tuple[int, ...]:
+    masks = [0] * count
+    for index in range(count - 1):
+        bit = 1 << index
+        masks[index] |= bit
+        masks[index + 1] |= bit
+    return tuple(masks)
+
+
+def _trial_rows(
+    masks: tuple[int, ...],
+    seeds: tuple[int, ...],
+) -> list[
+    tuple[
+        int,
+        tuple[tuple[int, int], ...],
+        tuple[int, int, int],
+        tuple[tuple[int, int], ...],
+        tuple[int, int, int],
+    ]
+]:
+    state = path_search._prepare_binary_search(masks)
+    return [
+        _binary_search._trial_result(
+            masks,
+            state,
+            seed,
+            refine=True,
+            pool_size=4,
+            min_rotation_peak_elements=1,
+        )
+        for seed in seeds
+    ]
+
+
+def test_parallel_search_matches_exact_serial_rows_and_reuses_pool() -> None:
+    masks = _chain_masks(10)
+    state = path_search._prepare_binary_search(masks)
+    seeds = tuple(range(24))
+    serial = _trial_rows(masks, seeds)
+
+    parallel = _binary_search.run_parallel_trials(
+        masks,
+        state,
+        seeds,
+        refine=True,
+        pool_size=4,
+        min_rotation_peak_elements=1,
+        workers=2,
+    )
+    assert parallel == serial
+    pool = _binary_search._WORKER_POOL
+    assert pool is not None
+    pids = [process.pid for process in pool.processes]
+
+    repeated = _binary_search.run_parallel_trials(
+        masks,
+        state,
+        seeds,
+        refine=True,
+        pool_size=4,
+        min_rotation_peak_elements=1,
+        workers=2,
+    )
+    assert repeated == serial
+    assert _binary_search._WORKER_POOL is pool
+    assert [process.pid for process in pool.processes] == pids
+
+
+def test_search_workers_do_not_call_python_fork_and_close_cleanly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if hasattr(os, "fork"):
+        monkeypatch.setattr(os, "fork", pytest.fail)
+    masks = _chain_masks(10)
+    state = path_search._prepare_binary_search(masks)
+    rows = _binary_search.run_parallel_trials(
+        masks,
+        state,
+        tuple(range(8)),
+        refine=True,
+        pool_size=4,
+        min_rotation_peak_elements=1,
+        workers=2,
+    )
+    assert rows is not None
+    pool = _binary_search._WORKER_POOL
+    assert pool is not None
+    processes = tuple(pool.processes)
+    _binary_search._close_worker_pool()
+    assert _binary_search._WORKER_POOL is None
+    assert all(process.poll() is not None for process in processes)
+    assert all(
+        stream is None or stream.closed
+        for process in processes
+        for stream in (process.stdin, process.stdout)
+    )
+
+
+def test_dead_worker_falls_back_without_leaving_processes() -> None:
+    masks = _chain_masks(10)
+    state = path_search._prepare_binary_search(masks)
+    seeds = tuple(range(8))
+    kwargs = {
+        "refine": True,
+        "pool_size": 4,
+        "min_rotation_peak_elements": 1,
+        "workers": 2,
+    }
+    first = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
+    assert first is not None
+    pool = _binary_search._WORKER_POOL
+    assert pool is not None
+    pool.processes[0].kill()
+    pool.processes[0].wait(timeout=2)
+
+    failed = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
+    assert failed is None
+    assert _binary_search._WORKER_POOL is None
+    assert all(process.poll() is not None for process in pool.processes)
+
+    recovered = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
+    assert recovered == first
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires POSIX fork")
+def test_forked_child_abandons_inherited_worker_pipes() -> None:
+    masks = _chain_masks(10)
+    state = path_search._prepare_binary_search(masks)
+    seeds = tuple(range(8))
+    kwargs = {
+        "refine": True,
+        "pool_size": 4,
+        "min_rotation_peak_elements": 1,
+        "workers": 2,
+    }
+    rows = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
+    assert rows is not None
+    pool = _binary_search._WORKER_POOL
+    assert pool is not None
+    read_fd, write_fd = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(read_fd)
+        try:
+            abandoned = _binary_search._WORKER_POOL is None and all(
+                stream is None or stream.closed
+                for process in pool.processes
+                for stream in (process.stdin, process.stdout)
+            )
+            os.write(write_fd, b"1" if abandoned else b"0")
+        finally:
+            os._exit(0)
+    os.close(write_fd)
+    _, status = os.waitpid(pid, 0)
+    report = os.read(read_fd, 1)
+    os.close(read_fd)
+    assert os.waitstatus_to_exitcode(status) == 0
+    assert report == b"1"
+
+    # The parent retains a usable pool after the child drops its references.
+    assert _binary_search.run_parallel_trials(masks, state, seeds, **kwargs) == rows
+
+
+def test_adaptive_parallel_search_stages_seeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incumbent_cost = path_search._path_cost(MASKS, INCUMBENT)
+    candidate_cost = path_search._path_cost(MASKS, CANDIDATE)
+    batches: list[tuple[int, ...]] = []
+
+    def rows_for(
+        seeds: tuple[int, ...],
+        *,
+        include_candidate: bool,
+    ):
+        rows = []
+        for seed in seeds:
+            if include_candidate and seed == 5:
+                path = CANDIDATE
+                cost = candidate_cost
+            else:
+                path = INCUMBENT
+                cost = incumbent_cost
+            rows.append((seed, path, cost, path, cost))
+        return rows
+
+    def unchanged(_masks, _state, seeds, **_kwargs):
+        batches.append(tuple(seeds))
+        return rows_for(seeds, include_candidate=False)
+
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 64)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_EARLY_STOP_TRIALS", 24)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_PARALLEL_MIN_NODES", 1)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_PARALLEL_MIN_TRIALS", 16)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_WORKERS", 2)
+    monkeypatch.setattr(path_search, "run_parallel_trials", unchanged)
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, path: (path, "quality_greedy"),
+    )
+
+    result, changed = path_search._search_cached.__wrapped__(MASKS, INCUMBENT, False)
+    assert result == INCUMBENT
+    assert not changed
+    assert batches == [tuple(range(24))]
+
+    batches.clear()
+    calls = 0
+
+    def improved(_masks, _state, seeds, **_kwargs):
+        nonlocal calls
+        batches.append(tuple(seeds))
+        calls += 1
+        return rows_for(seeds, include_candidate=calls == 1)
+
+    monkeypatch.setattr(path_search, "run_parallel_trials", improved)
+    result, changed = path_search._search_cached.__wrapped__(MASKS, INCUMBENT, False)
+    assert result == CANDIDATE
+    assert changed
+    assert batches == [tuple(range(24)), tuple(range(24, 64))]
+
+
+def test_parallel_protocol_failure_falls_back_to_serial(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 16)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_EARLY_STOP_TRIALS", 24)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_PARALLEL_MIN_NODES", 1)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_PARALLEL_MIN_TRIALS", 16)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_WORKERS", 2)
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, path: (path, "quality_greedy"),
+    )
+    expected = path_search._search_cached.__wrapped__(MASKS, INCUMBENT, False)
+
+    monkeypatch.setattr(path_search, "run_parallel_trials", lambda *_a, **_k: None)
+    actual = path_search._search_cached.__wrapped__(MASKS, INCUMBENT, False)
+    assert actual == expected
+
+
+@pytest.mark.parametrize("patched_name", ["_randomized_binary_path", "_refine_masks"])
+def test_monkeypatch_stays_on_serial_reference_path(
+    monkeypatch: pytest.MonkeyPatch,
+    patched_name: str,
+) -> None:
+    original = getattr(path_search, patched_name)
+
+    def wrapper(*args, **kwargs):
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 16)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_EARLY_STOP_TRIALS", 24)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_PARALLEL_MIN_NODES", 1)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_PARALLEL_MIN_TRIALS", 16)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_WORKERS", 2)
+    monkeypatch.setattr(path_search, patched_name, wrapper)
+    monkeypatch.setattr(
+        path_search,
+        "run_parallel_trials",
+        pytest.fail,
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, path: (path, "quality_greedy"),
+    )
+
+    result, changed = path_search._search_cached.__wrapped__(MASKS, INCUMBENT, False)
+    assert result in (INCUMBENT, CANDIDATE)
+    assert isinstance(changed, bool)
