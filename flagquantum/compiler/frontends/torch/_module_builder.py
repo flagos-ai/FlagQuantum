@@ -21,7 +21,12 @@ from flagquantum.core.ir.circuit import (
     _encode_value,
 )
 from flagquantum.core.parameters import Parameter
-from flagquantum.errors import CapabilityError, ExecutionError
+from flagquantum.errors import (
+    CapabilityError,
+    ExecutionError,
+    FlagQuantumError,
+    ValidationError,
+)
 
 # Classical binding operations, not a quantum language or backend registry.
 _UNARY = frozenset(
@@ -354,7 +359,8 @@ def capture_module_builder(
 
     Raises:
         ExecutionError: The existing static-topology capture requirement fails.
-        TypeError: Dynamic Circuit inputs remain unsupported.
+        CapabilityError: Dynamic Circuit inputs or matrices remain unsupported.
+        ValidationError: The builder did not return a Circuit.
     """
     from torch.fx.experimental.proxy_tensor import make_fx
 
@@ -368,12 +374,14 @@ def capture_module_builder(
         )
         circuit = builder(parameters, flat_inputs[-1] if has_inputs else None)
         if not isinstance(circuit, Circuit):
-            raise TypeError("compiled circuit builder must return a Circuit")
+            raise ValidationError("compiled circuit builder must return a Circuit")
         if any(
             isinstance(item.matrix, torch.Tensor) and item.matrix.requires_grad
             for item in circuit.to_ir().instructions
         ):
-            raise TypeError("compiled builders do not yet support dynamic matrices")
+            raise CapabilityError(
+                "compiled builders do not yet support dynamic matrices"
+            )
         captured[:] = [circuit]
         return tuple(
             value
@@ -386,6 +394,8 @@ def capture_module_builder(
         # These bindings are differentiated again. Post-autograd defaults may
         # rewrite detach to alias, which would erase the user's gradient cuts.
         graph = make_fx(extract, decomposition_table={})(*tensor_inputs)
+    except FlagQuantumError:
+        raise
     except Exception as error:
         raise ExecutionError(
             "Module builder compilation requires static circuit topology; "
@@ -397,7 +407,7 @@ def capture_module_builder(
         raise ExecutionError("compiled builder did not capture a Circuit")
     circuit = captured[-1]
     if circuit._inputs is not None:
-        raise TypeError(
+        raise CapabilityError(
             "compiled builders do not yet support dynamic Circuit inputs; encode inputs in gate parameters instead"
         )
     ir = circuit.to_ir()

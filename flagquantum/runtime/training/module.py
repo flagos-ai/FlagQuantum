@@ -28,11 +28,13 @@ from ..builder_compilation import (
     _remember_local_ir,
     _reset_builder_capture,
     _tensor_constant_key,
+    _validate_module_call_arguments,
     can_defer_ir_snapshot,
     deferred_ir_snapshot,
     detached_ir_snapshot,
     ir_snapshot_input_budget,
 )
+from ..checkpointing import _validate_seed
 from ..policy import RuntimePolicy
 from ..results import ExecutionResult, normalize_execution_result
 from ..results.adapters import LiveRuntimeSummary, _module_execution_result
@@ -104,8 +106,8 @@ class Module(torch.nn.Module):
 
         generator = None
         if seed is not None:
-            generator = torch.Generator(device=device or "cpu")
-            generator.manual_seed(int(seed))
+            _validate_seed(seed)
+            generator = torch.Generator(device=device or "cpu").manual_seed(seed)
 
         def initialize(shape: tuple[int, ...], value: Any) -> torch.Tensor:
             if isinstance(value, str):
@@ -134,7 +136,7 @@ class Module(torch.nn.Module):
             initial = dict(init) if isinstance(init, Mapping) else {}
             unknown = sorted(set(initial) - set(parameters))
             if unknown:
-                raise KeyError(
+                raise ValidationError(
                     "unknown named parameter initializer(s): " + ", ".join(unknown)
                 )
             groups: dict[str, torch.nn.Parameter] = {}
@@ -356,7 +358,7 @@ class Module(torch.nn.Module):
         with runtime_config(complex_dtype=self.precision.complex_dtype):
             if isinstance(self.circuit_builder, Circuit):
                 if inputs is not None:
-                    raise TypeError(
+                    raise ValidationError(
                         "a symbolic Circuit template does not accept inputs"
                     )
                 if type(self.circuit_builder) is Circuit:
@@ -709,10 +711,11 @@ class Module(torch.nn.Module):
         inputs: torch.Tensor | None = None,
         parameters: torch.Tensor | Mapping[str, torch.Tensor] | None = None,
     ) -> ExecutionResult:
+        _validate_module_call_arguments(inputs, parameters)
         try:
             try:
                 return self._execute_impl(inputs, parameters)
-            except (FlagQuantumError, TypeError):
+            except FlagQuantumError:
                 raise
             except Exception as error:
                 raise ExecutionError("module execution failed") from error
@@ -815,7 +818,7 @@ class Module(torch.nn.Module):
             from ..executors.jax import compile_quantum_kernel
 
             if not isinstance(circuit, Circuit):
-                raise TypeError("JAX module builder must return a Circuit")
+                raise ValidationError("JAX module builder must return a Circuit")
             lowered, reason = (
                 (None, "custom_builder_adapter")
                 if self._captured_builder is None
@@ -943,7 +946,7 @@ class Module(torch.nn.Module):
             runtime = LiveRuntimeSummary(reverse)
         else:
             if not isinstance(circuit, Circuit):
-                raise TypeError(
+                raise ValidationError(
                     "local fq.Module execution requires a Circuit builder result"
                 )
             if self.policy.method == "statevector":
@@ -1035,6 +1038,7 @@ class Module(torch.nn.Module):
         inputs: torch.Tensor | None = None,
         parameters: torch.Tensor | Mapping[str, torch.Tensor] | None = None,
     ) -> torch.Tensor:
+        _validate_module_call_arguments(inputs, parameters)
         try:
             if self.policy.backend == "pytorch" and self.policy.method in {
                 "statevector",
@@ -1050,7 +1054,7 @@ class Module(torch.nn.Module):
                 return self._forward_jax_tensor(inputs, parameters)
             result = self.execute(inputs, parameters)
             return result.require_value()
-        except (FlagQuantumError, TypeError):
+        except FlagQuantumError:
             raise
         except Exception as error:
             raise ExecutionError("module forward execution failed") from error
@@ -1111,7 +1115,7 @@ class Module(torch.nn.Module):
                     self._builder_program, ir
                 )
                 self._jax_snapshot_budget = ir_snapshot_input_budget(ir)
-            except (FlagQuantumError, TypeError):
+            except FlagQuantumError:
                 raise
             except Exception as error:
                 raise ExecutionError("module execution failed") from error
@@ -1137,7 +1141,7 @@ class Module(torch.nn.Module):
         try:
             circuit = self._build(inputs, selected_parameters)
             if not isinstance(circuit, Circuit):
-                raise TypeError(
+                raise ValidationError(
                     "local fq.Module execution requires a Circuit builder result"
                 )
             _remember_local_ir(self, circuit, selected_parameters, inputs)
@@ -1201,8 +1205,7 @@ class Module(torch.nn.Module):
     ) -> Path:
         from ..checkpointing import SeedContract, save_training_checkpoint
 
-        if type(seed) is not int or seed < 0:
-            raise ValidationError("checkpoint seed must be a non-negative integer")
+        _validate_seed(seed)
         seed_contract = SeedContract(
             seed=seed,
             sampling_seed=(seed ^ 0x5A17) & 0x7FFF_FFFF,

@@ -11,7 +11,7 @@ import torch
 
 from flagquantum.core._qubit_aliases import warn_qubit_alias
 from flagquantum.core.contracts import AccuracyContract, RuntimePlanContract
-from flagquantum.errors import ExecutionError
+from flagquantum.errors import ExecutionError, FlagQuantumError
 
 from .adapters import LiveRuntimeSummary
 
@@ -148,16 +148,23 @@ class ExecutionResult:
         if isinstance(self.state, torch.Tensor):
             return self.state
         native = self.__dict__.get("_native_output")
-        converter = getattr(native, "to_statevector", None)
-        if callable(converter):
-            value = converter()
-            if isinstance(value, torch.Tensor):
-                return value
-        state_getter = getattr(native, "state", None)
-        if callable(state_getter):
-            value = state_getter()
-            if isinstance(value, torch.Tensor):
-                return value
+        try:
+            converter = getattr(native, "to_statevector", None)
+            if callable(converter):
+                value = converter()
+                if isinstance(value, torch.Tensor):
+                    return value
+            state_getter = getattr(native, "state", None)
+            if callable(state_getter):
+                value = state_getter()
+                if isinstance(value, torch.Tensor):
+                    return value
+        except FlagQuantumError:
+            raise
+        except Exception as error:
+            raise ExecutionError(
+                "execution result could not materialize a statevector"
+            ) from error
         raise ExecutionError(
             "execution result does not expose a statevector; use backend-native "
             "measurements or request a state-producing execution mode"

@@ -7,6 +7,7 @@ import torch
 
 import flagquantum as fq
 import flagquantum.training as fqt
+from flagquantum.errors import ValidationError
 
 pytestmark = pytest.mark.unit
 
@@ -55,6 +56,45 @@ def test_checkpoint_accepts_custom_pathlike(tmp_path: Path) -> None:
     metadata = restored.load_checkpoint(path, optimizer=None)
     assert metadata["step"] == 2
     torch.testing.assert_close(restored(), expected)
+
+
+def test_checkpoint_read_failures_use_training_state_error_with_cause(
+    tmp_path: Path,
+) -> None:
+    module = fq.Module(build, 2)
+
+    with pytest.raises(fqt.TrainingStateError) as missing:
+        module.load_checkpoint(tmp_path / "missing.pt", optimizer=None)
+    assert isinstance(missing.value.__cause__, FileNotFoundError)
+
+    corrupt = tmp_path / "corrupt.pt"
+    corrupt.write_bytes(b"not a checkpoint")
+    with pytest.raises(fqt.TrainingStateError) as unreadable:
+        module.load_checkpoint(corrupt, optimizer=None)
+    assert unreadable.value.__cause__ is not None
+
+
+def test_checkpoint_argument_type_errors_remain_type_errors(tmp_path: Path) -> None:
+    import flagquantum.runtime.checkpointing as training_state
+
+    module = fq.Module(build, 2)
+
+    with pytest.raises(TypeError, match="module"):
+        training_state.load_training_checkpoint(
+            tmp_path / "missing.pt", module="not a module", optimizer=None
+        )
+    with pytest.raises(TypeError, match="optimizer"):
+        training_state.load_training_checkpoint(
+            tmp_path / "missing.pt", module=module, optimizer="not an optimizer"
+        )
+    with pytest.raises(TypeError, match="seed"):
+        module.save_checkpoint(
+            tmp_path / "checkpoint.pt",
+            optimizer=None,
+            seed="1",  # type: ignore[arg-type]
+        )
+    with pytest.raises(ValidationError, match="non-negative"):
+        module.save_checkpoint(tmp_path / "checkpoint.pt", optimizer=None, seed=-1)
 
 
 def test_checkpoint_restores_module_optimizer_rng_and_next_step(tmp_path) -> None:
@@ -199,8 +239,10 @@ def test_failed_optimizer_restore_rolls_back_module_precision_and_rng(
         return original_load(state)
 
     monkeypatch.setattr(target_optimizer, "load_state_dict", fail)
-    with pytest.raises(RuntimeError, match="injected optimizer"):
+    with pytest.raises(fqt.TrainingStateError) as caught:
         target.load_checkpoint(path, optimizer=target_optimizer)
+    assert isinstance(caught.value.__cause__, RuntimeError)
+    assert "injected optimizer" in str(caught.value.__cause__)
     torch.testing.assert_close(target.parameters_tensor, original_parameters)
     assert target.precision == original_precision
     torch.testing.assert_close(torch.rand(3), expected_random)

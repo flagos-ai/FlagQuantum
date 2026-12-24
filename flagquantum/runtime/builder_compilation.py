@@ -267,9 +267,44 @@ __all__ = (
 )
 
 
+def _validate_module_inputs(inputs: Any) -> None:
+    if inputs is not None and not isinstance(inputs, torch.Tensor):
+        raise TypeError("fq.Module inputs must be a torch.Tensor or None")
+
+
+def _validate_module_parameters(parameters: Any, *, allow_none: bool = True) -> None:
+    if parameters is None:
+        if allow_none:
+            return
+        raise TypeError(
+            "fq.Module parameters must be a torch.Tensor or a mapping of tensors"
+        )
+    if isinstance(parameters, (Mapping, torch.nn.ParameterDict)):
+        for name, tensor in parameters.items():
+            if not isinstance(name, str):
+                raise TypeError("fq.Module parameter mapping keys must be strings")
+            if not isinstance(tensor, torch.Tensor):
+                raise TypeError(
+                    "fq.Module parameter mapping values must be torch.Tensor "
+                    "instances"
+                )
+        return
+    if not isinstance(parameters, torch.Tensor):
+        raise TypeError(
+            "fq.Module parameters must be a torch.Tensor, a mapping of tensors, "
+            "or None"
+        )
+
+
+def _validate_module_call_arguments(inputs: Any, parameters: Any) -> None:
+    _validate_module_inputs(inputs)
+    _validate_module_parameters(parameters)
+
+
 def _builder_tensor_inputs(
     parameters: Any, inputs: torch.Tensor | None
 ) -> tuple[tuple[torch.Tensor, ...], tuple[str, ...], bool]:
+    _validate_module_call_arguments(inputs, parameters)
     if isinstance(parameters, (Mapping, torch.nn.ParameterDict)):
         names = tuple(parameters)
         tensors = tuple(parameters[name] for name in names)

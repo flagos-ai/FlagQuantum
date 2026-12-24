@@ -229,7 +229,7 @@ def test_overflow_is_rejected_after_a_successful_call(named_binder: None) -> Non
         model(parameters={"theta": torch.tensor(1e308, dtype=torch.float64)})
     with pytest.raises(ValidationError, match="finite"):
         fq.run(first.plan, inputs={"theta": 1e308})
-    with pytest.raises(TypeError, match="does not accept inputs"):
+    with pytest.raises(ValidationError, match="does not accept inputs"):
         model(torch.zeros(1, 1, dtype=torch.float64))
 
 
