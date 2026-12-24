@@ -129,10 +129,17 @@ def _refine_masks(
 def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Path:
     """Cache only immutable topology and pair indices, never tensors or plans."""
     node_masks = list(masks)
-    node_sizes = [1 << mask.bit_count() for mask in masks]
+    max_bits = max((mask.bit_length() for mask in masks), default=0)
+    powers = [1 << index for index in range(max_bits + 1)]
+    node_sizes = [powers[mask.bit_count()] for mask in masks]
     node_costs = [0] * len(masks)
     left_child = [-1] * len(masks)
     right_child = [-1] * len(masks)
+    node_parent = [-1] * len(masks)
+    # Every node is visited during the first pass. Later passes traverse only
+    # the ancestors and replacement subtrees marked by the preceding pass.
+    pending_token = [1] * len(masks)
+    dirty = [True] * len(masks)
     live = list(range(len(masks)))
     original_products = original_writes = 0
     peak_limit = 1
@@ -141,13 +148,18 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
         right = live[right_index]
         merged = len(node_masks)
         merged_mask = node_masks[left] ^ node_masks[right]
-        merged_size = 1 << merged_mask.bit_count()
-        merged_cost = 1 << (node_masks[left] | node_masks[right]).bit_count()
+        merged_size = powers[merged_mask.bit_count()]
+        merged_cost = powers[(node_masks[left] | node_masks[right]).bit_count()]
         node_masks.append(merged_mask)
         node_sizes.append(merged_size)
         node_costs.append(merged_cost)
         left_child.append(left)
         right_child.append(right)
+        node_parent.append(-1)
+        pending_token.append(1)
+        dirty.append(True)
+        node_parent[left] = merged
+        node_parent[right] = merged
         live.pop(max(left_index, right_index))
         live.pop(min(left_index, right_index))
         live.append(merged)
@@ -166,6 +178,8 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
     while changed and passes < 32:
         changed = False
         passes += 1
+        token = passes
+        next_token = passes + 1
         order: list[int] = []
         stack = [root]
         while stack:
@@ -177,16 +191,22 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
             if left < 0:
                 continue
             stack.append(~node)
-            stack.append(right_child[node])
-            stack.append(left)
+            right = right_child[node]
+            if pending_token[right] == token:
+                stack.append(right)
+            if pending_token[left] == token:
+                stack.append(left)
 
         for parent in order:
             x = left_child[parent]
             y = right_child[parent]
+            if not dirty[parent]:
+                continue
             parent_cost = node_costs[parent]
             x_left = left_child[x]
             y_left = left_child[y]
             if x_left < 0 and y_left < 0:
+                dirty[parent] = False
                 continue
             x_root_cost = 0 if x_left < 0 else node_costs[x]
             y_root_cost = 0 if y_left < 0 else node_costs[y]
@@ -201,13 +221,13 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
                     (x_right, y, x_left),
                 ):
                     first_mask = node_masks[u] ^ node_masks[v]
-                    first_size = 1 << first_mask.bit_count()
+                    first_size = powers[first_mask.bit_count()]
                     if first_size > peak_limit:
                         continue
-                    first_cost = 1 << (node_masks[u] | node_masks[v]).bit_count()
-                    new_parent_cost = 1 << (
+                    first_cost = powers[(node_masks[u] | node_masks[v]).bit_count()]
+                    new_parent_cost = powers[
                         (first_mask | node_masks[third]).bit_count()
-                    )
+                    ]
                     delta = new_parent_cost - parent_cost + first_cost - x_root_cost
                     delta_writes = first_size - x_size
                     objective_delta = delta + write_weight * delta_writes
@@ -231,13 +251,13 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
                     (x, y_right, y_left),
                 ):
                     first_mask = node_masks[u] ^ node_masks[v]
-                    first_size = 1 << first_mask.bit_count()
+                    first_size = powers[first_mask.bit_count()]
                     if first_size > peak_limit:
                         continue
-                    first_cost = 1 << (node_masks[u] | node_masks[v]).bit_count()
-                    new_parent_cost = 1 << (
+                    first_cost = powers[(node_masks[u] | node_masks[v]).bit_count()]
+                    new_parent_cost = powers[
                         (first_mask | node_masks[third]).bit_count()
-                    )
+                    ]
                     delta = new_parent_cost - parent_cost + first_cost - y_root_cost
                     delta_writes = first_size - y_size
                     objective_delta = delta + write_weight * delta_writes
@@ -254,30 +274,50 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
                             delta,
                             delta_writes,
                         )
-            if best is not None:
-                (
-                    u,
-                    v,
-                    third,
-                    first_mask,
-                    first_size,
-                    first_cost,
-                    new_parent_cost,
-                    delta,
-                    delta_writes,
-                ) = best
-                merged = len(node_masks)
-                node_masks.append(first_mask)
-                node_sizes.append(first_size)
-                node_costs.append(first_cost)
-                left_child.append(u)
-                right_child.append(v)
-                left_child[parent] = merged
-                right_child[parent] = third
-                node_costs[parent] = new_parent_cost
-                products += delta
-                writes += delta_writes
-                changed = True
+            if best is None:
+                dirty[parent] = False
+                continue
+            (
+                u,
+                v,
+                third,
+                first_mask,
+                first_size,
+                first_cost,
+                new_parent_cost,
+                delta,
+                delta_writes,
+            ) = best
+            merged = len(node_masks)
+            node_masks.append(first_mask)
+            node_sizes.append(first_size)
+            node_costs.append(first_cost)
+            left_child.append(u)
+            right_child.append(v)
+            node_parent.append(parent)
+            pending_token.append(-1)
+            dirty.append(True)
+            node_parent[u] = merged
+            node_parent[v] = merged
+            node_parent[third] = parent
+            left_child[parent] = merged
+            right_child[parent] = third
+            node_costs[parent] = new_parent_cost
+            dirty[parent] = True
+            parent_parent = node_parent[parent]
+            if parent_parent >= 0:
+                dirty[parent_parent] = True
+            products += delta
+            writes += delta_writes
+            changed = True
+            node = parent
+            while node >= 0 and pending_token[node] != next_token:
+                pending_token[node] = next_token
+                node = node_parent[node]
+            node = merged
+            while node >= 0 and pending_token[node] != next_token:
+                pending_token[node] = next_token
+                node = node_parent[node]
 
     if products + write_weight * writes >= (
         original_products + write_weight * original_writes

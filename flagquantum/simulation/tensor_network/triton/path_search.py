@@ -38,10 +38,8 @@ class _BinarySearchState:
 
     owner0: tuple[int, ...]
     owner1: tuple[int, ...]
-    touches: tuple[tuple[int, ...], ...]
     sizes: tuple[int, ...]
     heap: tuple[HeapEntry, ...]
-    smallest: tuple[tuple[int, int], ...]
 
 
 def search_binary_path(
@@ -194,15 +192,11 @@ def _prepare_binary_search(masks: tuple[int, ...]) -> _BinarySearchState:
             left, right = sorted((new_id, other))
             heapq.heappush(heap, (-common, output, union, left, right))
 
-    smallest = [(sizes[index], index) for index in range(n)]
-    heapq.heapify(smallest)
     return _BinarySearchState(
         tuple(owner0),
         tuple(owner1),
-        tuple(touches),
         tuple(sizes),
         tuple(heap),
-        tuple(smallest),
     )
 
 
@@ -229,22 +223,24 @@ def _randomized_binary_path(
     heappop = heapq.heappop
     heappush = heapq.heappush
     values = list(masks)
+    n = len(masks)
+    node_bits = [1 << index for index in range(2 * n - 1)]
+    below = [value - 1 for value in node_bits]
     sizes = list(initial_state.sizes)
-    alive = [True] * len(masks)
+    alive = [True] * n
     owner0 = list(initial_state.owner0)
     owner1 = list(initial_state.owner1)
-    touches = list(initial_state.touches)
     heap = list(initial_state.heap)
-    smallest = list(initial_state.smallest)
+    smallest: list[tuple[int, int]] | None = None
     # Live node IDs grow monotonically, so a bitset maps one to its current
     # pair position by counting surviving lower IDs in a single C-level op.
-    live_nodes = (1 << len(masks)) - 1
-    seen = [0] * (2 * len(masks) - 1)
+    live_nodes = (1 << n) - 1
+    seen = [0] * (2 * n - 1)
     stamp = 0
 
     path: list[tuple[int, int]] = []
-    next_id = len(masks)
-    active_count = len(masks)
+    next_id = n
+    active_count = n
     while active_count > 1:
         valid: list[tuple[int, int, int, int, int]] = []
         while heap and len(valid) < pool_size:
@@ -258,12 +254,22 @@ def _randomized_binary_path(
             entry = valid[rank]
             new_size = entry[1]
             _, _, _, left, right = entry
-            for index, unused in enumerate(valid):
-                if index != rank:
-                    heappush(heap, unused)
+            valid.pop(rank)
+            for unused in valid:
+                heappush(heap, unused)
         else:
+            if smallest is None:
+                # Pair candidates normally cover the whole contraction. Only
+                # disconnected graphs need the bond-count fallback, so defer
+                # building and maintaining that second heap until it is used.
+                smallest = [
+                    (sizes[node_id], node_id)
+                    for node_id in range(next_id)
+                    if alive[node_id]
+                ]
+                heapq.heapify(smallest)
             chosen: list[int] = []
-            while smallest and len(chosen) < 2:
+            while len(chosen) < 2:
                 _, node_id = heappop(smallest)
                 if alive[node_id]:
                     chosen.append(node_id)
@@ -271,58 +277,58 @@ def _randomized_binary_path(
             right = chosen[1]
             if right < left:
                 left, right = right, left
-        left_pos = (live_nodes & ((1 << left) - 1)).bit_count()
-        right_pos = (live_nodes & ((1 << right) - 1)).bit_count()
+        left_pos = (live_nodes & below[left]).bit_count()
+        right_pos = (live_nodes & below[right]).bit_count()
         if right_pos < left_pos:
             left_pos, right_pos = right_pos, left_pos
         path.append((left_pos, right_pos))
-        left_mask = values[left]
-        right_mask = values[right]
-        merged = left_mask ^ right_mask
+        merged = values[left] ^ values[right]
         if not valid:
             new_size = merged.bit_count()
         alive[left] = False
         alive[right] = False
-        live_nodes &= ~((1 << left) | (1 << right))
-        live_nodes |= 1 << next_id
-        # A binary edge belongs to at most two active tensors. Update only the
-        # buckets touched by this contraction instead of rescanning every pair.
-        for node in (left, right):
-            for index in touches[node]:
-                if owner0[index] == node:
-                    owner0[index] = owner1[index]
-                    owner1[index] = -1
-                elif owner1[index] == node:
-                    owner1[index] = -1
-        indices = []
+        live_nodes &= ~(node_bits[left] | node_bits[right])
+        live_nodes |= node_bits[next_id]
+
+        # Update bond owners and collect live neighbours in one pass over the
+        # merged mask. A binary bond has at most two owners, so no second scan
+        # of the contracted tensors is needed.
+        neighbors: list[int] = []
+        stamp += 1
         remaining = merged
         while remaining:
             bit = remaining & -remaining
             index = bit.bit_length() - 1
             remaining ^= bit
-            indices.append(index)
-            if owner0[index] < 0:
-                owner0[index] = next_id
-            else:
-                if owner1[index] >= 0:
-                    raise ValueError("randomized binary search requires binary bonds")
+            first = owner0[index]
+            second = owner1[index]
+            if first == left or first == right:
+                if second == left or second == right:
+                    owner0[index] = -1
+                    owner1[index] = -1
+                elif second < 0:
+                    owner0[index] = next_id
+                    owner1[index] = -1
+                else:
+                    owner0[index] = second
+                    owner1[index] = next_id
+                    if seen[second] != stamp:
+                        seen[second] = stamp
+                        neighbors.append(second)
+            elif second == left or second == right:
+                owner0[index] = first
                 owner1[index] = next_id
-        touches.append(tuple(indices))
+                if seen[first] != stamp:
+                    seen[first] = stamp
+                    neighbors.append(first)
+            else:
+                raise ValueError("randomized binary search requires binary bonds")
+
         values.append(merged)
         sizes.append(new_size)
         alive.append(True)
-        heappush(smallest, (new_size, next_id))
-        # Score pairs incident on the merged tensor. Live node IDs grow
-        # monotonically, so every neighbor sorts before ``next_id``.
-        stamp += 1
-        neighbors: list[int] = []
-        for index in touches[next_id]:
-            other = owner0[index]
-            if other == next_id:
-                other = owner1[index]
-            if other >= 0 and other != next_id and seen[other] != stamp:
-                seen[other] = stamp
-                neighbors.append(other)
+        if smallest is not None:
+            heappush(smallest, (new_size, next_id))
         for other in neighbors:
             common = (merged & values[other]).bit_count()
             if not common:
