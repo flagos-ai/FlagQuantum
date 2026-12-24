@@ -94,6 +94,18 @@ def refine_binary_path(
     original = _path_cost(masks, path)
     if original[2] < MIN_ROTATION_PEAK_ELEMENTS:
         return path, False
+    return _refine_masks(masks, path, original, int(write_weight))
+
+
+def _refine_masks(
+    masks: tuple[int, ...],
+    path: Path,
+    original: tuple[int, int, int] | None = None,
+    write_weight: int = DEFAULT_ROTATION_WRITE_WEIGHT,
+) -> tuple[Path, bool]:
+    """Refine already validated binary masks while preserving their peak."""
+    if original is None:
+        original = _path_cost(masks, path)
     refined = _refine_cached(masks, path, int(write_weight))
     if _safe_improvement(masks, path, refined, original):
         return refined, refined != path

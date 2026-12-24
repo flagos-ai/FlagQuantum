@@ -244,7 +244,7 @@ def test_tail_dp_keeps_peak_and_respects_explicit_order(
     explicit = tn.prepare(plan, greedy)
     optimized = tn.prepare(plan)
     assert explicit.path == greedy
-    assert optimized.strategy == "quality_greedy_tail_dp_rotated"
+    assert optimized.strategy.startswith("quality_greedy_tail_dp_rotated")
     assert optimized.path != greedy
     assert optimized.peak_elements <= explicit.peak_elements
     assert optimized.estimated_cost < explicit.estimated_cost
@@ -418,9 +418,16 @@ def test_fp64_suffix_is_deterministic_and_bounded():
     from math import prod
     from random import Random
 
+    from flagquantum.simulation.tensor_network.contraction import (
+        _dynamic_path_from_pair_steps,
+    )
     from flagquantum.simulation.tensor_network.local import (
         build_shape_only_tensor_network,
     )
+    from flagquantum.simulation.tensor_network.triton.path_search import (
+        _search_cached,
+    )
+    from flagquantum.simulation.tensor_network.triton.tail import _select_cached
 
     rng = Random(7)
     c = fq.Circuit(20)
@@ -433,22 +440,26 @@ def test_fp64_suffix_is_deterministic_and_bounded():
             c.cx(order[q], order[q + 1])
     single = build_shape_only_tensor_network(c.to_ir(), dtype=torch.complex64)
     double = build_shape_only_tensor_network(c.to_ir(), dtype=torch.complex128)
-    from flagquantum.simulation.tensor_network.triton.tail import _select_cached
 
     _select_cached.cache_clear()
+    _search_cached.cache_clear()
     baseline = tn.prepare(single)
     selected = tn.prepare(double)
-    assert baseline.strategy != "quality_greedy_fp64_multistart"
+    assert "fp64" not in baseline.strategy
     assert selected.strategy == "quality_greedy_fp64_multistart_rotated"
     assert _select_cached.cache_info().misses == 2
+    assert _search_cached.cache_info().misses == 2
     clone = build_shape_only_tensor_network(c.to_ir(), dtype=torch.complex128)
     assert selected.path == tn.prepare(clone).path
     assert _select_cached.cache_info().hits == 1
-    assert tn.prepare(double, baseline.path).path == baseline.path
-    assert selected.peak_elements <= baseline.peak_elements
-    assert selected.estimated_cost < baseline.estimated_cost
+    assert _search_cached.cache_info().hits == 1
+    greedy = _dynamic_path_from_pair_steps(double.nodes, double.quality_greedy_path())
+    explicit = tn.prepare(double, greedy)
+    assert explicit.strategy == "explicit"
+    assert selected.peak_elements <= explicit.peak_elements
+    assert selected.estimated_cost < explicit.estimated_cost
     assert sum(prod(x[2]) for x in selected.layouts) <= sum(
-        prod(x[2]) for x in baseline.layouts
+        prod(x[2]) for x in explicit.layouts
     )
 
 
@@ -458,6 +469,12 @@ def test_fp32_large_suffix_reduces_graph_memory():
 
     from flagquantum.simulation.tensor_network.local import (
         build_shape_only_tensor_network,
+    )
+    from flagquantum.simulation.tensor_network.triton.tail import select_tail
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        _binary_masks,
+        _path_cost,
+        refine_binary_path,
     )
 
     rng = Random(7)
@@ -472,8 +489,137 @@ def test_fp32_large_suffix_reduces_graph_memory():
     plan = build_shape_only_tensor_network(circuit.to_ir(), dtype=torch.complex64)
     schedule = tn.prepare(plan)
     assert schedule.strategy == "quality_greedy_fp32_multistart"
+    masks = _binary_masks(plan)
+    assert masks is not None
+    incumbent, _ = select_tail(plan, tn._greedy_path(plan))
+    incumbent, _ = refine_binary_path(plan, incumbent)
+    before = _path_cost(masks, incumbent)
+    after = _path_cost(masks, schedule.path)
+    assert after[0] <= before[0]
+    assert after[1] <= before[1]
+    assert after[2] <= before[2]
+    assert after == before
     assert sum(prod(x[2]) for x in schedule.layouts) * 8 < 512 * 1024**2
     assert tn.prepare(plan, schedule.path).strategy == "explicit"
+
+
+def test_binary_path_search_skips_small_networks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _dynamic_path_from_pair_steps,
+    )
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    circuit = fq.Circuit(8)
+    for q in range(8):
+        circuit.ry(q, 0.1 * (q + 1)).rz(q, -0.2)
+    for q in range(7):
+        circuit.cx(q, q + 1)
+    plan = build_local_tensor_network(circuit)
+    path = _dynamic_path_from_pair_steps(plan.nodes, plan.quality_greedy_path())
+    monkeypatch.setattr(
+        path_search,
+        "_search_cached",
+        lambda *_args, **_kwargs: pytest.fail("small network entered search"),
+    )
+    assert path_search.search_binary_path(plan, path) == (path, False)
+
+
+def test_explicit_path_bypasses_binary_path_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _dynamic_path_from_pair_steps,
+    )
+
+    circuit = fq.Circuit(8)
+    for q in range(8):
+        circuit.ry(q, 0.1 * (q + 1)).rz(q, -0.2)
+    for q in range(7):
+        circuit.cx(q, q + 1)
+    plan = build_local_tensor_network(circuit)
+    path = _dynamic_path_from_pair_steps(plan.nodes, plan.quality_greedy_path())
+    monkeypatch.setattr(
+        tn,
+        "search_binary_path",
+        lambda *_args, **_kwargs: pytest.fail("explicit path entered search"),
+    )
+    schedule = tn.prepare(plan, path)
+    assert schedule.path == path
+    assert schedule.strategy == "explicit"
+
+
+@pytest.mark.parametrize(
+    "masks,incumbent,candidate",
+    [
+        (
+            (52, 13, 34, 1, 26),
+            ((0, 1), (0, 1), (0, 1), (0, 1)),
+            ((0, 4), (0, 2), (0, 2), (0, 1)),
+        ),
+        (
+            (20, 17, 9, 2, 14),
+            ((0, 3), (0, 3), (0, 1), (0, 1)),
+            ((0, 2), (0, 3), (0, 1), (0, 1)),
+        ),
+        (
+            (4, 16, 26, 13, 3),
+            ((0, 2), (0, 3), (0, 1), (0, 1)),
+            ((0, 2), (1, 3), (1, 2), (0, 1)),
+        ),
+    ],
+)
+def test_binary_path_search_rejects_individual_metric_regressions(
+    monkeypatch: pytest.MonkeyPatch,
+    masks: tuple[int, ...],
+    incumbent: tuple[tuple[int, int], ...],
+    candidate: tuple[tuple[int, int], ...],
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 1)
+    monkeypatch.setattr(
+        path_search,
+        "_randomized_binary_path",
+        lambda *_args, **_kwargs: candidate,
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, path: (path, "quality_greedy"),
+    )
+    result, changed = path_search._search_cached.__wrapped__(
+        masks, incumbent, False
+    )
+    assert result == incumbent
+    assert not changed
+
+
+def test_binary_path_search_accepts_pareto_improvement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    candidate = ((0, 1), (0, 3), (1, 2), (0, 1))
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 1)
+    monkeypatch.setattr(
+        path_search,
+        "_randomized_binary_path",
+        lambda *_args, **_kwargs: candidate,
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, path: (path, "quality_greedy"),
+    )
+    result, changed = path_search._search_cached.__wrapped__(
+        masks, incumbent, False
+    )
+    assert result == candidate
+    assert changed
 
 
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])

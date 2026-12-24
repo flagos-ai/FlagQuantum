@@ -11,6 +11,11 @@ from ..models import TensorNetworkContractionPlan
 
 Path = tuple[tuple[int, int], ...]
 
+# Exhaustive suffix DP grows as 3**window. Replay across random, brickwall and
+# grid networks retains the useful improvements at 11 nodes while cutting the
+# transition count to roughly one third of the previous 12-node window.
+TAIL_DP_WINDOW = 11
+
 
 def select_tail(plan: TensorNetworkContractionPlan, path: Path) -> tuple[Path, str]:
     """Keep the greedy prefix. Minimize multiply-adds plus intermediate writes.
@@ -48,16 +53,21 @@ def _select_cached(
     masks: tuple[int, ...], path: Path, double: bool
 ) -> tuple[Path, str]:
     """Cache only immutable topology and pair indices, never tensors or plans."""
-    live = list(masks)
-    baseline = _optimal_suffix(path, live.copy())
-    strategy = "quality_greedy" if baseline == path else "quality_greedy_tail_dp"
-    if len(live) < 22:
+    return _select_masks(masks, path, double)
+
+
+def _select_masks(
+    masks: tuple[int, ...], path: Path, double: bool
+) -> tuple[Path, str]:
+    """Select a tail without modifying the public scheduling cache."""
+    baseline, strategy = _select_dp_masks(path, masks)
+    if len(masks) < 22:
         return baseline, strategy
     # Keep the 512 MiB complex64 search threshold independent of graph admission.
     # Try reducing its footprint without changing admission limits.
-    if not double and _cost(live, baseline)[1] <= 2**26:
+    if not double and _cost(list(masks), baseline)[1] <= 2**26:
         return baseline, strategy
-    refined = _multistart(live, baseline)
+    refined = _multistart(list(masks), baseline)
     mode = "fp64" if double else "fp32"
     return (
         refined,
@@ -65,8 +75,31 @@ def _select_cached(
     )
 
 
+def _select_search_masks(
+    masks: tuple[int, ...], path: Path
+) -> tuple[Path, str]:
+    """Keep one randomized-search candidate cheap.
+
+    The incumbent already uses the full ``select_tail`` portfolio, including
+    multistart. Repeating that multistart portfolio for every randomized search
+    seed nearly doubled FP32 planning time without changing any retained winner
+    on the replay matrix. Candidate trials still receive the exact suffix DP
+    and are followed by peak-preserving tree rotation.
+    """
+    return _select_dp_masks(path, masks)
+
+
+def _select_dp_masks(
+    path: Path, masks: tuple[int, ...]
+) -> tuple[Path, str]:
+    live = list(masks)
+    baseline = _optimal_suffix(path, live.copy())
+    strategy = "quality_greedy" if baseline == path else "quality_greedy_tail_dp"
+    return baseline, strategy
+
+
 def _optimal_suffix(path: Path, live: list[int]) -> Path:
-    cut = max(0, len(live) - 12)
+    cut = max(0, len(live) - TAIL_DP_WINDOW)
     for i, j in path[:cut]:
         merged = live[i] ^ live[j]
         live.pop(max(i, j))
@@ -88,6 +121,7 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
     masks = [0] * total
     scores = [cost + 1] * total
     split = [0] * total
+    subset_splits = _subset_splits(len(live))
     for subset in range(1, total):
         bit = subset & -subset
         masks[subset] = masks[subset ^ bit] ^ live[bit.bit_length() - 1]
@@ -98,10 +132,8 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
         if size > peak:
             continue
         # Enumerate each unordered split once.
-        a = (subset - 1) & subset
-        half = subset // 2
         bound = cost + 1 - size
-        while a > half:
+        for a in subset_splits[subset]:
             b = subset ^ a
             partial = scores[a] + scores[b]
             if partial < bound:
@@ -109,7 +141,6 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
                 if candidate < bound:
                     bound = candidate
                     split[subset] = a
-            a = (a - 1) & subset
         scores[subset] = bound + size
     if scores[-1] >= cost:
         return path
@@ -131,6 +162,24 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
 
     emit(total - 1)
     return tuple(result)
+
+
+@lru_cache(maxsize=4)
+def _subset_splits(size: int) -> tuple[tuple[int, ...], ...]:
+    """Cache the ordered bipartitions used by suffix DP for a fixed arity."""
+    total = 1 << size
+    splits: list[tuple[int, ...]] = [()] * total
+    for subset in range(1, total):
+        if subset & (subset - 1) == 0:
+            continue
+        half = subset // 2
+        first = (subset - 1) & subset
+        ordered = []
+        while first > half:
+            ordered.append(first)
+            first = (first - 1) & subset
+        splits[subset] = tuple(ordered)
+    return tuple(splits)
 
 
 def _cost(live: list[int], path: Path) -> tuple[int, int, int]:
