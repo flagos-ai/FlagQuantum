@@ -37,10 +37,10 @@ jobs:
             rm -f .git/info/sparse-checkout
             git config --local --unset core.sparseCheckout || true
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - uses: ./.github/actions/isolated-python
@@ -49,7 +49,7 @@ jobs:
       - name: Install the CPU build floor and smoke tooling
         run: |
           rustup toolchain install 1.89.0 --profile minimal
-          python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel 'setuptools-rust==1.14.0' build
+          python -m pip install --upgrade --require-hashes -r .github/requirements/main-smoke-build-tools.txt
           python -m pip install 'torch>=2.10,<2.11' --index-url https://download.pytorch.org/whl/cpu
       - name: Build and inspect the wheel
         env:
@@ -84,7 +84,7 @@ jobs:
           "$smoke_python" -I -m pytest test_smoke_baseline.py -q
           "$smoke_python" -I verify_installed_rust_compiler.py
           "$smoke_python" -I check_main_smoke_qec_wheel.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: main-smoke-wheel-${{ github.sha }}

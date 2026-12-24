@@ -190,7 +190,10 @@ def test_qec_real_installation_acceptance_is_a_required_package_step() -> None:
     )
     assert producer_steps.index(manifest) < producer_steps.index(publication)
     download = next(
-        step for step in steps if step.get("uses") == "actions/download-artifact@v8.0.2"
+        step
+        for step in steps
+        if step.get("uses")
+        == "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
     )
     assert download["with"] == {
         "digest-mismatch": "error",
