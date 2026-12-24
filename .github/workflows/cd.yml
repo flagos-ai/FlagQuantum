@@ -34,10 +34,10 @@ jobs:
             extras: dev,jax
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_REF }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install release candidate dependencies
@@ -59,10 +59,10 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_REF }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python -m pip install build setuptools wheel
@@ -73,7 +73,7 @@ jobs:
         run: python -m build --sdist --no-isolation
       - name: Verify source distribution
         run: python tools/release/verify_distribution_artifacts.py dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: flagquantum-release-sdist
           path: dist/*.tar.gz
@@ -90,7 +90,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_REF }}
           sparse-checkout: flagquantum
@@ -100,7 +100,7 @@ jobs:
           export TRITON_CACHE_DIR="$(mktemp -d)"
           python -m flagquantum.simulation.kernels.triton.statevector.build_runtime_tile_aot \
             "$RUNNER_TEMP/cuda-aot" --kind all --include-sm90
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: flagquantum-cuda-aot-kernels
           path: ${{ runner.temp }}/cuda-aot/
@@ -129,24 +129,24 @@ jobs:
             artifact: windows-amd64
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_REF }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: matrix.artifact == 'manylinux-x86_64'
         with:
           name: flagquantum-cuda-aot-kernels
           path: flagquantum/simulation/kernels/triton/statevector/_cuda_aot
       - name: Build and test the CPython 3.10+ abi3 wheel
-        uses: pypa/cibuildwheel@v4.3.0
+        uses: pypa/cibuildwheel@v4.4.0
         with:
           output-dir: wheelhouse
       - name: Verify wheel contents
         run: python tools/release/verify_distribution_artifacts.py wheelhouse
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: flagquantum-release-${{ matrix.artifact }}
           path: wheelhouse/*.whl
@@ -163,12 +163,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_REF }}
           sparse-checkout: tools/release
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: flagquantum-release-manylinux-x86_64
           path: ${{ runner.temp }}/wheelhouse
@@ -193,10 +193,10 @@ jobs:
       id-token: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.RELEASE_REF }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: flagquantum-release-*
           path: dist

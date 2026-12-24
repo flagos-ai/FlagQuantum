@@ -42,7 +42,7 @@ jobs:
             rm -f .git/info/sparse-checkout
             git config --local --unset core.sparseCheckout || true
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Require provisioner-owned environment identity
         run: >-
           python -c "import os;
@@ -79,7 +79,7 @@ jobs:
           hardware-run/flagos-cuda-reference.json
       - name: Upload raw reference evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: flagos-cuda-reference-${{ github.sha }}
           path: hardware-run/
@@ -92,7 +92,7 @@ jobs:
       queue: max
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Pack this exact hardware regression commit
@@ -102,7 +102,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD > "$RUNNER_TEMP/ascend-source/source.sha"
           git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$RUNNER_TEMP/ascend-source/source.pack"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ascend-source
           path: ${{ runner.temp }}/ascend-source/
@@ -152,7 +152,7 @@ jobs:
           --expected-devices 2
       - name: Retain native environment, watchdog and per-case reports
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ascend-910c-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ascend-910c/
