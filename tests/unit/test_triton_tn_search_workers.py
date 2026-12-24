@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import pickle
 
 import pytest
 import torch
@@ -118,6 +119,49 @@ def test_parallel_search_matches_exact_serial_rows_and_reuses_pool() -> None:
     assert repeated == serial
     assert _binary_search._WORKER_POOL is pool
     assert [process.pid for process in pool.processes] == pids
+    assert pool._state_send_count == 1
+    assert pool._run_send_count == 2
+
+
+def test_worker_pool_refreshes_cached_state_when_inputs_change() -> None:
+    masks = _chain_masks(10)
+    state = path_search._prepare_binary_search(masks)
+    seeds = tuple(range(8))
+    kwargs = {
+        "refine": True,
+        "pool_size": 4,
+        "min_rotation_peak_elements": 1,
+        "workers": 2,
+    }
+    first = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
+    assert first == _trial_rows(masks, seeds)
+    pool = _binary_search._WORKER_POOL
+    assert pool is not None
+    assert pool._state_send_count == 1
+    assert pool._run_send_count == 1
+
+    second_masks = _chain_masks(11)
+    second_state = path_search._prepare_binary_search(second_masks)
+    second = _binary_search.run_parallel_trials(
+        second_masks,
+        second_state,
+        seeds,
+        **kwargs,
+    )
+    assert second == _trial_rows(second_masks, seeds)
+    assert _binary_search._WORKER_POOL is pool
+    assert pool._state_send_count == 2
+    assert pool._run_send_count == 2
+
+    repeated = _binary_search.run_parallel_trials(
+        second_masks,
+        second_state,
+        seeds,
+        **kwargs,
+    )
+    assert repeated == second
+    assert pool._state_send_count == 2
+    assert pool._run_send_count == 3
 
 
 def test_prewarmed_workers_finish_handshake_and_are_reused() -> None:
@@ -283,6 +327,48 @@ def test_dead_worker_falls_back_without_leaving_processes() -> None:
     assert failed is None
     assert _binary_search._WORKER_POOL is None
     assert all(process.poll() is not None for process in pool.processes)
+
+    recovered = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
+    assert recovered == first
+
+
+def test_worker_generation_mismatch_falls_back_to_serial() -> None:
+    masks = _chain_masks(10)
+    state = path_search._prepare_binary_search(masks)
+    seeds = tuple(range(8))
+    kwargs = {
+        "refine": True,
+        "pool_size": 4,
+        "min_rotation_peak_elements": 1,
+        "workers": 2,
+    }
+    first = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
+    assert first is not None
+    pool = _binary_search._WORKER_POOL
+    assert pool is not None
+    process = pool.processes[0]
+    assert process.stdin is not None and process.stdout is not None
+    state_tuple = (
+        state.owner0,
+        state.owner1,
+        state.sizes,
+        state.heap,
+        state.node_bits,
+        state.below,
+        state.powers,
+    )
+    pickle.dump(
+        ("state", 99, masks, state_tuple),
+        process.stdin,
+        protocol=5,
+    )
+    process.stdin.flush()
+    assert pickle.load(process.stdout) == ("ack", 99)
+
+    failed = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
+    assert failed is None
+    assert _binary_search._WORKER_POOL is None
+    assert all(worker.poll() is not None for worker in pool.processes)
 
     recovered = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
     assert recovered == first

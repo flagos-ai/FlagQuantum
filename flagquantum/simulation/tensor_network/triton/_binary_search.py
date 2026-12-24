@@ -715,18 +715,49 @@ def _worker_trial_chunk(
 
 
 def _serve_workers() -> None:
-    """Serve length-delimited pickle requests from the parent planner."""
+    """Serve state-cached pickle requests from the parent planner."""
+    stdin = sys.stdin.buffer
+    stdout = sys.stdout.buffer
+    masks: tuple[int, ...] | None = None
+    state: _BinarySearchState | None = None
+    generation = -1
     while True:
         try:
-            payload = pickle.load(sys.stdin.buffer)
+            message = pickle.load(stdin)
         except EOFError:
             return
-        if payload == "ready":
+        if message == "ready":
             result: object = "ready"
+        elif message[0] == "state":
+            _, new_generation, new_masks, raw_state = message
+            masks = new_masks
+            state = _BinarySearchState(*raw_state)
+            generation = new_generation
+            result = ("ack", generation)
+        elif message[0] == "run":
+            _, run_generation, seeds, refine, pool_size, threshold = message
+            if run_generation != generation or masks is None or state is None:
+                result = (
+                    "error",
+                    "state generation mismatch",
+                    run_generation,
+                    generation,
+                )
+            else:
+                result = _worker_trial_chunk(
+                    (
+                        masks,
+                        state,
+                        seeds,
+                        refine,
+                        pool_size,
+                        threshold,
+                    )
+                )
         else:
-            result = _worker_trial_chunk(payload)
-        pickle.dump(result, sys.stdout.buffer, protocol=5)
-        sys.stdout.buffer.flush()
+            result = ("error", "unknown request")
+        pickle.dump(result, stdout, protocol=5)
+        stdout.flush()
 
 
 class _WorkerPoolError(RuntimeError):
@@ -739,6 +770,11 @@ class _WorkerPool:
     def __init__(self, workers: int) -> None:
         self.processes: list[subprocess.Popen[bytes]] = []
         self._ready = False
+        self._generation = 0
+        self._state_masks: tuple[int, ...] | None = None
+        self._state: _SerializedSearchState | None = None
+        self._state_send_count = 0
+        self._run_send_count = 0
         try:
             command = [
                 sys.executable,
@@ -802,7 +838,7 @@ class _WorkerPool:
         payloads: tuple[
             tuple[
                 tuple[int, ...],
-                _WorkerState,
+                _SerializedSearchState,
                 tuple[int, ...],
                 bool,
                 int,
@@ -820,17 +856,59 @@ class _WorkerPool:
         ]
     ]:
         self.ready()
+        if not payloads:
+            return []
+        masks, state = payloads[0][0], payloads[0][1]
+        for payload in payloads[1:]:
+            if payload[0] is not masks or not self._same_state(payload[1], state):
+                raise _WorkerPoolError("search worker batch mixed state")
+        send_state = self._state_masks is not masks or not self._same_state(
+            state, self._state
+        )
+        if send_state:
+            self._generation += 1
+            self._state_send_count += 1
+        generation = self._generation
         try:
             for process, payload in zip(self.processes, payloads, strict=True):
                 assert process.stdin is not None and process.stdout is not None
-                pickle.dump(payload, process.stdin, protocol=5)
+                if send_state:
+                    pickle.dump(
+                        ("state", generation, masks, state),
+                        process.stdin,
+                        protocol=5,
+                    )
+                (
+                    _,
+                    _,
+                    seeds,
+                    refine,
+                    pool_size,
+                    threshold,
+                ) = payload
+                pickle.dump(
+                    ("run", generation, seeds, refine, pool_size, threshold),
+                    process.stdin,
+                    protocol=5,
+                )
                 process.stdin.flush()
             rows = []
+            self._run_send_count += 1
             for process in self.processes:
                 assert process.stdout is not None
+                if send_state:
+                    ack = pickle.load(process.stdout)
+                    if ack != ("ack", generation):
+                        raise _WorkerPoolError(f"search worker rejected state: {ack!r}")
                 chunk = pickle.load(process.stdout)
+                if isinstance(chunk, tuple) and chunk and chunk[0] == "error":
+                    raise _WorkerPoolError(f"search worker failed: {chunk!r}")
                 rows.extend(chunk)
+            self._state_masks = masks
+            self._state = state
             return rows
+        except _WorkerPoolError:
+            raise
         except (
             BrokenPipeError,
             EOFError,
@@ -839,6 +917,17 @@ class _WorkerPool:
             pickle.PickleError,
         ) as error:
             raise _WorkerPoolError("search worker communication failed") from error
+
+    @staticmethod
+    def _same_state(
+        left: _SerializedSearchState,
+        right: _SerializedSearchState | None,
+    ) -> bool:
+        return (
+            right is not None
+            and len(left) == len(right)
+            and all(first is second for first, second in zip(left, right, strict=True))
+        )
 
     def close(self) -> None:
         for process in self.processes:
