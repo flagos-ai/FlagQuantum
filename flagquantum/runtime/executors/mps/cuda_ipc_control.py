@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import NoReturn, Protocol
 
 from flagquantum.runtime.executors.mps.cuda_ipc_exchange import (
+    MAX_TRANSFER_METADATA_BYTES,
     CudaIpcAcknowledgementSubmitted,
     CudaIpcControlMessage,
     CudaIpcDataSubmitted,
@@ -28,7 +29,7 @@ _TAG_FINISH = 4
 
 _LENGTH = struct.Struct("!I")
 _OFFER = struct.Struct("!BIQ")
-_DATA = struct.Struct("!BQIQ")
+_DATA = struct.Struct("!BQIQH")
 _ACKNOWLEDGEMENT = struct.Struct("!BQI")
 _FINISH = struct.Struct("!B")
 _HANDLE_LENGTH = struct.Struct("!I")
@@ -112,11 +113,23 @@ def _encode_message(message: CudaIpcControlMessage) -> bytes:
             body.extend(handle)
         return bytes(body)
     if isinstance(message, CudaIpcDataSubmitted):
-        return _DATA.pack(
-            _TAG_DATA_SUBMITTED,
-            _uint(message.sequence, "sequence", _UINT64_MAX),
-            _uint(message.slot, "slot", _UINT32_MAX),
-            _uint(message.byte_length, "byte_length", _UINT64_MAX, minimum=1),
+        if not isinstance(message.metadata, bytes):
+            raise ValueError("CUDA IPC data metadata must be bytes")
+        if len(message.metadata) > MAX_TRANSFER_METADATA_BYTES:
+            raise ValueError(
+                "CUDA IPC data metadata exceeds the configured bound: "
+                f"byte_length={len(message.metadata)}, "
+                f"maximum={MAX_TRANSFER_METADATA_BYTES}"
+            )
+        return (
+            _DATA.pack(
+                _TAG_DATA_SUBMITTED,
+                _uint(message.sequence, "sequence", _UINT64_MAX),
+                _uint(message.slot, "slot", _UINT32_MAX),
+                _uint(message.byte_length, "byte_length", _UINT64_MAX, minimum=1),
+                len(message.metadata),
+            )
+            + message.metadata
         )
     if isinstance(message, CudaIpcAcknowledgementSubmitted):
         return _ACKNOWLEDGEMENT.pack(
@@ -205,8 +218,20 @@ def _decode_control_body(body: bytes) -> CudaIpcControlMessage:
     if tag == _TAG_RECEIVE_WINDOW:
         return _decode_offer(body)
     if tag == _TAG_DATA_SUBMITTED:
-        _require_fixed_body(body, _DATA.size, "data submission")
-        _tag, sequence, slot, byte_length = _DATA.unpack(body)
+        if len(body) < _DATA.size:
+            raise CudaIpcProtocolError("truncated data submission control frame")
+        _tag, sequence, slot, byte_length, metadata_length = _DATA.unpack_from(body)
+        if metadata_length > MAX_TRANSFER_METADATA_BYTES:
+            raise CudaIpcProtocolError(
+                "data submission metadata exceeds the configured bound: "
+                f"byte_length={metadata_length}, "
+                f"maximum={MAX_TRANSFER_METADATA_BYTES}"
+            )
+        _require_fixed_body(
+            body,
+            _DATA.size + metadata_length,
+            "data submission",
+        )
         if byte_length == 0:
             raise CudaIpcProtocolError(
                 "data submission control frame has zero payload length"
@@ -215,6 +240,7 @@ def _decode_control_body(body: bytes) -> CudaIpcControlMessage:
             sequence=sequence,
             slot=slot,
             byte_length=byte_length,
+            metadata=body[_DATA.size :],
         )
     if tag == _TAG_ACKNOWLEDGEMENT_SUBMITTED:
         _require_fixed_body(

@@ -1,0 +1,1866 @@
+{
+  "source_revision": "10665db8ba76fa95d7d9ce3baee733bdbba5973c",
+  "source_revision_origin": "producing_host_history",
+  "command": "CUDA_VISIBLE_DEVICES=0,1 PYTHONPATH=$dst <redacted-path> benchmarks/mps_cuda_ipc_tensor_probe.py",
+  "host": "jp-a800-171",
+  "hostname": "redacted",
+  "probe": "mps_cuda_ipc_tensor_transport",
+  "recorded_utc": "2026-12-24T00:00:00Z",
+  "runs": [
+    {
+      "parent": {
+        "cuda_bindings": "<redacted-path>",
+        "host": "bm-baai-dx-zone1-lc-a800-80g-15-171",
+        "pid": 1679668,
+        "torch": "2.13.0+cu130",
+        "torch_cuda": "13.0",
+        "visible_devices": 2
+      },
+      "result": {
+        "configuration": {
+          "cases": [
+            {
+              "case_id": "small_f32_a_to_b",
+              "dtype": "float32",
+              "sender": "a",
+              "shape": [
+                3,
+                5
+              ]
+            },
+            {
+              "case_id": "small_f64_b_to_a",
+              "dtype": "float64",
+              "sender": "b",
+              "shape": [
+                8,
+                8
+              ]
+            },
+            {
+              "case_id": "complex128_a_to_b",
+              "dtype": "complex128",
+              "sender": "a",
+              "shape": [
+                16,
+                16
+              ]
+            },
+            {
+              "case_id": "multi_chunk_f32_b_to_a",
+              "dtype": "float32",
+              "sender": "b",
+              "shape": [
+                129,
+                257
+              ]
+            },
+            {
+              "case_id": "multi_chunk_f16_a_to_b",
+              "dtype": "float16",
+              "sender": "a",
+              "shape": [
+                256,
+                256
+              ]
+            },
+            {
+              "case_id": "multi_chunk_bf16_b_to_a",
+              "dtype": "bfloat16",
+              "sender": "b",
+              "shape": [
+                257,
+                257
+              ]
+            },
+            {
+              "case_id": "multi_chunk_complex64_a_to_b",
+              "dtype": "complex64",
+              "sender": "a",
+              "shape": [
+                65,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i64_b_to_a",
+              "dtype": "int64",
+              "sender": "b",
+              "shape": [
+                33,
+                257
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i32_a_to_b",
+              "dtype": "int32",
+              "sender": "a",
+              "shape": [
+                129,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i16_b_to_a",
+              "dtype": "int16",
+              "sender": "b",
+              "shape": [
+                257,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i8_a_to_b",
+              "dtype": "int8",
+              "sender": "a",
+              "shape": [
+                513,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_u8_b_to_a",
+              "dtype": "uint8",
+              "sender": "b",
+              "shape": [
+                511,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_bool_a_to_b",
+              "dtype": "bool",
+              "sender": "a",
+              "shape": [
+                257,
+                257
+              ]
+            },
+            {
+              "case_id": "large_f64_b_to_a",
+              "dtype": "float64",
+              "sender": "b",
+              "shape": [
+                1024,
+                2048
+              ]
+            }
+          ],
+          "max_tensor_bytes": 33554432,
+          "slot_bytes": 65536,
+          "slot_count": 2
+        },
+        "failures": [],
+        "probe": "mps_cuda_ipc_tensor_transport",
+        "results": [
+          {
+            "device_index": 0,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "exchange_stats": {
+              "acknowledgements_received": 12,
+              "acknowledgements_sent": 269,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.43827289901673794,
+              "payload_bytes_received": 17242511,
+              "payload_bytes_sent": 401098,
+              "payloads_received": 269,
+              "payloads_sent": 12
+            },
+            "metadata_limit_bytes": 1024,
+            "ok": true,
+            "records": [
+              {
+                "case_id": "small_f32_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "float32",
+                "elapsed_seconds": 0.22049780003726482,
+                "logical_bytes": 60,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  3,
+                  5
+                ]
+              },
+              {
+                "case_id": "small_f64_b_to_a",
+                "chunk_count": 1,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.27377420105040073,
+                "elementwise_equal": true,
+                "logical_bytes": 512,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  8,
+                  8
+                ]
+              },
+              {
+                "case_id": "complex128_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "complex128",
+                "elapsed_seconds": 0.0008748769760131836,
+                "logical_bytes": 4096,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  16,
+                  16
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f32_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "float32",
+                "elapsed_seconds": 0.0043661147356033325,
+                "elementwise_equal": true,
+                "logical_bytes": 132612,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  129,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f16_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "float16",
+                "elapsed_seconds": 0.0013926513493061066,
+                "logical_bytes": 131072,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  256,
+                  256
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bf16_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "bfloat16",
+                "elapsed_seconds": 0.002040645107626915,
+                "elementwise_equal": true,
+                "logical_bytes": 132098,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_complex64_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "complex64",
+                "elapsed_seconds": 0.0017210748046636581,
+                "logical_bytes": 67080,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  65,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i64_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int64",
+                "elapsed_seconds": 0.0011568274348974228,
+                "elementwise_equal": true,
+                "logical_bytes": 67848,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  33,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i32_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int32",
+                "elapsed_seconds": 0.001696137711405754,
+                "logical_bytes": 66564,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  129,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i16_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int16",
+                "elapsed_seconds": 0.0017362944781780243,
+                "elementwise_equal": true,
+                "logical_bytes": 66306,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  257,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i8_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int8",
+                "elapsed_seconds": 0.001501079648733139,
+                "logical_bytes": 66177,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  513,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_u8_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "uint8",
+                "elapsed_seconds": 0.0015228651463985443,
+                "elementwise_equal": true,
+                "logical_bytes": 65919,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  511,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bool_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "bool",
+                "elapsed_seconds": 0.0015028417110443115,
+                "logical_bytes": 66049,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "large_f64_b_to_a",
+                "chunk_count": 256,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.20916998386383057,
+                "elementwise_equal": true,
+                "logical_bytes": 16777216,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  1024,
+                  2048
+                ]
+              }
+            ],
+            "role": "a",
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0",
+            "transport_stats": {
+              "chunks_received": 269,
+              "chunks_sent": 12,
+              "logical_messages_received": 7,
+              "logical_messages_sent": 7,
+              "maximum_message_bytes": 16777216,
+              "payload_bytes_received": 17242511,
+              "payload_bytes_sent": 401098
+            }
+          },
+          {
+            "device_index": 1,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "exchange_stats": {
+              "acknowledgements_received": 269,
+              "acknowledgements_sent": 12,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.4964171499013901,
+              "payload_bytes_received": 401098,
+              "payload_bytes_sent": 17242511,
+              "payloads_received": 12,
+              "payloads_sent": 269
+            },
+            "metadata_limit_bytes": 1024,
+            "ok": true,
+            "records": [
+              {
+                "case_id": "small_f32_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "float32",
+                "elapsed_seconds": 0.27061996795237064,
+                "elementwise_equal": true,
+                "logical_bytes": 60,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  3,
+                  5
+                ]
+              },
+              {
+                "case_id": "small_f64_b_to_a",
+                "chunk_count": 1,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.20227330923080444,
+                "logical_bytes": 512,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  8,
+                  8
+                ]
+              },
+              {
+                "case_id": "complex128_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "complex128",
+                "elapsed_seconds": 0.03037133254110813,
+                "elementwise_equal": true,
+                "logical_bytes": 4096,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  16,
+                  16
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f32_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "float32",
+                "elapsed_seconds": 0.002133164554834366,
+                "logical_bytes": 132612,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  129,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f16_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "float16",
+                "elapsed_seconds": 0.00141143798828125,
+                "elementwise_equal": true,
+                "logical_bytes": 131072,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  256,
+                  256
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bf16_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "bfloat16",
+                "elapsed_seconds": 0.002047719433903694,
+                "logical_bytes": 132098,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_complex64_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "complex64",
+                "elapsed_seconds": 0.0019348487257957458,
+                "elementwise_equal": true,
+                "logical_bytes": 67080,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  65,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i64_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int64",
+                "elapsed_seconds": 0.0013704244047403336,
+                "logical_bytes": 67848,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  33,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i32_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int32",
+                "elapsed_seconds": 0.0019214265048503876,
+                "elementwise_equal": true,
+                "logical_bytes": 66564,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  129,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i16_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int16",
+                "elapsed_seconds": 0.0019240733236074448,
+                "logical_bytes": 66306,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  257,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i8_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int8",
+                "elapsed_seconds": 0.0013678111135959625,
+                "elementwise_equal": true,
+                "logical_bytes": 66177,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  513,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_u8_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "uint8",
+                "elapsed_seconds": 0.001943044364452362,
+                "logical_bytes": 65919,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  511,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bool_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "bool",
+                "elapsed_seconds": 0.0013773944228887558,
+                "elementwise_equal": true,
+                "logical_bytes": 66049,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "large_f64_b_to_a",
+                "chunk_count": 256,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.20858799666166306,
+                "logical_bytes": 16777216,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  1024,
+                  2048
+                ]
+              }
+            ],
+            "role": "b",
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0",
+            "transport_stats": {
+              "chunks_received": 12,
+              "chunks_sent": 269,
+              "logical_messages_received": 7,
+              "logical_messages_sent": 7,
+              "maximum_message_bytes": 16777216,
+              "payload_bytes_received": 401098,
+              "payload_bytes_sent": 17242511
+            }
+          }
+        ],
+        "schema_version": 1,
+        "validated_cases": 14
+      },
+      "run": 1
+    },
+    {
+      "parent": {
+        "cuda_bindings": "<redacted-path>",
+        "host": "bm-baai-dx-zone1-lc-a800-80g-15-171",
+        "pid": 1680124,
+        "torch": "2.13.0+cu130",
+        "torch_cuda": "13.0",
+        "visible_devices": 2
+      },
+      "result": {
+        "configuration": {
+          "cases": [
+            {
+              "case_id": "small_f32_a_to_b",
+              "dtype": "float32",
+              "sender": "a",
+              "shape": [
+                3,
+                5
+              ]
+            },
+            {
+              "case_id": "small_f64_b_to_a",
+              "dtype": "float64",
+              "sender": "b",
+              "shape": [
+                8,
+                8
+              ]
+            },
+            {
+              "case_id": "complex128_a_to_b",
+              "dtype": "complex128",
+              "sender": "a",
+              "shape": [
+                16,
+                16
+              ]
+            },
+            {
+              "case_id": "multi_chunk_f32_b_to_a",
+              "dtype": "float32",
+              "sender": "b",
+              "shape": [
+                129,
+                257
+              ]
+            },
+            {
+              "case_id": "multi_chunk_f16_a_to_b",
+              "dtype": "float16",
+              "sender": "a",
+              "shape": [
+                256,
+                256
+              ]
+            },
+            {
+              "case_id": "multi_chunk_bf16_b_to_a",
+              "dtype": "bfloat16",
+              "sender": "b",
+              "shape": [
+                257,
+                257
+              ]
+            },
+            {
+              "case_id": "multi_chunk_complex64_a_to_b",
+              "dtype": "complex64",
+              "sender": "a",
+              "shape": [
+                65,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i64_b_to_a",
+              "dtype": "int64",
+              "sender": "b",
+              "shape": [
+                33,
+                257
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i32_a_to_b",
+              "dtype": "int32",
+              "sender": "a",
+              "shape": [
+                129,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i16_b_to_a",
+              "dtype": "int16",
+              "sender": "b",
+              "shape": [
+                257,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i8_a_to_b",
+              "dtype": "int8",
+              "sender": "a",
+              "shape": [
+                513,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_u8_b_to_a",
+              "dtype": "uint8",
+              "sender": "b",
+              "shape": [
+                511,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_bool_a_to_b",
+              "dtype": "bool",
+              "sender": "a",
+              "shape": [
+                257,
+                257
+              ]
+            },
+            {
+              "case_id": "large_f64_b_to_a",
+              "dtype": "float64",
+              "sender": "b",
+              "shape": [
+                1024,
+                2048
+              ]
+            }
+          ],
+          "max_tensor_bytes": 33554432,
+          "slot_bytes": 65536,
+          "slot_count": 2
+        },
+        "failures": [],
+        "probe": "mps_cuda_ipc_tensor_transport",
+        "results": [
+          {
+            "device_index": 0,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "exchange_stats": {
+              "acknowledgements_received": 12,
+              "acknowledgements_sent": 269,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.5243743769824505,
+              "payload_bytes_received": 17242511,
+              "payload_bytes_sent": 401098,
+              "payloads_received": 269,
+              "payloads_sent": 12
+            },
+            "metadata_limit_bytes": 1024,
+            "ok": true,
+            "records": [
+              {
+                "case_id": "small_f32_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "float32",
+                "elapsed_seconds": 0.27160409092903137,
+                "logical_bytes": 60,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  3,
+                  5
+                ]
+              },
+              {
+                "case_id": "small_f64_b_to_a",
+                "chunk_count": 1,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.3136004079133272,
+                "elementwise_equal": true,
+                "logical_bytes": 512,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  8,
+                  8
+                ]
+              },
+              {
+                "case_id": "complex128_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "complex128",
+                "elapsed_seconds": 0.0020598135888576508,
+                "logical_bytes": 4096,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  16,
+                  16
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f32_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "float32",
+                "elapsed_seconds": 0.01219816505908966,
+                "elementwise_equal": true,
+                "logical_bytes": 132612,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  129,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f16_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "float16",
+                "elapsed_seconds": 0.0017195716500282288,
+                "logical_bytes": 131072,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  256,
+                  256
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bf16_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "bfloat16",
+                "elapsed_seconds": 0.0024842191487550735,
+                "elementwise_equal": true,
+                "logical_bytes": 132098,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_complex64_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "complex64",
+                "elapsed_seconds": 0.002798939123749733,
+                "logical_bytes": 67080,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  65,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i64_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int64",
+                "elapsed_seconds": 0.0027271993458271027,
+                "elementwise_equal": true,
+                "logical_bytes": 67848,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  33,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i32_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int32",
+                "elapsed_seconds": 0.0015822649002075195,
+                "logical_bytes": 66564,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  129,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i16_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int16",
+                "elapsed_seconds": 0.0021518152207136154,
+                "elementwise_equal": true,
+                "logical_bytes": 66306,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  257,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i8_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int8",
+                "elapsed_seconds": 0.0027028508484363556,
+                "logical_bytes": 66177,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  513,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_u8_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "uint8",
+                "elapsed_seconds": 0.0015869848430156708,
+                "elementwise_equal": true,
+                "logical_bytes": 65919,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  511,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bool_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "bool",
+                "elapsed_seconds": 0.0015834961086511612,
+                "logical_bytes": 66049,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "large_f64_b_to_a",
+                "chunk_count": 256,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.25016650184988976,
+                "elementwise_equal": true,
+                "logical_bytes": 16777216,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  1024,
+                  2048
+                ]
+              }
+            ],
+            "role": "a",
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0",
+            "transport_stats": {
+              "chunks_received": 269,
+              "chunks_sent": 12,
+              "logical_messages_received": 7,
+              "logical_messages_sent": 7,
+              "maximum_message_bytes": 16777216,
+              "payload_bytes_received": 17242511,
+              "payload_bytes_sent": 401098
+            }
+          },
+          {
+            "device_index": 1,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "exchange_stats": {
+              "acknowledgements_received": 269,
+              "acknowledgements_sent": 12,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.5579080451279879,
+              "payload_bytes_received": 401098,
+              "payload_bytes_sent": 17242511,
+              "payloads_received": 12,
+              "payloads_sent": 269
+            },
+            "metadata_limit_bytes": 1024,
+            "ok": true,
+            "records": [
+              {
+                "case_id": "small_f32_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "float32",
+                "elapsed_seconds": 0.31877753138542175,
+                "elementwise_equal": true,
+                "logical_bytes": 60,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  3,
+                  5
+                ]
+              },
+              {
+                "case_id": "small_f64_b_to_a",
+                "chunk_count": 1,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.2217001374810934,
+                "logical_bytes": 512,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  8,
+                  8
+                ]
+              },
+              {
+                "case_id": "complex128_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "complex128",
+                "elapsed_seconds": 0.03261241130530834,
+                "elementwise_equal": true,
+                "logical_bytes": 4096,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  16,
+                  16
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f32_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "float32",
+                "elapsed_seconds": 0.003405606374144554,
+                "logical_bytes": 132612,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  129,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f16_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "float16",
+                "elapsed_seconds": 0.0020181313157081604,
+                "elementwise_equal": true,
+                "logical_bytes": 131072,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  256,
+                  256
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bf16_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "bfloat16",
+                "elapsed_seconds": 0.0027343761175870895,
+                "logical_bytes": 132098,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_complex64_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "complex64",
+                "elapsed_seconds": 0.002769656479358673,
+                "elementwise_equal": true,
+                "logical_bytes": 67080,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  65,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i64_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int64",
+                "elapsed_seconds": 0.002742065116763115,
+                "logical_bytes": 67848,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  33,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i32_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int32",
+                "elapsed_seconds": 0.0016293060034513474,
+                "elementwise_equal": true,
+                "logical_bytes": 66564,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  129,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i16_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int16",
+                "elapsed_seconds": 0.001622786745429039,
+                "logical_bytes": 66306,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  257,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i8_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int8",
+                "elapsed_seconds": 0.0027679242193698883,
+                "elementwise_equal": true,
+                "logical_bytes": 66177,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  513,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_u8_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "uint8",
+                "elapsed_seconds": 0.0016345512121915817,
+                "logical_bytes": 65919,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  511,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bool_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "bool",
+                "elapsed_seconds": 0.0015812944620847702,
+                "elementwise_equal": true,
+                "logical_bytes": 66049,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "large_f64_b_to_a",
+                "chunk_count": 256,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.24928679689764977,
+                "logical_bytes": 16777216,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  1024,
+                  2048
+                ]
+              }
+            ],
+            "role": "b",
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0",
+            "transport_stats": {
+              "chunks_received": 12,
+              "chunks_sent": 269,
+              "logical_messages_received": 7,
+              "logical_messages_sent": 7,
+              "maximum_message_bytes": 16777216,
+              "payload_bytes_received": 401098,
+              "payload_bytes_sent": 17242511
+            }
+          }
+        ],
+        "schema_version": 1,
+        "validated_cases": 14
+      },
+      "run": 2
+    },
+    {
+      "parent": {
+        "cuda_bindings": "<redacted-path>",
+        "host": "bm-baai-dx-zone1-lc-a800-80g-15-171",
+        "pid": 1680501,
+        "torch": "2.13.0+cu130",
+        "torch_cuda": "13.0",
+        "visible_devices": 2
+      },
+      "result": {
+        "configuration": {
+          "cases": [
+            {
+              "case_id": "small_f32_a_to_b",
+              "dtype": "float32",
+              "sender": "a",
+              "shape": [
+                3,
+                5
+              ]
+            },
+            {
+              "case_id": "small_f64_b_to_a",
+              "dtype": "float64",
+              "sender": "b",
+              "shape": [
+                8,
+                8
+              ]
+            },
+            {
+              "case_id": "complex128_a_to_b",
+              "dtype": "complex128",
+              "sender": "a",
+              "shape": [
+                16,
+                16
+              ]
+            },
+            {
+              "case_id": "multi_chunk_f32_b_to_a",
+              "dtype": "float32",
+              "sender": "b",
+              "shape": [
+                129,
+                257
+              ]
+            },
+            {
+              "case_id": "multi_chunk_f16_a_to_b",
+              "dtype": "float16",
+              "sender": "a",
+              "shape": [
+                256,
+                256
+              ]
+            },
+            {
+              "case_id": "multi_chunk_bf16_b_to_a",
+              "dtype": "bfloat16",
+              "sender": "b",
+              "shape": [
+                257,
+                257
+              ]
+            },
+            {
+              "case_id": "multi_chunk_complex64_a_to_b",
+              "dtype": "complex64",
+              "sender": "a",
+              "shape": [
+                65,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i64_b_to_a",
+              "dtype": "int64",
+              "sender": "b",
+              "shape": [
+                33,
+                257
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i32_a_to_b",
+              "dtype": "int32",
+              "sender": "a",
+              "shape": [
+                129,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i16_b_to_a",
+              "dtype": "int16",
+              "sender": "b",
+              "shape": [
+                257,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_i8_a_to_b",
+              "dtype": "int8",
+              "sender": "a",
+              "shape": [
+                513,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_u8_b_to_a",
+              "dtype": "uint8",
+              "sender": "b",
+              "shape": [
+                511,
+                129
+              ]
+            },
+            {
+              "case_id": "multi_chunk_bool_a_to_b",
+              "dtype": "bool",
+              "sender": "a",
+              "shape": [
+                257,
+                257
+              ]
+            },
+            {
+              "case_id": "large_f64_b_to_a",
+              "dtype": "float64",
+              "sender": "b",
+              "shape": [
+                1024,
+                2048
+              ]
+            }
+          ],
+          "max_tensor_bytes": 33554432,
+          "slot_bytes": 65536,
+          "slot_count": 2
+        },
+        "failures": [],
+        "probe": "mps_cuda_ipc_tensor_transport",
+        "results": [
+          {
+            "device_index": 0,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "exchange_stats": {
+              "acknowledgements_received": 12,
+              "acknowledgements_sent": 269,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.46385771594941616,
+              "payload_bytes_received": 17242511,
+              "payload_bytes_sent": 401098,
+              "payloads_received": 269,
+              "payloads_sent": 12
+            },
+            "metadata_limit_bytes": 1024,
+            "ok": true,
+            "records": [
+              {
+                "case_id": "small_f32_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "float32",
+                "elapsed_seconds": 0.20086080022156239,
+                "logical_bytes": 60,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  3,
+                  5
+                ]
+              },
+              {
+                "case_id": "small_f64_b_to_a",
+                "chunk_count": 1,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.27761672250926495,
+                "elementwise_equal": true,
+                "logical_bytes": 512,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  8,
+                  8
+                ]
+              },
+              {
+                "case_id": "complex128_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "complex128",
+                "elapsed_seconds": 0.0014751963317394257,
+                "logical_bytes": 4096,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  16,
+                  16
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f32_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "float32",
+                "elapsed_seconds": 0.00612872838973999,
+                "elementwise_equal": true,
+                "logical_bytes": 132612,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  129,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f16_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "float16",
+                "elapsed_seconds": 0.00146377831697464,
+                "logical_bytes": 131072,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  256,
+                  256
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bf16_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "bfloat16",
+                "elapsed_seconds": 0.003606436774134636,
+                "elementwise_equal": true,
+                "logical_bytes": 132098,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_complex64_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "complex64",
+                "elapsed_seconds": 0.0017617978155612946,
+                "logical_bytes": 67080,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  65,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i64_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int64",
+                "elapsed_seconds": 0.0023024510592222214,
+                "elementwise_equal": true,
+                "logical_bytes": 67848,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  33,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i32_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int32",
+                "elapsed_seconds": 0.0015311073511838913,
+                "logical_bytes": 66564,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  129,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i16_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int16",
+                "elapsed_seconds": 0.0015295818448066711,
+                "elementwise_equal": true,
+                "logical_bytes": 66306,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  257,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i8_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int8",
+                "elapsed_seconds": 0.0015330798923969269,
+                "logical_bytes": 66177,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  513,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_u8_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "uint8",
+                "elapsed_seconds": 0.0015360396355390549,
+                "elementwise_equal": true,
+                "logical_bytes": 65919,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  511,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bool_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "bool",
+                "elapsed_seconds": 0.001544605940580368,
+                "logical_bytes": 66049,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "large_f64_b_to_a",
+                "chunk_count": 256,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.2273416370153427,
+                "elementwise_equal": true,
+                "logical_bytes": 16777216,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  1024,
+                  2048
+                ]
+              }
+            ],
+            "role": "a",
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0",
+            "transport_stats": {
+              "chunks_received": 269,
+              "chunks_sent": 12,
+              "logical_messages_received": 7,
+              "logical_messages_sent": 7,
+              "maximum_message_bytes": 16777216,
+              "payload_bytes_received": 17242511,
+              "payload_bytes_sent": 401098
+            }
+          },
+          {
+            "device_index": 1,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "exchange_stats": {
+              "acknowledgements_received": 269,
+              "acknowledgements_sent": 12,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.48041639290750027,
+              "payload_bytes_received": 401098,
+              "payload_bytes_sent": 17242511,
+              "payloads_received": 12,
+              "payloads_sent": 269
+            },
+            "metadata_limit_bytes": 1024,
+            "ok": true,
+            "records": [
+              {
+                "case_id": "small_f32_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "float32",
+                "elapsed_seconds": 0.25534382462501526,
+                "elementwise_equal": true,
+                "logical_bytes": 60,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  3,
+                  5
+                ]
+              },
+              {
+                "case_id": "small_f64_b_to_a",
+                "chunk_count": 1,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.19820462353527546,
+                "logical_bytes": 512,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  8,
+                  8
+                ]
+              },
+              {
+                "case_id": "complex128_a_to_b",
+                "chunk_count": 1,
+                "direction": "a_to_b",
+                "dtype": "complex128",
+                "elapsed_seconds": 0.03181898593902588,
+                "elementwise_equal": true,
+                "logical_bytes": 4096,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  16,
+                  16
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f32_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "float32",
+                "elapsed_seconds": 0.0024951212108135223,
+                "logical_bytes": 132612,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  129,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_f16_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "float16",
+                "elapsed_seconds": 0.001583777368068695,
+                "elementwise_equal": true,
+                "logical_bytes": 131072,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  256,
+                  256
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bf16_b_to_a",
+                "chunk_count": 3,
+                "direction": "b_to_a",
+                "dtype": "bfloat16",
+                "elapsed_seconds": 0.0033354591578245163,
+                "logical_bytes": 132098,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_complex64_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "complex64",
+                "elapsed_seconds": 0.0020376238971948624,
+                "elementwise_equal": true,
+                "logical_bytes": 67080,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  65,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i64_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int64",
+                "elapsed_seconds": 0.0025937557220458984,
+                "logical_bytes": 67848,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  33,
+                  257
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i32_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int32",
+                "elapsed_seconds": 0.0015436727553606033,
+                "elementwise_equal": true,
+                "logical_bytes": 66564,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  129,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i16_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "int16",
+                "elapsed_seconds": 0.0015312321484088898,
+                "logical_bytes": 66306,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  257,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_i8_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "int8",
+                "elapsed_seconds": 0.0015422329306602478,
+                "elementwise_equal": true,
+                "logical_bytes": 66177,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  513,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_u8_b_to_a",
+                "chunk_count": 2,
+                "direction": "b_to_a",
+                "dtype": "uint8",
+                "elapsed_seconds": 0.0015332289040088654,
+                "logical_bytes": 65919,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  511,
+                  129
+                ]
+              },
+              {
+                "case_id": "multi_chunk_bool_a_to_b",
+                "chunk_count": 2,
+                "direction": "a_to_b",
+                "dtype": "bool",
+                "elapsed_seconds": 0.0015635471791028976,
+                "elementwise_equal": true,
+                "logical_bytes": 66049,
+                "ok": true,
+                "operation": "receive",
+                "shape": [
+                  257,
+                  257
+                ]
+              },
+              {
+                "case_id": "large_f64_b_to_a",
+                "chunk_count": 256,
+                "direction": "b_to_a",
+                "dtype": "float64",
+                "elapsed_seconds": 0.22671989351511002,
+                "logical_bytes": 16777216,
+                "ok": true,
+                "operation": "send",
+                "shape": [
+                  1024,
+                  2048
+                ]
+              }
+            ],
+            "role": "b",
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0",
+            "transport_stats": {
+              "chunks_received": 12,
+              "chunks_sent": 269,
+              "logical_messages_received": 7,
+              "logical_messages_sent": 7,
+              "maximum_message_bytes": 16777216,
+              "payload_bytes_received": 401098,
+              "payload_bytes_sent": 17242511
+            }
+          }
+        ],
+        "schema_version": 1,
+        "validated_cases": 14
+      },
+      "run": 3
+    }
+  ],
+  "schema_version": 1
+}
