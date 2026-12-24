@@ -3,7 +3,7 @@
 [build-system]
 # Compile the native extension against the oldest PyTorch Stable ABI that we
 # target. Keep compatible preinstalled vendor runtimes within the runtime range.
-requires = ["setuptools>=77.0.3", "wheel", "torch>=2.10,<2.11"]
+requires = ["setuptools>=77.0.3", "wheel", "torch>=2.10,<2.15"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -34,14 +34,14 @@ dependencies = [
 [project.optional-dependencies]
 chemistry-hdf5 = ["h5py>=3.11,<4"]
 chemistry-pyscf = ["pyscf>=2.8,<3"]
-openfermion = ["openfermion==1.7.1"]
+openfermion = ["openfermion==1.8.1"]
 dev = [
     "pytest>=7.0.0,<10",
     "pytest-cov>=4.0.0,<8",
     "pytest-xdist>=3.0.0,<4",
-    "ruff>=0.16.10,<0.17",
+    "ruff>=0.16.10,<0.18",
     "black>=26.10.1,<27",
-    "mypy>=2.4.1,<2.5",
+    "mypy>=2.4.1,<2.6",
     "build>=1.2.0,<2",
     "pre-commit>=3.7.0,<5",
     "tomli>=2.0,<3; python_version < '3.11'",
@@ -115,7 +115,7 @@ cudaq = [
 ]
 
 quafu = [
-    "quafu-sdk>=0.2.7,<0.3",
+    "quafu-sdk>=0.2.7,<0.4",
     "quarkcircuit>=0.5.13,<0.6; python_version >= '3.12'",
 ]
 
@@ -133,7 +133,7 @@ interop-all = [
     "amazon-braket-sdk>=1.117,<2; python_version >= '3.11'",
     "cirq-core>=1.6.1,<1.8; python_version >= '3.11'",
     "pennylane>=0.44.1,<0.46; python_version >= '3.11'",
-    "quafu-sdk>=0.2.7,<0.3",
+    "quafu-sdk>=0.2.7,<0.4",
     "quarkcircuit>=0.5.13,<0.6; python_version >= '3.12'",
     "qiskit[qasm3-import]>=2,<3",
     "qiskit-aer>=0.17,<1",
@@ -151,16 +151,16 @@ viz = [
 ]
 
 invertible = [
-    "torch>=2.13,<2.14",
+    "torch>=2.13,<2.15",
 ]
 
 all = [
     "pytest>=7.0.0,<10",
      "pytest-cov>=4.0.0,<8",
      "pytest-xdist>=3.0.0,<4",
-     "ruff>=0.16.10,<0.17",
+     "ruff>=0.16.10,<0.18",
      "black>=26.10.1,<27",
-     "mypy>=2.4.1,<2.5",
+     "mypy>=2.4.1,<2.6",
      "build>=1.2.0,<2",
      "pre-commit>=3.7.0,<5",
      "tomli>=2.0,<3; python_version < '3.11'",
@@ -238,7 +238,7 @@ build-frontend = {name = "pip", args = ["--no-build-isolation"]}
 before-all = "rustup toolchain install 1.89.0 --profile minimal"
 before-build = [
     "python -m pip install --upgrade setuptools wheel setuptools-rust==1.14.0",
-    "python -m pip install 'torch>=2.10,<2.11'",
+    "python -m pip install 'torch>=2.10,<2.15'",
 ]
 before-test = "python -m pip install 'torch>=2.14,<2.15'"
 test-requires = ["stim>=1.16,<2"]
@@ -274,7 +274,7 @@ fi
 """
 before-build = [
     "python -m pip install --upgrade setuptools wheel setuptools-rust==1.14.0 auditwheel==6.8.2",
-    "python -m pip install 'torch>=2.10,<2.11' --index-url https://download.pytorch.org/whl/cpu",
+    "python -m pip install 'torch>=2.10,<2.15' --index-url https://download.pytorch.org/whl/cpu",
 ]
 before-test = "python -m pip install 'torch>=2.14,<2.15' --index-url https://download.pytorch.org/whl/cpu"
 # Strip bundled ELF libraries before patching their load paths, then apply
@@ -306,7 +306,7 @@ archs = ["AMD64"]
 config-settings = {"--build-option" = "build_ext --parallel 2"}
 before-build = [
     "python -m pip install --upgrade setuptools wheel setuptools-rust==1.14.0",
-    "python -m pip install \"torch>=2.10,<2.11\" --index-url https://download.pytorch.org/whl/cpu",
+    "python -m pip install \"torch>=2.10,<2.15\" --index-url https://download.pytorch.org/whl/cpu",
 ]
 before-test = "python -m pip install \"torch>=2.14,<2.15\" --index-url https://download.pytorch.org/whl/cpu"
 repair-wheel-command = "delvewheel repair --exclude \"c10.dll;torch.dll;torch_cpu.dll;torch_python.dll\" -w {dest_dir} {wheel}"
