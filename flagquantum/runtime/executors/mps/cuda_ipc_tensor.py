@@ -222,9 +222,12 @@ class CudaIpcTensorTransport:
     """Ordered tensor messages over one :class:`CudaIpcExchange` peer link.
 
     Each logical tensor is described in control-plane metadata and split into
-    exchange-sized chunks. Calls are synchronous per logical message. The
-    caller must arrange a matching receive on the peer, as required by the
-    existing MPS point-to-point transport contract.
+    exchange-sized chunks. Sends enqueue after the source tensor's PyTorch
+    stream, then order the caller's current PyTorch stream after the queued
+    copies so the source storage can be consumed or reused safely. Receives
+    similarly order the caller's stream after the IPC receive stream. The
+    caller must arrange a matching receive on the peer, and the exchange must
+    be finished to drain both directions.
     """
 
     def __init__(
@@ -259,11 +262,15 @@ class CudaIpcTensorTransport:
         *,
         timeout_seconds: float | None = None,
     ) -> None:
-        """Send one tensor as ordered, acknowledged chunks.
+        """Enqueue one tensor as ordered, acknowledgement-protected chunks.
 
         Non-contiguous, conjugated, and negative-view tensors are normalized
         to the contiguous logical layout on the tensor's current PyTorch
-        stream before the IPC send stream is ordered after that work.
+        stream before the IPC send stream is ordered after that work. CUDA
+        source allocations are registered with the send stream so the caching
+        allocator cannot reuse them before their copies complete. The caller's
+        current PyTorch stream is ordered after the queued copies before this
+        method returns.
         """
         self._require_operational("send")
         if not isinstance(tensor, torch.Tensor):
@@ -289,49 +296,56 @@ class CudaIpcTensorTransport:
             self._exchange.send_stream,
             operation="send",
         )
+        self._record_stream_use(
+            send_tensor,
+            self._exchange.send_stream,
+            operation="send",
+        )
         raw = _byte_view(send_tensor)
         completed_chunks = 0
-        for chunk_index in range(chunk_count):
-            chunk_offset = chunk_index * chunk_bytes
-            current_bytes = min(chunk_bytes, total_bytes - chunk_offset)
-            metadata = _encode_frame(
-                _TensorFrame(
-                    dtype=dtype,
-                    shape=shape,
-                    total_bytes=total_bytes,
-                    chunk_index=chunk_index,
-                    chunk_count=chunk_count,
-                    chunk_offset=chunk_offset,
-                    chunk_bytes=current_bytes,
+        try:
+            for chunk_index in range(chunk_count):
+                chunk_offset = chunk_index * chunk_bytes
+                current_bytes = min(chunk_bytes, total_bytes - chunk_offset)
+                metadata = _encode_frame(
+                    _TensorFrame(
+                        dtype=dtype,
+                        shape=shape,
+                        total_bytes=total_bytes,
+                        chunk_index=chunk_index,
+                        chunk_count=chunk_count,
+                        chunk_offset=chunk_offset,
+                        chunk_bytes=current_bytes,
+                    )
                 )
-            )
-            chunk = raw[chunk_offset : chunk_offset + current_bytes]
-            try:
-                ticket = self._exchange.send(
-                    chunk,
-                    metadata=metadata,
-                    timeout_seconds=timeout_seconds,
-                )
-            except CudaIpcDeadlineError:
-                if completed_chunks:
+                chunk = raw[chunk_offset : chunk_offset + current_bytes]
+                try:
+                    self._exchange.send(
+                        chunk,
+                        metadata=metadata,
+                        timeout_seconds=timeout_seconds,
+                    )
+                except CudaIpcDeadlineError:
+                    if completed_chunks:
+                        self._failed = True
+                    raise
+                except Exception:
                     self._failed = True
-                raise
-            except Exception:
-                self._failed = True
-                raise
-            try:
-                self._exchange.wait(ticket, timeout_seconds=timeout_seconds)
-            except Exception:
-                self._failed = True
-                raise
-            completed_chunks += 1
-            self._stats.chunks_sent += 1
-            self._stats.payload_bytes_sent += current_bytes
-        self._stats.logical_messages_sent += 1
-        self._stats.maximum_message_bytes = max(
-            self._stats.maximum_message_bytes,
-            total_bytes,
-        )
+                    raise
+                completed_chunks += 1
+                self._stats.chunks_sent += 1
+                self._stats.payload_bytes_sent += current_bytes
+            self._stats.logical_messages_sent += 1
+            self._stats.maximum_message_bytes = max(
+                self._stats.maximum_message_bytes,
+                total_bytes,
+            )
+        finally:
+            self._order_current_after_stream(
+                send_tensor,
+                self._exchange.send_stream,
+                operation="send",
+            )
 
     def receive(
         self,
@@ -339,7 +353,11 @@ class CudaIpcTensorTransport:
         device: torch.device | str,
         timeout_seconds: float | None = None,
     ) -> torch.Tensor:
-        """Allocate and fill one tensor described by incoming IPC metadata."""
+        """Allocate and enqueue one tensor described by incoming IPC metadata.
+
+        The returned tensor is safe to consume on the caller's current PyTorch
+        stream. Copies remain asynchronous, and the exchange finish drains them.
+        """
         self._require_operational("receive")
         resolved_device = torch.device(device)
         try:
@@ -380,6 +398,11 @@ class CudaIpcTensorTransport:
             device=resolved_device,
         )
         self._order_after_tensor_stream(
+            destination,
+            self._exchange.receive_stream,
+            operation="receive",
+        )
+        self._record_stream_use(
             destination,
             self._exchange.receive_stream,
             operation="receive",
@@ -430,7 +453,10 @@ class CudaIpcTensorTransport:
                     destination_chunk,
                     expected_metadata=metadata,
                 )
-                self._exchange.wait(ticket, timeout_seconds=timeout_seconds)
+                self._exchange.wait_for_enqueue(
+                    ticket,
+                    timeout_seconds=timeout_seconds,
+                )
             except Exception:
                 self._failed = True
                 raise
@@ -446,6 +472,11 @@ class CudaIpcTensorTransport:
         self._stats.maximum_message_bytes = max(
             self._stats.maximum_message_bytes,
             first.total_bytes,
+        )
+        self._order_current_after_stream(
+            destination,
+            self._exchange.receive_stream,
+            operation="receive",
         )
         return destination
 
@@ -480,6 +511,58 @@ class CudaIpcTensorTransport:
             raise CudaIpcTensorError(
                 f"failed to order CUDA IPC {operation} stream after the "
                 "tensor's current PyTorch stream: "
+                f"{type(exc).__name__}: {exc}"
+            ) from exc
+
+    def _order_current_after_stream(
+        self,
+        tensor: torch.Tensor,
+        stream: Any,
+        *,
+        operation: str,
+    ) -> None:
+        """Order the caller's current stream after one IPC direction."""
+        if not tensor.is_cuda:
+            return
+        try:
+            current = cuda_current_stream(tensor.device)
+            wait_stream = getattr(current, "wait_stream", None)
+            if not callable(wait_stream):
+                raise CudaIpcTensorError(
+                    "current PyTorch stream does not support waiting on the "
+                    f"CUDA IPC {operation} stream"
+                )
+            wait_stream(stream)
+        except CudaIpcTensorError:
+            raise
+        except Exception as exc:
+            raise CudaIpcTensorError(
+                "failed to order the current PyTorch stream after CUDA IPC "
+                f"{operation} work: {type(exc).__name__}: {exc}"
+            ) from exc
+
+    @staticmethod
+    def _record_stream_use(
+        tensor: torch.Tensor,
+        stream: Any,
+        *,
+        operation: str,
+    ) -> None:
+        """Retain a CUDA allocation until queued IPC copies on ``stream`` finish."""
+        if not tensor.is_cuda:
+            return
+        try:
+            record_stream = getattr(tensor, "record_stream", None)
+            if not callable(record_stream):
+                raise CudaIpcTensorError(
+                    f"CUDA IPC {operation} tensor does not support record_stream"
+                )
+            record_stream(stream)
+        except CudaIpcTensorError:
+            raise
+        except Exception as exc:
+            raise CudaIpcTensorError(
+                f"failed to protect CUDA IPC {operation} tensor storage: "
                 f"{type(exc).__name__}: {exc}"
             ) from exc
 

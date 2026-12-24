@@ -265,7 +265,15 @@ def test_chunked_messages_wrap_across_slots() -> None:
 
 def test_cuda_tensor_orders_send_and_receive_streams_once_per_message() -> None:
     message = torch.arange(40, dtype=torch.uint8)
-    producer_stream = object()
+
+    class _CurrentStream:
+        def __init__(self) -> None:
+            self.waited_for: list[object] = []
+
+        def wait_stream(self, other: object) -> None:
+            self.waited_for.append(other)
+
+    current_stream = _CurrentStream()
     with (
         patch.object(
             torch.Tensor,
@@ -273,7 +281,8 @@ def test_cuda_tensor_orders_send_and_receive_streams_once_per_message() -> None:
             new_callable=PropertyMock,
             return_value=True,
         ),
-        patch("torch.cuda.current_stream", return_value=producer_stream),
+        patch.object(torch.Tensor, "record_stream", autospec=True) as record_stream,
+        patch("torch.cuda.current_stream", return_value=current_stream),
         _open_tensor_link(
             slot_count=2,
             slot_bytes=16,
@@ -283,8 +292,54 @@ def test_cuda_tensor_orders_send_and_receive_streams_once_per_message() -> None:
         received = _roundtrip(link.left, message, link.right)
 
     assert torch.equal(received, message)
-    assert link.left_exchange.send_stream.waited_for == [producer_stream]
-    assert link.right_exchange.receive_stream.waited_for == [producer_stream]
+    assert link.left_exchange.send_stream.waited_for == [current_stream]
+    assert link.right_exchange.receive_stream.waited_for == [current_stream]
+    recorded_streams = [entry.args[0] for entry in record_stream.call_args_list]
+    assert len(recorded_streams) == 2
+    assert any(stream is link.left_exchange.send_stream for stream in recorded_streams)
+    assert any(
+        stream is link.right_exchange.receive_stream for stream in recorded_streams
+    )
+    assert current_stream.waited_for == [
+        link.left_exchange.send_stream,
+        link.right_exchange.receive_stream,
+    ]
+
+
+def test_tensor_roundtrip_defers_stream_synchronization_until_finish() -> None:
+    message = torch.arange(40, dtype=torch.uint8)
+    with _open_tensor_link(
+        slot_count=2,
+        slot_bytes=16,
+        max_tensor_bytes=64,
+        finish_on_exit=False,
+    ) as link:
+        received = _roundtrip(link.left, message, link.right)
+        runtime = link.left_exchange._runtime
+
+        assert torch.equal(received, message)
+        assert runtime.synchronized_streams == 0
+
+        _finish_pair(link.left_exchange, link.right_exchange)
+        assert runtime.synchronized_streams == 4
+
+
+def test_unacknowledged_send_still_protects_its_slot() -> None:
+    first = torch.arange(8, dtype=torch.uint8)
+    second = torch.arange(9, dtype=torch.uint8)
+    with _open_tensor_link(
+        slot_count=1,
+        slot_bytes=16,
+        max_tensor_bytes=32,
+    ) as link:
+        link.left.send(first)
+
+        with pytest.raises(CudaIpcDeadlineError, match="receive slot"):
+            link.left.send(second, timeout_seconds=0.02)
+
+        assert link.left.stats().logical_messages_sent == 1
+        received = link.right.receive(device="cpu")
+        assert torch.equal(received, first)
 
 
 def test_transport_carries_messages_in_both_directions() -> None:
@@ -363,6 +418,38 @@ def test_partial_send_failure_fails_closed() -> None:
                 timeout_seconds=0.02,
             )
         assert link.left.stats().logical_messages_sent == 0
+
+
+def test_partial_send_failure_still_orders_the_caller_stream() -> None:
+    class _CurrentStream:
+        def __init__(self) -> None:
+            self.waited_for: list[object] = []
+
+        def wait_stream(self, other: object) -> None:
+            self.waited_for.append(other)
+
+    message = torch.arange(16, dtype=torch.uint8)
+    current_stream = _CurrentStream()
+    with (
+        patch.object(
+            torch.Tensor,
+            "is_cuda",
+            new_callable=PropertyMock,
+            return_value=True,
+        ),
+        patch.object(torch.Tensor, "record_stream", autospec=True),
+        patch("torch.cuda.current_stream", return_value=current_stream),
+        _open_tensor_link(
+            slot_count=1,
+            slot_bytes=8,
+            max_tensor_bytes=32,
+            finish_on_exit=False,
+        ) as link,
+    ):
+        with pytest.raises(CudaIpcDeadlineError):
+            link.left.send(message, timeout_seconds=0.02)
+
+        assert current_stream.waited_for == [link.left_exchange.send_stream]
 
 
 def test_send_rejects_invalid_tensors_before_touching_exchange() -> None:

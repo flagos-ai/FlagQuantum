@@ -82,8 +82,9 @@ class CudaIpcMPSTensorTransport:
 
     The mapping contains links only for same-host peers whose exchange has
     already been established. Every other peer uses ``fallback_transport``.
-    Each route preserves FIFO order because sends and receives are synchronous
-    and one CUDA IPC link owns all messages for one peer rank.
+    Each route preserves FIFO order through one ordered CUDA IPC link per peer
+    rank. Returned tensors carry stream dependencies on the caller's current
+    PyTorch stream, and the owning exchange drains queued copies at finish.
     """
 
     def __init__(

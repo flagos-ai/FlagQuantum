@@ -625,18 +625,51 @@ class CudaIpcExchange(
         """Wait for protocol acknowledgement and host-visible data completion."""
         self._require_operational("wait for a transfer")
         record = self._validate_transfer(transfer)
+        self._wait_until_acknowledged(transfer, record, timeout_seconds)
+
+        stream = self._send_stream if transfer.kind == "send" else self._receive_stream
+        self._runtime_call(
+            f"synchronize {transfer.kind} transfer {transfer.sequence}",
+            partial(self._runtime.synchronize_stream, stream),
+        )
+        self._complete_transfer(transfer)
+
+    def wait_for_enqueue(
+        self,
+        transfer: CudaIpcTransfer,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> None:
+        """Wait for protocol acknowledgement without synchronizing a CUDA stream.
+
+        A completed receive has enqueued its slot read and acknowledgement on the
+        receive stream. Callers must order their consuming stream after
+        :attr:`receive_stream` and protect borrowed allocations until that work
+        completes. A completed send has reached its peer; the send stream still
+        needs ordinary stream ordering for later slot reuse.
+        """
+        self._require_operational("wait for a transfer to be enqueued")
+        record = self._validate_transfer(transfer)
+        self._wait_until_acknowledged(transfer, record, timeout_seconds)
+        self._complete_transfer(transfer)
+
+    def _wait_until_acknowledged(
+        self,
+        transfer: CudaIpcTransfer,
+        record: _TransferRecord,
+        timeout_seconds: float | None,
+    ) -> None:
         duration = self._timeout_seconds
         if timeout_seconds is not None:
             duration = _positive_finite(timeout_seconds, "timeout_seconds")
         deadline = self._deadline(
             duration, f"{transfer.kind} transfer {transfer.sequence}"
         )
-
         while not record.acknowledged:
             self._pump_control()
             self._advance_incoming()
             if record.acknowledged:
-                break
+                return
             remaining = deadline - self._clock()
             if remaining <= 0:
                 raise CudaIpcDeadlineError(
@@ -647,11 +680,11 @@ class CudaIpcExchange(
             self._sleep(min(self._poll_interval_seconds, remaining))
             self._stats.host_wait_seconds += max(0.0, self._clock() - started)
 
-        stream = self._send_stream if transfer.kind == "send" else self._receive_stream
-        self._runtime_call(
-            f"synchronize {transfer.kind} transfer {transfer.sequence}",
-            partial(self._runtime.synchronize_stream, stream),
+    def _complete_transfer(self, transfer: CudaIpcTransfer) -> None:
+        records = (
+            self._send_records if transfer.kind == "send" else self._receive_records
         )
+        record = records[transfer.sequence]
         record.completed = True
         if transfer.kind == "send":
             self._send_records.pop(transfer.sequence, None)
