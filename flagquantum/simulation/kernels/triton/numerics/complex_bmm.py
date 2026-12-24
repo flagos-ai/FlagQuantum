@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from math import prod
 from typing import TYPE_CHECKING, Protocol
 
@@ -16,10 +17,12 @@ from .complex_bmm_tiles import (
     _complex128_layout_tile,
     _four_dot_complex128_tile,
     _four_dot_complex_product,
+    _load_three_m_tile,
     _packed_complex_product,
     _packed_complex_tile,
     _split_dot_blocks,
     _split_dot_product,
+    _store_three_m_tile,
     _three_m_complex128_tile,
     _three_m_complex_product,
     _wide_complex128_tile,
@@ -576,6 +579,210 @@ def _narrow_product(
     tl.store(out + 2 * index + 1, imag, valid)
 
 
+@jit(do_not_specialize=["outputs"])
+def _narrow_outer_layout_product(
+    lhs: tl.tensor,
+    rhs: tl.tensor,
+    out: tl.tensor,
+    cols: tl.constexpr,
+    row_stride: tl.constexpr,
+    col_stride: tl.constexpr,
+    outputs,
+    output_layout: tl.constexpr,
+    block: tl.constexpr,
+) -> None:
+    """Write an outer product directly in its consumer's physical layout."""
+    index = tl.program_id(0) * block + tl.arange(0, block)
+    valid = index < outputs
+    target = _layout_offset(index, output_layout)
+    row = index // cols
+    col = index - row * cols
+    ia = 2 * (row * row_stride)
+    ib = 2 * (col * col_stride)
+    ar = tl.load(lhs + ia, valid, 0.0)
+    ai = tl.load(lhs + ia + 1, valid, 0.0)
+    br = tl.load(rhs + ib, valid, 0.0)
+    bi = tl.load(rhs + ib + 1, valid, 0.0)
+    tl.store(out + 2 * target, ar * br - ai * bi, valid)
+    tl.store(out + 2 * target + 1, ar * bi + ai * br, valid)
+
+
+@jit(do_not_specialize=["outputs"])
+def _narrow_outer_layout_tiled_product(
+    lhs: tl.tensor,
+    rhs: tl.tensor,
+    out: tl.tensor,
+    cols: tl.constexpr,
+    row_stride: tl.constexpr,
+    col_stride: tl.constexpr,
+    outputs,
+    inverse_layout: tl.constexpr,
+    row_logical_layout: tl.constexpr,
+    col_logical_layout: tl.constexpr,
+    row_physical_layout: tl.constexpr,
+    col_physical_layout: tl.constexpr,
+    tile_rows: tl.constexpr,
+    tile_cols: tl.constexpr,
+) -> None:
+    """Reuse inputs across a 2D physical-order tile with contiguous stores."""
+    tile_outputs: tl.constexpr = tile_rows * tile_cols
+    base_physical = tl.program_id(0) * tile_outputs
+    base_logical = _layout_offset(base_physical, inverse_layout)
+    base_row = base_logical // cols
+    base_col = base_logical - base_row * cols
+
+    row_local = tl.arange(0, tile_rows)
+    col_local = tl.arange(0, tile_cols)
+    rows = base_row + _layout_offset(row_local, row_logical_layout)
+    columns = base_col + _layout_offset(col_local, col_logical_layout)
+
+    left_offsets = 2 * (rows * row_stride)
+    right_offsets = 2 * (columns * col_stride)
+    ar = tl.load(lhs + left_offsets)
+    ai = tl.load(lhs + left_offsets + 1)
+    br = tl.load(rhs + right_offsets)
+    bi = tl.load(rhs + right_offsets + 1)
+
+    real = ar[:, None] * br[None, :] - ai[:, None] * bi[None, :]
+    imag = ar[:, None] * bi[None, :] + ai[:, None] * br[None, :]
+    row_physical = _layout_offset(row_local, row_physical_layout)
+    col_physical = _layout_offset(col_local, col_physical_layout)
+    target = base_physical + row_physical[:, None] + col_physical[None, :]
+    tl.store(out + 2 * target, real)
+    tl.store(out + 2 * target + 1, imag)
+
+
+@dataclass(frozen=True)
+class _OuterLayoutTilePlan:
+    inverse_layout: tuple[int, ...]
+    row_logical_layout: tuple[int, ...]
+    col_logical_layout: tuple[int, ...]
+    row_physical_layout: tuple[int, ...]
+    col_physical_layout: tuple[int, ...]
+    tile_rows: int
+    tile_cols: int
+
+
+def _compact_layout_offset(bit_positions: list[int]) -> tuple[int, ...]:
+    """Encode sequential source bits that map to the supplied target bits."""
+    if not bit_positions:
+        return ()
+    entries: list[int] = []
+    start = bit_positions[0]
+    dimension = 1
+    previous = start - 1
+    for bit in bit_positions:
+        if dimension > 1 and bit != previous + 1:
+            entries.append(((1 << start) << 32) | dimension)
+            start = bit
+            dimension = 1
+        dimension *= 2
+        previous = bit
+    entries.append(((1 << start) << 32) | dimension)
+    return tuple(entries)
+
+
+def _outer_layout_tile_plan(
+    packed_layout: tuple[int, ...],
+    outputs: int,
+    cols: int,
+) -> _OuterLayoutTilePlan | None:
+    """Build a physical-order tile plan for a compact power-of-two layout."""
+    if (
+        outputs <= 0
+        or outputs & (outputs - 1)
+        or cols <= 0
+        or cols & (cols - 1)
+        or cols > outputs
+    ):
+        return None
+    total_bits = outputs.bit_length() - 1
+    cols_bits = cols.bit_length() - 1
+    logical_to_physical: dict[int, int] = {}
+    used_physical: set[int] = set()
+    logical_base = 0
+    for packed_axis in packed_layout:
+        dimension = packed_axis & 0xFFFFFFFF
+        stride = packed_axis >> 32
+        if (
+            dimension <= 0
+            or dimension & (dimension - 1)
+            or stride <= 0
+            or stride & (stride - 1)
+        ):
+            return None
+        bits = dimension.bit_length() - 1
+        physical_base = stride.bit_length() - 1
+        for bit in range(bits):
+            logical = logical_base + bit
+            physical = physical_base + bit
+            if (
+                logical >= total_bits
+                or physical >= total_bits
+                or physical in used_physical
+            ):
+                return None
+            logical_to_physical[logical] = physical
+            used_physical.add(physical)
+        logical_base += bits
+    if (
+        logical_base != total_bits
+        or len(used_physical) != total_bits
+        or len(logical_to_physical) != total_bits
+    ):
+        return None
+    physical_to_logical = [0] * total_bits
+    for logical, physical in logical_to_physical.items():
+        physical_to_logical[physical] = logical
+
+    inverse_entries: list[int] = []
+    physical = 0
+    while physical < total_bits:
+        start = physical_to_logical[physical]
+        dimension = 1
+        previous = start - 1
+        while (
+            physical < total_bits
+            and physical_to_logical[physical] == previous + 1
+        ):
+            previous = physical_to_logical[physical]
+            dimension *= 2
+            physical += 1
+        inverse_entries.append(((1 << start) << 32) | dimension)
+    inverse_layout = tuple(inverse_entries)
+
+    best: _OuterLayoutTilePlan | None = None
+    # One 4x256 tile measured fastest for the large W12 outer products while
+    # staying register-light for both complex64 and complex128.
+    for block_log in range(1, min(total_bits, 10) + 1):
+        low_col_physical = [
+            bit for bit in range(block_log) if physical_to_logical[bit] < cols_bits
+        ]
+        low_row_physical = [
+            bit for bit in range(block_log) if physical_to_logical[bit] >= cols_bits
+        ]
+        col_bits = len(low_col_physical)
+        if (
+            low_col_physical != list(range(col_bits))
+            or low_row_physical != list(range(col_bits, block_log))
+        ):
+            break
+        row_logical_bits = [
+            physical_to_logical[bit] - cols_bits for bit in low_row_physical
+        ]
+        col_logical_bits = [physical_to_logical[bit] for bit in low_col_physical]
+        best = _OuterLayoutTilePlan(
+            inverse_layout=inverse_layout,
+            row_logical_layout=_compact_layout_offset(row_logical_bits),
+            col_logical_layout=_compact_layout_offset(col_logical_bits),
+            row_physical_layout=_compact_layout_offset(low_row_physical),
+            col_physical_layout=_compact_layout_offset(low_col_physical),
+            tile_rows=1 << len(low_row_physical),
+            tile_cols=1 << len(low_col_physical),
+        )
+    return best
+
+
 @jit(do_not_specialize=["rows", "cols", "reduction"])
 def _narrow_layout_product(
     lhs: tl.tensor,
@@ -753,10 +960,1506 @@ def _interleaved_layout_product(
     tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))
 
 
+_SPLIT_DOT_BLOCK_K = 512
+_SPLIT_DOT_MAX_BLOCKS = 128
+_SPLIT_DOT_MAX_OUTPUTS = 1024
+_SPLIT_DOT_MAX_WORK = 2**19
+
+
+@jit
+def _three_m_complex64_product(
+    a: tl.tensor,
+    b: tl.tensor,
+    out: tl.tensor,
+    rows: tl.constexpr,
+    cols: tl.constexpr,
+    reduction: tl.constexpr,
+    tm: tl.constexpr,
+    tn: tl.constexpr,
+    tk: tl.constexpr,
+    group_m: tl.constexpr,
+    grid_mode: tl.constexpr,
+    a_row_stride: tl.constexpr,
+    b_row_stride: tl.constexpr,
+) -> None:
+    """Contract contiguous FP32 operands with compensated three-product dots.
+
+    Each Karatsuba product uses Triton's three-pass ``tf32x3`` dot, which
+    recomputes the high and low TF32 mantissa components to recover FP32-level
+    accuracy instead of a single TF32 approximation.  The layout, tiling and
+    three-product recombination match the IEEE FP64 kernel.
+    """
+    if grid_mode == 1:
+        pid_m = tl.program_id(2) * group_m + tl.program_id(0)
+        pid_n = tl.program_id(1)
+    else:
+        pid = tl.program_id(0)
+        num_pid_m = rows // tm
+        num_pid_n = cols // tn
+        pids_per_group = group_m * num_pid_n
+        group_id = pid // pids_per_group
+        first_pid_m = group_id * group_m
+        group_size_m = min(num_pid_m - first_pid_m, group_m)
+        within_group = pid % pids_per_group
+        pid_m = first_pid_m + within_group % group_size_m
+        pid_n = within_group // group_size_m
+    m = pid_m * tm + tl.arange(0, tm)
+    start = pid_n * tn
+    packed_n = 2 * start + tl.arange(0, 2 * tn)
+    p1 = tl.zeros((tm, tn), dtype=a.dtype.element_ty)
+    p2 = tl.zeros((tm, tn), dtype=a.dtype.element_ty)
+    p3 = tl.zeros((tm, tn), dtype=a.dtype.element_ty)
+    for step in range(reduction // tk):
+        ka = step * (2 * tk) + tl.arange(0, 2 * tk)
+        kb = step * tk + tl.arange(0, tk)
+        x = _load_three_m_tile(
+            a,
+            m[:, None] * a_row_stride + ka[None, :],
+        )
+        y = _load_three_m_tile(
+            b,
+            kb[:, None] * b_row_stride + packed_n[None, :],
+        )
+        xr, xi = tl.split(tl.reshape(x, (tm, tk, 2)))
+        yr, yi = tl.split(tl.reshape(y, (tk, tn, 2)))
+        p1 = tl.dot(
+            xr, yr, p1, input_precision="tf32x3", out_dtype=a.dtype.element_ty
+        )
+        p2 = tl.dot(
+            xi, yi, p2, input_precision="tf32x3", out_dtype=a.dtype.element_ty
+        )
+        p3 = tl.dot(
+            xr + xi,
+            yr + yi,
+            p3,
+            input_precision="tf32x3",
+            out_dtype=a.dtype.element_ty,
+        )
+    packed = tl.reshape(tl.join(p1 - p2, p3 - p1 - p2), (tm, 2 * tn))
+    offsets = m[:, None] * (2 * cols) + packed_n[None, :]
+    _store_three_m_tile(out, offsets, packed)
+
+
+@jit
+def _three_m_complex64_splitk_product(
+    a: tl.tensor,
+    b: tl.tensor,
+    partial: tl.tensor,
+    rows: tl.constexpr,
+    cols: tl.constexpr,
+    reduction: tl.constexpr,
+    tm: tl.constexpr,
+    tn: tl.constexpr,
+    tk: tl.constexpr,
+    group_m: tl.constexpr,
+    split_k: tl.constexpr,
+    a_row_stride: tl.constexpr,
+    b_row_stride: tl.constexpr,
+) -> None:
+    """Contract one reduction slice into a packed FP32 partial output."""
+    pid = tl.program_id(0)
+    pid_k = tl.program_id(1)
+    num_pid_m = rows // tm
+    num_pid_n = cols // tn
+    pids_per_group = group_m * num_pid_n
+    group_id = pid // pids_per_group
+    first_pid_m = group_id * group_m
+    group_size_m = min(num_pid_m - first_pid_m, group_m)
+    within_group = pid % pids_per_group
+    pid_m = first_pid_m + within_group % group_size_m
+    pid_n = within_group // group_size_m
+    m = pid_m * tm + tl.arange(0, tm)
+    start = pid_n * tn
+    packed_n = 2 * start + tl.arange(0, 2 * tn)
+    p1 = tl.zeros((tm, tn), dtype=a.dtype.element_ty)
+    p2 = tl.zeros((tm, tn), dtype=a.dtype.element_ty)
+    p3 = tl.zeros((tm, tn), dtype=a.dtype.element_ty)
+    steps = reduction // (tk * split_k)
+    first_step = pid_k * steps
+    for local_step in range(steps):
+        step = first_step + local_step
+        ka = step * (2 * tk) + tl.arange(0, 2 * tk)
+        kb = step * tk + tl.arange(0, tk)
+        x = _load_three_m_tile(
+            a,
+            m[:, None] * a_row_stride + ka[None, :],
+        )
+        y = _load_three_m_tile(
+            b,
+            kb[:, None] * b_row_stride + packed_n[None, :],
+        )
+        xr, xi = tl.split(tl.reshape(x, (tm, tk, 2)))
+        yr, yi = tl.split(tl.reshape(y, (tk, tn, 2)))
+        p1 = tl.dot(
+            xr, yr, p1, input_precision="tf32x3", out_dtype=a.dtype.element_ty
+        )
+        p2 = tl.dot(
+            xi, yi, p2, input_precision="tf32x3", out_dtype=a.dtype.element_ty
+        )
+        p3 = tl.dot(
+            xr + xi,
+            yr + yi,
+            p3,
+            input_precision="tf32x3",
+            out_dtype=a.dtype.element_ty,
+        )
+    packed = tl.reshape(tl.join(p1 - p2, p3 - p1 - p2), (tm, 2 * tn))
+    offsets = (
+        pid_k * (2 * rows * cols)
+        + m[:, None] * (2 * cols)
+        + packed_n[None, :]
+    )
+    _store_three_m_tile(partial, offsets, packed)
+
+
+@jit
+def _three_m_complex64_splitk_final(
+    partial: tl.tensor,
+    out: tl.tensor,
+    total: tl.constexpr,
+    split_k: tl.constexpr,
+    block: tl.constexpr,
+) -> None:
+    """Sum packed partial outputs in a fixed reduction order."""
+    pid = tl.program_id(0)
+    index = pid * block + tl.arange(0, block)
+    mask = index < 2 * total
+    accumulator = tl.zeros((block,), dtype=tl.float32)
+    for block_index in range(split_k):
+        accumulator += tl.load(
+            partial + block_index * (2 * total) + index,
+            mask=mask,
+            other=0.0,
+        )
+    tl.store(out + index, accumulator, mask=mask)
+
+
+# Guarded FP16x3 fast path.
+#
+# The production complex64 tile (32, 64, 32, 4, 3) is replaced by the tuned
+# FP16x3 tile only inside the measured shape and layout regime.  One exact
+# power-of-two scale is chosen per operand on device; the prescaled float32
+# copies are split into FP16 high/low expansions whose six dot products are
+# accumulated in float32.  A device-side residual-bound detector then decides
+# whether the fast product is trustworthy.  The detector is a calibrated risk
+# signal, not a strict mathematical error certificate.
+_GUARDED_FP16X3_TILE = (16, 128, 32, 4, 3)
+_GUARDED_FP16X3_PRODUCTION_TILE = (32, 64, 32, 4, 3)
+_GUARDED_FP16X3_SCAN_STEPS = 8
+
+
+@jit
+def _guarded_power_of_two_scales(max_bits: tl.tensor):
+    """Return exact power-of-two (scale, reciprocal) for normal positive values."""
+    exponent = (max_bits >> 23) & 0xFF
+    reciprocal_bits = tl.where(
+        exponent == 254,
+        0x00400000,
+        (254 - exponent) << 23,
+    )
+    reciprocal = reciprocal_bits.to(tl.float32, bitcast=True)
+    scale = (exponent << 23).to(tl.float32, bitcast=True)
+    active = (exponent > 0) & (exponent < 255)
+    return tl.where(active, scale, 1.0), tl.where(active, reciprocal, 1.0)
+
+
+@jit
+def _guarded_split_fp16(value: tl.tensor):
+    """Split a block-scaled FP32 tile into an FP16 high/low expansion."""
+    high = value.to(tl.float16)
+    low = ((value - high.to(tl.float32)) * 2048.0).to(tl.float16)
+    return high, low
+
+
+_GUARDED_FP16X3_RESIDUAL_MARGIN = 2.0e-5
+_GUARDED_FP16X3_UNCERTAIN_MARGIN = 0.05
+
+
+@jit
+def _initialize_guard_state(
+    state: tl.tensor, stats: tl.tensor
+) -> None:
+    # Integer state:
+    #   0: left maximum abs bit pattern
+    #   1: right maximum abs bit pattern
+    #   2: issue flags (1: FP32 subnormal, 2: non-finite)
+    tl.store(state, 0)
+    tl.store(state + 1, 0)
+    tl.store(state + 2, 0)
+    # Float statistics, all in the globally prescaled units:
+    #   0/1: left/right squared norms
+    #   2/3: left/right squared reconstruction residuals
+    #   4/5: left/right squared FP16-subnormal-region norms
+    #   6: output squared norm
+    for index in range(7):
+        tl.store(stats + index, 0.0)
+
+
+@jit
+def _scan_matrix_bounds(
+    a: tl.tensor,
+    b: tl.tensor,
+    state: tl.tensor,
+    side: tl.constexpr,
+    rows: tl.constexpr,
+    cols: tl.constexpr,
+    reduction: tl.constexpr,
+    tk: tl.constexpr,
+    a_row_stride: tl.constexpr,
+    b_row_stride: tl.constexpr,
+    block_rows: tl.constexpr,
+    block_cols: tl.constexpr,
+    steps_per_program: tl.constexpr,
+) -> None:
+    MIN_NORMAL_BITS: tl.constexpr = 0x00800000
+    INF_BITS: tl.constexpr = 0x7F800000
+    local_max_bits = 0
+    local_subnormal = 0
+    local_nonfinite = 0
+    if side == 0:
+        row = tl.program_id(0) * block_rows + tl.arange(0, block_rows)
+        row_valid = row < rows
+        for local_step in range(steps_per_program):
+            step = tl.program_id(1) * steps_per_program + local_step
+            packed_k = step * (2 * tk) + tl.arange(0, 2 * tk)
+            k_mask = packed_k < 2 * reduction
+            left_values = tl.load(
+                a + row[:, None] * a_row_stride + packed_k[None, :],
+                mask=row_valid[:, None] & k_mask[None, :],
+                other=0.0,
+            )
+            left_real, left_imag = tl.split(
+                tl.reshape(left_values, (block_rows, tk, 2))
+            )
+            real_bits = left_real.to(tl.int32, bitcast=True) & 0x7FFFFFFF
+            imag_bits = left_imag.to(tl.int32, bitcast=True) & 0x7FFFFFFF
+            tile_real_bits = tl.max(real_bits, axis=1)
+            tile_imag_bits = tl.max(imag_bits, axis=1)
+            tile_max_bits = tl.maximum(tile_real_bits, tile_imag_bits)
+            local_max_bits = tl.maximum(
+                local_max_bits, tl.max(tile_max_bits, axis=0)
+            )
+            subnormal = (
+                ((real_bits > 0) & (real_bits < MIN_NORMAL_BITS))
+                | ((imag_bits > 0) & (imag_bits < MIN_NORMAL_BITS))
+            ).to(tl.int32)
+            local_subnormal = tl.maximum(
+                local_subnormal,
+                tl.max(tl.max(subnormal, axis=1), axis=0),
+            )
+            nonfinite = (
+                (real_bits >= INF_BITS) | (imag_bits >= INF_BITS)
+            ).to(tl.int32)
+            local_nonfinite = tl.maximum(
+                local_nonfinite,
+                tl.max(tl.max(nonfinite, axis=1), axis=0),
+            )
+        if local_max_bits > 0:
+            tl.atomic_max(state, local_max_bits)
+    else:
+        start = tl.program_id(0) * block_cols
+        packed_n = 2 * start + tl.arange(0, 2 * block_cols)
+        col_mask = packed_n < 2 * cols
+        for local_step in range(steps_per_program):
+            step = tl.program_id(1) * steps_per_program + local_step
+            k = step * tk + tl.arange(0, tk)
+            k_valid = k < reduction
+            right_values = tl.load(
+                b + k[:, None] * b_row_stride + packed_n[None, :],
+                mask=k_valid[:, None] & col_mask[None, :],
+                other=0.0,
+            )
+            right_real, right_imag = tl.split(
+                tl.reshape(right_values, (tk, block_cols, 2))
+            )
+            real_bits = right_real.to(tl.int32, bitcast=True) & 0x7FFFFFFF
+            imag_bits = right_imag.to(tl.int32, bitcast=True) & 0x7FFFFFFF
+            tile_real_bits = tl.max(real_bits, axis=0)
+            tile_imag_bits = tl.max(imag_bits, axis=0)
+            tile_max_bits = tl.maximum(tile_real_bits, tile_imag_bits)
+            local_max_bits = tl.maximum(
+                local_max_bits, tl.max(tile_max_bits, axis=0)
+            )
+            subnormal = (
+                ((real_bits > 0) & (real_bits < MIN_NORMAL_BITS))
+                | ((imag_bits > 0) & (imag_bits < MIN_NORMAL_BITS))
+            ).to(tl.int32)
+            local_subnormal = tl.maximum(
+                local_subnormal,
+                tl.max(tl.max(subnormal, axis=0), axis=0),
+            )
+            nonfinite = (
+                (real_bits >= INF_BITS) | (imag_bits >= INF_BITS)
+            ).to(tl.int32)
+            local_nonfinite = tl.maximum(
+                local_nonfinite,
+                tl.max(tl.max(nonfinite, axis=0), axis=0),
+            )
+        if local_max_bits > 0:
+            tl.atomic_max(state + 1, local_max_bits)
+    if local_subnormal > 0:
+        tl.atomic_max(state + 2, 1)
+    if local_nonfinite > 0:
+        tl.atomic_max(state + 2, 2)
+
+
+@jit
+def _prescale_pair_with_stats(
+    a: tl.tensor,
+    b: tl.tensor,
+    out_a: tl.tensor,
+    out_b: tl.tensor,
+    state: tl.tensor,
+    stats: tl.tensor,
+    a_count: tl.constexpr,
+    a_width: tl.constexpr,
+    a_row_stride: tl.constexpr,
+    b_count: tl.constexpr,
+    b_width: tl.constexpr,
+    b_row_stride: tl.constexpr,
+    block: tl.constexpr,
+) -> None:
+    _, a_reciprocal = _guarded_power_of_two_scales(tl.load(state))
+    _, b_reciprocal = _guarded_power_of_two_scales(tl.load(state + 1))
+    index = tl.program_id(0) * block + tl.arange(0, block)
+
+    a_mask = index < a_count
+    if a_row_stride == a_width:
+        a_offset = index
+    else:
+        a_row = index // a_width
+        a_col = index - a_row * a_width
+        a_offset = a_row * a_row_stride + a_col
+    a_value = tl.load(a + a_offset, mask=a_mask, other=0.0)
+    a_scaled = a_value * a_reciprocal
+    tl.store(out_a + index, a_scaled, mask=a_mask)
+    a_high_half = a_scaled.to(tl.float16)
+    a_high = a_high_half.to(tl.float32)
+    a_low = ((a_scaled - a_high) * 2048.0).to(tl.float16)
+    a_reconstructed = a_high + a_low.to(tl.float32) * 0.00048828125
+    a_delta = a_scaled - a_reconstructed
+    a_subnormal = (
+        a_mask
+        & (tl.abs(a_scaled) > 0.0)
+        & (tl.abs(a_scaled) < 6.103515625e-05)
+    )
+    tl.atomic_add(
+        stats,
+        tl.sum(tl.where(a_mask, a_scaled * a_scaled, 0.0), axis=0),
+    )
+    tl.atomic_add(
+        stats + 2,
+        tl.sum(
+            tl.where(
+                a_mask & (a_subnormal == 0), a_delta * a_delta, 0.0
+            ),
+            axis=0,
+        ),
+    )
+    tl.atomic_add(
+        stats + 4,
+        tl.sum(tl.where(a_subnormal, a_scaled * a_scaled, 0.0), axis=0),
+    )
+
+    b_mask = index < b_count
+    if b_row_stride == b_width:
+        b_offset = index
+    else:
+        b_row = index // b_width
+        b_col = index - b_row * b_width
+        b_offset = b_row * b_row_stride + b_col
+    b_value = tl.load(b + b_offset, mask=b_mask, other=0.0)
+    b_scaled = b_value * b_reciprocal
+    tl.store(out_b + index, b_scaled, mask=b_mask)
+    b_high_half = b_scaled.to(tl.float16)
+    b_high = b_high_half.to(tl.float32)
+    b_low = ((b_scaled - b_high) * 2048.0).to(tl.float16)
+    b_reconstructed = b_high + b_low.to(tl.float32) * 0.00048828125
+    b_delta = b_scaled - b_reconstructed
+    b_subnormal = (
+        b_mask
+        & (tl.abs(b_scaled) > 0.0)
+        & (tl.abs(b_scaled) < 6.103515625e-05)
+    )
+    tl.atomic_add(
+        stats + 1,
+        tl.sum(tl.where(b_mask, b_scaled * b_scaled, 0.0), axis=0),
+    )
+    tl.atomic_add(
+        stats + 3,
+        tl.sum(
+            tl.where(
+                b_mask & (b_subnormal == 0), b_delta * b_delta, 0.0
+            ),
+            axis=0,
+        ),
+    )
+    tl.atomic_add(
+        stats + 5,
+        tl.sum(tl.where(b_subnormal, b_scaled * b_scaled, 0.0), axis=0),
+    )
+
+
+@jit
+def _fp16x3_prescaled_stats_product(
+    a: tl.tensor,
+    b: tl.tensor,
+    out: tl.tensor,
+    state: tl.tensor,
+    stats: tl.tensor,
+    rows: tl.constexpr,
+    cols: tl.constexpr,
+    reduction: tl.constexpr,
+    tm: tl.constexpr,
+    tn: tl.constexpr,
+    tk: tl.constexpr,
+    group_m: tl.constexpr,
+    grid_mode: tl.constexpr,
+    a_row_stride: tl.constexpr,
+    b_row_stride: tl.constexpr,
+) -> None:
+    if grid_mode == 1:
+        pid_m = tl.program_id(2) * group_m + tl.program_id(0)
+        pid_n = tl.program_id(1)
+    else:
+        pid = tl.program_id(0)
+        num_pid_m = rows // tm
+        num_pid_n = cols // tn
+        pids_per_group = group_m * num_pid_n
+        group_id = pid // pids_per_group
+        first_pid_m = group_id * group_m
+        group_size_m = min(num_pid_m - first_pid_m, group_m)
+        within_group = pid % pids_per_group
+        pid_m = first_pid_m + within_group % group_size_m
+        pid_n = within_group // group_size_m
+    xscale, _ = _guarded_power_of_two_scales(tl.load(state))
+    yscale, _ = _guarded_power_of_two_scales(tl.load(state + 1))
+    m = pid_m * tm + tl.arange(0, tm)
+    start = pid_n * tn
+    packed_n = 2 * start + tl.arange(0, 2 * tn)
+    real_high = tl.zeros((tm, tn), dtype=tl.float32)
+    imag_high = tl.zeros((tm, tn), dtype=tl.float32)
+    real_low = tl.zeros((tm, tn), dtype=tl.float32)
+    imag_low = tl.zeros((tm, tn), dtype=tl.float32)
+    for step in range(reduction // tk):
+        ka = step * (2 * tk) + tl.arange(0, 2 * tk)
+        kb = step * tk + tl.arange(0, tk)
+        x = tl.load(a + m[:, None] * a_row_stride + ka[None, :])
+        y = tl.load(b + kb[:, None] * b_row_stride + packed_n[None, :])
+        xr, xi = tl.split(tl.reshape(x, (tm, tk, 2)))
+        yr, yi = tl.split(tl.reshape(y, (tk, tn, 2)))
+
+        xr_hi, xr_lo = _guarded_split_fp16(xr)
+        xi_hi, xi_lo = _guarded_split_fp16(xi)
+        yr_hi, yr_lo = _guarded_split_fp16(yr)
+        yi_hi, yi_lo = _guarded_split_fp16(yi)
+        xs_hi, xs_lo = _guarded_split_fp16(xr + xi)
+        ys_hi, ys_lo = _guarded_split_fp16(yr + yi)
+
+        d1 = tl.dot(xr_hi, yr_hi, out_dtype=tl.float32)
+        d2 = tl.dot(xi_hi, yi_hi, out_dtype=tl.float32)
+        d3 = tl.dot(xs_hi, ys_hi, out_dtype=tl.float32)
+        d1_low = tl.dot(
+            xr_hi, yr_lo, out_dtype=tl.float32
+        ) + tl.dot(xr_lo, yr_hi, out_dtype=tl.float32)
+        d2_low = tl.dot(
+            xi_hi, yi_lo, out_dtype=tl.float32
+        ) + tl.dot(xi_lo, yi_hi, out_dtype=tl.float32)
+        d3_low = tl.dot(
+            xs_hi, ys_lo, out_dtype=tl.float32
+        ) + tl.dot(xs_lo, ys_hi, out_dtype=tl.float32)
+        real_high += d1 - d2
+        imag_high += d3 - d1 - d2
+        real_low += d1_low - d2_low
+        imag_low += d3_low - d1_low - d2_low
+
+    real_scaled = real_high + real_low * 0.00048828125
+    imag_scaled = imag_high + imag_low * 0.00048828125
+    squared_norm = real_scaled * real_scaled + imag_scaled * imag_scaled
+    tl.atomic_add(
+        stats + 6,
+        tl.sum(tl.sum(squared_norm, axis=1), axis=0),
+    )
+    output_scale = xscale * yscale
+    packed = tl.reshape(
+        tl.join(real_scaled * output_scale, imag_scaled * output_scale),
+        (tm, 2 * tn),
+    )
+    offsets = m[:, None] * (2 * cols) + packed_n[None, :]
+    tl.store(out + offsets, packed)
+
+
+@jit
+def _guarded_ieee_complex64_product(
+    a: tl.tensor,
+    b: tl.tensor,
+    out: tl.tensor,
+    state: tl.tensor,
+    stats: tl.tensor,
+    rows: tl.constexpr,
+    cols: tl.constexpr,
+    reduction: tl.constexpr,
+    tm: tl.constexpr,
+    tn: tl.constexpr,
+    tk: tl.constexpr,
+    residual_margin: tl.constexpr,
+    uncertain_margin: tl.constexpr,
+    a_row_stride: tl.constexpr,
+    b_row_stride: tl.constexpr,
+) -> None:
+    issue = tl.load(state + 2)
+    left_norm = tl.sqrt(tl.maximum(tl.load(stats + 0), 0.0))
+    right_norm = tl.sqrt(tl.maximum(tl.load(stats + 1), 0.0))
+    left_residual = tl.sqrt(tl.maximum(tl.load(stats + 2), 0.0))
+    right_residual = tl.sqrt(tl.maximum(tl.load(stats + 3), 0.0))
+    left_subnormal = tl.sqrt(tl.maximum(tl.load(stats + 4), 0.0))
+    right_subnormal = tl.sqrt(tl.maximum(tl.load(stats + 5), 0.0))
+    output_norm = tl.sqrt(tl.maximum(tl.load(stats + 6), 0.0))
+    residual_bound = (
+        left_residual * right_norm
+        + left_norm * right_residual
+        + left_residual * right_residual
+    )
+    left_uncertain = left_residual + left_subnormal
+    right_uncertain = right_residual + right_subnormal
+    uncertain_bound = (
+        left_uncertain * right_norm
+        + left_norm * right_uncertain
+        + left_uncertain * right_uncertain
+    )
+    unsafe = (
+        (issue != 0)
+        | (residual_bound > residual_margin * output_norm)
+        | (uncertain_bound > uncertain_margin * output_norm)
+    )
+    if unsafe:
+        m = tl.program_id(0) * tm + tl.arange(0, tm)
+        n = tl.program_id(1) * tn + tl.arange(0, tn)
+        real = tl.zeros((tm, tn), dtype=tl.float32)
+        imag = tl.zeros((tm, tn), dtype=tl.float32)
+        for step in range(tl.cdiv(reduction, tk)):
+            k = step * tk + tl.arange(0, tk)
+            m_valid = m < rows
+            n_valid = n < cols
+            k_valid = k < reduction
+            left_offsets = (
+                m[:, None] * a_row_stride + 2 * k[None, :]
+            )
+            right_offsets = (
+                k[:, None] * b_row_stride + 2 * n[None, :]
+            )
+            left_mask = m_valid[:, None] & k_valid[None, :]
+            right_mask = k_valid[:, None] & n_valid[None, :]
+            ar = tl.load(a + left_offsets, mask=left_mask, other=0.0)
+            ai = tl.load(a + left_offsets + 1, mask=left_mask, other=0.0)
+            br = tl.load(b + right_offsets, mask=right_mask, other=0.0)
+            bi = tl.load(b + right_offsets + 1, mask=right_mask, other=0.0)
+            real += tl.dot(
+                ar, br, input_precision="ieee", out_dtype=tl.float32
+            )
+            real -= tl.dot(
+                ai, bi, input_precision="ieee", out_dtype=tl.float32
+            )
+            imag += tl.dot(
+                ar, bi, input_precision="ieee", out_dtype=tl.float32
+            )
+            imag += tl.dot(
+                ai, br, input_precision="ieee", out_dtype=tl.float32
+            )
+        output = tl.reshape(
+            tl.join(real, imag), (tm, tn * 2)
+        )
+        output_offsets = (
+            m[:, None] * (2 * cols)
+            + 2 * tl.program_id(1) * tn
+            + tl.arange(0, 2 * tn)[None, :]
+        )
+        output_mask = (
+            (m[:, None] < rows)
+            & (2 * tl.program_id(1) * tn + tl.arange(0, 2 * tn)[None, :]
+               < 2 * cols)
+        )
+        tl.store(out + output_offsets, output, mask=output_mask)
+
+
+@jit
+def _strassen_prepare_complex128(
+    source: tl.tensor,
+    out1: tl.tensor,
+    out2: tl.tensor,
+    out3: tl.tensor,
+    out4: tl.tensor,
+    out5: tl.tensor,
+    n: tl.constexpr,
+    side: tl.constexpr,
+    block_elements: tl.constexpr,
+) -> None:
+    """Materialize the five non-view Strassen operand combinations."""
+    half = n // 2
+    index = tl.program_id(0) * block_elements + tl.arange(0, block_elements)
+    mask = index < half * half
+    row = index // half
+    column = index % half
+    pair = tl.arange(0, 2)
+    source_index = 2 * (row[:, None] * n + column[:, None]) + pair[None, :]
+    source_offsets = tl.where(mask[:, None], source_index, 0)
+    x11 = tl.load(source + source_offsets)
+    x12 = tl.load(source + source_offsets + 2 * half)
+    x21 = tl.load(source + source_offsets + 2 * half * n)
+    x22 = tl.load(source + source_offsets + 2 * half * n + 2 * half)
+    destination = 2 * index[:, None] + pair[None, :]
+    destination = tl.where(mask[:, None], destination, 0)
+    if side == 0:
+        tl.store(out1 + destination, x11 + x22, mask=mask[:, None])
+        tl.store(out2 + destination, x21 + x22, mask=mask[:, None])
+        tl.store(out3 + destination, x11 + x12, mask=mask[:, None])
+        tl.store(out4 + destination, x21 - x11, mask=mask[:, None])
+        tl.store(out5 + destination, x12 - x22, mask=mask[:, None])
+    else:
+        tl.store(out1 + destination, x11 + x22, mask=mask[:, None])
+        tl.store(out2 + destination, x12 - x22, mask=mask[:, None])
+        tl.store(out3 + destination, x21 - x11, mask=mask[:, None])
+        tl.store(out4 + destination, x11 + x12, mask=mask[:, None])
+        tl.store(out5 + destination, x21 + x22, mask=mask[:, None])
+
+
+@jit
+def _strassen_combine_complex128(
+    m1: tl.tensor,
+    m2: tl.tensor,
+    m3: tl.tensor,
+    m4: tl.tensor,
+    m5: tl.tensor,
+    m6: tl.tensor,
+    m7: tl.tensor,
+    out: tl.tensor,
+    n: tl.constexpr,
+    block_elements: tl.constexpr,
+) -> None:
+    """Combine the seven products and scatter all four output quadrants."""
+    half = n // 2
+    index = tl.program_id(0) * block_elements + tl.arange(0, block_elements)
+    mask = index < half * half
+    row = index // half
+    column = index % half
+    pair = tl.arange(0, 2)
+    offsets = tl.where(mask[:, None], 2 * index[:, None] + pair[None, :], 0)
+    a = tl.load(m1 + offsets)
+    b = tl.load(m2 + offsets)
+    c = tl.load(m3 + offsets)
+    d = tl.load(m4 + offsets)
+    e = tl.load(m5 + offsets)
+    f = tl.load(m6 + offsets)
+    g = tl.load(m7 + offsets)
+    top_left = a + d - e + g
+    top_right = c + e
+    bottom_left = b + d
+    bottom_right = a - b + c + f
+    top_destination = tl.where(
+        mask[:, None], 2 * (row * n + column)[:, None] + pair[None, :], 0
+    )
+    top_right_destination = tl.where(
+        mask[:, None],
+        2 * (row * n + column + half)[:, None] + pair[None, :],
+        0,
+    )
+    bottom_destination = tl.where(
+        mask[:, None],
+        2 * ((row + half) * n + column)[:, None] + pair[None, :],
+        0,
+    )
+    bottom_right_destination = tl.where(
+        mask[:, None],
+        2 * ((row + half) * n + column + half)[:, None] + pair[None, :],
+        0,
+    )
+    tl.store(out + top_destination, top_left, mask=mask[:, None])
+    tl.store(out + top_right_destination, top_right, mask=mask[:, None])
+    tl.store(out + bottom_destination, bottom_left, mask=mask[:, None])
+    tl.store(
+        out + bottom_right_destination, bottom_right, mask=mask[:, None]
+    )
+
+
+def _three_m_complex64_tile(
+    rows: int,
+    cols: int,
+    reduction: int,
+    dtype: torch.dtype,
+) -> tuple[int, int, int, int, int] | None:
+    """Select measured compensated three-product tiles for large FP32 products."""
+    if (
+        dtype != torch.complex64
+        or reduction % 16 != 0
+        or rows < 256
+        or cols < 256
+    ):
+        return None
+    outputs = rows * cols
+    if (
+        outputs <= 2**18
+        and reduction >= 512
+        and rows % 16 == 0
+        and cols % 64 == 0
+    ):
+        # Small outputs need more resident programs to fill the GPU.  Direct
+        # paired measurements on A800 put this tile ahead of both the packed
+        # kernel and cuTensorNet at 512 squared.
+        return 16, 64, 32, 4, 3
+    if reduction < 768:
+        return None
+    if rows % 32 == 0 and cols % 64 == 0:
+        # Paired A800 runs at 1024-4096 show that a 32-wide reduction tile
+        # with three pipeline stages wins across every measured size.
+        return 32, 64, 32, 4, 3
+    return None
+
+
+_THREE_M_COMPLEX64_SPLITK_TILE = (32, 64, 32, 4, 3)
+_THREE_M_COMPLEX64_SPLITK_MAX_TILES = 288
+_THREE_M_COMPLEX64_SPLITK_GAPPED_LOW_TILES = 160
+_THREE_M_COMPLEX64_SPLITK_GAPPED_HIGH_TILES = 256
+_THREE_M_COMPLEX64_SPLITK_MAX_PROGRAMS = 4096
+_THREE_M_COMPLEX64_SPLITK_MIN_STEPS = 4
+_THREE_M_COMPLEX64_SPLITK_MAX_PARTIAL_BYTES = 64 * 2**20
+_THREE_M_COMPLEX64_SPLITK_CANDIDATES = (2, 3, 4, 6, 8, 12, 16, 24, 32)
+
+
+def _three_m_complex64_splitk_target_programs(
+    row_tiles: int,
+    col_tiles: int,
+    reduction: int,
+) -> int:
+    """Return the measured program-count target for Split-K."""
+    base_tiles = row_tiles * col_tiles
+    total_steps = reduction // _THREE_M_COMPLEX64_SPLITK_TILE[2]
+
+    # Direct A800 sweeps at K=4096, 6144, and 8192 show that a single
+    # program-count formula leaves 3-14% on the table.  The winning target
+    # changes with both the reduction band and the tile-grid aspect ratio.
+    # Keep these as program-count targets so irregular grids and constrained
+    # divisors still fall back to the nearest launchable candidate.
+    if reduction >= 7680:
+        if base_tiles <= 96:
+            return 16 * base_tiles
+        if base_tiles >= 288:
+            return 4 * base_tiles
+        if base_tiles == 128:
+            return (16 if col_tiles >= 2 * row_tiles else 8) * base_tiles
+        if base_tiles == 160:
+            return 4 * base_tiles
+        if base_tiles == 192 and col_tiles <= 6:
+            return 16 * base_tiles
+        return 8 * base_tiles
+
+    if reduction >= 5120:
+        if base_tiles <= 72:
+            return 6 * base_tiles
+        if base_tiles <= 112:
+            return 12 * base_tiles
+        if base_tiles <= 136:
+            return 4 * base_tiles
+        if base_tiles <= 152:
+            return 3 * base_tiles
+        if base_tiles <= 176:
+            return 4 * base_tiles
+        if base_tiles <= 208:
+            return (8 if col_tiles <= 6 else 6) * base_tiles
+        if base_tiles <= 272:
+            return 8 * base_tiles
+        return 3 * base_tiles
+
+    if reduction >= 3584:
+        if base_tiles <= 72:
+            return 16 * base_tiles
+        if base_tiles <= 136:
+            return 4 * base_tiles
+        if base_tiles <= 152:
+            return 8 * base_tiles
+        if base_tiles <= 176:
+            return 4 * base_tiles
+        if base_tiles <= 192:
+            if row_tiles == 16 and col_tiles == 12:
+                return 4 * base_tiles
+            return 8 * base_tiles
+        if base_tiles <= 240:
+            return 8 * base_tiles
+        if base_tiles <= 272:
+            return (8 if col_tiles >= 24 else 4) * base_tiles
+        return 4 * base_tiles
+
+    if base_tiles <= 64 and total_steps >= 32:
+        return 512
+    if (
+        reduction <= 1024
+        and base_tiles == 256
+        and col_tiles >= 2 * row_tiles
+    ):
+        return 2 * base_tiles
+    return max(192, 3 * base_tiles)
+
+
+def _three_m_complex64_splitk_plan(
+    rows: int,
+    cols: int,
+    reduction: int,
+    dtype: torch.dtype,
+) -> tuple[tuple[int, int, int, int, int], int] | None:
+    """Select split-K for small-output shapes that under-fill the GPU.
+
+    A 32x64x32 TF32x3 tile measured fastest across the screened shapes once
+    the reduction was split.  On A800, grids through 160 base tiles benefit,
+    as do the measured 256-288 tile band.  The 192-tile band loses through
+    K=2048 because the extra partial-output traffic is not repaid by better
+    wave utilization, so it starts at K=4096.  Grids above 288 base tiles,
+    including 1024 squared, retain the unsplit kernel.
+
+    The target program count is calibrated directly per reduction band and
+    tile-grid shape.  It covers the measured K=4096, 6144, and 8192 plateaus,
+    including orientation-dependent cases where transposed grids prefer a
+    different split.  Uncalibrated shapes use the original occupancy target
+    max(192, 3 * base_tiles), with the small-grid and low-K measurement
+    adjustments.  Programs at or above the target win ties against smaller
+    programs.
+    """
+    if dtype != torch.complex64 or rows < 256 or cols < 256:
+        return None
+    tm, tn, tk, _, _ = _THREE_M_COMPLEX64_SPLITK_TILE
+    if rows % tm != 0 or cols % tn != 0 or reduction % tk != 0:
+        return None
+    base_tiles = (rows // tm) * (cols // tn)
+    if base_tiles > _THREE_M_COMPLEX64_SPLITK_MAX_TILES:
+        return None
+    if (
+        _THREE_M_COMPLEX64_SPLITK_GAPPED_LOW_TILES
+        < base_tiles
+        < _THREE_M_COMPLEX64_SPLITK_GAPPED_HIGH_TILES
+        and reduction < 4096
+    ):
+        return None
+    total_steps = reduction // tk
+    if total_steps < 2 * _THREE_M_COMPLEX64_SPLITK_MIN_STEPS:
+        return None
+    row_tiles = rows // tm
+    col_tiles = cols // tn
+    target = _three_m_complex64_splitk_target_programs(
+        row_tiles,
+        col_tiles,
+        reduction,
+    )
+    target = min(target, _THREE_M_COMPLEX64_SPLITK_MAX_PROGRAMS)
+    output_bytes = rows * cols * 8
+    best_split: int | None = None
+    best_score: tuple[bool, int, int] | None = None
+    for split_k in _THREE_M_COMPLEX64_SPLITK_CANDIDATES:
+        if total_steps % split_k != 0:
+            continue
+        if total_steps // split_k < _THREE_M_COMPLEX64_SPLITK_MIN_STEPS:
+            continue
+        programs = base_tiles * split_k
+        if programs > _THREE_M_COMPLEX64_SPLITK_MAX_PROGRAMS:
+            continue
+        if split_k * output_bytes > _THREE_M_COMPLEX64_SPLITK_MAX_PARTIAL_BYTES:
+            continue
+        score = (programs < target, abs(programs - target), split_k)
+        if best_score is None or score < best_score:
+            best_score = score
+            best_split = split_k
+    if best_split is None:
+        return None
+    return _THREE_M_COMPLEX64_SPLITK_TILE, best_split
+
+
+def _three_m_launch_config(
+    rows: int,
+    cols: int,
+    tm: int,
+    tn: int,
+    *,
+    prefer_linear: bool = False,
+) -> tuple[int, int, tuple[int, ...]]:
+    """Select the measured launch order for the Karatsuba three-product kernel.
+
+    Direct paired measurements on A800 show that the 3D grid wins from
+    ``2**21`` outputs for the regular tile when the 64-row group is complete
+    and the column-tile count is a power of two.  The wide ``32x128`` FP64
+    tile has a separate measured schedule from ``2**24`` outputs: its lower
+    register and spill count makes group-64 3D traversal beneficial even for
+    irregular column grids, where the regular tile retains grouped 1D
+    traversal.
+
+    The compensated FP32 kernel uses a different occupancy profile.  Paired
+    measurements at 2048 squared show that grouped linear traversal is about
+    10% faster than every 3D grid measured, so that path opts into it while
+    FP64 preserves its independently measured 3D schedule.
+    """
+    num_pid_m = rows // tm
+    num_pid_n = cols // tn
+    outputs = rows * cols
+    if prefer_linear and (tm, tn) == (32, 64):
+        return 32, 0, (num_pid_m * num_pid_n,)
+    if (
+        (tm, tn) == (32, 128)
+        and outputs >= 2**24
+        and num_pid_m % 64 == 0
+    ):
+        return 64, 1, (64, num_pid_n, num_pid_m // 64)
+    if (
+        outputs >= 2**21
+        and num_pid_m % 64 == 0
+        and (num_pid_n & (num_pid_n - 1)) == 0
+    ):
+        return 64, 1, (64, num_pid_n, num_pid_m // 64)
+    return 32, 0, (num_pid_m * num_pid_n,)
+
+
+_GUARDED_FP16X3_FALLBACK_TILE = 16
+_GUARDED_FP16X3_MIN_WORK = 1_500_000_000
+
+
+def _guarded_fp16x3_scratch_bytes(rows: int, cols: int, reduction: int) -> int:
+    """Peak bytes for the two globally prescaled float32 operand copies."""
+    return 8 * (rows * reduction + reduction * cols)
+
+
+def _guarded_fp16x3_eligible(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    out: torch.Tensor,
+    rows: int,
+    cols: int,
+    reduction: int,
+    tile: tuple[int, int, int, int, int],
+) -> bool:
+    """Whether guarded FP16x3 replaces the measured FP32 tile."""
+    if tile != _GUARDED_FP16X3_PRODUCTION_TILE:
+        return False
+    if rows * cols * reduction < _GUARDED_FP16X3_MIN_WORK:
+        return False
+    if (
+        left.dtype != torch.complex64
+        or right.dtype != torch.complex64
+        or out.dtype != torch.complex64
+    ):
+        return False
+    if not (
+        left.is_cuda
+        and left.device == right.device
+        and left.device == out.device
+    ):
+        return False
+    if _three_m_complex64_tile(rows, cols, reduction, torch.complex64) != tile:
+        return False
+    tm, tn, tk, _, _ = _GUARDED_FP16X3_TILE
+    if rows % tm != 0 or cols % tn != 0 or reduction % tk != 0:
+        return False
+    if left.ndim == 3:
+        if (
+            left.shape != (1, rows, reduction)
+            or right.shape != (1, reduction, cols)
+            or out.shape != (1, rows, cols)
+        ):
+            return False
+    elif left.ndim == 2:
+        if (
+            left.shape != (rows, reduction)
+            or right.shape != (reduction, cols)
+            or out.shape != (rows, cols)
+        ):
+            return False
+    else:
+        return False
+    if left.stride(-1) != 1 or right.stride(-1) != 1 or out.stride(-1) != 1:
+        return False
+    if out.stride(-2) != cols:
+        return False
+    if 2 * left.stride(-2) < 2 * reduction or 2 * right.stride(-2) < 2 * cols:
+        return False
+    total_memory = torch.cuda.get_device_properties(left.device).total_memory
+    if _guarded_fp16x3_scratch_bytes(rows, cols, reduction) > total_memory // 4:
+        return False
+    return True
+
+
+def _launch_guarded_fp16x3_complex64(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    out: torch.Tensor,
+    rows: int,
+    cols: int,
+    reduction: int,
+    *,
+    tile: tuple[int, int, int, int, int] | None = None,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Run the device-guarded FP16x3 complex64 contraction."""
+    tm, tn, tk, num_warps, num_stages = (
+        _GUARDED_FP16X3_TILE if tile is None else tile
+    )
+    a = torch.view_as_real(left)
+    b = torch.view_as_real(right)
+    output = torch.view_as_real(out)
+    a_row_stride = 2 * left.stride(-2)
+    b_row_stride = 2 * right.stride(-2)
+    a_width = 2 * reduction
+    b_width = 2 * cols
+    a_count = rows * a_width
+    b_count = reduction * b_width
+    state = torch.empty(3, dtype=torch.int32, device=left.device)
+    stats = torch.empty(7, dtype=torch.float32, device=left.device)
+    _initialize_guard_state[(1,)](state, stats, num_warps=1)
+    block_rows = 8
+    block_cols = 16
+    steps_per_program = _GUARDED_FP16X3_SCAN_STEPS
+    scan_m = triton.cdiv(rows, block_rows)
+    scan_n = triton.cdiv(cols, block_cols)
+    scan_k_groups = triton.cdiv(reduction // tk, steps_per_program)
+    _scan_matrix_bounds[(scan_m, scan_k_groups)](
+        a,
+        b,
+        state,
+        side=0,
+        rows=rows,
+        cols=cols,
+        reduction=reduction,
+        tk=tk,
+        a_row_stride=a_row_stride,
+        b_row_stride=b_row_stride,
+        block_rows=block_rows,
+        block_cols=block_cols,
+        steps_per_program=steps_per_program,
+        num_warps=4,
+    )
+    _scan_matrix_bounds[(scan_n, scan_k_groups)](
+        a,
+        b,
+        state,
+        side=1,
+        rows=rows,
+        cols=cols,
+        reduction=reduction,
+        tk=tk,
+        a_row_stride=a_row_stride,
+        b_row_stride=b_row_stride,
+        block_rows=block_rows,
+        block_cols=block_cols,
+        steps_per_program=steps_per_program,
+        num_warps=4,
+    )
+    scaled_a = torch.empty(
+        (rows, a_width), dtype=torch.float32, device=left.device
+    )
+    scaled_b = torch.empty(
+        (reduction, b_width), dtype=torch.float32, device=left.device
+    )
+    block = 2048
+    _prescale_pair_with_stats[
+        (triton.cdiv(max(a_count, b_count), block),)
+    ](
+        a,
+        b,
+        scaled_a,
+        scaled_b,
+        state,
+        stats,
+        a_count=a_count,
+        a_width=a_width,
+        a_row_stride=a_row_stride,
+        b_count=b_count,
+        b_width=b_width,
+        b_row_stride=b_row_stride,
+        block=block,
+        num_warps=8,
+    )
+    group_m, grid_mode, grid = _three_m_launch_config(rows, cols, tm, tn)
+    _fp16x3_prescaled_stats_product[grid](
+        scaled_a,
+        scaled_b,
+        output,
+        state,
+        stats,
+        rows=rows,
+        cols=cols,
+        reduction=reduction,
+        tm=tm,
+        tn=tn,
+        tk=tk,
+        group_m=group_m,
+        grid_mode=grid_mode,
+        a_row_stride=a_width,
+        b_row_stride=b_width,
+        num_warps=num_warps,
+        num_stages=num_stages,
+    )
+    fallback_tile = _GUARDED_FP16X3_FALLBACK_TILE
+    _guarded_ieee_complex64_product[
+        (triton.cdiv(rows, fallback_tile), triton.cdiv(cols, fallback_tile))
+    ](
+        a,
+        b,
+        output,
+        state,
+        stats,
+        rows=rows,
+        cols=cols,
+        reduction=reduction,
+        tm=fallback_tile,
+        tn=fallback_tile,
+        tk=fallback_tile,
+        residual_margin=_GUARDED_FP16X3_RESIDUAL_MARGIN,
+        uncertain_margin=_GUARDED_FP16X3_UNCERTAIN_MARGIN,
+        a_row_stride=a_row_stride,
+        b_row_stride=b_row_stride,
+        num_warps=4,
+    )
+    return state, stats
+
+
+def _strassen_complex128_enabled(
+    batch: int,
+    rows: int,
+    cols: int,
+    reduction: int,
+    dtype: torch.dtype,
+    device_memory: int | None = None,
+) -> bool:
+    """Use one level of Strassen only where it amortizes transform traffic."""
+    if (
+        dtype != torch.complex128
+        or batch != 1
+        or rows != cols
+        or rows != reduction
+        or rows < 4096
+        or rows > 8192
+        or rows % 256 != 0
+    ):
+        return False
+    # Inputs, transformed operands, products and output peak near 132*n^2
+    # bytes.  Keep half of device memory available for surrounding tensors.
+    if device_memory is not None and 132 * rows * rows > device_memory // 2:
+        return False
+    return True
+
+
+def _strassen_complex64_enabled(
+    batch: int,
+    rows: int,
+    cols: int,
+    reduction: int,
+    dtype: torch.dtype,
+    device_memory: int | None = None,
+) -> bool:
+    """Use one level of Strassen for large FP32 products only.
+
+    Direct paired measurements on A800 show the transform traffic outweighs
+    the saved product at 2048.  The crossover is 4096 and above.
+    """
+    if (
+        dtype != torch.complex64
+        or batch != 1
+        or rows != cols
+        or rows != reduction
+        or rows < 4096
+        or rows > 8192
+        or rows % 256 != 0
+    ):
+        return False
+    # FP32 complex tensors use half the bytes of FP64, so the same traffic
+    # model peaks near 66*n^2 bytes.
+    if device_memory is not None and 66 * rows * rows > device_memory // 2:
+        return False
+    return True
+
+
+def _launch_three_m_complex_contiguous(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    out: torch.Tensor,
+    rows: int,
+    cols: int,
+    reduction: int,
+) -> None:
+    tile = _three_m_complex128_tile(rows, cols, reduction, left.dtype)
+    if tile is None:
+        tile = _three_m_complex64_tile(rows, cols, reduction, left.dtype)
+    if tile is None:
+        raise RuntimeError("three-product dispatch selected an unsupported tile")
+    tm, tn, tk, num_warps, num_stages = tile
+    _launch_three_m_tile(
+        left,
+        right,
+        out,
+        rows,
+        cols,
+        reduction,
+        tm,
+        tn,
+        tk,
+        num_warps,
+        num_stages,
+    )
+
+
+def _launch_three_m_tf32x3_tile(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    out: torch.Tensor,
+    rows: int,
+    cols: int,
+    reduction: int,
+    tm: int,
+    tn: int,
+    tk: int,
+    num_warps: int,
+    num_stages: int,
+) -> None:
+    group_m, grid_mode, grid = _three_m_launch_config(
+        rows,
+        cols,
+        tm,
+        tn,
+        prefer_linear=left.dtype == torch.complex64,
+    )
+    kernel = (
+        _three_m_complex64_product
+        if left.dtype == torch.complex64
+        else _three_m_complex_product
+    )
+    kernel[grid](
+        torch.view_as_real(left),
+        torch.view_as_real(right),
+        torch.view_as_real(out),
+        rows,
+        cols,
+        reduction,
+        tm,
+        tn,
+        tk,
+        group_m,
+        grid_mode,
+        2 * left.stride(-2),
+        2 * right.stride(-2),
+        num_warps=num_warps,
+        num_stages=num_stages,
+    )
+
+
+def _launch_three_m_tile(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    out: torch.Tensor,
+    rows: int,
+    cols: int,
+    reduction: int,
+    tm: int,
+    tn: int,
+    tk: int,
+    num_warps: int,
+    num_stages: int,
+) -> None:
+    tile = (tm, tn, tk, num_warps, num_stages)
+    split_plan = _three_m_complex64_splitk_plan(
+        rows, cols, reduction, left.dtype
+    )
+    if split_plan is not None:
+        split_tile, split_k = split_plan
+        split_tm, split_tn, split_tk, split_warps, split_stages = split_tile
+        _launch_three_m_complex64_splitk_tile(
+            left,
+            right,
+            out,
+            rows,
+            cols,
+            reduction,
+            split_tm,
+            split_tn,
+            split_tk,
+            split_warps,
+            split_stages,
+            split_k,
+        )
+        return
+    if _guarded_fp16x3_eligible(
+        left, right, out, rows, cols, reduction, tile
+    ):
+        _launch_guarded_fp16x3_complex64(
+            left, right, out, rows, cols, reduction
+        )
+        return
+    _launch_three_m_tf32x3_tile(
+        left,
+        right,
+        out,
+        rows,
+        cols,
+        reduction,
+        tm,
+        tn,
+        tk,
+        num_warps,
+        num_stages,
+    )
+
+
+def _launch_three_m_complex64_splitk_tile(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    out: torch.Tensor,
+    rows: int,
+    cols: int,
+    reduction: int,
+    tm: int,
+    tn: int,
+    tk: int,
+    num_warps: int,
+    num_stages: int,
+    split_k: int,
+) -> None:
+    """Launch tiled TF32x3 split-K and its deterministic reduction."""
+    group_m, _, _ = _three_m_launch_config(
+        rows, cols, tm, tn, prefer_linear=True
+    )
+    partial = torch.empty(
+        (split_k, rows, cols), dtype=left.dtype, device=left.device
+    )
+    _three_m_complex64_splitk_product[
+        ((rows // tm) * (cols // tn), split_k)
+    ](
+        torch.view_as_real(left),
+        torch.view_as_real(right),
+        torch.view_as_real(partial),
+        rows,
+        cols,
+        reduction,
+        tm,
+        tn,
+        tk,
+        group_m,
+        split_k,
+        2 * left.stride(-2),
+        2 * right.stride(-2),
+        num_warps=num_warps,
+        num_stages=num_stages,
+    )
+    block = 1024
+    total = rows * cols
+    _three_m_complex64_splitk_final[(triton.cdiv(2 * total, block),)](
+        torch.view_as_real(partial),
+        torch.view_as_real(out),
+        total=total,
+        split_k=split_k,
+        block=block,
+        num_warps=4,
+    )
+
+
+def _strassen_complex_product(
+    left: torch.Tensor,
+    right: torch.Tensor,
+) -> torch.Tensor:
+    """Evaluate one level of Strassen around the fused 3M kernel."""
+    n = left.shape[-1]
+    half = n // 2
+    block_elements = 512
+    grid = (triton.cdiv(half * half, block_elements),)
+    prepared: list[list[torch.Tensor]] = []
+    for side, operand in enumerate((left, right)):
+        transformed = [
+            torch.empty(
+                (1, half, half), dtype=operand.dtype, device=operand.device
+            )
+            for _ in range(5)
+        ]
+        _strassen_prepare_complex128[grid](
+            torch.view_as_real(operand),
+            *(torch.view_as_real(item) for item in transformed),
+            n=n,
+            side=side,
+            block_elements=block_elements,
+            num_warps=4,
+        )
+        top_left = operand[:, :half, :half]
+        bottom_right = operand[:, half:, half:]
+        if side == 0:
+            prepared.append(
+                [
+                    transformed[0],
+                    transformed[1],
+                    top_left,
+                    bottom_right,
+                    transformed[2],
+                    transformed[3],
+                    transformed[4],
+                ]
+            )
+        else:
+            prepared.append(
+                [
+                    transformed[0],
+                    top_left,
+                    transformed[1],
+                    transformed[2],
+                    bottom_right,
+                    transformed[3],
+                    transformed[4],
+                ]
+            )
+    products = []
+    for left_part, right_part in zip(prepared[0], prepared[1], strict=True):
+        product = torch.empty(
+            (1, half, half), dtype=left.dtype, device=left.device
+        )
+        _launch_three_m_complex_contiguous(
+            left_part, right_part, product, half, half, half
+        )
+        products.append(product)
+    del prepared
+    output = torch.empty_like(left)
+    _strassen_combine_complex128[grid](
+        *(torch.view_as_real(item).reshape(-1) for item in products),
+        torch.view_as_real(output),
+        n=n,
+        block_elements=block_elements,
+        num_warps=4,
+    )
+    return output
+
+
 def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     """Specialize inference pairs while retaining BMM autograd."""
     batch, rows, k = left.shape
     cols = right.shape[2]
+    if (
+        batch == 1
+        and right.shape[:2] == (1, k)
+        and not (left.requires_grad or right.requires_grad)
+        and not (left.is_conj() or left.is_neg() or right.is_conj() or right.is_neg())
+        and left.is_cuda
+        and left.device == right.device
+        and left.is_contiguous()
+        and right.is_contiguous()
+        and left.dtype == right.dtype
+        and (
+            _strassen_complex128_enabled(
+                batch,
+                rows,
+                cols,
+                k,
+                left.dtype,
+                torch.cuda.get_device_properties(left.device).total_memory,
+            )
+            or _strassen_complex64_enabled(
+                batch,
+                rows,
+                cols,
+                k,
+                left.dtype,
+                torch.cuda.get_device_properties(left.device).total_memory,
+            )
+        )
+        and max(left.untyped_storage().nbytes(), right.untyped_storage().nbytes())
+        <= 2**33
+    ):
+        return _strassen_complex_product(left, right)
     # Keep 256 outputs per block on four-wide products, and use square
     # tiles for the wider reductions to limit register pressure.
     tile = min(rows, cols, 32)
@@ -767,9 +2470,25 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         and cols % tn == 0
         and k in (4, 8, 16, 32)
     )
-    three_m_tile = (
-        _three_m_complex128_tile(rows, cols, k, left.dtype)
-        if left.is_contiguous() and right.is_contiguous() and left.dtype == right.dtype
+    three_m_tile = None
+    if (
+        left.is_contiguous()
+        and right.is_contiguous()
+        and left.dtype == right.dtype
+    ):
+        if left.dtype == torch.complex128:
+            three_m_tile = _three_m_complex128_tile(rows, cols, k, left.dtype)
+        elif left.dtype == torch.complex64:
+            three_m_tile = _three_m_complex64_tile(rows, cols, k, left.dtype)
+    splitk_plan = (
+        _three_m_complex64_splitk_plan(rows, cols, k, left.dtype)
+        if batch == 1
+        and right.shape[:2] == (1, k)
+        and left.is_contiguous()
+        and right.is_contiguous()
+        and left.dtype == right.dtype == torch.complex64
+        and not (left.requires_grad or right.requires_grad)
+        and not (left.is_conj() or left.is_neg() or right.is_conj() or right.is_neg())
         else None
     )
     four_dot_tile = (
@@ -793,6 +2512,7 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     packed = (
         three_m_tile is not None
         or four_dot_tile is not None
+        or splitk_plan is not None
         or (
             packed_tile is not None
             and outputs >= (4096 if left.dtype == torch.complex128 else 2**18)
@@ -831,21 +2551,39 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         <= 2**33
     ):
         out = torch.empty((1, rows, cols), dtype=left.dtype, device=left.device)
+        if splitk_plan is not None and three_m_tile is None:
+            split_tile, split_k = splitk_plan
+            tm, tn, tk, num_warps, num_stages = split_tile
+            _launch_three_m_complex64_splitk_tile(
+                left,
+                right,
+                out,
+                rows,
+                cols,
+                k,
+                tm,
+                tn,
+                tk,
+                num_warps,
+                num_stages,
+                split_k,
+            )
+            return out
         if packed:
             if three_m_tile is not None:
                 tm, tn, tk, num_warps, num_stages = three_m_tile
-                _three_m_complex_product[(outputs // (tm * tn),)](
-                    torch.view_as_real(left),
-                    torch.view_as_real(right),
-                    torch.view_as_real(out),
+                _launch_three_m_tile(
+                    left,
+                    right,
+                    out,
                     rows,
                     cols,
                     k,
                     tm,
                     tn,
                     tk,
-                    num_warps=num_warps,
-                    num_stages=num_stages,
+                    num_warps,
+                    num_stages,
                 )
                 return out
             if four_dot_tile is not None:
@@ -1121,6 +2859,79 @@ def tn_matmul_layout(
             num_warps=2 if tm * tn >= 1024 else 1,
         )
     return out.reshape(output_shape).permute(output_order)
+
+
+def tn_matmul_outer_layout(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    *,
+    shape: tuple[int, ...],
+    strides: tuple[int, ...],
+    order: tuple[int, ...],
+    packed_layout: tuple[int, ...],
+) -> torch.Tensor | None:
+    """Contract an outer product into a preselected physical layout."""
+    if (
+        left.dtype not in (torch.complex64, torch.complex128)
+        or left.dtype != right.dtype
+        or not left.is_cuda
+        or not right.is_cuda
+        or left.device != right.device
+        or len(shape) != len(strides)
+    ):
+        return None
+    batch, rows, reduction = left.shape
+    right_batch, right_reduction, cols = right.shape
+    if (
+        batch != 1
+        or right_batch != 1
+        or reduction != 1
+        or right_reduction != 1
+        or rows * cols != prod(shape)
+    ):
+        return None
+    storage = torch.empty(rows * cols, dtype=left.dtype, device=left.device)
+    out = torch.as_strided(storage, shape, strides).permute(order)
+    tile_plan = (
+        _outer_layout_tile_plan(packed_layout, rows * cols, cols)
+        if rows * cols >= 2**20
+        else None
+    )
+    if tile_plan is None:
+        _narrow_outer_layout_product[(triton.cdiv(rows * cols, 256),)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(storage),
+            cols,
+            left.stride(1),
+            right.stride(2),
+            rows * cols,
+            packed_layout,
+            256,
+            num_warps=8,
+            num_stages=1,
+        )
+    else:
+        tile_outputs = tile_plan.tile_rows * tile_plan.tile_cols
+        _narrow_outer_layout_tiled_product[(rows * cols // tile_outputs,)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(storage),
+            cols,
+            left.stride(1),
+            right.stride(2),
+            rows * cols,
+            tile_plan.inverse_layout,
+            tile_plan.row_logical_layout,
+            tile_plan.col_logical_layout,
+            tile_plan.row_physical_layout,
+            tile_plan.col_physical_layout,
+            tile_plan.tile_rows,
+            tile_plan.tile_cols,
+            num_warps=8,
+            num_stages=1,
+        )
+    return out
 
 
 def matmul_layout(

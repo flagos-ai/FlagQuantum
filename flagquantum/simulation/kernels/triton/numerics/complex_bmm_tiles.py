@@ -227,6 +227,22 @@ def _four_dot_complex_product(
 
 
 @jit
+def _load_three_m_tile(pointer: tl.tensor, offsets: tl.tensor) -> tl.tensor:
+    """Load a packed tile through a helper that lowers register pressure."""
+    return tl.load(pointer + offsets)
+
+
+@jit
+def _store_three_m_tile(
+    pointer: tl.tensor,
+    offsets: tl.tensor,
+    value: tl.tensor,
+) -> None:
+    """Store a packed tile through the matching register-pressure boundary."""
+    tl.store(pointer + offsets, value)
+
+
+@jit
 def _three_m_complex_product(
     a: tl.tensor,
     b: tl.tensor,
@@ -237,18 +253,45 @@ def _three_m_complex_product(
     tm: tl.constexpr,
     tn: tl.constexpr,
     tk: tl.constexpr,
+    group_m: tl.constexpr,
+    grid_mode: tl.constexpr,
+    a_row_stride: tl.constexpr,
+    b_row_stride: tl.constexpr,
 ) -> None:
     """Contract contiguous FP64 operands with a Karatsuba three-product scheme.
 
-    The arrangement computes ``k1 = (xr + xi) @ yr``, ``k2 = xr @ (yi - yr)``
-    and ``k3 = xi @ (yr + yi)`` so that ``real = k1 - k3`` and ``imag = k1 + k2``.
-    This is the same three-product error structure measured in cuTensorNet's
-    large FP64 contractions: imaginary-part cancellation appears only when the
-    real parts dominate, while imaginary-dominant operands stay accurate.
+    The arrangement computes ``k1 = (xr + xi) @ yr``,
+    ``k2 = xr @ (yi - yr)`` and ``k3 = xi @ (yr + yi)`` so that
+    ``real = k1 - k3`` and ``imag = k1 + k2``.  This keeps
+    imaginary-dominant operands accurate because their imaginary output
+    avoids subtracting two large products.  The alternative standard
+    Karatsuba arrangement is cheaper for some real-dominant inputs but
+    loses too much imaginary precision when ``|imag| >> |real|``.
+
+    Large products with a complete 64-row CTA group use a three-dimensional
+    grid with a fixed ``group_m`` row-tile group.  The regular tile keeps its
+    power-of-two column-tile schedule, while the wide ``32x128`` tile uses a
+    dedicated 3D launch from ``2**24`` outputs for both regular and irregular
+    column grids.  Materializing the within-group index once lowers register
+    pressure, while the 3D launch order keeps concurrent CTAs on shared
+    right-hand columns.  Other shapes retain grouped 1D traversal.
     """
-    pid = tl.program_id(0)
-    m = pid // (cols // tn) * tm + tl.arange(0, tm)
-    start = pid % (cols // tn) * tn
+    if grid_mode == 1:
+        pid_m = tl.program_id(2) * group_m + tl.program_id(0)
+        pid_n = tl.program_id(1)
+    else:
+        pid = tl.program_id(0)
+        num_pid_m = rows // tm
+        num_pid_n = cols // tn
+        pids_per_group = group_m * num_pid_n
+        group_id = pid // pids_per_group
+        first_pid_m = group_id * group_m
+        group_size_m = min(num_pid_m - first_pid_m, group_m)
+        within_group = pid % pids_per_group
+        pid_m = first_pid_m + within_group % group_size_m
+        pid_n = within_group // group_size_m
+    m = pid_m * tm + tl.arange(0, tm)
+    start = pid_n * tn
     packed_n = 2 * start + tl.arange(0, 2 * tn)
     k1 = tl.zeros((tm, tn), dtype=a.dtype.element_ty)
     k2 = tl.zeros((tm, tn), dtype=a.dtype.element_ty)
@@ -256,22 +299,40 @@ def _three_m_complex_product(
     for step in range(reduction // tk):
         ka = step * (2 * tk) + tl.arange(0, 2 * tk)
         kb = step * tk + tl.arange(0, tk)
-        x = tl.load(a + m[:, None] * (2 * reduction) + ka[None, :])
-        y = tl.load(b + kb[:, None] * (2 * cols) + packed_n[None, :])
+        x = _load_three_m_tile(
+            a,
+            m[:, None] * a_row_stride + ka[None, :],
+        )
+        y = _load_three_m_tile(
+            b,
+            kb[:, None] * b_row_stride + packed_n[None, :],
+        )
         xr, xi = tl.split(tl.reshape(x, (tm, tk, 2)))
         yr, yi = tl.split(tl.reshape(y, (tk, tn, 2)))
         k1 = tl.dot(
-            xr + xi, yr, k1, input_precision="ieee", out_dtype=a.dtype.element_ty
+            xr + xi,
+            yr,
+            k1,
+            input_precision="ieee",
+            out_dtype=a.dtype.element_ty,
         )
         k2 = tl.dot(
-            xr, yi - yr, k2, input_precision="ieee", out_dtype=a.dtype.element_ty
+            xr,
+            yi - yr,
+            k2,
+            input_precision="ieee",
+            out_dtype=a.dtype.element_ty,
         )
         k3 = tl.dot(
-            xi, yr + yi, k3, input_precision="ieee", out_dtype=a.dtype.element_ty
+            xi,
+            yr + yi,
+            k3,
+            input_precision="ieee",
+            out_dtype=a.dtype.element_ty,
         )
     packed = tl.reshape(tl.join(k1 - k3, k1 + k2), (tm, 2 * tn))
     offsets = m[:, None] * (2 * cols) + packed_n[None, :]
-    tl.store(out + offsets, packed)
+    _store_three_m_tile(out, offsets, packed)
 
 
 def _packed_complex_tile(
@@ -335,6 +396,13 @@ def _three_m_complex128_tile(
         or cols < 256
     ):
         return None
+    if (
+        rows * cols >= 2**24
+        and reduction >= 1024
+        and rows % 32 == 0
+        and cols % 128 == 0
+    ):
+        return 32, 128, 16, 4, 3
     if rows % 32 == 0 and cols % 64 == 0:
         return 32, 64, 16, 4, 3
     if rows % 64 == 0 and cols % 32 == 0:
