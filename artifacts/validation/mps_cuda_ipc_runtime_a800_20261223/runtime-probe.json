@@ -1,5 +1,6 @@
 {
   "source_revision": "e08ec3abbe1942d7266084fd18d4ea6e8010eb5d",
+  "source_revision_origin": "producing_host_history",
   "command": "CUDA_VISIBLE_DEVICES=0,1 PYTHONPATH=/tmp/fq-mps-cuda-ipc-runtime-probe <redacted-path> mps_cuda_ipc_runtime_probe.py",
   "host": "jp-a800-171",
   "hostname": "redacted",
