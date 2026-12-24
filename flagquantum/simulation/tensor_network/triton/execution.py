@@ -22,6 +22,7 @@ from ..contraction import _dynamic_path_from_pair_steps, _pair_steps_from_dynami
 from ..models import PairContractionStep, TensorNetworkContractionPlan
 from ..stages import pair_equation
 from .tail import select_tail
+from .tree_refine import refine_binary_path
 
 Path = tuple[tuple[int, int], ...]
 _MAX_DIRECT_LAYOUT_AXES = 32
@@ -589,6 +590,9 @@ def prepare(
     if path is None:
         path = _greedy_path(plan)
         path, strategy = select_tail(plan, path)
+        path, refined = refine_binary_path(plan, path)
+        if refined:
+            strategy += "_rotated"
     steps = _pair_steps_from_dynamic_path(plan.nodes, plan.output_labels, path)
     shapes = tuple(tuple(node.tensor.shape) for node in plan.nodes)
     peak = max((step.intermediate_size for step in steps), default=prod(shapes[0]))

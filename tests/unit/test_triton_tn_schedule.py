@@ -106,6 +106,11 @@ def test_prepare_preserves_permuted_intermediate_strides(
     )
     path = ((0, 1), (0, 1))
     schedule = tn.prepare(plan, path)
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        refine_binary_path,
+    )
+
+    assert refine_binary_path(plan, path) == (path, False)
 
     # The first pair returns a canonical buffer before restoring the logical
     # output order. Its real strides make the second pair swap right free axes.
@@ -239,8 +244,8 @@ def test_tail_dp_keeps_peak_and_respects_explicit_order(
     explicit = tn.prepare(plan, greedy)
     optimized = tn.prepare(plan)
     assert explicit.path == greedy
-    assert optimized.strategy == "quality_greedy_tail_dp"
-    assert optimized.path[:-11] == greedy[:-11]
+    assert optimized.strategy == "quality_greedy_tail_dp_rotated"
+    assert optimized.path != greedy
     assert optimized.peak_elements <= explicit.peak_elements
     assert optimized.estimated_cost < explicit.estimated_cost
     operands = tuple(n.tensor for n in plan.nodes)
@@ -248,6 +253,71 @@ def test_tail_dp_keeps_peak_and_respects_explicit_order(
     torch.testing.assert_close(
         optimized._replay(operands), explicit._replay(operands), atol=2e-6, rtol=2e-5
     )
+
+
+def test_binary_tree_rotations_reduce_writes_without_raising_peak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _dynamic_path_from_pair_steps,
+    )
+    from flagquantum.simulation.tensor_network.triton.tail import _cost
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        _binary_masks,
+        _refine_cached,
+    )
+
+    c = fq.Circuit(10)
+    for layer in range(8):
+        for q in range(10):
+            c.ry(q, 0.13 * (q + 1) + 0.07 * layer).rz(q, -0.11 * (q + 1) + 0.05 * layer)
+        for q in range(layer % 2, 9, 2):
+            c.cx(q, q + 1)
+    plan = build_local_tensor_network(c)
+    greedy = _dynamic_path_from_pair_steps(plan.nodes, plan.quality_greedy_path())
+    baseline = tn.prepare(plan, greedy)
+    _refine_cached.cache_clear()
+    rotated = tn.prepare(plan)
+    assert rotated.strategy == "quality_greedy_rotated"
+    assert rotated.path != greedy
+    assert _refine_cached.cache_info().misses == 1
+    assert tn.prepare(plan).path == rotated.path
+    assert _refine_cached.cache_info().hits == 1
+    assert rotated.peak_elements <= baseline.peak_elements
+    masks = _binary_masks(plan)
+    assert masks is not None
+    products, writes, peak = _cost(list(masks), rotated.path)
+    base_products, base_writes, base_peak = _cost(list(masks), greedy)
+    assert peak <= base_peak
+    assert products + 2 * writes < base_products + 2 * base_writes
+    assert writes <= base_writes
+
+    monkeypatch.setattr(tn, "_multiply", torch.bmm)
+    operands = tuple(node.tensor for node in plan.nodes)
+    expected = baseline._replay(operands)
+    actual = rotated._replay(operands)
+    torch.testing.assert_close(actual, expected, atol=2e-5, rtol=2e-5)
+
+
+def test_binary_tree_rotations_skip_small_networks() -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _dynamic_path_from_pair_steps,
+    )
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        refine_binary_path,
+    )
+
+    circuit = fq.Circuit(8)
+    for layer in range(8):
+        for q in range(8):
+            circuit.ry(q, 0.13 * (q + 1) + 0.07 * layer).rz(
+                q, -0.11 * (q + 1) + 0.05 * layer
+            )
+        for q in range(layer % 2, 7, 2):
+            circuit.cx(q, q + 1)
+    plan = build_local_tensor_network(circuit)
+    greedy = _dynamic_path_from_pair_steps(plan.nodes, plan.quality_greedy_path())
+    assert refine_binary_path(plan, greedy) == (greedy, False)
 
 
 def test_batched_rotations_rebuild_every_dynamic_gate_and_gradient() -> None:
@@ -369,7 +439,7 @@ def test_fp64_suffix_is_deterministic_and_bounded():
     baseline = tn.prepare(single)
     selected = tn.prepare(double)
     assert baseline.strategy != "quality_greedy_fp64_multistart"
-    assert selected.strategy == "quality_greedy_fp64_multistart"
+    assert selected.strategy == "quality_greedy_fp64_multistart_rotated"
     assert _select_cached.cache_info().misses == 2
     clone = build_shape_only_tensor_network(c.to_ir(), dtype=torch.complex128)
     assert selected.path == tn.prepare(clone).path
