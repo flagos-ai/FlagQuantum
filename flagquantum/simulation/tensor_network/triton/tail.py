@@ -116,7 +116,11 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
     popcounts = [0] * total
     scores = [cost + 1] * total
     split = [0] * total
-    subset_pairs = _subset_pairs(len(live))
+    pair_count = len(live)
+    subset_pairs = _SUBSET_PAIRS_CACHE.get(pair_count)
+    build_subset_pairs = subset_pairs is None
+    if build_subset_pairs:
+        pair_rows = [()] * total
     powers = [
         1 << width for width in range(max(mask.bit_length() for mask in live) + 1)
     ]
@@ -130,12 +134,23 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
         if previous == 0:
             scores[subset] = 0
             continue
+        if build_subset_pairs:
+            # Cache every split even when the peak bound skips evaluating this
+            # subset so a later call with a higher peak sees the full table.
+            first = (subset - 1) & subset
+            half = subset >> 1
+            current_pairs = []
+            while first > half:
+                current_pairs.append((first, subset ^ first))
+                first = (first - 1) & subset
+            pair_rows[subset] = tuple(current_pairs)
         size = powers[count]
         if size > peak:
             continue
         # Enumerate each unordered split once.
         bound = cost + 1 - size
-        for a, b in subset_pairs[subset]:
+        row = pair_rows[subset] if build_subset_pairs else subset_pairs[subset]
+        for a, b in row:
             partial = scores[a] + scores[b]
             if partial < bound:
                 # The children are disjoint, so their union population follows
@@ -147,6 +162,8 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
                     bound = candidate
                     split[subset] = a
         scores[subset] = bound + size
+    if build_subset_pairs:
+        _cache_subset_pairs(pair_count, tuple(pair_rows))
     if scores[-1] >= cost:
         return path
     active = [1 << i for i in range(len(live))]
@@ -187,13 +204,45 @@ def _subset_splits(size: int) -> tuple[tuple[int, ...], ...]:
     return tuple(splits)
 
 
-@lru_cache(maxsize=4)
+_SUBSET_PAIRS_CACHE: dict[int, tuple[tuple[tuple[int, int], ...], ...]] = {}
+
+
+def _cache_subset_pairs(
+    size: int, pairs: tuple[tuple[tuple[int, int], ...], ...]
+) -> None:
+    """Store split pairs with the same four-entry LRU bound as before."""
+    _SUBSET_PAIRS_CACHE.pop(size, None)
+    _SUBSET_PAIRS_CACHE[size] = pairs
+    while len(_SUBSET_PAIRS_CACHE) > 4:
+        _SUBSET_PAIRS_CACHE.pop(next(iter(_SUBSET_PAIRS_CACHE)))
+
+
 def _subset_pairs(size: int) -> tuple[tuple[tuple[int, int], ...], ...]:
     """Cache split pairs so the inner DP loop avoids an XOR per transition."""
-    splits = _subset_splits(size)
-    return tuple(
-        tuple((a, subset ^ a) for a in splits[subset]) for subset in range(1 << size)
-    )
+    cached = _SUBSET_PAIRS_CACHE.pop(size, None)
+    if cached is not None:
+        _SUBSET_PAIRS_CACHE[size] = cached
+        return cached
+    total = 1 << size
+    pairs = [()] * total
+    for subset in range(1, total):
+        first = (subset - 1) & subset
+        half = subset >> 1
+        row = []
+        while first > half:
+            row.append((first, subset ^ first))
+            first = (first - 1) & subset
+        pairs[subset] = tuple(row)
+    result = tuple(pairs)
+    _cache_subset_pairs(size, result)
+    return result
+
+
+def _clear_subset_pairs() -> None:
+    _SUBSET_PAIRS_CACHE.clear()
+
+
+_subset_pairs.cache_clear = _clear_subset_pairs  # type: ignore[attr-defined]
 
 
 def _cost(live: list[int], path: Path) -> tuple[int, int, int]:

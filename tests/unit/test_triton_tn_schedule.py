@@ -1206,3 +1206,65 @@ def test_optimal_suffix_pairs_and_snapshot_match_reference() -> None:
         after = _cost(list(masks), actual)
         assert after[2] <= before[2]
         assert after[0] + after[1] < before[0] + before[1]
+
+
+def test_optimal_suffix_caches_complete_pairs_under_small_peak() -> None:
+    from flagquantum.simulation.tensor_network.triton.tail import (
+        _SUBSET_PAIRS_CACHE,
+        _optimal_suffix,
+        _subset_splits,
+    )
+
+    live = (98, 10632, 12556, 6, 1024, 4608, 16, 1088, 176, 1, 2561)
+    small_peak_path = (
+        (4, 7),
+        (0, 9),
+        (2, 8),
+        (3, 4),
+        (3, 4),
+        (2, 5),
+        (2, 3),
+        (0, 1),
+        (0, 2),
+        (0, 1),
+    )
+    large_peak_path = (
+        (6, 9),
+        (0, 6),
+        (3, 8),
+        (3, 5),
+        (4, 6),
+        (3, 4),
+        (3, 4),
+        (1, 2),
+        (0, 2),
+        (0, 1),
+    )
+    size = len(live)
+    total = 1 << size
+    masks = [0] * total
+    for subset in range(1, total):
+        bit = subset & -subset
+        masks[subset] = masks[subset ^ bit] ^ live[bit.bit_length() - 1]
+
+    _SUBSET_PAIRS_CACHE.clear()
+    try:
+        _optimal_suffix(small_peak_path, list(live))
+        assert any(
+            subset & (subset - 1) != 0
+            and (1 << masks[subset].bit_count()) > 16
+            for subset in range(1, total)
+        )
+        splits = _subset_splits(size)
+        cached = _SUBSET_PAIRS_CACHE[size]
+        assert cached == tuple(
+            tuple((a, subset ^ a) for a in splits[subset])
+            for subset in range(total)
+        )
+
+        cached_result = _optimal_suffix(large_peak_path, list(live))
+        _SUBSET_PAIRS_CACHE.clear()
+        fresh_result = _optimal_suffix(large_peak_path, list(live))
+        assert cached_result == fresh_result
+    finally:
+        _SUBSET_PAIRS_CACHE.clear()
