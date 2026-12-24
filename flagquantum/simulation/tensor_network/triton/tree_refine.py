@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Any
 
 from ..models import TensorNetworkContractionPlan
 
@@ -129,134 +128,169 @@ def _refine_masks(
 @lru_cache(maxsize=64)
 def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Path:
     """Cache only immutable topology and pair indices, never tensors or plans."""
-    live = [_TreeNode(mask, leaf=index) for index, mask in enumerate(masks)]
-    peak = 1
+    node_masks = list(masks)
+    node_sizes = [1 << mask.bit_count() for mask in masks]
+    node_costs = [0] * len(masks)
+    left_child = [-1] * len(masks)
+    right_child = [-1] * len(masks)
+    live = list(range(len(masks)))
+    original_products = original_writes = 0
+    peak_limit = 1
     for left_index, right_index in path:
         left = live[left_index]
         right = live[right_index]
-        merged = _TreeNode(left.mask ^ right.mask, left, right)
+        merged = len(node_masks)
+        merged_mask = node_masks[left] ^ node_masks[right]
+        merged_size = 1 << merged_mask.bit_count()
+        merged_cost = 1 << (node_masks[left] | node_masks[right]).bit_count()
+        node_masks.append(merged_mask)
+        node_sizes.append(merged_size)
+        node_costs.append(merged_cost)
+        left_child.append(left)
+        right_child.append(right)
         live.pop(max(left_index, right_index))
         live.pop(min(left_index, right_index))
         live.append(merged)
-        peak = max(peak, 1 << merged.mask.bit_count())
+        original_products += merged_cost
+        original_writes += merged_size
+        if merged_size > peak_limit:
+            peak_limit = merged_size
     if len(live) != 1:
         raise ValueError("path did not reduce the network to one tensor")
     root = live[0]
-    peak_limit = peak
-    original_products, original_writes, _ = _tree_cost(root)
-
-    def product_cost(left: _TreeNode, right: _TreeNode) -> int:
-        return 1 << (left.mask | right.mask).bit_count()
+    products = original_products
+    writes = original_writes
 
     changed = True
     passes = 0
     while changed and passes < 32:
         changed = False
         passes += 1
-        order: list[_TreeNode] = []
-        stack = [(root, False)]
+        order: list[int] = []
+        stack = [root]
         while stack:
-            node, expanded = stack.pop()
-            if node.is_leaf():
+            node = stack.pop()
+            if node < 0:
+                order.append(~node)
                 continue
-            assert node.left is not None and node.right is not None
-            if expanded:
-                order.append(node)
+            left = left_child[node]
+            if left < 0:
                 continue
-            stack.append((node, True))
-            stack.append((node.right, False))
-            stack.append((node.left, False))
+            stack.append(~node)
+            stack.append(right_child[node])
+            stack.append(left)
 
         for parent in order:
-            x, y = parent.left, parent.right
-            assert x is not None and y is not None
-            parent_cost = product_cost(x, y)
-            x_root_cost = (
-                0
-                if x.is_leaf()
-                else product_cost(x.left, x.right)  # type: ignore[arg-type]
-            )
-            y_root_cost = (
-                0
-                if y.is_leaf()
-                else product_cost(y.left, y.right)  # type: ignore[arg-type]
-            )
-            x_size = 1 << x.mask.bit_count()
-            y_size = 1 << y.mask.bit_count()
-            options: list[tuple[_TreeNode, _TreeNode, _TreeNode | None]] = [
-                (x, y, None)
-            ]
-            if not x.is_leaf():
-                options.append((x.left, y, x.right))  # type: ignore[arg-type]
-                options.append((x.right, y, x.left))  # type: ignore[arg-type]
-            if not y.is_leaf():
-                options.append((x, y.left, y.right))  # type: ignore[arg-type]
-                options.append((x, y.right, y.left))  # type: ignore[arg-type]
+            x = left_child[parent]
+            y = right_child[parent]
+            parent_cost = node_costs[parent]
+            x_left = left_child[x]
+            y_left = left_child[y]
+            x_root_cost = 0 if x_left < 0 else node_costs[x]
+            y_root_cost = 0 if y_left < 0 else node_costs[y]
+            x_size = node_sizes[x]
+            y_size = node_sizes[y]
+            options: list[tuple[int, int, int]] = []
+            if x_left >= 0:
+                x_right = right_child[x]
+                options.append((x_left, y, x_right))
+                options.append((x_right, y, x_left))
+            if y_left >= 0:
+                y_right = right_child[y]
+                options.append((x, y_left, y_right))
+                options.append((x, y_right, y_left))
             best_delta = 0
-            best: tuple[_TreeNode, _TreeNode, _TreeNode] | None = None
+            best: tuple[int, ...] | None = None
             for u, v, third in options:
-                if third is None:
-                    continue
-                first_mask = u.mask ^ v.mask
+                first_mask = node_masks[u] ^ node_masks[v]
                 first_size = 1 << first_mask.bit_count()
                 if first_size > peak_limit:
                     continue
-                first_cost = product_cost(u, v)
-                new_parent_cost = 1 << ((first_mask | third.mask).bit_count())
+                first_cost = 1 << (node_masks[u] | node_masks[v]).bit_count()
+                new_parent_cost = 1 << (
+                    (first_mask | node_masks[third]).bit_count()
+                )
                 delta = new_parent_cost - parent_cost + first_cost
                 delta_writes = first_size
-                if x is not u and x is not v and x is not third:
+                if x != u and x != v and x != third:
                     delta -= x_root_cost
                     delta_writes -= x_size
-                if y is not u and y is not v and y is not third:
+                if y != u and y != v and y != third:
                     delta -= y_root_cost
                     delta_writes -= y_size
                 objective_delta = delta + write_weight * delta_writes
                 if objective_delta < best_delta:
                     best_delta = objective_delta
-                    best = (u, v, third)
+                    best = (
+                        u,
+                        v,
+                        third,
+                        first_mask,
+                        first_size,
+                        first_cost,
+                        new_parent_cost,
+                        delta,
+                        delta_writes,
+                    )
             if best is not None:
-                u, v, third = best
-                parent.left = _TreeNode(u.mask ^ v.mask, u, v)
-                parent.right = third
+                (
+                    u,
+                    v,
+                    third,
+                    first_mask,
+                    first_size,
+                    first_cost,
+                    new_parent_cost,
+                    delta,
+                    delta_writes,
+                ) = best
+                merged = len(node_masks)
+                node_masks.append(first_mask)
+                node_sizes.append(first_size)
+                node_costs.append(first_cost)
+                left_child.append(u)
+                right_child.append(v)
+                left_child[parent] = merged
+                right_child[parent] = third
+                node_costs[parent] = new_parent_cost
+                products += delta
+                writes += delta_writes
                 changed = True
 
-    products, writes, refined_peak = _tree_cost(root)
-    if (
-        refined_peak > peak_limit
-        or products + write_weight * writes
-        >= original_products + write_weight * original_writes
+    if products + write_weight * writes >= (
+        original_products + write_weight * original_writes
     ):
         return path
 
     # Replay the optimized tree as dynamic live-list positions.
-    active: list[Any] = list(range(len(masks)))
     result: list[tuple[int, int]] = []
-    values: list[Any] = []
-    next_token = -1
-    stack = [(root, False)]
+    values: list[int] = []
+    live_tokens = (1 << len(masks)) - 1
+    next_token = len(masks)
+    stack = [root]
     while stack:
-        node, expanded = stack.pop()
-        if node.is_leaf():
-            assert node.leaf is not None
-            values.append(node.leaf)
+        node = stack.pop()
+        if node < 0:
+            node = ~node
+            right = values.pop()
+            left = values.pop()
+            left_index = (live_tokens & ((1 << left) - 1)).bit_count()
+            right_index = (live_tokens & ((1 << right) - 1)).bit_count()
+            if right_index < left_index:
+                left_index, right_index = right_index, left_index
+            result.append((left_index, right_index))
+            live_tokens &= ~((1 << left) | (1 << right))
+            live_tokens |= 1 << next_token
+            values.append(next_token)
+            next_token += 1
             continue
-        if not expanded:
-            stack.append((node, True))
-            stack.append((node.right, False))  # type: ignore[arg-type]
-            stack.append((node.left, False))  # type: ignore[arg-type]
+        left = left_child[node]
+        if left < 0:
+            values.append(node)
             continue
-        right = values.pop()
-        left = values.pop()
-        left_index = active.index(left)
-        right_index = active.index(right)
-        result.append((min(left_index, right_index), max(left_index, right_index)))
-        active.pop(max(left_index, right_index))
-        active.pop(min(left_index, right_index))
-        token = next_token
-        next_token -= 1
-        active.append(token)
-        values.append(token)
+        stack.append(~node)
+        stack.append(right_child[node])
+        stack.append(left)
     return tuple(result)
 
 
@@ -278,18 +312,25 @@ def _tree_cost(root: _TreeNode) -> tuple[int, int, int]:
     return products, writes, peak
 
 
+@lru_cache(maxsize=256)
 def _path_cost(masks: tuple[int, ...], path: Path) -> tuple[int, int, int]:
-    live = [_TreeNode(mask, leaf=index) for index, mask in enumerate(masks)]
+    live = list(masks)
+    products = writes = peak = 0
     for left_index, right_index in path:
         left = live[left_index]
         right = live[right_index]
-        merged = _TreeNode(left.mask ^ right.mask, left, right)
+        merged = left ^ right
+        products += 1 << (left | right).bit_count()
+        size = 1 << merged.bit_count()
+        writes += size
+        if size > peak:
+            peak = size
         live.pop(max(left_index, right_index))
         live.pop(min(left_index, right_index))
         live.append(merged)
     if len(live) != 1:
         raise ValueError("path did not reduce the network to one tensor")
-    return _tree_cost(live[0])
+    return products, writes, peak
 
 
 def _safe_improvement(

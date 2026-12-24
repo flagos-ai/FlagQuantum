@@ -719,3 +719,302 @@ def test_outer_output_layout_targets_consumer_contiguous_order() -> None:
     )
     semantic = physical.permute(hint.order)
     assert semantic.permute(consumer[1]).is_contiguous()
+
+
+def test_binary_planner_edge_cases() -> None:
+    from flagquantum.simulation.tensor_network.triton.path_search import (
+        _prepare_binary_search,
+        _randomized_binary_path,
+    )
+    from flagquantum.simulation.tensor_network.triton.tail import _cost
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        _path_cost,
+    )
+
+    assert _randomized_binary_path((), seed=0, pool_size=1) == ()
+    assert _randomized_binary_path((1,), seed=0, pool_size=1) == ()
+    assert _path_cost((1,), ()) == (0, 0, 0)
+    assert _cost([1], ()) == (0, 0, 0)
+    with pytest.raises(ValueError, match="reduce the network to one tensor"):
+        _path_cost((), ())
+    with pytest.raises(ValueError, match="binary bonds"):
+        _prepare_binary_search((1, 1, 1))
+    with pytest.raises(ValueError, match="pool_size must be positive"):
+        _randomized_binary_path((3, 5), seed=0, pool_size=0)
+
+
+def test_randomized_binary_path_is_deterministic_and_matches_snapshot() -> None:
+    from flagquantum.simulation.tensor_network.triton.path_search import (
+        _prepare_binary_search,
+        _randomized_binary_path,
+    )
+
+    masks = (3, 6, 12, 24, 0)
+    shared = _prepare_binary_search(masks)
+    expected = {
+        (0, 4): ((1, 2), (1, 3), (0, 2), (0, 1)),
+        (0, 1): ((0, 1), (0, 1), (1, 2), (0, 1)),
+        (1, 4): ((0, 1), (0, 3), (0, 2), (0, 1)),
+        (1, 1): ((0, 1), (0, 1), (1, 2), (0, 1)),
+    }
+    for (seed, pool_size), path in expected.items():
+        first = _randomized_binary_path(masks, seed=seed, pool_size=pool_size)
+        second = _randomized_binary_path(
+            masks, seed=seed, pool_size=pool_size, initial_state=shared
+        )
+        assert first == second == path
+    for seed in range(8):
+        first = _randomized_binary_path(masks, seed=seed, pool_size=4)
+        second = _randomized_binary_path(
+            masks, seed=seed, pool_size=4, initial_state=shared
+        )
+        assert first == second
+        assert len(first) == len(masks) - 1
+
+
+def _reference_tree_refine(
+    masks: tuple[int, ...],
+    path: tuple[tuple[int, int], ...],
+    write_weight: int,
+) -> tuple[tuple[int, int], ...]:
+    class Node:
+        __slots__ = ("mask", "left", "right", "leaf")
+
+        def __init__(self, mask: int, left=None, right=None, leaf=None) -> None:
+            self.mask = mask
+            self.left = left
+            self.right = right
+            self.leaf = leaf
+
+        def is_leaf(self) -> bool:
+            return self.left is None
+
+    def product_cost(left: Node, right: Node) -> int:
+        return 1 << (left.mask | right.mask).bit_count()
+
+    def tree_cost(root: Node) -> tuple[int, int, int]:
+        products = writes = peak = 0
+        stack = [root]
+        while stack:
+            node = stack.pop()
+            if node.is_leaf():
+                continue
+            assert node.left is not None and node.right is not None
+            products += product_cost(node.left, node.right)
+            size = 1 << node.mask.bit_count()
+            writes += size
+            peak = max(peak, size)
+            stack.extend((node.left, node.right))
+        return products, writes, peak
+
+    live = [Node(mask, leaf=index) for index, mask in enumerate(masks)]
+    peak_limit = 1
+    for left_index, right_index in path:
+        left = live[left_index]
+        right = live[right_index]
+        merged = Node(left.mask ^ right.mask, left, right)
+        live.pop(max(left_index, right_index))
+        live.pop(min(left_index, right_index))
+        live.append(merged)
+        peak_limit = max(peak_limit, 1 << merged.mask.bit_count())
+    root = live[0]
+    original_products, original_writes, _ = tree_cost(root)
+
+    changed = True
+    passes = 0
+    while changed and passes < 32:
+        changed = False
+        passes += 1
+        order: list[Node] = []
+        stack = [(root, False)]
+        while stack:
+            node, expanded = stack.pop()
+            if node.is_leaf():
+                continue
+            assert node.left is not None and node.right is not None
+            if expanded:
+                order.append(node)
+                continue
+            stack.append((node, True))
+            stack.append((node.right, False))
+            stack.append((node.left, False))
+        for parent in order:
+            x, y = parent.left, parent.right
+            assert x is not None and y is not None
+            parent_cost = product_cost(x, y)
+            if x.is_leaf():
+                x_root_cost = 0
+            else:
+                assert x.left is not None and x.right is not None
+                x_root_cost = product_cost(x.left, x.right)
+            if y.is_leaf():
+                y_root_cost = 0
+            else:
+                assert y.left is not None and y.right is not None
+                y_root_cost = product_cost(y.left, y.right)
+            x_size = 1 << x.mask.bit_count()
+            y_size = 1 << y.mask.bit_count()
+            options: list[tuple[Node, Node, Node]] = []
+            if not x.is_leaf():
+                assert x.left is not None and x.right is not None
+                options.append((x.left, y, x.right))
+                options.append((x.right, y, x.left))
+            if not y.is_leaf():
+                assert y.left is not None and y.right is not None
+                options.append((x, y.left, y.right))
+                options.append((x, y.right, y.left))
+            best_delta = 0
+            best: tuple[Node, Node, Node] | None = None
+            for u, v, third in options:
+                first_mask = u.mask ^ v.mask
+                first_size = 1 << first_mask.bit_count()
+                if first_size > peak_limit:
+                    continue
+                first_cost = product_cost(u, v)
+                new_parent_cost = 1 << (first_mask | third.mask).bit_count()
+                delta = new_parent_cost - parent_cost + first_cost
+                delta_writes = first_size
+                if x is not u and x is not v and x is not third:
+                    delta -= x_root_cost
+                    delta_writes -= x_size
+                if y is not u and y is not v and y is not third:
+                    delta -= y_root_cost
+                    delta_writes -= y_size
+                objective_delta = delta + write_weight * delta_writes
+                if objective_delta < best_delta:
+                    best_delta = objective_delta
+                    best = (u, v, third)
+            if best is not None:
+                u, v, third = best
+                parent.left = Node(u.mask ^ v.mask, u, v)
+                parent.right = third
+                changed = True
+
+    products, writes, refined_peak = tree_cost(root)
+    if (
+        refined_peak > peak_limit
+        or products + write_weight * writes
+        >= original_products + write_weight * original_writes
+    ):
+        return path
+
+    active = list(range(len(masks)))
+    result: list[tuple[int, int]] = []
+    values: list[int] = []
+    next_token = -1
+    stack = [(root, False)]
+    while stack:
+        node, expanded = stack.pop()
+        if node.is_leaf():
+            values.append(node.leaf)
+            continue
+        if not expanded:
+            assert node.left is not None and node.right is not None
+            stack.append((node, True))
+            stack.append((node.right, False))
+            stack.append((node.left, False))
+            continue
+        right = values.pop()
+        left = values.pop()
+        left_index = active.index(left)
+        right_index = active.index(right)
+        result.append((min(left_index, right_index), max(left_index, right_index)))
+        active.pop(max(left_index, right_index))
+        active.pop(min(left_index, right_index))
+        token = next_token
+        next_token -= 1
+        active.append(token)
+        values.append(token)
+    return tuple(result)
+
+
+@pytest.mark.parametrize("write_weight", [0, 2, 8])
+def test_tree_refinement_matches_independent_reference(write_weight: int) -> None:
+    from random import Random
+
+    from flagquantum.simulation.tensor_network.triton.tail import _cost
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        _path_cost,
+        _refine_cached,
+    )
+
+    rng = Random(20261225 + write_weight)
+    for _ in range(24):
+        n = rng.randint(3, 9)
+        masks = [0] * n
+        for bit in range(rng.randint(n, 2 * n + 2)):
+            if rng.random() < 0.12:
+                masks[rng.randrange(n)] |= 1 << bit
+            else:
+                a = rng.randrange(n)
+                b = rng.randrange(n - 1)
+                if b >= a:
+                    b += 1
+                masks[a] |= 1 << bit
+                masks[b] |= 1 << bit
+        live = list(range(n))
+        path: list[tuple[int, int]] = []
+        while len(live) > 1:
+            i, j = sorted(rng.sample(range(len(live)), 2))
+            path.append((i, j))
+            live.pop(j)
+            live.pop(i)
+            live.append(-1)
+        frozen_masks = tuple(masks)
+        frozen_path = tuple(path)
+        expected = _reference_tree_refine(
+            frozen_masks, frozen_path, write_weight
+        )
+        actual = _refine_cached.__wrapped__(
+            frozen_masks, frozen_path, write_weight
+        )
+        assert actual == expected
+        before = _path_cost(frozen_masks, frozen_path)
+        after = _path_cost(frozen_masks, actual)
+        assert after == _cost(list(frozen_masks), actual)
+        if actual != frozen_path:
+            assert after[2] <= before[2]
+            assert after[0] + write_weight * after[1] < (
+                before[0] + write_weight * before[1]
+            )
+
+
+def test_optimal_suffix_pairs_and_snapshot_match_reference() -> None:
+    from flagquantum.simulation.tensor_network.triton.tail import (
+        _cost,
+        _optimal_suffix,
+        _subset_pairs,
+        _subset_splits,
+    )
+
+    for size in range(1, 7):
+        splits = _subset_splits(size)
+        pairs = _subset_pairs(size)
+        assert pairs == tuple(
+            tuple((a, subset ^ a) for a in splits[subset])
+            for subset in range(1 << size)
+        )
+    cases = [
+        (
+            (1009, 96, 512, 257, 158),
+            ((2, 3), (1, 2), (0, 1), (0, 1)),
+            ((3, 2), (3, 0), (2, 0), (0, 1)),
+        ),
+        (
+            (33, 50, 144, 204, 79),
+            ((0, 4), (0, 2), (0, 1), (0, 1)),
+            ((4, 3), (3, 2), (2, 1), (1, 0)),
+        ),
+        (
+            (2325, 1552, 106, 2757, 1322),
+            ((1, 3), (2, 3), (0, 1), (0, 1)),
+            ((4, 2), (3, 1), (2, 0), (1, 0)),
+        ),
+    ]
+    for masks, path, expected in cases:
+        actual = _optimal_suffix(path, list(masks))
+        assert actual == expected
+        before = _cost(list(masks), path)
+        after = _cost(list(masks), actual)
+        assert after[2] <= before[2]
+        assert after[0] + after[1] < before[0] + before[1]

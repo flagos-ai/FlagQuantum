@@ -121,7 +121,7 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
     masks = [0] * total
     scores = [cost + 1] * total
     split = [0] * total
-    subset_splits = _subset_splits(len(live))
+    subset_pairs = _subset_pairs(len(live))
     for subset in range(1, total):
         bit = subset & -subset
         masks[subset] = masks[subset ^ bit] ^ live[bit.bit_length() - 1]
@@ -133,8 +133,7 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
             continue
         # Enumerate each unordered split once.
         bound = cost + 1 - size
-        for a in subset_splits[subset]:
-            b = subset ^ a
+        for a, b in subset_pairs[subset]:
             partial = scores[a] + scores[b]
             if partial < bound:
                 candidate = partial + (1 << (masks[a] | masks[b]).bit_count())
@@ -180,6 +179,16 @@ def _subset_splits(size: int) -> tuple[tuple[int, ...], ...]:
             first = (first - 1) & subset
         splits[subset] = tuple(ordered)
     return tuple(splits)
+
+
+@lru_cache(maxsize=4)
+def _subset_pairs(size: int) -> tuple[tuple[tuple[int, int], ...], ...]:
+    """Cache split pairs so the inner DP loop avoids an XOR per transition."""
+    splits = _subset_splits(size)
+    return tuple(
+        tuple((a, subset ^ a) for a in splits[subset])
+        for subset in range(1 << size)
+    )
 
 
 def _cost(live: list[int], path: Path) -> tuple[int, int, int]:
