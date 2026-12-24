@@ -549,7 +549,7 @@ and explicit execution must share defaults.
 - [x] Establish third-party conformance.
 - [x] Validate Qiskit/PennyLane support-window endpoints in real-dependency Docker and matching CI.
 - [x] Verify plugins need no Runtime internals.
-- [x] API owner separately approves Proposal 007 freeze.
+- [ ] API owner reapproves the migrated extension protocol freeze (Proposal 019); the approved candidate remains pre-freeze.
 
 Acceptance: add a minimal third-party backend without modifying Core.
 
