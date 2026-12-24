@@ -27,6 +27,16 @@ Path = tuple[tuple[int, int], ...]
 _MAX_DIRECT_LAYOUT_AXES = 32
 
 
+@dataclass(frozen=True)
+class _OutputLayout:
+    """Physical layout of a large outer product consumed by the next pair."""
+
+    shape: tuple[int, ...]
+    strides: tuple[int, ...]
+    order: tuple[int, ...]
+    packed: tuple[int, ...]
+
+
 def _multiply(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     from flagquantum.simulation.kernels.triton.numerics.complex_bmm import tn_matmul
 
@@ -167,10 +177,32 @@ def _reorder_free_axes_by_stride(
 
 
 def _pair(
-    left: torch.Tensor, right: torch.Tensor, layout: _CanonicalBMMLayout
+    left: torch.Tensor,
+    right: torch.Tensor,
+    layout: _CanonicalBMMLayout,
+    output_layout: _OutputLayout | None = None,
 ) -> torch.Tensor:
     lp, rp, (batch, rows, cols), shape, order, groups = layout
     reduction = prod(groups[2])
+    a = None
+    b = None
+    if output_layout is not None:
+        a = _group_axes(left, lp, (batch, rows, reduction))
+        b = _group_axes(right, rp, (batch, reduction, cols))
+        from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
+            tn_matmul_outer_layout,
+        )
+
+        fused = tn_matmul_outer_layout(
+            a.resolve_conj().resolve_neg(),
+            b.resolve_conj().resolve_neg(),
+            shape=output_layout.shape,
+            strides=output_layout.strides,
+            order=output_layout.order,
+            packed_layout=output_layout.packed,
+        )
+        if fused is not None:
+            return fused
     if (
         left.is_cuda
         and right.is_cuda
@@ -190,10 +222,64 @@ def _pair(
             direct = tn_matmul_layout(left, right, layout, descriptors)
             if direct is not None:
                 return direct
-    a = _group_axes(left, lp, (batch, rows, reduction))
-    b = _group_axes(right, rp, (batch, reduction, cols))
+    if a is None or b is None:
+        a = _group_axes(left, lp, (batch, rows, reduction))
+        b = _group_axes(right, rp, (batch, reduction, cols))
     out = _multiply(a.resolve_conj().resolve_neg(), b.resolve_conj().resolve_neg())
     return out.reshape(shape).permute(order)
+
+
+def _contiguous_strides(shape: tuple[int, ...]) -> tuple[int, ...]:
+    strides = [1] * len(shape)
+    for axis in range(len(shape) - 2, -1, -1):
+        strides[axis] = strides[axis + 1] * shape[axis + 1]
+    return tuple(strides)
+
+
+def _outer_output_layouts(
+    layouts: tuple[_CanonicalBMMLayout, ...],
+    path: Path,
+    input_count: int,
+) -> tuple[_OutputLayout | None, ...]:
+    """Aim large outer products at the physical layout of their next pair."""
+    hints: list[_OutputLayout | None] = [None] * len(layouts)
+    live = list(range(input_count))
+    uses: dict[int, tuple[int, int]] = {}
+    for step, (i, j) in enumerate(path):
+        for side, position in enumerate((i, j)):
+            producer = live[position]
+            if producer >= input_count:
+                uses[producer - input_count] = (step, side)
+        first, second = sorted((i, j))
+        live.pop(second)
+        live.pop(first)
+        live.append(input_count + step)
+
+    for producer, (consumer, side) in uses.items():
+        source = layouts[producer]
+        groups = source[5]
+        x_shape = source[3]
+        order = source[4]
+        if prod(groups[2]) != 1 or prod(x_shape) < 2**20:
+            continue
+        left_permutation, right_permutation, *_ = layouts[consumer]
+        permutation = left_permutation if side == 0 else right_permutation
+        semantic_shape = tuple(x_shape[axis] for axis in order)
+        normal_x_strides = _contiguous_strides(x_shape)
+        normal_semantic_strides = tuple(normal_x_strides[axis] for axis in order)
+        q_shape = tuple(semantic_shape[axis] for axis in permutation)
+        q_normal_strides = tuple(normal_semantic_strides[axis] for axis in permutation)
+        if q_normal_strides == _contiguous_strides(q_shape):
+            continue
+        q_strides = _contiguous_strides(q_shape)
+        x_strides = [0] * len(x_shape)
+        for q_axis, semantic_axis in enumerate(permutation):
+            x_strides[order[semantic_axis]] = q_strides[q_axis]
+        packed = _pack_stride_layout(x_shape, tuple(x_strides))
+        if packed is None:
+            continue
+        hints[producer] = _OutputLayout(x_shape, tuple(x_strides), order, packed)
+    return tuple(hints)
 
 
 # Stable tensor IDs let each disjoint subtree run at its own frequency.
@@ -292,6 +378,7 @@ class Schedule:
     axes: tuple[tuple[int, int, int], ...] = ()
     unsliced_peak: int = 0
     work: SliceWork | None = None
+    output_layouts: tuple[_OutputLayout | None, ...] = ()
 
     @property
     def pair_calls(self) -> int:
@@ -382,8 +469,9 @@ class Schedule:
 
     def _single(self, operands: tuple[torch.Tensor, ...]) -> torch.Tensor:
         live = list(operands)
-        for (i, j), layout in zip(self.path, self.layouts, strict=True):
-            out = _pair(live[i], live[j], layout)
+        hints = self.output_layouts or (None,) * len(self.path)
+        for (i, j), layout, hint in zip(self.path, self.layouts, hints, strict=True):
+            out = _pair(live[i], live[j], layout, hint)
             live.pop(max(i, j))
             live.pop(min(i, j))
             live.append(out)
@@ -559,6 +647,11 @@ def prepare(
         cost -= (slices - 1) * sum(
             steps[out - len(shapes)].estimated_cost for _, _, out in work.shared
         )
+    output_layouts = (
+        (None,) * len(layouts)
+        if cuts
+        else _outer_output_layouts(tuple(layouts), path, len(shapes))
+    )
     return Schedule(
         path,
         tuple(layouts),
@@ -571,6 +664,7 @@ def prepare(
         axes,
         peak,
         work,
+        output_layouts,
     )
 
 

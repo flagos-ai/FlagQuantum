@@ -474,3 +474,32 @@ def test_general_hyperedge_uses_reference_planner():
         tn._pair_steps_from_dynamic_path(nodes, (0,), path)
         == plan.quality_greedy_path()
     )
+
+
+def test_outer_output_layout_targets_consumer_contiguous_order() -> None:
+    source = (
+        (0, 1, 2),
+        (0, 1, 2),
+        (1, 64 * 128, 128),
+        (64, 128, 128),
+        (2, 0, 1),
+        ((), (64, 128), (1,), (128,)),
+    )
+    consumer = (
+        (0, 1, 2),
+        (2, 1, 0),
+        (1, 1, 1),
+        (1,),
+        (0,),
+        ((), (), (), ()),
+    )
+    hints = tn._outer_output_layouts((source, consumer), ((0, 1), (0, 1)), 3)
+    assert hints[0] is not None
+    hint = hints[0]
+    assert hint.shape == (64, 128, 128)
+    assert hint.strides == (128, 128 * 64, 1)
+    physical = torch.as_strided(
+        torch.empty(64 * 128 * 128, device="meta"), hint.shape, hint.strides
+    )
+    semantic = physical.permute(hint.order)
+    assert semantic.permute(consumer[1]).is_contiguous()

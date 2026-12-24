@@ -1108,3 +1108,104 @@ def test_reused_tn_products_change_shape_and_strides(dtype):
             )
             tol = 6e-6 if dtype == torch.complex64 else 2e-12
             torch.testing.assert_close(result, expected, rtol=tol, atol=tol)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_outer_product_writes_directly_to_consumer_layout(dtype: torch.dtype) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
+        tn_matmul_outer_layout,
+    )
+    from flagquantum.simulation.tensor_network.triton.execution import (
+        _pack_stride_layout,
+    )
+
+    rows, cols = 257, 263
+    left = torch.randn(1, rows, 1, device="cuda", dtype=dtype)
+    right = torch.randn(1, 1, cols, device="cuda", dtype=dtype)
+    # Column-major physical storage lets the consumer's transpose be a
+    # contiguous view even though the producer's logical shape is row-major.
+    strides = (1, rows)
+    packed = _pack_stride_layout((rows, cols), strides)
+    assert packed is not None
+    actual = tn_matmul_outer_layout(
+        left,
+        right,
+        shape=(rows, cols),
+        strides=strides,
+        order=(0, 1),
+        packed_layout=packed,
+    )
+    assert actual is not None
+    assert actual.stride() == strides
+    consumer_view = actual.permute(1, 0)
+    assert consumer_view.is_contiguous()
+    expected = torch.bmm(left, right).squeeze(0).T
+    tolerance = 2e-5 if dtype == torch.complex64 else 2e-12
+    torch.testing.assert_close(
+        consumer_view, expected, atol=tolerance, rtol=tolerance * 10
+    )
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_large_outer_product_uses_physical_tile_plan(
+    dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm
+    from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
+        _outer_layout_tile_plan,
+        tn_matmul_outer_layout,
+    )
+    from flagquantum.simulation.tensor_network.triton.execution import (
+        _pack_stride_layout,
+    )
+
+    rows, cols = 4096, 256
+    # Logical flat-index bits 0..7 select columns. Row bits 8, 9 live at
+    # physical bits 12, 13, so a contiguous 1024-element physical block spans
+    # four complete rows and 256 columns without strided output stores.
+    logical_to_physical = (
+        *range(8),
+        12,
+        13,
+        8,
+        9,
+        *range(14, 20),
+        10,
+        11,
+    )
+    strides = tuple(
+        1 << logical_to_physical[len(logical_to_physical) - axis - 1]
+        for axis in range(20)
+    )
+    shape = (2,) * 20
+    packed = _pack_stride_layout(shape, strides)
+    assert packed is not None
+    plan = _outer_layout_tile_plan(packed, rows * cols, cols)
+    assert plan is not None
+    assert (plan.tile_rows, plan.tile_cols) == (4, 256)
+
+    left = torch.randn(1, rows, 1, device="cuda", dtype=dtype)
+    right = torch.randn(1, 1, cols, device="cuda", dtype=dtype)
+    monkeypatch.setattr(
+        complex_bmm,
+        "_narrow_outer_layout_product",
+        lambda *args, **kwargs: pytest.fail("missed physical tile path"),
+    )
+    actual = tn_matmul_outer_layout(
+        left,
+        right,
+        shape=shape,
+        strides=strides,
+        order=tuple(range(20)),
+        packed_layout=packed,
+    )
+    assert actual is not None
+    assert actual.shape == shape
+    assert actual.stride() == strides
+    expected = (left.reshape(-1)[:, None] * right.reshape(1, -1)).reshape(shape)
+    tolerance = 2e-5 if dtype == torch.complex64 else 2e-12
+    torch.testing.assert_close(actual, expected, atol=tolerance, rtol=tolerance * 10)

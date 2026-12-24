@@ -12,6 +12,42 @@ import triton.language as tl
 
 from .._precision import require_complex_operands, require_fp32_kernel
 from . import LayoutBMMRankError
+from .complex_bmm_guarded import (
+    _guarded_fp16x3_eligible,
+    _launch_guarded_fp16x3_complex64,
+)
+from .complex_bmm_guarded import (
+    _guarded_fp16x3_scratch_bytes as _guarded_fp16x3_scratch_bytes,
+)
+from .complex_bmm_outer_layout import (
+    _interleaved_layout_product,
+    _interleaved_product,
+    _layout_offset,
+    _narrow_layout_product,
+    _narrow_outer_layout_product,
+    _narrow_outer_layout_tiled_product,
+    _outer_layout_tile_plan,
+    _tall_narrow_layout_product,
+)
+from .complex_bmm_strassen import (
+    _strassen_complex64_enabled,
+    _strassen_complex128_enabled,
+)
+from .complex_bmm_strassen import (
+    _strassen_complex128_two_level_enabled as _strassen_complex128_two_level_enabled,
+)
+from .complex_bmm_strassen import (
+    _strassen_complex_product as _strassen_product,
+)
+from .complex_bmm_three_m import (
+    _launch_three_m_complex64_splitk_tile,
+    _launch_three_m_tf32x3_tile,
+    _three_m_complex64_splitk_plan,
+    _three_m_complex64_tile,
+)
+from .complex_bmm_three_m import (
+    _three_m_launch_config as _three_m_launch_config,
+)
 from .complex_bmm_tiles import (
     _complex128_layout_tile,
     _four_dot_complex128_tile,
@@ -21,7 +57,6 @@ from .complex_bmm_tiles import (
     _split_dot_blocks,
     _split_dot_product,
     _three_m_complex128_tile,
-    _three_m_complex_product,
     _wide_complex128_tile,
 )
 
@@ -82,22 +117,6 @@ def _flattened_offset(
     if len(packed_layout) > 7:
         packed_axis_7: tl.constexpr = packed_layout[7]
         offset += (remaining % (packed_axis_7 & 0xFFFFFFFF)) * (packed_axis_7 >> 32)
-    return offset
-
-
-@jit
-def _layout_offset(
-    index: tl.tensor,
-    packed_layout: tl.constexpr,
-) -> int | tl.tensor:
-    """Decode a grouped tensor position without materializing a permutation."""
-    offset = 0
-    remaining = index
-    for axis_index in tl.static_range(len(packed_layout)):
-        packed_axis = packed_layout[axis_index]
-        dimension = packed_axis & 0xFFFFFFFF
-        offset += (remaining % dimension) * (packed_axis >> 32)
-        remaining = remaining // dimension
     return offset
 
 
@@ -576,187 +595,134 @@ def _narrow_product(
     tl.store(out + 2 * index + 1, imag, valid)
 
 
-@jit(do_not_specialize=["rows", "cols", "reduction"])
-def _narrow_layout_product(
-    lhs: tl.tensor,
-    rhs: tl.tensor,
-    out: tl.tensor,
-    rows: tl.tensor,
-    cols: tl.tensor,
-    reduction: tl.tensor,
-    left_row_layout: tl.constexpr,
-    left_reduction_layout: tl.constexpr,
-    right_reduction_layout: tl.constexpr,
-    right_column_layout: tl.constexpr,
-    block: tl.constexpr,
-    fixed: tl.constexpr,
+def _launch_three_m_complex_contiguous(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    out: torch.Tensor,
+    rows: int,
+    cols: int,
+    reduction: int,
 ) -> None:
-    """Multiply a narrow product whose operands require axis permutations."""
-    index = tl.program_id(0) * block + tl.arange(0, block)
-    valid = index < rows * cols
-    row = index // cols
-    col = index % cols
-    zero_offsets = tl.zeros((block,), dtype=tl.int32)
-    row_offsets = zero_offsets + _layout_offset(row, left_row_layout)
-    col_offsets = zero_offsets + _layout_offset(col, right_column_layout)
-    real = tl.zeros((block,), lhs.dtype.element_ty)
-    imag = tl.zeros((block,), lhs.dtype.element_ty)
-    for k in tl.range(
-        fixed if fixed else reduction, loop_unroll_factor=fixed if fixed else 1
-    ):
-        left_offsets = row_offsets + _layout_offset(k, left_reduction_layout)
-        right_offsets = _layout_offset(k, right_reduction_layout) + col_offsets
-        ar = tl.load(lhs + 2 * left_offsets, valid, 0.0)
-        ai = tl.load(lhs + 2 * left_offsets + 1, valid, 0.0)
-        br = tl.load(rhs + 2 * right_offsets, valid, 0.0)
-        bi = tl.load(rhs + 2 * right_offsets + 1, valid, 0.0)
-        real += ar * br - ai * bi
-        imag += ar * bi + ai * br
-    tl.store(out + 2 * index, real, valid)
-    tl.store(out + 2 * index + 1, imag, valid)
+    tile = _three_m_complex128_tile(rows, cols, reduction, left.dtype)
+    if tile is None:
+        tile = _three_m_complex64_tile(rows, cols, reduction, left.dtype)
+    if tile is None:
+        raise RuntimeError("three-product dispatch selected an unsupported tile")
+    tm, tn, tk, num_warps, num_stages = tile
+    _launch_three_m_tile(
+        left,
+        right,
+        out,
+        rows,
+        cols,
+        reduction,
+        tm,
+        tn,
+        tk,
+        num_warps,
+        num_stages,
+    )
 
 
-@jit(do_not_specialize=["rows", "cols", "reduction"])
-def _tall_narrow_layout_product(
-    lhs: tl.tensor,
-    rhs: tl.tensor,
-    out: tl.tensor,
-    rows: tl.tensor,
-    cols: tl.tensor,
-    reduction: tl.tensor,
-    left_row_layout: tl.constexpr,
-    left_reduction_layout: tl.constexpr,
-    right_reduction_layout: tl.constexpr,
-    right_column_layout: tl.constexpr,
-    tm: tl.constexpr,
-    tk: tl.constexpr,
+def _launch_three_m_tile(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    out: torch.Tensor,
+    rows: int,
+    cols: int,
+    reduction: int,
+    tm: int,
+    tn: int,
+    tk: int,
+    num_warps: int,
+    num_stages: int,
 ) -> None:
-    """Contract a tall GEMV-like product without padded dot tiles."""
-    row = tl.program_id(0) * tm + tl.arange(0, tm)
-    col = tl.program_id(1)
-    row_offsets = _layout_offset(row, left_row_layout)
-    col_offset = _layout_offset(col, right_column_layout)
-    k = tl.arange(0, tk)
-    real = tl.zeros((tk, tm), lhs.dtype.element_ty)
-    imag = tl.zeros((tk, tm), lhs.dtype.element_ty)
-    for step in range(tl.cdiv(reduction, tk)):
-        k_indices = step * tk + k
-        left_k = _layout_offset(k_indices, left_reduction_layout)
-        right_k = _layout_offset(k_indices, right_reduction_layout) + col_offset
-        left_offsets = left_k[:, None] + row_offsets[None, :]
-        k_valid = k_indices < reduction
-        ar = tl.load(
-            lhs + 2 * left_offsets,
-            mask=k_valid[:, None],
-            other=0.0,
+    tile = (tm, tn, tk, num_warps, num_stages)
+    split_plan = _three_m_complex64_splitk_plan(rows, cols, reduction, left.dtype)
+    if split_plan is not None:
+        split_tile, split_k = split_plan
+        split_tm, split_tn, split_tk, split_warps, split_stages = split_tile
+        _launch_three_m_complex64_splitk_tile(
+            left,
+            right,
+            out,
+            rows,
+            cols,
+            reduction,
+            split_tm,
+            split_tn,
+            split_tk,
+            split_warps,
+            split_stages,
+            split_k,
         )
-        ai = tl.load(
-            lhs + 2 * left_offsets + 1,
-            mask=k_valid[:, None],
-            other=0.0,
-        )
-        br = tl.load(rhs + 2 * right_k, mask=k_valid, other=0.0)
-        bi = tl.load(rhs + 2 * right_k + 1, mask=k_valid, other=0.0)
-        real += ar * br[:, None] - ai * bi[:, None]
-        imag += ar * bi[:, None] + ai * br[:, None]
-    real = tl.sum(real, axis=0)
-    imag = tl.sum(imag, axis=0)
-    output_offsets = row * cols + col
-    valid = row < rows
-    tl.store(out + 2 * output_offsets, real, mask=valid)
-    tl.store(out + 2 * output_offsets + 1, imag, mask=valid)
+        return
+    if _guarded_fp16x3_eligible(left, right, out, rows, cols, reduction, tile):
+        _launch_guarded_fp16x3_complex64(left, right, out, rows, cols, reduction)
+        return
+    _launch_three_m_tf32x3_tile(
+        left,
+        right,
+        out,
+        rows,
+        cols,
+        reduction,
+        tm,
+        tn,
+        tk,
+        num_warps,
+        num_stages,
+    )
 
 
-@jit(do_not_specialize=["rows", "cols", "reduction", "sa", "sk", "tk", "tb"])
-def _interleaved_product(
-    a: tl.tensor,
-    b: tl.tensor,
-    out: tl.tensor,
-    rows: tl.tensor,
-    cols: tl.tensor,
-    reduction: tl.tensor,
-    sa: tl.tensor,
-    sk: tl.tensor,
-    tk: tl.tensor,
-    tb: tl.tensor,
-    fixed: tl.constexpr,
-    layout: tl.constexpr,
-    tm: tl.constexpr,
-    tn: tl.constexpr,
-) -> None:
-    # For bandwidth-bound large products keep static address arithmetic.
-    if len(layout) > 0:
-        cols = layout[0]
-        sa = layout[1]
-        sk = layout[2]
-        tk = layout[3]
-        tb = layout[4]
-    # Caller requires complete tiles. Each program writes contiguous float
-    # pairs rather than two independent stride-two real and imaginary stores.
-    pid = tl.program_id(0)
-    m = pid // (cols // tn) * tm + tl.arange(0, tm)
-    start = pid % (cols // tn) * tn
-    n = start + tl.arange(0, tn)
-    real = tl.zeros((tm, tn), a.dtype.element_ty)
-    imag = tl.zeros((tm, tn), a.dtype.element_ty)
-    for i in tl.range(
-        fixed if fixed else reduction, loop_unroll_factor=fixed if fixed else 1
-    ):
-        ar = tl.load(a + 2 * (m * sa + i * sk))
-        ai = tl.load(a + 2 * (m * sa + i * sk) + 1)
-        br = tl.load(b + 2 * (i * tk + n * tb))
-        bi = tl.load(b + 2 * (i * tk + n * tb) + 1)
-        real += ar[:, None] * br[None, :] - ai[:, None] * bi[None, :]
-        imag += ar[:, None] * bi[None, :] + ai[:, None] * br[None, :]
-    idx = m[:, None] * (2 * cols) + (start * 2 + tl.arange(0, 2 * tn))[None, :]
-    tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))
-
-
-@jit
-def _interleaved_layout_product(
-    a: tl.tensor,
-    b: tl.tensor,
-    out: tl.tensor,
-    cols: tl.tensor,
-    reduction: tl.tensor,
-    left_row_layout: tl.constexpr,
-    left_reduction_layout: tl.constexpr,
-    right_reduction_layout: tl.constexpr,
-    right_column_layout: tl.constexpr,
-    fixed: tl.constexpr,
-    tm: tl.constexpr,
-    tn: tl.constexpr,
-) -> None:
-    """Contract a wide short product directly from grouped strided operands."""
-    pid = tl.program_id(0)
-    m = pid // (cols // tn) * tm + tl.arange(0, tm)
-    start = pid % (cols // tn) * tn
-    n = start + tl.arange(0, tn)
-    m_offsets = _layout_offset(m, left_row_layout)
-    n_offsets = _layout_offset(n, right_column_layout)
-    real = tl.zeros((tm, tn), a.dtype.element_ty)
-    imag = tl.zeros((tm, tn), a.dtype.element_ty)
-    for i in tl.range(
-        fixed if fixed else reduction, loop_unroll_factor=fixed if fixed else 1
-    ):
-        left_k = _layout_offset(i, left_reduction_layout)
-        right_k = _layout_offset(i, right_reduction_layout)
-        left_offsets = m_offsets[:, None] + left_k
-        right_offsets = right_k + n_offsets[None, :]
-        ar = tl.load(a + 2 * left_offsets)
-        ai = tl.load(a + 2 * left_offsets + 1)
-        br = tl.load(b + 2 * right_offsets)
-        bi = tl.load(b + 2 * right_offsets + 1)
-        real += ar * br - ai * bi
-        imag += ar * bi + ai * br
-    idx = m[:, None] * (2 * cols) + (start * 2 + tl.arange(0, 2 * tn))[None, :]
-    tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))
+def _strassen_complex_product(
+    left: torch.Tensor,
+    right: torch.Tensor,
+) -> torch.Tensor:
+    """Evaluate one level of Strassen around the fused 3M kernel."""
+    return _strassen_product(left, right, _launch_three_m_complex_contiguous)
 
 
 def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     """Specialize inference pairs while retaining BMM autograd."""
     batch, rows, k = left.shape
     cols = right.shape[2]
+    if (
+        batch == 1
+        and right.shape[:2] == (1, k)
+        and not (left.requires_grad or right.requires_grad)
+        and not (left.is_conj() or left.is_neg() or right.is_conj() or right.is_neg())
+        and left.is_cuda
+        and left.device == right.device
+        and left.is_contiguous()
+        and right.is_contiguous()
+        and left.dtype == right.dtype
+        and (
+            _strassen_complex128_enabled(
+                batch,
+                rows,
+                cols,
+                k,
+                left.dtype,
+                torch.get_device_module(left.device)
+                .get_device_properties(left.device)
+                .total_memory,
+            )
+            or _strassen_complex64_enabled(
+                batch,
+                rows,
+                cols,
+                k,
+                left.dtype,
+                torch.get_device_module(left.device)
+                .get_device_properties(left.device)
+                .total_memory,
+            )
+        )
+        and max(left.untyped_storage().nbytes(), right.untyped_storage().nbytes())
+        <= 2**33
+    ):
+        return _strassen_complex_product(left, right)
     # Keep 256 outputs per block on four-wide products, and use square
     # tiles for the wider reductions to limit register pressure.
     tile = min(rows, cols, 32)
@@ -767,9 +733,21 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         and cols % tn == 0
         and k in (4, 8, 16, 32)
     )
-    three_m_tile = (
-        _three_m_complex128_tile(rows, cols, k, left.dtype)
-        if left.is_contiguous() and right.is_contiguous() and left.dtype == right.dtype
+    three_m_tile = None
+    if left.is_contiguous() and right.is_contiguous() and left.dtype == right.dtype:
+        if left.dtype == torch.complex128:
+            three_m_tile = _three_m_complex128_tile(rows, cols, k, left.dtype)
+        elif left.dtype == torch.complex64:
+            three_m_tile = _three_m_complex64_tile(rows, cols, k, left.dtype)
+    splitk_plan = (
+        _three_m_complex64_splitk_plan(rows, cols, k, left.dtype)
+        if batch == 1
+        and right.shape[:2] == (1, k)
+        and left.is_contiguous()
+        and right.is_contiguous()
+        and left.dtype == right.dtype == torch.complex64
+        and not (left.requires_grad or right.requires_grad)
+        and not (left.is_conj() or left.is_neg() or right.is_conj() or right.is_neg())
         else None
     )
     four_dot_tile = (
@@ -793,6 +771,7 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     packed = (
         three_m_tile is not None
         or four_dot_tile is not None
+        or splitk_plan is not None
         or (
             packed_tile is not None
             and outputs >= (4096 if left.dtype == torch.complex128 else 2**18)
@@ -831,21 +810,39 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         <= 2**33
     ):
         out = torch.empty((1, rows, cols), dtype=left.dtype, device=left.device)
+        if splitk_plan is not None and three_m_tile is None:
+            split_tile, split_k = splitk_plan
+            tm, tn, tk, num_warps, num_stages = split_tile
+            _launch_three_m_complex64_splitk_tile(
+                left,
+                right,
+                out,
+                rows,
+                cols,
+                k,
+                tm,
+                tn,
+                tk,
+                num_warps,
+                num_stages,
+                split_k,
+            )
+            return out
         if packed:
             if three_m_tile is not None:
                 tm, tn, tk, num_warps, num_stages = three_m_tile
-                _three_m_complex_product[(outputs // (tm * tn),)](
-                    torch.view_as_real(left),
-                    torch.view_as_real(right),
-                    torch.view_as_real(out),
+                _launch_three_m_tile(
+                    left,
+                    right,
+                    out,
                     rows,
                     cols,
                     k,
                     tm,
                     tn,
                     tk,
-                    num_warps=num_warps,
-                    num_stages=num_stages,
+                    num_warps,
+                    num_stages,
                 )
                 return out
             if four_dot_tile is not None:
@@ -1121,6 +1118,79 @@ def tn_matmul_layout(
             num_warps=2 if tm * tn >= 1024 else 1,
         )
     return out.reshape(output_shape).permute(output_order)
+
+
+def tn_matmul_outer_layout(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    *,
+    shape: tuple[int, ...],
+    strides: tuple[int, ...],
+    order: tuple[int, ...],
+    packed_layout: tuple[int, ...],
+) -> torch.Tensor | None:
+    """Contract an outer product into a preselected physical layout."""
+    if (
+        left.dtype not in (torch.complex64, torch.complex128)
+        or left.dtype != right.dtype
+        or not left.is_cuda
+        or not right.is_cuda
+        or left.device != right.device
+        or len(shape) != len(strides)
+    ):
+        return None
+    batch, rows, reduction = left.shape
+    right_batch, right_reduction, cols = right.shape
+    if (
+        batch != 1
+        or right_batch != 1
+        or reduction != 1
+        or right_reduction != 1
+        or rows * cols != prod(shape)
+    ):
+        return None
+    storage = torch.empty(rows * cols, dtype=left.dtype, device=left.device)
+    out = torch.as_strided(storage, shape, strides).permute(order)
+    tile_plan = (
+        _outer_layout_tile_plan(packed_layout, rows * cols, cols)
+        if rows * cols >= 2**20
+        else None
+    )
+    if tile_plan is None:
+        _narrow_outer_layout_product[(triton.cdiv(rows * cols, 256),)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(storage),
+            cols,
+            left.stride(1),
+            right.stride(2),
+            rows * cols,
+            packed_layout,
+            256,
+            num_warps=8,
+            num_stages=1,
+        )
+    else:
+        tile_outputs = tile_plan.tile_rows * tile_plan.tile_cols
+        _narrow_outer_layout_tiled_product[(rows * cols // tile_outputs,)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(storage),
+            cols,
+            left.stride(1),
+            right.stride(2),
+            rows * cols,
+            tile_plan.inverse_layout,
+            tile_plan.row_logical_layout,
+            tile_plan.col_logical_layout,
+            tile_plan.row_physical_layout,
+            tile_plan.col_physical_layout,
+            tile_plan.tile_rows,
+            tile_plan.tile_cols,
+            num_warps=8,
+            num_stages=1,
+        )
+    return out
 
 
 def matmul_layout(
