@@ -4269,7 +4269,7 @@ jobs:
           token: ${{ github.token }}
       - name: Verify notebook prerequisites
         run: |
-          python -m ipykernel install --user --name python3
+          python -m ipykernel install --sys-prefix --name python3
       - name: Diagnose complete distillation arithmetic before parallel references
         if: matrix.shard == 3
         run: python -m pytest tests/unit/test_fifteen_to_one_file.py -q --tb=long --maxfail=1
@@ -4440,7 +4440,7 @@ jobs:
       - name: Verify Graphviz and notebook prerequisites
         run: |
           dot -V
-          python -m ipykernel install --user --name python3
+          python -m ipykernel install --sys-prefix --name python3
       - uses: actions/download-artifact@v8.0.2
         timeout-minutes: 6
         with:
