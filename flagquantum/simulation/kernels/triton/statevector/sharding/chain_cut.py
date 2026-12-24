@@ -535,8 +535,8 @@ def write_product(
                 fp64=fp64,
                 # complex128 stores twice as many bytes per output element as
                 # complex64. A full CTA keeps the rank-local write saturated;
-                # the packed complex64 path remains tuned for one warp.
-                num_warps=16 if fp64 else 1,
+                # complex64 needs enough warps to cover the packed stores.
+                num_warps=16 if fp64 else 4,
             )
             return
         _write_short[grid](
