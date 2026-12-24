@@ -52,9 +52,9 @@ class LayerCache:
     cut_replays: int = 0
     # Counts belong to the captured graph, never to an output shard.
     cut_accounting: tuple[CUDAGraphReplay | None, int, int] | None = None
-    cut_origin: tuple[CUDAGraphReplay, torch.Tensor, CUDAStream, CUDAEvent] | None = (
-        None
-    )
+    cut_origin: (
+        tuple[CUDAGraphReplay, torch.Tensor, int, CUDAStream, CUDAEvent] | None
+    ) = None
     factor_graph: CUDAGraphReplay | None = None
     factor_output: torch.Tensor | None = None
     cut_writer_graph: CUDAGraphReplay | None = None
