@@ -5,6 +5,7 @@ pytest.importorskip("triton")
 
 from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
     _complex128_layout_tile,
+    _complex64_layout_tile,
     _four_dot_complex128_tile,
     _guarded_fp16x3_eligible,
     _guarded_fp16x3_scratch_bytes,
@@ -54,6 +55,21 @@ def test_complex128_layout_tile_uses_measured_fp64_dispatch() -> None:
     assert (
         _complex128_layout_tile(16, 2**24 - 1, 16, torch.complex128, scattered) is None
     )
+
+
+def test_complex64_layout_tile_uses_measured_strip_dispatch() -> None:
+    assert _complex64_layout_tile(8, 2**17, 8, torch.complex64) == (8, 32, 1)
+    assert _complex64_layout_tile(2**17, 8, 8, torch.complex64) == (64, 4, 1)
+    assert _complex64_layout_tile(16, 2**16, 16, torch.complex64) == (8, 64, 1)
+    assert _complex64_layout_tile(2**16, 16, 16, torch.complex64) == (64, 8, 1)
+    # FP64 keeps its dedicated dispatch, and shapes without measured strip
+    # evidence fall back to the existing square-tile selection.
+    assert _complex64_layout_tile(8, 2**17, 8, torch.complex128) is None
+    assert _complex64_layout_tile(2**18, 4, 4, torch.complex64) is None
+    assert _complex64_layout_tile(4, 2**18, 4, torch.complex64) is None
+    assert _complex64_layout_tile(8, 2**15, 8, torch.complex64) is None
+    assert _complex64_layout_tile(8, 2**17, 4, torch.complex64) is None
+    assert _complex64_layout_tile(2**16 + 1, 16, 16, torch.complex64) is None
 
 
 def test_split_dot_blocks_follow_measured_narrow_output_limits() -> None:

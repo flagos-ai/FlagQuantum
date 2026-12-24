@@ -543,3 +543,33 @@ def _complex128_layout_tile(
     if reduction == 8 and rows == 8 and columns % 64 == 0:
         return 8, 64, 1
     return None
+
+
+def _complex64_layout_tile(
+    rows: int,
+    columns: int,
+    reduction: int,
+    dtype: torch.dtype,
+) -> tuple[int, int, int] | None:
+    """Select measured FP32 tiles for large strip-shaped direct-layout products.
+
+    Square 8x8 and 16x16 tiles under-utilize the memory pipeline when one
+    output dimension is only one or two groups wide and the other is huge.
+    The measured single-warp tiles below stretch along the long output axis
+    while keeping enough programs to occupy the GPU.
+    """
+    if dtype != torch.complex64 or rows * columns < 2**18:
+        return None
+    if reduction not in (8, 16) or reduction != min(rows, columns):
+        return None
+    if rows >= columns:
+        if columns == 8 and rows >= 2**16 and rows % 64 == 0:
+            return 64, 4, 1
+        if columns == 16 and rows >= 2**16 and rows % 64 == 0:
+            return 64, 8, 1
+    else:
+        if rows == 8 and columns >= 2**16 and columns % 32 == 0:
+            return 8, 32, 1
+        if rows == 16 and columns >= 2**16 and columns % 64 == 0:
+            return 8, 64, 1
+    return None
