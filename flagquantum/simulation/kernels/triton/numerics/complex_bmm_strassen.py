@@ -319,11 +319,11 @@ def _strassen_two_level_prepare_complex128(
 @jit
 def _strassen_load_four_products(
     m_all: tl.tensor,
-    base,
+    base: tl.constexpr,
     dest: tl.tensor,
     mask: tl.tensor,
     inner: tl.constexpr,
-):
+) -> tuple[tl.tensor, tl.tensor, tl.tensor, tl.tensor]:
     """Combine seven inner products into the four quadrants of one block."""
     plane: tl.constexpr = 2 * inner * inner
     m0 = tl.load(m_all + base + 0 * plane + dest, mask=mask[:, None], other=0.0)
@@ -674,7 +674,7 @@ def _strassen_two_level_complex_product(
             num_warps=4,
         )
 
-    prepared: list[list[torch.Tensor]] = []
+    prepared: list[list[list[torch.Tensor]]] = []
     for side, operand in enumerate((left, right)):
         u = [u_out[side][index] for index in range(35)]
         tl = [tlbr_out[side][index] for index in range(10)]
