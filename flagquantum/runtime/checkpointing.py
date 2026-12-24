@@ -658,12 +658,8 @@ def save_training_checkpoint(
     step: int = 0,
 ) -> Path:
     if not isinstance(module, torch.nn.Module):
-        raise TypeError(
-            "save_training_checkpoint() module must be a torch.nn.Module"
-        )
-    if optimizer is not None and not isinstance(
-        optimizer, torch.optim.Optimizer
-    ):
+        raise TypeError("save_training_checkpoint() module must be a torch.nn.Module")
+    if optimizer is not None and not isinstance(optimizer, torch.optim.Optimizer):
         raise TypeError(
             "save_training_checkpoint() optimizer must be a "
             "torch.optim.Optimizer or None"
@@ -940,9 +936,7 @@ def load_training_checkpoint(
 ) -> TrainingCheckpointRestore:
     if not isinstance(module, torch.nn.Module):
         raise TypeError("load_training_checkpoint() module must be a torch.nn.Module")
-    if optimizer is not None and not isinstance(
-        optimizer, torch.optim.Optimizer
-    ):
+    if optimizer is not None and not isinstance(optimizer, torch.optim.Optimizer):
         raise TypeError(
             "load_training_checkpoint() optimizer must be a "
             "torch.optim.Optimizer or None"

@@ -272,9 +272,7 @@ def _validate_module_inputs(inputs: Any) -> None:
         raise TypeError("fq.Module inputs must be a torch.Tensor or None")
 
 
-def _validate_module_parameters(
-    parameters: Any, *, allow_none: bool = True
-) -> None:
+def _validate_module_parameters(parameters: Any, *, allow_none: bool = True) -> None:
     if parameters is None:
         if allow_none:
             return

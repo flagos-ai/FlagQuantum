@@ -265,9 +265,7 @@ def _training_update(
     finally:
         module._builder_bindings.clear()
     selected = tuple(tensors[index] for index in program.gradient_indices)
-    _training_backward(
-        selected, tuple(gradient.detach() for gradient in gradients)
-    )
+    _training_backward(selected, tuple(gradient.detach() for gradient in gradients))
     optimizer_reason = _optimizer_exclusion(optimizer)
     if program.optimizer_call is not None and not optimizer_reason:
         _training_optimizer_step(program.optimizer_call)
@@ -362,9 +360,7 @@ def _validate_training_request(
         and not callable(inputs)
         and not isinstance(inputs, torch.Tensor)
     ):
-        raise TypeError(
-            "fq.train() inputs must be a torch.Tensor, a callable, or None"
-        )
+        raise TypeError("fq.train() inputs must be a torch.Tensor, a callable, or None")
 
 
 def train(
