@@ -18,6 +18,18 @@ DEFAULT_ROTATION_WRITE_WEIGHT = 2
 MIN_ROTATION_PEAK_ELEMENTS = 1 << 10
 
 
+@lru_cache(maxsize=16)
+def _powers_of_two(max_bits: int) -> tuple[int, ...]:
+    """Return a shared lookup table of element counts for small bit widths."""
+    return tuple(1 << index for index in range(max_bits + 1))
+
+
+@lru_cache(maxsize=16)
+def _below_powers(max_index: int) -> tuple[int, ...]:
+    """Return masks selecting every node ID below a given index."""
+    return tuple((1 << index) - 1 for index in range(max_index + 1))
+
+
 class _TreeNode:
     __slots__ = ("mask", "left", "right", "leaf")
 
@@ -103,65 +115,102 @@ def _refine_masks(
     write_weight: int = DEFAULT_ROTATION_WRITE_WEIGHT,
 ) -> tuple[Path, bool]:
     """Refine already validated binary masks while preserving their peak."""
+    refined, changed, _ = _refine_masks_with_cost(
+        masks, path, original, write_weight
+    )
+    return refined, changed
+
+
+def _refine_masks_with_cost(
+    masks: tuple[int, ...],
+    path: Path,
+    original: tuple[int, int, int] | None = None,
+    write_weight: int = DEFAULT_ROTATION_WRITE_WEIGHT,
+) -> tuple[Path, bool, tuple[int, int, int]]:
+    """Refine binary masks and return the exact metrics of the selected path."""
     if original is None:
         original = _path_cost(masks, path)
-    refined = _refine_cached(masks, path, int(write_weight))
-    if _safe_improvement(masks, path, refined, original):
-        return refined, refined != path
+    refined, cost = _refine_cached(
+        masks, path, int(write_weight), with_cost=True
+    )
+    if (
+        refined != path
+        and cost[2] <= original[2]
+        and cost[1] <= original[1]
+    ):
+        return refined, True, cost
 
     # A write-heavier candidate is never adopted. Retry a few more
     # write-sensitive Pareto weights before giving up on refinement.
     if int(write_weight) == DEFAULT_ROTATION_WRITE_WEIGHT:
         for fallback in (4, 8):
-            refined = _refine_cached(masks, path, fallback)
-            products, writes, peak = _path_cost(masks, refined)
+            refined, cost = _refine_cached(
+                masks, path, fallback, with_cost=True
+            )
+            products, writes, peak = cost
             if (
                 refined != path
                 and peak <= original[2]
                 and writes <= original[1]
                 and products <= original[0]
             ):
-                return refined, True
-    return path, False
+                return refined, True, cost
+    return path, False, original
 
 
 @lru_cache(maxsize=64)
-def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Path:
+def _refine_cached(
+    masks: tuple[int, ...],
+    path: Path,
+    write_weight: int,
+    *,
+    with_cost: bool = False,
+) -> Path | tuple[Path, tuple[int, int, int]]:
     """Cache only immutable topology and pair indices, never tensors or plans."""
-    node_masks = list(masks)
+    n = len(masks)
+    node_count = n + len(path)
     max_bits = max((mask.bit_length() for mask in masks), default=0)
-    powers = [1 << index for index in range(max_bits + 1)]
-    node_sizes = [powers[mask.bit_count()] for mask in masks]
-    node_costs = [0] * len(masks)
-    left_child = [-1] * len(masks)
-    right_child = [-1] * len(masks)
-    node_parent = [-1] * len(masks)
+    max_index = max(max_bits, node_count - 1)
+    powers = _powers_of_two(max_index)
+    node_bits = powers[:node_count]
+    below = _below_powers(node_count - 1)
+    node_masks = list(masks) + [0] * (node_count - n)
+    node_sizes = [powers[mask.bit_count()] for mask in masks] + [0] * (
+        node_count - n
+    )
+    node_costs = [0] * node_count
+    left_child = [-1] * node_count
+    right_child = [-1] * node_count
+    node_parent = [-1] * node_count
     # Every node is visited during the first pass. Later passes traverse only
     # the ancestors and replacement subtrees marked by the preceding pass.
-    pending_token = [1] * len(masks)
-    dirty = [True] * len(masks)
-    live = list(range(len(masks)))
+    pending_token = [1] * node_count
+    dirty = [True] * node_count
+    live = list(range(n))
+    next_node = n
     original_products = original_writes = 0
     peak_limit = 1
     for left_index, right_index in path:
         left = live[left_index]
         right = live[right_index]
-        merged = len(node_masks)
+        merged = next_node
+        next_node += 1
         merged_mask = node_masks[left] ^ node_masks[right]
         merged_size = powers[merged_mask.bit_count()]
         merged_cost = powers[(node_masks[left] | node_masks[right]).bit_count()]
-        node_masks.append(merged_mask)
-        node_sizes.append(merged_size)
-        node_costs.append(merged_cost)
-        left_child.append(left)
-        right_child.append(right)
-        node_parent.append(-1)
-        pending_token.append(1)
-        dirty.append(True)
+        node_masks[merged] = merged_mask
+        node_sizes[merged] = merged_size
+        node_costs[merged] = merged_cost
+        left_child[merged] = left
+        right_child[merged] = right
         node_parent[left] = merged
         node_parent[right] = merged
-        live.pop(max(left_index, right_index))
-        live.pop(min(left_index, right_index))
+        if left_index < right_index:
+            live.pop(right_index)
+            live.pop(left_index)
+        else:
+            live.pop(left_index)
+            live.pop(right_index)
         live.append(merged)
         original_products += merged_cost
         original_writes += merged_size
@@ -216,27 +265,52 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
             best: tuple[int, ...] | None = None
             if x_left >= 0:
                 x_right = right_child[x]
-                for u, v, third in (
-                    (x_left, y, x_right),
-                    (x_right, y, x_left),
-                ):
-                    first_mask = node_masks[u] ^ node_masks[v]
-                    first_size = powers[first_mask.bit_count()]
-                    if first_size > peak_limit:
-                        continue
-                    first_cost = powers[(node_masks[u] | node_masks[v]).bit_count()]
+                mx_left = node_masks[x_left]
+                mx_right = node_masks[x_right]
+                my = node_masks[y]
+                first_mask = mx_left ^ my
+                first_size = powers[first_mask.bit_count()]
+                if first_size <= peak_limit:
+                    first_cost = powers[(mx_left | my).bit_count()]
                     new_parent_cost = powers[
-                        (first_mask | node_masks[third]).bit_count()
+                        (first_mask | mx_right).bit_count()
                     ]
-                    delta = new_parent_cost - parent_cost + first_cost - x_root_cost
+                    delta = (
+                        new_parent_cost - parent_cost + first_cost - x_root_cost
+                    )
                     delta_writes = first_size - x_size
                     objective_delta = delta + write_weight * delta_writes
                     if objective_delta < best_delta:
                         best_delta = objective_delta
                         best = (
-                            u,
-                            v,
-                            third,
+                            x_left,
+                            y,
+                            x_right,
+                            first_mask,
+                            first_size,
+                            first_cost,
+                            new_parent_cost,
+                            delta,
+                            delta_writes,
+                        )
+                first_mask = mx_right ^ my
+                first_size = powers[first_mask.bit_count()]
+                if first_size <= peak_limit:
+                    first_cost = powers[(mx_right | my).bit_count()]
+                    new_parent_cost = powers[
+                        (first_mask | mx_left).bit_count()
+                    ]
+                    delta = (
+                        new_parent_cost - parent_cost + first_cost - x_root_cost
+                    )
+                    delta_writes = first_size - x_size
+                    objective_delta = delta + write_weight * delta_writes
+                    if objective_delta < best_delta:
+                        best_delta = objective_delta
+                        best = (
+                            x_right,
+                            y,
+                            x_left,
                             first_mask,
                             first_size,
                             first_cost,
@@ -246,27 +320,52 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
                         )
             if y_left >= 0:
                 y_right = right_child[y]
-                for u, v, third in (
-                    (x, y_left, y_right),
-                    (x, y_right, y_left),
-                ):
-                    first_mask = node_masks[u] ^ node_masks[v]
-                    first_size = powers[first_mask.bit_count()]
-                    if first_size > peak_limit:
-                        continue
-                    first_cost = powers[(node_masks[u] | node_masks[v]).bit_count()]
+                my_left = node_masks[y_left]
+                my_right = node_masks[y_right]
+                mx = node_masks[x]
+                first_mask = mx ^ my_left
+                first_size = powers[first_mask.bit_count()]
+                if first_size <= peak_limit:
+                    first_cost = powers[(mx | my_left).bit_count()]
                     new_parent_cost = powers[
-                        (first_mask | node_masks[third]).bit_count()
+                        (first_mask | my_right).bit_count()
                     ]
-                    delta = new_parent_cost - parent_cost + first_cost - y_root_cost
+                    delta = (
+                        new_parent_cost - parent_cost + first_cost - y_root_cost
+                    )
                     delta_writes = first_size - y_size
                     objective_delta = delta + write_weight * delta_writes
                     if objective_delta < best_delta:
                         best_delta = objective_delta
                         best = (
-                            u,
-                            v,
-                            third,
+                            x,
+                            y_left,
+                            y_right,
+                            first_mask,
+                            first_size,
+                            first_cost,
+                            new_parent_cost,
+                            delta,
+                            delta_writes,
+                        )
+                first_mask = mx ^ my_right
+                first_size = powers[first_mask.bit_count()]
+                if first_size <= peak_limit:
+                    first_cost = powers[(mx | my_right).bit_count()]
+                    new_parent_cost = powers[
+                        (first_mask | my_left).bit_count()
+                    ]
+                    delta = (
+                        new_parent_cost - parent_cost + first_cost - y_root_cost
+                    )
+                    delta_writes = first_size - y_size
+                    objective_delta = delta + write_weight * delta_writes
+                    if objective_delta < best_delta:
+                        best_delta = objective_delta
+                        best = (
+                            x,
+                            y_right,
+                            y_left,
                             first_mask,
                             first_size,
                             first_cost,
@@ -322,6 +421,8 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
     if products + write_weight * writes >= (
         original_products + write_weight * original_writes
     ):
+        if with_cost:
+            return path, (original_products, original_writes, peak_limit)
         return path
 
     # Replay the optimized tree as dynamic live-list positions.
@@ -329,20 +430,26 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
     values: list[int] = []
     live_tokens = (1 << len(masks)) - 1
     next_token = len(masks)
+    final_products = final_writes = final_peak = 0
     stack = [root]
     while stack:
         node = stack.pop()
         if node < 0:
             node = ~node
+            final_products += node_costs[node]
+            size = node_sizes[node]
+            final_writes += size
+            if size > final_peak:
+                final_peak = size
             right = values.pop()
             left = values.pop()
-            left_index = (live_tokens & ((1 << left) - 1)).bit_count()
-            right_index = (live_tokens & ((1 << right) - 1)).bit_count()
+            left_index = (live_tokens & below[left]).bit_count()
+            right_index = (live_tokens & below[right]).bit_count()
             if right_index < left_index:
                 left_index, right_index = right_index, left_index
             result.append((left_index, right_index))
-            live_tokens &= ~((1 << left) | (1 << right))
-            live_tokens |= 1 << next_token
+            live_tokens &= ~(node_bits[left] | node_bits[right])
+            live_tokens |= node_bits[next_token]
             values.append(next_token)
             next_token += 1
             continue
@@ -353,6 +460,8 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
         stack.append(~node)
         stack.append(right_child[node])
         stack.append(left)
+    if with_cost:
+        return tuple(result), (final_products, final_writes, final_peak)
     return tuple(result)
 
 

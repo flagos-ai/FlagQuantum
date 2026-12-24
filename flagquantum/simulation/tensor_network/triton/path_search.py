@@ -16,6 +16,7 @@ from .tree_refine import (
     _binary_masks,
     _path_cost,
     _refine_masks,
+    _refine_masks_with_cost,
 )
 
 Path = tuple[tuple[int, int], ...]
@@ -30,6 +31,8 @@ BINARY_SEARCH_POOL_SIZE = 4
 # the strongest estimates need the more expensive exact suffix DP.
 BINARY_SEARCH_SUFFIX_CANDIDATES = 4
 MIN_BINARY_SEARCH_PEAK_ELEMENTS = 1 << 16
+_DEFAULT_PATH_COST = _path_cost
+_DEFAULT_REFINE_MASKS = _refine_masks
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,6 +43,9 @@ class _BinarySearchState:
     owner1: tuple[int, ...]
     sizes: tuple[int, ...]
     heap: tuple[HeapEntry, ...]
+    node_bits: tuple[int, ...]
+    below: tuple[int, ...]
+    powers: tuple[int, ...]
 
 
 def search_binary_path(
@@ -82,18 +88,35 @@ def _search_cached(
     suffix_candidates: list[tuple[tuple[int, int, int, int], int, Path]] = []
 
     for seed in range(BINARY_SEARCH_TRIALS):
-        raw = _randomized_binary_path(
-            masks,
-            seed=seed,
-            pool_size=BINARY_SEARCH_POOL_SIZE,
-            initial_state=initial_state,
-        )
-        raw_cost = _path_cost(masks, raw)
+        if _randomized_binary_path is _DEFAULT_RANDOMIZED_BINARY_PATH:
+            raw, raw_cost = _randomized_binary_path_with_cost(
+                masks,
+                seed=seed,
+                pool_size=BINARY_SEARCH_POOL_SIZE,
+                initial_state=initial_state,
+            )
+        else:
+            raw = _randomized_binary_path(
+                masks,
+                seed=seed,
+                pool_size=BINARY_SEARCH_POOL_SIZE,
+                initial_state=initial_state,
+            )
+            raw_cost = _path_cost(masks, raw)
         if raw_cost[2] >= MIN_ROTATION_PEAK_ELEMENTS:
-            refined, _ = _refine_masks(masks, raw, raw_cost)
+            if (
+                _refine_masks is _DEFAULT_REFINE_MASKS
+                and _path_cost is _DEFAULT_PATH_COST
+            ):
+                refined, _, refined_cost = _refine_masks_with_cost(
+                    masks, raw, raw_cost
+                )
+            else:
+                refined, _ = _refine_masks(masks, raw, raw_cost)
+                refined_cost = _path_cost(masks, refined)
         else:
             refined = raw
-        refined_cost = _path_cost(masks, refined)
+            refined_cost = raw_cost
         suffix_candidates.append((_search_rank(refined_cost), seed, raw))
 
         if refined not in seen:
@@ -114,13 +137,20 @@ def _search_cached(
         tail, _ = _select_search_masks(masks, raw)
         tail_cost = _path_cost(masks, tail)
         if tail_cost[2] >= MIN_ROTATION_PEAK_ELEMENTS:
-            refined, _ = _refine_masks(masks, tail, tail_cost)
+            if (
+                _refine_masks is _DEFAULT_REFINE_MASKS
+                and _path_cost is _DEFAULT_PATH_COST
+            ):
+                refined, _, cost = _refine_masks_with_cost(masks, tail, tail_cost)
+            else:
+                refined, _ = _refine_masks(masks, tail, tail_cost)
+                cost = _path_cost(masks, refined)
         else:
             refined = tail
+            cost = tail_cost
         if refined in seen:
             continue
         seen.add(refined)
-        cost = _path_cost(masks, refined)
         if (
             cost[2] > incumbent_cost[2]
             or cost[0] > incumbent_cost[0]
@@ -192,11 +222,18 @@ def _prepare_binary_search(masks: tuple[int, ...]) -> _BinarySearchState:
             left, right = sorted((new_id, other))
             heapq.heappush(heap, (-common, output, union, left, right))
 
+    powers = tuple(
+        1 << index for index in range(max(max_bits, 2 * n - 1) + 1)
+    )
+    node_bits = powers[: 2 * n - 1]
     return _BinarySearchState(
         tuple(owner0),
         tuple(owner1),
         tuple(sizes),
         tuple(heap),
+        node_bits,
+        tuple(value - 1 for value in node_bits),
+        powers,
     )
 
 
@@ -212,22 +249,44 @@ def _randomized_binary_path(
     Pair scores keep the connected-first quality order. The random choice uses
     the planner's squared-uniform bias over the best available candidates.
     """
+    path, _ = _randomized_binary_path_with_cost(
+        masks,
+        seed=seed,
+        pool_size=pool_size,
+        initial_state=initial_state,
+    )
+    return path
+
+
+_DEFAULT_RANDOMIZED_BINARY_PATH = _randomized_binary_path
+
+
+def _randomized_binary_path_with_cost(
+    masks: tuple[int, ...],
+    *,
+    seed: int,
+    pool_size: int,
+    initial_state: _BinarySearchState | None = None,
+) -> tuple[Path, tuple[int, int, int]]:
+    """Return a randomized greedy path together with its exact metrics."""
     if pool_size < 1:
         raise ValueError("pool_size must be positive")
     if len(masks) < 2:
-        return ()
+        return (), (0, 0, 0)
     if initial_state is None:
         initial_state = _prepare_binary_search(masks)
     rng = Random(seed)
     random = rng.random
     heappop = heapq.heappop
     heappush = heapq.heappush
-    values = list(masks)
     n = len(masks)
-    node_bits = [1 << index for index in range(2 * n - 1)]
-    below = [value - 1 for value in node_bits]
-    sizes = list(initial_state.sizes)
-    alive = [True] * n
+    node_count = 2 * n - 1
+    values = list(masks) + [0] * (n - 1)
+    node_bits = initial_state.node_bits
+    below = initial_state.below
+    powers = initial_state.powers
+    sizes = list(initial_state.sizes) + [0] * (n - 1)
+    alive = [True] * node_count
     owner0 = list(initial_state.owner0)
     owner1 = list(initial_state.owner1)
     heap = list(initial_state.heap)
@@ -241,19 +300,25 @@ def _randomized_binary_path(
     path: list[tuple[int, int]] = []
     next_id = n
     active_count = n
+    products = writes = peak = 0
     while active_count > 1:
         valid: list[tuple[int, int, int, int, int]] = []
-        while heap and len(valid) < pool_size:
+        while heap:
             entry = heappop(heap)
-            _, _, _, left, right = entry
+            left = entry[3]
+            right = entry[4]
             if alive[left] and alive[right]:
                 valid.append(entry)
+                if len(valid) == pool_size:
+                    break
         if valid:
-            choices = min(pool_size, len(valid))
+            choices = len(valid)
             rank = min(choices - 1, int(random() ** 2 * choices))
             entry = valid[rank]
             new_size = entry[1]
-            _, _, _, left, right = entry
+            union_size = entry[2]
+            left = entry[3]
+            right = entry[4]
             valid.pop(rank)
             for unused in valid:
                 heappush(heap, unused)
@@ -277,6 +342,7 @@ def _randomized_binary_path(
             right = chosen[1]
             if right < left:
                 left, right = right, left
+            union_size = (values[left] | values[right]).bit_count()
         left_pos = (live_nodes & below[left]).bit_count()
         right_pos = (live_nodes & below[right]).bit_count()
         if right_pos < left_pos:
@@ -285,6 +351,11 @@ def _randomized_binary_path(
         merged = values[left] ^ values[right]
         if not valid:
             new_size = merged.bit_count()
+        products += powers[union_size]
+        written = powers[new_size]
+        writes += written
+        if written > peak:
+            peak = written
         alive[left] = False
         alive[right] = False
         live_nodes &= ~(node_bits[left] | node_bits[right])
@@ -297,9 +368,8 @@ def _randomized_binary_path(
         stamp += 1
         remaining = merged
         while remaining:
-            bit = remaining & -remaining
-            index = bit.bit_length() - 1
-            remaining ^= bit
+            index = (remaining & -remaining).bit_length() - 1
+            remaining &= remaining - 1
             first = owner0[index]
             second = owner1[index]
             if first == left or first == right:
@@ -324,9 +394,8 @@ def _randomized_binary_path(
             else:
                 raise ValueError("randomized binary search requires binary bonds")
 
-        values.append(merged)
-        sizes.append(new_size)
-        alive.append(True)
+        values[next_id] = merged
+        sizes[next_id] = new_size
         if smallest is not None:
             heappush(smallest, (new_size, next_id))
         for other in neighbors:
@@ -346,4 +415,4 @@ def _randomized_binary_path(
             )
         next_id += 1
         active_count -= 1
-    return tuple(path)
+    return tuple(path), (products, writes, peak)
