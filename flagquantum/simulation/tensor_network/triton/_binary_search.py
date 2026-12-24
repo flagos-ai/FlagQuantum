@@ -743,6 +743,9 @@ class _WorkerPool:
             command = [
                 sys.executable,
                 "-I",
+                # Workers only use the standard library. Skipping site setup
+                # removes interpreter startup work while preserving isolation.
+                "-S",
                 str(_FilePath(__file__).resolve()),
             ]
             for _ in range(workers):
