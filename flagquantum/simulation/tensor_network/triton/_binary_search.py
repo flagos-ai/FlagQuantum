@@ -965,8 +965,8 @@ def _prewarm_new_worker_pool(workers: int) -> _WorkerPool | None:
     with _WORKER_POOL_LOCK:
         if (
             _WORKER_POOL is not None
-            and _WORKER_POOL_WORKERS == workers
-            and _WORKER_POOL_PID == os.getpid()
+            and workers == _WORKER_POOL_WORKERS
+            and os.getpid() == _WORKER_POOL_PID
         ):
             return None
         try:
