@@ -32,6 +32,9 @@ class PerformanceThresholds:
     max_heartbeat_gap_seconds: float = 30.0
 
 
+_DEFAULT_THRESHOLDS = PerformanceThresholds()
+
+
 @dataclass(frozen=True)
 class PerformanceTelemetrySample:
     timestamp_seconds: float
@@ -330,9 +333,7 @@ def evaluate_performance(
     current: PerformanceRecord,
     *,
     baseline: PerformanceRecord | None = None,
-    # `PerformanceThresholds` is a frozen dataclass of floats, so the single
-    # instance built at import time is equivalent to a module-level constant.
-    thresholds: PerformanceThresholds = PerformanceThresholds(),  # noqa: B008
+    thresholds: PerformanceThresholds = _DEFAULT_THRESHOLDS,
 ) -> PerformanceGateResult:
     errors, warnings = _current_record_issues(current, thresholds)
     if baseline is not None:
