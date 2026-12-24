@@ -1,0 +1,207 @@
+"""Route MPS point-to-point tensors through same-host CUDA IPC when available."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Protocol
+
+import torch
+
+from .cuda_ipc_exchange import CudaIpcTensorError
+from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
+
+CUDA_IPC_TENSOR_PRIMITIVE = "cuda_ipc_tensor"
+
+
+class _CudaIpcTensorLink(Protocol):
+    """Ordered tensor endpoint for one same-host peer rank."""
+
+    def send(
+        self,
+        tensor: torch.Tensor,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> None:
+        """Send one logical tensor."""
+
+    def receive(
+        self,
+        *,
+        device: torch.device | str,
+        timeout_seconds: float | None = None,
+    ) -> torch.Tensor:
+        """Receive one logical tensor onto ``device``."""
+
+
+@dataclass(frozen=True)
+class CudaIpcMPSTransportStats:
+    """Logical messages actually routed through each point-to-point primitive."""
+
+    cuda_ipc_messages_sent: int
+    cuda_ipc_messages_received: int
+    cuda_ipc_bytes_sent: int
+    cuda_ipc_bytes_received: int
+    fallback_messages_sent: int
+    fallback_messages_received: int
+    fallback_bytes_sent: int
+    fallback_bytes_received: int
+
+
+@dataclass
+class _MutableTransportStats:
+    cuda_ipc_messages_sent: int = 0
+    cuda_ipc_messages_received: int = 0
+    cuda_ipc_bytes_sent: int = 0
+    cuda_ipc_bytes_received: int = 0
+    fallback_messages_sent: int = 0
+    fallback_messages_received: int = 0
+    fallback_bytes_sent: int = 0
+    fallback_bytes_received: int = 0
+
+    def snapshot(self) -> CudaIpcMPSTransportStats:
+        return CudaIpcMPSTransportStats(
+            cuda_ipc_messages_sent=self.cuda_ipc_messages_sent,
+            cuda_ipc_messages_received=self.cuda_ipc_messages_received,
+            cuda_ipc_bytes_sent=self.cuda_ipc_bytes_sent,
+            cuda_ipc_bytes_received=self.cuda_ipc_bytes_received,
+            fallback_messages_sent=self.fallback_messages_sent,
+            fallback_messages_received=self.fallback_messages_received,
+            fallback_bytes_sent=self.fallback_bytes_sent,
+            fallback_bytes_received=self.fallback_bytes_received,
+        )
+
+
+def _tensor_bytes(tensor: torch.Tensor) -> int:
+    return int(tensor.numel()) * int(tensor.element_size())
+
+
+class CudaIpcMPSTensorTransport:
+    """Route selected peers through ordered CUDA IPC and the rest through fallback.
+
+    The mapping contains links only for same-host peers whose exchange has
+    already been established. Every other peer uses ``fallback_transport``.
+    Each route preserves FIFO order through one ordered CUDA IPC link per peer
+    rank. Returned tensors carry stream dependencies on the caller's current
+    PyTorch stream, and the owning exchange drains queued copies at finish.
+    """
+
+    def __init__(
+        self,
+        ipc_links: Mapping[int, _CudaIpcTensorLink],
+        *,
+        fallback_transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
+        timeout_seconds: float = 60.0,
+    ) -> None:
+        if (
+            isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds)
+            or timeout_seconds <= 0.0
+        ):
+            raise ValueError("timeout_seconds must be positive and finite")
+        if not isinstance(ipc_links, Mapping):
+            raise TypeError("ipc_links must be a mapping from peer rank to link")
+        checked: dict[int, _CudaIpcTensorLink] = {}
+        for rank, link in ipc_links.items():
+            if isinstance(rank, bool) or not isinstance(rank, int) or rank < 0:
+                raise ValueError("CUDA IPC peer ranks must be non-negative integers")
+            if not callable(getattr(link, "send", None)) or not callable(
+                getattr(link, "receive", None)
+            ):
+                raise TypeError(
+                    f"CUDA IPC link for rank {rank} must define send and receive"
+                )
+            checked[rank] = link
+        self._ipc_links = checked
+        self._fallback = fallback_transport
+        self._timeout_seconds = float(timeout_seconds)
+        self._stats = _MutableTransportStats()
+        self._failed = False
+
+    @property
+    def ipc_peer_ranks(self) -> tuple[int, ...]:
+        """Peer ranks whose tensors are routed through CUDA IPC."""
+        return tuple(sorted(self._ipc_links))
+
+    @property
+    def communication_primitive(self) -> str:
+        """Primitive or composition that actually transferred tensors."""
+        used_cuda_ipc = (
+            self._stats.cuda_ipc_messages_sent + self._stats.cuda_ipc_messages_received
+            > 0
+        )
+        used_fallback = (
+            self._stats.fallback_messages_sent + self._stats.fallback_messages_received
+            > 0
+        )
+        primitives: list[str] = []
+        if used_cuda_ipc:
+            primitives.append(CUDA_IPC_TENSOR_PRIMITIVE)
+        if used_fallback:
+            primitives.append(self._fallback.communication_primitive)
+        return "+".join(primitives) if primitives else "no_point_to_point_transfer"
+
+    def stats(self) -> CudaIpcMPSTransportStats:
+        """Return logical message and payload counters for each route."""
+        return self._stats.snapshot()
+
+    def send(self, tensor: torch.Tensor, *, dst: int) -> None:
+        """Send one logical tensor to ``dst`` through its selected route."""
+        self._require_operational("send")
+        link = self._ipc_links.get(dst)
+        byte_length = _tensor_bytes(tensor)
+        if link is not None:
+            link.send(tensor, timeout_seconds=self._timeout_seconds)
+            self._stats.cuda_ipc_messages_sent += 1
+            self._stats.cuda_ipc_bytes_sent += byte_length
+            return
+        self._fallback.send(tensor, dst=dst)
+        self._stats.fallback_messages_sent += 1
+        self._stats.fallback_bytes_sent += byte_length
+
+    def receive(self, *, src: int, reference: torch.Tensor) -> torch.Tensor:
+        """Receive one logical tensor from ``src`` on the reference device."""
+        self._require_operational("receive")
+        link = self._ipc_links.get(src)
+        if link is None:
+            received = self._fallback.receive(src=src, reference=reference)
+            self._stats.fallback_messages_received += 1
+            self._stats.fallback_bytes_received += _tensor_bytes(received)
+            return received
+        received = link.receive(
+            device=reference.device,
+            timeout_seconds=self._timeout_seconds,
+        )
+        if not isinstance(received, torch.Tensor):
+            self._failed = True
+            raise TypeError("CUDA IPC MPS receive must return a torch.Tensor")
+        if received.dtype != reference.dtype:
+            self._failed = True
+            raise CudaIpcTensorError(
+                "CUDA IPC MPS tensor dtype does not match the local reference: "
+                f"received={received.dtype}, expected={reference.dtype}"
+            )
+        if received.device != reference.device:
+            self._failed = True
+            raise CudaIpcTensorError(
+                "CUDA IPC MPS tensor device does not match the local reference: "
+                f"received={received.device}, expected={reference.device}"
+            )
+        self._stats.cuda_ipc_messages_received += 1
+        self._stats.cuda_ipc_bytes_received += _tensor_bytes(received)
+        return received
+
+    def _require_operational(self, action: str) -> None:
+        if self._failed:
+            raise CudaIpcTensorError(
+                f"cannot {action} MPS tensor after a CUDA IPC contract failure"
+            )
+
+
+__all__ = (
+    "CUDA_IPC_TENSOR_PRIMITIVE",
+    "CudaIpcMPSTensorTransport",
+    "CudaIpcMPSTransportStats",
+)

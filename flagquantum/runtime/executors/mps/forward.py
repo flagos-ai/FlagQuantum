@@ -46,6 +46,7 @@ from .factorization import (
     cuda_factorization_memory_snapshot,
 )
 from .metadata_transport import all_gather_json
+from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
 from .records import TorchDistributedMPSForwardResult
 from .state import (
     MPSPartition,
@@ -73,6 +74,7 @@ def execute_torch_distributed_mps_forward(
     layer_lifecycle_callback: Callable[[dict[str, Any]], None] | None = None,
     factorization_workspace_policy: FactorizationWorkspacePolicy | None = None,
     factorization_memory_provider: MemoryProvider = cuda_factorization_memory_snapshot,
+    p2p_transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
 ) -> TorchDistributedMPSForwardResult:
     """Execute adjacent-gate IR while retaining only rank-owned MPS sites."""
 
@@ -273,7 +275,7 @@ def execute_torch_distributed_mps_forward(
                 dtype=resolved_dtype,
             )
             event_messages, event_bytes, record = apply_rank_boundary_gate(
-                state, instruction, matrix
+                state, instruction, matrix, transport=p2p_transport
             )
             del matrix
             boundary_count += 1
@@ -290,7 +292,9 @@ def execute_torch_distributed_mps_forward(
                     and state.ownership != planned_rebalance[1]
                 ):
                     event_messages, event_bytes = migrate_mps_partitions(
-                        state, planned_rebalance[1]
+                        state,
+                        planned_rebalance[1],
+                        transport=p2p_transport,
                     )
                     rebalance_messages += event_messages
                     rebalance_bytes += event_bytes
@@ -298,7 +302,9 @@ def execute_torch_distributed_mps_forward(
                     history.append(state.ownership)
             elif rebalance_threshold != float("inf"):
                 rebalanced, event_messages, event_bytes = rebalance_mps_if_needed(
-                    state, rebalance_threshold
+                    state,
+                    rebalance_threshold,
+                    transport=p2p_transport,
                 )
                 rebalance_messages += event_messages
                 rebalance_bytes += event_bytes
@@ -338,7 +344,9 @@ def execute_torch_distributed_mps_forward(
         layer_start=len(ir.instructions),
         layer_end=len(ir.instructions),
     )
-    canonicalization = canonicalize_rank_owned_mps(state, center=canonical_center)
+    canonicalization = canonicalize_rank_owned_mps(
+        state, center=canonical_center, transport=p2p_transport
+    )
     bond_dimensions = global_mps_bond_dimensions(state)
     gathered_records = all_gather_json(local_truncation_records)
     truncation_records = tuple(
@@ -368,8 +376,7 @@ def execute_torch_distributed_mps_forward(
             else f"{truncation_error} is not a finite truncation error"
         )
         raise RuntimeError(
-            "distributed MPS truncation error exceeded global_error_budget: "
-            f"{detail}"
+            f"distributed MPS truncation error exceeded global_error_budget: {detail}"
         )
     # The same reading applies to the exact-gradient policy: `nan > 0` is false,
     # so an unmeasured weight used to satisfy a policy that cannot describe a
@@ -415,6 +422,7 @@ def execute_torch_distributed_mps_forward(
         factorization_records=tuple(factorization_records),
         layer_cache_empty_at_return=True,
         gate_matrix_materialization="per_instruction_last_use",
+        point_to_point_transport=p2p_transport.communication_primitive,
     )
 
 

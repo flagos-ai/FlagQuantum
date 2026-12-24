@@ -369,6 +369,7 @@ class TorchDistributedMPSForwardResult:
     factorization_records: tuple[dict[str, Any], ...] = ()
     layer_cache_empty_at_return: bool = True
     gate_matrix_materialization: str = "per_instruction_last_use"
+    point_to_point_transport: str = "torch.distributed_point_to_point"
 
     def full_state(self) -> torch.Tensor:
         return self.shard_state.full_state()
@@ -424,7 +425,8 @@ class TorchDistributedMPSForwardResult:
                 + self.rebalance_bytes
                 + self.canonicalization.bytes_by_rank[self.shard_state.rank]
             ),
-            "communication_primitive": "torch.distributed_point_to_point",
+            "communication_primitive": self.point_to_point_transport,
+            "collective_communication_backend": self.backend,
             "local_tensor_bytes_by_rank": self.rank_tensor_bytes,
             "rebalance_count": self.rebalance_count,
             "partition_history": self.partition_history,

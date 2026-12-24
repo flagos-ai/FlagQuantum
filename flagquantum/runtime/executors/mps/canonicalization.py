@@ -17,7 +17,7 @@ from ....simulation.mps.canonicalization import (
     mps_center_norms,
 )
 from ....simulation.mps.rank_local import tensor_nbytes
-from .transport import _recv_tensor_p2p, _send_tensor_p2p
+from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
 
 if TYPE_CHECKING:
     from .state import RankOwnedMPSState
@@ -41,7 +41,12 @@ def _reference(state: RankOwnedMPSState) -> torch.Tensor:
     return next(iter(state.local_tensors.values()))
 
 
-def _left_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
+def _left_step(
+    state: RankOwnedMPSState,
+    wire: int,
+    *,
+    transport: MPSTensorTransport,
+) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire), _owner(state, wire + 1)
     messages = communicated = temporary = 0
     if state.rank == left_owner:
@@ -55,12 +60,12 @@ def _left_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
             state.local_tensors[wire + 1] = updated
             temporary += tensor_nbytes(updated)
         else:
-            _send_tensor_p2p(transfer.unsqueeze(-1), dst=right_owner)
+            transport.send(transfer.unsqueeze(-1), dst=right_owner)
             messages = 1
             communicated = tensor_nbytes(transfer)
     elif state.rank == right_owner:
         right = state.local_tensors[wire + 1]
-        transfer = _recv_tensor_p2p(src=left_owner, reference=right).squeeze(-1)
+        transfer = transport.receive(src=left_owner, reference=right).squeeze(-1)
         updated = absorb_left_canonical_transfer(transfer, right)
         state.local_tensors[wire + 1] = updated
         messages = 1
@@ -69,7 +74,12 @@ def _left_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
     return messages, communicated, temporary
 
 
-def _right_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
+def _right_step(
+    state: RankOwnedMPSState,
+    wire: int,
+    *,
+    transport: MPSTensorTransport,
+) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire - 1), _owner(state, wire)
     messages = communicated = temporary = 0
     if state.rank == right_owner:
@@ -83,12 +93,12 @@ def _right_step(state: RankOwnedMPSState, wire: int) -> tuple[int, int, int]:
             state.local_tensors[wire - 1] = updated
             temporary += tensor_nbytes(updated)
         else:
-            _send_tensor_p2p(transfer.unsqueeze(-1), dst=left_owner)
+            transport.send(transfer.unsqueeze(-1), dst=left_owner)
             messages = 1
             communicated = tensor_nbytes(transfer)
     elif state.rank == left_owner:
         left = state.local_tensors[wire - 1]
-        transfer = _recv_tensor_p2p(src=right_owner, reference=left).squeeze(-1)
+        transfer = transport.receive(src=right_owner, reference=left).squeeze(-1)
         updated = absorb_right_canonical_transfer(left, transfer)
         state.local_tensors[wire - 1] = updated
         messages = 1
@@ -104,7 +114,10 @@ def _local_mixed_residual(state: RankOwnedMPSState, center: int) -> float:
 
 
 def canonicalize_rank_owned_mps(
-    state: Any, *, center: int | None = None
+    state: Any,
+    *,
+    center: int | None = None,
+    transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
 ) -> MPSCanonicalizationMetrics:
     """Move a sharded MPS center using local QR and boundary transfer matrices."""
 
@@ -113,12 +126,12 @@ def canonicalize_rank_owned_mps(
         raise ValueError(f"canonical center must be in [0, {state.n_qubits - 1}]")
     local_messages = local_bytes = local_temporary = 0
     for wire in range(state.n_qubits - 1):
-        messages, byte_count, temporary = _left_step(state, wire)
+        messages, byte_count, temporary = _left_step(state, wire, transport=transport)
         local_messages += messages
         local_bytes += byte_count
         local_temporary = max(local_temporary, temporary)
     for wire in range(state.n_qubits - 1, target, -1):
-        messages, byte_count, temporary = _right_step(state, wire)
+        messages, byte_count, temporary = _right_step(state, wire, transport=transport)
         local_messages += messages
         local_bytes += byte_count
         local_temporary = max(local_temporary, temporary)
