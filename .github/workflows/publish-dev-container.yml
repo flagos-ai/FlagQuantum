@@ -65,7 +65,7 @@ jobs:
       packages: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve lowercase GHCR image name
         id: image
@@ -74,12 +74,12 @@ jobs:
           owner="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
           echo "name=ghcr.io/${owner}/flagquantum-dev" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -87,7 +87,7 @@ jobs:
 
       - name: Generate image tags and OCI labels
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ${{ steps.image.outputs.name }}
           tags: |
@@ -100,7 +100,7 @@ jobs:
             org.flagquantum.sc27.release_evidence=false
 
       - name: Build and publish ${{ matrix.variant }} image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: docker/dev/Dockerfile
@@ -143,7 +143,7 @@ jobs:
           - {profile: core, python: '3.12'}
           - {profile: coverage, python: '3.12'}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build and verify the CI environment
         env:
           PROFILE: ${{ matrix.profile }}
@@ -156,7 +156,7 @@ jobs:
           docker run --rm --network none "$image" python -c \
             'import torch; assert torch.version.cuda is None'
           echo "FQ_CI_IMAGE=$image" >> "$GITHUB_ENV"
-      - uses: docker/login-action@v3
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -204,7 +204,7 @@ jobs:
           timeout --kill-after=15s 300s docker save "$cache" |
             python3 "$RUNNER_TEMP/read-ci-identity.py" | tee image.lock
           cat image.lock >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ci-image-lock-${{ matrix.profile }}-py${{ matrix.python }}
           path: image.lock

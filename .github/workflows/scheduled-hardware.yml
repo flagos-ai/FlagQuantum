@@ -36,7 +36,7 @@ jobs:
             rm -f .git/info/sparse-checkout
             git config --local --unset core.sparseCheckout || true
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         timeout-minutes: 5
         with:
           persist-credentials: false
@@ -50,7 +50,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD > "$RUNNER_TEMP/mps-source/source.sha"
           git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$RUNNER_TEMP/mps-source/source.pack"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mps-source-${{ steps.pack-source.outputs.artifact-key }}
           path: ${{ runner.temp }}/mps-source/
@@ -124,7 +124,7 @@ jobs:
           if [ -d "$output" ]; then
             cp -a "$output/." "$report/"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mps-capacity-series-${{ github.sha }}
@@ -161,8 +161,8 @@ jobs:
             rm -f .git/info/sparse-checkout
             git config --local --unset core.sparseCheckout || true
           fi
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: python -m pip install -e '.[dev,jax,cuda,stim,pymatching]' 'numpy>=1.24,<3'
@@ -198,7 +198,7 @@ jobs:
         if: always()
         run: |
           python tools/release/artifact_manifest.py --output hardware-run/manifest.json hardware-run/gpu.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: gpu-run-${{ github.sha }}
@@ -234,7 +234,7 @@ jobs:
             rm -f .git/info/sparse-checkout
             git config --local --unset core.sparseCheckout || true
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: python -m pip install -e '.[dev]'
       - name: Scheduled topology, correctness, memory and scaling lane
         run: |
@@ -263,7 +263,7 @@ jobs:
           --log hardware-run/mps-forward-${{ matrix.gpu-count }}.log
           --log hardware-run/mps-boundary-${{ matrix.gpu-count }}.log
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: local-scale-${{ matrix.gpu-count }}-${{ github.sha }}
           path: hardware-run/
@@ -290,7 +290,7 @@ jobs:
             rm -f .git/info/sparse-checkout
             git config --local --unset core.sparseCheckout || true
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: python -m pip install -e '.[dev]'
       - name: Measure matched-workload crossover surface
         run: |
@@ -302,7 +302,7 @@ jobs:
             done
           done
           python tools/validation/calibrate_performance_crossover.py hardware-run/crossover/*.json --output hardware-run/issue077-crossover.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: crossover-${{ github.sha }}
@@ -336,7 +336,7 @@ jobs:
       NETWORK_INTERFACE: ens22f0
       NETWORK_TRANSPORT: rdma
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: |
             flagquantum
@@ -381,7 +381,7 @@ jobs:
       - name: Withdraw the shared staging tree
         if: always()
         run: rm -rf "$STAGING" "$STAGING-out" "$STAGING-checkpoints"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: multinode-${{ github.sha }}

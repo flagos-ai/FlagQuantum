@@ -17,7 +17,7 @@ jobs:
       group: flagquantum-gh-0
       queue: max
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Cancel runs with expired self-hosted admission
