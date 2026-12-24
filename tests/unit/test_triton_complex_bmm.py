@@ -4,8 +4,8 @@ import torch
 pytest.importorskip("triton")
 
 from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
-    _complex128_layout_tile,
     _complex64_layout_tile,
+    _complex128_layout_tile,
     _four_dot_complex128_tile,
     _guarded_fp16x3_eligible,
     _guarded_fp16x3_scratch_bytes,

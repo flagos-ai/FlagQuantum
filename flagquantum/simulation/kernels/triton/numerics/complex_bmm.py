@@ -49,8 +49,8 @@ from .complex_bmm_three_m import (
     _three_m_launch_config as _three_m_launch_config,
 )
 from .complex_bmm_tiles import (
-    _complex128_layout_tile,
     _complex64_layout_tile,
+    _complex128_layout_tile,
     _four_dot_complex128_tile,
     _four_dot_complex_product,
     _packed_complex_product,
