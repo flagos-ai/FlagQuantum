@@ -72,7 +72,10 @@ def test_ties_and_large_costs() -> None:
     scores = torch.tensor(
         [[8, 1, 1], [4, 2**55 + 1, 1], [4, 2**55, 5], [4, 2**55, 3], [4, 2**55, 3]]
     )
-    assert _winner(scores).item() == 3
+    assert _winner(scores, write_weight=0).item() == 3
+    # The default objective charges write traffic eight times a product, so
+    # the path with one fewer product and four more writes loses.
+    assert _winner(scores).item() == 1
 
 
 def test_device_search_limits() -> None:
@@ -81,13 +84,13 @@ def test_device_search_limits() -> None:
         _incidence([_node((1, 1), "a")], (), cpu)
     with pytest.raises(ValueError, match="known outputs"):
         _incidence([_node((1,), "a")], (2,), cpu)
-    with pytest.raises(ValueError, match="128 nodes"):
-        _incidence([_node((1,), "a")] * 129, (), cpu)
+    with pytest.raises(ValueError, match="512 nodes"):
+        _incidence([_node((1,), "a")] * 513, (), cpu)
     with pytest.raises(ValueError, match="dimension"):
         _incidence([TensorNetworkNode(torch.empty(3), (1,))], (), cpu)
-    with pytest.raises(ValueError, match="256 labels"):
+    with pytest.raises(ValueError, match="512 labels"):
         _incidence(
-            [_node(tuple(range(i, i + 3)), str(i)) for i in range(0, 257, 3)], (), cpu
+            [_node(tuple(range(i, i + 3)), str(i)) for i in range(0, 515, 3)], (), cpu
         )
     with pytest.raises(ValueError, match="invalid replay"):
         _contract_nodes_greedy(
@@ -207,4 +210,19 @@ def test_invalid_time_limit_rejected_before_device_work(seconds: float) -> None:
     with pytest.raises(ValueError, match="max_time"):
         search_device_trials(
             [], (), device=torch.device("cuda"), seed=0, repeats=128, max_time=seconds
+        )
+
+
+@pytest.mark.parametrize("weight", [-1, 1.5, True])
+def test_invalid_write_weight_rejected_before_device_work(weight: int) -> None:
+    from flagquantum.simulation.tensor_network.device_search import search_device_trials
+
+    with pytest.raises(ValueError, match="write_weight"):
+        search_device_trials(
+            [],
+            (),
+            device=torch.device("cuda"),
+            seed=0,
+            repeats=128,
+            write_weight=weight,
         )

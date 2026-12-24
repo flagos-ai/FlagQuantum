@@ -13,6 +13,7 @@ from flagquantum.errors import CapabilityError
 from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.kernels.real_imag import (
     _canonical_bmm_layout,
+    _canonical_layout_requires_materialization,
     _CanonicalBMMLayout,
     _group_axes,
 )
@@ -23,6 +24,7 @@ from ..stages import pair_equation
 from .tail import select_tail
 
 Path = tuple[tuple[int, int], ...]
+_MAX_DIRECT_LAYOUT_AXES = 32
 
 
 def _multiply(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -31,11 +33,163 @@ def _multiply(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     return tn_matmul(left, right)
 
 
+def _pack_stride_layout(
+    shape: tuple[int, ...], strides: tuple[int, ...]
+) -> tuple[int, ...] | None:
+    """Pack a logical axis group for direct Triton address generation."""
+    merged: list[tuple[int, int]] = []
+    for dimension, stride in zip(shape, strides, strict=True):
+        dimension, stride = int(dimension), int(stride)
+        if dimension == 1:
+            continue
+        if merged and dimension * stride == merged[-1][1]:
+            merged[-1] = (merged[-1][0] * dimension, stride)
+        else:
+            merged.append((dimension, stride))
+    if len(merged) > _MAX_DIRECT_LAYOUT_AXES:
+        return None
+    # The kernel peels the least-significant logical axis first.
+    return tuple((stride << 32) | dimension for dimension, stride in reversed(merged))
+
+
+def _pair_layout_descriptors(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    layout: _CanonicalBMMLayout,
+) -> tuple[tuple[int, ...], ...] | None:
+    """Describe grouped strides directly for an unsliced inference pair."""
+    left_permutation, right_permutation, _, _, _, groups = layout
+    batch_shape, left_shape, reduction_shape, right_shape = groups
+    if prod(batch_shape) != 1:
+        return None
+    batch_rank = len(batch_shape)
+    left_rank = len(left_shape)
+    reduction_rank = len(reduction_shape)
+    left_axes = left_permutation[batch_rank : batch_rank + left_rank]
+    left_reduction_axes = left_permutation[batch_rank + left_rank :]
+    right_reduction_axes = right_permutation[batch_rank : batch_rank + reduction_rank]
+    right_axes = right_permutation[batch_rank + reduction_rank :]
+    descriptors = (
+        _pack_stride_layout(left_shape, tuple(left.stride(axis) for axis in left_axes)),
+        _pack_stride_layout(
+            reduction_shape,
+            tuple(left.stride(axis) for axis in left_reduction_axes),
+        ),
+        _pack_stride_layout(
+            reduction_shape,
+            tuple(right.stride(axis) for axis in right_reduction_axes),
+        ),
+        _pack_stride_layout(
+            right_shape, tuple(right.stride(axis) for axis in right_axes)
+        ),
+    )
+    if any(descriptor is None for descriptor in descriptors):
+        return None
+    return descriptors  # type: ignore[return-value]
+
+
+def _reorder_free_axes_by_stride(
+    layout: _CanonicalBMMLayout,
+    left: torch.Tensor,
+    right: torch.Tensor,
+) -> _CanonicalBMMLayout:
+    """Order output groups from major to minor physical strides.
+
+    The canonical output order is private to a pair contraction: its final
+    permutation restores the logical tensor axes. Ordering free axes by
+    decreasing source stride makes adjacent rows and columns contiguous in
+    storage, which both increases transaction utilization and lets the direct
+    Triton address decoder merge adjacent axes.
+    """
+    (
+        left_permutation,
+        right_permutation,
+        (batch, rows, columns),
+        _,
+        output_order,
+        (batch_shape, left_shape, contracted_shape, right_shape),
+    ) = layout
+    batch_rank = len(batch_shape)
+    left_rank = len(left_shape)
+    contracted_rank = len(contracted_shape)
+    right_rank = len(right_shape)
+
+    def stride_order(tensor: torch.Tensor, axes: tuple[int, ...]) -> tuple[int, ...]:
+        return tuple(
+            sorted(
+                range(len(axes)),
+                key=lambda index: -tensor.stride(axes[index]),
+            )
+        )
+
+    left_axes = left_permutation[batch_rank : batch_rank + left_rank]
+    right_axes = right_permutation[batch_rank + contracted_rank :]
+    left_order = stride_order(left, left_axes)
+    right_order = stride_order(right, right_axes)
+    if left_order == tuple(range(left_rank)) and right_order == tuple(
+        range(right_rank)
+    ):
+        return layout
+
+    def inverse(order: tuple[int, ...]) -> tuple[int, ...]:
+        result = [0] * len(order)
+        for new_index, old_index in enumerate(order):
+            result[old_index] = new_index
+        return tuple(result)
+
+    inverse_left = inverse(left_order)
+    inverse_right = inverse(right_order)
+    old_to_new = (
+        tuple(range(batch_rank))
+        + tuple(batch_rank + inverse_left[index] for index in range(left_rank))
+        + tuple(
+            batch_rank + left_rank + inverse_right[index] for index in range(right_rank)
+        )
+    )
+    new_left_permutation = (
+        left_permutation[:batch_rank]
+        + tuple(left_axes[index] for index in left_order)
+        + left_permutation[batch_rank + left_rank :]
+    )
+    new_right_permutation = right_permutation[: batch_rank + contracted_rank] + tuple(
+        right_axes[index] for index in right_order
+    )
+    new_left_shape = tuple(left_shape[index] for index in left_order)
+    new_right_shape = tuple(right_shape[index] for index in right_order)
+    return (
+        new_left_permutation,
+        new_right_permutation,
+        (batch, rows, columns),
+        (*batch_shape, *new_left_shape, *new_right_shape),
+        tuple(old_to_new[index] for index in output_order),
+        (batch_shape, new_left_shape, contracted_shape, new_right_shape),
+    )
+
+
 def _pair(
     left: torch.Tensor, right: torch.Tensor, layout: _CanonicalBMMLayout
 ) -> torch.Tensor:
     lp, rp, (batch, rows, cols), shape, order, groups = layout
     reduction = prod(groups[2])
+    if (
+        left.is_cuda
+        and right.is_cuda
+        and left.device == right.device
+        and left.dtype == right.dtype
+        and left.dtype in (torch.complex64, torch.complex128)
+        and not (left.requires_grad or right.requires_grad)
+        and not (left.is_conj() or left.is_neg() or right.is_conj() or right.is_neg())
+        and _canonical_layout_requires_materialization(left, right, layout)
+    ):
+        descriptors = _pair_layout_descriptors(left, right, layout)
+        if descriptors is not None:
+            from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
+                tn_matmul_layout,
+            )
+
+            direct = tn_matmul_layout(left, right, layout, descriptors)
+            if direct is not None:
+                return direct
     a = _group_axes(left, lp, (batch, rows, reduction))
     b = _group_axes(right, rp, (batch, reduction, cols))
     out = _multiply(a.resolve_conj().resolve_neg(), b.resolve_conj().resolve_neg())
@@ -384,13 +538,16 @@ def prepare(
         layout = _canonical_bmm_layout(equation, live[i], live[j])
         if layout is None or layout[2][0] > 65535:
             raise CapabilityError("pair cannot be lowered to a Triton CUDA BMM")
+        layout = _reorder_free_axes_by_stride(layout, live[i], live[j])
         # The real/imag kernel uses signed 32-bit float offsets.
         if max(live[i].numel(), live[j].numel(), prod(step.output_shape)) > 2**30:
             raise CapabilityError("complex BMM exceeds the 32-bit offset range")
         layouts.append(layout)
         live.pop(max(i, j))
         live.pop(min(i, j))
-        live.append(torch.empty(step.output_shape, device="meta"))
+        # Pair kernels write the canonical buffer contiguously and return a
+        # permuted view. Preserve those physical strides for the next pair.
+        live.append(torch.empty(layout[3], device="meta").permute(layout[4]))
     slices = 1 << len(cuts)
     # For short runs the cost of stacking and splitting exceeds the launch savings.
     lanes = 8 if slices >= 8 else 1

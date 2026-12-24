@@ -32,6 +32,7 @@ from flagquantum.simulation.tensor_network import build_shape_only_tensor_networ
 from flagquantum.simulation.tensor_network import contraction as contraction_module
 from flagquantum.simulation.tensor_network import path_search as path_search_module
 from flagquantum.simulation.tensor_network.models import (
+    DEFAULT_WRITE_WEIGHT,
     TensorNetworkContractionProfile,
     TensorNetworkExpectationPlan,
 )
@@ -211,17 +212,34 @@ def test_the_optimal_objective_delegates_to_a_wider_beam_above_its_ceiling(
     plan = _plan(1)
     assert len(plan.nodes) > 1
     widths: list[int] = []
+    weights: list[int] = []
     real = path_search_module._contract_nodes_beam
 
-    def _spy(nodes, output_labels, *, dry_run=False, beam_width=8):
+    def _spy(
+        nodes,
+        output_labels,
+        *,
+        dry_run=False,
+        beam_width=8,
+        write_weight=8,
+    ):
         widths.append(int(beam_width))
-        return real(nodes, output_labels, dry_run=dry_run, beam_width=beam_width)
+        weights.append(int(write_weight))
+        return real(
+            nodes,
+            output_labels,
+            dry_run=dry_run,
+            beam_width=beam_width,
+            write_weight=write_weight,
+        )
 
     monkeypatch.setattr(path_search_module, "_contract_nodes_beam", _spy)
 
     plan.optimal_path(max_nodes=1)
     assert widths == [16], "the delegation must not reuse the default beam width"
+    assert weights == [DEFAULT_WRITE_WEIGHT]
 
     widths.clear()
+    weights.clear()
     plan.optimal_path(max_nodes=len(plan.nodes))
     assert widths == [], "an exhaustive search must not run a beam search"

@@ -49,8 +49,10 @@ def _search(
     right = tl.load(edges + 2 * lanes + 1, lanes < edge_count, other=0).to(tl.int32)
     a = tl.load(masks + left[:, None] * words + offsets[None, :])
     b = tl.load(masks + right[:, None] * words + offsets[None, :])
-    # The maximum key is (256 * 257 + 256) * 16384 + 16383.
-    sentinel = tl.full((), 2147483647, tl.int32)
+    # Nine index bits cover 512 nodes. With up to 512 labels the maximum key is
+    # (512 * 513 + 512) * 262144 + 511 * 512 + 511, well inside int64.
+    sentinel = tl.full((), 4611686018427387904, tl.int64)
+    label_count: tl.constexpr = words * 16
     for step in range(steps):
         # A contracted bond appears at exactly two endpoints. XOR cancels
         # internal bonds while preserving every outgoing edge and open leg.
@@ -60,11 +62,11 @@ def _search(
         cost = size + shared
         lo = tl.minimum(left, right)
         hi = tl.maximum(left, right)
-        quality = (256 - shared) * 257 + size
+        quality = (label_count - shared) * 513 + size
         if treewidth_first:
-            quality = tl.where(trial == 0, size * 257 + cost, quality)
+            quality = tl.where(trial == 0, size * 513 + cost, quality)
         # For binary bonds, size and shared determine cost and vice versa.
-        key = quality * 16384 + lo * 128 + hi
+        key = quality.to(tl.int64) * 262144 + lo.to(tl.int64) * 512 + hi.to(tl.int64)
         key = tl.where(lo != hi, key, sentinel)
         # Parallel edges have identical keys. Skip all copies of each minimum
         # together so that the random pool samples distinct pairs.
@@ -84,8 +86,8 @@ def _search(
             first,
             tl.where(rank == 1, second, tl.where(rank == 2, third, fourth)),
         )
-        i = ((selected >> 7) & 127).to(tl.int32)
-        j = (selected & 127).to(tl.int32)
+        i = ((selected >> 9) & 511).to(tl.int32)
+        j = (selected & 511).to(tl.int32)
         matches = key == selected
         pos = trial * steps + step
         tl.store(pairs + 2 * pos, i)
@@ -120,9 +122,9 @@ def generate_bonds(
         draws.is_cuda
         and masks.device == edges.device == draws.device
         and masks.shape == (steps + 1, words)
-        and 1 <= steps <= 127
-        and 1 <= count <= 256
-        and words in (1, 2, 4, 8, 16)
+        and 1 <= steps <= 511
+        and 1 <= count <= 512
+        and words in (1, 2, 4, 8, 16, 32)
         and edges.shape == (count, 2)
         and draws.dtype == torch.float64
         and masks.dtype == torch.int32

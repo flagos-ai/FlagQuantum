@@ -12,6 +12,18 @@ import triton.language as tl
 
 from .._precision import require_complex_operands, require_fp32_kernel
 from . import LayoutBMMRankError
+from .complex_bmm_tiles import (
+    _complex128_layout_tile,
+    _four_dot_complex128_tile,
+    _four_dot_complex_product,
+    _packed_complex_product,
+    _packed_complex_tile,
+    _split_dot_blocks,
+    _split_dot_product,
+    _three_m_complex128_tile,
+    _three_m_complex_product,
+    _wide_complex128_tile,
+)
 
 if TYPE_CHECKING:
     from .._jit import jit
@@ -74,6 +86,22 @@ def _flattened_offset(
 
 
 @jit
+def _layout_offset(
+    index: tl.tensor,
+    packed_layout: tl.constexpr,
+) -> int | tl.tensor:
+    """Decode a grouped tensor position without materializing a permutation."""
+    offset = 0
+    remaining = index
+    for axis_index in tl.static_range(len(packed_layout)):
+        packed_axis = packed_layout[axis_index]
+        dimension = packed_axis & 0xFFFFFFFF
+        offset += (remaining % dimension) * (packed_axis >> 32)
+        remaining = remaining // dimension
+    return offset
+
+
+@jit
 def _complex_layout_bmm_kernel(
     left_parts: tl.tensor,
     right_parts: tl.tensor,
@@ -97,16 +125,17 @@ def _complex_layout_bmm_kernel(
     rows = tl.program_id(0) * block_m + tl.arange(0, block_m)
     columns = tl.program_id(1) * block_n + tl.arange(0, block_n)
     reduction = tl.arange(0, block_k)
-    left_batch = _flattened_offset(batch, left_batch_strides)
-    right_batch = _flattened_offset(batch, right_batch_strides)
-    left_rows = _flattened_offset(rows, left_row_strides)
-    right_columns = _flattened_offset(columns, right_column_strides)
-    real = tl.zeros((block_m, block_n), dtype=tl.float32)
-    imag = tl.zeros((block_m, block_n), dtype=tl.float32)
+    left_batch = _layout_offset(batch, left_batch_strides)
+    right_batch = _layout_offset(batch, right_batch_strides)
+    left_rows = _layout_offset(rows, left_row_strides)
+    right_columns = _layout_offset(columns, right_column_strides)
+    acc_dtype: tl.constexpr = left_parts.dtype.element_ty
+    real = tl.zeros((block_m, block_n), dtype=acc_dtype)
+    imag = tl.zeros((block_m, block_n), dtype=acc_dtype)
     for block_offset in range(tl.cdiv(k_size, block_k)):
         indices = block_offset * block_k + reduction
-        left_reduction = _flattened_offset(indices, left_reduction_strides)
-        right_reduction = _flattened_offset(indices, right_reduction_strides)
+        left_reduction = _layout_offset(indices, left_reduction_strides)
+        right_reduction = _layout_offset(indices, right_reduction_strides)
         left_offsets = left_batch + left_rows[:, None] + left_reduction[None, :]
         right_offsets = right_batch + right_reduction[:, None] + right_columns[None, :]
         left_mask = (rows[:, None] < m_size) & (indices[None, :] < k_size)
@@ -119,8 +148,12 @@ def _complex_layout_bmm_kernel(
             ai = -ai
         if conjugate_right:
             bi = -bi
-        real += tl.dot(ar, br, allow_tf32=False) - tl.dot(ai, bi, allow_tf32=False)
-        imag += tl.dot(ar, bi, allow_tf32=False) + tl.dot(ai, br, allow_tf32=False)
+        real += tl.dot(ar, br, allow_tf32=False, out_dtype=acc_dtype) - tl.dot(
+            ai, bi, allow_tf32=False, out_dtype=acc_dtype
+        )
+        imag += tl.dot(ar, bi, allow_tf32=False, out_dtype=acc_dtype) + tl.dot(
+            ai, br, allow_tf32=False, out_dtype=acc_dtype
+        )
     output_offsets = batch * m_size * n_size + rows[:, None] * n_size + columns[None, :]
     output_mask = (rows[:, None] < m_size) & (columns[None, :] < n_size)
     tl.store(output_parts + 2 * output_offsets, real, mask=output_mask)
@@ -543,6 +576,97 @@ def _narrow_product(
     tl.store(out + 2 * index + 1, imag, valid)
 
 
+@jit(do_not_specialize=["rows", "cols", "reduction"])
+def _narrow_layout_product(
+    lhs: tl.tensor,
+    rhs: tl.tensor,
+    out: tl.tensor,
+    rows: tl.tensor,
+    cols: tl.tensor,
+    reduction: tl.tensor,
+    left_row_layout: tl.constexpr,
+    left_reduction_layout: tl.constexpr,
+    right_reduction_layout: tl.constexpr,
+    right_column_layout: tl.constexpr,
+    block: tl.constexpr,
+    fixed: tl.constexpr,
+) -> None:
+    """Multiply a narrow product whose operands require axis permutations."""
+    index = tl.program_id(0) * block + tl.arange(0, block)
+    valid = index < rows * cols
+    row = index // cols
+    col = index % cols
+    zero_offsets = tl.zeros((block,), dtype=tl.int32)
+    row_offsets = zero_offsets + _layout_offset(row, left_row_layout)
+    col_offsets = zero_offsets + _layout_offset(col, right_column_layout)
+    real = tl.zeros((block,), lhs.dtype.element_ty)
+    imag = tl.zeros((block,), lhs.dtype.element_ty)
+    for k in tl.range(
+        fixed if fixed else reduction, loop_unroll_factor=fixed if fixed else 1
+    ):
+        left_offsets = row_offsets + _layout_offset(k, left_reduction_layout)
+        right_offsets = _layout_offset(k, right_reduction_layout) + col_offsets
+        ar = tl.load(lhs + 2 * left_offsets, valid, 0.0)
+        ai = tl.load(lhs + 2 * left_offsets + 1, valid, 0.0)
+        br = tl.load(rhs + 2 * right_offsets, valid, 0.0)
+        bi = tl.load(rhs + 2 * right_offsets + 1, valid, 0.0)
+        real += ar * br - ai * bi
+        imag += ar * bi + ai * br
+    tl.store(out + 2 * index, real, valid)
+    tl.store(out + 2 * index + 1, imag, valid)
+
+
+@jit(do_not_specialize=["rows", "cols", "reduction"])
+def _tall_narrow_layout_product(
+    lhs: tl.tensor,
+    rhs: tl.tensor,
+    out: tl.tensor,
+    rows: tl.tensor,
+    cols: tl.tensor,
+    reduction: tl.tensor,
+    left_row_layout: tl.constexpr,
+    left_reduction_layout: tl.constexpr,
+    right_reduction_layout: tl.constexpr,
+    right_column_layout: tl.constexpr,
+    tm: tl.constexpr,
+    tk: tl.constexpr,
+) -> None:
+    """Contract a tall GEMV-like product without padded dot tiles."""
+    row = tl.program_id(0) * tm + tl.arange(0, tm)
+    col = tl.program_id(1)
+    row_offsets = _layout_offset(row, left_row_layout)
+    col_offset = _layout_offset(col, right_column_layout)
+    k = tl.arange(0, tk)
+    real = tl.zeros((tk, tm), lhs.dtype.element_ty)
+    imag = tl.zeros((tk, tm), lhs.dtype.element_ty)
+    for step in range(tl.cdiv(reduction, tk)):
+        k_indices = step * tk + k
+        left_k = _layout_offset(k_indices, left_reduction_layout)
+        right_k = _layout_offset(k_indices, right_reduction_layout) + col_offset
+        left_offsets = left_k[:, None] + row_offsets[None, :]
+        k_valid = k_indices < reduction
+        ar = tl.load(
+            lhs + 2 * left_offsets,
+            mask=k_valid[:, None],
+            other=0.0,
+        )
+        ai = tl.load(
+            lhs + 2 * left_offsets + 1,
+            mask=k_valid[:, None],
+            other=0.0,
+        )
+        br = tl.load(rhs + 2 * right_k, mask=k_valid, other=0.0)
+        bi = tl.load(rhs + 2 * right_k + 1, mask=k_valid, other=0.0)
+        real += ar * br[:, None] - ai * bi[:, None]
+        imag += ar * bi[:, None] + ai * br[:, None]
+    real = tl.sum(real, axis=0)
+    imag = tl.sum(imag, axis=0)
+    output_offsets = row * cols + col
+    valid = row < rows
+    tl.store(out + 2 * output_offsets, real, mask=valid)
+    tl.store(out + 2 * output_offsets + 1, imag, mask=valid)
+
+
 @jit(do_not_specialize=["rows", "cols", "reduction", "sa", "sk", "tk", "tb"])
 def _interleaved_product(
     a: tl.tensor,
@@ -589,53 +713,44 @@ def _interleaved_product(
 
 
 @jit
-def _packed_complex_product(
+def _interleaved_layout_product(
     a: tl.tensor,
     b: tl.tensor,
     out: tl.tensor,
-    cols: tl.constexpr,
-    reduction: tl.constexpr,
+    cols: tl.tensor,
+    reduction: tl.tensor,
+    left_row_layout: tl.constexpr,
+    left_reduction_layout: tl.constexpr,
+    right_reduction_layout: tl.constexpr,
+    right_column_layout: tl.constexpr,
+    fixed: tl.constexpr,
     tm: tl.constexpr,
     tn: tl.constexpr,
-    tk: tl.constexpr,
 ) -> None:
-    # B and the accumulator keep alternating real and imaginary columns.
-    # For each z in B, i*z has components (-imag(z), real(z)).
+    """Contract a wide short product directly from grouped strided operands."""
     pid = tl.program_id(0)
     m = pid // (cols // tn) * tm + tl.arange(0, tm)
-    n = pid % (cols // tn) * (2 * tn) + tl.arange(0, 2 * tn)
-    acc = tl.zeros((tm, 2 * tn), a.dtype.element_ty)
-    for step in range(reduction // tk):
-        ka = step * (2 * tk) + tl.arange(0, 2 * tk)
-        kb = step * tk + tl.arange(0, tk)
-        x = tl.load(a + m[:, None] * (2 * reduction) + ka[None, :])
-        y = tl.load(b + kb[:, None] * (2 * cols) + n[None, :])
-        yr, yi = tl.split(tl.reshape(y, (tk, tn, 2)))
-        rotated = tl.reshape(tl.join(-yi, yr), (tk, 2 * tn))
-        xr, xi = tl.split(tl.reshape(x, (tm, tk, 2)))
-        acc = tl.dot(xr, y, acc, input_precision="ieee", out_dtype=a.dtype.element_ty)
-        acc = tl.dot(
-            xi, rotated, acc, input_precision="ieee", out_dtype=a.dtype.element_ty
-        )
-    tl.store(out + m[:, None] * (2 * cols) + n[None, :], acc)
-
-
-def _wide_complex128_tile(
-    rows: int, cols: int, reduction: int, dtype: torch.dtype
-) -> tuple[int, int, int, int] | None:
-    """Use a long tile for large, short double-precision products."""
-    if (
-        dtype == torch.complex128
-        and reduction == 8
-        and rows >= 2**18
-        and cols >= 256
-        and rows % 4 == 0
-        and cols % 128 == 0
+    start = pid % (cols // tn) * tn
+    n = start + tl.arange(0, tn)
+    m_offsets = _layout_offset(m, left_row_layout)
+    n_offsets = _layout_offset(n, right_column_layout)
+    real = tl.zeros((tm, tn), a.dtype.element_ty)
+    imag = tl.zeros((tm, tn), a.dtype.element_ty)
+    for i in tl.range(
+        fixed if fixed else reduction, loop_unroll_factor=fixed if fixed else 1
     ):
-        # The long single-warp tile with one pipeline stage measured faster
-        # than the square two-warp tile for these large, short products.
-        return 4, 128, 1, 1
-    return None
+        left_k = _layout_offset(i, left_reduction_layout)
+        right_k = _layout_offset(i, right_reduction_layout)
+        left_offsets = m_offsets[:, None] + left_k
+        right_offsets = right_k + n_offsets[None, :]
+        ar = tl.load(a + 2 * left_offsets)
+        ai = tl.load(a + 2 * left_offsets + 1)
+        br = tl.load(b + 2 * right_offsets)
+        bi = tl.load(b + 2 * right_offsets + 1)
+        real += ar * br - ai * bi
+        imag += ar * bi + ai * br
+    idx = m[:, None] * (2 * cols) + (start * 2 + tl.arange(0, 2 * tn))[None, :]
+    tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))
 
 
 def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -652,20 +767,61 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
         and cols % tn == 0
         and k in (4, 8, 16, 32)
     )
-    packed = (
-        k in (64, 128, 256)
-        and rows % 64 == 0
-        and cols % 32 == 0
-        and left.is_contiguous()
+    three_m_tile = (
+        _three_m_complex128_tile(rows, cols, k, left.dtype)
+        if left.is_contiguous() and right.is_contiguous() and left.dtype == right.dtype
+        else None
+    )
+    four_dot_tile = (
+        _four_dot_complex128_tile(rows, cols, k, left.dtype)
+        if left.is_contiguous()
         and right.is_contiguous()
+        and left.dtype == right.dtype
+        and three_m_tile is None
+        else None
+    )
+    packed_tile = (
+        _packed_complex_tile(rows, cols, k, left.dtype)
+        if left.is_contiguous()
+        and right.is_contiguous()
+        and left.dtype == right.dtype
+        and three_m_tile is None
+        and four_dot_tile is None
+        else None
+    )
+    outputs = rows * cols
+    packed = (
+        three_m_tile is not None
+        or four_dot_tile is not None
+        or (
+            packed_tile is not None
+            and outputs >= (4096 if left.dtype == torch.complex128 else 2**18)
+        )
     )
     # Tiny contractions otherwise execute four padded dot products.
-    small = k in (1, 2, 4, 8, 16) and 0 < rows * cols < 2**18
+    small = k in (1, 2, 4, 8, 16) and 0 < outputs < 2**18
     narrow = min(rows, cols) <= 8 and k in (2, 4, 8)
+    outer = (
+        k == 1
+        and 0 < outputs <= 2**30
+        and not (left.is_conj() or left.is_neg() or right.is_conj() or right.is_neg())
+    )
+    split_blocks = (
+        _split_dot_blocks(rows, cols, k, left.dtype)
+        if not (left.is_conj() or left.is_neg() or right.is_conj() or right.is_neg())
+        else None
+    )
+    split = split_blocks is not None and not packed
     if (
         batch == 1
         and right.shape[:2] == (1, k)
-        and (small or ((tiled or narrow or packed) and 2**18 <= rows * cols <= 2**30))
+        and (
+            small
+            or outer
+            or split
+            or (packed and outputs <= 2**30)
+            or ((tiled or narrow) and 2**18 <= outputs <= 2**30)
+        )
         and not (left.requires_grad or right.requires_grad)
         and left.is_cuda
         and left.device == right.device
@@ -676,19 +832,57 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     ):
         out = torch.empty((1, rows, cols), dtype=left.dtype, device=left.device)
         if packed:
-            _packed_complex_product[(rows * cols // (64 * 32),)](
+            if three_m_tile is not None:
+                tm, tn, tk, num_warps, num_stages = three_m_tile
+                _three_m_complex_product[(outputs // (tm * tn),)](
+                    torch.view_as_real(left),
+                    torch.view_as_real(right),
+                    torch.view_as_real(out),
+                    rows,
+                    cols,
+                    k,
+                    tm,
+                    tn,
+                    tk,
+                    num_warps=num_warps,
+                    num_stages=num_stages,
+                )
+                return out
+            if four_dot_tile is not None:
+                tm, tn, tk, num_warps, num_stages, group_m = four_dot_tile
+                _four_dot_complex_product[(outputs // (tm * tn),)](
+                    torch.view_as_real(left),
+                    torch.view_as_real(right),
+                    torch.view_as_real(out),
+                    rows,
+                    cols,
+                    k,
+                    tm,
+                    tn,
+                    tk,
+                    group_m,
+                    num_warps=num_warps,
+                    num_stages=num_stages,
+                )
+                return out
+            assert packed_tile is not None
+            tm, tn, tk, num_warps, num_stages = packed_tile
+            _packed_complex_product[(outputs // (tm * tn),)](
                 torch.view_as_real(left),
                 torch.view_as_real(right),
                 torch.view_as_real(out),
                 cols,
                 k,
-                64,
-                32,
-                16,
-                num_warps=4,
-                num_stages=2,
+                tm,
+                tn,
+                tk,
+                num_warps=num_warps,
+                num_stages=num_stages,
             )
             return out
+        if split:
+            assert split_blocks is not None
+            return _split_dot_product(left, right, out, split_blocks)
         args = (
             torch.view_as_real(left),
             torch.view_as_real(right),
@@ -705,6 +899,12 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
             block = max(32, triton.next_power_of_2(rows * cols))
             _narrow_product[(1,)](
                 *args, block, 2 if k == 2 else 0, num_warps=block // 32
+            )
+        elif outer:
+            # A single reduction step is a pure outer product.  One unrolled
+            # 256-output block beats the padded BMM tile on wide operands.
+            _narrow_product[(triton.cdiv(outputs, 256),)](
+                *args, 256, 1, num_warps=8, num_stages=1
             )
         elif tiled:
             wide = _wide_complex128_tile(rows, cols, k, left.dtype)
@@ -739,6 +939,188 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     return matmul(
         left, right, compute_dtype=torch.float32, accumulation_dtype=torch.float32
     )
+
+
+def tn_matmul_layout(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    layout: tuple[
+        tuple[int, ...],
+        tuple[int, ...],
+        tuple[int, int, int],
+        tuple[int, ...],
+        tuple[int, ...],
+        tuple[
+            tuple[int, ...],
+            tuple[int, ...],
+            tuple[int, ...],
+            tuple[int, ...],
+        ],
+    ],
+    descriptors: tuple[tuple[int, ...], ...],
+) -> torch.Tensor | None:
+    """Contract a wide short pair without materializing transposed operands."""
+    _, _, (batch, rows, columns), output_shape, output_order, groups = layout
+    reduction = prod(groups[2])
+    outputs = rows * columns
+    tile = min(rows, columns, 32)
+    tm, tn = (min(rows, 64), min(columns, 64)) if tile == 4 else (tile, tile)
+    tiled = (
+        batch == 1
+        and tile in (4, 8, 16, 32)
+        and rows % tm == 0
+        and columns % tn == 0
+        and reduction in (4, 8, 16, 32)
+    )
+    narrow = outputs <= 256 or max(rows, columns) <= 8
+    tall_narrow = columns <= 8 and rows >= 128 and reduction >= 256 and outputs <= 2**18
+    eligible = (
+        batch == 1
+        and (narrow or tall_narrow or (tiled and 2**18 <= outputs <= 2**30))
+        and not (left.requires_grad or right.requires_grad)
+        and left.is_cuda
+        and left.device == right.device
+        and left.dtype == right.dtype
+        and left.dtype in (torch.complex64, torch.complex128)
+        and max(left.untyped_storage().nbytes(), right.untyped_storage().nbytes())
+        <= 2**33
+    )
+    if not eligible:
+        return None
+    (
+        left_row_layout,
+        left_reduction_layout,
+        right_reduction_layout,
+        right_column_layout,
+    ) = descriptors
+    out = torch.empty((1, rows, columns), dtype=left.dtype, device=left.device)
+    if tall_narrow:
+        _tall_narrow_layout_product[(triton.cdiv(rows, 8), columns)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(out),
+            rows,
+            columns,
+            reduction,
+            left_row_layout,
+            left_reduction_layout,
+            right_reduction_layout,
+            right_column_layout,
+            8,
+            64,
+            num_warps=4,
+        )
+        return out.reshape(output_shape).permute(output_order)
+    if narrow:
+        block = max(32, triton.next_power_of_2(outputs))
+        _narrow_layout_product[(triton.cdiv(outputs, block),)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(out),
+            rows,
+            columns,
+            reduction,
+            left_row_layout,
+            left_reduction_layout,
+            right_reduction_layout,
+            right_column_layout,
+            block,
+            2 if reduction == 2 else 0,
+            num_warps=block // 32,
+        )
+        return out.reshape(output_shape).permute(output_order)
+    if not tiled:
+        block_m = 32 if rows > 16 else 16
+        block_n = 16 if columns <= 16 else 32
+        block_k = 32 if reduction > 16 else 16
+        _complex_layout_bmm_kernel[
+            (
+                triton.cdiv(rows, block_m),
+                triton.cdiv(columns, block_n),
+                1,
+            )
+        ](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(out),
+            m_size=rows,
+            n_size=columns,
+            k_size=reduction,
+            left_batch_strides=(),
+            left_row_strides=left_row_layout,
+            left_reduction_strides=left_reduction_layout,
+            right_batch_strides=(),
+            right_reduction_strides=right_reduction_layout,
+            right_column_strides=right_column_layout,
+            conjugate_left=False,
+            conjugate_right=False,
+            block_m=block_m,
+            block_n=block_n,
+            block_k=block_k,
+            num_warps=4,
+            num_stages=3,
+        )
+        return out.reshape(output_shape).permute(output_order)
+    layout_tile = _complex128_layout_tile(
+        rows,
+        columns,
+        reduction,
+        left.dtype,
+        right_column_layout,
+    )
+    wide = _wide_complex128_tile(rows, columns, reduction, left.dtype)
+    if layout_tile is not None:
+        tile_m, tile_n, num_warps = layout_tile
+        _interleaved_layout_product[(rows * columns // (tile_m * tile_n),)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(out),
+            columns,
+            reduction,
+            left_row_layout,
+            left_reduction_layout,
+            right_reduction_layout,
+            right_column_layout,
+            reduction,
+            tile_m,
+            tile_n,
+            num_warps=num_warps,
+        )
+    elif wide is not None:
+        wide_tm, wide_tn, num_warps, num_stages = wide
+        _interleaved_layout_product[(rows * columns // (wide_tm * wide_tn),)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(out),
+            columns,
+            reduction,
+            left_row_layout,
+            left_reduction_layout,
+            right_reduction_layout,
+            right_column_layout,
+            reduction,
+            wide_tm,
+            wide_tn,
+            num_warps=num_warps,
+            num_stages=num_stages,
+        )
+    else:
+        _interleaved_layout_product[(rows * columns // (tm * tn),)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(out),
+            columns,
+            reduction,
+            left_row_layout,
+            left_reduction_layout,
+            right_reduction_layout,
+            right_column_layout,
+            reduction if reduction <= 8 else 0,
+            tm,
+            tn,
+            num_warps=2 if tm * tn >= 1024 else 1,
+        )
+    return out.reshape(output_shape).permute(output_order)
 
 
 def matmul_layout(
