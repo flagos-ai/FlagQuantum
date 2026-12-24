@@ -15,7 +15,7 @@ wheel-mimalloc = ["dep:mimalloc"]
 
 [dependencies]
 anyhow = "1"
-hashbrown = "0.15.5"
+hashbrown = "0.17.1"
 indexmap = "2"
 mimalloc = { version = "=0.1.52", features = ["local_dynamic_tls"], optional = true }
 ndarray = "0.17"
