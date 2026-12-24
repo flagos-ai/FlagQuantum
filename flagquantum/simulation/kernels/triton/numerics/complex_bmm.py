@@ -34,6 +34,9 @@ from .complex_bmm_strassen import (
     _strassen_complex128_enabled,
 )
 from .complex_bmm_strassen import (
+    _strassen_complex128_two_level_enabled as _strassen_complex128_two_level_enabled,
+)
+from .complex_bmm_strassen import (
     _strassen_complex_product as _strassen_product,
 )
 from .complex_bmm_three_m import (

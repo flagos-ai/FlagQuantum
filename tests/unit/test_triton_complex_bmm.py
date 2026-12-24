@@ -14,6 +14,7 @@ from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
     _split_dot_blocks,
     _strassen_complex64_enabled,
     _strassen_complex128_enabled,
+    _strassen_complex128_two_level_enabled,
     _three_m_complex64_splitk_plan,
     _three_m_complex64_tile,
     _three_m_complex128_tile,
@@ -957,10 +958,15 @@ def test_guarded_fp16x3_falls_back_for_subnormal_inputs() -> None:
 
 
 def test_strassen_complex128_dispatch_boundaries() -> None:
-    for dim in (4096, 6144, 8192):
+    for dim in (4096, 4352, 4608, 5376, 6144, 8192):
         assert _strassen_complex128_enabled(
             1, dim, dim, dim, torch.complex128, 80 * 2**30
         )
+    for dim in (4096, 4608, 6144, 8192):
+        assert _strassen_complex128_two_level_enabled(dim)
+    # Full-sweep paired measurements keep these sizes on one-level Strassen.
+    for dim in (4352, 5376):
+        assert not _strassen_complex128_two_level_enabled(dim)
 
     assert not _strassen_complex128_enabled(
         2, 4096, 4096, 4096, torch.complex128, 80 * 2**30
@@ -978,10 +984,10 @@ def test_strassen_complex128_dispatch_boundaries() -> None:
         1, 4096, 4096, 4096, torch.complex64, 80 * 2**30
     )
     assert not _strassen_complex128_enabled(
-        1, 4096, 4096, 4096, torch.complex128, 2 * 132 * 4096 * 4096 - 1
+        1, 4096, 4096, 4096, torch.complex128, 2 * 192 * 4096 * 4096 - 1
     )
     assert _strassen_complex128_enabled(
-        1, 4096, 4096, 4096, torch.complex128, 2 * 132 * 4096 * 4096
+        1, 4096, 4096, 4096, torch.complex128, 2 * 192 * 4096 * 4096
     )
 
 
