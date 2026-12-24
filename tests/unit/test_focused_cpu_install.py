@@ -25,7 +25,7 @@ def test_cold_python_bootstrap_is_scoped_to_setup() -> None:
         step for step in steps if "PIP_REQUIRE_VIRTUALENV" in step.get("env", {})
     ]
     (bootstrap,) = overrides
-    assert bootstrap["uses"] == "actions/setup-python@v6"
+    assert bootstrap["uses"] == "actions/setup-python@v7"
     assert bootstrap["env"]["PIP_REQUIRE_VIRTUALENV"] == "false"
     isolation = steps[steps.index(bootstrap) + 1]
     assert isolation["uses"] == "./.github/actions/isolated-python"

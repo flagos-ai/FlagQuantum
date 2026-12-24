@@ -42,11 +42,11 @@ def test_pinned_scorecard_output_is_the_uploaded_sarif() -> None:
     steps = _workflow()["jobs"]["scorecard"]["steps"]
     assert len(steps) == 3
     checkout, producer, upload = steps
-    assert checkout["uses"] == "actions/checkout@v5"
+    assert checkout["uses"] == "actions/checkout@v7"
     assert checkout["with"]["persist-credentials"] == "false"
     assert (
         producer["uses"]
-        == "ossf/scorecard-action@f49aabe0b5af0936a0987cfb85d86b75731b0186"
+        == "ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5"
     )
     assert producer["with"] == {
         "results_file": "results.sarif",
@@ -55,7 +55,7 @@ def test_pinned_scorecard_output_is_the_uploaded_sarif() -> None:
     }
     assert (
         upload["uses"]
-        == "github/codeql-action/upload-sarif@b56ba49b26e50535fa1e7f7db0f4f7b4bf65d80d"
+        == "github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
     )
     assert upload["with"] == {"sarif_file": producer["with"]["results_file"]}
     # Engine defaults stop at a failed producer, rather than uploading stale data.

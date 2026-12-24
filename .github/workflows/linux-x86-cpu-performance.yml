@@ -28,7 +28,7 @@ jobs:
             rm -f .git/info/sparse-checkout
             git config --local --unset core.sparseCheckout || true
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Prepare and validate the pinned benchmark environment
         run: |
           python -m venv --clear --system-site-packages "$BENCHMARK_VENV"
@@ -71,7 +71,7 @@ jobs:
               --max-native-over-comparison 1.0 \
               --json-output "hardware-run/gate-${engine}.json"
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: linux-x86-cpu-performance-${{ github.sha }}
