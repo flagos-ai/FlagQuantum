@@ -25,7 +25,9 @@ def _candidate_is_frozen(path: Path) -> bool:
 
 def _checkbox_state(document: str, label: str) -> bool:
     matches = [
-        line for line in document.splitlines() if label in line and line.startswith("- [")
+        line
+        for line in document.splitlines()
+        if label in line and line.startswith("- [")
     ]
     assert len(matches) == 1, f"expected one checkbox for {label!r}, found {matches!r}"
     line = matches[0]
