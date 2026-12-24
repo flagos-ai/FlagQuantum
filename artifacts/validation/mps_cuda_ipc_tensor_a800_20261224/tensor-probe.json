@@ -1,5 +1,6 @@
 {
-  "code_commit": "e574b66bbeb3ba167df27840bdc15461767e9273",
+  "source_revision": "e574b66bbeb3ba167df27840bdc15461767e9273",
+  "source_revision_origin": "producing_host_history",
   "command": "CUDA_VISIBLE_DEVICES=0,1 PYTHONPATH=$dst /root/liuwei/FlagQuantum/.conda-root/envs/flagquantum-dev/bin/python benchmarks/mps_cuda_ipc_tensor_probe.py",
   "host": "jp-a800-171",
   "hostname": "bm-baai-dx-zone1-lc-a800-80g-15-171",

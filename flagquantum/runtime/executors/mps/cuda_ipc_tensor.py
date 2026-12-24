@@ -9,6 +9,8 @@ from typing import Any
 
 import torch
 
+from flagquantum.compute.local.pytorch import cuda_current_stream
+
 from .cuda_ipc_exchange import (
     CudaIpcDeadlineError,
     CudaIpcExchange,
@@ -456,7 +458,7 @@ class CudaIpcTensorTransport:
         if not tensor.is_cuda:
             return
         try:
-            current = torch.cuda.current_stream(tensor.device)
+            current = cuda_current_stream(tensor.device)
             wait_stream = getattr(stream, "wait_stream", None)
             if not callable(wait_stream):
                 raise CudaIpcTensorError(
