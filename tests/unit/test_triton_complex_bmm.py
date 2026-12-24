@@ -12,11 +12,11 @@ from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
     _outer_layout_tile_plan,
     _packed_complex_tile,
     _split_dot_blocks,
-    _strassen_complex128_enabled,
     _strassen_complex64_enabled,
-    _three_m_complex128_tile,
-    _three_m_complex64_tile,
+    _strassen_complex128_enabled,
     _three_m_complex64_splitk_plan,
+    _three_m_complex64_tile,
+    _three_m_complex128_tile,
     _three_m_launch_config,
     fused_complex_bmm,
     fused_complex_layout_bmm,
@@ -350,9 +350,11 @@ def test_three_m_launch_config_matches_measured_schedule_boundaries(
 
 
 def test_compensated_fp32_three_m_launch_config_prefers_linear_grid() -> None:
-    assert _three_m_launch_config(
-        2048, 2048, 32, 64, prefer_linear=True
-    ) == (32, 0, (2048,))
+    assert _three_m_launch_config(2048, 2048, 32, 64, prefer_linear=True) == (
+        32,
+        0,
+        (2048,),
+    )
     # FP64 keeps the independently measured 3D traversal.
     assert _three_m_launch_config(2048, 2048, 32, 64) == (64, 1, (64, 32, 1))
 
@@ -670,43 +672,20 @@ def test_splitk_plan_matches_measured_dispatch(
     reduction: int,
     expected_split: int,
 ) -> None:
-    plan = _three_m_complex64_splitk_plan(
-        rows, cols, reduction, torch.complex64
-    )
+    plan = _three_m_complex64_splitk_plan(rows, cols, reduction, torch.complex64)
     assert plan == ((32, 64, 32, 4, 3), expected_split)
 
 
 def test_splitk_plan_rejects_measured_regressions_and_invalid_shapes() -> None:
     # 192 base tiles regress below K=4096; 384 base tiles regress through
     # every measured K.  The 1024-squared tile already fills the GPU.
-    assert (
-        _three_m_complex64_splitk_plan(384, 1024, 2048, torch.complex64)
-        is None
-    )
-    assert (
-        _three_m_complex64_splitk_plan(512, 768, 2048, torch.complex64)
-        is None
-    )
-    assert (
-        _three_m_complex64_splitk_plan(768, 1024, 4096, torch.complex64)
-        is None
-    )
-    assert (
-        _three_m_complex64_splitk_plan(1024, 1024, 1024, torch.complex64)
-        is None
-    )
-    assert (
-        _three_m_complex64_splitk_plan(256, 256, 768, torch.complex128)
-        is None
-    )
-    assert (
-        _three_m_complex64_splitk_plan(257, 256, 768, torch.complex64)
-        is None
-    )
-    assert (
-        _three_m_complex64_splitk_plan(256, 256, 128, torch.complex64)
-        is None
-    )
+    assert _three_m_complex64_splitk_plan(384, 1024, 2048, torch.complex64) is None
+    assert _three_m_complex64_splitk_plan(512, 768, 2048, torch.complex64) is None
+    assert _three_m_complex64_splitk_plan(768, 1024, 4096, torch.complex64) is None
+    assert _three_m_complex64_splitk_plan(1024, 1024, 1024, torch.complex64) is None
+    assert _three_m_complex64_splitk_plan(256, 256, 768, torch.complex128) is None
+    assert _three_m_complex64_splitk_plan(257, 256, 768, torch.complex64) is None
+    assert _three_m_complex64_splitk_plan(256, 256, 128, torch.complex64) is None
 
 
 def test_guarded_fp16x3_scratch_bytes_counts_prescaled_copies() -> None:
@@ -720,16 +699,10 @@ def test_guarded_fp16x3_dispatch_requires_measured_tile_and_layout() -> None:
     rows = cols = reduction = 1152
     tile = _three_m_complex64_tile(rows, cols, reduction, torch.complex64)
     assert tile == (32, 64, 32, 4, 3)
-    left = torch.empty(
-        (1, rows, reduction), dtype=torch.complex64, device="cuda"
-    )
-    right = torch.empty(
-        (1, reduction, cols), dtype=torch.complex64, device="cuda"
-    )
+    left = torch.empty((1, rows, reduction), dtype=torch.complex64, device="cuda")
+    right = torch.empty((1, reduction, cols), dtype=torch.complex64, device="cuda")
     out = torch.empty((1, rows, cols), dtype=torch.complex64, device="cuda")
-    assert _guarded_fp16x3_eligible(
-        left, right, out, rows, cols, reduction, tile
-    )
+    assert _guarded_fp16x3_eligible(left, right, out, rows, cols, reduction, tile)
     assert not _guarded_fp16x3_eligible(
         left, right, out, rows, cols, reduction, (32, 64, 16, 4, 3)
     )
@@ -787,14 +760,9 @@ def test_guarded_fp16x3_production_route_matches_complex128_reference() -> None:
         generator=generator,
     )
     actual = tn_matmul(left, right)
-    reference = torch.bmm(
-        left.to(torch.complex128), right.to(torch.complex128)
-    )
+    reference = torch.bmm(left.to(torch.complex128), right.to(torch.complex128))
     relative = float(
-        (
-            (actual.to(torch.complex128) - reference).norm()
-            / reference.norm()
-        ).item()
+        ((actual.to(torch.complex128) - reference).norm() / reference.norm()).item()
     )
     assert relative < 2.0e-6
     out = torch.empty_like(actual)
@@ -804,9 +772,7 @@ def test_guarded_fp16x3_production_route_matches_complex128_reference() -> None:
     torch.cuda.synchronize()
     assert int(state[2].item()) == 0
     assert bool(torch.isfinite(stats).all().item())
-    assert float(
-        ((out - actual).norm() / actual.norm()).item()
-    ) < 1.0e-6
+    assert float(((out - actual).norm() / actual.norm()).item()) < 1.0e-6
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
@@ -825,12 +791,8 @@ def test_guarded_fp16x3_tn_matmul_uses_guard_route(monkeypatch) -> None:
         calls["legacy"] += 1
         return original_legacy(*args, **kwargs)
 
-    monkeypatch.setattr(
-        complex_bmm, "_launch_guarded_fp16x3_complex64", guard_spy
-    )
-    monkeypatch.setattr(
-        complex_bmm, "_launch_three_m_tf32x3_tile", legacy_spy
-    )
+    monkeypatch.setattr(complex_bmm, "_launch_guarded_fp16x3_complex64", guard_spy)
+    monkeypatch.setattr(complex_bmm, "_launch_three_m_tf32x3_tile", legacy_spy)
     rows = cols = reduction = 1152
     generator = torch.Generator(device="cuda").manual_seed(2026122506)
     left = torch.randn(
@@ -891,12 +853,8 @@ def test_splitk_production_route_matches_complex128_reference(
         calls["legacy"] += 1
         return original_legacy(*args, **kwargs)
 
-    monkeypatch.setattr(
-        complex_bmm, "_launch_three_m_complex64_splitk_tile", split_spy
-    )
-    monkeypatch.setattr(
-        complex_bmm, "_launch_three_m_tf32x3_tile", legacy_spy
-    )
+    monkeypatch.setattr(complex_bmm, "_launch_three_m_complex64_splitk_tile", split_spy)
+    monkeypatch.setattr(complex_bmm, "_launch_three_m_tf32x3_tile", legacy_spy)
     generator = torch.Generator(device="cuda").manual_seed(2026122802)
     left = torch.randn(
         (1, rows, reduction),
@@ -911,14 +869,9 @@ def test_splitk_production_route_matches_complex128_reference(
         generator=generator,
     )
     actual = tn_matmul(left, right)
-    reference = torch.bmm(
-        left.to(torch.complex128), right.to(torch.complex128)
-    )
+    reference = torch.bmm(left.to(torch.complex128), right.to(torch.complex128))
     relative = float(
-        (
-            (actual.to(torch.complex128) - reference).norm()
-            / reference.norm()
-        ).item()
+        ((actual.to(torch.complex128) - reference).norm() / reference.norm()).item()
     )
     assert relative < 2.0e-6
     assert calls == {
@@ -944,18 +897,10 @@ def test_splitk_route_rejects_measured_regression_shape(monkeypatch) -> None:
         calls["legacy"] += 1
         return original_legacy(*args, **kwargs)
 
-    monkeypatch.setattr(
-        complex_bmm, "_launch_three_m_complex64_splitk_tile", split_spy
-    )
-    monkeypatch.setattr(
-        complex_bmm, "_launch_three_m_tf32x3_tile", legacy_spy
-    )
-    left = torch.empty(
-        (1, 384, 1024), dtype=torch.complex64, device="cuda"
-    )
-    right = torch.empty(
-        (1, 1024, 1024), dtype=torch.complex64, device="cuda"
-    )
+    monkeypatch.setattr(complex_bmm, "_launch_three_m_complex64_splitk_tile", split_spy)
+    monkeypatch.setattr(complex_bmm, "_launch_three_m_tf32x3_tile", legacy_spy)
+    left = torch.empty((1, 384, 1024), dtype=torch.complex64, device="cuda")
+    right = torch.empty((1, 1024, 1024), dtype=torch.complex64, device="cuda")
     tn_matmul(left, right)
     torch.cuda.synchronize()
     assert calls == {"split": 0, "legacy": 1}
@@ -985,14 +930,9 @@ def test_splitk_production_route_replays_in_cuda_graph() -> None:
         output = tn_matmul(left, right)
     graph.replay()
     torch.cuda.synchronize()
-    reference = torch.bmm(
-        left.to(torch.complex128), right.to(torch.complex128)
-    )
+    reference = torch.bmm(left.to(torch.complex128), right.to(torch.complex128))
     relative = float(
-        (
-            (output.to(torch.complex128) - reference).norm()
-            / reference.norm()
-        ).item()
+        ((output.to(torch.complex128) - reference).norm() / reference.norm()).item()
     )
     assert relative < 2.0e-6
 
@@ -1000,12 +940,8 @@ def test_splitk_production_route_replays_in_cuda_graph() -> None:
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_guarded_fp16x3_falls_back_for_subnormal_inputs() -> None:
     rows = cols = reduction = 768
-    left = torch.zeros(
-        (1, rows, reduction), dtype=torch.complex64, device="cuda"
-    )
-    right = torch.zeros(
-        (1, reduction, cols), dtype=torch.complex64, device="cuda"
-    )
+    left = torch.zeros((1, rows, reduction), dtype=torch.complex64, device="cuda")
+    right = torch.zeros((1, reduction, cols), dtype=torch.complex64, device="cuda")
     left[0, 0, 0] = complex(1.0e-40, 0.0)
     right[0, 0, 0] = complex(1.0, 0.0)
     out = torch.empty((1, rows, cols), dtype=torch.complex64, device="cuda")

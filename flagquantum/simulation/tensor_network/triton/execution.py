@@ -262,16 +262,13 @@ def _outer_output_layouts(
         order = source[4]
         if prod(groups[2]) != 1 or prod(x_shape) < 2**20:
             continue
-        permutation = layouts[consumer][side]
+        left_permutation, right_permutation, *_ = layouts[consumer]
+        permutation = left_permutation if side == 0 else right_permutation
         semantic_shape = tuple(x_shape[axis] for axis in order)
         normal_x_strides = _contiguous_strides(x_shape)
-        normal_semantic_strides = tuple(
-            normal_x_strides[axis] for axis in order
-        )
+        normal_semantic_strides = tuple(normal_x_strides[axis] for axis in order)
         q_shape = tuple(semantic_shape[axis] for axis in permutation)
-        q_normal_strides = tuple(
-            normal_semantic_strides[axis] for axis in permutation
-        )
+        q_normal_strides = tuple(normal_semantic_strides[axis] for axis in permutation)
         if q_normal_strides == _contiguous_strides(q_shape):
             continue
         q_strides = _contiguous_strides(q_shape)
@@ -281,9 +278,7 @@ def _outer_output_layouts(
         packed = _pack_stride_layout(x_shape, tuple(x_strides))
         if packed is None:
             continue
-        hints[producer] = _OutputLayout(
-            x_shape, tuple(x_strides), order, packed
-        )
+        hints[producer] = _OutputLayout(x_shape, tuple(x_strides), order, packed)
     return tuple(hints)
 
 
@@ -475,9 +470,7 @@ class Schedule:
     def _single(self, operands: tuple[torch.Tensor, ...]) -> torch.Tensor:
         live = list(operands)
         hints = self.output_layouts or (None,) * len(self.path)
-        for (i, j), layout, hint in zip(
-            self.path, self.layouts, hints, strict=True
-        ):
+        for (i, j), layout, hint in zip(self.path, self.layouts, hints, strict=True):
             out = _pair(live[i], live[j], layout, hint)
             live.pop(max(i, j))
             live.pop(min(i, j))
