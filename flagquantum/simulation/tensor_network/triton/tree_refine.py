@@ -186,52 +186,74 @@ def _refine_cached(masks: tuple[int, ...], path: Path, write_weight: int) -> Pat
             parent_cost = node_costs[parent]
             x_left = left_child[x]
             y_left = left_child[y]
+            if x_left < 0 and y_left < 0:
+                continue
             x_root_cost = 0 if x_left < 0 else node_costs[x]
             y_root_cost = 0 if y_left < 0 else node_costs[y]
             x_size = node_sizes[x]
             y_size = node_sizes[y]
-            options: list[tuple[int, int, int]] = []
-            if x_left >= 0:
-                x_right = right_child[x]
-                options.append((x_left, y, x_right))
-                options.append((x_right, y, x_left))
-            if y_left >= 0:
-                y_right = right_child[y]
-                options.append((x, y_left, y_right))
-                options.append((x, y_right, y_left))
             best_delta = 0
             best: tuple[int, ...] | None = None
-            for u, v, third in options:
-                first_mask = node_masks[u] ^ node_masks[v]
-                first_size = 1 << first_mask.bit_count()
-                if first_size > peak_limit:
-                    continue
-                first_cost = 1 << (node_masks[u] | node_masks[v]).bit_count()
-                new_parent_cost = 1 << (
-                    (first_mask | node_masks[third]).bit_count()
-                )
-                delta = new_parent_cost - parent_cost + first_cost
-                delta_writes = first_size
-                if x != u and x != v and x != third:
-                    delta -= x_root_cost
-                    delta_writes -= x_size
-                if y != u and y != v and y != third:
-                    delta -= y_root_cost
-                    delta_writes -= y_size
-                objective_delta = delta + write_weight * delta_writes
-                if objective_delta < best_delta:
-                    best_delta = objective_delta
-                    best = (
-                        u,
-                        v,
-                        third,
-                        first_mask,
-                        first_size,
-                        first_cost,
-                        new_parent_cost,
-                        delta,
-                        delta_writes,
+            if x_left >= 0:
+                x_right = right_child[x]
+                for u, v, third in (
+                    (x_left, y, x_right),
+                    (x_right, y, x_left),
+                ):
+                    first_mask = node_masks[u] ^ node_masks[v]
+                    first_size = 1 << first_mask.bit_count()
+                    if first_size > peak_limit:
+                        continue
+                    first_cost = 1 << (node_masks[u] | node_masks[v]).bit_count()
+                    new_parent_cost = 1 << (
+                        (first_mask | node_masks[third]).bit_count()
                     )
+                    delta = new_parent_cost - parent_cost + first_cost - x_root_cost
+                    delta_writes = first_size - x_size
+                    objective_delta = delta + write_weight * delta_writes
+                    if objective_delta < best_delta:
+                        best_delta = objective_delta
+                        best = (
+                            u,
+                            v,
+                            third,
+                            first_mask,
+                            first_size,
+                            first_cost,
+                            new_parent_cost,
+                            delta,
+                            delta_writes,
+                        )
+            if y_left >= 0:
+                y_right = right_child[y]
+                for u, v, third in (
+                    (x, y_left, y_right),
+                    (x, y_right, y_left),
+                ):
+                    first_mask = node_masks[u] ^ node_masks[v]
+                    first_size = 1 << first_mask.bit_count()
+                    if first_size > peak_limit:
+                        continue
+                    first_cost = 1 << (node_masks[u] | node_masks[v]).bit_count()
+                    new_parent_cost = 1 << (
+                        (first_mask | node_masks[third]).bit_count()
+                    )
+                    delta = new_parent_cost - parent_cost + first_cost - y_root_cost
+                    delta_writes = first_size - y_size
+                    objective_delta = delta + write_weight * delta_writes
+                    if objective_delta < best_delta:
+                        best_delta = objective_delta
+                        best = (
+                            u,
+                            v,
+                            third,
+                            first_mask,
+                            first_size,
+                            first_cost,
+                            new_parent_cost,
+                            delta,
+                            delta_writes,
+                        )
             if best is not None:
                 (
                     u,
