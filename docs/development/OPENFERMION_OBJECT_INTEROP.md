@@ -126,7 +126,7 @@ value = fq.run(
 assert abs(float(torch.as_tensor(value.expectation()).reshape(-1)[0]) - 1.25) < 1e-6
 ```
 
-Acceptance uses actual OpenFermion 1.7.1 objects, independent occupation-bit
+Acceptance uses actual OpenFermion 1.8.1 objects, independent occupation-bit
 matrices and upstream sparse operators, complex nonsymmetric tensors, quartic
 order and normalization, numeric dtypes, zero-width inputs, tiny coefficients,
 array ownership, malformed inputs, and all three existing native encodings.

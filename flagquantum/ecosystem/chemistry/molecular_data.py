@@ -65,7 +65,7 @@ def from_openfermion_molecular_data(
         ("one_body_integrals", (n, n)),
         ("two_body_integrals", (n, n, n, n)),
     ):
-        # In upstream 1.7.1 the public properties can load files on a cache miss.
+        # In upstream 1.8.1 the public properties can load files on a cache miss.
         value = getattr(source, "_" + name, None)
         if not isinstance(value, numpy.ndarray):
             raise TypeError(f"{name} must already be a cached dense NumPy array")

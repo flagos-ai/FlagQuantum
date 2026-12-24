@@ -60,7 +60,7 @@ See the [format contract](../../../docs/development/MOLECULAR_HDF5_INPUT_PR.md).
 ## Populated MolecularData objects
 
 `molecular_data.from_openfermion_molecular_data(source)` is a separate,
-experimental one-way import for existing in-memory OpenFermion 1.7.1 objects.
+experimental one-way import for existing in-memory OpenFermion 1.8.1 objects.
 Install the existing `openfermion` extra only in the interoperability environment.
 It returns the same owned MolecularProblem as the other inputs; encoding,
 active-space formulas and measurement consumers remain unchanged. No registry,
@@ -77,7 +77,7 @@ owned CPU float64 tensors. MolecularProblem remains authoritative for finite
 values, closed-shell electron counts and integral permutation symmetries.
 
 Both integral arrays must already be populated. The adapter reads upstream
-1.7.1's integral cache fields explicitly because its public properties may
+1.8.1's integral cache fields explicitly because its public properties may
 perform implicit file reads on cache misses. Missing caches fail; this entry
 never invokes `load`, `save`, a driver or an upstream calculation. Use the
 existing HDF5 reader for files. Complex/open-shell/spin-orbital coefficients,
