@@ -78,7 +78,9 @@ def test_cached_process_pool_serializes_spawn_initialization(monkeypatch):
     import threading
     import time
 
-    from flagquantum.simulation.tensor_network.planning import parallel as parallel_module
+    from flagquantum.simulation.tensor_network.planning import (
+        parallel as parallel_module,
+    )
 
     created = []
     started = threading.Event()
