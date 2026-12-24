@@ -137,7 +137,8 @@ AllocationT = TypeVar("AllocationT")
 ImportedMemoryT = TypeVar("ImportedMemoryT")
 LocalEventT = TypeVar("LocalEventT")
 PeerEventT = TypeVar("PeerEventT")
-StreamT = TypeVar("StreamT", contravariant=True)
+StreamT = TypeVar("StreamT")
+_RuntimeStreamT = TypeVar("_RuntimeStreamT", contravariant=True)
 _ResultT = TypeVar("_ResultT")
 
 
@@ -148,7 +149,7 @@ class CudaIpcRuntime(
         ImportedMemoryT,
         LocalEventT,
         PeerEventT,
-        StreamT,
+        _RuntimeStreamT,
     ]
 ):
     """Operations required from a real CUDA IPC adapter.
@@ -201,7 +202,7 @@ class CudaIpcRuntime(
         source: TensorT,
         destination: ImportedMemoryT,
         byte_length: int,
-        stream: StreamT,
+        stream: _RuntimeStreamT,
     ) -> None:
         """Enqueue a copy from a borrowed source tensor into a peer slot."""
 
@@ -210,26 +211,26 @@ class CudaIpcRuntime(
         source: AllocationT,
         destination: TensorT,
         byte_length: int,
-        stream: StreamT,
+        stream: _RuntimeStreamT,
     ) -> None:
         """Enqueue a copy from a local receive slot into a borrowed tensor."""
 
-    def record_local_event(self, event: LocalEventT, stream: StreamT) -> None:
+    def record_local_event(self, event: LocalEventT, stream: _RuntimeStreamT) -> None:
         """Enqueue a record on a local event."""
 
-    def record_peer_event(self, event: PeerEventT, stream: StreamT) -> None:
+    def record_peer_event(self, event: PeerEventT, stream: _RuntimeStreamT) -> None:
         """Enqueue a record on an opened peer event."""
 
-    def wait_local_event(self, stream: StreamT, event: LocalEventT) -> None:
+    def wait_local_event(self, stream: _RuntimeStreamT, event: LocalEventT) -> None:
         """Enqueue a stream wait on a local event."""
 
-    def wait_peer_event(self, stream: StreamT, event: PeerEventT) -> None:
+    def wait_peer_event(self, stream: _RuntimeStreamT, event: PeerEventT) -> None:
         """Enqueue a stream wait on an opened peer event."""
 
     def synchronize_local_event(self, event: LocalEventT) -> None:
         """Wait until a local event record completes."""
 
-    def synchronize_stream(self, stream: StreamT) -> None:
+    def synchronize_stream(self, stream: _RuntimeStreamT) -> None:
         """Wait until all work previously enqueued on a stream completes."""
 
 
