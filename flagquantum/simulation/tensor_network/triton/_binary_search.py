@@ -417,6 +417,8 @@ class _BinarySearchState:
     owner0: tuple[int, ...]
     owner1: tuple[int, ...]
     sizes: tuple[int, ...]
+    # Initial pair candidates sorted in ascending priority order. Every trial
+    # consumes its own copy through an advancing head cursor.
     heap: tuple[HeapEntry, ...]
     node_bits: tuple[int, ...]
     below: tuple[int, ...]
@@ -450,7 +452,7 @@ def _prepare_binary_search(masks: tuple[int, ...]) -> _BinarySearchState:
                 raise ValueError("randomized binary search requires binary bonds")
         touches.append(tuple(indices))
 
-    heap: list[HeapEntry] = []
+    candidates: list[HeapEntry] = []
     seen = [0] * max(1, 2 * n - 1)
     stamp = 0
     for new_id in range(n):
@@ -473,7 +475,8 @@ def _prepare_binary_search(masks: tuple[int, ...]) -> _BinarySearchState:
             output = new_size + other_size - 2 * common
             union = new_size + other_size - common
             left, right = sorted((new_id, other))
-            heapq.heappush(heap, (-common, output, union, left, right))
+            candidates.append((-common, output, union, left, right))
+    candidates.sort()
 
     powers = tuple(1 << index for index in range(max(max_bits, 2 * n - 1) + 1))
     node_bits = powers[: 2 * n - 1]
@@ -481,7 +484,7 @@ def _prepare_binary_search(masks: tuple[int, ...]) -> _BinarySearchState:
         tuple(owner0),
         tuple(owner1),
         tuple(sizes),
-        tuple(heap),
+        tuple(candidates),
         node_bits,
         tuple(value - 1 for value in node_bits),
         powers,
@@ -504,6 +507,7 @@ def _randomized_binary_path_with_cost(
         initial_state = _prepare_binary_search(masks)
     rng = Random(seed)
     random = rng.random
+    heapify = heapq.heapify
     heappop = heapq.heappop
     heappush = heapq.heappush
     insort = insort_right
@@ -517,8 +521,15 @@ def _randomized_binary_path_with_cost(
     alive = [True] * node_count
     owner0 = list(initial_state.owner0)
     owner1 = list(initial_state.owner1)
+    # Keep the remaining candidates in ascending order and consume them
+    # through an advancing head cursor. Binary insertion into the C-level list
+    # avoids heap sift comparisons on multi-field tuples, and dead entries are
+    # skipped in place without shifting the live tail.
     heap = list(initial_state.heap)
+    head = 0
+    heap_len = len(heap)
     window: list[tuple[int, int, int, int, int]] = []
+    window_len = 0
     smallest: list[tuple[int, int]] | None = None
     # Live node IDs grow monotonically, so a bitset maps one to its current
     # pair position by counting surviving lower IDs in a single C-level op.
@@ -531,16 +542,18 @@ def _randomized_binary_path_with_cost(
     active_count = n
     products = writes = peak = 0
     while active_count > 1:
-        while len(window) < pool_size and heap:
-            entry = heappop(heap)
+        while window_len < pool_size and head < heap_len:
+            entry = heap[head]
+            head += 1
             candidate_left = entry[3]
             candidate_right = entry[4]
             if alive[candidate_left] and alive[candidate_right]:
                 window.append(entry)
-        if window:
-            choices = len(window)
-            rank = min(choices - 1, int(random() ** 2 * choices))
+                window_len += 1
+        if window_len:
+            rank = int(random() ** 2 * window_len)
             entry = window.pop(rank)
+            window_len -= 1
             new_size = entry[1]
             union_size = entry[2]
             left = entry[3]
@@ -555,7 +568,7 @@ def _randomized_binary_path_with_cost(
                     for node_id in range(next_id)
                     if alive[node_id]
                 ]
-                heapq.heapify(smallest)
+                heapify(smallest)
             chosen: list[int] = []
             while len(chosen) < 2:
                 _, node_id = heappop(smallest)
@@ -572,7 +585,7 @@ def _randomized_binary_path_with_cost(
             left_pos, right_pos = right_pos, left_pos
         path.append((left_pos, right_pos))
         merged = values[left] ^ values[right]
-        if not window:
+        if window_len == 0:
             new_size = merged.bit_count()
         products += powers[union_size]
         written = powers[new_size]
@@ -583,14 +596,17 @@ def _randomized_binary_path_with_cost(
         alive[right] = False
         live_nodes &= ~(node_bits[left] | node_bits[right])
         live_nodes |= node_bits[next_id]
-        if window:
+        if window_len:
             window = [entry for entry in window if alive[entry[3]] and alive[entry[4]]]
-        while len(window) < pool_size and heap:
-            entry = heappop(heap)
+            window_len = len(window)
+        while window_len < pool_size and head < heap_len:
+            entry = heap[head]
+            head += 1
             candidate_left = entry[3]
             candidate_right = entry[4]
             if alive[candidate_left] and alive[candidate_right]:
                 window.append(entry)
+                window_len += 1
 
         # Update bond owners and collect live neighbours in one pass over the
         # merged mask. A binary bond has at most two owners, so no second scan
@@ -641,13 +657,16 @@ def _randomized_binary_path_with_cost(
                 other,
                 next_id,
             )
-            if len(window) < pool_size:
+            if window_len < pool_size:
                 insort(window, candidate)
+                window_len += 1
             elif candidate < window[-1]:
-                heappush(heap, window.pop())
+                insort(heap, window.pop(), lo=head)
+                heap_len += 1
                 insort(window, candidate)
             else:
-                heappush(heap, candidate)
+                insort(heap, candidate, lo=head)
+                heap_len += 1
         next_id += 1
         active_count -= 1
     return tuple(path), (products, writes, peak)
