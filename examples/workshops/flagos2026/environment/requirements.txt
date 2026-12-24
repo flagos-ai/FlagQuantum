@@ -1,5 +1,6 @@
 # Teaching tools only; install FlagQuantum separately from the selected checkout.
-jupyterlab>=4.7.0,<5
+# JupyterLab is exact-pinned so OSV scanning resolves the tested release.
+jupyterlab==4.7.0
 ipykernel>=7.4.0,<8
 matplotlib>=3.11.2,<4
 nbformat>=5.11.1,<6

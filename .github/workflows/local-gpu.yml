@@ -328,7 +328,7 @@ jobs:
           echo "FQ_CI_SOURCE_DIR=$root/input" >> "$GITHUB_ENV"
           echo "FQ_CI_INDEX_FILE=$root/runner.index" >> "$GITHUB_ENV"
       - &source_transport_1
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         id: source-incremental-download
         timeout-minutes: 1
         continue-on-error: true
@@ -459,7 +459,7 @@ jobs:
             echo "complete=false" >> "$GITHUB_OUTPUT"
           fi
       - &source_transport_4
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         id: source-full-download
         timeout-minutes: 2
         continue-on-error: true
@@ -566,7 +566,7 @@ jobs:
       - name: Fetch optional tensor-network benchmark reference
         id: tn-reference
         if: ${{ !inputs.qng_ablation && !inputs.precision_frontier }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 2
         continue-on-error: true
         with:
