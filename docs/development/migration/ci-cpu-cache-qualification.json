@@ -1,6 +1,6 @@
 {
   "qualification_head": "f42066f001fb1f6aaabd7a18ff33e03a1701cddd",
-  "image_lock_git_blob": "5d3148ea37cc4eb4817753e9cb72755ba69cbfd9",
+  "image_lock_git_blob": "13cefea62018e1fc4cbc01325d7d0135d4a26986",
   "qualification_workflow_git_blob": "14a628c9e5a37565ea06520eca11548f8194b5f4",
   "profiles": [
     "core-py3.10",
