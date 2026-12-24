@@ -958,6 +958,32 @@ def prewarm_worker_pool(workers: int) -> bool:
     return True
 
 
+def _prewarm_new_worker_pool(workers: int) -> _WorkerPool | None:
+    """Start a fresh pool and return a token only when this call created it."""
+    if workers <= 1:
+        return None
+    with _WORKER_POOL_LOCK:
+        if (
+            _WORKER_POOL is not None
+            and _WORKER_POOL_WORKERS == workers
+            and _WORKER_POOL_PID == os.getpid()
+        ):
+            return None
+        try:
+            pool = _get_worker_pool_locked(workers)
+        except (OSError, subprocess.SubprocessError, _WorkerPoolError):
+            _discard_worker_pool_locked()
+            return None
+        return pool
+
+
+def _discard_prewarmed_worker_pool(pool: object) -> None:
+    """Close a speculative pool only if it is still the active pool."""
+    with _WORKER_POOL_LOCK:
+        if _WORKER_POOL is pool:
+            _discard_worker_pool_locked()
+
+
 def run_parallel_trials(
     masks: tuple[int, ...],
     state: _BinarySearchState,

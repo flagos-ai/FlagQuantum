@@ -5,7 +5,12 @@ from __future__ import annotations
 import os
 
 import pytest
+import torch
 
+from flagquantum.simulation.tensor_network.models import (
+    TensorNetworkContractionPlan,
+    TensorNetworkNode,
+)
 from flagquantum.simulation.tensor_network.triton import (
     _binary_search,
     path_search,
@@ -32,6 +37,27 @@ def _chain_masks(count: int) -> tuple[int, ...]:
         masks[index] |= bit
         masks[index + 1] |= bit
     return tuple(masks)
+
+
+def _speculative_plan() -> TensorNetworkContractionPlan:
+    nodes = [
+        TensorNetworkNode(torch.empty(4), (index,), f"node-{index}")
+        for index in range(127)
+    ]
+    nodes.append(TensorNetworkNode(torch.empty(1 << 16), (127,), "large"))
+    return TensorNetworkContractionPlan(
+        n_qubits=0,
+        bsz=1,
+        nodes=tuple(nodes),
+        output_labels=(),
+        path=(),
+    )
+
+
+def _use_two_worker_speculation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_WORKERS", 2)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 2)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_EARLY_STOP_TRIALS", 0)
 
 
 def _trial_rows(
@@ -115,6 +141,95 @@ def test_prewarmed_workers_finish_handshake_and_are_reused() -> None:
     assert rows == _trial_rows(masks, seeds)
     assert pool._ready
     assert _binary_search._WORKER_POOL is pool
+
+
+def test_rejected_speculative_prewarm_closes_all_workers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _use_two_worker_speculation(monkeypatch)
+    plan = _speculative_plan()
+    token = path_search.prewarm_binary_search_from_plan(plan)
+    assert token is not None
+    assert _binary_search._WORKER_POOL is token
+    processes = tuple(token.processes)
+
+    assert path_search.finish_binary_search_prewarm(plan, (), token) is False
+    assert _binary_search._WORKER_POOL is None
+    assert all(process.poll() is not None for process in processes)
+    assert all(
+        stream is None or stream.closed
+        for process in processes
+        for stream in (process.stdin, process.stdout)
+    )
+
+
+def test_speculative_prewarm_leaves_existing_pool_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _use_two_worker_speculation(monkeypatch)
+    plan = _speculative_plan()
+    existing = _binary_search._prewarm_new_worker_pool(2)
+    assert existing is not None
+    pids = [process.pid for process in existing.processes]
+
+    token = path_search.prewarm_binary_search_from_plan(plan)
+    assert token is None
+    assert _binary_search._WORKER_POOL is existing
+    assert path_search.finish_binary_search_prewarm(plan, (), token) is False
+    assert _binary_search._WORKER_POOL is existing
+    assert [process.pid for process in existing.processes] == pids
+    assert all(process.poll() is None for process in existing.processes)
+
+
+def test_accepted_speculative_prewarm_is_kept_and_reused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _use_two_worker_speculation(monkeypatch)
+    plan = _speculative_plan()
+    monkeypatch.setattr(
+        path_search, "_binary_search_prewarm_eligible", lambda plan, path: True
+    )
+    token = path_search.prewarm_binary_search_from_plan(plan)
+    assert token is not None
+    assert _binary_search._WORKER_POOL is token
+    pids = [process.pid for process in token.processes]
+
+    assert path_search.finish_binary_search_prewarm(plan, (), token) is True
+    assert _binary_search._WORKER_POOL is token
+
+    masks = _chain_masks(10)
+    state = path_search._prepare_binary_search(masks)
+    seeds = tuple(range(8))
+    rows = _binary_search.run_parallel_trials(
+        masks,
+        state,
+        seeds,
+        refine=True,
+        pool_size=4,
+        min_rotation_peak_elements=1,
+        workers=2,
+    )
+    assert rows == _trial_rows(masks, seeds)
+    assert _binary_search._WORKER_POOL is token
+    assert token._ready
+    assert [process.pid for process in token.processes] == pids
+
+
+def test_stale_prewarm_token_cannot_close_replacement_pool() -> None:
+    first = _binary_search._prewarm_new_worker_pool(2)
+    assert first is not None
+    first_processes = tuple(first.processes)
+    _binary_search._close_worker_pool()
+    assert _binary_search._WORKER_POOL is None
+    replacement = _binary_search._prewarm_new_worker_pool(2)
+    assert replacement is not None
+    assert replacement is not first
+
+    plan = _speculative_plan()
+    assert path_search.finish_binary_search_prewarm(plan, (), first) is False
+    assert _binary_search._WORKER_POOL is replacement
+    assert all(process.poll() is None for process in replacement.processes)
+    assert all(process.poll() is not None for process in first_processes)
 
 
 def test_search_workers_do_not_call_python_fork_and_close_cleanly(

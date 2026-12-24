@@ -21,7 +21,11 @@ from flagquantum.simulation.kernels.real_imag import (
 from ..contraction import _dynamic_path_from_pair_steps, _pair_steps_from_dynamic_path
 from ..models import PairContractionStep, TensorNetworkContractionPlan
 from ..stages import pair_equation
-from .path_search import prewarm_binary_search, search_binary_path
+from .path_search import (
+    finish_binary_search_prewarm,
+    prewarm_binary_search_from_plan,
+    search_binary_path,
+)
 from .tail import select_tail
 from .tree_refine import refine_binary_path
 
@@ -589,8 +593,9 @@ def prepare(
         raise CapabilityError("Triton TN requires at least one operand")
     strategy = "explicit"
     if path is None:
+        prewarmed = prewarm_binary_search_from_plan(plan)
         path = _greedy_path(plan)
-        prewarm_binary_search(plan, path)
+        finish_binary_search_prewarm(plan, path, prewarmed)
         path, strategy = select_tail(plan, path)
         path, refined = refine_binary_path(plan, path)
         if refined:

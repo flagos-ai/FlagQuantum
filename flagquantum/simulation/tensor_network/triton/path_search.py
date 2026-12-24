@@ -10,7 +10,9 @@ from ..models import TensorNetworkContractionPlan
 from ._binary_search import (
     Path,
     _BinarySearchState,
+    _discard_prewarmed_worker_pool,
     _prepare_binary_search,
+    _prewarm_new_worker_pool,
     _randomized_binary_path_with_cost,
     prewarm_worker_pool,
     run_parallel_trials,
@@ -60,11 +62,10 @@ def _parallel_search_available() -> bool:
     )
 
 
-def prewarm_binary_search(
+def _binary_search_prewarm_eligible(
     plan: TensorNetworkContractionPlan,
     path: Path,
 ) -> bool:
-    """Start persistent workers while the incumbent tail is planned."""
     first_batch = BINARY_SEARCH_TRIALS
     if 0 < BINARY_SEARCH_EARLY_STOP_TRIALS < BINARY_SEARCH_TRIALS:
         first_batch = BINARY_SEARCH_EARLY_STOP_TRIALS
@@ -79,7 +80,57 @@ def prewarm_binary_search(
         return False
     if _path_cost(masks, path)[2] < MIN_BINARY_SEARCH_PEAK_ELEMENTS:
         return False
+    return True
+
+
+def prewarm_binary_search(
+    plan: TensorNetworkContractionPlan,
+    path: Path,
+) -> bool:
+    """Start persistent workers while the incumbent tail is planned."""
+    if not _binary_search_prewarm_eligible(plan, path):
+        return False
     return prewarm_worker_pool(BINARY_SEARCH_WORKERS)
+
+
+def prewarm_binary_search_from_plan(
+    plan: TensorNetworkContractionPlan,
+) -> object | None:
+    """Start workers before path construction when a plan is likely to search.
+
+    This speculative check only overlaps worker startup with greedy and tail
+    planning. Search admission still uses the exact constructed-path peak.
+    """
+    first_batch = BINARY_SEARCH_TRIALS
+    if 0 < BINARY_SEARCH_EARLY_STOP_TRIALS < BINARY_SEARCH_TRIALS:
+        first_batch = BINARY_SEARCH_EARLY_STOP_TRIALS
+    if (
+        not _parallel_search_available()
+        or first_batch < BINARY_SEARCH_WORKERS
+        or len(plan.nodes) < BINARY_SEARCH_PARALLEL_MIN_NODES
+    ):
+        return None
+    if not any(
+        node.tensor.numel() >= MIN_BINARY_SEARCH_PEAK_ELEMENTS
+        for node in plan.nodes
+    ):
+        return None
+    return _prewarm_new_worker_pool(BINARY_SEARCH_WORKERS)
+
+
+def finish_binary_search_prewarm(
+    plan: TensorNetworkContractionPlan,
+    path: Path,
+    pool: object | None,
+) -> bool:
+    """Keep the exact-path prewarm, dropping a rejected speculative pool."""
+    if not _binary_search_prewarm_eligible(plan, path):
+        if pool is not None:
+            _discard_prewarmed_worker_pool(pool)
+        return False
+    if pool is None:
+        return prewarm_worker_pool(BINARY_SEARCH_WORKERS)
+    return True
 
 
 def search_binary_path(
