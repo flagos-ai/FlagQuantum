@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pytest
 
@@ -39,6 +39,14 @@ class _Tensor:
 class _Stream:
     owner: CudaIpcDevice
     direction: str
+    waited_for: list[object] = field(
+        default_factory=list,
+        compare=False,
+        repr=False,
+    )
+
+    def wait_stream(self, other: object) -> None:
+        self.waited_for.append(other)
 
 
 @dataclass(eq=False)
@@ -148,6 +156,7 @@ class _MemoryRuntime:
         self.released_imported_allocations = 0
         self.released_local_events = 0
         self.released_peer_events = 0
+        self.synchronized_streams = 0
 
     def _new_handle(self, kind: str) -> bytes:
         with self._lock:
@@ -275,7 +284,9 @@ class _MemoryRuntime:
             raise RuntimeError("event was never recorded")
 
     def synchronize_stream(self, stream: _Stream) -> None:
-        del stream
+        if stream.owner.participant == "":
+            raise RuntimeError("stream has no owner")
+        self.synchronized_streams += 1
 
 
 class _FailingReleaseRuntime(_MemoryRuntime):
@@ -410,6 +421,30 @@ def test_exchange_copies_bidirectionally_with_receiver_owned_events() -> None:
     assert runtime.released_imported_allocations == 6
     assert runtime.released_local_events == 12
     assert runtime.released_peer_events == 12
+
+
+def test_wait_for_enqueue_leaves_stream_draining_to_finish() -> None:
+    left, right, runtime, left_device, right_device = _open_pair(slot_count=1)
+    try:
+        payload = b"enqueue-without-host-sync"
+        destination = _Tensor(right_device, bytearray(len(payload)))
+        send = left.send(_Tensor(left_device, bytearray(payload)))
+        receive = right.receive(destination)
+
+        left.wait_for_enqueue(send)
+        right.wait_for_enqueue(receive)
+
+        assert runtime.synchronized_streams == 0
+        assert left.stats().acknowledgements_received == 1
+        assert right.stats().acknowledgements_sent == 1
+        with pytest.raises(CudaIpcExchangeError, match="stale"):
+            right.wait_for_enqueue(receive)
+
+        _finish_pair(left, right)
+        assert runtime.synchronized_streams == 4
+    finally:
+        left.close()
+        right.close()
 
 
 def test_incoming_metadata_is_available_before_receive_registration() -> None:

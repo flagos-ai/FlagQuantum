@@ -122,7 +122,7 @@ def test_every_source_handoff_has_one_bounded_independent_retry(
             count += 1
             role = identifier.removesuffix("-download")
             retry, promotion = steps[index + 1 : index + 3]
-            assert first["uses"] == "actions/download-artifact@v8.0.2"
+            assert first["uses"] == "actions/download-artifact@v8"
             assert "timeout --kill-after=5s 415s" in retry["run"]
             assert "--download-artifact" in retry["run"]
             assert first["timeout-minutes"] == (

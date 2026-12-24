@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
+from unittest.mock import PropertyMock, patch
 
 import pytest
 import torch
@@ -262,6 +263,85 @@ def test_chunked_messages_wrap_across_slots() -> None:
         assert link.left.stats().maximum_message_bytes == 80
 
 
+def test_cuda_tensor_orders_send_and_receive_streams_once_per_message() -> None:
+    message = torch.arange(40, dtype=torch.uint8)
+
+    class _CurrentStream:
+        def __init__(self) -> None:
+            self.waited_for: list[object] = []
+
+        def wait_stream(self, other: object) -> None:
+            self.waited_for.append(other)
+
+    current_stream = _CurrentStream()
+    with (
+        patch.object(
+            torch.Tensor,
+            "is_cuda",
+            new_callable=PropertyMock,
+            return_value=True,
+        ),
+        patch.object(torch.Tensor, "record_stream", autospec=True) as record_stream,
+        patch("torch.cuda.current_stream", return_value=current_stream),
+        _open_tensor_link(
+            slot_count=2,
+            slot_bytes=16,
+            max_tensor_bytes=64,
+        ) as link,
+    ):
+        received = _roundtrip(link.left, message, link.right)
+
+    assert torch.equal(received, message)
+    assert link.left_exchange.send_stream.waited_for == [current_stream]
+    assert link.right_exchange.receive_stream.waited_for == [current_stream]
+    recorded_streams = [entry.args[0] for entry in record_stream.call_args_list]
+    assert len(recorded_streams) == 2
+    assert any(stream is link.left_exchange.send_stream for stream in recorded_streams)
+    assert any(
+        stream is link.right_exchange.receive_stream for stream in recorded_streams
+    )
+    assert current_stream.waited_for == [
+        link.left_exchange.send_stream,
+        link.right_exchange.receive_stream,
+    ]
+
+
+def test_tensor_roundtrip_defers_stream_synchronization_until_finish() -> None:
+    message = torch.arange(40, dtype=torch.uint8)
+    with _open_tensor_link(
+        slot_count=2,
+        slot_bytes=16,
+        max_tensor_bytes=64,
+        finish_on_exit=False,
+    ) as link:
+        received = _roundtrip(link.left, message, link.right)
+        runtime = link.left_exchange._runtime
+
+        assert torch.equal(received, message)
+        assert runtime.synchronized_streams == 0
+
+        _finish_pair(link.left_exchange, link.right_exchange)
+        assert runtime.synchronized_streams == 4
+
+
+def test_unacknowledged_send_still_protects_its_slot() -> None:
+    first = torch.arange(8, dtype=torch.uint8)
+    second = torch.arange(9, dtype=torch.uint8)
+    with _open_tensor_link(
+        slot_count=1,
+        slot_bytes=16,
+        max_tensor_bytes=32,
+    ) as link:
+        link.left.send(first)
+
+        with pytest.raises(CudaIpcDeadlineError, match="receive slot"):
+            link.left.send(second, timeout_seconds=0.02)
+
+        assert link.left.stats().logical_messages_sent == 1
+        received = link.right.receive(device="cpu")
+        assert torch.equal(received, first)
+
+
 def test_transport_carries_messages_in_both_directions() -> None:
     left_message = torch.arange(48, dtype=torch.float64).reshape(6, 8)
     right_message = torch.arange(35, dtype=torch.int16).reshape(5, 7)
@@ -340,11 +420,41 @@ def test_partial_send_failure_fails_closed() -> None:
         assert link.left.stats().logical_messages_sent == 0
 
 
+def test_partial_send_failure_still_orders_the_caller_stream() -> None:
+    class _CurrentStream:
+        def __init__(self) -> None:
+            self.waited_for: list[object] = []
+
+        def wait_stream(self, other: object) -> None:
+            self.waited_for.append(other)
+
+    message = torch.arange(16, dtype=torch.uint8)
+    current_stream = _CurrentStream()
+    with (
+        patch.object(
+            torch.Tensor,
+            "is_cuda",
+            new_callable=PropertyMock,
+            return_value=True,
+        ),
+        patch.object(torch.Tensor, "record_stream", autospec=True),
+        patch("torch.cuda.current_stream", return_value=current_stream),
+        _open_tensor_link(
+            slot_count=1,
+            slot_bytes=8,
+            max_tensor_bytes=32,
+            finish_on_exit=False,
+        ) as link,
+    ):
+        with pytest.raises(CudaIpcDeadlineError):
+            link.left.send(message, timeout_seconds=0.02)
+
+        assert current_stream.waited_for == [link.left_exchange.send_stream]
+
+
 def test_send_rejects_invalid_tensors_before_touching_exchange() -> None:
-    non_contiguous = torch.arange(6, dtype=torch.uint8).reshape(2, 3).t()
     candidates: list[Any] = [
         torch.empty((0,), dtype=torch.uint8),
-        non_contiguous,
         torch.ones((1,) * 17, dtype=torch.uint8),
         torch.ones(17, dtype=torch.uint8),
         torch.ones(2, dtype=torch.uint16),
@@ -361,6 +471,33 @@ def test_send_rejects_invalid_tensors_before_touching_exchange() -> None:
 
         assert link.left.stats().logical_messages_sent == 0
         assert link.left_exchange.poll() is None
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        torch.arange(24, dtype=torch.float32).reshape(4, 6).t(),
+        torch.arange(5, dtype=torch.float32).reshape(1, 5).expand(3, 5),
+        torch.tensor([1.0 + 2.0j, 3.0 - 4.0j]).reshape(2, 1).t().conj(),
+    ],
+)
+def test_send_normalizes_non_contiguous_logical_tensors(
+    source: torch.Tensor,
+) -> None:
+    total_bytes = source.numel() * source.element_size()
+    with _open_tensor_link(
+        slot_count=2,
+        slot_bytes=max(1, total_bytes // 2),
+        max_tensor_bytes=total_bytes,
+    ) as link:
+        received = _roundtrip(link.left, source, link.right)
+
+        assert received.is_contiguous()
+        assert received.dtype == source.dtype
+        assert received.shape == source.shape
+        assert torch.equal(received, source)
+        assert link.left.stats().payload_bytes_sent == total_bytes
+        assert link.right.stats().payload_bytes_received == total_bytes
 
 
 def test_receive_rejects_oversized_logical_tensor_and_fails_closed() -> None:

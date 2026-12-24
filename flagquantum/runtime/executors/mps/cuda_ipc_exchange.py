@@ -9,228 +9,69 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Generic, Literal, NoReturn, Protocol, TypeVar, Union
+from typing import Generic, Literal, NoReturn, TypeVar
 
-
-class CudaIpcExchangeError(RuntimeError):
-    """Base error for a same-host CUDA IPC exchange."""
-
-
-class CudaIpcSupportError(CudaIpcExchangeError):
-    """The endpoints cannot use same-host CUDA IPC."""
-
-
-class CudaIpcTensorError(CudaIpcExchangeError):
-    """A borrowed tensor does not match the receive slot contract."""
-
-
-class CudaIpcDeadlineError(CudaIpcExchangeError):
-    """An exchange operation exceeded its monotonic deadline."""
-
-
-class CudaIpcProtocolError(CudaIpcExchangeError):
-    """A peer violated window, slot, sequence, or lifecycle ordering."""
-
-
-class CudaIpcIncompleteTransfersError(CudaIpcExchangeError):
-    """An exchange finished with undrained transfers."""
-
-
-class CudaIpcRuntimeError(CudaIpcExchangeError):
-    """The injected CUDA runtime or control plane failed."""
-
-
-class CudaIpcCleanupError(CudaIpcExchangeError):
-    """One or more CUDA IPC resources could not be released."""
-
-    def __init__(self, failures: Sequence[str]) -> None:
-        self.failures = tuple(failures)
-        super().__init__("CUDA IPC cleanup failed: " + "; ".join(self.failures))
-
-
-MAX_TRANSFER_METADATA_BYTES = 1024
-
-
-@dataclass(frozen=True)
-class CudaIpcDevice:
-    """Identity of one CUDA endpoint in a trusted process topology."""
-
-    participant: str
-    host_id: str
-    device_index: int
-
-    def __post_init__(self) -> None:
-        if not self.participant or self.participant.strip() != self.participant:
-            raise ValueError("participant must be a non-empty trimmed string")
-        if not self.host_id or self.host_id.strip() != self.host_id:
-            raise ValueError("host_id must be a non-empty trimmed string")
-        if self.device_index < 0:
-            raise ValueError("device_index must be non-negative")
-
-
-@dataclass(frozen=True)
-class CudaIpcTensorMetadata:
-    """Backend-neutral metadata needed to validate a borrowed tensor."""
-
-    device_index: int
-    contiguous: bool
-    byte_length: int
-
-
-@dataclass(frozen=True)
-class CudaIpcReceiveWindowOffer:
-    """Serialized receiver-owned slots and synchronization objects."""
-
-    slot_count: int
-    slot_bytes: int
-    memory_handles: tuple[bytes, ...]
-    data_event_handles: tuple[bytes, ...]
-    acknowledgement_event_handles: tuple[bytes, ...]
-
-
-@dataclass(frozen=True)
-class CudaIpcDataSubmitted:
-    """The sender recorded the data event for one receiver-owned slot."""
-
-    sequence: int
-    slot: int
-    byte_length: int
-    metadata: bytes = b""
-
-
-@dataclass(frozen=True)
-class CudaIpcAcknowledgementSubmitted:
-    """The receiver consumed one slot and recorded its acknowledgement event."""
-
-    sequence: int
-    slot: int
-
-
-@dataclass(frozen=True)
-class CudaIpcFinishSubmitted:
-    """One endpoint will publish no more data or acknowledgement messages."""
-
-
-CudaIpcControlMessage = Union[
-    CudaIpcReceiveWindowOffer,
-    CudaIpcDataSubmitted,
+from flagquantum.runtime.executors.mps.cuda_ipc_contract import (
+    MAX_TRANSFER_METADATA_BYTES,
+    AllocationT,
     CudaIpcAcknowledgementSubmitted,
+    CudaIpcCleanupError,
+    CudaIpcControlMessage,
+    CudaIpcControlPlane,
+    CudaIpcDataSubmitted,
+    CudaIpcDeadlineError,
+    CudaIpcDevice,
+    CudaIpcExchangeError,
     CudaIpcFinishSubmitted,
+    CudaIpcIncompleteTransfersError,
+    CudaIpcProtocolError,
+    CudaIpcReceiveWindowOffer,
+    CudaIpcRuntime,
+    CudaIpcRuntimeError,
+    CudaIpcSupportError,
+    CudaIpcTensorError,
+    CudaIpcTensorMetadata,
+    ImportedMemoryT,
+    LocalEventT,
+    PeerEventT,
+    StreamT,
+    TensorT,
+)
+
+__all__ = [
+    "MAX_TRANSFER_METADATA_BYTES",
+    "AllocationT",
+    "CudaIpcAcknowledgementSubmitted",
+    "CudaIpcCleanupError",
+    "CudaIpcControlMessage",
+    "CudaIpcControlPlane",
+    "CudaIpcDataSubmitted",
+    "CudaIpcDeadlineError",
+    "CudaIpcDevice",
+    "CudaIpcExchange",
+    "CudaIpcExchangeError",
+    "CudaIpcExchangeStats",
+    "CudaIpcFinishSubmitted",
+    "CudaIpcIncompleteTransfersError",
+    "CudaIpcProtocolError",
+    "CudaIpcReceiveWindowOffer",
+    "CudaIpcRuntime",
+    "CudaIpcRuntimeError",
+    "CudaIpcSupportError",
+    "CudaIpcTensorError",
+    "CudaIpcTensorMetadata",
+    "CudaIpcTransfer",
+    "ImportedMemoryT",
+    "LocalEventT",
+    "PeerEventT",
+    "StreamT",
+    "TensorT",
 ]
 
-
-class CudaIpcControlPlane(Protocol):
-    """Reliable, per-direction FIFO control messages for one peer."""
-
-    def publish(self, peer_participant: str, message: CudaIpcControlMessage) -> None:
-        """Publish one message without changing its ordering."""
-
-    def poll(self, peer_participant: str) -> CudaIpcControlMessage | None:
-        """Return the next message without blocking, or ``None`` if unavailable."""
-
-
-TensorT = TypeVar("TensorT", contravariant=True)
-AllocationT = TypeVar("AllocationT")
-ImportedMemoryT = TypeVar("ImportedMemoryT")
-LocalEventT = TypeVar("LocalEventT")
-PeerEventT = TypeVar("PeerEventT")
-StreamT = TypeVar("StreamT", contravariant=True)
 _ResultT = TypeVar("_ResultT")
-
-
-class CudaIpcRuntime(
-    Protocol[
-        TensorT,
-        AllocationT,
-        ImportedMemoryT,
-        LocalEventT,
-        PeerEventT,
-        StreamT,
-    ]
-):
-    """Operations required from a real CUDA IPC adapter.
-
-    ``TensorT`` is borrowed for the duration of an asynchronous copy and its
-    completion wait. The adapter must preserve its allocation lifetime until
-    the exchange reports completion. Exported handles are portable bytes.
-    """
-
-    def validate_peer(self, local: CudaIpcDevice, peer: CudaIpcDevice) -> None:
-        """Raise if CUDA IPC is unavailable for these same-host endpoints."""
-
-    def tensor_metadata(self, tensor: TensorT) -> CudaIpcTensorMetadata:
-        """Inspect a borrowed tensor without changing its layout or device."""
-
-    def allocate(self, device: CudaIpcDevice, byte_length: int) -> AllocationT:
-        """Allocate one receiver-owned slot."""
-
-    def export_allocation(self, allocation: AllocationT) -> bytes:
-        """Export a slot allocation as an IPC-compatible handle."""
-
-    def release_allocation(self, allocation: AllocationT) -> None:
-        """Release one local slot allocation."""
-
-    def import_allocation(
-        self, handle: bytes, device: CudaIpcDevice
-    ) -> ImportedMemoryT:
-        """Map a peer-owned slot into the local CUDA address space."""
-
-    def release_imported_allocation(self, memory: ImportedMemoryT) -> None:
-        """Unmap one peer-owned slot."""
-
-    def create_event(self, device: CudaIpcDevice) -> LocalEventT:
-        """Create one interprocess-capable local event."""
-
-    def export_event(self, event: LocalEventT) -> bytes:
-        """Export a local event as an IPC-compatible handle."""
-
-    def release_local_event(self, event: LocalEventT) -> None:
-        """Destroy one local event."""
-
-    def open_event(self, handle: bytes, device: CudaIpcDevice) -> PeerEventT:
-        """Open a peer event on the local device."""
-
-    def release_peer_event(self, event: PeerEventT) -> None:
-        """Close one opened peer event."""
-
-    def copy_to_peer(
-        self,
-        source: TensorT,
-        destination: ImportedMemoryT,
-        byte_length: int,
-        stream: StreamT,
-    ) -> None:
-        """Enqueue a copy from a borrowed source tensor into a peer slot."""
-
-    def copy_from_allocation(
-        self,
-        source: AllocationT,
-        destination: TensorT,
-        byte_length: int,
-        stream: StreamT,
-    ) -> None:
-        """Enqueue a copy from a local receive slot into a borrowed tensor."""
-
-    def record_local_event(self, event: LocalEventT, stream: StreamT) -> None:
-        """Enqueue a record on a local event."""
-
-    def record_peer_event(self, event: PeerEventT, stream: StreamT) -> None:
-        """Enqueue a record on an opened peer event."""
-
-    def wait_local_event(self, stream: StreamT, event: LocalEventT) -> None:
-        """Enqueue a stream wait on a local event."""
-
-    def wait_peer_event(self, stream: StreamT, event: PeerEventT) -> None:
-        """Enqueue a stream wait on an opened peer event."""
-
-    def synchronize_local_event(self, event: LocalEventT) -> None:
-        """Wait until a local event record completes."""
-
-    def synchronize_stream(self, stream: StreamT) -> None:
-        """Wait until all work previously enqueued on a stream completes."""
 
 
 @dataclass(frozen=True)
@@ -413,6 +254,16 @@ class CudaIpcExchange(
     def slot_bytes(self) -> int:
         """Fixed byte length of every exchange slot."""
         return self._slot_bytes
+
+    @property
+    def send_stream(self) -> StreamT:
+        """Stream that enqueues copies into peer-owned receive slots."""
+        return self._send_stream
+
+    @property
+    def receive_stream(self) -> StreamT:
+        """Stream that enqueues copies from local receive slots."""
+        return self._receive_stream
 
     def stats(self) -> CudaIpcExchangeStats:
         """Return a snapshot of local CUDA IPC statistics."""
@@ -614,18 +465,51 @@ class CudaIpcExchange(
         """Wait for protocol acknowledgement and host-visible data completion."""
         self._require_operational("wait for a transfer")
         record = self._validate_transfer(transfer)
+        self._wait_until_acknowledged(transfer, record, timeout_seconds)
+
+        stream = self._send_stream if transfer.kind == "send" else self._receive_stream
+        self._runtime_call(
+            f"synchronize {transfer.kind} transfer {transfer.sequence}",
+            partial(self._runtime.synchronize_stream, stream),
+        )
+        self._complete_transfer(transfer)
+
+    def wait_for_enqueue(
+        self,
+        transfer: CudaIpcTransfer,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> None:
+        """Wait for protocol acknowledgement without synchronizing a CUDA stream.
+
+        A completed receive has enqueued its slot read and acknowledgement on the
+        receive stream. Callers must order their consuming stream after
+        :attr:`receive_stream` and protect borrowed allocations until that work
+        completes. A completed send has reached its peer; the send stream still
+        needs ordinary stream ordering for later slot reuse.
+        """
+        self._require_operational("wait for a transfer to be enqueued")
+        record = self._validate_transfer(transfer)
+        self._wait_until_acknowledged(transfer, record, timeout_seconds)
+        self._complete_transfer(transfer)
+
+    def _wait_until_acknowledged(
+        self,
+        transfer: CudaIpcTransfer,
+        record: _TransferRecord,
+        timeout_seconds: float | None,
+    ) -> None:
         duration = self._timeout_seconds
         if timeout_seconds is not None:
             duration = _positive_finite(timeout_seconds, "timeout_seconds")
         deadline = self._deadline(
             duration, f"{transfer.kind} transfer {transfer.sequence}"
         )
-
         while not record.acknowledged:
             self._pump_control()
             self._advance_incoming()
             if record.acknowledged:
-                break
+                return
             remaining = deadline - self._clock()
             if remaining <= 0:
                 raise CudaIpcDeadlineError(
@@ -636,11 +520,11 @@ class CudaIpcExchange(
             self._sleep(min(self._poll_interval_seconds, remaining))
             self._stats.host_wait_seconds += max(0.0, self._clock() - started)
 
-        stream = self._send_stream if transfer.kind == "send" else self._receive_stream
-        self._runtime_call(
-            f"synchronize {transfer.kind} transfer {transfer.sequence}",
-            partial(self._runtime.synchronize_stream, stream),
+    def _complete_transfer(self, transfer: CudaIpcTransfer) -> None:
+        records = (
+            self._send_records if transfer.kind == "send" else self._receive_records
         )
+        record = records[transfer.sequence]
         record.completed = True
         if transfer.kind == "send":
             self._send_records.pop(transfer.sequence, None)

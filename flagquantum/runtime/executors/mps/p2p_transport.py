@@ -1,0 +1,46 @@
+"""Point-to-point tensor transport boundary for rank-owned MPS forward."""
+
+from __future__ import annotations
+
+from typing import Protocol
+
+import torch
+
+from .transport import _recv_tensor_p2p, _send_tensor_p2p
+
+TORCH_DISTRIBUTED_P2P_PRIMITIVE = "torch.distributed_point_to_point"
+
+
+class MPSTensorTransport(Protocol):
+    """Logical tensor transfer used by MPS boundary gates and canonicalization."""
+
+    communication_primitive: str
+
+    def send(self, tensor: torch.Tensor, *, dst: int) -> None:
+        """Send one logical tensor to an adjacent rank."""
+
+    def receive(self, *, src: int, reference: torch.Tensor) -> torch.Tensor:
+        """Receive one logical tensor using the reference device and dtype."""
+
+
+class TorchDistributedMPSTensorTransport:
+    """Default point-to-point transport backed by ``torch.distributed``."""
+
+    communication_primitive = TORCH_DISTRIBUTED_P2P_PRIMITIVE
+
+    def send(self, tensor: torch.Tensor, *, dst: int) -> None:
+        _send_tensor_p2p(tensor, dst=dst)
+
+    def receive(self, *, src: int, reference: torch.Tensor) -> torch.Tensor:
+        return _recv_tensor_p2p(src=src, reference=reference)
+
+
+TORCH_DISTRIBUTED_P2P = TorchDistributedMPSTensorTransport()
+
+
+__all__ = (
+    "MPSTensorTransport",
+    "TORCH_DISTRIBUTED_P2P",
+    "TORCH_DISTRIBUTED_P2P_PRIMITIVE",
+    "TorchDistributedMPSTensorTransport",
+)
