@@ -9,7 +9,7 @@ See ``docs/reference/UPSTREAM_SOFTWARE.md``.
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Any
+from typing import Any, cast
 
 from .compressed_tree import ContractionTreeCompressed
 from .reconfigure import (
@@ -91,8 +91,9 @@ def find_tree(
             )
         return cls.from_path(inputs, output, size_dict, path=optimize, **kwargs)
     if hasattr(optimize, "search"):
-        tree = optimize.search(inputs, output, size_dict, **kwargs)
-        return tree
+        return cast(
+            ContractionTree, optimize.search(inputs, output, size_dict, **kwargs)
+        )
     return cls.from_path(
         inputs, output, size_dict, path=optimize(inputs, output, size_dict, **kwargs)
     )
