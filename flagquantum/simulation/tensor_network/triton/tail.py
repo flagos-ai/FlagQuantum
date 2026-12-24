@@ -56,9 +56,7 @@ def _select_cached(
     return _select_masks(masks, path, double)
 
 
-def _select_masks(
-    masks: tuple[int, ...], path: Path, double: bool
-) -> tuple[Path, str]:
+def _select_masks(masks: tuple[int, ...], path: Path, double: bool) -> tuple[Path, str]:
     """Select a tail without modifying the public scheduling cache."""
     baseline, strategy = _select_dp_masks(path, masks)
     if len(masks) < 22:
@@ -75,9 +73,7 @@ def _select_masks(
     )
 
 
-def _select_search_masks(
-    masks: tuple[int, ...], path: Path
-) -> tuple[Path, str]:
+def _select_search_masks(masks: tuple[int, ...], path: Path) -> tuple[Path, str]:
     """Keep one randomized-search candidate cheap.
 
     The incumbent already uses the full ``select_tail`` portfolio, including
@@ -89,9 +85,7 @@ def _select_search_masks(
     return _select_dp_masks(path, masks)
 
 
-def _select_dp_masks(
-    path: Path, masks: tuple[int, ...]
-) -> tuple[Path, str]:
+def _select_dp_masks(path: Path, masks: tuple[int, ...]) -> tuple[Path, str]:
     live = list(masks)
     baseline = _optimal_suffix(path, live.copy())
     strategy = "quality_greedy" if baseline == path else "quality_greedy_tail_dp"
@@ -119,16 +113,24 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
 
     total = 1 << len(live)
     masks = [0] * total
+    popcounts = [0] * total
     scores = [cost + 1] * total
     split = [0] * total
     subset_pairs = _subset_pairs(len(live))
+    powers = [
+        1 << width for width in range(max(mask.bit_length() for mask in live) + 1)
+    ]
     for subset in range(1, total):
         bit = subset & -subset
-        masks[subset] = masks[subset ^ bit] ^ live[bit.bit_length() - 1]
-        if subset == bit:
+        previous = subset ^ bit
+        mask = masks[previous] ^ live[bit.bit_length() - 1]
+        masks[subset] = mask
+        count = mask.bit_count()
+        popcounts[subset] = count
+        if previous == 0:
             scores[subset] = 0
             continue
-        size = 1 << masks[subset].bit_count()
+        size = powers[count]
         if size > peak:
             continue
         # Enumerate each unordered split once.
@@ -136,7 +138,11 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
         for a, b in subset_pairs[subset]:
             partial = scores[a] + scores[b]
             if partial < bound:
-                candidate = partial + (1 << (masks[a] | masks[b]).bit_count())
+                # The children are disjoint, so their union population follows
+                # from the three cached subset populations without rebuilding
+                # the union mask in the innermost transition loop.
+                width = (popcounts[a] + popcounts[b] + count) >> 1
+                candidate = partial + powers[width]
                 if candidate < bound:
                     bound = candidate
                     split[subset] = a
@@ -186,8 +192,7 @@ def _subset_pairs(size: int) -> tuple[tuple[tuple[int, int], ...], ...]:
     """Cache split pairs so the inner DP loop avoids an XOR per transition."""
     splits = _subset_splits(size)
     return tuple(
-        tuple((a, subset ^ a) for a in splits[subset])
-        for subset in range(1 << size)
+        tuple((a, subset ^ a) for a in splits[subset]) for subset in range(1 << size)
     )
 
 
