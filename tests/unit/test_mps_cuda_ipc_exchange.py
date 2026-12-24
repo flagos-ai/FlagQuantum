@@ -334,9 +334,7 @@ def _open_pair(
     left_device = CudaIpcDevice("worker-0", "node-0", 0)
     right_device = CudaIpcDevice("worker-1", "node-0", 0)
 
-    def build(
-        local: CudaIpcDevice, peer: CudaIpcDevice
-    ) -> CudaIpcExchange[
+    def build(local: CudaIpcDevice, peer: CudaIpcDevice) -> CudaIpcExchange[
         _Tensor,
         _Allocation,
         _ImportedAllocation,
