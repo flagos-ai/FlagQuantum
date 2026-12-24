@@ -7,7 +7,6 @@ import heapq
 import pickle
 import sys
 from bisect import insort_right
-from dataclasses import dataclass
 from functools import lru_cache
 from random import Random
 
@@ -410,9 +409,18 @@ _SerializedSearchState = tuple[
 ]
 
 
-@dataclass(frozen=True, slots=True)
 class _BinarySearchState:
     """Immutable initial graph state shared by the deterministic seed trials."""
+
+    __slots__ = (
+        "owner0",
+        "owner1",
+        "sizes",
+        "heap",
+        "node_bits",
+        "below",
+        "powers",
+    )
 
     owner0: tuple[int, ...]
     owner1: tuple[int, ...]
@@ -423,6 +431,24 @@ class _BinarySearchState:
     node_bits: tuple[int, ...]
     below: tuple[int, ...]
     powers: tuple[int, ...]
+
+    def __init__(
+        self,
+        owner0: tuple[int, ...],
+        owner1: tuple[int, ...],
+        sizes: tuple[int, ...],
+        heap: tuple[HeapEntry, ...],
+        node_bits: tuple[int, ...],
+        below: tuple[int, ...],
+        powers: tuple[int, ...],
+    ) -> None:
+        self.owner0 = owner0
+        self.owner1 = owner1
+        self.sizes = sizes
+        self.heap = heap
+        self.node_bits = node_bits
+        self.below = below
+        self.powers = powers
 
 
 _WorkerState = _BinarySearchState | _SerializedSearchState
@@ -896,16 +922,22 @@ class _WorkerPool:
         if send_state:
             self._generation += 1
             self._state_send_count += 1
+        state_blob = (
+            pickle.dumps(("state", self._generation, masks, state), protocol=5)
+            if send_state
+            else None
+        )
         generation = self._generation
         try:
             for process, payload in zip(self.processes, payloads, strict=True):
                 assert process.stdin is not None and process.stdout is not None
-                if send_state:
-                    pickle.dump(
-                        ("state", generation, masks, state),
-                        process.stdin,
-                        protocol=5,
-                    )
+                if state_blob is not None:
+                    remaining = memoryview(state_blob)
+                    while remaining:
+                        written = process.stdin.write(remaining)
+                        if not written:
+                            raise _WorkerPoolError("search worker state write failed")
+                        remaining = remaining[written:]
                 (
                     _,
                     _,
