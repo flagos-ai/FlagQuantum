@@ -54,7 +54,7 @@ def test_mc550_validation_targets_every_exact_slot_only_when_requested() -> None
     download = next(
         step for step in job["steps"] if step.get("id") == "source-incremental-download"
     )
-    assert download["uses"] == "actions/download-artifact@v8.0.2"
+    assert download["uses"] == "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
     assert download["with"]["digest-mismatch"] == "error"
     restore = next(
         step["run"]

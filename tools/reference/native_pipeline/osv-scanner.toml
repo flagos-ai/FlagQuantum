@@ -1,0 +1,5 @@
+# RUSTSEC-2024-0436 reports the unmaintained paste crate, which is pulled in
+# transitively by the pinned Qiskit reference. No fixed release exists.
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+reason = "paste 1.0.15 is an unmaintained transitive dependency of the pinned Qiskit reference; no fixed release exists."

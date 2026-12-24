@@ -21,7 +21,7 @@ def test_retry_keeps_digest_checks_and_uses_only_the_successful_attempt() -> Non
     assert first["continue-on-error"] is True
     assert not retry.get("continue-on-error", False)
     assert retry["if"] == "${{ !cancelled() && steps.first.outcome == 'failure' }}"
-    assert first["uses"] == retry["uses"] == "actions/download-artifact@v8.0.2"
+    assert first["uses"] == retry["uses"] == "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
     for key in ("name", "pattern", "merge-multiple", "digest-mismatch"):
         assert first["with"][key] == retry["with"][key]
     assert first["with"]["digest-mismatch"] == "error"
@@ -90,7 +90,7 @@ def test_coverage_workflow_consumes_only_isolated_download_outputs() -> None:
             assert not any(s.get("id") == "coverage-data-retry" for s in steps)
         else:
             retry, promotion, preserved_plan = steps[index + 1 : index + 4]
-            assert step["uses"] == "actions/download-artifact@v8.0.2"
+            assert step["uses"] == "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
             assert "timeout --kill-after=5s 415s" in retry["run"]
             assert "--download-artifact" in retry["run"]
             assert step["continue-on-error"] is True

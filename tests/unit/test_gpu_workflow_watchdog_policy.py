@@ -160,7 +160,7 @@ def test_automatic_gpu_workflows_fail_closed_and_bound_long_commands():
             if name in gpu_workers:
                 assert "needs.prepare-source.result == 'skipped'" in job["if"]
                 for step in job["steps"]:
-                    if step.get("uses") == "actions/download-artifact@v8.0.2":
+                    if step.get("uses") == "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333":
                         assert (
                             step["with"]["run-id"]
                             == "${{ steps.source-stage.outputs.artifact-run }}"
