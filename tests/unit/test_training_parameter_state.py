@@ -298,8 +298,10 @@ def test_failure_after_mutation_restores_flags_gradients_buffers_and_moments(
         monkeypatch.setattr(right, "load_state_dict", fail_once)
     else:
         monkeypatch.setattr(training_state, "_restore_rng", fail_once)
-    with pytest.raises(RuntimeError, match="injected"):
+    with pytest.raises(TrainingStateError) as caught:
         target.load_checkpoint(path, optimizer=right)
+    assert isinstance(caught.value.__cause__, RuntimeError)
+    assert "injected restore failure" in str(caught.value.__cause__)
     _assert_module_state(target.state_dict(), before)
     torch.testing.assert_close(right.state_dict(), moments, atol=0, rtol=0)
     assert all(parameter.requires_grad for parameter in target.parameters())
@@ -427,8 +429,10 @@ def test_file_write_failure_preserves_previous_checkpoint_and_cleans_temp(
         raise OSError("injected disk failure")
 
     monkeypatch.setattr(torch, "save", fail)
-    with pytest.raises(OSError, match="injected"):
+    with pytest.raises(TrainingStateError) as caught:
         _checkpoint(source, path)
+    assert isinstance(caught.value.__cause__, OSError)
+    assert "injected disk failure" in str(caught.value.__cause__)
     assert path.read_bytes() == before
     assert list(tmp_path.iterdir()) == [path]
 

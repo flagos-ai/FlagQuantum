@@ -508,9 +508,27 @@ automatic and explicit paths have equivalent output/provenance.
 - [x] Isolate backend-native objects.
 - [x] Version result summaries.
 - [x] Add Proposal 005 Module diagnostics envelopes.
-- [ ] Unify public missing-data and training errors in a later proposal.
+- [x] Unify public missing-data and training errors in a later proposal.
 
 Acceptance: users read requested results without probing ambiguous optional fields.
+
+Implementation record (2026-12-23):
+
+- `ExecutionResult` missing-data reads and native statevector conversion failures
+  raise `ExecutionError` and preserve the original exception in `__cause__`.
+  `fq.Module` and `fq.train` keep `TypeError` for wrong Python argument types,
+  `ValidationError` for invalid values or builder results, and `CapabilityError`
+  for unsupported compiled-builder paths; post-validation runtime and native
+  PyTorch failures use `ExecutionError`.
+- Training checkpoints keep `TypeError` for invalid argument types and raise
+  `TrainingStateError` with `__cause__` for missing, unreadable, or corrupt files
+  and native save/restore failures. Rollback of module state, gradients, optimizer
+  state, and RNG remains intact after a failed restore.
+- Exceptions raised by user `objective`, `callback`, and `inputs` callables pass
+  through unchanged. Coverage lives in
+  `tests/api_contract/test_error_module_boundary_semantics.py`,
+  `tests/unit/test_training_state.py`, and
+  `tests/unit/test_training_parameter_state.py`.
 
 ### Phase 5: Module and Training
 

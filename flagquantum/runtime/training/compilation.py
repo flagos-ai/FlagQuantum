@@ -207,7 +207,7 @@ def _training_value(module: Module, inputs: torch.Tensor | None) -> torch.Tensor
     # Its consumed-IR snapshot remains readable before the next data delivery.
     try:
         return module._forward_local_tensor(inputs, None)
-    except (FlagQuantumError, TypeError):
+    except FlagQuantumError:
         raise
     except Exception as error:
         raise ExecutionError("module execution failed") from error
@@ -387,11 +387,11 @@ def _build_training_circuit(
     try:
         circuit = module._build(inputs, parameters)
         if not isinstance(circuit, Circuit):
-            raise TypeError(
+            raise ValidationError(
                 "local fq.Module execution requires a Circuit builder result"
             )
         return circuit
-    except (FlagQuantumError, TypeError):
+    except FlagQuantumError:
         raise
     except Exception as error:
         raise ExecutionError("module execution failed") from error
@@ -410,7 +410,7 @@ def _execute_prebuilt(
     try:
         try:
             return module._execute_impl(inputs, parameters, _program=circuit)
-        except (FlagQuantumError, TypeError):
+        except FlagQuantumError:
             raise
         except Exception as error:
             raise ExecutionError("module execution failed") from error

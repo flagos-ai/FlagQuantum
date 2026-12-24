@@ -9,8 +9,11 @@ from typing import Any, TypeAlias
 
 import torch
 
-from flagquantum.errors import ValidationError
-from flagquantum.runtime.builder_compilation import _builder_tensor_inputs
+from flagquantum.errors import ExecutionError, FlagQuantumError, ValidationError
+from flagquantum.runtime.builder_compilation import (
+    _builder_tensor_inputs,
+    _validate_module_inputs,
+)
 
 from .compilation import (
     _build_training_circuit,
@@ -40,6 +43,50 @@ TrainingCallback: TypeAlias = Callable[[int, float, ExecutionResult], None]
 _MIN_COMPILED_STEPS: int | None = None
 
 
+def _training_backward(
+    tensors: torch.Tensor | tuple[torch.Tensor, ...],
+    gradients: tuple[torch.Tensor, ...] | None = None,
+) -> None:
+    try:
+        if gradients is None:
+            assert isinstance(tensors, torch.Tensor)
+            torch.autograd.backward(tensors)
+        else:
+            assert isinstance(tensors, tuple)
+            torch.autograd.backward(tensors, gradients)
+    except FlagQuantumError:
+        raise
+    except Exception as error:
+        raise ExecutionError("training backward pass failed") from error
+
+
+def _training_optimizer_step(step: Callable[[], Any]) -> None:
+    try:
+        step()
+    except FlagQuantumError:
+        raise
+    except Exception as error:
+        raise ExecutionError("training optimizer step failed") from error
+
+
+def _training_zero_grad(optimizer: torch.optim.Optimizer) -> None:
+    try:
+        optimizer.zero_grad(set_to_none=True)
+    except FlagQuantumError:
+        raise
+    except Exception as error:
+        raise ExecutionError("training gradient reset failed") from error
+
+
+def _loss_as_float(loss: torch.Tensor) -> float:
+    try:
+        return float(loss)
+    except FlagQuantumError:
+        raise
+    except Exception as error:
+        raise ExecutionError("training loss conversion failed") from error
+
+
 def _eager_training_update(
     module: Module,
     optimizer: torch.optim.Optimizer,
@@ -63,8 +110,8 @@ def _eager_training_update(
             else module.execute(inputs)
         )
     loss = _scalar_objective(objective, execution.require_value())
-    torch.autograd.backward(loss)
-    optimizer.step()
+    _training_backward(loss)
+    _training_optimizer_step(optimizer.step)
     return (
         _compilation_diagnostics(
             execution,
@@ -88,7 +135,7 @@ def _training_update(
     first_step: bool,
     retain_execution: bool,
 ) -> tuple[ExecutionResult, torch.Tensor, str]:
-    optimizer.zero_grad(set_to_none=True)
+    _training_zero_grad(optimizer)
     if module._training_program is None and (
         _MIN_COMPILED_STEPS is None or remaining_steps < _MIN_COMPILED_STEPS
     ):
@@ -218,14 +265,14 @@ def _training_update(
     finally:
         module._builder_bindings.clear()
     selected = tuple(tensors[index] for index in program.gradient_indices)
-    torch.autograd.backward(
+    _training_backward(
         selected, tuple(gradient.detach() for gradient in gradients)
     )
     optimizer_reason = _optimizer_exclusion(optimizer)
     if program.optimizer_call is not None and not optimizer_reason:
-        program.optimizer_call()
+        _training_optimizer_step(program.optimizer_call)
     else:
-        optimizer.step()
+        _training_optimizer_step(optimizer.step)
         program.optimizer_diagnostics.update(status="eager", reason=optimizer_reason)
     diagnostics: dict[str, Any] = {
         "status": "reusable_tensor_regions",
@@ -240,10 +287,15 @@ def _training_update(
 def _materialize_losses(losses: list[torch.Tensor]) -> tuple[float, ...]:
     """Transfer a device-side loss history to Python once after training."""
 
-    first_device = losses[0].device
-    if all(loss.device == first_device for loss in losses):
-        return tuple(torch.stack(losses).cpu().tolist())
-    return tuple(float(loss.cpu()) for loss in losses)
+    try:
+        first_device = losses[0].device
+        if all(loss.device == first_device for loss in losses):
+            return tuple(torch.stack(losses).cpu().tolist())
+        return tuple(float(loss.cpu()) for loss in losses)
+    except FlagQuantumError:
+        raise
+    except Exception as error:
+        raise ExecutionError("training loss materialization failed") from error
 
 
 @dataclass(frozen=True)
@@ -285,6 +337,7 @@ def _validate_training_request(
     steps: int,
     log_interval: int | None,
     callback: TrainingCallback | None,
+    inputs: TrainingInputs,
 ) -> None:
     if not isinstance(module, Module):
         raise TypeError("fq.train() requires an fq.Module")
@@ -304,6 +357,14 @@ def _validate_training_request(
         )
     if callback is not None and not callable(callback):
         raise TypeError("fq.train() callback must be callable or None")
+    if (
+        inputs is not None
+        and not callable(inputs)
+        and not isinstance(inputs, torch.Tensor)
+    ):
+        raise TypeError(
+            "fq.train() inputs must be a torch.Tensor, a callable, or None"
+        )
 
 
 def train(
@@ -350,6 +411,7 @@ def train(
         steps,
         log_interval,
         callback,
+        inputs,
     )
 
     module.train()
@@ -360,6 +422,7 @@ def train(
     compilation_disabled = ""
     for step_index in range(steps):
         step_inputs = inputs(step_index) if callable(inputs) else inputs
+        _validate_module_inputs(step_inputs)
         execution, loss, compilation_disabled = _training_update(
             module,
             optimizer,
@@ -378,7 +441,7 @@ def train(
             )
             loss_value = None
         else:
-            loss_value = float(detached_loss)
+            loss_value = _loss_as_float(detached_loss)
             loss_values.append(loss_value)
         step = step_index + 1
         should_log = log_interval is not None and (

@@ -19,7 +19,7 @@ import torch
 
 from flagquantum.compute.local import get_platform_runtime
 from flagquantum.core.ir.circuit import IR_VERSION, ensure_circuit_ir
-from flagquantum.errors import ExecutionError
+from flagquantum.errors import ExecutionError, FlagQuantumError, ValidationError
 
 _LEGACY_TRAINING_STATE_VERSION = "flagquantum.training_state.v1"
 _CAPTURED_TRAINING_STATE_VERSION = "flagquantum.training_state.v2"
@@ -118,21 +118,33 @@ class TrainingCheckpointRestore(TypedDict):
     ir_hash: str
 
 
+def _validate_seed(seed: Any) -> None:
+    if type(seed) is not int:
+        raise TypeError("seed must be an integer")
+    if seed < 0:
+        raise ValidationError("seed must be non-negative")
+
+
 def seed_everything(
     seed: int, *, deterministic_algorithms: bool = True
 ) -> SeedContract:
     """Seed Python/Torch and describe explicit JAX/sampling/trajectory streams."""
 
-    seed = int(seed)
-    if seed < 0:
-        raise ValueError("seed must be non-negative")
-    random.seed(seed)
-    torch.manual_seed(seed)
-    cuda_platform = get_platform_runtime("cuda")
-    if cuda_platform.is_available():
-        torch.cuda.manual_seed_all(seed)
-    torch.use_deterministic_algorithms(deterministic_algorithms)
-    os.environ["PYTHONHASHSEED"] = str(seed)
+    _validate_seed(seed)
+    if not isinstance(deterministic_algorithms, bool):
+        raise TypeError("deterministic_algorithms must be a boolean")
+    try:
+        random.seed(seed)
+        torch.manual_seed(seed)
+        cuda_platform = get_platform_runtime("cuda")
+        if cuda_platform.is_available():
+            torch.cuda.manual_seed_all(seed)
+        torch.use_deterministic_algorithms(deterministic_algorithms)
+        os.environ["PYTHONHASHSEED"] = str(seed)
+    except FlagQuantumError:
+        raise
+    except Exception as error:
+        raise TrainingStateError("failed to seed training runtime") from error
     return SeedContract(
         seed=seed,
         sampling_seed=(seed ^ 0x5A17) & 0x7FFF_FFFF,
@@ -565,8 +577,8 @@ def _validate_parameter_training(
         raise TrainingStateError("checkpoint step must be a non-negative integer")
 
 
-def save_training_checkpoint(
-    path: str | Path,
+def _save_training_checkpoint(
+    target: Path,
     *,
     module: torch.nn.Module,
     optimizer: torch.optim.Optimizer | None,
@@ -575,7 +587,6 @@ def save_training_checkpoint(
     runtime_plan: object | None = None,
     step: int = 0,
 ) -> Path:
-    target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     owner = _quantum_owner(module)
     ir = getattr(owner, "_last_ir", None)
@@ -636,8 +647,59 @@ def save_training_checkpoint(
     return target
 
 
+def save_training_checkpoint(
+    path: str | Path,
+    *,
+    module: torch.nn.Module,
+    optimizer: torch.optim.Optimizer | None,
+    seed: SeedContract,
+    precision: PrecisionPolicy,
+    runtime_plan: object | None = None,
+    step: int = 0,
+) -> Path:
+    if not isinstance(module, torch.nn.Module):
+        raise TypeError(
+            "save_training_checkpoint() module must be a torch.nn.Module"
+        )
+    if optimizer is not None and not isinstance(
+        optimizer, torch.optim.Optimizer
+    ):
+        raise TypeError(
+            "save_training_checkpoint() optimizer must be a "
+            "torch.optim.Optimizer or None"
+        )
+    if not isinstance(seed, SeedContract):
+        raise TypeError("save_training_checkpoint() seed must be a SeedContract")
+    if not isinstance(precision, PrecisionPolicy):
+        raise TypeError(
+            "save_training_checkpoint() precision must be a PrecisionPolicy"
+        )
+    if not isinstance(step, int) or isinstance(step, bool):
+        raise TypeError("checkpoint step must be an integer")
+    target = Path(path)
+    try:
+        return _save_training_checkpoint(
+            target,
+            module=module,
+            optimizer=optimizer,
+            seed=seed,
+            precision=precision,
+            runtime_plan=runtime_plan,
+            step=step,
+        )
+    except FlagQuantumError:
+        raise
+    except Exception as error:
+        raise TrainingStateError("failed to save training checkpoint") from error
+
+
 def _load_training_checkpoint_payload(path: str | Path) -> Mapping[str, Any]:
-    payload = torch.load(Path(path), map_location="cpu", weights_only=True)
+    try:
+        payload = torch.load(Path(path), map_location="cpu", weights_only=True)
+    except FlagQuantumError:
+        raise
+    except Exception as error:
+        raise TrainingStateError("training checkpoint could not be read") from error
     if not isinstance(payload, Mapping):
         raise TrainingStateError("training checkpoint must contain a mapping")
     return payload
@@ -833,8 +895,8 @@ def _restore_training_checkpoint(
     return seed, precision
 
 
-def load_training_checkpoint(
-    path: str | Path,
+def _load_training_checkpoint(
+    path: Path,
     *,
     module: torch.nn.Module,
     optimizer: torch.optim.Optimizer | None,
@@ -867,6 +929,40 @@ def load_training_checkpoint(
         "topology": payload["topology"],
         "ir_hash": payload["ir_hash"],
     }
+
+
+def load_training_checkpoint(
+    path: str | Path,
+    *,
+    module: torch.nn.Module,
+    optimizer: torch.optim.Optimizer | None,
+    precision: PrecisionPolicy | None = None,
+) -> TrainingCheckpointRestore:
+    if not isinstance(module, torch.nn.Module):
+        raise TypeError("load_training_checkpoint() module must be a torch.nn.Module")
+    if optimizer is not None and not isinstance(
+        optimizer, torch.optim.Optimizer
+    ):
+        raise TypeError(
+            "load_training_checkpoint() optimizer must be a "
+            "torch.optim.Optimizer or None"
+        )
+    if precision is not None and not isinstance(precision, PrecisionPolicy):
+        raise TypeError(
+            "load_training_checkpoint() precision must be a PrecisionPolicy or None"
+        )
+    target = Path(path)
+    try:
+        return _load_training_checkpoint(
+            target,
+            module=module,
+            optimizer=optimizer,
+            precision=precision,
+        )
+    except FlagQuantumError:
+        raise
+    except Exception as error:
+        raise TrainingStateError("failed to load training checkpoint") from error
 
 
 def assert_finite_training(
