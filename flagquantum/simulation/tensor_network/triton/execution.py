@@ -21,7 +21,7 @@ from flagquantum.simulation.kernels.real_imag import (
 from ..contraction import _dynamic_path_from_pair_steps, _pair_steps_from_dynamic_path
 from ..models import PairContractionStep, TensorNetworkContractionPlan
 from ..stages import pair_equation
-from .path_search import search_binary_path
+from .path_search import prewarm_binary_search, search_binary_path
 from .tail import select_tail
 from .tree_refine import refine_binary_path
 
@@ -590,6 +590,7 @@ def prepare(
     strategy = "explicit"
     if path is None:
         path = _greedy_path(plan)
+        prewarm_binary_search(plan, path)
         path, strategy = select_tail(plan, path)
         path, refined = refine_binary_path(plan, path)
         if refined:

@@ -12,6 +12,7 @@ from ._binary_search import (
     _BinarySearchState,
     _prepare_binary_search,
     _randomized_binary_path_with_cost,
+    prewarm_worker_pool,
     run_parallel_trials,
 )
 from .tail import _select_search_masks
@@ -45,6 +46,40 @@ MIN_BINARY_SEARCH_PEAK_ELEMENTS = 1 << 16
 _DEFAULT_PATH_COST = _path_cost
 _DEFAULT_REFINE_MASKS = _refine_masks
 _DEFAULT_REFINE_MASKS_WITH_COST = _refine_masks_with_cost
+
+
+def _parallel_search_available() -> bool:
+    return (
+        BINARY_SEARCH_WORKERS > 1
+        and _randomized_binary_path is _DEFAULT_RANDOMIZED_BINARY_PATH
+        and _randomized_binary_path_with_cost
+        is _DEFAULT_RANDOMIZED_BINARY_PATH_WITH_COST
+        and _refine_masks is _DEFAULT_REFINE_MASKS
+        and _refine_masks_with_cost is _DEFAULT_REFINE_MASKS_WITH_COST
+        and _path_cost is _DEFAULT_PATH_COST
+    )
+
+
+def prewarm_binary_search(
+    plan: TensorNetworkContractionPlan,
+    path: Path,
+) -> bool:
+    """Start persistent workers while the incumbent tail is planned."""
+    first_batch = BINARY_SEARCH_TRIALS
+    if 0 < BINARY_SEARCH_EARLY_STOP_TRIALS < BINARY_SEARCH_TRIALS:
+        first_batch = BINARY_SEARCH_EARLY_STOP_TRIALS
+    if (
+        len(path) < 2
+        or not _parallel_search_available()
+        or BINARY_SEARCH_WORKERS > first_batch
+    ):
+        return False
+    masks = _binary_masks(plan)
+    if masks is None or len(masks) < BINARY_SEARCH_PARALLEL_MIN_NODES:
+        return False
+    if _path_cost(masks, path)[2] < MIN_BINARY_SEARCH_PEAK_ELEMENTS:
+        return False
+    return prewarm_worker_pool(BINARY_SEARCH_WORKERS)
 
 
 def search_binary_path(
@@ -94,15 +129,9 @@ def _search_cached(
         seeds = tuple(range(start, stop))
         rows = None
         if (
-            BINARY_SEARCH_WORKERS > 1
-            and len(seeds) >= BINARY_SEARCH_PARALLEL_MIN_TRIALS
+            len(seeds) >= BINARY_SEARCH_PARALLEL_MIN_TRIALS
             and len(masks) >= BINARY_SEARCH_PARALLEL_MIN_NODES
-            and _randomized_binary_path is _DEFAULT_RANDOMIZED_BINARY_PATH
-            and _randomized_binary_path_with_cost
-            is _DEFAULT_RANDOMIZED_BINARY_PATH_WITH_COST
-            and _refine_masks is _DEFAULT_REFINE_MASKS
-            and _refine_masks_with_cost is _DEFAULT_REFINE_MASKS_WITH_COST
-            and _path_cost is _DEFAULT_PATH_COST
+            and _parallel_search_available()
         ):
             rows = run_parallel_trials(
                 masks,

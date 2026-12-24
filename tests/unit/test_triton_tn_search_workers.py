@@ -94,6 +94,29 @@ def test_parallel_search_matches_exact_serial_rows_and_reuses_pool() -> None:
     assert [process.pid for process in pool.processes] == pids
 
 
+def test_prewarmed_workers_finish_handshake_and_are_reused() -> None:
+    assert _binary_search.prewarm_worker_pool(2)
+    pool = _binary_search._WORKER_POOL
+    assert pool is not None
+    assert not pool._ready
+
+    masks = _chain_masks(10)
+    state = path_search._prepare_binary_search(masks)
+    seeds = tuple(range(8))
+    rows = _binary_search.run_parallel_trials(
+        masks,
+        state,
+        seeds,
+        refine=True,
+        pool_size=4,
+        min_rotation_peak_elements=1,
+        workers=2,
+    )
+    assert rows == _trial_rows(masks, seeds)
+    assert pool._ready
+    assert _binary_search._WORKER_POOL is pool
+
+
 def test_search_workers_do_not_call_python_fork_and_close_cleanly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

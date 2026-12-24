@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-import atexit
+import _thread
 import heapq
-import os
 import pickle
-import subprocess
 import sys
-import threading
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path as _FilePath
 from random import Random
-from typing import Literal, overload
+
+# Worker processes execute this module directly and only need the search core.
+# Parent-only imports stay out of their cold startup path.
+if __name__ != "__main__":
+    import atexit
+    import os
+    import subprocess
+    from pathlib import Path as _FilePath
 
 DEFAULT_ROTATION_WRITE_WEIGHT = 2
 
@@ -40,9 +43,14 @@ def _refine_masks_with_cost(
     write_weight: int = DEFAULT_ROTATION_WRITE_WEIGHT,
 ) -> tuple[Path, bool, tuple[int, int, int]]:
     """Refine binary masks and return the exact metrics of the selected path."""
+    from typing import cast
+
     if original is None:
         original = _path_cost(masks, path)
-    refined, cost = _refine_cached(masks, path, int(write_weight), with_cost=True)
+    refined, cost = cast(
+        tuple[Path, tuple[int, int, int]],
+        _refine_cached(masks, path, int(write_weight), with_cost=True),
+    )
     if refined != path and cost[2] <= original[2] and cost[1] <= original[1]:
         return refined, True, cost
 
@@ -50,7 +58,10 @@ def _refine_masks_with_cost(
     # write-sensitive Pareto weights before giving up on refinement.
     if int(write_weight) == DEFAULT_ROTATION_WRITE_WEIGHT:
         for fallback in (4, 8):
-            refined, cost = _refine_cached(masks, path, fallback, with_cost=True)
+            refined, cost = cast(
+                tuple[Path, tuple[int, int, int]],
+                _refine_cached(masks, path, fallback, with_cost=True),
+            )
             products, writes, peak = cost
             if (
                 refined != path
@@ -71,26 +82,6 @@ def _refine_masks(
     """Refine already validated binary masks while preserving their peak."""
     refined, changed, _ = _refine_masks_with_cost(masks, path, original, write_weight)
     return refined, changed
-
-
-@overload
-def _refine_cached(
-    masks: tuple[int, ...],
-    path: Path,
-    write_weight: int,
-    *,
-    with_cost: Literal[False] = False,
-) -> Path: ...
-
-
-@overload
-def _refine_cached(
-    masks: tuple[int, ...],
-    path: Path,
-    write_weight: int,
-    *,
-    with_cost: Literal[True],
-) -> tuple[Path, tuple[int, int, int]]: ...
 
 
 @lru_cache(maxsize=64)
@@ -747,6 +738,7 @@ class _WorkerPool:
 
     def __init__(self, workers: int) -> None:
         self.processes: list[subprocess.Popen[bytes]] = []
+        self._ready = False
         try:
             command = [
                 sys.executable,
@@ -763,12 +755,6 @@ class _WorkerPool:
                         bufsize=0,
                     )
                 )
-            for process in self.processes:
-                assert process.stdin is not None and process.stdout is not None
-                pickle.dump("ready", process.stdin, protocol=5)
-                process.stdin.flush()
-                if pickle.load(process.stdout) != "ready":
-                    raise _WorkerPoolError("search worker failed handshake")
         except _WorkerPoolError:
             self.terminate()
             raise
@@ -784,6 +770,29 @@ class _WorkerPool:
         except BaseException:
             self.terminate()
             raise
+
+    def ready(self) -> None:
+        """Finish worker handshakes after their imports had time to overlap."""
+        if self._ready:
+            return
+        try:
+            for process in self.processes:
+                assert process.stdin is not None and process.stdout is not None
+                pickle.dump("ready", process.stdin, protocol=5)
+                process.stdin.flush()
+                if pickle.load(process.stdout) != "ready":
+                    raise _WorkerPoolError("search worker failed handshake")
+        except _WorkerPoolError:
+            raise
+        except (
+            EOFError,
+            OSError,
+            ValueError,
+            pickle.PickleError,
+            subprocess.SubprocessError,
+        ) as error:
+            raise _WorkerPoolError("search worker failed handshake") from error
+        self._ready = True
 
     def map(
         self,
@@ -807,6 +816,7 @@ class _WorkerPool:
             tuple[int, int, int],
         ]
     ]:
+        self.ready()
         try:
             for process, payload in zip(self.processes, payloads, strict=True):
                 assert process.stdin is not None and process.stdout is not None
@@ -875,7 +885,7 @@ class _WorkerPool:
                         pass
 
 
-_WORKER_POOL_LOCK = threading.Lock()
+_WORKER_POOL_LOCK = _thread.allocate_lock()
 _WORKER_POOL: _WorkerPool | None = None
 _WORKER_POOL_WORKERS = 0
 _WORKER_POOL_PID = 0
@@ -903,7 +913,7 @@ def _close_worker_pool() -> None:
 def _reset_worker_pool_after_fork() -> None:
     global _WORKER_POOL_LOCK, _WORKER_POOL, _WORKER_POOL_WORKERS, _WORKER_POOL_PID
     pool = _WORKER_POOL
-    _WORKER_POOL_LOCK = threading.Lock()
+    _WORKER_POOL_LOCK = _thread.allocate_lock()
     _WORKER_POOL = None
     _WORKER_POOL_WORKERS = 0
     _WORKER_POOL_PID = 0
@@ -911,9 +921,10 @@ def _reset_worker_pool_after_fork() -> None:
         pool.abandon_in_child()
 
 
-atexit.register(_close_worker_pool)
-if hasattr(os, "register_at_fork"):
-    os.register_at_fork(after_in_child=_reset_worker_pool_after_fork)
+if __name__ != "__main__":
+    atexit.register(_close_worker_pool)
+    if hasattr(os, "register_at_fork"):
+        os.register_at_fork(after_in_child=_reset_worker_pool_after_fork)
 
 
 def _get_worker_pool_locked(workers: int) -> _WorkerPool:
@@ -929,6 +940,19 @@ def _get_worker_pool_locked(workers: int) -> _WorkerPool:
         _WORKER_POOL_WORKERS = workers
         _WORKER_POOL_PID = os.getpid()
     return _WORKER_POOL
+
+
+def prewarm_worker_pool(workers: int) -> bool:
+    """Start clean workers without blocking for their Python imports."""
+    if workers <= 1:
+        return False
+    with _WORKER_POOL_LOCK:
+        try:
+            _get_worker_pool_locked(workers)
+        except (OSError, subprocess.SubprocessError, _WorkerPoolError):
+            _discard_worker_pool_locked()
+            return False
+    return True
 
 
 def run_parallel_trials(
