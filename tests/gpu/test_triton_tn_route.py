@@ -748,6 +748,47 @@ def test_three_m_complex128_keeps_imag_dominant_precision(monkeypatch):
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_grouped_three_m_matches_separate_complex128_products() -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import (
+        complex_bmm,
+        complex_bmm_three_m,
+    )
+
+    matrices = 3
+    dim = 768
+    rng = torch.Generator(device="cuda").manual_seed(1009)
+    left = torch.randn(
+        (matrices, dim, dim),
+        dtype=torch.complex128,
+        device="cuda",
+        generator=rng,
+    )
+    right = torch.randn(
+        (matrices, dim, dim),
+        dtype=torch.complex128,
+        device="cuda",
+        generator=rng,
+    )
+    separate = torch.empty_like(left)
+    grouped = torch.empty_like(left)
+
+    for index in range(matrices):
+        complex_bmm._launch_three_m_complex_contiguous(
+            left[index],
+            right[index],
+            separate[index],
+            dim,
+            dim,
+            dim,
+        )
+    complex_bmm_three_m._launch_three_m_grouped_complex128(left, right, grouped, dim)
+    torch.cuda.synchronize()
+
+    assert torch.equal(grouped, separate)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("kind", ["strided", "tail", "autograd", "batch"])
 def test_packed_product_fallback(kind, monkeypatch):
     pytest.importorskip("triton")

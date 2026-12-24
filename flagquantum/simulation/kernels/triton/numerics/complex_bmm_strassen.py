@@ -9,6 +9,8 @@ import torch
 import triton
 import triton.language as tl
 
+from .complex_bmm_three_m import _launch_three_m_grouped_complex128
+
 if TYPE_CHECKING:
     from .._jit import jit
 else:
@@ -113,70 +115,118 @@ def _strassen_combine_complex128(
 
 
 @jit
-def _strassen_store_inner_five(
+def _strassen_pack_top(
     t11: tl.tensor,
     t12: tl.tensor,
     t21: tl.tensor,
     t22: tl.tensor,
-    u_out: tl.tensor,
-    base_offset: tl.constexpr,
+    packed_out: tl.tensor,
+    slot_base: tl.constexpr,
     dest: tl.tensor,
     mask: tl.tensor,
     side: tl.constexpr,
     inner: tl.constexpr,
 ) -> None:
-    """Store the five inner Strassen combinations of one top-level tile."""
+    """Pack the seven inner products of one top-level Strassen tile.
+
+    The slot order matches the historical two-list representation exactly.
+    Both transformed operands and their two diagonal boundary blocks are
+    written directly into the contiguous 49-matrix buffer consumed by the
+    grouped three-product kernel.
+    """
     plane: tl.constexpr = 2 * inner * inner
     if side == 0:
-        tl.store(u_out + base_offset + 0 * plane + dest, t11 + t22, mask=mask[:, None])
-        tl.store(u_out + base_offset + 1 * plane + dest, t21 + t22, mask=mask[:, None])
-        tl.store(u_out + base_offset + 2 * plane + dest, t11 + t12, mask=mask[:, None])
-        tl.store(u_out + base_offset + 3 * plane + dest, t21 - t11, mask=mask[:, None])
-        tl.store(u_out + base_offset + 4 * plane + dest, t12 - t22, mask=mask[:, None])
+        tl.store(
+            packed_out + (slot_base + 0) * plane + dest,
+            t11 + t22,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 1) * plane + dest,
+            t21 + t22,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 2) * plane + dest,
+            t11,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 3) * plane + dest,
+            t22,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 4) * plane + dest,
+            t11 + t12,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 5) * plane + dest,
+            t21 - t11,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 6) * plane + dest,
+            t12 - t22,
+            mask=mask[:, None],
+        )
     else:
-        tl.store(u_out + base_offset + 0 * plane + dest, t11 + t22, mask=mask[:, None])
-        tl.store(u_out + base_offset + 1 * plane + dest, t12 - t22, mask=mask[:, None])
-        tl.store(u_out + base_offset + 2 * plane + dest, t21 - t11, mask=mask[:, None])
-        tl.store(u_out + base_offset + 3 * plane + dest, t11 + t12, mask=mask[:, None])
-        tl.store(u_out + base_offset + 4 * plane + dest, t21 + t22, mask=mask[:, None])
-
-
-@jit
-def _strassen_store_tlbr(
-    tlbr_out: tl.tensor,
-    slot: tl.constexpr,
-    dest: tl.tensor,
-    mask: tl.tensor,
-    t11: tl.tensor,
-    t22: tl.tensor,
-    inner: tl.constexpr,
-) -> None:
-    """Store the top-left and bottom-right blocks of one transformed tile."""
-    plane: tl.constexpr = 2 * inner * inner
-    tl.store(tlbr_out + (2 * slot) * plane + dest, t11, mask=mask[:, None])
-    tl.store(tlbr_out + (2 * slot + 1) * plane + dest, t22, mask=mask[:, None])
+        tl.store(
+            packed_out + (slot_base + 0) * plane + dest,
+            t11 + t22,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 1) * plane + dest,
+            t11,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 2) * plane + dest,
+            t12 - t22,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 3) * plane + dest,
+            t21 - t11,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 4) * plane + dest,
+            t22,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 5) * plane + dest,
+            t11 + t12,
+            mask=mask[:, None],
+        )
+        tl.store(
+            packed_out + (slot_base + 6) * plane + dest,
+            t21 + t22,
+            mask=mask[:, None],
+        )
 
 
 @jit
 def _strassen_two_level_prepare_complex128(
     source: tl.tensor,
-    u_out: tl.tensor,
-    tlbr_out: tl.tensor,
+    packed_out: tl.tensor,
     n: tl.constexpr,
     side: tl.constexpr,
     block_elements: tl.constexpr,
 ) -> None:
-    """Read an N^2 operand once and emit all two-level Strassen tiles.
+    """Read an N^2 operand once and pack all two-level Strassen tiles.
 
     The 4x4 grid of N/4 blocks feeds two nested Strassen levels.  Each of the
-    seven top-level operands has five inner combinations written to ``u_out``
-    and its top-left and bottom-right blocks written to ``tlbr_out``.  Fusing
-    both prepare levels avoids materializing the 7 x (N/2)^2 intermediates and
-    reads the original operand only once.
+    seven top-level operands emits five inner combinations and its two
+    diagonal blocks directly into the 49 product slots of ``packed_out``.
+    Fusing both prepare levels avoids materializing the 7 x (N/2)^2
+    intermediates and reads the original operand only once.
     """
     inner: tl.constexpr = n // 4
     full: tl.constexpr = n
-    plane: tl.constexpr = 2 * inner * inner
     total: tl.constexpr = inner * inner
     index = tl.program_id(0) * block_elements + tl.arange(0, block_elements)
     mask = index < total
@@ -260,60 +310,42 @@ def _strassen_two_level_prepare_complex128(
 
     if side == 0:
         # Top operands: [sA, sB, Q11, Q22, sC, sD, sE].
-        _strassen_store_inner_five(
-            s_a11, s_a12, s_a21, s_a22, u_out, 0 * plane, dest, mask, side, inner
+        _strassen_pack_top(
+            s_a11, s_a12, s_a21, s_a22, packed_out, 0, dest, mask, side, inner
         )
-        _strassen_store_tlbr(tlbr_out, 0, dest, mask, s_a11, s_a22, inner)
-        _strassen_store_inner_five(
-            s_b11, s_b12, s_b21, s_b22, u_out, 5 * plane, dest, mask, side, inner
+        _strassen_pack_top(
+            s_b11, s_b12, s_b21, s_b22, packed_out, 7, dest, mask, side, inner
         )
-        _strassen_store_tlbr(tlbr_out, 1, dest, mask, s_b11, s_b22, inner)
-        _strassen_store_inner_five(
-            o00, o01, o10, o11, u_out, 10 * plane, dest, mask, side, inner
+        _strassen_pack_top(o00, o01, o10, o11, packed_out, 14, dest, mask, side, inner)
+        _strassen_pack_top(o22, o23, o32, o33, packed_out, 21, dest, mask, side, inner)
+        _strassen_pack_top(
+            s_c11, s_c12, s_c21, s_c22, packed_out, 28, dest, mask, side, inner
         )
-        _strassen_store_inner_five(
-            o22, o23, o32, o33, u_out, 15 * plane, dest, mask, side, inner
+        _strassen_pack_top(
+            s_d11, s_d12, s_d21, s_d22, packed_out, 35, dest, mask, side, inner
         )
-        _strassen_store_inner_five(
-            s_c11, s_c12, s_c21, s_c22, u_out, 20 * plane, dest, mask, side, inner
+        _strassen_pack_top(
+            s_e11, s_e12, s_e21, s_e22, packed_out, 42, dest, mask, side, inner
         )
-        _strassen_store_tlbr(tlbr_out, 2, dest, mask, s_c11, s_c22, inner)
-        _strassen_store_inner_five(
-            s_d11, s_d12, s_d21, s_d22, u_out, 25 * plane, dest, mask, side, inner
-        )
-        _strassen_store_tlbr(tlbr_out, 3, dest, mask, s_d11, s_d22, inner)
-        _strassen_store_inner_five(
-            s_e11, s_e12, s_e21, s_e22, u_out, 30 * plane, dest, mask, side, inner
-        )
-        _strassen_store_tlbr(tlbr_out, 4, dest, mask, s_e11, s_e22, inner)
     else:
         # Top operands: [sA, Q11, sE, sD, Q22, sC, sB].
-        _strassen_store_inner_five(
-            s_a11, s_a12, s_a21, s_a22, u_out, 0 * plane, dest, mask, side, inner
+        _strassen_pack_top(
+            s_a11, s_a12, s_a21, s_a22, packed_out, 0, dest, mask, side, inner
         )
-        _strassen_store_tlbr(tlbr_out, 0, dest, mask, s_a11, s_a22, inner)
-        _strassen_store_inner_five(
-            o00, o01, o10, o11, u_out, 5 * plane, dest, mask, side, inner
+        _strassen_pack_top(o00, o01, o10, o11, packed_out, 7, dest, mask, side, inner)
+        _strassen_pack_top(
+            s_e11, s_e12, s_e21, s_e22, packed_out, 14, dest, mask, side, inner
         )
-        _strassen_store_inner_five(
-            s_e11, s_e12, s_e21, s_e22, u_out, 10 * plane, dest, mask, side, inner
+        _strassen_pack_top(
+            s_d11, s_d12, s_d21, s_d22, packed_out, 21, dest, mask, side, inner
         )
-        _strassen_store_tlbr(tlbr_out, 1, dest, mask, s_e11, s_e22, inner)
-        _strassen_store_inner_five(
-            s_d11, s_d12, s_d21, s_d22, u_out, 15 * plane, dest, mask, side, inner
+        _strassen_pack_top(o22, o23, o32, o33, packed_out, 28, dest, mask, side, inner)
+        _strassen_pack_top(
+            s_c11, s_c12, s_c21, s_c22, packed_out, 35, dest, mask, side, inner
         )
-        _strassen_store_tlbr(tlbr_out, 2, dest, mask, s_d11, s_d22, inner)
-        _strassen_store_inner_five(
-            o22, o23, o32, o33, u_out, 20 * plane, dest, mask, side, inner
+        _strassen_pack_top(
+            s_b11, s_b12, s_b21, s_b22, packed_out, 42, dest, mask, side, inner
         )
-        _strassen_store_inner_five(
-            s_c11, s_c12, s_c21, s_c22, u_out, 25 * plane, dest, mask, side, inner
-        )
-        _strassen_store_tlbr(tlbr_out, 3, dest, mask, s_c11, s_c22, inner)
-        _strassen_store_inner_five(
-            s_b11, s_b12, s_b21, s_b22, u_out, 30 * plane, dest, mask, side, inner
-        )
-        _strassen_store_tlbr(tlbr_out, 4, dest, mask, s_b11, s_b22, inner)
 
 
 @jit
@@ -638,27 +670,22 @@ _STRASSEN_TWO_LEVEL_BLOCK = 128
 def _strassen_two_level_complex_product(
     left: torch.Tensor,
     right: torch.Tensor,
-    launch_contiguous: Callable[..., None],
 ) -> torch.Tensor:
     """Evaluate fused two-level Strassen for eligible FP64 square products.
 
     The 4x4 blocks of size N/4 feed 49 fused three-product contractions.  One
-    prepare kernel per operand emits all 35 inner combinations and 10
-    top-level boundary blocks, and one combine kernel writes the N x N output
-    from the 49 products.  The caller restricts this schedule to the sizes in
-    ``_STRASSEN_TWO_LEVEL_SIZES`` that won consistently across a full paired
-    sweep on A800.
+    prepare kernel per operand packs all 49 inner operands directly, one
+    grouped three-product launch evaluates every inner product, and one
+    combine kernel writes the N x N output.  The caller restricts this
+    schedule to the sizes in ``_STRASSEN_TWO_LEVEL_SIZES`` that won
+    consistently across a full paired sweep on A800.
     """
     n = left.shape[-1]
     inner = n // 4
     block = _STRASSEN_TWO_LEVEL_BLOCK
     grid = (triton.cdiv(inner * inner, block),)
-    u_out = [
-        torch.empty((35, inner, inner), dtype=left.dtype, device=left.device)
-        for _ in range(2)
-    ]
-    tlbr_out = [
-        torch.empty((10, inner, inner), dtype=left.dtype, device=left.device)
+    packed = [
+        torch.empty((49, inner, inner), dtype=left.dtype, device=left.device)
         for _ in range(2)
     ]
     m_all = torch.empty((49, inner, inner), dtype=left.dtype, device=left.device)
@@ -666,57 +693,14 @@ def _strassen_two_level_complex_product(
     for side, operand in enumerate((left, right)):
         _strassen_two_level_prepare_complex128[grid](
             torch.view_as_real(operand),
-            torch.view_as_real(u_out[side]),
-            torch.view_as_real(tlbr_out[side]),
+            torch.view_as_real(packed[side]),
             n=n,
             side=side,
             block_elements=block,
             num_warps=4,
         )
 
-    prepared: list[list[list[torch.Tensor]]] = []
-    for side, operand in enumerate((left, right)):
-        u = [u_out[side][index] for index in range(35)]
-        tl = [tlbr_out[side][index] for index in range(10)]
-        o00 = operand[:, :inner, :inner]
-        o11 = operand[:, inner : 2 * inner, inner : 2 * inner]
-        o22 = operand[:, 2 * inner : 3 * inner, 2 * inner : 3 * inner]
-        o33 = operand[:, 3 * inner :, 3 * inner :]
-        if side == 0:
-            prepared.append(
-                [
-                    [u[0], u[1], tl[0], tl[1], u[2], u[3], u[4]],
-                    [u[5], u[6], tl[2], tl[3], u[7], u[8], u[9]],
-                    [u[10], u[11], o00, o11, u[12], u[13], u[14]],
-                    [u[15], u[16], o22, o33, u[17], u[18], u[19]],
-                    [u[20], u[21], tl[4], tl[5], u[22], u[23], u[24]],
-                    [u[25], u[26], tl[6], tl[7], u[27], u[28], u[29]],
-                    [u[30], u[31], tl[8], tl[9], u[32], u[33], u[34]],
-                ]
-            )
-        else:
-            prepared.append(
-                [
-                    [u[0], tl[0], u[1], u[2], tl[1], u[3], u[4]],
-                    [u[5], o00, u[6], u[7], o11, u[8], u[9]],
-                    [u[10], tl[2], u[11], u[12], tl[3], u[13], u[14]],
-                    [u[15], tl[4], u[16], u[17], tl[5], u[18], u[19]],
-                    [u[20], o22, u[21], u[22], o33, u[23], u[24]],
-                    [u[25], tl[6], u[26], u[27], tl[7], u[28], u[29]],
-                    [u[30], tl[8], u[31], u[32], tl[9], u[33], u[34]],
-                ]
-            )
-
-    for top in range(7):
-        for nested in range(7):
-            launch_contiguous(
-                prepared[0][top][nested],
-                prepared[1][top][nested],
-                m_all[top * 7 + nested],
-                inner,
-                inner,
-                inner,
-            )
+    _launch_three_m_grouped_complex128(packed[0], packed[1], m_all, inner)
 
     output = torch.empty_like(left)
     _strassen_two_level_combine_complex128[grid](
@@ -737,7 +721,7 @@ def _strassen_complex_product(
     """Evaluate Strassen around the fused 3M kernel."""
     n = left.shape[-1]
     if left.dtype == torch.complex128 and _strassen_complex128_two_level_enabled(n):
-        return _strassen_two_level_complex_product(left, right, launch_contiguous)
+        return _strassen_two_level_complex_product(left, right)
     half = n // 2
     block_elements = 512
     grid = (triton.cdiv(half * half, block_elements),)
