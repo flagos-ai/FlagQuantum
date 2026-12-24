@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from math import comb
 from random import Random
+from typing import cast
 
 import numpy as np
 import torch
@@ -163,7 +164,10 @@ def _subset_populations(masks: list[int], total: int) -> NDArray[np.int64]:
         compact = np.concatenate((compact, compact ^ np.uint64(dense)))
     count = getattr(np, "bitwise_count", None)
     if count is not None:
-        return count(compact).astype(np.int64, copy=False)
+        return cast(
+            NDArray[np.int64],
+            count(compact).astype(np.int64, copy=False),
+        )
     return np.fromiter(
         (int(value).bit_count() for value in compact.tolist()),
         dtype=np.int64,
@@ -249,18 +253,16 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
             selected_right = right.reshape(-1, group)[allowed].reshape(-1)
             selected_parents = parent_ids[allowed]
             packed_edges = np.arange(selected_left.size, dtype=np.int64)
-            selected_offsets = np.arange(
-                0, selected_left.size, group, dtype=np.int64
-            )
+            selected_offsets = np.arange(0, selected_left.size, group, dtype=np.int64)
 
-        widths = (
-            populations[selected_left] + populations[selected_right]
-        ).reshape(-1, group)
+        widths = (populations[selected_left] + populations[selected_right]).reshape(
+            -1, group
+        )
         widths += populations[selected_parents][:, None]
         widths >>= 1
-        partial = (
-            scores[selected_left] + scores[selected_right]
-        ).reshape(-1, group) + np.left_shift(np.int64(1), widths)
+        partial = (scores[selected_left] + scores[selected_right]).reshape(
+            -1, group
+        ) + np.left_shift(np.int64(1), widths)
         partial = partial.reshape(-1)
         np.minimum(partial, sentinel, out=partial)
         np.left_shift(partial, shift, out=partial)

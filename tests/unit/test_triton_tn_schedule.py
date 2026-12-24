@@ -1272,9 +1272,7 @@ def test_optimal_suffix_peak_pruning_matches_reference(
         expected = tail._optimal_suffix_python(path, list(masks))
         actual = tail._optimal_suffix(path, list(masks))
         assert actual == expected
-        assert tail._cost(list(masks), actual)[2] <= tail._cost(
-            list(masks), path
-        )[2]
+        assert tail._cost(list(masks), actual)[2] <= tail._cost(list(masks), path)[2]
 
 
 def test_optimal_suffix_populations_without_bitwise_count(
