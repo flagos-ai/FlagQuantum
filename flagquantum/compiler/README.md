@@ -85,7 +85,9 @@ reference build inputs for conformance work. See the
 [provenance notes](../../docs/development/COMPILER_UPSTREAM_REUSE.md).
 
 An explicit reference build uses
-`FQ_BUILD_UPSTREAM_COMPILER=1` and produces `_native_compiler`. That extension
+`FQ_BUILD_UPSTREAM_COMPILER=1` and produces `_native_compiler`. It requires
+Rust 1.90 or newer; the standalone compiler and release wheels build with
+Rust 1.89. That extension
 statically links mimalloc for its Rust allocations. On macOS the reference
 wheel build selects dynamic pthread keys so the extension can share a process
 with Qiskit. Direct Cargo builds use the system allocator unless the

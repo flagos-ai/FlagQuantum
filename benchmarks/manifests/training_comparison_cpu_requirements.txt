@@ -14,7 +14,7 @@ certifi==2026.10.23
 charset-normalizer==3.5.2
 click==8.5.0
 diastatic-malt==2.15.3
-filelock==4.2.4
+filelock==4.3.0
 fsspec==2026.9.0
 gast==0.7.0
 graphviz==0.21

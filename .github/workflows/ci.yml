@@ -3035,7 +3035,7 @@ jobs:
         if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'coverage')
         env:
           FQ_BUILD_UPSTREAM_COMPILER: "1"
-          RUSTUP_TOOLCHAIN: "1.89.0"
+          RUSTUP_TOOLCHAIN: "1.90.0"
           CARGO_PROFILE_RELEASE_OPT_LEVEL: "s"
           CARGO_PROFILE_RELEASE_STRIP: "symbols"
         run: |

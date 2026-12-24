@@ -1,0 +1,73 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns:
+          - "*"
+
+  - package-ecosystem: pip
+    directory: /benchmarks
+    schedule:
+      interval: weekly
+    groups:
+      benchmarks:
+        patterns:
+          - "*"
+
+  - package-ecosystem: pip
+    directory: /tools/validation
+    schedule:
+      interval: weekly
+    groups:
+      validation:
+        patterns:
+          - "*"
+
+  - package-ecosystem: pip
+    directory: /examples/workshops/flagos2026/environment
+    schedule:
+      interval: weekly
+    groups:
+      workshop:
+        patterns:
+          - "*"
+
+  - package-ecosystem: cargo
+    directory: /flagquantum/compiler/rust
+    schedule:
+      interval: weekly
+    groups:
+      compiler:
+        patterns:
+          - "*"
+
+  - package-ecosystem: cargo
+    directory: /flagquantum/simulation/tensor_network/planning/rust
+    schedule:
+      interval: weekly
+    groups:
+      tensor-planning:
+        patterns:
+          - "*"
+
+  - package-ecosystem: cargo
+    directory: /tools/reference/native_pipeline
+    schedule:
+      interval: weekly
+    groups:
+      native-pipeline:
+        patterns:
+          - "*"
