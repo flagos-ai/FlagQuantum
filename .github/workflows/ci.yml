@@ -3035,7 +3035,7 @@ jobs:
         if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'coverage')
         env:
           FQ_BUILD_UPSTREAM_COMPILER: "1"
-          RUSTUP_TOOLCHAIN: "1.89.0"
+          RUSTUP_TOOLCHAIN: "1.90.0"
           CARGO_PROFILE_RELEASE_OPT_LEVEL: "s"
           CARGO_PROFILE_RELEASE_STRIP: "symbols"
         run: |
@@ -4024,13 +4024,13 @@ jobs:
       - uses: ./.github/actions/isolated-python
         with:
           inherit-installed-dependencies: "false"
+      - run: python -m pip install --upgrade pip 'setuptools>=77.0.3' wheel
       - uses: ./.github/actions/install-cpu-torch
         timeout-minutes: 8
       - name: Install independent FTQC references for collection
         run: |
           python -m pip install --no-build-isolation -e '.[dev]' -e tools/validation -e benchmarks \
-            -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference) \
-            -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference-packaging)
+            -r <(python tools/architecture/check_dependency_policy.py --print-test-environment ftqc-reference)
           python -m pip check
       - uses: ./.github/actions/prepare-ftqc-reference-inputs
         timeout-minutes: 7

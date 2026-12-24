@@ -469,8 +469,15 @@ def test_reference_environment_is_produced_once_and_restored_offline() -> None:
     )
     assert installation.count("python -m pip install") == 1
     assert "--print-test-environment ftqc-reference)" in installation
-    assert "--print-test-environment ftqc-reference-packaging)" in installation
+    # The packaging profile carries a security override that conflicts with
+    # virtualenv's stale metadata, so it stays in its isolated target.
+    assert "--print-test-environment ftqc-reference-packaging)" not in installation
     assert "python -m pip check" in installation
+    action = (
+        ROOT / ".github" / "actions" / "prepare-ftqc-reference-inputs" / "action.yml"
+    ).read_text(encoding="utf-8")
+    assert "--target ../ftqc-reference-env/packaging-command-deps" in action
+    assert "--print-test-environment ftqc-reference-packaging)" in action
     assert (
         sum(
             step.get("uses") == "./.github/actions/prepare-ftqc-reference-inputs"

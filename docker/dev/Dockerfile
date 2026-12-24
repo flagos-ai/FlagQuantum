@@ -38,7 +38,7 @@ WORKDIR /opt/FlagQuantum
 
 RUN python -m pip install --upgrade pip setuptools wheel \
     && python -m pip install "torch==${TORCH_VERSION}" --index-url "${TORCH_INDEX_URL}" \
-    && python -m pip install "jupyterlab>=4,<5" "ipykernel>=6,<8" \
+    && python -m pip install "jupyterlab>=4.6.2,<5" "ipykernel>=6,<8" \
     && python -m ipykernel install --sys-prefix --name python3 --display-name "FlagQuantum" \
     && jupyter lab --version
 

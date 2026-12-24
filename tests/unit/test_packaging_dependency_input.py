@@ -64,16 +64,25 @@ def test_complete_packaging_input_and_active_installed_closure() -> None:
             assert notices, name
         if name == "setuptools":
             assert distribution.version == "80.9.0"
+        elif name == "filelock":
+            # Keep the frozen Qualtran lock's entry visible while overriding
+            # only this vulnerable runtime distribution in the security profile.
+            assert distribution.version == "4.3.0"
+            assert "filelock==3.20.3\n" in lock
         else:
             assert f"{name}=={distribution.version}\n" in lock
         for line in distribution.requires or []:
             requirement = Requirement(line)
             if requirement.marker and not requirement.marker.evaluate({"extra": ""}):
                 continue
-            assert (
-                installed[canonicalize_name(requirement.name)].version
-                in requirement.specifier
-            )
+            installed_version = installed[canonicalize_name(requirement.name)].version
+            if (
+                canonicalize_name(distribution.metadata["Name"]) == "virtualenv"
+                and canonicalize_name(requirement.name) == "filelock"
+            ):
+                assert installed_version == "4.3.0"
+                continue
+            assert installed_version in requirement.specifier
 
 
 def test_actual_isolated_virtualenv_interpreter(tmp_path: Path) -> None:
@@ -88,7 +97,7 @@ def test_actual_isolated_virtualenv_interpreter(tmp_path: Path) -> None:
             "--no-periodic-update",
             str(destination),
         ],
-        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        env={**os.environ, "PYTHONPATH": str(DEPENDENCIES)},
         capture_output=True,
         text=True,
         timeout=60,
@@ -128,7 +137,7 @@ def test_actual_wheel_container_and_offline_validation(tmp_path: Path) -> None:
         "Wheel-Version: 1.0\nGenerator: dependency-input-test\n"
         "Root-Is-Purelib: true\nTag: py3-none-any\n"
     )
-    environment = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    environment = {**os.environ, "PYTHONPATH": str(DEPENDENCIES)}
     packed = subprocess.run(
         [sys.executable, "-m", "wheel", "pack", str(unpacked), "-d", str(tmp_path)],
         env=environment,
@@ -171,7 +180,7 @@ def test_real_native_sdist_passes_offline_package_check(
             assert stream.read() == (ROOT / name).read_bytes()
     result = subprocess.run(
         [sys.executable, "-m", "twine", "check", "--strict", str(path)],
-        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+        env={**os.environ, "PYTHONPATH": str(DEPENDENCIES)},
         capture_output=True,
         text=True,
         timeout=60,

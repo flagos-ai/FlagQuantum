@@ -80,7 +80,10 @@ ftqc-reference-packaging = [
     "charset-normalizer==3.4.4",
     "distlib==0.4.0",
     "docutils==0.21.2",
-    "filelock==3.20.3",
+    # Security override for Qualtran's frozen lock; virtualenv 20.36.1 still
+    # creates isolated interpreters with this version despite its stale <4
+    # metadata constraint.
+    "filelock==4.3.0",
     "grpcio-tools==1.76.0",
     "grpcio==1.76.0",
     "id==1.5.0",
