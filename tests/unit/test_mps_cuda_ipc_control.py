@@ -1,0 +1,286 @@
+"""Wire-format and failure tests for the CUDA IPC socket control plane."""
+
+from __future__ import annotations
+
+import socket
+import struct
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+
+import pytest
+
+from flagquantum.runtime.executors.mps.cuda_ipc_control import (
+    FRAME_LENGTH_BYTES,
+    MAX_FRAME_BYTES,
+    CudaIpcSocketControlPlane,
+    _encode_control_frame,
+)
+from flagquantum.runtime.executors.mps.cuda_ipc_exchange import (
+    CudaIpcAcknowledgementSubmitted,
+    CudaIpcControlMessage,
+    CudaIpcDataSubmitted,
+    CudaIpcFinishSubmitted,
+    CudaIpcProtocolError,
+    CudaIpcReceiveWindowOffer,
+)
+
+pytestmark = pytest.mark.unit
+
+
+@dataclass
+class _ControlPair:
+    left_socket: socket.socket
+    right_socket: socket.socket
+    left: CudaIpcSocketControlPlane
+    right: CudaIpcSocketControlPlane
+
+
+@dataclass
+class _RecordingSocket:
+    wrapped: socket.socket
+    sent: list[bytes] = field(default_factory=list)
+
+    def sendall(self, data: bytes, /) -> None:
+        self.sent.append(data)
+        self.wrapped.sendall(data)
+
+    def recv(self, bufsize: int, /) -> bytes:
+        return self.wrapped.recv(bufsize)
+
+    def fileno(self) -> int:
+        return self.wrapped.fileno()
+
+
+@dataclass
+class _FailingSocket:
+    calls: int = 0
+
+    def sendall(self, data: bytes, /) -> None:
+        del data
+        self.calls += 1
+        raise OSError("peer queue is unavailable")
+
+    def recv(self, bufsize: int, /) -> bytes:
+        del bufsize
+        raise AssertionError("recv must not be called")
+
+    def fileno(self) -> int:
+        raise AssertionError("fileno must not be called")
+
+
+@pytest.fixture
+def control_pair() -> Iterator[_ControlPair]:
+    left_socket, right_socket = socket.socketpair()
+    pair = _ControlPair(
+        left_socket=left_socket,
+        right_socket=right_socket,
+        left=CudaIpcSocketControlPlane({"right": left_socket}),
+        right=CudaIpcSocketControlPlane({"left": right_socket}),
+    )
+    try:
+        yield pair
+    finally:
+        left_socket.close()
+        right_socket.close()
+
+
+def _frame(body: bytes) -> bytes:
+    return struct.pack("!I", len(body)) + body
+
+
+def _offer(slot_count: int = 2) -> CudaIpcReceiveWindowOffer:
+    return CudaIpcReceiveWindowOffer(
+        slot_count=slot_count,
+        slot_bytes=128,
+        memory_handles=tuple(f"memory-{slot}".encode() for slot in range(slot_count)),
+        data_event_handles=tuple(f"data-{slot}".encode() for slot in range(slot_count)),
+        acknowledgement_event_handles=tuple(
+            f"ack-{slot}".encode() for slot in range(slot_count)
+        ),
+    )
+
+
+def test_round_trip_preserves_each_peer_direction_and_fifo_order(
+    control_pair: _ControlPair,
+) -> None:
+    messages: tuple[CudaIpcControlMessage, ...] = (
+        _offer(),
+        CudaIpcDataSubmitted(sequence=9, slot=1, byte_length=77),
+        CudaIpcAcknowledgementSubmitted(sequence=9, slot=1),
+        CudaIpcFinishSubmitted(),
+    )
+    for message in messages:
+        control_pair.left.publish("right", message)
+    control_pair.right.publish(
+        "left",
+        CudaIpcAcknowledgementSubmitted(sequence=3, slot=0),
+    )
+
+    assert (
+        tuple(control_pair.right.poll("left") for _ in range(len(messages))) == messages
+    )
+    assert control_pair.right.poll("left") is None
+    assert control_pair.left.poll("right") == CudaIpcAcknowledgementSubmitted(
+        sequence=3,
+        slot=0,
+    )
+    assert control_pair.left.poll("right") is None
+
+
+def test_publish_writes_one_complete_frame_with_sendall(
+    control_pair: _ControlPair,
+) -> None:
+    recording = _RecordingSocket(control_pair.left_socket)
+    sender = CudaIpcSocketControlPlane({"right": recording})
+    message = CudaIpcDataSubmitted(sequence=12, slot=0, byte_length=4096)
+
+    sender.publish("right", message)
+
+    expected = _encode_control_frame(message)
+    body = expected[FRAME_LENGTH_BYTES:]
+    assert recording.sent == [expected]
+    assert int.from_bytes(
+        expected[:FRAME_LENGTH_BYTES],
+        "big",
+    ) == len(body)
+    assert control_pair.right.poll("left") == message
+    assert len(body) <= MAX_FRAME_BYTES
+
+
+def test_partial_header_and_body_are_buffered_without_blocking(
+    control_pair: _ControlPair,
+) -> None:
+    message = _offer(slot_count=3)
+    frame = _encode_control_frame(message)
+
+    control_pair.left_socket.sendall(frame[:2])
+    assert control_pair.right.poll("left") is None
+
+    control_pair.left_socket.sendall(frame[2:7])
+    assert control_pair.right.poll("left") is None
+
+    control_pair.left_socket.sendall(frame[7:])
+    assert control_pair.right.poll("left") == message
+    assert control_pair.right.poll("left") is None
+
+
+def test_poll_returns_at_most_one_complete_message(
+    control_pair: _ControlPair,
+) -> None:
+    first = CudaIpcDataSubmitted(sequence=0, slot=0, byte_length=8)
+    second = CudaIpcAcknowledgementSubmitted(sequence=0, slot=0)
+    control_pair.left_socket.sendall(
+        _encode_control_frame(first) + _encode_control_frame(second)
+    )
+
+    assert control_pair.right.poll("left") == first
+    assert control_pair.right.poll("left") == second
+    assert control_pair.right.poll("left") is None
+
+
+def test_multiple_peer_channels_keep_independent_fifo_state() -> None:
+    first_left, first_right = socket.socketpair()
+    second_left, second_right = socket.socketpair()
+    try:
+        left = CudaIpcSocketControlPlane({"first": first_left, "second": second_left})
+        first = CudaIpcSocketControlPlane({"left": first_right})
+        second = CudaIpcSocketControlPlane({"left": second_right})
+        first_message = CudaIpcDataSubmitted(sequence=0, slot=0, byte_length=1)
+        second_message = CudaIpcDataSubmitted(sequence=1, slot=0, byte_length=2)
+
+        left.publish("first", first_message)
+        left.publish("second", second_message)
+
+        assert first.poll("left") == first_message
+        assert first.poll("left") is None
+        assert second.poll("left") == second_message
+    finally:
+        first_left.close()
+        first_right.close()
+        second_left.close()
+        second_right.close()
+
+
+def test_invalid_local_message_does_not_poison_the_channel(
+    control_pair: _ControlPair,
+) -> None:
+    with pytest.raises(ValueError, match="sequence"):
+        control_pair.left.publish(
+            "right",
+            CudaIpcDataSubmitted(sequence=-1, slot=0, byte_length=1),
+        )
+
+    assert control_pair.right.poll("left") is None
+    valid = CudaIpcFinishSubmitted()
+    control_pair.left.publish("right", valid)
+    assert control_pair.right.poll("left") == valid
+
+
+def test_unknown_peer_is_rejected(control_pair: _ControlPair) -> None:
+    with pytest.raises(ValueError, match="unknown CUDA IPC control peer"):
+        control_pair.left.publish("missing", CudaIpcFinishSubmitted())
+    with pytest.raises(ValueError, match="unknown CUDA IPC control peer"):
+        control_pair.left.poll("missing")
+
+
+@pytest.mark.parametrize(
+    "wire",
+    [
+        struct.pack("!I", 0),
+        struct.pack("!I", MAX_FRAME_BYTES + 1),
+        _frame(b"\xff"),
+        _frame(b"\x04x"),
+        _frame(struct.pack("!BIQ", 1, 0, 64)),
+        _frame(struct.pack("!BIQ", 1, 1, 64)),
+        _frame(struct.pack("!BIQ", 1, 1, 64) + b"\0" * 15),
+        _frame(struct.pack("!BQIQ", 2, 0, 0, 0)),
+        _frame(b"\x03\0\0\0"),
+    ],
+)
+def test_malformed_frames_fail_closed(
+    control_pair: _ControlPair,
+    wire: bytes,
+) -> None:
+    control_pair.left_socket.sendall(wire)
+
+    with pytest.raises(CudaIpcProtocolError, match="fail-closed"):
+        control_pair.right.poll("left")
+    with pytest.raises(CudaIpcProtocolError, match="fail-closed"):
+        control_pair.right.poll("left")
+    with pytest.raises(CudaIpcProtocolError, match="fail-closed"):
+        control_pair.right.publish("left", CudaIpcFinishSubmitted())
+    assert control_pair.left.poll("right") is None
+
+
+def test_peer_eof_fails_closed(control_pair: _ControlPair) -> None:
+    control_pair.right_socket.close()
+
+    with pytest.raises(CudaIpcProtocolError, match="peer closed"):
+        control_pair.left.poll("right")
+    with pytest.raises(CudaIpcProtocolError, match="fail-closed"):
+        control_pair.left.poll("right")
+
+
+def test_peer_eof_with_partial_frame_fails_closed(
+    control_pair: _ControlPair,
+) -> None:
+    control_pair.right_socket.sendall(b"\0\0")
+    assert control_pair.left.poll("right") is None
+    control_pair.right_socket.close()
+
+    with pytest.raises(CudaIpcProtocolError, match="incomplete frame"):
+        control_pair.left.poll("right")
+    with pytest.raises(CudaIpcProtocolError, match="fail-closed"):
+        control_pair.left.poll("right")
+
+
+def test_send_failure_fails_closed_and_stops_future_sends() -> None:
+    failing = _FailingSocket()
+    plane = CudaIpcSocketControlPlane({"peer": failing})
+
+    with pytest.raises(CudaIpcProtocolError, match="peer queue is unavailable"):
+        plane.publish("peer", CudaIpcFinishSubmitted())
+    with pytest.raises(CudaIpcProtocolError, match="fail-closed"):
+        plane.publish("peer", CudaIpcFinishSubmitted())
+
+    assert failing.calls == 1

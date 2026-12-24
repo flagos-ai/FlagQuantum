@@ -1,0 +1,186 @@
+{
+  "source_revision": "e08ec3abbe1942d7266084fd18d4ea6e8010eb5d",
+  "source_revision_origin": "producing_host_history",
+  "command": "CUDA_VISIBLE_DEVICES=0,1 PYTHONPATH=/tmp/fq-mps-cuda-ipc-runtime-probe <redacted-path> mps_cuda_ipc_runtime_probe.py",
+  "host": "jp-a800-171",
+  "hostname": "redacted",
+  "recorded_utc": "2026-12-23T23:02:20Z",
+  "runs": [
+    {
+      "parent": {
+        "cuda_bindings": "<redacted-path>",
+        "host": "bm-baai-dx-zone1-lc-a800-80g-15-171",
+        "pid": 1559763,
+        "torch": "2.13.0+cu130",
+        "torch_cuda": "13.0",
+        "visible_devices": 2
+      },
+      "result": {
+        "failures": [],
+        "results": [
+          {
+            "checked_bytes": 1589404,
+            "checked_payloads": 7,
+            "device_index": 0,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "ok": true,
+            "role": "a",
+            "stats": {
+              "acknowledgements_received": 7,
+              "acknowledgements_sent": 7,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.043483028188347816,
+              "payload_bytes_received": 1589404,
+              "payload_bytes_sent": 1589404,
+              "payloads_received": 7,
+              "payloads_sent": 7
+            },
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0"
+          },
+          {
+            "checked_bytes": 1589404,
+            "checked_payloads": 7,
+            "device_index": 1,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "ok": true,
+            "role": "b",
+            "stats": {
+              "acknowledgements_received": 7,
+              "acknowledgements_sent": 7,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.0219425056129694,
+              "payload_bytes_received": 1589404,
+              "payload_bytes_sent": 1589404,
+              "payloads_received": 7,
+              "payloads_sent": 7
+            },
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0"
+          }
+        ]
+      },
+      "run": 1
+    },
+    {
+      "parent": {
+        "cuda_bindings": "<redacted-path>",
+        "host": "bm-baai-dx-zone1-lc-a800-80g-15-171",
+        "pid": 1560496,
+        "torch": "2.13.0+cu130",
+        "torch_cuda": "13.0",
+        "visible_devices": 2
+      },
+      "result": {
+        "failures": [],
+        "results": [
+          {
+            "checked_bytes": 1589404,
+            "checked_payloads": 7,
+            "device_index": 0,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "ok": true,
+            "role": "a",
+            "stats": {
+              "acknowledgements_received": 7,
+              "acknowledgements_sent": 7,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.02450150065124035,
+              "payload_bytes_received": 1589404,
+              "payload_bytes_sent": 1589404,
+              "payloads_received": 7,
+              "payloads_sent": 7
+            },
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0"
+          },
+          {
+            "checked_bytes": 1589404,
+            "checked_payloads": 7,
+            "device_index": 1,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "ok": true,
+            "role": "b",
+            "stats": {
+              "acknowledgements_received": 7,
+              "acknowledgements_sent": 7,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.009209966287016869,
+              "payload_bytes_received": 1589404,
+              "payload_bytes_sent": 1589404,
+              "payloads_received": 7,
+              "payloads_sent": 7
+            },
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0"
+          }
+        ]
+      },
+      "run": 2
+    },
+    {
+      "parent": {
+        "cuda_bindings": "<redacted-path>",
+        "host": "bm-baai-dx-zone1-lc-a800-80g-15-171",
+        "pid": 1561278,
+        "torch": "2.13.0+cu130",
+        "torch_cuda": "13.0",
+        "visible_devices": 2
+      },
+      "result": {
+        "failures": [],
+        "results": [
+          {
+            "checked_bytes": 1589404,
+            "checked_payloads": 7,
+            "device_index": 0,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "ok": true,
+            "role": "a",
+            "stats": {
+              "acknowledgements_received": 7,
+              "acknowledgements_sent": 7,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.025057682767510414,
+              "payload_bytes_received": 1589404,
+              "payload_bytes_sent": 1589404,
+              "payloads_received": 7,
+              "payloads_sent": 7
+            },
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0"
+          },
+          {
+            "checked_bytes": 1589404,
+            "checked_payloads": 7,
+            "device_index": 1,
+            "device_name": "NVIDIA A800-SXM4-80GB",
+            "ok": true,
+            "role": "b",
+            "stats": {
+              "acknowledgements_received": 7,
+              "acknowledgements_sent": 7,
+              "backpressure_waits": 0,
+              "host_wait_seconds": 0.008353788405656815,
+              "payload_bytes_received": 1589404,
+              "payload_bytes_sent": 1589404,
+              "payloads_received": 7,
+              "payloads_sent": 7
+            },
+            "torch": "2.13.0+cu130",
+            "torch_cuda": "13.0"
+          }
+        ]
+      },
+      "run": 3
+    }
+  ],
+  "schema": "flagquantum.mps_cuda_ipc_runtime_probe.v1",
+  "scope": "Two-process same-host bidirectional CUDA IPC correctness probe on two A800 GPUs. It validates memory/event handle exchange, peer copies, control framing, acknowledgement accounting, clean finish, and idempotent cleanup. It is not an end-to-end MPS performance benchmark and does not test cross-host transport.",
+  "source_sha256": {
+    "benchmarks/mps_cuda_ipc_runtime_probe.py": "c47d4f372b690e0065bdb3d88e8d9c68c2e72857090eadc145f46b2c67ef86fb",
+    "flagquantum/runtime/executors/mps/cuda_ipc_control.py": "67b76690b00d1a74c607b830c395dc837ed5627b4fa4858680bd90362e9249e8",
+    "flagquantum/runtime/executors/mps/cuda_ipc_cuda.py": "0bfb479b12f3d5ee7a6a1df8d7d2645b161f7339d86fd2269697dd1aac7f66ca",
+    "flagquantum/runtime/executors/mps/cuda_ipc_exchange.py": "5f7c8b4424fd3f5b3cc0b9778d4a87865d061b6476c167e641d1815974a17627"
+  }
+}
