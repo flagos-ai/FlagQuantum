@@ -15,6 +15,8 @@ from flagquantum.runtime.executors.statevector.sharding.execution.product import
     _saved_replay,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _fake_writer(monkeypatch):
     calls = []

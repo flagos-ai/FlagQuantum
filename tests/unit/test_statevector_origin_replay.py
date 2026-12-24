@@ -16,7 +16,7 @@ pytestmark = pytest.mark.unit
 def launch(monkeypatch):
     trace = []
     device = torch.device("cuda", 0)
-    caller = object()
+    caller = SimpleNamespace(cuda_stream=0x55)
     event = SimpleNamespace(record=lambda stream: trace.append(("record", stream)))
     runner = SimpleNamespace(
         graph=SimpleNamespace(replay=lambda: trace.append("launch")),
@@ -27,8 +27,14 @@ def launch(monkeypatch):
     state = SimpleNamespace(is_cuda=True, device=device, data_ptr=lambda: 23)
     monkeypatch.setattr(graph, "_replay_to", lambda *args: trace.append("private"))
     monkeypatch.setattr(graph, "cuda_current_stream", lambda _: caller)
+    monkeypatch.setattr(
+        graph, "cuda_current_stream_handle", lambda _: caller.cuda_stream
+    )
     monkeypatch.setattr(graph, "cuda_current_device", lambda: 0)
     monkeypatch.setattr(graph, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(
+        graph, "cuda_write_pointer_async", lambda slot, pointer, handle: False
+    )
     monkeypatch.setattr(graph.CUDAPlatformRuntime, "event", lambda self, _: event)
     graph._replay_full(layers, runner, slot, state)
     assert trace == ["private"]
@@ -73,7 +79,7 @@ def test_replay_rechecks_ownership(launch, monkeypatch, case):
     elif case == "runner":
         runner = SimpleNamespace(**vars(runner))
     elif case == "stream":
-        monkeypatch.setattr(graph, "cuda_current_stream", lambda _: object())
+        monkeypatch.setattr(graph, "cuda_current_stream_handle", lambda _: 0x66)
     elif case == "device":
         monkeypatch.setattr(graph, "cuda_current_device", lambda: 1)
     elif case == "capture":
