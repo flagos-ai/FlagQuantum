@@ -30,9 +30,7 @@ def test_main_smoke_checks_installation_outside_the_checkout(tmp_path: Path) -> 
         "python -m pip install --upgrade --require-hashes -r "
         ".github/requirements/main-smoke-build-tools.txt" in tooling
     )
-    build_tools = (
-        ROOT / ".github/requirements/main-smoke-build-tools.txt"
-    ).read_text()
+    build_tools = (ROOT / ".github/requirements/main-smoke-build-tools.txt").read_text()
     assert "setuptools-rust==1.14.0" in build_tools
     build_step = next(
         step for step in steps if step.get("name") == "Build and inspect the wheel"
