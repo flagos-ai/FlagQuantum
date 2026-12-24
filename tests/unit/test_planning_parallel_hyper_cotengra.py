@@ -71,3 +71,40 @@ def test_thread_backend_records_every_trial():
     assert opt._pool is None and opt._nworkers == 1
     assert opt.search(*problem).is_complete()
     assert len(opt.scores) == 24
+
+
+def test_cached_process_pool_serializes_spawn_initialization(monkeypatch):
+    import concurrent.futures
+    import threading
+    import time
+
+    from flagquantum.simulation.tensor_network.planning import parallel as parallel_module
+
+    created = []
+    started = threading.Event()
+    release = threading.Event()
+
+    class FakeExecutor:
+        def __init__(self, max_workers=None, mp_context=None):
+            created.append((max_workers, mp_context))
+            started.set()
+            assert release.wait(timeout=5)
+
+        def shutdown(self):
+            pass
+
+    monkeypatch.setattr(concurrent.futures, "ProcessPoolExecutor", FakeExecutor)
+    handler = parallel_module.CachedProcessPoolExecutor()
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(handler, 1)
+            assert started.wait(timeout=5)
+            second = pool.submit(handler, 1)
+            time.sleep(0.05)
+            release.set()
+            assert first.result(timeout=5) is second.result(timeout=5)
+        assert len(created) == 1
+        assert created[0][0] == 1
+        assert created[0][1].get_start_method() == "spawn"
+    finally:
+        handler.shutdown()

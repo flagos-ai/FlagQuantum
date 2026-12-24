@@ -16,6 +16,7 @@ import inspect
 import numbers
 import operator
 import os
+import threading
 import warnings
 from typing import Any
 
@@ -300,35 +301,43 @@ def get_loky_get_reusable_executor() -> Any:
 
 class CachedProcessPoolExecutor:
     def __init__(self) -> None:
+        self._lock = threading.RLock()
         self._pool: Any = None
         self._n_workers = -1
         self._pid: int | None = None
         atexit.register(self.shutdown)
 
     def __call__(self, n_workers: Any = None) -> Any:
-        pid = os.getpid()
-        if pid != self._pid or n_workers != self._n_workers:
-            if pid == self._pid:
-                self.shutdown()
-            else:
-                # after fork, discard stale reference without shutdown
-                self._pool = None
-            from concurrent.futures import ProcessPoolExecutor
+        with self._lock:
+            pid = os.getpid()
+            if pid != self._pid or n_workers != self._n_workers:
+                if pid == self._pid:
+                    self.shutdown()
+                else:
+                    # after fork, discard stale reference without shutdown
+                    self._pool = None
+                import multiprocessing
+                from concurrent.futures import ProcessPoolExecutor
 
-            self._pool = ProcessPoolExecutor(n_workers)
-            self._n_workers = n_workers
-            self._pid = pid
-        return self._pool
+                self._pool = ProcessPoolExecutor(
+                    n_workers,
+                    mp_context=multiprocessing.get_context("spawn"),
+                )
+                self._n_workers = n_workers
+                self._pid = pid
+            return self._pool
 
     def is_initialized(self) -> bool:
-        return self._pool is not None and self._pid == os.getpid()
+        with self._lock:
+            return self._pool is not None and self._pid == os.getpid()
 
     def shutdown(self) -> None:
-        if self._pool is not None:
-            self._pool.shutdown()
-            self._pool = None
-        self._n_workers = -1
-        self._pid = None
+        with self._lock:
+            if self._pool is not None:
+                self._pool.shutdown()
+                self._pool = None
+            self._n_workers = -1
+            self._pid = None
 
     def __del__(self) -> None:
         self.shutdown()
@@ -343,34 +352,38 @@ def _get_process_pool_cf(n_workers: Any = None) -> Any:
 
 class CachedThreadPoolExecutor:
     def __init__(self) -> None:
+        self._lock = threading.RLock()
         self._pool: Any = None
         self._n_workers = -1
         self._pid: int | None = None
         atexit.register(self.shutdown)
 
     def __call__(self, n_workers: Any = None) -> Any:
-        pid = os.getpid()
-        if pid != self._pid or n_workers != self._n_workers:
-            if pid == self._pid:
-                self.shutdown()
-            else:
-                self._pool = None
-            from concurrent.futures import ThreadPoolExecutor
+        with self._lock:
+            pid = os.getpid()
+            if pid != self._pid or n_workers != self._n_workers:
+                if pid == self._pid:
+                    self.shutdown()
+                else:
+                    self._pool = None
+                from concurrent.futures import ThreadPoolExecutor
 
-            self._pool = ThreadPoolExecutor(n_workers)
-            self._n_workers = n_workers
-            self._pid = pid
-        return self._pool
+                self._pool = ThreadPoolExecutor(n_workers)
+                self._n_workers = n_workers
+                self._pid = pid
+            return self._pool
 
     def is_initialized(self) -> bool:
-        return self._pool is not None and self._pid == os.getpid()
+        with self._lock:
+            return self._pool is not None and self._pid == os.getpid()
 
     def shutdown(self) -> None:
-        if self._pool is not None:
-            self._pool.shutdown()
-            self._pool = None
-        self._n_workers = -1
-        self._pid = None
+        with self._lock:
+            if self._pool is not None:
+                self._pool.shutdown()
+                self._pool = None
+            self._n_workers = -1
+            self._pid = None
 
     def __del__(self) -> None:
         self.shutdown()
