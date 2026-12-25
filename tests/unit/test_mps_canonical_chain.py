@@ -29,8 +29,9 @@ pytestmark = pytest.mark.unit
 def test_prefix_chain_matches_sequential_qr(right: bool, length: int) -> None:
     generator = torch.Generator().manual_seed(58)
     sites = [
-        (torch.randn(1, 8, 2, 8, dtype=torch.complex64, generator=generator) / 12)
-        .conj()
+        (
+            torch.randn(1, 8, 2, 8, dtype=torch.complex64, generator=generator) / 12
+        ).conj()
         for _ in range(length)
     ]
 
@@ -110,15 +111,11 @@ def test_local_steps_group_runs_after_incoming_edge(
     reject: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    local_tensors = {
-        wire: torch.zeros(1, 64, 2, 64) for wire in range(1, 11)
-    }
+    local_tensors = {wire: torch.zeros(1, 64, 2, 64) for wire in range(1, 11)}
     state = SimpleNamespace(local_tensors=local_tensors)
     attempts: list[tuple[int, bool]] = []
 
-    def attempt(
-        sites: list[torch.Tensor], *, right: bool
-    ) -> ChainFactorization | None:
+    def attempt(sites: list[torch.Tensor], *, right: bool) -> ChainFactorization | None:
         attempts.append((len(sites), right))
         if reject:
             return None
@@ -129,7 +126,7 @@ def test_local_steps_group_runs_after_incoming_edge(
         )
 
     monkeypatch.setattr(sweep, "try_canonical_chain", attempt)
-    order = range(12, 0, -1) if right else range(0, 13)
+    order = range(12, 0, -1) if right else range(13)
 
     steps = list(sweep._local_steps(state, order, right=right, grouped=True))
 
@@ -155,16 +152,11 @@ def test_grouped_local_sweep_preserves_canonical_state(
 ) -> None:
     generator = torch.Generator().manual_seed(302)
     local = {
-        0: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator)
-        / 12,
-        1: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator)
-        / 12,
-        2: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator)
-        / 12,
-        3: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator)
-        / 12,
-        4: torch.randn(1, 64, 2, 2, dtype=torch.complex64, generator=generator)
-        / 12,
+        0: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator) / 12,
+        1: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator) / 12,
+        2: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator) / 12,
+        3: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator) / 12,
+        4: torch.randn(1, 64, 2, 2, dtype=torch.complex64, generator=generator) / 12,
     }
     state = SimpleNamespace(
         local_tensors=local,

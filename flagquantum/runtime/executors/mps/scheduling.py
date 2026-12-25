@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 import weakref
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import torch
@@ -58,6 +58,7 @@ class MPSForwardInstructionSchedule:
             for position, instruction in enumerate(self.instruction_order)
         )
 
+
 # Proofs are keyed by tensor identity and its in-place mutation counter. The
 # cache holds only a weak reference, so dropping a circuit releases its
 # matrices even when their entries have not been evicted yet. A changed
@@ -78,6 +79,15 @@ def _remove_matrix_diagonal_cache_entry(
         entry = _MATRIX_DIAGONAL_CACHE.get(key)
         if entry is not None and entry[0] is reference:
             del _MATRIX_DIAGONAL_CACHE[key]
+
+
+def _matrix_diagonal_cache_remover(
+    key: tuple[int, int],
+) -> Callable[[weakref.ReferenceType[torch.Tensor]], None]:
+    def remove(reference: weakref.ReferenceType[torch.Tensor]) -> None:
+        _remove_matrix_diagonal_cache_entry(key, reference)
+
+    return remove
 
 
 def _clear_matrix_diagonal_cache() -> None:
@@ -127,7 +137,7 @@ def _store_matrix_diagonality(
     key = (id(matrix), arity)
     reference = weakref.ref(
         matrix,
-        lambda dead, key=key: _remove_matrix_diagonal_cache_entry(key, dead),
+        _matrix_diagonal_cache_remover(key),
     )
     with _MATRIX_DIAGONAL_CACHE_LOCK:
         _MATRIX_DIAGONAL_CACHE[key] = (reference, version, value)

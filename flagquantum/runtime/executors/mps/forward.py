@@ -78,7 +78,7 @@ def _rank_local_one_site_batches(
     """Pack disjoint, same-wave, same-rank one-site gates into batches.
 
     Metadata-bearing operations and channels are execution barriers. Within a
-    barrier-delimited dependency-wave segment, greedy wire-disjoint packing
+    barrier-delimited dependency-wave segment, greedy qubit-disjoint packing
     keeps every site's gate order intact while exposing independent sites to
     one batched contraction.
     """
@@ -580,16 +580,16 @@ def execute_torch_distributed_mps_forward(
                 continue
             one_site_batch_indices = local_one_site_batches.get(instruction_index)
             if one_site_batch_indices is not None:
-                batch_by_shape: dict[
+                one_site_batch_by_shape: dict[
                     tuple[tuple[int, ...], torch.dtype, torch.device], list[int]
                 ] = {}
                 for member in one_site_batch_indices:
                     wire = int(ir.instructions[member].wires[0])
                     tensor = state.local_tensors[wire]
-                    key = (tuple(tensor.shape), tensor.dtype, tensor.device)
-                    batch_by_shape.setdefault(key, []).append(member)
-                outputs_by_index: dict[int, torch.Tensor] = {}
-                for members in batch_by_shape.values():
+                    one_site_key = (tuple(tensor.shape), tensor.dtype, tensor.device)
+                    one_site_batch_by_shape.setdefault(one_site_key, []).append(member)
+                one_site_outputs_by_index: dict[int, torch.Tensor] = {}
+                for members in one_site_batch_by_shape.values():
                     outputs = apply_mps_one_site_bucket(
                         tuple(ir.instructions[member] for member in members),
                         tuple(
@@ -601,29 +601,36 @@ def execute_torch_distributed_mps_forward(
                         dtype=resolved_dtype,
                         compile_ry=False,
                     )
-                    outputs_by_index.update(zip(members, outputs, strict=True))
+                    one_site_outputs_by_index.update(zip(members, outputs, strict=True))
                 for member in one_site_batch_indices:
                     wire = int(ir.instructions[member].wires[0])
-                    state.local_tensors[wire] = outputs_by_index[member]
+                    state.local_tensors[wire] = one_site_outputs_by_index[member]
                 local_count += len(one_site_batch_indices)
                 continue
             batch_indices = local_two_site_batches.get(instruction_index)
             if batch_indices is not None:
-                batch_by_shape: dict[
+                two_site_batch_by_shape: dict[
                     tuple[tuple[int, ...], tuple[int, ...]], list[int]
                 ] = {}
                 for member in batch_indices:
                     wires = tuple(int(wire) for wire in ir.instructions[member].wires)
-                    key = (
+                    two_site_key = (
                         tuple(state.local_tensors[wires[0]].shape),
                         tuple(state.local_tensors[wires[1]].shape),
                     )
-                    batch_by_shape.setdefault(key, []).append(member)
-                outputs_by_index: dict[int, dict[str, Any]] = {}
-                for members in batch_by_shape.values():
+                    two_site_batch_by_shape.setdefault(two_site_key, []).append(member)
+                two_site_outputs_by_index: dict[
+                    int, tuple[torch.Tensor, torch.Tensor, Mapping[str, Any]]
+                ] = {}
+                for members in two_site_batch_by_shape.values():
                     bond = max(
-                        max(left_shape[1], right_shape[-1])
-                        for left_shape, right_shape in batch_by_shape
+                        max(
+                            left_shape[1],
+                            left_shape[-1],
+                            right_shape[1],
+                            right_shape[-1],
+                        )
+                        for left_shape, right_shape in two_site_batch_by_shape
                     )
                     chunk_limit = factorization_workspace_policy.maximum_chunk_size
                     if bond >= factorization_workspace_policy.high_bond_threshold:
@@ -649,11 +656,11 @@ def execute_torch_distributed_mps_forward(
                                 dtype=resolved_dtype,
                             )
                             assert split_info is not None
-                            outputs_by_index[member] = {
-                                "left": outputs[0],
-                                "right": outputs[1],
-                                "info": split_info,
-                            }
+                            two_site_outputs_by_index[member] = (
+                                outputs[0],
+                                outputs[1],
+                                split_info,
+                            )
                             continue
                         split_outputs = apply_compiled_mps_two_site_bucket(
                             tuple(ir.instructions[member] for member in chunk),
@@ -687,20 +694,22 @@ def execute_torch_distributed_mps_forward(
                         for member, (left, right, split_info) in zip(
                             chunk, split_outputs, strict=True
                         ):
-                            outputs_by_index[member] = {
-                                "left": left,
-                                "right": right,
-                                "info": split_info,
-                            }
+                            two_site_outputs_by_index[member] = (
+                                left,
+                                right,
+                                split_info,
+                            )
                 for member in batch_indices:
                     instruction = ir.instructions[member]
                     wires = tuple(int(wire) for wire in instruction.wires)
-                    output = outputs_by_index[member]
-                    state.local_tensors[wires[0]] = output["left"]
-                    state.local_tensors[wires[1]] = output["right"]
+                    left_output, right_output, output_info = two_site_outputs_by_index[
+                        member
+                    ]
+                    state.local_tensors[wires[0]] = left_output
+                    state.local_tensors[wires[1]] = right_output
                     local_truncation_records.append(
                         {
-                            **dict(output["info"]),
+                            **dict(output_info),
                             "bond": wires[0],
                             "source": "rank_local_gate",
                         }

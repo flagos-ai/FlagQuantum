@@ -122,22 +122,20 @@ def _right_step(
 
 def _local_steps(
     state: RankOwnedMPSState,
-    wires: range,
+    qubits: range,
     *,
     right: bool,
     grouped: bool,
-) -> Iterator[
-    tuple[int, tuple[torch.Tensor, torch.Tensor] | None, int]
-]:
+) -> Iterator[tuple[int, tuple[torch.Tensor, torch.Tensor] | None, int]]:
     """Yield sweep steps, replacing supported local runs with one chain."""
 
     if not grouped:
-        for wire in wires:
+        for wire in qubits:
             yield wire, None, 0
         return
     local = state.local_tensors
     offset = 0
-    selected = tuple(wires)
+    selected = tuple(qubits)
     while offset < len(selected):
         first = selected[offset]
         if first not in local:

@@ -125,9 +125,7 @@ def test_cuda_pair_qr_recovery(monkeypatch, bucketed: bool, failure: str) -> Non
 
 
 @pytest.mark.parametrize("triton_result", ["finite", "none", "nonfinite"])
-def test_cuda_pair_qr_triton_failure_recovery(
-    monkeypatch, triton_result: str
-) -> None:
+def test_cuda_pair_qr_triton_failure_recovery(monkeypatch, triton_result: str) -> None:
     from flagquantum.simulation.mps import factorization
 
     monkeypatch.setenv("FQ_TRITON_MPS_QR_RECOVERY", "1")
@@ -240,7 +238,6 @@ def test_cuda_pair_qr_direct_triton_failure_is_not_retried(monkeypatch) -> None:
 
     def triton(matrix: torch.Tensor):
         triton_calls.append(matrix.dtype)
-        return None
 
     monkeypatch.setattr(torch.linalg, "qr", solver)
     monkeypatch.setattr(factorization, "_try_pair_qr", triton)

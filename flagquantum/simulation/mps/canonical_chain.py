@@ -91,9 +91,7 @@ def _prefix_chain(sites: Sequence[torch.Tensor], *, right: bool) -> _ChainOutput
     stored_sites = stored_sites.contiguous()
     stored_rows = stored_sites.reshape(count, bond, physical, bond)
     stored_flat = stored_rows.reshape(count, bond, physical * bond)
-    stored_absorbed = torch.matmul(
-        upper[:-1].to(torch.complex64), stored_flat[1:]
-    )
+    stored_absorbed = torch.matmul(upper[:-1].to(torch.complex64), stored_flat[1:])
     rounded = torch.cat(
         (
             stored_flat[:1].reshape(1, physical * bond, bond),
@@ -102,10 +100,9 @@ def _prefix_chain(sites: Sequence[torch.Tensor], *, right: bool) -> _ChainOutput
     )
     solved_stored = solved.to(torch.complex64)
     upper_stored = upper.to(torch.complex64)
-    reconstruction = (
-        solved_stored.to(torch.complex128) @ upper_stored.to(torch.complex128)
-        - rounded.to(torch.complex128)
-    )
+    reconstruction = solved_stored.to(torch.complex128) @ upper_stored.to(
+        torch.complex128
+    ) - rounded.to(torch.complex128)
     error = torch.view_as_real(reconstruction).square().sum((1, 2, 3))
     energy = torch.view_as_real(rounded.to(torch.complex128)).square().sum((1, 2, 3))
     stored_finite = (
@@ -114,10 +111,7 @@ def _prefix_chain(sites: Sequence[torch.Tensor], *, right: bool) -> _ChainOutput
         & torch.isfinite(torch.view_as_real(upper_stored.to(torch.complex128))).all()
     )
     valid = (
-        factorized
-        & (defect < 1e-9)
-        & stored_finite
-        & (error <= 1e-12 * energy).all()
+        factorized & (defect < 1e-9) & stored_finite & (error <= 1e-12 * energy).all()
     )
 
     canonical = solved_stored.reshape(count, bond, physical, bond)
@@ -159,7 +153,7 @@ def _factor_chain(
     # validation buffers coexist.
     working = count * site_bytes * 12
     return ChainFactorization(
-        tuple(outputs.canonical.split(1, dim=0)),
+        tuple(outputs.canonical[index : index + 1] for index in range(count)),
         outputs.transfer,
         working,
     )
