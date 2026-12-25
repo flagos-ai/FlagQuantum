@@ -21,6 +21,7 @@ from flagquantum.simulation.tensor_network.models import TensorNetworkNode
 from flagquantum.simulation.tensor_network.path_search import (
     _contract_nodes_quality_multistart,
 )
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 from .execution import _all_reduce_sum_autograd
 from .graph_replay import TrainingPairGraph, _Layout, capture_training_pair_steps
@@ -29,16 +30,25 @@ from .sliced_tasks import DistributedTNSliceTask, plan_distributed_tn_slice_task
 
 class _ReplicatedInput(torch.autograd.Function):
     @staticmethod
-    def forward(ctx: object, packed: torch.Tensor) -> torch.Tensor:
+    def forward(
+        ctx: object, packed: torch.Tensor, process_group: object | None = None
+    ) -> torch.Tensor:
+        ctx.process_group = _resolve_process_group(process_group)
         return packed
 
     @staticmethod
-    def backward(ctx: object, grad: torch.Tensor) -> tuple[torch.Tensor]:
+    def backward(
+        ctx: object, grad: torch.Tensor
+    ) -> tuple[torch.Tensor, None]:
         # The output SUM passes one identical seed to each rank. Combine
         # contributions only after autograd has scattered all local slices.
         total = grad.contiguous().clone()
-        dist.all_reduce(torch.view_as_real(total), op=dist.ReduceOp.SUM)
-        return (total,)
+        dist.all_reduce(
+            torch.view_as_real(total),
+            op=dist.ReduceOp.SUM,
+            group=ctx.process_group,
+        )
+        return (total, None)
 
 
 @dataclass(frozen=True)
@@ -48,12 +58,13 @@ class DistributedTrainingGraph:
     _layout: _Layout
     _graph: TrainingPairGraph
     tasks: tuple[DistributedTNSliceTask, ...]
+    _process_group: object | None
 
     def run(self, nodes: Sequence[TensorNetworkNode]) -> torch.Tensor:
         """Sum rank-owned outputs and return full gradients to replicated inputs."""
         packed = self._layout.pack(nodes, training=True)
         replicate = cast(Callable[[torch.Tensor], torch.Tensor], _ReplicatedInput.apply)
-        bound = self._layout.bind(replicate(packed))
+        bound = self._layout.bind(replicate(packed, self._process_group))
 
         def replay(task: DistributedTNSliceTask) -> torch.Tensor:
             return self._graph.run(_slice_nodes(bound, dict(task.assignments)))
@@ -61,7 +72,9 @@ class DistributedTrainingGraph:
         partial = replay(self.tasks[0])
         for task in self.tasks[1:]:
             partial = partial + replay(task)
-        return _all_reduce_sum_autograd(partial.contiguous())
+        return _all_reduce_sum_autograd(
+            partial.contiguous(), process_group=self._process_group
+        )
 
 
 def capture_distributed_training(
@@ -72,11 +85,13 @@ def capture_distributed_training(
     local_world_size: int,
     max_slices: int = 4096,
     reconfigure: bool = False,
+    process_group: object | None = None,
 ) -> DistributedTrainingGraph:
-    """Capture one representative path per rank using the default process group."""
+    """Capture one representative path per rank using the active process group."""
     if not dist.is_initialized():
         raise RuntimeError("initialize the distributed process group before capture")
-    world = dist.get_world_size()
+    group = _resolve_process_group(process_group)
+    world = dist.get_world_size(group)
     layout = _Layout.from_nodes(nodes, training=True)
     if sliced_labels is None:
         base = _contract_nodes_quality_multistart(nodes, output_labels, repeats=1)
@@ -98,11 +113,11 @@ def capture_distributed_training(
     plan = plan_distributed_tn_slice_tasks(
         slicing, world_size=world, local_world_size=local_world_size
     )
-    rank = dist.get_rank()
+    rank = dist.get_rank(group)
     tasks = tuple(task for task in plan.tasks if task.owner_rank == rank)
     sample = _slice_nodes(nodes, dict(tasks[0].assignments))
     steps = slicing.contraction_path or _contract_nodes_quality_multistart(
         sample, output_labels, repeats=1
     )
     graph = capture_training_pair_steps(sample, output_labels, steps)
-    return DistributedTrainingGraph(layout, graph, tasks)
+    return DistributedTrainingGraph(layout, graph, tasks, group)

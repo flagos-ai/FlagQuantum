@@ -37,6 +37,7 @@ if TYPE_CHECKING:
         Module,
         RuntimePolicy,
     )
+    from .runtime.distributed import distributed
     from .runtime.execution_plan import ExecutionPlan
     from .runtime.experiment import load, save
     from .runtime.training import TrainingResult, train
@@ -68,6 +69,7 @@ __all__ = (
     "compile",
     "counts",
     "density_matrix",
+    "distributed",
     "expectation",
     "from_openqasm",
     "gradient",
@@ -115,6 +117,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".runtime.contracts", __name__), name)
     if name in {"TrainingResult", "train"}:
         return getattr(import_module(".runtime.training", __name__), name)
+    if name == "distributed":
+        return getattr(import_module(".runtime.distributed", __name__), name)
     if name in {"I", "Observable", "X", "Y", "Z"}:
         return getattr(import_module(".core.operators.observable", __name__), name)
     if name in ("OutputRequest", "counts", "density_matrix", "expectation"):

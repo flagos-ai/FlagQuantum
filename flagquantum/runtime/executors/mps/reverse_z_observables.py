@@ -8,6 +8,8 @@ import torch
 import torch.distributed as dist
 from torch.profiler import record_function
 
+from flagquantum.runtime.distributed.scope_state import _group_global_rank
+
 from ....simulation.mps.observables import mps_z_zz_local_scan
 from ....simulation.mps.reverse import mps_vjp
 from .reverse_observables import (
@@ -153,7 +155,11 @@ def mps_site_sharded_z_zz_scan(
         values = torch.zeros(
             state.bsz, len(parsed), dtype=reference.real.dtype, device=reference.device
         )
-    dist.broadcast(values, src=state.world_size - 1)
+    dist.broadcast(
+        values,
+        src=_group_global_rank(state.process_group, state.world_size - 1),
+        group=state.process_group,
+    )
 
     if not compute_objective_adjoint:
         return SiteShardedZZScanResult(
@@ -211,7 +217,11 @@ def mps_site_sharded_z_zz_scan(
 
     if state.rank != state.world_size - 1:
         loss = torch.zeros((), dtype=reference.real.dtype, device=reference.device)
-    dist.broadcast(loss, src=state.world_size - 1)
+    dist.broadcast(
+        loss,
+        src=_group_global_rank(state.process_group, state.world_size - 1),
+        group=state.process_group,
+    )
 
     adjoints = {
         wire: torch.zeros_like(tensor) if grad is None else grad.detach()
@@ -389,7 +399,11 @@ def site_sharded_z_zz_objective_pipeline(
             )
 
         losses = torch.stack(window_losses)
-        dist.broadcast(losses, src=first.world_size - 1)
+        dist.broadcast(
+            losses,
+            src=_group_global_rank(first.process_group, first.world_size - 1),
+            group=first.process_group,
+        )
         results.extend(
             (losses[index], adjoints) for index, adjoints in enumerate(window_adjoints)
         )
@@ -402,7 +416,7 @@ def site_sharded_z_zz_objective_pipeline(
             dtype=torch.int32,
             device=next(iter(first.local_tensors.values())).device,
         )
-        dist.all_reduce(stop, op=dist.ReduceOp.MAX)
+        dist.all_reduce(stop, op=dist.ReduceOp.MAX, group=first.process_group)
         if int(stop.item()):
             break
     return tuple(results)

@@ -12,6 +12,7 @@ import torch.distributed as dist
 
 from flagquantum.compute.local import get_platform_runtime
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 from ....simulation.tensor_network.models import (
     TensorNetworkContractionPlan,
@@ -129,6 +130,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
         raise RuntimeError(
             "distributed sliced TN reverse requires an initialized process group"
         )
+    process_group = _resolve_process_group(process_group)
     tasks.validate()
     world_size = int(dist.get_world_size(group=process_group))
     rank = int(dist.get_rank(group=process_group))

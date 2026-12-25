@@ -13,6 +13,10 @@ import torch.distributed as dist
 from flagquantum.compute.local import get_platform_runtime
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import (
+    _collective_rank,
+    _collective_world_size,
+)
 from flagquantum.runtime.executors.statevector.reverse_adjoint_kernels import (
     _apply_matrix_gate,
     _apply_one_gate,
@@ -247,10 +251,8 @@ class _ReversibleAdjointSweep:
     def _prepare_layout(self) -> None:
         """Resolve the distributed plan and the persistent-layout state it needs."""
 
-        self.world_size = (
-            dist.get_world_size(self.process_group) if dist.is_initialized() else 1
-        )
-        self.rank = dist.get_rank(self.process_group) if dist.is_initialized() else 0
+        self.world_size = _collective_world_size(self.process_group)
+        self.rank = _collective_rank(self.process_group)
         self.dtype = (
             torch.complex128
             if any(p.dtype == torch.float64 for p in self.saved_parameters)

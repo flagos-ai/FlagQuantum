@@ -17,6 +17,10 @@ from torch.profiler import record_function
 from flagquantum.compute.local import get_platform_runtime
 from flagquantum.core.ir.circuit import Instruction
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import (
+    _group_global_rank,
+    _resolve_process_group,
+)
 
 from .records import MPSReverseContractError
 from .state import RankOwnedMPSState
@@ -67,6 +71,7 @@ def begin_reverse_layer_halo_prefetch(
         if state.owner(left_wire) != state.owner(left_wire + 1)
     )
     indices = frozenset(index for index, _, _, _ in boundary)
+    group = state.process_group
     operations = []
     buffers = []
     received = {}
@@ -76,7 +81,14 @@ def begin_reverse_layer_halo_prefetch(
             value = state.local_tensors[left_wire + 1].contiguous().reshape(-1)
             buffers.append(value)
             peers.append(left_owner)
-            operations.append(dist.P2POp(dist.isend, value, left_owner))
+            operations.append(
+                dist.P2POp(
+                    dist.isend,
+                    value,
+                    _group_global_rank(group, left_owner),
+                    group,
+                )
+            )
         elif state.rank == left_owner:
             shape = tuple(int(value) for value in global_shapes[left_wire + 1])
             reference = next(iter(state.local_tensors.values()))
@@ -88,7 +100,14 @@ def begin_reverse_layer_halo_prefetch(
             buffers.append(value)
             peers.append(right_owner)
             received[index] = value.reshape(shape)
-            operations.append(dist.P2POp(dist.irecv, value, right_owner))
+            operations.append(
+                dist.P2POp(
+                    dist.irecv,
+                    value,
+                    _group_global_rank(group, right_owner),
+                    group,
+                )
+            )
     if not boundary:
         return None, indices
     device = next(iter(state.local_tensors.values())).device
@@ -149,7 +168,12 @@ def send_reverse_tensor(
     tensor: torch.Tensor, *, destination: int, sequence: int
 ) -> None:
     with record_function("flagquantum::mps::p2p_send"):
-        _send_tensor_p2p(tensor, dst=destination, sequence=sequence)
+        _send_tensor_p2p(
+            tensor,
+            dst=destination,
+            sequence=sequence,
+            process_group=_resolve_process_group(),
+        )
 
 
 def receive_reverse_tensor(
@@ -157,7 +181,12 @@ def receive_reverse_tensor(
 ) -> torch.Tensor:
     try:
         with record_function("flagquantum::mps::p2p_recv"):
-            return _recv_tensor_p2p(src=source, reference=reference, sequence=sequence)
+            return _recv_tensor_p2p(
+                src=source,
+                reference=reference,
+                sequence=sequence,
+                process_group=_resolve_process_group(),
+            )
     except RuntimeError as exc:
         raise MPSReverseContractError(str(exc)) from exc
 
@@ -166,7 +195,12 @@ def send_reverse_tensor_batch(
     tensors: Sequence[torch.Tensor], *, destination: int, sequences: Sequence[int]
 ) -> None:
     with record_function("flagquantum::mps::p2p_batch_send"):
-        _send_tensor_batch_p2p(tensors, dst=destination, sequences=sequences)
+        _send_tensor_batch_p2p(
+            tensors,
+            dst=destination,
+            sequences=sequences,
+            process_group=_resolve_process_group(),
+        )
 
 
 def receive_reverse_tensor_batch(
@@ -183,6 +217,7 @@ def receive_reverse_tensor_batch(
                 references=references,
                 sequences=sequences,
                 validate_shapes=validate_shapes,
+                process_group=_resolve_process_group(),
             )
     except RuntimeError as exc:
         raise MPSReverseContractError(str(exc)) from exc
@@ -270,11 +305,16 @@ def broadcast_reverse_record(
     payload: Mapping[str, Any] | None, owner: int, reference: torch.Tensor
 ) -> _ReverseRecordMetadata:
     """Broadcast dynamic split metadata with one fixed tensor schema."""
+    group = _resolve_process_group()
     schema = torch.empty(21, dtype=torch.float64, device=reference.device)
-    if dist.get_rank() == owner:
+    if dist.get_rank(group) == owner:
         assert payload is not None
         schema.copy_(encode_reverse_record(payload, reference))
-    dist.broadcast(schema, src=owner)
+    dist.broadcast(
+        schema,
+        src=_group_global_rank(group, owner),
+        group=group,
+    )
     return decode_reverse_record(schema)
 
 
@@ -289,13 +329,14 @@ def all_reduce_reverse_layer_records(
     schemas = torch.zeros(
         (len(entries), 21), dtype=torch.float64, device=reference.device
     )
-    rank = dist.get_rank()
+    group = _resolve_process_group()
+    rank = dist.get_rank(group)
     for position, (instruction_index, owner) in enumerate(entries):
         if rank == owner:
             schemas[position].copy_(
                 encode_reverse_record(payloads[instruction_index], reference)
             )
-    dist.all_reduce(schemas, op=dist.ReduceOp.SUM)
+    dist.all_reduce(schemas, op=dist.ReduceOp.SUM, group=group)
     rows = schemas.detach().cpu().tolist()
     return {
         instruction_index: _decode_reverse_values(rows[position])
@@ -318,6 +359,7 @@ def send_static_reverse_tensor(
             sequence=sequence,
             expected_shape=shape,
             shape_generation=static_shape_generation(shape),
+            process_group=_resolve_process_group(),
         )
 
 
@@ -332,6 +374,7 @@ def receive_static_reverse_tensor(
                 sequence=sequence,
                 expected_shape=shape,
                 shape_generation=static_shape_generation(shape),
+                process_group=_resolve_process_group(),
             )
     except RuntimeError as exc:
         raise MPSReverseContractError(str(exc)) from exc

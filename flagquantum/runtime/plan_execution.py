@@ -16,7 +16,13 @@ from flagquantum.runtime.results import ExecutionResult
 
 from ..core.classical.control import is_classical_control_instruction
 from ..core.runtime_config import RuntimeConfig
-from ..errors import CapabilityError, ExecutionError, FlagQuantumError
+from ..errors import (
+    CapabilityError,
+    ExecutionError,
+    FlagQuantumError,
+    ValidationError,
+)
+from .distributed.scope_state import active_world_size
 from .execution_plan import ExecutionPlan
 from .execution_plan_contract import (
     ExecutionPlanContractError,
@@ -226,6 +232,16 @@ def execute_plan(
     """Execute one verified plan without invoking planner or compiler again."""
 
     from .execution import _normalize_execution_output, run_native
+
+    scoped_world_size = active_world_size()
+    if (
+        scoped_world_size is not None
+        and scoped_world_size != int(execution_plan.world_size)
+    ):
+        raise ValidationError(
+            f"execution plan world_size={execution_plan.world_size} conflicts "
+            f"with active fq.distributed world_size={scoped_world_size}"
+        )
 
     payload: Mapping[str, Any]
     prepared = local_statevector_execution(execution_plan)

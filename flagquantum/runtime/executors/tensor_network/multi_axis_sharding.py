@@ -13,6 +13,8 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
+
 from ....simulation.tensor_network.stages import einsum_pair_by_labels_with_fallback
 from .distributed_dag import (
     DistributedTNContractionDAG,
@@ -449,6 +451,7 @@ def execute_multi_axis_tn_target_cone(
     dag.validate()
     if not dist.is_initialized():
         raise RuntimeError("multi-axis TN cone execution requires torch.distributed")
+    process_group = _resolve_process_group(process_group)
     rank = int(dist.get_rank(group=process_group))
     world_size = int(dist.get_world_size(group=process_group))
     if world_size != dag.world_size:
@@ -613,6 +616,7 @@ def execute_multi_axis_contracted_pair(
 
     if not dist.is_initialized():
         raise RuntimeError("multi-axis TN contraction requires torch.distributed")
+    process_group = _resolve_process_group(process_group)
     actual_rank = int(dist.get_rank(group=process_group) if rank is None else rank)
     world_size = int(dist.get_world_size(group=process_group))
     labels = tuple(int(label) for label in shard_labels)

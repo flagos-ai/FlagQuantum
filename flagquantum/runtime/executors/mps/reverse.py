@@ -11,6 +11,7 @@ import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 from ....simulation.mps.rank_local import tensor_nbytes
 from .records import (
@@ -177,7 +178,8 @@ def execute_torch_distributed_mps_reverse(
     if not dist.is_initialized():
         raise RuntimeError("distributed MPS reverse requires torch.distributed")
     ir = ensure_circuit_ir(circuit_or_ir)
-    rank, world = dist.get_rank(), dist.get_world_size()
+    group = _resolve_process_group()
+    rank, world = dist.get_rank(group), dist.get_world_size(group)
     _validate_reverse_request(
         instructions=ir.instructions,
         gradient_policy=gradient_policy,

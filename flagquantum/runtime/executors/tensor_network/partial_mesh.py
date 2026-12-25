@@ -13,6 +13,14 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import (
+    _collective_world_size,
+    _group_global_rank,
+    _group_global_ranks,
+    _require_new_group_admissible,
+    _resolve_process_group,
+)
+
 from ....simulation.tensor_network.stages import einsum_pair_by_labels
 from .distributed_dag import DistributedTNValueLayout
 
@@ -122,18 +130,22 @@ class DistributedTNMeshGroupCache:
         *,
         mesh_labels: Sequence[int],
         mesh_shape: Sequence[int],
+        process_group: Any | None = None,
     ) -> None:
         if not dist.is_initialized():
             raise RuntimeError("partial mesh group cache requires torch.distributed")
+        process_group = _resolve_process_group(process_group)
+        self.process_group = process_group
         self.mesh_labels = tuple(int(label) for label in mesh_labels)
         self.mesh_shape = tuple(int(extent) for extent in mesh_shape)
         if (
             not self.mesh_labels
             or len(self.mesh_labels) != len(self.mesh_shape)
             or len(set(self.mesh_labels)) != len(self.mesh_labels)
-            or prod(self.mesh_shape) != dist.get_world_size()
+            or prod(self.mesh_shape) != _collective_world_size(process_group)
         ):
             raise ValueError("partial mesh group cache metadata is inconsistent")
+        _require_new_group_admissible("distributed TN partial mesh group cache")
         self._groups: dict[tuple[int, tuple[int, ...]], Any] = {}
         self._closed = False
         for axis in range(len(self.mesh_shape)):
@@ -152,7 +164,9 @@ class DistributedTNMeshGroupCache:
                     for value, extent in zip(candidate, self.mesh_shape, strict=True):
                         candidate_rank = candidate_rank * extent + value
                     members.append(candidate_rank)
-                self._groups[(axis, tuple(fixed))] = dist.new_group(ranks=members)
+                self._groups[(axis, tuple(fixed))] = dist.new_group(
+                    ranks=list(_group_global_ranks(process_group, members))
+                )
 
     @property
     def group_count(self) -> int:
@@ -166,7 +180,9 @@ class DistributedTNMeshGroupCache:
         if self._closed:
             raise RuntimeError("partial mesh group cache is closed")
         axis = self.mesh_labels.index(int(label))
-        actual_rank = dist.get_rank() if rank is None else int(rank)
+        actual_rank = (
+            dist.get_rank(self.process_group) if rank is None else int(rank)
+        )
         coordinates = _rank_coordinates(actual_rank, self.mesh_shape)
         fixed = tuple(
             coordinate for index, coordinate in enumerate(coordinates) if index != axis
@@ -351,6 +367,7 @@ def execute_partial_mesh_tn_redistribution(
 
     if not dist.is_initialized():
         raise RuntimeError("partial mesh redistribution requires torch.distributed")
+    process_group = _resolve_process_group(process_group)
     expected = plan_partial_mesh_tn_redistribution(source, destination)
     if plan.identity != expected.identity:
         raise ValueError("partial mesh redistribution plan identity mismatch")
@@ -381,7 +398,7 @@ def execute_partial_mesh_tn_redistribution(
                     dist.P2POp(
                         dist.isend,
                         packed,
-                        block.destination_rank,
+                        _group_global_rank(process_group, block.destination_rank),
                         process_group,
                         9_000_000 + block_index,
                     )
@@ -398,7 +415,7 @@ def execute_partial_mesh_tn_redistribution(
                 dist.P2POp(
                     dist.irecv,
                     buffer,
-                    block.source_rank,
+                    _group_global_rank(process_group, block.source_rank),
                     process_group,
                     9_000_000 + block_index,
                 )
@@ -455,6 +472,7 @@ def execute_partial_mesh_reverse_pair(
 
     if not dist.is_initialized():
         raise RuntimeError("partial mesh reverse requires torch.distributed")
+    process_group = _resolve_process_group(process_group)
     layouts = (output_layout, left_layout, right_layout)
     if any(
         layout.mesh_labels != output_layout.mesh_labels
@@ -468,6 +486,7 @@ def execute_partial_mesh_reverse_pair(
     if group_cache is not None and (
         group_cache.mesh_labels != output_layout.mesh_labels
         or group_cache.mesh_shape != output_layout.mesh_shape
+        or group_cache.process_group is not process_group
         or group_cache.closed
     ):
         raise ValueError("partial mesh reverse group cache mismatches the mesh")
@@ -624,6 +643,8 @@ def _mesh_axis_group(
     label: int,
     process_group: Any | None,
 ) -> Any:
+    process_group = _resolve_process_group(process_group)
+    _require_new_group_admissible("distributed TN partial mesh axis group")
     axis = mesh_labels.index(label)
     rank = dist.get_rank(group=process_group)
     selected_group = None
@@ -640,7 +661,9 @@ def _mesh_axis_group(
             for value, extent in zip(candidate, mesh_shape, strict=True):
                 candidate_rank = candidate_rank * extent + value
             members.append(candidate_rank)
-        group = dist.new_group(ranks=members)
+        group = dist.new_group(
+            ranks=list(_group_global_ranks(process_group, members))
+        )
         if rank in members:
             selected_group = group
     if selected_group is None:

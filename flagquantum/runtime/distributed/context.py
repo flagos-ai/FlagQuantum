@@ -4,20 +4,28 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import os
 import socket
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Iterator
 
 import torch
 import torch.distributed as dist
 
 from flagquantum.compute.local import get_platform_runtime
+from flagquantum.errors import CapabilityError, ValidationError
 from flagquantum.runtime.distributed import placement as _placement
 
 from .._env import env_int, first_env_int, optional_env_int
 from .flagos_runtime import activate_flagos_device, is_flagos_request
 from .identity import DistributedIdentity, build_distributed_identity
+from .scope_state import (
+    _bind_active_distributed_context,
+    _reset_active_distributed_context,
+    active_distributed_context,
+)
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,7 @@ class TorchDistributedContext:
     node_count: int = 1
     hostname: str = ""
     identity: DistributedIdentity | None = None
+    process_group: Any | None = None
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -96,6 +105,618 @@ def _infer_backend(
 
 def _normalized_active_backend() -> str:
     return str(dist.get_backend()).strip().lower()
+
+
+_PUBLIC_BACKENDS = frozenset({"auto", "flagos", "nccl", "gloo"})
+
+
+def _validate_positive_int(name: str, value: int | None) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValidationError(f"{name} must be a positive integer")
+    return value
+
+
+def _validate_rank(name: str, value: int | None) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValidationError(f"{name} must be a non-negative integer")
+    return value
+
+
+def _environment_int(name: str) -> int | None:
+    value = os.environ.get(name)
+    if value is None:
+        return None
+    try:
+        parsed = int(value)
+    except ValueError as error:
+        raise ValidationError(f"{name} environment variable must be an integer") from error
+    if parsed < 0:
+        raise ValidationError(f"{name} environment variable must be non-negative")
+    return parsed
+
+
+def _agree_with_environment(
+    name: str,
+    explicit: int | None,
+    environment_name: str,
+) -> None:
+    environment = _environment_int(environment_name)
+    if explicit is not None and environment is not None and explicit != environment:
+        raise ValidationError(
+            f"{name}={explicit} conflicts with {environment_name}={environment}"
+        )
+
+
+def _normalize_public_backend(backend: str | None) -> str:
+    if backend is None:
+        return "auto"
+    if not isinstance(backend, str):
+        raise ValidationError("backend must be a string or None")
+    normalized = backend.strip().lower() or "auto"
+    if normalized not in _PUBLIC_BACKENDS:
+        raise CapabilityError(
+            f"backend={backend!r} is unsupported; expected auto, flagos, nccl, or gloo"
+        )
+    return normalized
+
+
+def _group_backend(process_group: Any | None) -> str:
+    try:
+        value = dist.get_backend(process_group)
+    except Exception as error:
+        raise ValidationError(
+            "process_group must be a valid torch.distributed ProcessGroup"
+        ) from error
+    normalized = str(value).strip().lower().split(":", 1)[-1]
+    if normalized not in {"flagos", "nccl", "gloo"}:
+        raise CapabilityError(
+            f"backend={normalized!r} is unsupported for process_group"
+        )
+    return normalized
+
+
+def _group_rank(process_group: Any | None) -> int:
+    try:
+        return int(dist.get_rank(process_group))
+    except Exception as error:
+        raise ValidationError(
+            "process_group must be a valid torch.distributed ProcessGroup"
+        ) from error
+
+
+def _group_world_size(process_group: Any | None) -> int:
+    try:
+        return int(dist.get_world_size(process_group))
+    except Exception as error:
+        raise ValidationError(
+            "process_group must be a valid torch.distributed ProcessGroup"
+        ) from error
+
+
+def _resolve_device_request(
+    device: torch.device | str | None,
+    *,
+    backend: str,
+    local_rank: int,
+) -> tuple[torch.device, str | None]:
+    if device is None or (
+        isinstance(device, str) and device.strip().lower() == "auto"
+    ):
+        if backend == "flagos":
+            return torch.device("cpu"), "flagos"
+        if backend == "nccl":
+            return torch.device("cuda", local_rank), None
+        if backend == "gloo":
+            return torch.device("cpu"), None
+        default_type = _default_device_type()
+        if default_type == "cuda":
+            return torch.device("cuda", local_rank), None
+        return torch.device("cpu"), None
+    if isinstance(device, str):
+        text = device.strip().lower()
+        if text.startswith("flagos"):
+            suffix = text.partition(":")[2]
+            if suffix and (not suffix.isdigit() or int(suffix) != local_rank):
+                raise ValidationError(
+                    f"device={device!r} conflicts with local_rank={local_rank}"
+                )
+            return torch.device("cpu"), "flagos"
+    try:
+        resolved = torch.device(device)
+    except (RuntimeError, TypeError, ValueError) as error:
+        raise ValidationError(
+            f"device={device!r} is not a valid torch device"
+        ) from error
+    if resolved.type == "flagos":
+        if resolved.index is not None and int(resolved.index) != local_rank:
+            raise ValidationError(
+                f"device={device!s} conflicts with local_rank={local_rank}"
+            )
+        return torch.device("cpu"), "flagos"
+    if resolved.type == "cuda":
+        if not get_platform_runtime("cuda").is_available():
+            raise CapabilityError(f"device={device!r} is unavailable on this host")
+        if resolved.index is None:
+            resolved = torch.device("cuda", local_rank)
+    return resolved, None
+
+
+def _validate_backend_device_pair(
+    backend: str,
+    device: torch.device,
+    *,
+    logical_type: str | None,
+) -> None:
+    effective_type = logical_type or device.type
+    if backend == "nccl" and effective_type != "cuda":
+        raise CapabilityError(
+            "backend='nccl' is incompatible with "
+            f"device={device!s}; nccl requires a CUDA device"
+        )
+    if backend == "flagos" and effective_type != "flagos":
+        raise CapabilityError(
+            "backend='flagos' is incompatible with "
+            f"device={device!s}; use device='flagos:<local_rank>'"
+        )
+    if backend == "gloo" and effective_type != "cpu":
+        raise CapabilityError(
+            "backend='gloo' is incompatible with "
+            f"device={device!s}; gloo scopes require a CPU device"
+        )
+
+
+def _resolve_scope_backend(
+    requested: str,
+    *,
+    process_group: Any | None,
+    device: torch.device | None,
+    logical_type: str | None,
+) -> str:
+    if process_group is not None:
+        group_backend = _group_backend(process_group)
+        if requested != "auto" and requested != group_backend:
+            raise ValidationError(
+                f"backend={requested!r} conflicts with process_group backend "
+                f"{group_backend!r}"
+            )
+        return group_backend
+    if requested != "auto":
+        return requested
+    effective_type = logical_type or (
+        device.type if device is not None else _default_device_type()
+    )
+    if effective_type == "flagos":
+        return "flagos"
+    if effective_type == "cuda" and get_platform_runtime("cuda").is_available():
+        return "nccl"
+    return "gloo"
+
+
+def _activate_scope_device(
+    device: torch.device,
+    *,
+    backend: str,
+    local_rank: int,
+    logical_type: str | None,
+) -> tuple[torch.device, Mapping[str, Any]]:
+    effective_type = logical_type or device.type
+    flagos_requested = backend == "flagos" or effective_type == "flagos"
+    if flagos_requested:
+        if backend != "flagos":
+            raise CapabilityError(
+                f"backend={backend!r} is incompatible with device={device!s}"
+            )
+        try:
+            resolved, identity = activate_flagos_device(local_rank)
+        except (RuntimeError, ValueError) as error:
+            raise CapabilityError(
+                f"device='flagos:{local_rank}' is unavailable: {error}"
+            ) from error
+        return resolved, identity
+    _validate_backend_device_pair(backend, device, logical_type=logical_type)
+    if device.type == "cuda":
+        if not torch.cuda.is_available():
+            raise CapabilityError(
+                f"device={device!s} is unavailable because torch.cuda is not available"
+            )
+        index = device.index if device.index is not None else local_rank
+        torch.cuda.set_device(index)
+        return torch.device("cuda", index), {}
+    return device, {}
+
+
+def _validate_launcher_configuration(
+    *,
+    rank: int | None,
+    world_size: int | None,
+    local_rank: int | None,
+) -> tuple[int, int, int]:
+    rank = _validate_rank("rank", rank)
+    world_size = _validate_positive_int("world_size", world_size)
+    local_rank = _validate_rank("local_rank", local_rank)
+    _agree_with_environment("rank", rank, "RANK")
+    _agree_with_environment("world_size", world_size, "WORLD_SIZE")
+    _agree_with_environment("local_rank", local_rank, "LOCAL_RANK")
+
+    environment_world = _environment_int("WORLD_SIZE")
+    environment_rank = _environment_int("RANK")
+    environment_local_rank = _environment_int("LOCAL_RANK")
+    if environment_world == 0:
+        raise ValidationError("WORLD_SIZE environment variable must be positive")
+    launcher_fields = (
+        (environment_world, "WORLD_SIZE"),
+        (environment_rank, "RANK"),
+        (environment_local_rank, "LOCAL_RANK"),
+    )
+    present_fields = [name for value, name in launcher_fields if value is not None]
+    if present_fields and len(present_fields) != len(launcher_fields):
+        missing = next(
+            name for value, name in launcher_fields if value is None
+        )
+        raise ValidationError(
+            "launcher environment is incomplete: "
+            f"{', '.join(present_fields)} present but {missing} is missing"
+        )
+    environment_has_launch = any(
+        value is not None
+        for value in (environment_world, environment_rank, environment_local_rank)
+    )
+    if world_size is None and (rank is not None or local_rank is not None):
+        raise ValidationError(
+            "world_size is required when rank or local_rank is specified"
+        )
+    resolved_world_size = (
+        world_size if world_size is not None else environment_world or 1
+    )
+    resolved_rank = rank if rank is not None else environment_rank or 0
+    resolved_local_rank = (
+        local_rank
+        if local_rank is not None
+        else (
+            environment_local_rank
+            if environment_local_rank is not None
+            else resolved_rank
+        )
+    )
+    if (
+        resolved_world_size > 1
+        and world_size is not None
+        and rank is None
+        and not environment_has_launch
+    ):
+        raise ValidationError("rank is required when world_size is greater than one")
+    if resolved_rank >= resolved_world_size:
+        raise ValidationError(
+            f"rank={resolved_rank} must be less than world_size={resolved_world_size}"
+        )
+    if resolved_local_rank >= resolved_world_size:
+        raise ValidationError(
+            f"local_rank={resolved_local_rank} must be less than "
+            f"world_size={resolved_world_size}"
+        )
+    return resolved_rank, resolved_world_size, resolved_local_rank
+
+
+def _context_matches_active_scope(
+    active: TorchDistributedContext,
+    *,
+    backend: str | None,
+    world_size: int | None,
+    rank: int | None,
+    local_rank: int | None,
+    device: torch.device | str | None,
+) -> TorchDistributedContext:
+    world_size = _validate_positive_int("world_size", world_size)
+    rank = _validate_rank("rank", rank)
+    local_rank = _validate_rank("local_rank", local_rank)
+    requested_backend = None
+    if backend is not None:
+        normalized_backend = _normalize_public_backend(backend)
+        if normalized_backend != "auto":
+            requested_backend = normalized_backend
+        else:
+            requested_backend = None
+    if requested_backend is not None and requested_backend != active.backend:
+        raise ValidationError(
+            f"backend={backend!r} conflicts with active distributed scope "
+            f"backend={active.backend!r}"
+        )
+    if world_size is not None and int(world_size) != active.world_size:
+        raise ValidationError(
+            f"world_size={world_size} conflicts with active distributed scope "
+            f"world_size={active.world_size}"
+        )
+    if rank is not None and int(rank) != active.rank:
+        raise ValidationError(
+            f"rank={rank} conflicts with active distributed scope rank={active.rank}"
+        )
+    if local_rank is not None and int(local_rank) != active.local_rank:
+        raise ValidationError(
+            f"local_rank={local_rank} conflicts with active distributed scope "
+            f"local_rank={active.local_rank}"
+        )
+    if device is not None and str(device).strip().lower() != "auto":
+        requested_device, logical_type = _resolve_device_request(
+            device,
+            backend=active.backend,
+            local_rank=active.local_rank,
+        )
+        if logical_type == "flagos":
+            if active.backend != "flagos":
+                raise ValidationError(
+                    f"device={device!s} conflicts with active distributed scope "
+                    f"backend={active.backend!r}"
+                )
+            return active
+        if active.backend == "flagos" or requested_device.type == "flagos":
+            raise ValidationError(
+                f"device={device!s} conflicts with active distributed scope "
+                f"device={active.device!s}"
+            )
+        requested_index = requested_device.index
+        active_index = active.device.index
+        if requested_device.type != active.device.type or (
+            requested_index is not None
+            and active_index is not None
+            and requested_index != active_index
+        ):
+            raise ValidationError(
+                f"device={device!s} conflicts with active distributed scope "
+                f"device={active.device!s}"
+            )
+    return active
+
+
+def _destroy_scope_groups(
+    *,
+    owned_group: Any | None,
+    initialized_default: bool,
+) -> None:
+    """Destroy only process groups created by the scope."""
+
+    if not dist.is_available():
+        return
+    if owned_group is not None and dist.is_initialized():
+        dist.destroy_process_group(owned_group)
+    if initialized_default and dist.is_initialized():
+        dist.destroy_process_group()
+
+
+@contextmanager
+def distributed(
+    *,
+    backend: str | None = None,
+    process_group: Any | None = None,
+    world_size: int | None = None,
+    rank: int | None = None,
+    local_rank: int | None = None,
+    device: torch.device | str | None = None,
+) -> Iterator[TorchDistributedContext]:
+    """Bind a validated distributed execution scope for the enclosed block.
+
+    Caller-owned process groups are attached without taking ownership. When
+    ``process_group`` is omitted, a multi-rank scope creates and destroys only
+    the group owned by the scope. A single-rank scope creates no transport.
+    """
+
+    if active_distributed_context() is not None:
+        raise ValidationError("fq.distributed scopes cannot be nested")
+    if not dist.is_available():
+        raise CapabilityError(
+            "torch.distributed is unavailable in this PyTorch build"
+        )
+
+    requested_backend = _normalize_public_backend(backend)
+    if process_group is not None and not dist.is_initialized():
+        raise ValidationError(
+            "process_group requires an initialized torch.distributed runtime"
+        )
+    if process_group is not None:
+        explicit_rank = _validate_rank("rank", rank)
+        explicit_world_size = _validate_positive_int("world_size", world_size)
+        explicit_local_rank = _validate_rank("local_rank", local_rank)
+        group_world_size = _group_world_size(process_group)
+        group_rank = _group_rank(process_group)
+        if explicit_world_size is not None and explicit_world_size != group_world_size:
+            raise ValidationError(
+                f"world_size={explicit_world_size} conflicts with process_group "
+                f"world size {group_world_size}"
+            )
+        if explicit_rank is not None and explicit_rank != group_rank:
+            raise ValidationError(
+                f"rank={explicit_rank} conflicts with process_group rank {group_rank}"
+            )
+        resolved_rank = group_rank
+        resolved_world_size = group_world_size
+        resolved_local_rank = (
+            explicit_local_rank if explicit_local_rank is not None else group_rank
+        )
+        if resolved_local_rank >= resolved_world_size:
+            raise ValidationError(
+                f"local_rank={resolved_local_rank} must be less than "
+                f"world_size={resolved_world_size}"
+            )
+    else:
+        resolved_rank, resolved_world_size, resolved_local_rank = (
+            _validate_launcher_configuration(
+                rank=rank,
+                world_size=world_size,
+                local_rank=local_rank,
+            )
+        )
+
+    logical_type = (
+        "flagos"
+        if isinstance(device, str)
+        and device.strip().lower().startswith("flagos")
+        else None
+    )
+    parsed_device: torch.device | None = None
+    if (
+        device is not None
+        and str(device).strip().lower() != "auto"
+        and logical_type != "flagos"
+    ):
+        try:
+            parsed_device = torch.device(device)
+        except (RuntimeError, TypeError, ValueError) as error:
+            raise ValidationError(
+                f"device={device!r} is not a valid torch device"
+            ) from error
+
+    owned_group: Any | None = None
+    initialized_default = False
+    try:
+        if process_group is not None:
+            group_backend = _group_backend(process_group)
+            if requested_backend != "auto" and requested_backend != group_backend:
+                raise ValidationError(
+                    f"backend={backend!r} conflicts with process_group backend "
+                    f"{group_backend!r}"
+                )
+            resolved_backend = group_backend
+        else:
+            resolved_backend = _resolve_scope_backend(
+                requested_backend,
+                process_group=None,
+                device=parsed_device,
+                logical_type=logical_type,
+            )
+
+        resolved_device, logical_type = _resolve_device_request(
+            device,
+            backend=resolved_backend,
+            local_rank=resolved_local_rank,
+        )
+        if (
+            resolved_device.type == "cuda"
+            and local_rank is not None
+            and resolved_device.index is not None
+            and resolved_device.index != resolved_local_rank
+        ):
+            raise ValidationError(
+                f"device={resolved_device!s} conflicts with "
+                f"local_rank={resolved_local_rank}"
+            )
+        resolved_device, platform_identity = _activate_scope_device(
+            resolved_device,
+            backend=resolved_backend,
+            local_rank=resolved_local_rank,
+            logical_type=logical_type,
+        )
+
+        if process_group is None and resolved_world_size > 1:
+            if not dist.is_initialized():
+                dist.init_process_group(
+                    backend=resolved_backend,
+                    init_method="env://",
+                    rank=resolved_rank,
+                    world_size=resolved_world_size,
+                )
+                initialized_default = True
+            else:
+                active_world_size = int(dist.get_world_size())
+                active_rank = int(dist.get_rank())
+                if active_world_size != resolved_world_size:
+                    raise ValidationError(
+                        "world_size="
+                        f"{resolved_world_size} conflicts with the existing default "
+                        f"process group world size {active_world_size}"
+                    )
+                if active_rank != resolved_rank:
+                    raise ValidationError(
+                        f"rank={resolved_rank} conflicts with the existing default "
+                        f"process group rank {active_rank}"
+                    )
+            active_backend = _normalized_active_backend()
+            if active_backend != resolved_backend:
+                raise ValidationError(
+                    f"backend={resolved_backend!r} conflicts with the existing "
+                    f"default process group backend={active_backend!r}"
+                )
+            new_group = getattr(dist, "new_group", None)
+            if new_group is None:
+                raise CapabilityError(
+                    "torch.distributed.new_group is unavailable for owned scopes"
+                )
+            owned_group = new_group(
+                ranks=list(range(resolved_world_size)),
+                backend=resolved_backend,
+            )
+
+        active_group = process_group if process_group is not None else owned_group
+        initialized = process_group is not None or resolved_world_size > 1
+        local_world_size = max(
+            1,
+            min(
+                resolved_world_size,
+                _placement.resolve_local_world_size(resolved_world_size),
+            ),
+        )
+        node_rank = _resolve_node_rank(resolved_rank, local_world_size)
+        node_count = _placement.resolve_node_count(
+            resolved_world_size, local_world_size
+        )
+        context = TorchDistributedContext(
+            rank=resolved_rank,
+            world_size=resolved_world_size,
+            local_rank=resolved_local_rank,
+            backend=resolved_backend,
+            device=resolved_device,
+            initialized=initialized,
+            initialized_by_flagquantum=owned_group is not None
+            or initialized_default,
+            node_rank=node_rank,
+            local_world_size=local_world_size,
+            node_count=node_count,
+            hostname=socket.gethostname(),
+            identity=build_distributed_identity(
+                outer_backend=resolved_backend,
+                logical_device=(
+                    f"flagos:{resolved_local_rank}"
+                    if resolved_backend == "flagos"
+                    else str(resolved_device)
+                ),
+                rank=resolved_rank,
+                world_size=resolved_world_size,
+                process_group_initialized=initialized,
+                platform_identity=platform_identity,
+            ),
+            process_group=active_group,
+        )
+        token = _bind_active_distributed_context(context)
+        try:
+            yield context
+        except BaseException:
+            _reset_active_distributed_context(token)
+            try:
+                _destroy_scope_groups(
+                    owned_group=owned_group,
+                    initialized_default=initialized_default,
+                )
+            except Exception:
+                pass
+            raise
+        else:
+            _reset_active_distributed_context(token)
+            _destroy_scope_groups(
+                owned_group=owned_group,
+                initialized_default=initialized_default,
+            )
+    except BaseException:
+        if "context" not in locals():
+            try:
+                _destroy_scope_groups(
+                    owned_group=owned_group,
+                    initialized_default=initialized_default,
+                )
+            except Exception:
+                pass
+        raise
 
 
 def _resolve_node_rank(rank: int, local_world_size: int) -> int:
@@ -174,6 +795,16 @@ def init_torch_distributed(
 ) -> TorchDistributedContext:
     """Initialize or attach to a torch.distributed process group."""
 
+    active = active_distributed_context()
+    if active is not None:
+        return _context_matches_active_scope(
+            active,
+            backend=backend,
+            world_size=world_size,
+            rank=rank,
+            local_rank=local_rank,
+            device=device,
+        )
     if not dist.is_available():
         raise RuntimeError("torch.distributed is not available in this PyTorch build.")
     env_world_size = env_int("WORLD_SIZE", 1)
@@ -262,5 +893,7 @@ def init_torch_distributed(
 def destroy_torch_distributed() -> None:
     """Destroy the active torch.distributed process group if initialized."""
 
+    if active_distributed_context() is not None:
+        return
     if dist.is_available() and dist.is_initialized():
         dist.destroy_process_group()

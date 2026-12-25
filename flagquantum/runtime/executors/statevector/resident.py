@@ -26,6 +26,7 @@ from flagquantum.compute.local.pytorch import (
     cuda_stream_is_capturing,
 )
 from flagquantum.core.runtime_config import get_runtime_config
+from flagquantum.runtime.distributed.scope_state import has_active_distributed_context
 
 from .environment import (
     DEFAULT_AUTO_CUT,
@@ -232,6 +233,10 @@ class ResidentCutExecutor:
         wide_rotations: bool = False,
         cache_destinations: bool = False,
     ) -> None:
+        if has_active_distributed_context():
+            raise RuntimeError(
+                "Resident execution does not support an active fq.distributed scope"
+            )
         if not dist.is_initialized() or dist.get_backend() != "nccl":
             raise RuntimeError("Resident execution requires an initialized NCCL group")
         if reserve_output and not (origin_replay and fast_context):

@@ -28,11 +28,18 @@ class TorchDistributedMPSTensorTransport:
 
     communication_primitive = TORCH_DISTRIBUTED_P2P_PRIMITIVE
 
+    def __init__(self, process_group: object | None = None) -> None:
+        self.process_group = process_group
+
     def send(self, tensor: torch.Tensor, *, dst: int) -> None:
-        _send_tensor_p2p(tensor, dst=dst)
+        _send_tensor_p2p(tensor, dst=dst, process_group=self.process_group)
 
     def receive(self, *, src: int, reference: torch.Tensor) -> torch.Tensor:
-        return _recv_tensor_p2p(src=src, reference=reference)
+        return _recv_tensor_p2p(
+            src=src,
+            reference=reference,
+            process_group=self.process_group,
+        )
 
 
 TORCH_DISTRIBUTED_P2P = TorchDistributedMPSTensorTransport()

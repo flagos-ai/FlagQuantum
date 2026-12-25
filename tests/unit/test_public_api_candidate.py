@@ -26,6 +26,7 @@ OBSERVABLE_OUTPUTS = ROOT / "contracts" / "observable-outputs-v1-candidate.json"
 TWIN = ROOT / "contracts" / "twin-v1-candidate.json"
 GRADIENT = ROOT / "contracts" / "gradient-api-v1-candidate.json"
 OPENQASM_IMPORT = ROOT / "contracts" / "openqasm-import-v1-candidate.json"
+DISTRIBUTED_SCOPE = ROOT / "contracts" / "distributed-scope-v1-candidate.json"
 
 
 def _load(path: Path) -> dict[str, object]:
@@ -105,6 +106,9 @@ def test_candidate_classifies_every_historical_stable_export_exactly_once() -> N
     experiment = _load(ROOT / "contracts" / "experiment-file-v1-candidate.json")
     if experiment["implementation_authorized"] is True:
         authorized_additions.update(experiment["root_additions"])
+    distributed_scope = _load(DISTRIBUTED_SCOPE)
+    if distributed_scope["implementation_authorized"] is True:
+        authorized_additions.update(distributed_scope["root_additions"])
     assert set(classified) == set(exports) | authorized_additions
 
 
@@ -214,9 +218,13 @@ def test_candidate_stable_core_stays_within_reviewed_root_budget() -> None:
     assert experiment["implementation_authorized"] is True
     assert set(experiment["root_additions"]) == {"save", "load"}
     assert set(experiment["root_additions"]) <= final_core
-    # The experiment-file proposal explicitly authorizes two additions to the
-    # previous 41-export budget. Keep this literal as an API-review tripwire.
-    assert len(final_core) == 43
+    distributed_scope = _load(DISTRIBUTED_SCOPE)
+    assert distributed_scope["implementation_authorized"] is True
+    assert set(distributed_scope["root_additions"]) == {"distributed"}
+    assert set(distributed_scope["root_additions"]) <= final_core
+    # The distributed-scope proposal authorizes one addition to the previous
+    # 43-export budget. Keep this literal as an API-review tripwire.
+    assert len(final_core) == 44
     assert len(final_core) <= rules["root_export_budget"]
     assert {"Circuit", "Module", "ExecutionOptions", "ExecutionPlan"} <= final_core
     assert {"plan", "run", "train", "ExecutionResult", "TrainingResult"} <= final_core

@@ -553,28 +553,72 @@ class Module(torch.nn.Module):
 
         import torch.distributed as dist
 
+        from ..distributed.scope_state import (
+            active_distributed_context,
+            active_process_group,
+        )
+
+        scope = active_distributed_context()
+        effective_state_group = state_process_group
+        if scope is not None and not scope.initialized:
+            if plan.world_size != 1:
+                raise ExecutionError(
+                    "multi-rank parallel plan conflicts with a single-rank "
+                    "fq.distributed scope"
+                )
+            if plan.state_parallel_size != 1:
+                raise ValidationError(
+                    "state process-group size does not match "
+                    f"plan.state_parallel_size: 1 != {plan.state_parallel_size}"
+                )
+            self._state_process_group = None
+            self._parallel_plan = plan
+            return
+        if scope is not None:
+            if effective_state_group is None:
+                effective_state_group = active_process_group()
+            actual_world_size = int(scope.world_size)
+            actual_rank = int(scope.rank)
+        elif not dist.is_initialized():
+            actual_world_size = 1
+            actual_rank = 0
+        else:
+            actual_world_size = int(dist.get_world_size())
+            actual_rank = int(dist.get_rank())
+
         if not dist.is_initialized():
             if plan.world_size != 1:
                 raise ExecutionError(
                     "multi-rank parallel plan requires an initialized process group"
                 )
         else:
-            global_world_size = dist.get_world_size()
-            if global_world_size != plan.world_size:
+            if actual_world_size != plan.world_size:
                 raise ValidationError(
                     "global process-group size does not match plan.world_size: "
-                    f"{global_world_size} != {plan.world_size}"
+                    f"{actual_world_size} != {plan.world_size}"
                 )
-            group_size = dist.get_world_size(state_process_group)
+            group_size = dist.get_world_size(effective_state_group)
             if group_size != plan.state_parallel_size:
                 raise ValidationError(
                     "state process-group size does not match "
                     f"plan.state_parallel_size: {group_size} != "
                     f"{plan.state_parallel_size}"
                 )
-            global_rank = dist.get_rank()
-            if state_process_group is None:
-                group_ranks = tuple(range(dist.get_world_size()))
+            if scope is not None and scope.process_group is not None:
+                scope_members = tuple(
+                    int(rank)
+                    for rank in dist.get_process_group_ranks(scope.process_group)
+                )
+                scope_rank_of = {
+                    global_rank: local_rank
+                    for local_rank, global_rank in enumerate(scope_members)
+                }
+            else:
+                scope_rank_of = {
+                    rank: rank for rank in range(actual_world_size)
+                }
+            if effective_state_group is None:
+                group_ranks = tuple(range(actual_world_size))
             else:
                 get_ranks = getattr(dist, "get_process_group_ranks", None)
                 if get_ranks is None:
@@ -582,18 +626,25 @@ class Module(torch.nn.Module):
                         "PyTorch must expose get_process_group_ranks to validate "
                         "hybrid parallel topology"
                     )
-                group_ranks = tuple(
-                    int(rank) for rank in get_ranks(state_process_group)
+                members = tuple(
+                    int(rank) for rank in get_ranks(effective_state_group)
                 )
+                try:
+                    group_ranks = tuple(scope_rank_of[rank] for rank in members)
+                except KeyError as error:
+                    raise ValidationError(
+                        "state process group is not contained in the active "
+                        "fq.distributed process group"
+                    ) from error
             expected = next(
-                (group for group in plan.state_groups if global_rank in group), None
+                (group for group in plan.state_groups if actual_rank in group), None
             )
             if expected is None or tuple(group_ranks) != tuple(expected):
                 raise ValidationError(
                     "state process-group ranks do not match the plan topology: "
                     f"actual={group_ranks}, expected={expected}"
                 )
-        self._state_process_group = state_process_group
+        self._state_process_group = effective_state_group
         self._parallel_plan = plan
 
     def plan_production_mps(
@@ -671,12 +722,16 @@ class Module(torch.nn.Module):
             import torch.distributed as dist
 
             from ..executors.mps.reverse import execute_torch_distributed_mps_reverse
+            from ..distributed.scope_state import active_process_group
 
             if not dist.is_initialized():
                 raise ExecutionError(
                     "measured distributed MPS plan requires an initialized process group"
                 )
-            if dist.get_world_size(self._state_process_group) != plan.world_size:
+            effective_group = self._state_process_group
+            if effective_group is None:
+                effective_group = active_process_group()
+            if dist.get_world_size(effective_group) != plan.world_size:
                 raise ExecutionError(
                     "active MPS process-group size does not match measured plan"
                 )
@@ -686,6 +741,7 @@ class Module(torch.nn.Module):
                 device=self._parameter_tensors()[0].device,
                 max_bond=max_bond,
                 cutoff=cutoff,
+                process_group=effective_group,
             )
             value = reverse.value.reshape(1)
             runtime = {
@@ -925,6 +981,7 @@ class Module(torch.nn.Module):
             from ..executors.statevector import (
                 execute_torch_distributed_statevector_reverse,
             )
+            from ..distributed.scope_state import active_process_group
 
             if self.policy.observable != "z" or len(qubits) != 1:
                 raise CapabilityError(
@@ -935,11 +992,14 @@ class Module(torch.nn.Module):
                 raise ExecutionError(
                     "distributed_statevector requires an initialized process group"
                 )
+            effective_group = self._state_process_group
+            if effective_group is None:
+                effective_group = active_process_group()
             reverse = execute_torch_distributed_statevector_reverse(
                 ir,
                 observable_qubit=qubits[0],
                 device=self._parameter_tensors()[0].device,
-                process_group=self._state_process_group,
+                process_group=effective_group,
             )
             value = reverse.value.reshape(1)
             state = None

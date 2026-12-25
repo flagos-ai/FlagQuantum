@@ -33,6 +33,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 from ....simulation.mps.rank_local import tensor_nbytes as _tensor_nbytes
 from ....simulation.mps.state import MPSState
@@ -249,7 +250,10 @@ def export_distributed_mps(
     ownership = _validated_ownership(state)
     wires = _owned_wires(state)
     tensors = {wire: state.local_tensors[wire] for wire in wires}
-    world_size = dist.get_world_size(process_group) if dist.is_initialized() else 1
+    group = _resolve_process_group(
+        process_group if process_group is not None else state.process_group
+    )
+    world_size = dist.get_world_size(group) if dist.is_initialized() else 1
     if world_size != int(state.world_size):
         raise MPSFullMaterializationError(
             f"the process group holds {world_size} ranks but the state was built for "
@@ -257,7 +261,9 @@ def export_distributed_mps(
         )
 
     table = _site_table(wires, tensors)
-    tables = all_gather_json(table) if world_size > 1 else (table,)
+    tables = (
+        all_gather_json(table, process_group=group) if world_size > 1 else (table,)
+    )
     # One all-gather carries every rank's sites, so each block is padded to the
     # widest of them and the padding is counted as part of what moved.
     elements_per_rank = max(
@@ -269,7 +275,7 @@ def export_distributed_mps(
     block[: flat.numel()] = flat
     if world_size > 1:
         buffers = [torch.empty_like(block) for _ in range(world_size)]
-        dist.all_gather(buffers, block.contiguous(), group=process_group)
+        dist.all_gather(buffers, block.contiguous(), group=group)
     else:
         buffers = [block]
     placed = _place_gathered_sites(tables, buffers, ownership=ownership)

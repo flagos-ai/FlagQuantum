@@ -21,6 +21,7 @@ import torch
 import torch.distributed as dist
 
 from .._env import env_int, first_env_int
+from .scope_state import active_distributed_context, active_world_size
 
 _PROFILE_ENV = "FQ_DISTRIBUTED_PROFILE"
 _JAX_BACKEND_ENV = "FQ_JAX_DISTRIBUTED_BACKEND"
@@ -44,6 +45,9 @@ class DistributedBackendPolicy:
     def effective_world_size(self) -> int:
         """Rank count selected by the active development/production profile."""
 
+        scoped_world_size = active_world_size()
+        if scoped_world_size is not None:
+            return max(1, scoped_world_size)
         if self.profile == "production":
             if dist.is_available() and dist.is_initialized():
                 return max(1, int(dist.get_world_size()))
@@ -167,6 +171,9 @@ def _normalize_profile(value: str | None) -> str:
 
 
 def _auto_profile(env: Mapping[str, str | None] | None = None) -> str:
+    scoped_world_size = active_world_size()
+    if env is None and scoped_world_size is not None:
+        return "production" if scoped_world_size > 1 else "development"
     world_size = env_int("WORLD_SIZE", 1, env=env)
     if world_size > 1 or (dist.is_available() and dist.is_initialized()):
         return "production"
@@ -175,6 +182,9 @@ def _auto_profile(env: Mapping[str, str | None] | None = None) -> str:
 
 def _replay_world_size(*, admitted_cuda: bool) -> int:
     """Avoid building the policy and its diagnostics for an unconfigured process."""
+    scoped_world_size = active_world_size()
+    if scoped_world_size is not None:
+        return scoped_world_size
     if (
         admitted_cuda
         and "WORLD_SIZE" not in os.environ
@@ -192,6 +202,13 @@ _LOCAL_REPLAY: ContextVar[bool] = ContextVar("local_replay", default=False)
 @contextmanager
 def _local_replay_after_training(*, resident: bool = False) -> Iterator[None]:
     """Ignore stale launcher rank counts only during post-training CPU replay."""
+    if active_world_size() == 1 and not resident:
+        token = _LOCAL_REPLAY.set(True)
+        try:
+            yield
+        finally:
+            _LOCAL_REPLAY.reset(token)
+        return
     if dist.is_initialized() and not (resident or _LOCAL_REPLAY.get()):
         raise RuntimeError("Close the training process group before local replay")
     token = _LOCAL_REPLAY.set(True)
@@ -288,17 +305,25 @@ def _should_use_torch_distributed(
     *,
     world_size: int,
 ) -> bool:
+    active = active_distributed_context()
+    if active is not None and active.world_size == 1:
+        return False
     if distributed_executor == "torch":
         return True
     if distributed_executor not in {"auto", None}:
         return False
     if dist.is_available() and dist.is_initialized():
-        return True
+        return active is None or active.world_size > 1
     env_world_size = env_int("WORLD_SIZE", 1)
     return (
         policy.profile == "production"
         and policy.torch_backend == "torch_distributed"
-        and max(int(world_size), env_world_size) > 1
+        and max(
+            int(world_size),
+            env_world_size,
+            active.world_size if active is not None else 1,
+        )
+        > 1
     )
 
 

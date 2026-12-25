@@ -25,6 +25,12 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import (
+    _collective_enabled,
+    _collective_world_size,
+    _resolve_process_group,
+)
+
 from .errors import FullStateMaterializationError
 from .forward import TorchDistributedStatevectorResult
 from .models import DistributedStatevectorPlan
@@ -341,14 +347,15 @@ def gather_distributed_statevector(
 
     mapping = _published_logical_to_physical_qubits(result)
     local = _validate_gatherable(result, mapping)
-    world_size = dist.get_world_size(process_group) if dist.is_initialized() else 1
+    process_group = _resolve_process_group(process_group)
+    world_size = _collective_world_size(process_group)
     if world_size != int(result.plan.world_size):
         raise FullStateMaterializationError(
             f"the process group holds {world_size} ranks but the plan was built for "
             f"{result.plan.world_size}; gather on the group the result came from"
         )
 
-    if world_size > 1:
+    if world_size > 1 and _collective_enabled(process_group):
         blocks: list[torch.Tensor] = [
             torch.empty_like(local) for _ in range(world_size)
         ]

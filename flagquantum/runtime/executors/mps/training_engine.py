@@ -21,6 +21,13 @@ from flagquantum.compute.local import PlatformRuntime, get_platform_runtime
 from flagquantum.compute.local._memory import _peak_allocated_memory
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import (
+    _collective_backend,
+    _collective_enabled,
+    _collective_rank,
+    _collective_world_size,
+    _resolve_process_group,
+)
 
 from . import checkpointing as _checkpointing
 from .device_resolution import resolve_distributed_mps_device
@@ -102,7 +109,7 @@ def _initial_state_contract(
                 1 if wire == ir.n_wires - 1 else initial_bond_dimension,
             )
             for wire in range(ir.n_wires)
-            if wire in site_ownership[dist.get_rank()]
+            if wire in site_ownership[dist.get_rank(_resolve_process_group())]
         }
         local_descriptors = {
             wire: {
@@ -124,7 +131,9 @@ def _initial_state_contract(
             }
             for wire, tensor in initial_mps_tensors.items()
         }
-    gathered = all_gather_json(local_descriptors)
+    gathered = all_gather_json(
+        local_descriptors, process_group=_resolve_process_group()
+    )
     global_descriptors = {
         int(wire): descriptor
         for payload in gathered
@@ -365,7 +374,11 @@ def _broadcast_parameters(
             if bucket.pack_targets:
                 torch._foreach_copy_(bucket.pack_targets, bucket.pack_sources)
             all_gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
-            all_gather(bucket.output_buffer, buffer)
+            all_gather(
+                bucket.output_buffer,
+                buffer,
+                group=_resolve_process_group(),
+            )
             byte_count += bucket.payload_bytes
             if bucket.unpack_targets:
                 torch._foreach_copy_(bucket.unpack_targets, bucket.unpack_sources)
@@ -374,7 +387,11 @@ def _broadcast_parameters(
 
 def _distributed_dot(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     value = torch.dot(left, right)
-    dist.all_reduce(value, op=dist.ReduceOp.SUM)
+    dist.all_reduce(
+        value,
+        op=dist.ReduceOp.SUM,
+        group=_resolve_process_group(),
+    )
     return value
 
 
@@ -582,8 +599,14 @@ def _resolve_training_site_ownership(
 
 def _resolve_training_device(
     device: torch.device | str | None,
+    process_group: Any | None,
 ) -> tuple[torch.device, Any]:
-    backend = str(dist.get_backend()).strip().lower()
+    backend = _collective_backend(process_group)
+    if backend is None:
+        raise MPSTrainingError(
+            "distributed MPS training requires a live process group"
+        )
+    backend = str(backend).strip().lower()
     if device is None and backend == "nccl":
         device = torch.device("cuda", torch.cuda.current_device())
     resolved = resolve_distributed_mps_device(backend, device)
@@ -678,8 +701,11 @@ def train_distributed_mps(
     launcher rather than silently replacing distributed execution.
     """
 
-    if not dist.is_initialized():
-        raise MPSTrainingError("train_distributed_mps requires torch.distributed")
+    group = _resolve_process_group()
+    if not dist.is_initialized() or not _collective_enabled(group):
+        raise MPSTrainingError(
+            "train_distributed_mps requires a live process group"
+        )
     lbfgs_transition_step = _validate_optimizer_options(
         steps=steps,
         optimizer=optimizer,
@@ -713,7 +739,7 @@ def train_distributed_mps(
         raise MPSTrainingError(
             "circuit_factory training does not yet support checkpoint/resume"
         )
-    rank, world_size = dist.get_rank(), dist.get_world_size()
+    rank, world_size = _collective_rank(group), _collective_world_size(group)
     local_world_size = _placement.resolve_local_world_size(world_size)
     resolved_site_ownership, resolved_site_ownership_policy = (
         _resolve_training_site_ownership(
@@ -727,7 +753,7 @@ def train_distributed_mps(
             ownership_maximum_load_ratio=ownership_maximum_load_ratio,
         )
     )
-    resolved_device, platform = _resolve_training_device(device)
+    resolved_device, platform = _resolve_training_device(device, group)
     resolved_compile_site_kernels, site_kernel_selection_reason = (
         _resolve_compile_site_kernels(
             compile_site_kernels,

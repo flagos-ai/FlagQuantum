@@ -18,6 +18,7 @@ from flagquantum.core.operators.observable import Observable
 from flagquantum.errors import ValidationError
 
 from .distributed.context import TorchDistributedContext
+from .distributed.scope_state import _group_global_rank
 from .executors.statevector.training import (
     ShardedTrainingResult,
     train_distributed_statevector,
@@ -70,9 +71,14 @@ def _agree(payload: object, context: TorchDistributedContext) -> None:
         context.device
     )
     reference = digest.clone()
-    dist.broadcast(reference, src=0)
+    group = context.process_group
+    dist.broadcast(
+        reference,
+        src=_group_global_rank(group, 0),
+        group=group,
+    )
     mismatch = (reference != digest).any().to(torch.int32).reshape(1)
-    dist.all_reduce(mismatch, op=dist.ReduceOp.MAX)
+    dist.all_reduce(mismatch, op=dist.ReduceOp.MAX, group=group)
     if mismatch.item():
         raise ValidationError(
             "Sharded workflow inputs or updated parameters differ across ranks"
@@ -119,10 +125,11 @@ def train_shards(
         raise ValidationError(
             "Sharded training requires a live multi-rank process group"
         )
-    if (context.rank, context.world_size, context.backend) != (
-        dist.get_rank(),
-        dist.get_world_size(),
-        dist.get_backend(),
+    group = context.process_group
+    if group is None or (context.rank, context.world_size, context.backend) != (
+        dist.get_rank(group),
+        dist.get_world_size(group),
+        str(dist.get_backend(group)).strip().lower().split(":", 1)[-1],
     ):
         raise ValidationError("Training context does not match the active group")
     device = context.device
@@ -188,6 +195,7 @@ def train_shards(
         observable_qubit=qubit,
         optimizer="adam",
         lr=lr,
+        process_group=group,
     )
     # The final recorded loss precedes the final Adam update. Evaluate the
     # updated parameters on the same shards before returning any values.

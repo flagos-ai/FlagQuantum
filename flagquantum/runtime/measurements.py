@@ -90,6 +90,13 @@ def _joint_marginal_probabilities(
 
     from flagquantum.simulation.numerics import probabilities as _probability_numerics
 
+    if noise_model is None:
+        marginal_method = getattr(output, "marginal_probabilities", None)
+        if callable(marginal_method):
+            return _probability_numerics._normalize_joint_marginal(
+                marginal_method(wires)
+            )
+
     if (
         noise_model is None
         and isinstance(output, torch.Tensor)

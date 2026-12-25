@@ -14,6 +14,13 @@ import torch.distributed as dist
 from flagquantum.compute.local import resolve_platform_device
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import (
+    _collective_backend,
+    _collective_enabled,
+    _collective_rank,
+    _collective_world_size,
+    _resolve_process_group,
+)
 
 from ....simulation.kernels.native_cpu import (
     compact_cpu_cx_adjoint_auxiliary_bytes,
@@ -433,7 +440,7 @@ class _ShardedStatevectorExpectation(torch.autograd.Function):
         ctx.forward_observable_weights = (
             observable_weights if policy.strategy == "reversible_adjoint" else None
         )
-        if dist.is_initialized() and dist.get_world_size(process_group) > 1:
+        if _collective_enabled(process_group) and dist.get_world_size(process_group) > 1:
             dist.all_reduce(value, op=dist.ReduceOp.SUM, group=process_group)
         return value
 
@@ -504,11 +511,9 @@ class _ShardedStatevectorExpectation(torch.autograd.Function):
             ctx.forward_shard_state = None
             ctx.forward_observable_weights = None
             ctx.forward_inter_node_ket_checkpoints = ()
-            world_size = (
-                dist.get_world_size(ctx.process_group) if dist.is_initialized() else 1
-            )
+            world_size = _collective_world_size(ctx.process_group)
             if world_size > 1:
-                rank = dist.get_rank(ctx.process_group)
+                rank = _collective_rank(ctx.process_group)
                 local_rank = torch.tensor([rank], dtype=torch.int64, device=ctx.device)
                 gathered = [torch.empty_like(local_rank) for _ in range(world_size)]
                 dist.all_gather(gathered, local_rank, group=ctx.process_group)
@@ -580,6 +585,7 @@ def execute_torch_distributed_statevector_reverse(
     """
 
     ir = ensure_circuit_ir(circuit_or_ir)
+    process_group = _resolve_process_group(process_group)
     if observable_terms is None:
         selected_observable_qubits = (
             (observable_qubit,)
@@ -601,12 +607,10 @@ def execute_torch_distributed_statevector_reverse(
                 {qubit for _, qubits in selected_observable_terms for qubit in qubits}
             )
         )
-    backend = (
-        dist.get_backend(process_group) if dist.is_initialized() else "single_process"
-    )
+    backend = _collective_backend(process_group) or "single_process"
     requested_policy = checkpoint_policy or StatevectorCheckpointPolicy()
-    world_size = dist.get_world_size(process_group) if dist.is_initialized() else 1
-    rank = dist.get_rank(process_group) if dist.is_initialized() else 0
+    world_size = _collective_world_size(process_group)
+    rank = _collective_rank(process_group)
     local_world_size = _placement.resolve_local_world_size(
         world_size, subgroup=process_group is not None
     )

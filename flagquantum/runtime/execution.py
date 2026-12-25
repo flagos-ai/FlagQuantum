@@ -21,7 +21,7 @@ from ..core.runtime_config import (
     get_runtime_config,
     runtime_config,
 )
-from ..errors import CapabilityError, ExecutionError
+from ..errors import CapabilityError, ExecutionError, ValidationError
 from ._env import env_int
 from ._run import run
 from .backend_registry import resolve_device, resolve_dtype
@@ -31,6 +31,11 @@ from .distributed.backend_policy import (
 )
 from .distributed.backend_policy import (
     _resolve_backend_policy as _resolve_policy_from_options,
+)
+from .distributed.scope_state import (
+    _resolve_process_group,
+    active_distributed_context,
+    active_world_size,
 )
 from .execution_plan import ExecutionPlan
 from .planner import build_noisy_execution_plan, select_execution_mode
@@ -143,10 +148,33 @@ def _distributed_world_size_from_options(
 ) -> int:
     """Resolve world size from explicit options, torchrun, or local policy."""
 
-    if "world_size" in options:
-        return max(1, int(options["world_size"]))
-    if "world_sz" in options:
-        return max(1, int(options["world_sz"]))
+    explicit_world_size: int | None = None
+    if "world_size" in options and "world_sz" in options:
+        world_size = max(1, int(options["world_size"]))
+        world_sz = max(1, int(options["world_sz"]))
+        if world_size != world_sz:
+            raise ValidationError(
+                f"world_size={world_size} conflicts with world_sz={world_sz}"
+            )
+        explicit_world_size = world_size
+    elif "world_size" in options:
+        explicit_world_size = max(1, int(options["world_size"]))
+    elif "world_sz" in options:
+        explicit_world_size = max(1, int(options["world_sz"]))
+
+    scoped_world_size = active_world_size()
+    if explicit_world_size is not None:
+        if (
+            scoped_world_size is not None
+            and explicit_world_size != scoped_world_size
+        ):
+            raise ValidationError(
+                f"world_size={explicit_world_size} conflicts with active "
+                f"fq.distributed world_size={scoped_world_size}"
+            )
+        return explicit_world_size
+    if scoped_world_size is not None:
+        return max(1, scoped_world_size)
     env_world_size = env_int("WORLD_SIZE", 0)
     if backend_policy.profile == "production" and env_world_size > 0:
         return max(1, env_world_size)
@@ -171,17 +199,27 @@ def _production_statevector_options(
     world_size: int,
     measure: bool,
 ) -> dict[str, Any]:
-    if world_size > 1 and not torch.distributed.is_initialized():
+    process_group = _resolve_process_group(device_options.get("process_group"))
+    scope = active_distributed_context()
+    if process_group is not None and not torch.distributed.is_initialized():
+        raise ExecutionError(
+            "process_group requires an initialized torch.distributed runtime"
+        )
+    if world_size > 1 and process_group is None and not torch.distributed.is_initialized():
         raise ExecutionError(
             "production distributed statevector execution requires an initialized "
             "torch.distributed process group"
         )
-    process_group = device_options.get("process_group")
-    actual_world_size = (
-        torch.distributed.get_world_size(process_group)
-        if torch.distributed.is_initialized()
-        else 1
-    )
+    if process_group is not None:
+        actual_world_size = int(
+            torch.distributed.get_world_size(process_group)
+        )
+    elif scope is not None and not scope.initialized:
+        actual_world_size = 1
+    elif torch.distributed.is_initialized():
+        actual_world_size = int(torch.distributed.get_world_size())
+    else:
+        actual_world_size = 1
     if actual_world_size != world_size:
         raise ExecutionError(
             "planned distributed world size does not match the active process group: "
@@ -202,9 +240,12 @@ def _production_statevector_options(
         "preferred_local_wires",
         "persistent_wire_layout",
     }
-    return {
+    resolved = {
         name: device_options[name] for name in option_names if name in device_options
     }
+    if process_group is not None:
+        resolved["process_group"] = process_group
+    return resolved
 
 
 def run_distributed(
@@ -505,6 +546,9 @@ def _run_mps_mode(
             options,
             backend_policy=_peek_policy_from_options(options),
         )
+        process_group = _resolve_process_group(options.get("process_group"))
+        if process_group is not None:
+            mps_options["process_group"] = process_group
         if mode == "distributed_mps":
             from .executors.mps import run_distributed_mps
 
@@ -568,6 +612,9 @@ def _run_tensor_network_mode(
             options,
             backend_policy=_peek_policy_from_options(options),
         )
+        process_group = _resolve_process_group(options.get("process_group"))
+        if process_group is not None:
+            tensor_network_options["process_group"] = process_group
         if mode == "distributed_tensor_network":
             from .executors.tensor_network.execution import (
                 run_distributed_tensor_network,
@@ -742,7 +789,10 @@ def _run_noisy_mps_mode(
             **mps_options,
         )
     elif mode == "noisy_mps":
-        world_size = int(options.get("world_sz", options.get("world_size", 1)))
+        world_size = _distributed_world_size_from_options(
+            options,
+            backend_policy=_peek_policy_from_options(options),
+        )
         if world_size > 1 and "rank" not in options:
             raise NotImplementedError(
                 "public noisy_mps execution does not perform distributed statistics "

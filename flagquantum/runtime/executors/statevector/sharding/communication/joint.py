@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import _group_global_rank
+
 from ...environment import get_bool
 
 if TYPE_CHECKING:
@@ -219,8 +221,7 @@ class JointExchange:
                     cache=getattr(sweep, "shard_functions", None),
                 )
             for j, (peer, selector) in enumerate(wave):
-                if group is not None:
-                    peer = dist.get_global_rank(group, peer)
+                peer = _group_global_rank(group, peer)
                 view = blocks[selector]
                 if direct:
                     source = view.view(-1)
@@ -297,8 +298,7 @@ class JointExchange:
         if callable(record) and self.parts > 0:
             sent_per_message = self.sent // self.parts
             for peer, _ in self.sectors:
-                if group is not None:
-                    peer = dist.get_global_rank(group, peer)
+                peer = _group_global_rank(group, peer)
                 record(peer, sent_per_message)
         sweep.peak_scratch = max(
             sweep.peak_scratch, 2 * state.numel() * state.element_size()
