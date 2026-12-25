@@ -177,6 +177,9 @@ def execute_torch_distributed_mps_forward(
             )
             tensor[:, :, 0, :] = zero_state[0]
             local_tensors[wire] = tensor
+        factorization_workspace_policy = (
+            factorization_workspace_policy or FactorizationWorkspacePolicy()
+        )
         state = RankOwnedMPSState(
             n_qubits=ir.n_wires,
             bsz=bsz,
@@ -185,6 +188,7 @@ def execute_torch_distributed_mps_forward(
             config=MPSConfig(
                 max_bond=max_bond,
                 cutoff=cutoff,
+                svd_driver=factorization_workspace_policy.svd_driver,
                 # The policy this executor already declares authorizes the rule: a
                 # split that discarded weight cannot serve an exact gradient, so
                 # `approximate` must be the only value that lets one through.
@@ -196,9 +200,6 @@ def execute_torch_distributed_mps_forward(
             ),
             local_tensors=local_tensors,
             ownership=ownership,
-        )
-        factorization_workspace_policy = (
-            factorization_workspace_policy or FactorizationWorkspacePolicy()
         )
         local_count = boundary_count = messages = byte_count = rebalances = 0
         rebalance_messages = rebalance_bytes = 0

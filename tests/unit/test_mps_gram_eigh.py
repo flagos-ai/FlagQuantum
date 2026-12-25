@@ -1,0 +1,444 @@
+from __future__ import annotations
+
+import pytest
+import torch
+
+import flagquantum as fq
+import flagquantum.runtime.executors.mps.forward as forward
+from flagquantum.runtime.executors.mps.factorization import (
+    FactorizationWorkspacePolicy,
+)
+from flagquantum.simulation.mps import factorization as mps_factorization
+from flagquantum.simulation.mps.factorization import (
+    _gram_eigh_projected_svd,
+    _resolve_mps_factorization_driver,
+    _split_pair_matrix,
+    _split_pair_matrix_bucket,
+)
+from flagquantum.simulation.mps.models import MPSConfig, MPS_SVD_DRIVERS
+
+pytestmark = pytest.mark.unit
+
+
+def _enable_simulated_cuda(
+    monkeypatch: pytest.MonkeyPatch, *, capturing: bool = False
+) -> None:
+    monkeypatch.setattr(
+        mps_factorization, "_is_cuda_tensor", lambda _matrix: True
+    )
+    monkeypatch.setattr(
+        mps_factorization,
+        "cuda_stream_is_capturing",
+        lambda _device: capturing,
+    )
+
+
+@pytest.mark.parametrize(
+    ("dtype", "reconstruction_tolerance", "orthogonality_tolerance"),
+    [
+        (torch.complex64, 3e-6, 5e-6),
+        (torch.complex128, 1e-12, 1e-12),
+    ],
+)
+@pytest.mark.parametrize(
+    "shape",
+    [(3, 8, 12), (3, 12, 8), (3, 8, 8)],
+)
+@pytest.mark.parametrize("rank_limit", [None, 4])
+@pytest.mark.parametrize("use_fp64", [False, True])
+def test_gram_eigh_projected_factorization_matches_best_rank_projection(
+    dtype: torch.dtype,
+    reconstruction_tolerance: float,
+    orthogonality_tolerance: float,
+    shape: tuple[int, int, int],
+    rank_limit: int | None,
+    use_fp64: bool,
+) -> None:
+    generator = torch.Generator().manual_seed(41)
+    matrix = torch.randn(shape, generator=generator, dtype=dtype)
+    left, singular, right = _gram_eigh_projected_svd(
+        matrix,
+        use_fp64=use_fp64,
+        rank_limit=rank_limit,
+    )
+    retained = left.shape[-1]
+    assert retained == (
+        min(shape[-2:]) if rank_limit is None else rank_limit
+    )
+    assert left.shape == (*shape[:-2], shape[-2], retained)
+    assert right.shape == (*shape[:-2], retained, shape[-1])
+    assert singular.shape == (*shape[:-2], min(shape[-2:]))
+    assert singular.dtype == (
+        torch.float32 if dtype == torch.complex64 else torch.float64
+    )
+
+    reference_left, reference_singular, reference_vh = torch.linalg.svd(
+        matrix, full_matrices=False
+    )
+    torch.testing.assert_close(singular, reference_singular)
+    projection_tolerance = (
+        3e-6 if dtype == torch.complex64 else 1e-12
+    )
+    torch.testing.assert_close(
+        right,
+        left.mH @ matrix,
+        atol=projection_tolerance,
+        rtol=projection_tolerance,
+    )
+    identity = torch.eye(retained, dtype=dtype).expand(
+        *shape[:-2], retained, retained
+    )
+    assert float((left.mH @ left - identity).abs().max()) < (
+        orthogonality_tolerance
+    )
+    best_projection = reference_left[..., :retained] @ (
+        reference_singular[..., :retained, None]
+        * reference_vh[..., :retained, :]
+    )
+    residual = torch.linalg.vector_norm(left @ right - best_projection)
+    scale = torch.linalg.vector_norm(matrix)
+    assert float(residual / scale) < reconstruction_tolerance
+
+
+@pytest.mark.parametrize("bucketed", [False, True])
+@pytest.mark.parametrize("driver", ["gram_eigh", "gram_eigh_fp64"])
+def test_projected_split_uses_gram_path_and_reports_driver(
+    monkeypatch: pytest.MonkeyPatch,
+    bucketed: bool,
+    driver: str,
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    generator = torch.Generator().manual_seed(82)
+    matrices = torch.randn(
+        3, 2, 8, 8, generator=generator, dtype=torch.complex64
+    )
+    config = MPSConfig(max_bond=4, cutoff=0.0, svd_driver=driver)
+    mps_factorization.reset_mps_gram_eigh_stats()
+    mps_factorization.reset_mps_svd_fallback_stats()
+
+    with torch.no_grad():
+        if bucketed:
+            results = _split_pair_matrix_bucket(
+                matrices,
+                left_dim=4,
+                right_dim=4,
+                config=config,
+            )
+            left, right, info = results[0]
+            source = matrices[0]
+        else:
+            left, right, info = _split_pair_matrix(
+                matrices[0],
+                left_dim=4,
+                right_dim=4,
+                config=config,
+            )
+            source = matrices[0]
+
+    assert info["method"] == "svd"
+    assert info["rank"] == 4
+    assert info["svd_driver"] == driver
+    assert mps_factorization.mps_gram_eigh_stats() == {
+        "selected": 1,
+        "selected_fp64": int(driver == "gram_eigh_fp64"),
+        "fallbacks": 0,
+        "ineligible_requests": 0,
+        "nonfinite_outputs": 0,
+    }
+    assert mps_factorization.mps_svd_fallback_stats() == {
+        "requested_driver_failures": 0,
+        "gesvd_driver_fallbacks": 0,
+        "isolated_gesvd_retries": 0,
+        "isolated_gesvd_matrices": 0,
+        "nonfinite_svd_outputs": 0,
+    }
+    reconstructed = left.reshape(2, 8, 4) @ right.reshape(2, 4, 8)
+    u, s, vh = torch.linalg.svd(source, full_matrices=False)
+    projected = u[:, :, :4] @ (s[:, :4, None] * vh[:, :4, :])
+    torch.testing.assert_close(reconstructed, projected, atol=3e-6, rtol=3e-6)
+
+
+def test_bucket_gram_split_preserves_per_bond_cutoff_ranks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    spectra = torch.tensor(
+        [
+            [0.9, 0.01, 0.001, 0.0001],
+            [0.8, 0.5, 0.3, 0.002],
+        ],
+        dtype=torch.float32,
+    )
+    matrix = torch.diag_embed(spectra).to(torch.complex64).unsqueeze(1)
+    config = MPSConfig(cutoff=0.05, svd_driver="gram_eigh")
+    mps_factorization.reset_mps_gram_eigh_stats()
+
+    with torch.no_grad():
+        results = _split_pair_matrix_bucket(
+            matrix,
+            left_dim=2,
+            right_dim=2,
+            config=config,
+        )
+
+    assert [item[2]["rank"] for item in results] == [1, 3]
+    assert all(item[2]["svd_driver"] == "gram_eigh" for item in results)
+    assert mps_factorization.mps_gram_eigh_stats()["selected"] == 1
+    for source, (left, right, info) in zip(
+        matrix, results, strict=True
+    ):
+        rank = int(info["rank"])
+        reconstructed = left.reshape(
+            source.shape[0], source.shape[-2], rank
+        ) @ right.reshape(source.shape[0], rank, source.shape[-1])
+        expected = torch.zeros_like(source)
+        expected[:, :rank, :rank] = source[:, :rank, :rank]
+        torch.testing.assert_close(
+            reconstructed, expected, atol=3e-6, rtol=3e-6
+        )
+
+
+def test_gram_failure_falls_back_to_gesvd_and_updates_counters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    matrix = torch.eye(8, dtype=torch.complex64).expand(2, 8, 8).clone()
+    u, s, vh = torch.linalg.svd(matrix, full_matrices=False)
+    calls = []
+
+    def failing_gram(*args, **kwargs):
+        raise torch.linalg.LinAlgError("synthetic Gram failure")
+
+    def fake_svd(source, *, driver, validate=None):
+        calls.append((tuple(source.shape), driver))
+        return u, s, vh
+
+    monkeypatch.setattr(
+        mps_factorization, "_gram_eigh_projected_svd", failing_gram
+    )
+    monkeypatch.setattr(mps_factorization, "_cuda_svd", fake_svd)
+    mps_factorization.reset_mps_gram_eigh_stats()
+
+    with torch.no_grad():
+        _, _, info = _split_pair_matrix(
+            matrix,
+            left_dim=4,
+            right_dim=4,
+            config=MPSConfig(max_bond=4, svd_driver="gram_eigh_fp64"),
+        )
+
+    assert calls == [((2, 8, 8), "gesvd")]
+    assert info["svd_driver"] == "gesvd"
+    assert mps_factorization.mps_gram_eigh_stats() == {
+        "selected": 0,
+        "selected_fp64": 0,
+        "fallbacks": 1,
+        "ineligible_requests": 0,
+        "nonfinite_outputs": 0,
+    }
+
+
+def test_nonfinite_gram_outputs_are_counted_and_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    matrix = torch.eye(4, dtype=torch.complex64)
+    original_eigh = torch.linalg.eigh
+
+    def nonfinite_eigh(gram):
+        values, vectors = original_eigh(gram)
+        vectors = vectors.clone()
+        vectors[0, 0] = float("nan")
+        return values, vectors
+
+    monkeypatch.setattr(torch.linalg, "eigh", nonfinite_eigh)
+    mps_factorization.reset_mps_gram_eigh_stats()
+    with pytest.raises(
+        torch.linalg.LinAlgError, match="returned non-finite factors"
+    ):
+        _gram_eigh_projected_svd(matrix)
+    stats = mps_factorization.mps_gram_eigh_stats()
+    assert stats["nonfinite_outputs"] == 1
+
+
+@pytest.mark.parametrize(
+    "ineligible",
+    ["grad_enabled", "requires_grad", "inference_mode", "capturing", "balanced"],
+)
+def test_gram_eligibility_fails_closed(
+    monkeypatch: pytest.MonkeyPatch, ineligible: str
+) -> None:
+    _enable_simulated_cuda(monkeypatch, capturing=ineligible == "capturing")
+    matrix = torch.eye(8, dtype=torch.complex64)
+    if ineligible == "requires_grad":
+        matrix.requires_grad_(True)
+    mps_factorization.reset_mps_gram_eigh_stats()
+
+    if ineligible == "inference_mode":
+        with torch.inference_mode():
+            resolved, selected = _resolve_mps_factorization_driver(
+                matrix,
+                driver="gram_eigh",
+                balanced=False,
+            )
+    elif ineligible == "grad_enabled":
+        resolved, selected = _resolve_mps_factorization_driver(
+            matrix,
+            driver="gram_eigh",
+            balanced=False,
+        )
+    else:
+        with torch.no_grad():
+            resolved, selected = _resolve_mps_factorization_driver(
+                matrix,
+                driver="gram_eigh",
+                balanced=ineligible == "balanced",
+            )
+
+    assert (resolved, selected) == ("gesvd", False)
+    assert mps_factorization.mps_gram_eigh_stats()["ineligible_requests"] == 1
+
+
+def test_gram_eligibility_rejects_compile_and_function_transforms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    matrix = torch.eye(8, dtype=torch.complex64)
+    mps_factorization.reset_mps_gram_eigh_stats()
+
+    monkeypatch.setattr(torch.compiler, "is_compiling", lambda: True)
+    with torch.no_grad():
+        assert _resolve_mps_factorization_driver(
+            matrix, driver="gram_eigh", balanced=False
+        ) == ("gesvd", False)
+
+    monkeypatch.setattr(torch.compiler, "is_compiling", lambda: False)
+    monkeypatch.setattr(
+        torch._C, "_are_functorch_transforms_active", lambda: True
+    )
+    with torch.no_grad():
+        assert _resolve_mps_factorization_driver(
+            matrix, driver="gram_eigh", balanced=False
+        ) == ("gesvd", False)
+    assert mps_factorization.mps_gram_eigh_stats()["ineligible_requests"] == 2
+
+
+def test_gram_rejects_non_cuda_and_grad_enabled_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    matrix = torch.eye(8, dtype=torch.complex64)
+    mps_factorization.reset_mps_gram_eigh_stats()
+    with torch.no_grad():
+        assert _resolve_mps_factorization_driver(
+            matrix, driver="gram_eigh", balanced=False
+        ) == ("gesvd", False)
+
+    _enable_simulated_cuda(monkeypatch)
+    assert _resolve_mps_factorization_driver(
+        matrix, driver="gram_eigh", balanced=False
+    ) == ("gesvd", False)
+    assert mps_factorization.mps_gram_eigh_stats()["ineligible_requests"] == 2
+
+
+def test_auto_routes_only_measured_cuda_gram_sizes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    mps_factorization.reset_mps_gram_eigh_stats()
+    small = torch.empty((2, 32, 32), dtype=torch.complex64, device="meta")
+    measured = torch.empty((2, 64, 64), dtype=torch.complex64, device="meta")
+    oversized = torch.empty(
+        (2048, 64, 64), dtype=torch.complex64, device="meta"
+    )
+
+    with torch.no_grad():
+        assert _resolve_mps_factorization_driver(
+            small, driver="auto", balanced=False
+        ) == ("gesvd", False)
+        assert _resolve_mps_factorization_driver(
+            measured, driver="auto", balanced=False
+        ) == ("gram_eigh_fp64", True)
+        assert _resolve_mps_factorization_driver(
+            oversized, driver="auto", balanced=False
+        ) == ("gesvd", False)
+
+    stats = mps_factorization.mps_gram_eigh_stats()
+    assert stats["ineligible_requests"] == 0
+
+
+def test_default_gesvd_driver_does_not_select_gram(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    matrix = torch.eye(8, dtype=torch.complex64)
+    mps_factorization.reset_mps_gram_eigh_stats()
+    with torch.no_grad():
+        assert _resolve_mps_factorization_driver(
+            matrix, driver=MPSConfig().svd_driver, balanced=False
+        ) == ("gesvd", False)
+    assert all(
+        value == 0
+        for value in mps_factorization.mps_gram_eigh_stats().values()
+    )
+
+
+@pytest.mark.parametrize(
+    "driver",
+    [
+        None,
+        "gesvd",
+        "gesvdj",
+        "gesvda",
+        "gram_eigh",
+        "gram_eigh_fp64",
+        "auto",
+    ],
+)
+def test_config_and_runtime_policy_accept_known_drivers(
+    driver: str | None,
+) -> None:
+    assert MPSConfig(svd_driver=driver).svd_driver == driver
+    assert (
+        FactorizationWorkspacePolicy(svd_driver=driver).svd_driver == driver
+    )
+    assert driver in MPS_SVD_DRIVERS
+
+
+@pytest.mark.parametrize("driver", ["unknown", "gesvd-auto"])
+def test_config_and_runtime_policy_reject_unknown_drivers(driver: str) -> None:
+    with pytest.raises(ValueError, match="unsupported CUDA SVD driver"):
+        MPSConfig(svd_driver=driver)
+    with pytest.raises(ValueError, match="unsupported CUDA SVD driver"):
+        FactorizationWorkspacePolicy(svd_driver=driver)
+
+
+def test_rank_owned_forward_propagates_policy_driver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[str | None] = []
+
+    def capture_canonicalization(state, *, center, transport):
+        del center, transport
+        captured.append(state.config.svd_driver)
+        return {}
+
+    monkeypatch.setattr(forward.dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(forward.dist, "get_world_size", lambda: 1)
+    monkeypatch.setattr(forward.dist, "get_rank", lambda: 0)
+    monkeypatch.setattr(forward.dist, "get_backend", lambda: "gloo")
+    monkeypatch.setattr(forward._placement, "resolve_local_world_size", lambda _: 1)
+    monkeypatch.setattr(forward.dist, "all_gather", lambda *args, **kwargs: None)
+    monkeypatch.setattr(forward, "all_gather_json", lambda _: [[]])
+    monkeypatch.setattr(
+        forward, "canonicalize_rank_owned_mps", capture_canonicalization
+    )
+    monkeypatch.setattr(forward, "global_mps_bond_dimensions", lambda _: ())
+
+    forward.execute_torch_distributed_mps_forward(
+        fq.Circuit(1),
+        rebalance_threshold=float("inf"),
+        factorization_workspace_policy=FactorizationWorkspacePolicy(
+            svd_driver="gram_eigh_fp64"
+        ),
+    )
+
+    assert captured == ["gram_eigh_fp64"]

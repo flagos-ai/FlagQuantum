@@ -80,6 +80,17 @@ _SVD_FALLBACK_STATS = {
     "isolated_gesvd_matrices": 0,
     "nonfinite_svd_outputs": 0,
 }
+_GRAM_EIGH_STATS = {
+    "selected": 0,
+    "selected_fp64": 0,
+    "fallbacks": 0,
+    "ineligible_requests": 0,
+    "nonfinite_outputs": 0,
+}
+_GRAM_EIGH_DRIVERS = frozenset({"gram_eigh", "gram_eigh_fp64"})
+_AUTO_GRAM_SVD_MIN_DIM = 64
+_AUTO_GRAM_SVD_MAX_DIM = 1024
+_AUTO_GRAM_SVD_MAX_GRAM_ELEMENTS = 8_000_000
 
 
 def _z_sum_dense_weights(
@@ -109,6 +120,13 @@ def _cuda_svd(
     validate: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Run the requested CUDA SVD driver with a correctness-preserving fallback."""
+    if driver == "auto":
+        driver = "gesvd"
+    if driver in _GRAM_EIGH_DRIVERS:
+        raise ValueError(
+            "Gram-eigh is a projected MPS factorization driver, not a general "
+            "thin-SVD driver"
+        )
     is_cuda = _is_cuda_tensor(matrix)
     requested = driver if is_cuda else None
 
@@ -192,6 +210,167 @@ def reset_mps_svd_fallback_stats() -> None:
 
 def mps_svd_fallback_stats() -> dict[str, int]:
     return dict(_SVD_FALLBACK_STATS)
+
+
+def reset_mps_gram_eigh_stats() -> None:
+    for key in _GRAM_EIGH_STATS:
+        _GRAM_EIGH_STATS[key] = 0
+
+
+def mps_gram_eigh_stats() -> dict[str, int]:
+    return dict(_GRAM_EIGH_STATS)
+
+
+def _all_tensors_finite(values: tuple[torch.Tensor, ...]) -> bool:
+    finite = torch.isfinite(values[0]).all()
+    for value in values[1:]:
+        finite = finite & torch.isfinite(value).all()
+    return bool(finite)
+
+
+def _auto_cuda_factorization_driver(matrix: torch.Tensor) -> str:
+    rows = int(matrix.shape[-2])
+    columns = int(matrix.shape[-1])
+    minor_dim = min(rows, columns)
+    if not (
+        _AUTO_GRAM_SVD_MIN_DIM <= minor_dim <= _AUTO_GRAM_SVD_MAX_DIM
+    ):
+        return "gesvd"
+    batch_items = int(matrix.numel()) // max(rows * columns, 1)
+    if batch_items * minor_dim * minor_dim > _AUTO_GRAM_SVD_MAX_GRAM_ELEMENTS:
+        return "gesvd"
+    return "gram_eigh_fp64"
+
+
+def _gram_eigh_eligible(matrix: torch.Tensor) -> bool:
+    if (
+        not _is_cuda_tensor(matrix)
+        or matrix.requires_grad
+        or torch.is_grad_enabled()
+        or torch.is_inference_mode_enabled()
+        or torch.compiler.is_compiling()
+        or torch._C._are_functorch_transforms_active()
+        or matrix.ndim < 2
+        or matrix.dtype
+        not in (torch.complex64, torch.complex128, torch.float32, torch.float64)
+    ):
+        return False
+    if cuda_stream_is_capturing(matrix.device):
+        return False
+    rows = int(matrix.shape[-2])
+    columns = int(matrix.shape[-1])
+    if rows < 1 or columns < 1:
+        return False
+    minor_dim = min(rows, columns)
+    batch_items = int(matrix.numel()) // (rows * columns)
+    return (
+        batch_items * minor_dim * minor_dim
+        <= _AUTO_GRAM_SVD_MAX_GRAM_ELEMENTS
+    )
+
+
+def _resolve_mps_factorization_driver(
+    matrix: torch.Tensor,
+    *,
+    driver: str | None,
+    balanced: bool,
+) -> tuple[str | None, bool]:
+    """Resolve auto routing and fail closed to the standard CUDA SVD driver."""
+    resolved = driver
+    automatic = resolved == "auto"
+    if automatic:
+        resolved = (
+            _auto_cuda_factorization_driver(matrix)
+            if _is_cuda_tensor(matrix)
+            else "gesvd"
+        )
+    if resolved not in _GRAM_EIGH_DRIVERS:
+        return resolved, False
+    if not balanced and _gram_eigh_eligible(matrix):
+        return resolved, True
+    if not automatic or _is_cuda_tensor(matrix):
+        _GRAM_EIGH_STATS["ineligible_requests"] += 1
+    return "gesvd", False
+
+
+def _gram_eigh_projected_svd(
+    matrix: torch.Tensor,
+    *,
+    use_fp64: bool = False,
+    rank_limit: int | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Return an orthonormal left basis, spectrum, and projected right factor.
+
+    The returned factorization satisfies ``left @ right = left @ left^H @ A``
+    and ``right = left^H @ A``. It is a rank-projected factorization rather
+    than a general thin SVD: the right factor is not orthonormal and its rows
+    equal the retained singular values times a right singular basis.
+    """
+    output_dtype = matrix.dtype
+    work = matrix
+    if use_fp64 and output_dtype in (torch.complex64, torch.float32):
+        work = matrix.to(
+            torch.complex128 if matrix.is_complex() else torch.float64
+        )
+    rows = int(work.shape[-2])
+    columns = int(work.shape[-1])
+    full_rank = min(rows, columns)
+    factor_rank = full_rank
+    if rank_limit is not None:
+        requested = int(rank_limit)
+        if requested < 1 or requested > full_rank:
+            raise ValueError(
+                "MPS Gram-eigh rank_limit must be between 1 and "
+                f"{full_rank}, got {requested}"
+            )
+        factor_rank = requested
+
+    if rows <= columns:
+        gram = torch.matmul(work, work.conj().transpose(-2, -1))
+        eigenvalues, vectors = torch.linalg.eigh(gram)
+        eigenvalues = torch.flip(eigenvalues, dims=(-1,)).real
+        left = torch.flip(vectors, dims=(-1,))[..., :factor_rank]
+        singular = torch.sqrt(torch.clamp(eigenvalues, min=0.0))
+    else:
+        gram = torch.matmul(work.conj().transpose(-2, -1), work)
+        eigenvalues, vectors = torch.linalg.eigh(gram)
+        eigenvalues = torch.flip(eigenvalues, dims=(-1,)).real
+        singular = torch.sqrt(torch.clamp(eigenvalues, min=0.0))
+        retained_vectors = torch.flip(vectors, dims=(-1,))[
+            ..., :factor_rank
+        ]
+        projected = torch.matmul(work, retained_vectors)
+        left, _ = torch.linalg.qr(projected, mode="reduced")
+    right = torch.matmul(left.conj().transpose(-2, -1), work)
+
+    singular_dtype = (
+        torch.float32
+        if output_dtype in (torch.complex64, torch.float32)
+        else torch.float64
+        if output_dtype in (torch.complex128, torch.float64)
+        else output_dtype
+    )
+    result = (
+        left.to(output_dtype),
+        singular.to(singular_dtype),
+        right.to(output_dtype),
+    )
+    if _all_tensors_finite(result):
+        return result
+    _GRAM_EIGH_STATS["nonfinite_outputs"] += 1
+    error_type: object = getattr(torch.linalg, "LinAlgError")
+    if not isinstance(error_type, type) or not issubclass(error_type, RuntimeError):
+        raise TypeError("torch.linalg.LinAlgError must be a RuntimeError subclass")
+    raise error_type("MPS Gram-eigh factorization returned non-finite factors")
+
+
+def _projected_rank_limit(full_rank: int, *, config: MPSConfig) -> int | None:
+    if config.cutoff > 0.0 or config.max_bond is None:
+        return None
+    requested = int(config.max_bond)
+    if 1 <= requested < full_rank:
+        return requested
+    return None
 
 
 def _recover_cpu_qr(
@@ -333,13 +512,35 @@ def _split_pair_matrix(
                 },
             )
 
+    resolved_driver, use_gram = _resolve_mps_factorization_driver(
+        matrix,
+        driver=config.svd_driver,
+        balanced=balanced,
+    )
     statistics: list[tuple[int, float | None, float]] = []
+    batched_vh: torch.Tensor | None = None
+    projected_right: torch.Tensor | None = None
     with record_function("flagquantum::mps::svd"):
-        batched_u, batched_s, batched_vh = _cuda_svd(
-            matrix,
-            driver=config.svd_driver,
-            validate=_svd_validator(matrix, config, statistics),
-        )
+        if use_gram and resolved_driver in _GRAM_EIGH_DRIVERS:
+            try:
+                batched_u, batched_s, projected_right = _gram_eigh_projected_svd(
+                    matrix,
+                    use_fp64=resolved_driver == "gram_eigh_fp64",
+                    rank_limit=_projected_rank_limit(full_rank, config=config),
+                )
+                _GRAM_EIGH_STATS["selected"] += 1
+                if resolved_driver == "gram_eigh_fp64":
+                    _GRAM_EIGH_STATS["selected_fp64"] += 1
+            except RuntimeError:
+                _GRAM_EIGH_STATS["fallbacks"] += 1
+                resolved_driver = "gesvd"
+                use_gram = False
+        if not use_gram:
+            batched_u, batched_s, batched_vh = _cuda_svd(
+                matrix,
+                driver=resolved_driver,
+                validate=_svd_validator(matrix, config, statistics),
+            )
     original_rank = int(batched_s.shape[-1])
     if statistics:
         rank, singular_value_gap, step_error = statistics[0]
@@ -354,8 +555,12 @@ def _split_pair_matrix(
         retained = retained.detach()
         right = _project_through_frozen_subspace(retained, matrix, config=config)
     elif balanced:
+        assert batched_vh is not None
         retained, right = _balanced_factors(batched_u, batched_s, batched_vh, rank)
+    elif projected_right is not None:
+        right = projected_right[:, :rank, :]
     else:
+        assert batched_vh is not None
         right = batched_s[:, :rank, None] * batched_vh[:, :rank, :]
     info: MpsSplitInfo = {
         "method": "svd",
@@ -366,6 +571,8 @@ def _split_pair_matrix(
             "projected_stop_subspace" if matrix.requires_grad else "none"
         ),
     }
+    if resolved_driver is not None:
+        info["svd_driver"] = resolved_driver
     if singular_value_gap is not None:
         info["singular_value_gap"] = float(singular_value_gap)
     return (
@@ -475,20 +682,43 @@ def _split_pair_matrix_bucket(
             for index in range(int(matrices.shape[0]))
         )
 
+    resolved_driver, use_gram = _resolve_mps_factorization_driver(
+        matrices,
+        driver=(svd_driver or config.svd_driver),
+        balanced=balanced,
+    )
     statistics: list[tuple[int, float | None, float]] = []
+    projected_right: torch.Tensor | None = None
+    vh: torch.Tensor | None = None
     with record_function("flagquantum::mps::batched_svd"):
         # The split freezes U and differentiates its projection of the
         # original matrices below. Keep the solver out of the autograd graph.
-        u, s, vh = _cuda_svd(
-            matrices.detach(),
-            driver=(svd_driver or config.svd_driver),
-            validate=_svd_validator(matrices, config, statistics),
-        )
+        if use_gram and resolved_driver in _GRAM_EIGH_DRIVERS:
+            try:
+                u, s, projected_right = _gram_eigh_projected_svd(
+                    matrices,
+                    use_fp64=resolved_driver == "gram_eigh_fp64",
+                    rank_limit=_projected_rank_limit(full_rank, config=config),
+                )
+                _GRAM_EIGH_STATS["selected"] += 1
+                if resolved_driver == "gram_eigh_fp64":
+                    _GRAM_EIGH_STATS["selected_fp64"] += 1
+            except RuntimeError:
+                _GRAM_EIGH_STATS["fallbacks"] += 1
+                resolved_driver = "gesvd"
+                use_gram = False
+        if not use_gram:
+            u, s, vh = _cuda_svd(
+                matrices.detach(),
+                driver=resolved_driver,
+                validate=_svd_validator(matrices, config, statistics),
+            )
     if not statistics:
         ranks, gaps, errors = _bucket_truncation(s.detach(), config)
         statistics = list(zip(ranks, gaps, errors, strict=True))
     balanced_pair = None
     if balanced:
+        assert vh is not None
         balanced_pair = _balanced_factors(u, s, vh, statistics[0][0])
     projections = _bucket_projection(u, matrices, config, statistics)
     outputs: list[tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]] = []
@@ -509,7 +739,12 @@ def _split_pair_matrix_bucket(
             right = balanced_pair[1][item].reshape(
                 matrices.shape[1], rank, 2, right_dim
             )
+        elif projected_right is not None:
+            right = projected_right[item, :, :rank, :].reshape(
+                matrices.shape[1], rank, 2, right_dim
+            )
         else:
+            assert vh is not None
             right = (s[item, :, :rank, None] * vh[item, :, :rank, :]).reshape(
                 matrices.shape[1], rank, 2, right_dim
             )
@@ -523,6 +758,8 @@ def _split_pair_matrix_bucket(
                 "projected_stop_subspace" if matrices.requires_grad else "none"
             ),
         }
+        if resolved_driver is not None:
+            info["svd_driver"] = resolved_driver
         if singular_value_gap is not None:
             info["singular_value_gap"] = float(singular_value_gap)
         outputs.append((left, right, info))
