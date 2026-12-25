@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from itertools import product
 from math import prod
 from typing import Any, TypeAlias
@@ -31,6 +31,7 @@ _CanonicalBMMLayout: TypeAlias = tuple[
     tuple[int, ...],
     tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]],
 ]
+_LayoutLabel: TypeAlias = int | str
 _CANONICAL_LAYOUT_CACHE: dict[
     tuple[str, tuple[int, ...], tuple[int, ...]], _CanonicalBMMLayout | None
 ] = {}
@@ -48,6 +49,105 @@ def _bmm_real_imag_eager(
     return torch.stack((real, imag), dim=-1)
 
 
+def _canonical_bmm_layout_by_labels(
+    left_labels: Sequence[_LayoutLabel],
+    right_labels: Sequence[_LayoutLabel],
+    output_labels: Sequence[_LayoutLabel],
+    left_shape: Sequence[int],
+    right_shape: Sequence[int],
+) -> _CanonicalBMMLayout | None:
+    if len(left_labels) != len(left_shape) or len(right_labels) != len(right_shape):
+        return None
+    left_index = {label: index for index, label in enumerate(left_labels)}
+    if len(left_index) != len(left_labels):
+        return None
+    right_index = {label: index for index, label in enumerate(right_labels)}
+    if len(right_index) != len(right_labels):
+        return None
+    output_set = set(output_labels)
+    batch: list[_LayoutLabel] = []
+    left_free: list[_LayoutLabel] = []
+    right_free: list[_LayoutLabel] = []
+    batch_shape: list[int] = []
+    left_free_shape: list[int] = []
+    right_free_shape: list[int] = []
+    append_batch = batch.append
+    append_left_free = left_free.append
+    append_right_free = right_free.append
+    append_batch_shape = batch_shape.append
+    append_left_free_shape = left_free_shape.append
+    append_right_free_shape = right_free_shape.append
+    for label in output_labels:
+        left_position = left_index.get(label)
+        right_position = right_index.get(label)
+        if left_position is not None:
+            if right_position is not None:
+                left_dim = left_shape[left_position]
+                if left_dim != right_shape[right_position]:
+                    return None
+                append_batch(label)
+                append_batch_shape(left_dim)
+            else:
+                append_left_free(label)
+                append_left_free_shape(left_shape[left_position])
+        elif right_position is not None:
+            append_right_free(label)
+            append_right_free_shape(right_shape[right_position])
+    contracted: list[_LayoutLabel] = []
+    contracted_shape: list[int] = []
+    append_contracted = contracted.append
+    append_contracted_shape = contracted_shape.append
+    for position, label in enumerate(left_labels):
+        if label not in output_set:
+            right_position = right_index.get(label)
+            if right_position is None:
+                return None
+            left_dim = left_shape[position]
+            if left_dim != right_shape[right_position]:
+                return None
+            append_contracted(label)
+            append_contracted_shape(left_dim)
+    for label in right_labels:
+        if label not in output_set and label not in left_index:
+            return None
+    left_permutation = tuple(
+        left_index[label] for label in (*batch, *left_free, *contracted)
+    )
+    right_permutation = tuple(
+        right_index[label] for label in (*batch, *contracted, *right_free)
+    )
+    canonical_labels = (*batch, *left_free, *right_free)
+    if len(output_set) == len(output_labels):
+        canonical_pos = {label: index for index, label in enumerate(canonical_labels)}
+        try:
+            output_permutation = tuple(canonical_pos[label] for label in output_labels)
+        except KeyError as error:
+            # Match the ValueError raised by the former tuple.index lookup.
+            canonical_labels.index(error.args[0])
+            raise
+    else:
+        # Duplicate output labels resolve to their first canonical position.
+        output_permutation = tuple(
+            canonical_labels.index(label) for label in output_labels
+        )
+    b = prod(batch_shape) or 1
+    m = prod(left_free_shape) or 1
+    n = prod(right_free_shape) or 1
+    return (
+        left_permutation,
+        right_permutation,
+        (b, m, n),
+        (*batch_shape, *left_free_shape, *right_free_shape),
+        output_permutation,
+        (
+            tuple(batch_shape),
+            tuple(left_free_shape),
+            tuple(contracted_shape),
+            tuple(right_free_shape),
+        ),
+    )
+
+
 def _canonical_bmm_layout(
     equation: str, left: torch.Tensor, right: torch.Tensor
 ) -> _CanonicalBMMLayout | None:
@@ -57,64 +157,12 @@ def _canonical_bmm_layout(
         return layout
     inputs, output = equation.split("->")
     left_labels, right_labels = inputs.split(",")
-    if (
-        len(left_labels) != left.ndim
-        or len(right_labels) != right.ndim
-        or len(set(left_labels)) != len(left_labels)
-        or len(set(right_labels)) != len(right_labels)
-    ):
-        _CANONICAL_LAYOUT_CACHE[cache_key] = None
-        return None
-    batch = tuple(
-        label for label in output if label in left_labels and label in right_labels
-    )
-    contracted = tuple(
-        label for label in left_labels if label in right_labels and label not in output
-    )
-    left_free = tuple(
-        label for label in output if label in left_labels and label not in batch
-    )
-    right_free = tuple(
-        label for label in output if label in right_labels and label not in batch
-    )
-    if set(left_labels) != set((*batch, *left_free, *contracted)) or set(
-        right_labels
-    ) != set((*batch, *contracted, *right_free)):
-        _CANONICAL_LAYOUT_CACHE[cache_key] = None
-        return None
-
-    def dimensions(tensor: torch.Tensor, labels: str) -> dict[str, int]:
-        return dict(zip(labels, tensor.shape, strict=True))
-
-    left_dims = dimensions(left, left_labels)
-    right_dims = dimensions(right, right_labels)
-    if any(left_dims[label] != right_dims[label] for label in (*batch, *contracted)):
-        _CANONICAL_LAYOUT_CACHE[cache_key] = None
-        return None
-    left_order = (*batch, *left_free, *contracted)
-    right_order = (*batch, *contracted, *right_free)
-    left_permutation = tuple(left_labels.index(label) for label in left_order)
-    right_permutation = tuple(right_labels.index(label) for label in right_order)
-    batch_shape = tuple(left_dims[label] for label in batch)
-    left_shape = tuple(left_dims[label] for label in left_free)
-    contracted_shape = tuple(left_dims[label] for label in contracted)
-    right_shape = tuple(right_dims[label] for label in right_free)
-    b, m, _, n = (
-        prod(batch_shape) or 1,
-        prod(left_shape) or 1,
-        prod(contracted_shape) or 1,
-        prod(right_shape) or 1,
-    )
-    canonical_labels = (*batch, *left_free, *right_free)
-    output_permutation = tuple(canonical_labels.index(label) for label in output)
-    canonical_shape = (*batch_shape, *left_shape, *right_shape)
-    layout = (
-        left_permutation,
-        right_permutation,
-        (b, m, n),
-        canonical_shape,
-        output_permutation,
-        (batch_shape, left_shape, contracted_shape, right_shape),
+    layout = _canonical_bmm_layout_by_labels(
+        left_labels,
+        right_labels,
+        output,
+        left.shape,
+        right.shape,
     )
     _CANONICAL_LAYOUT_CACHE[cache_key] = layout
     return layout

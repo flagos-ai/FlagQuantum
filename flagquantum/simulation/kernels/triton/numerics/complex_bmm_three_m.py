@@ -11,7 +11,9 @@ import triton.language as tl
 from .complex_bmm_tiles import (
     _load_three_m_tile,
     _store_three_m_tile,
+    _three_m_complex128_tile,
     _three_m_complex_product,
+    _three_m_grouped_complex128_product,
 )
 
 if TYPE_CHECKING:
@@ -418,6 +420,41 @@ def _launch_three_m_tf32x3_tile(
         rows,
         cols,
         reduction,
+        tm,
+        tn,
+        tk,
+        group_m,
+        grid_mode,
+        2 * left.stride(-2),
+        2 * right.stride(-2),
+        num_warps=num_warps,
+        num_stages=num_stages,
+    )
+
+
+def _launch_three_m_grouped_complex128(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    out: torch.Tensor,
+    inner: int,
+) -> None:
+    """Launch all packed FP64 inner products as one grouped 3M kernel."""
+    tile = _three_m_complex128_tile(inner, inner, inner, left.dtype)
+    if tile is None:
+        raise RuntimeError(
+            "grouped three-product dispatch selected an unsupported tile"
+        )
+    tm, tn, tk, num_warps, num_stages = tile
+    group_m, grid_mode, _ = _three_m_launch_config(inner, inner, tm, tn)
+    matrices = int(left.shape[0])
+    tiles = (inner // tm) * (inner // tn)
+    _three_m_grouped_complex128_product[(matrices * tiles,)](
+        torch.view_as_real(left),
+        torch.view_as_real(right),
+        torch.view_as_real(out),
+        inner,
+        inner,
+        inner,
         tm,
         tn,
         tk,
