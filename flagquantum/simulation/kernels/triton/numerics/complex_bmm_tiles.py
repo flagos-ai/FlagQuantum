@@ -531,7 +531,25 @@ def _complex128_layout_tile(
     right_column_layout: tuple[int, ...],
 ) -> tuple[int, int, int] | None:
     """Select measured FP64 tiles for large, scattered direct-layout products."""
-    if dtype != torch.complex128 or rows * columns < 2**28 or columns % 32 != 0:
+    if dtype != torch.complex128:
+        return None
+    outputs = rows * columns
+    if outputs < 2**28:
+        # Medium strip-shaped products are launch-latency and memory-sector
+        # bound. Stretching along the long output axis keeps one warp busy
+        # without the register pressure of a multi-warp square tile.
+        if reduction == 8:
+            if rows == 8 and columns >= 2**16 and columns % 64 == 0:
+                return 8, 64, 1
+            if columns == 8 and rows >= 2**16 and rows % 64 == 0:
+                return 64, 4, 1
+        if reduction == 4:
+            if rows == 4 and columns >= 2**16 and columns % 32 == 0:
+                return 4, 32, 1
+            if columns == 4 and rows >= 2**16 and rows % 32 == 0:
+                return 32, 4, 1
+        return None
+    if columns % 32 != 0:
         return None
     if reduction == 16 and rows == 16:
         # More physical address sectors benefit from a longer single-warp tile.
