@@ -52,10 +52,13 @@ def _center(
 
 
 def _plan(
-    instructions: tuple[Instruction, ...], wires: int, start: int, pivot: int | None
+    instructions: tuple[Instruction, ...],
+    qubits: int,
+    start: int,
+    pivot: int | None,
 ) -> ExactRoute:
     """Move endpoints inward and account for all final ordering swaps."""
-    order = list(range(wires))
+    order = list(range(qubits))
     steps = []
     saved = 0
     upcoming: list[tuple[int, ...]] = (
@@ -83,7 +86,7 @@ def _plan(
         steps.append((route, positions))
 
     restore = []
-    for target in range(wires):
+    for target in range(qubits):
         for bond in range(order.index(target) - 1, target - 1, -1):
             order[bond], order[bond + 1] = order[bond + 1], order[bond]
             restore.append(bond)
