@@ -1879,15 +1879,16 @@ parameters, initial states, mixed tangents and batched gate matrices on CPU and
 CUDA with matching `complex64`/`float32` or `complex128`/`float64` precision.
 Reverse differentiation remains available when primal operands or tangent
 directions carry reverse-mode requirements. CPU tests cover both cases, and an
-A800 CUDA regression covers the native single-qubit matrix path.
+A800 CUDA regression covers tangent directions that require a reverse graph.
 
 Native Triton kernels currently carry forward tangents only for CUDA
-`complex64`: single-qubit matrices and CX sequences of at least eight gates.
-Short CX sequences and CUDA `complex128` use the functional PyTorch path.
-Nested functional transforms such as `vmap(jvp(...))` also use that path and do
-not receive native batching. The unboxing uses PyTorch private functorch
-interfaces, with a fallback when an interface is unavailable, so compatibility
-must be checked when the supported PyTorch window changes.
+`complex64` CX sequences of at least eight gates. CUDA single-qubit gate
+matrices, short CX sequences, CUDA `complex128`, and nested functional
+transforms such as `vmap(jvp(...))` use the functional PyTorch path. The native
+Triton single-qubit forward tangent remains available through an internal
+validation switch and is not the default. The unboxing uses PyTorch private
+functorch interfaces, with a fallback when an interface is unavailable, so
+compatibility must be checked when the supported PyTorch window changes.
 
 The distributed sharded statevector expectation executor accepts first-order
 forward AD through explicit dual tensors and `torch.func.jvp` for real
