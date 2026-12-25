@@ -1869,3 +1869,23 @@ routing, communication, measurement, classical feed-forward or calibrated error
 model. Failure budgets and success probabilities are unavailable. The existing
 logical-resource estimator and its limitations remain unchanged. Public API
 promotion is pending the separate proposal.
+
+## Statevector forward-mode derivatives
+
+Unreleased single-device statevector execution accepts first-order PyTorch
+forward AD from explicit `torch.autograd.forward_ad.make_dual` tensors and
+plain, non-nested `torch.func.jvp` calls. The checked combinations cover
+parameters, initial states, mixed tangents and batched gate matrices on CPU and
+CUDA with matching `complex64`/`float32` or `complex128`/`float64` precision.
+The forward tangent retains reverse differentiation where its inputs already
+carry reverse-mode requirements.
+
+Native Triton kernels currently carry forward tangents only for CUDA
+`complex64`: single-qubit matrices and CX sequences of at least eight gates.
+Short CX sequences and CUDA `complex128` use the functional PyTorch path.
+Nested functional transforms such as `vmap(jvp(...))` also use that path and do
+not receive native batching. The unboxing uses PyTorch private functorch
+interfaces, with a fallback when an interface is unavailable, so compatibility
+must be checked when the supported PyTorch window changes. Distributed
+statevector execution has no forward-AD route. None of these paths establishes
+a performance lead over external statevector implementations.

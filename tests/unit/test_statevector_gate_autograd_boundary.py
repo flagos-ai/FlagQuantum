@@ -82,6 +82,52 @@ def test_matrix_wrapper_preserves_state_and_matrix_gradients(
         torch.testing.assert_close(actual_value, expected_value)
 
 
+def test_functional_matrix_forward_ad_supports_an_unbatched_matrix(
+    gate_module: ModuleType,
+) -> None:
+    state = torch.randn(2, 8, dtype=torch.complex128)
+    matrix = torch.randn(2, 2, dtype=torch.complex128)
+    matrix_tangent = torch.randn_like(matrix)
+
+    _, actual = torch.func.jvp(
+        lambda values, operator: gate_module._functional_single_qubit_matrix(
+            values, operator, 1, 3
+        ),
+        (state, matrix),
+        (torch.zeros_like(state), matrix_tangent),
+    )
+    paired = state.reshape(2, 2, 2, 2)
+    low, high = paired[:, :, 0, :], paired[:, :, 1, :]
+    expected = torch.stack(
+        (
+            matrix_tangent[0, 0] * low + matrix_tangent[0, 1] * high,
+            matrix_tangent[1, 0] * low + matrix_tangent[1, 1] * high,
+        ),
+        dim=2,
+    ).reshape_as(state)
+    torch.testing.assert_close(actual, expected)
+
+
+def test_functorch_operand_unwrapping_rejects_nested_batch_transforms(
+    gate_module: ModuleType,
+) -> None:
+    state = torch.randn(2, 8, dtype=torch.complex64)
+    tangent = torch.randn_like(state)
+    operands: list[tuple[torch.Tensor, torch.Tensor | None] | None] = []
+
+    def capture(value: torch.Tensor) -> torch.Tensor:
+        operands.append(gate_module._functorch_forward_ad_operands(value))
+        return value
+
+    torch.vmap(
+        lambda values, directions: torch.func.jvp(
+            capture, (values,), (directions,)
+        )
+    )(state, tangent)
+
+    assert operands[-1] is None
+
+
 def _cx_launch(
     state: torch.Tensor, controls: torch.Tensor, targets: torch.Tensor, n_wires: int
 ) -> torch.Tensor:

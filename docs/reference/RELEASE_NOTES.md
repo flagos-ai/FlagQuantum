@@ -33,6 +33,16 @@ Benchmark claims require audited artifacts and are not inferred from this file.
 
 ## Unreleased
 
+- Single-device statevector execution now accepts first-order PyTorch forward
+  AD through explicit dual tensors and otherwise non-nested
+  `torch.func.jvp` calls. CPU execution covers `complex64`/`float32` and
+  `complex128`/`float64`; CUDA additionally uses native Triton kernels for
+  `complex64` single-qubit matrices and sufficiently long CX sequences. Other
+  forward-AD cases retain functional PyTorch execution. Distributed statevector
+  forward AD and native batched composition through `vmap(jvp(...))` remain
+  unsupported. This support is unreleased and makes no performance claim
+  against an external statevector implementation.
+
 - `fq.Circuit` supports `measure()`, `reset()`, and `conditional()` for local
   dynamic circuits executed through `fq.run`. The existing
   `flagquantum.dynamic.DynamicCircuit` remains compatible.

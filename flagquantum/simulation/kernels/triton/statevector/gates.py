@@ -10,6 +10,11 @@ import torch
 from ._flat import _cdiv, _require_flat_local_address
 
 
+# Native forward AD pays two launches for the primal and its tangent.  Below
+# this conservative A800 crossover, the functional fallback is cheaper.
+_FUNCTORCH_NATIVE_CX_MIN_SEQUENCE = 8
+
+
 class _GateContext(Protocol):
     n_qubits: int
 
@@ -17,6 +22,8 @@ class _GateContext(Protocol):
     def saved_tensors(self) -> tuple[torch.Tensor, ...]: ...
 
     def save_for_backward(self, *tensors: torch.Tensor) -> None: ...
+
+    def save_for_forward(self, *tensors: torch.Tensor) -> None: ...
 
 
 class _MatrixGateContext(_GateContext, Protocol):
@@ -130,6 +137,180 @@ def _launch_single_qubit_matrix(
     return torch.view_as_complex(output_parts)
 
 
+def _functional_single_qubit_matrix(
+    state: torch.Tensor, matrix: torch.Tensor, qubit: int, n_qubits: int
+) -> torch.Tensor:
+    """Apply a matrix with functional PyTorch operations under torch.func."""
+    batch = state.shape[0]
+    values = state.reshape(batch, 1 << qubit, 2, 1 << (n_qubits - qubit - 1))
+    low, high = values[:, :, 0, :], values[:, :, 1, :]
+    if matrix.ndim == 2:
+        a, b = matrix[0, 0], matrix[0, 1]
+        c, d = matrix[1, 0], matrix[1, 1]
+    else:
+        entries = matrix.reshape(-1, 2, 2)
+        if entries.shape[0] == 1:
+            entries = entries.expand(batch, -1, -1)
+        a = entries[:, 0, 0].reshape(batch, 1, 1)
+        b = entries[:, 0, 1].reshape(batch, 1, 1)
+        c = entries[:, 1, 0].reshape(batch, 1, 1)
+        d = entries[:, 1, 1].reshape(batch, 1, 1)
+    return torch.stack((a * low + b * high, c * low + d * high), dim=2).reshape_as(
+        state
+    )
+
+
+def _functional_cx_sequence(
+    state: torch.Tensor,
+    control_masks: torch.Tensor,
+    target_masks: torch.Tensor,
+    n_qubits: int,
+) -> torch.Tensor:
+    """Apply CNOT sequences without storage-dependent kernels under torch.func."""
+    result = state
+    for control_mask, target_mask in zip(
+        control_masks.reshape(-1), target_masks.reshape(-1), strict=True
+    ):
+        control_bit = int(control_mask.item()).bit_length() - 1
+        target_bit = int(target_mask.item()).bit_length() - 1
+        control = n_qubits - control_bit - 1
+        target = n_qubits - target_bit - 1
+        tensor = result.reshape((result.shape[0],) + (2,) * n_qubits)
+        control_axis = control + 1
+        target_axis = target + 1 - int(target > control)
+        zero, one = tensor.unbind(dim=control_axis)
+        result = torch.stack(
+            (zero, one.flip(target_axis)),
+            dim=control_axis,
+        ).reshape_as(result)
+    return result
+
+
+def _unwrap_single_functorch_level(
+    tensor: torch.Tensor,
+) -> torch.Tensor | None:
+    """Return a storage-backed operand for a plain forward-AD transform."""
+    functorch = getattr(torch._C, "_functorch", None)
+    is_wrapped = getattr(functorch, "is_functorch_wrapped_tensor", None)
+    get_unwrapped = getattr(functorch, "get_unwrapped", None)
+    if not callable(is_wrapped) or not callable(get_unwrapped):
+        return None
+    if not is_wrapped(tensor):
+        return tensor
+    unwrapped = get_unwrapped(tensor)
+    if is_wrapped(unwrapped):
+        return None
+    return unwrapped
+
+
+def _functorch_forward_ad_operands(
+    tensor: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor | None] | None:
+    """Expose primal and tangent storage to a plain first-order forward AD.
+
+    ``torch.func.jvp`` wraps operands in functorch tensors that do not expose a
+    data pointer to Triton.  One functional wrapper can be removed safely and
+    the result can be repacked with ``make_dual``.  Nested transforms such as
+    ``vmap(jvp(...))`` keep another wrapper and must use the functional
+    fallback to preserve their batch rules.
+    """
+    dual = torch.autograd.forward_ad.unpack_dual(tensor)  # type: ignore[no-untyped-call]
+    primal = _unwrap_single_functorch_level(dual.primal)
+    if primal is None:
+        return None
+    if dual.tangent is None:
+        return primal, None
+    tangent = _unwrap_single_functorch_level(dual.tangent)
+    if tangent is None:
+        return None
+    return primal, tangent
+
+
+def _functorch_forward_ad_single_qubit_matrix(
+    state: torch.Tensor,
+    matrix: torch.Tensor,
+    qubit: int,
+    n_qubits: int,
+) -> torch.Tensor | None:
+    state_operands = _functorch_forward_ad_operands(state)
+    matrix_operands = _functorch_forward_ad_operands(matrix)
+    if state_operands is None or matrix_operands is None:
+        return None
+    state_primal, state_tangent = state_operands
+    matrix_primal, matrix_tangent = matrix_operands
+    if state_tangent is None and matrix_tangent is None:
+        return None
+    primal = _SingleQubitMatrix.apply(
+        state_primal, matrix_primal, qubit, n_qubits
+    )
+    terms: list[torch.Tensor] = []
+    if state_tangent is not None:
+        terms.append(
+            _SingleQubitMatrix.apply(
+                state_tangent, matrix_primal, qubit, n_qubits
+            )
+        )
+    if matrix_tangent is not None:
+        terms.append(
+            _SingleQubitMatrix.apply(
+                state_primal, matrix_tangent, qubit, n_qubits
+            )
+        )
+    tangent = terms[0]
+    for term in terms[1:]:
+        tangent = tangent + term
+    return torch.autograd.forward_ad.make_dual(primal, tangent)  # type: ignore[no-untyped-call]
+
+
+def _functorch_forward_ad_cx_sequence(
+    state: torch.Tensor,
+    control_masks: torch.Tensor,
+    target_masks: torch.Tensor,
+    reverse_control_masks: torch.Tensor,
+    reverse_target_masks: torch.Tensor,
+    n_qubits: int,
+) -> torch.Tensor | None:
+    state_operands = _functorch_forward_ad_operands(state)
+    if state_operands is None:
+        return None
+    state_primal, state_tangent = state_operands
+    if state_tangent is None:
+        return None
+    mask_operands = tuple(
+        _unwrap_single_functorch_level(mask)
+        for mask in (
+            control_masks,
+            target_masks,
+            reverse_control_masks,
+            reverse_target_masks,
+        )
+    )
+    if any(mask is None for mask in mask_operands):
+        return None
+    control, target, reverse_control, reverse_target = mask_operands
+    assert control is not None
+    assert target is not None
+    assert reverse_control is not None
+    assert reverse_target is not None
+    primal = _CXSequence.apply(
+        state_primal,
+        control,
+        target,
+        reverse_control,
+        reverse_target,
+        n_qubits,
+    )
+    tangent = _CXSequence.apply(
+        state_tangent,
+        control,
+        target,
+        reverse_control,
+        reverse_target,
+        n_qubits,
+    )
+    return torch.autograd.forward_ad.make_dual(primal, tangent)  # type: ignore[no-untyped-call]
+
+
 def _launch_single_qubit_matrix_backward(
     state: torch.Tensor,
     gradient: torch.Tensor,
@@ -179,16 +360,47 @@ def _launch_single_qubit_matrix_backward(
 class _SingleQubitMatrix(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx: _MatrixGateContext,
         state: torch.Tensor,
         matrix: torch.Tensor,
         qubit: int,
         n_qubits: int,
     ) -> torch.Tensor:
+        return _launch_single_qubit_matrix(state, matrix, int(qubit), int(n_qubits))
+
+    @staticmethod
+    def setup_context(
+        ctx: _MatrixGateContext,
+        inputs: tuple[torch.Tensor, torch.Tensor, int, int],
+        output: torch.Tensor,
+    ) -> None:
+        del output
+        state, matrix, qubit, n_qubits = inputs
         ctx.save_for_backward(state, matrix)
+        ctx.save_for_forward(state, matrix)
         ctx.qubit = int(qubit)
         ctx.n_qubits = int(n_qubits)
-        return _launch_single_qubit_matrix(state, matrix, ctx.qubit, ctx.n_qubits)
+
+    @staticmethod
+    def jvp(
+        ctx: _MatrixGateContext,
+        state_tangent: torch.Tensor | None,
+        matrix_tangent: torch.Tensor | None,
+        qubit_tangent: None,
+        n_qubits_tangent: None,
+    ) -> torch.Tensor | None:
+        del qubit_tangent, n_qubits_tangent
+        state, matrix = ctx.saved_tensors
+        result: torch.Tensor | None = None
+        if state_tangent is not None:
+            result = _launch_single_qubit_matrix(
+                state_tangent, matrix, ctx.qubit, ctx.n_qubits
+            )
+        if matrix_tangent is not None:
+            matrix_term = _launch_single_qubit_matrix(
+                state, matrix_tangent, ctx.qubit, ctx.n_qubits
+            )
+            result = matrix_term if result is None else result + matrix_term
+        return result
 
     @staticmethod
     def backward(
@@ -215,6 +427,13 @@ def single_qubit_matrix(
         raise ValueError("single_qubit_matrix requires a CUDA complex64 state")
     if matrix.shape not in {(2, 2), (state.shape[0], 2, 2)}:
         raise ValueError("matrix must have shape [2, 2] or [batch, 2, 2]")
+    if torch._C._are_functorch_transforms_active():
+        native = _functorch_forward_ad_single_qubit_matrix(
+            state, matrix, qubit, n_qubits
+        )
+        if native is not None:
+            return native
+        return _functional_single_qubit_matrix(state, matrix, qubit, n_qubits)
     apply: Callable[[torch.Tensor, torch.Tensor, int, int], object] = (
         _SingleQubitMatrix.apply
     )
@@ -227,7 +446,6 @@ def single_qubit_matrix(
 class _CXSequence(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx: _GateContext,
         state: torch.Tensor,
         control_masks: torch.Tensor,
         target_masks: torch.Tensor,
@@ -235,9 +453,59 @@ class _CXSequence(torch.autograd.Function):
         reverse_target_masks: torch.Tensor,
         n_qubits: int,
     ) -> torch.Tensor:
+        return _launch_cx_sequence(
+            state, control_masks, target_masks, int(n_qubits)
+        )
+
+    @staticmethod
+    def setup_context(
+        ctx: _GateContext,
+        inputs: tuple[
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+            int,
+        ],
+        output: torch.Tensor,
+    ) -> None:
+        del output
+        (
+            _,
+            control_masks,
+            target_masks,
+            reverse_control_masks,
+            reverse_target_masks,
+            n_qubits,
+        ) = inputs
         ctx.save_for_backward(reverse_control_masks, reverse_target_masks)
+        ctx.save_for_forward(control_masks, target_masks)
         ctx.n_qubits = int(n_qubits)
-        return _launch_cx_sequence(state, control_masks, target_masks, ctx.n_qubits)
+
+    @staticmethod
+    def jvp(
+        ctx: _GateContext,
+        state_tangent: torch.Tensor | None,
+        control_masks_tangent: None,
+        target_masks_tangent: None,
+        reverse_control_masks_tangent: None,
+        reverse_target_masks_tangent: None,
+        n_qubits_tangent: None,
+    ) -> torch.Tensor | None:
+        del (
+            control_masks_tangent,
+            target_masks_tangent,
+            reverse_control_masks_tangent,
+            reverse_target_masks_tangent,
+            n_qubits_tangent,
+        )
+        if state_tangent is None:
+            return None
+        control_masks, target_masks = ctx.saved_tensors
+        return _launch_cx_sequence(
+            state_tangent, control_masks, target_masks, ctx.n_qubits
+        )
 
     @staticmethod
     def backward(
@@ -275,6 +543,21 @@ def cx_sequence(
         raise ValueError("cx_sequence requires a CUDA complex64 state")
     if control_masks.shape != target_masks.shape or control_masks.numel() < 2:
         raise ValueError("cx_sequence requires at least two matched gates")
+    if torch._C._are_functorch_transforms_active():
+        if control_masks.numel() >= _FUNCTORCH_NATIVE_CX_MIN_SEQUENCE:
+            native = _functorch_forward_ad_cx_sequence(
+                state,
+                control_masks,
+                target_masks,
+                reverse_control_masks,
+                reverse_target_masks,
+                n_qubits,
+            )
+            if native is not None:
+                return native
+        return _functional_cx_sequence(
+            state, control_masks, target_masks, n_qubits
+        )
     apply: Callable[..., object] = _CXSequence.apply
     result = apply(
         state,
