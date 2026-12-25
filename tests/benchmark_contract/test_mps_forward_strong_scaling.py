@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import functools
 import json
+import os
 import platform
 from pathlib import Path
 from types import SimpleNamespace
@@ -361,6 +362,26 @@ def _synthetic_rank_records(
                     "torch_cuda_version": str(torch.version.cuda),
                     "python_version": platform.python_version(),
                     "platform": platform.platform(),
+                    "mps_environment": {"FQ_MPS_AUTO": "1"},
+                    "svd_driver": "auto",
+                },
+                "factorization_stats": {
+                    "scope": runner.FACTORIZATION_STATS_SCOPE,
+                    "gram_eigh": {
+                        "selected": 12,
+                        "selected_fp64": 0,
+                        "fp64_retries": 0,
+                        "fallbacks": 0,
+                        "ineligible_requests": 0,
+                        "nonfinite_outputs": 0,
+                    },
+                    "svd_fallback": {
+                        "requested_driver_failures": 0,
+                        "gesvd_driver_fallbacks": 0,
+                        "isolated_gesvd_retries": 0,
+                        "isolated_gesvd_matrices": 0,
+                        "nonfinite_svd_outputs": 0,
+                    },
                 },
                 "gate_digests_sha256": _gate_digests(),
                 "host_samples_seconds": host_samples,
@@ -1016,6 +1037,69 @@ def test_compare_candidate_rejects_nonfinite_candidates_and_invalid_inputs():
 # ---------------------------------------------------------------------------
 
 
+def test_measured_environment_clears_inherited_mps_switches(monkeypatch):
+    monkeypatch.setenv("FQ_MPS_AUTO", "0")
+    monkeypatch.setenv("FQ_MPS_SVD_DRIVER", "gesvd")
+    monkeypatch.setenv("FQ_MPS_CUSTOM_OVERRIDE", "enabled")
+    monkeypatch.setenv("FQ_TRITON_MPS_DISPATCH", "1")
+    monkeypatch.setenv("UNRELATED_ENVIRONMENT", "preserved")
+
+    measured = runner.configure_measured_environment()
+
+    assert measured == {"FQ_MPS_AUTO": "1"}
+    assert os.environ["FQ_MPS_AUTO"] == "1"
+    assert os.environ["UNRELATED_ENVIRONMENT"] == "preserved"
+    assert not any(
+        key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_"))
+        for key in os.environ
+        if key != "FQ_MPS_AUTO"
+    )
+
+
+def test_environment_record_is_required_and_pinned():
+    manifest = _manifest()
+    original = _synthetic_artifact(manifest, world_size=2)
+
+    missing = copy.deepcopy(original)
+    del missing["environment"]
+    assert "missing_environment_record" in _blockers(missing, manifest)
+
+    unpinned = copy.deepcopy(original)
+    unpinned["environment"]["mps_switches"]["FQ_MPS_AUTO"] = "0"
+    blockers = _blockers(unpinned, manifest)
+    assert "mps_auto_route_not_pinned" in blockers
+    assert "environment_mps_switches_mismatch" in blockers
+
+
+def test_rank_environment_and_factorization_stats_are_required_and_consistent():
+    manifest = _manifest()
+    original = _synthetic_artifact(manifest, world_size=2)
+
+    missing_rank_environment = copy.deepcopy(original)
+    del missing_rank_environment["rank_records"][1]["runtime"]["mps_environment"]
+    blockers = _blockers(missing_rank_environment, manifest)
+    assert "invalid_rank_mps_environment" in blockers
+    assert "heterogeneous_mps_environment" in blockers
+
+    inconsistent_rank_environment = copy.deepcopy(original)
+    inconsistent_rank_environment["rank_records"][1]["runtime"]["mps_environment"][
+        "FQ_MPS_TRAINING_ROTATIONS"
+    ] = "torch"
+    assert "heterogeneous_mps_environment" in _blockers(
+        inconsistent_rank_environment, manifest
+    )
+
+    missing_stats = copy.deepcopy(original)
+    del missing_stats["rank_records"][0]["factorization_stats"]
+    assert "missing_rank_factorization_stats" in _blockers(missing_stats, manifest)
+
+    invalid_stats = copy.deepcopy(original)
+    invalid_stats["rank_records"][0]["factorization_stats"]["gram_eigh"]["selected"] = (
+        True
+    )
+    assert "invalid_rank_factorization_stats" in _blockers(invalid_stats, manifest)
+
+
 def test_complete_world_1_and_world_2_artifacts_validate():
     manifest = _manifest()
     for world_size in (1, 2, 4):
@@ -1229,7 +1313,7 @@ def test_timing_memory_and_execution_tampering_is_rejected():
     bad_wave_count = copy.deepcopy(original)
     bad_wave_count["rank_records"][0]["execution"]["instruction_schedule"][
         "wave_count"
-    ] = (_gate_counts()[primary_case(manifest).name] + 1)
+    ] = _gate_counts()[primary_case(manifest).name] + 1
     assert "invalid_instruction_schedule_wave_count" in _blockers(
         bad_wave_count, manifest
     )

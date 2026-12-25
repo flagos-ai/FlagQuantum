@@ -84,12 +84,27 @@ from flagquantum.runtime.executors.mps.p2p_transport import (  # noqa: E402
 from flagquantum.runtime.executors.mps.transport import (  # noqa: E402
     warmup_mps_neighbor_communicators,
 )
+from flagquantum.simulation.mps.factorization import (  # noqa: E402
+    mps_gram_eigh_stats,
+    mps_svd_fallback_stats,
+    reset_mps_gram_eigh_stats,
+    reset_mps_svd_fallback_stats,
+)
+from flagquantum.simulation.mps.models import (  # noqa: E402
+    MPS_SVD_DRIVERS,
+)
+from flagquantum.simulation.mps.training_policy import (  # noqa: E402
+    mps_svd_driver,
+)
 
 SCHEMA = "flagquantum.mps_forward_strong_scaling.artifact.v1"
 DEFAULT_MANIFEST = (
     Path(__file__).resolve().parent / "manifests" / "mps_forward_strong_scaling_v1.json"
 )
 TRANSPORT_MODES = ("nccl", "cuda-ipc")
+MEASURED_MPS_ENVIRONMENT = {"FQ_MPS_AUTO": "1"}
+MPS_ENVIRONMENT_PREFIXES = ("FQ_MPS_", "FQ_TRITON_MPS_")
+FACTORIZATION_STATS_SCOPE = "primary_warmup_and_measured_iterations"
 # Reported by ``CudaIpcMPSTensorTransport`` when its routes carried no
 # point-to-point tensor traffic during the measured forward call.
 _NO_POINT_TO_POINT_TRANSFER_PRIMITIVE = "no_point_to_point_transfer"
@@ -133,6 +148,23 @@ _EXECUTION_SUMMARY_FIELDS = (
     "scalability_claim_allowed",
     "blockers",
 )
+
+
+def _mps_environment_snapshot() -> dict[str, str]:
+    return {
+        key: value
+        for key, value in sorted(os.environ.items())
+        if key.startswith(MPS_ENVIRONMENT_PREFIXES)
+    }
+
+
+def configure_measured_environment() -> dict[str, str]:
+    """Pin the measured MPS switches instead of inheriting shell state."""
+    for key in list(os.environ):
+        if key.startswith(MPS_ENVIRONMENT_PREFIXES):
+            del os.environ[key]
+    os.environ.update(MEASURED_MPS_ENVIRONMENT)
+    return _mps_environment_snapshot()
 
 
 def _positive_int(value: str) -> int:
@@ -674,6 +706,20 @@ def _build_payload(
     worst_rank_imbalance = max(rank_host_medians) / min(rank_host_medians)
     if not math.isfinite(worst_rank_imbalance):
         raise ValueError("rank imbalance must be finite")
+    mps_environments = [
+        row.get("runtime", {}).get("mps_environment") for row in ordered
+    ]
+    uniform_mps_environment = (
+        bool(mps_environments)
+        and isinstance(mps_environments[0], dict)
+        and all(
+            isinstance(item, dict) and item == mps_environments[0]
+            for item in mps_environments
+        )
+    )
+    svd_drivers = sorted(
+        {str(row.get("runtime", {}).get("svd_driver")) for row in ordered}
+    )
     payload: dict[str, Any] = {
         "schema_version": SCHEMA,
         "benchmark": "mps_forward_strong_scaling",
@@ -820,6 +866,13 @@ def _build_payload(
             "total_tensor_bytes": total_state_bytes,
             "communication_fraction": communication_fraction,
         },
+        "environment": {
+            "mps_switches": (
+                dict(mps_environments[0]) if uniform_mps_environment else {}
+            ),
+            "svd_drivers": svd_drivers,
+            "factorization_stats_scope": FACTORIZATION_STATS_SCOPE,
+        },
         "correctness": correctness,
         "hardware_inventory": {
             "torch_version": str(torch.__version__),
@@ -906,6 +959,36 @@ def validate_payload(
         add("automatic_transport_drain_not_enabled")
     if payload.get("distribution_semantics") != "sharded_across_ranks":
         add("artifact_not_sharded_across_ranks")
+    environment = payload.get("environment")
+    if not isinstance(environment, dict):
+        add("missing_environment_record")
+    else:
+        mps_switches = environment.get("mps_switches")
+        if (
+            not isinstance(mps_switches, dict)
+            or not mps_switches
+            or any(
+                not isinstance(key, str)
+                or not isinstance(value, str)
+                or not key.startswith(MPS_ENVIRONMENT_PREFIXES)
+                for key, value in mps_switches.items()
+            )
+        ):
+            add("invalid_mps_environment_switches")
+        elif mps_switches.get("FQ_MPS_AUTO") != "1":
+            add("mps_auto_route_not_pinned")
+        svd_drivers = environment.get("svd_drivers")
+        if (
+            not isinstance(svd_drivers, list)
+            or not svd_drivers
+            or any(
+                not isinstance(driver, str) or driver not in MPS_SVD_DRIVERS
+                for driver in svd_drivers
+            )
+        ):
+            add("invalid_environment_svd_drivers")
+        if environment.get("factorization_stats_scope") != FACTORIZATION_STATS_SCOPE:
+            add("invalid_factorization_stats_scope")
 
     manifest_payload = payload.get("manifest")
     if not isinstance(manifest_payload, dict):
@@ -1260,6 +1343,45 @@ def validate_payload(
             ):
                 if not isinstance(runtime.get(key), str) or not runtime[key]:
                     add("invalid_rank_runtime_inventory")
+            rank_mps_environment = runtime.get("mps_environment")
+            if (
+                not isinstance(rank_mps_environment, dict)
+                or not rank_mps_environment
+                or any(
+                    not isinstance(key, str)
+                    or not isinstance(value, str)
+                    or not key.startswith(MPS_ENVIRONMENT_PREFIXES)
+                    for key, value in rank_mps_environment.items()
+                )
+            ):
+                add("invalid_rank_mps_environment")
+            rank_svd_driver = runtime.get("svd_driver")
+            if (
+                not isinstance(rank_svd_driver, str)
+                or rank_svd_driver not in MPS_SVD_DRIVERS
+            ):
+                add("invalid_rank_svd_driver")
+
+        factorization_stats = row.get("factorization_stats")
+        if not isinstance(factorization_stats, dict):
+            add("missing_rank_factorization_stats")
+        else:
+            if factorization_stats.get("scope") != FACTORIZATION_STATS_SCOPE:
+                add("invalid_factorization_stats_scope")
+            for backend_key in ("gram_eigh", "svd_fallback"):
+                counters = factorization_stats.get(backend_key)
+                if (
+                    not isinstance(counters, dict)
+                    or not counters
+                    or any(
+                        not isinstance(name, str)
+                        or isinstance(value, bool)
+                        or not isinstance(value, int)
+                        or value < 0
+                        for name, value in counters.items()
+                    )
+                ):
+                    add("invalid_rank_factorization_stats")
 
         iteration_accounting = row.get("iteration_accounting")
         if (
@@ -2171,6 +2293,32 @@ def validate_payload(
         if len(runtime_summary.get("python_versions", [])) != 1:
             add("heterogeneous_python_versions")
 
+    runtime_rows = [
+        row.get("runtime") for row in rows if isinstance(row.get("runtime"), dict)
+    ]
+    if len(runtime_rows) == len(rows) and isinstance(environment, dict):
+        first_switches = runtime_rows[0].get("mps_environment")
+        if not all(
+            isinstance(item.get("mps_environment"), dict)
+            and item.get("mps_environment") == first_switches
+            for item in runtime_rows
+        ):
+            add("heterogeneous_mps_environment")
+        expected_switches = (
+            dict(first_switches) if isinstance(first_switches, dict) else {}
+        )
+        if environment.get("mps_switches") != expected_switches:
+            add("environment_mps_switches_mismatch")
+        expected_drivers = sorted(
+            {
+                str(item.get("svd_driver"))
+                for item in runtime_rows
+                if isinstance(item.get("svd_driver"), str)
+            }
+        )
+        if environment.get("svd_drivers") != expected_drivers:
+            add("environment_svd_drivers_mismatch")
+
     if payload.get("validation_blockers") not in (None, []):
         add("artifact_previously_failed_validation")
 
@@ -2229,6 +2377,7 @@ def _transport_session(
 
 
 def run(args: argparse.Namespace) -> int:
+    mps_environment = configure_measured_environment()
     manifest_path = Path(args.manifest)
     manifest, manifest_digest = load_manifest(manifest_path)
     primary = primary_case(manifest)
@@ -2277,6 +2426,13 @@ def run(args: argparse.Namespace) -> int:
     torch.cuda.set_device(local_rank)
     device = torch.device("cuda", local_rank)
     host = socket.gethostname()
+    if rank == 0:
+        print(
+            "[rank 0] phase=measured_environment "
+            f"mps_switches={mps_environment} "
+            f"svd_driver={mps_svd_driver(device)}",
+            flush=True,
+        )
 
     host_table: list[str | None] = [None] * world_size
     dist.all_gather_object(host_table, host)
@@ -2354,6 +2510,8 @@ def run(args: argparse.Namespace) -> int:
                 )
                 for case in (*precision, primary)
             }
+            reset_mps_gram_eigh_stats()
+            reset_mps_svd_fallback_stats()
             last_primary_result, measurements = _measure_primary(
                 ir=irs[primary.name],
                 case=primary,
@@ -2367,6 +2525,11 @@ def run(args: argparse.Namespace) -> int:
                 expected_ipc_peers=expected_ipc_peers,
                 cross_host_neighbors=cross_host_neighbors,
             )
+            factorization_stats = {
+                "scope": FACTORIZATION_STATS_SCOPE,
+                "gram_eigh": mps_gram_eigh_stats(),
+                "svd_fallback": mps_svd_fallback_stats(),
+            }
             primary_candidate = _cpu_candidate(last_primary_result, rank=rank)
             del last_primary_result
             torch.cuda.synchronize(device)
@@ -2422,7 +2585,10 @@ def run(args: argparse.Namespace) -> int:
                 "torch_cuda_version": str(torch.version.cuda),
                 "python_version": platform.python_version(),
                 "platform": platform.platform(),
+                "mps_environment": dict(mps_environment),
+                "svd_driver": mps_svd_driver(device),
             },
+            "factorization_stats": factorization_stats,
             "gate_digests_sha256": gate_digests,
             "host_samples_seconds": measurements["host_samples_seconds"],
             "device_samples_seconds": measurements["device_samples_seconds"],
