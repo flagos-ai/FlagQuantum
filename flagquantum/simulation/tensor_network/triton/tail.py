@@ -116,24 +116,25 @@ def _suffix_layers(size: int) -> tuple[SuffixLayer, ...]:
         count=total,
     )
     axes = np.arange(size, dtype=np.uint32)
+    powers = np.left_shift(np.uint32(1), axes)
     layers: list[SuffixLayer] = []
     for count in range(2, size + 1):
         parents = np.flatnonzero(cardinality == count).astype(np.uint32)
         dense_full = (1 << count) - 1
-        dense_left = []
-        first = (dense_full - 1) & dense_full
         half = dense_full >> 1
-        while first > half:
-            dense_left.append(first)
-            first = (first - 1) & dense_full
-        dense = np.asarray(dense_left, dtype=np.uint32)
-        _, columns = np.nonzero((parents[:, None] >> axes) & 1)
-        positions = columns.reshape(-1, count).astype(np.uint32)
-        expanded = np.zeros((parents.size, dense.size), dtype=np.uint32)
-        for axis in range(count):
-            flags = (dense >> axis) & 1
-            expanded |= flags[None, :] << positions[:, axis][:, None]
-        left = expanded.reshape(-1)
+        # Every retained split contains the highest relative bit and excludes
+        # the full set, so the canonical order is a simple descending range.
+        dense = np.arange(dense_full - 1, half, -1, dtype=np.uint32)
+        if count == size:
+            left = dense
+        else:
+            _, columns = np.nonzero((parents[:, None] >> axes) & 1)
+            positions = columns.reshape(-1, count).astype(np.uint32)
+            relative_axes = np.arange(count, dtype=np.uint32)
+            flags = ((dense[:, None] >> relative_axes) & 1).astype(np.uint32)
+            # Parent positions are distinct powers of two, so adding selected
+            # powers is an exact bit scatter without carry.
+            left = (flags @ powers[positions].T).T.reshape(-1)
         parent = np.repeat(parents, dense.size)
         right = parent ^ left
         offsets = np.arange(0, left.size, dense.size, dtype=np.int64)
@@ -418,24 +419,43 @@ def _candidate_pruned(
     peak_limit: int,
     baseline_score: int,
     best_score: int,
+    random_streams: dict[int, tuple[list[float], Random]] | None = None,
 ) -> tuple[Path | None, int, int, int]:
     """Return a candidate only while its monotone lower bound can still win."""
-    rng = Random(seed)
-    rng_random = rng.random
+    if random_streams is None:
+        random_streams = {}
+    stream = random_streams.get(seed)
+    if stream is None:
+        stream = random_streams[seed] = ([], Random(seed))
+    draws, rng = stream
+    draw = iter(draws).__next__
+    position = 0
     active = list(range(len(live)))
+    active_bits = (1 << len(live)) - 1
     masks = live.copy()
     sizes = window_sizes.copy()
-    edges = initial_edges.copy()
+    edges = list(initial_edges)
     pairs: list[tuple[int, int]] = []
     work = writes = high = 0
-    while len(active) > 1:
+    remaining = len(active)
+    next_node = remaining
+    bit_count = int.bit_count
+    while remaining > 1:
         best = float("inf")
         if edges:
+            required = position + len(edges)
+            if required > len(draws):
+                extra = required - len(draws)
+                # Every candidate applies the same 1.5 factor. Caching the
+                # scaled draw preserves the exact binary64 product and value
+                # order while avoiding repeated Random calls and multiplies.
+                draws.extend(1.5 * rng.random() for _ in range(extra))
             for j, i, base in edges:
-                score = base + 1.5 * rng_random()
+                score = base + draw()
                 if score < best:
                     best = score
                     lo, hi = j, i
+            position = required
             edges = [
                 edge
                 for edge in edges
@@ -443,19 +463,25 @@ def _candidate_pruned(
             ]
         else:
             lo, hi = sorted(sorted(active, key=sizes.__getitem__)[:2])
-        pairs.append((active.index(lo), active.index(hi)))
-        active.remove(hi)
-        active.remove(lo)
+        # New node ids are monotone, so the active list stays sorted and a
+        # prefix popcount gives each node's position without list scans.
+        lo_position = bit_count(active_bits & ((1 << lo) - 1))
+        hi_position = bit_count(active_bits & ((1 << hi) - 1))
+        pairs.append((lo_position, hi_position))
+        del active[hi_position]
+        del active[lo_position]
+        active_bits ^= (1 << lo) | (1 << hi)
         mask_lo = masks[lo]
         mask_hi = masks[hi]
         merged = mask_lo ^ mask_hi
         masks.append(merged)
-        size = merged.bit_count()
+        size = bit_count(merged)
         sizes.append(size)
         output_elements = 1 << size
-        work += 1 << (mask_lo | mask_hi).bit_count()
+        work += 1 << bit_count(mask_lo | mask_hi)
         writes += output_elements
-        high = max(high, output_elements)
+        if output_elements > high:
+            high = output_elements
         if (
             high > peak_limit
             or writes > writes_limit
@@ -464,16 +490,20 @@ def _candidate_pruned(
             >= best_score
         ):
             return None, work, writes, high
-        new_node = len(masks) - 1
-        new_size = sizes[new_node]
+        new_size = size
         for j in active:
-            common = (merged & masks[j]).bit_count()
+            common = bit_count(merged & masks[j])
             if common:
                 other_size = sizes[j]
-                width = new_size + other_size - 2 * common
-                edge_score = width - bonus * common - bias * max(new_size, other_size)
-                edges.append((j, new_node, edge_score))
-        active.append(new_node)
+                largest = new_size if new_size >= other_size else other_size
+                edge_score = (
+                    new_size + other_size - 2 * common - bonus * common - bias * largest
+                )
+                edges.append((j, next_node, edge_score))
+        active.append(next_node)
+        active_bits |= 1 << next_node
+        next_node += 1
+        remaining -= 1
     return tuple(pairs), work, writes, high
 
 
@@ -484,8 +514,15 @@ def _multistart(masks: list[int], baseline: Path) -> Path:
         return baseline
     # Two real components per intermediate. Keep the existing capture
     # estimate and peak as hard ceilings. This score is a ranking heuristic.
-    original = best = products + 2 * writes
+    original = products + 2 * writes
+    admission_limit = 9 * original // 10
+    # Candidates at or above this bound cannot satisfy the 10% admission rule
+    # below. Starting from the admission bound keeps the same monotone prune
+    # for candidates that can still win, while skipping trials that can only
+    # lower ``best`` above the final acceptance threshold.
+    best = admission_limit + 1
     result = baseline
+    random_streams: dict[int, tuple[list[float], Random]] = {}
     for count in (22, 28, 36):
         cut = len(masks) - count
         if cut < 0:
@@ -511,6 +548,7 @@ def _multistart(masks: list[int], baseline: Path) -> Path:
                         peak_limit=peak,
                         baseline_score=original,
                         best_score=best,
+                        random_streams=random_streams,
                     )
                     if candidate is None:
                         continue
@@ -518,4 +556,4 @@ def _multistart(masks: list[int], baseline: Path) -> Path:
                     if score < best:
                         best = score
                         result = baseline[:cut] + candidate
-    return result if 10 * best <= 9 * original else baseline
+    return result if best <= admission_limit else baseline
