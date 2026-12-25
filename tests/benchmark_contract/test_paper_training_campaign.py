@@ -13,6 +13,10 @@ from benchmarks import paper_training_campaign as campaign  # noqa: E402
 pytestmark = [pytest.mark.benchmark_contract]
 
 
+def test_default_campaign_is_pytorch_first() -> None:
+    assert campaign.DEFAULT_ENGINES == ("flagquantum_torch", "cudaq")
+
+
 def test_reference_gradient_matches_central_difference() -> None:
     parameters = campaign.initial_parameters(3, 1, 29).astype(np.float64)
     _, gradient = campaign.reference_value_and_grad(3, 1, parameters)
@@ -118,8 +122,40 @@ def test_protocol_records_engine_specific_precision() -> None:
         learning_rate=0.05,
         seeds=(11, 29, 47),
         target_gap_fraction=0.1,
+        precision_profile="fp32",
     )
     precision = workload["precision"]
     assert precision["flagquantum_parameters"] == "float32"
+    assert precision["flagquantum_simulator"] == "complex64"
     assert precision["jax_native_parameters"] == "float32"
+    assert precision["jax_native_simulator"] == "complex64"
     assert precision["cudaq_parameters"] == "float64_python_abi"
+    assert precision["cudaq_target"] == "nvidia"
+    assert precision["cudaq_target_option"] == "fp32"
+    assert precision["cudaq_simulator"] == "complex64"
+
+
+def test_protocol_records_matched_double_precision() -> None:
+    workload = campaign.workload_spec(
+        wires=(8, 12),
+        layers=2,
+        steps=80,
+        learning_rate=0.05,
+        seeds=(11, 29, 47),
+        target_gap_fraction=0.1,
+        precision_profile="fp64",
+    )
+    precision = workload["precision"]
+    assert precision == {
+        "precision_profile": "fp64",
+        "real_dtype": "float64",
+        "complex_dtype": "complex128",
+        "flagquantum_parameters": "float64",
+        "flagquantum_simulator": "complex128",
+        "jax_native_parameters": "float64",
+        "jax_native_simulator": "complex128",
+        "cudaq_parameters": "float64_python_abi",
+        "cudaq_target": "nvidia",
+        "cudaq_target_option": "fp64",
+        "cudaq_simulator": "complex128",
+    }

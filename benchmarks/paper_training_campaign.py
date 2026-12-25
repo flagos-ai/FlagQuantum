@@ -12,12 +12,13 @@ Engines
 -------
 ``flagquantum_torch``
     PyTorch-first native state-vector path with autograd differentiation.
-``flagquantum_jax``
-    PyTorch-first interface over a fused JAX state-vector kernel.
-``jax_native``
-    Hand-written JAX kernel, fully jitted including the Adam update.
 ``cudaq``
     CUDA-Q 0.17 native kernel with ParameterShift gradients.
+
+Optional engines
+----------------
+``flagquantum_jax`` and ``jax_native`` remain available through explicit
+``--engines`` selection; the default campaign is PyTorch-first.
 
 Repro commands
 --------------
@@ -28,7 +29,10 @@ Quick smoke:
 Full paper campaign on one A800:
 
     python benchmarks/paper_training_campaign.py \
+        --precision-profile fp32 \
         --output artifacts/benchmarks/paper_training_campaign_a800_20261225
+
+The paired double-precision campaign uses ``--precision-profile fp64``.
 """
 
 from __future__ import annotations
@@ -46,9 +50,10 @@ import time
 from pathlib import Path
 from typing import Any
 
-SCHEMA = "flagquantum.paper.training_campaign.v1"
-WORKER_SCHEMA = "flagquantum.paper.training_case.v1"
-DEFAULT_ENGINES = ("flagquantum_torch", "flagquantum_jax", "jax_native", "cudaq")
+SCHEMA = "flagquantum.paper.training_campaign.v2"
+WORKER_SCHEMA = "flagquantum.paper.training_case.v2"
+DEFAULT_ENGINES = ("flagquantum_torch", "cudaq")
+PRECISION_PROFILES = ("fp32", "fp64")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -58,6 +63,39 @@ if str(REPO_ROOT) not in sys.path:
 # ---------------------------------------------------------------------------
 # Frozen workload definition
 # ---------------------------------------------------------------------------
+
+
+def precision_config(profile: str) -> dict[str, str]:
+    """Return the matched arithmetic definition for one precision profile."""
+    if profile == "fp32":
+        return {
+            "precision_profile": "fp32",
+            "real_dtype": "float32",
+            "complex_dtype": "complex64",
+            "flagquantum_parameters": "float32",
+            "flagquantum_simulator": "complex64",
+            "jax_native_parameters": "float32",
+            "jax_native_simulator": "complex64",
+            "cudaq_parameters": "float64_python_abi",
+            "cudaq_target": "nvidia",
+            "cudaq_target_option": "fp32",
+            "cudaq_simulator": "complex64",
+        }
+    if profile == "fp64":
+        return {
+            "precision_profile": "fp64",
+            "real_dtype": "float64",
+            "complex_dtype": "complex128",
+            "flagquantum_parameters": "float64",
+            "flagquantum_simulator": "complex128",
+            "jax_native_parameters": "float64",
+            "jax_native_simulator": "complex128",
+            "cudaq_parameters": "float64_python_abi",
+            "cudaq_target": "nvidia",
+            "cudaq_target_option": "fp64",
+            "cudaq_simulator": "complex128",
+        }
+    raise ValueError(f"unsupported precision profile: {profile!r}")
 
 
 def ising_terms(n_wires: int) -> list[tuple[float, str, tuple[int, ...]]]:
@@ -78,7 +116,9 @@ def workload_spec(
     learning_rate: float,
     seeds: tuple[int, ...],
     target_gap_fraction: float,
+    precision_profile: str = "fp32",
 ) -> dict[str, Any]:
+    precision = precision_config(precision_profile)
     return {
         "name": "tfim_hea_statevector_training",
         "task": "variational_ground_state",
@@ -102,14 +142,7 @@ def workload_spec(
             "betas": [0.9, 0.999],
             "epsilon": 1e-8,
         },
-        "precision": {
-            "flagquantum_simulator": "complex64",
-            "flagquantum_parameters": "float32",
-            "jax_native_simulator": "complex64",
-            "jax_native_parameters": "float32",
-            "cudaq_parameters": "float64_python_abi",
-            "cudaq_simulator": "library_controlled_cudaq_simulator",
-        },
+        "precision": precision,
         "initialization": {
             "base": "linspace(-0.37, 0.41)",
             "noise_std": 0.05,
@@ -270,11 +303,24 @@ def _flagquantum_hamiltonian(n_wires: int) -> Any:
     )
 
 
-def _flagquantum_circuit(values: Any) -> Any:
+def _flagquantum_circuit(
+    values: Any, *, simulator_precision: str | None = None
+) -> Any:
     import flagquantum as fq
 
     layers, n_wires, _ = values.shape
-    circuit = fq.Circuit(int(n_wires), device=str(values.device))
+    dtype = None
+    if simulator_precision is not None:
+        import torch
+
+        dtype = getattr(torch, simulator_precision)
+    elif hasattr(values, "dtype"):
+        dtype = values.dtype
+    circuit = fq.Circuit(
+        int(n_wires),
+        device=str(values.device),
+        dtype=dtype,
+    )
     for layer in range(int(layers)):
         for wire in range(int(n_wires)):
             circuit.rx(wire, theta=values[layer, wire, 0])
@@ -312,15 +358,19 @@ def _train_torch_engine(
     seed: int,
     device_name: str,
     initial: Any,
+    precision_profile: str,
 ) -> dict[str, Any]:
     import torch
 
     import flagquantum as fq
 
+    precision = precision_config(precision_profile)
+    real_dtype = getattr(torch, precision["real_dtype"])
+    simulator_precision = precision["complex_dtype"]
     device = torch.device(device_name)
-    parameters = torch.tensor(
-        initial, dtype=torch.float32, device=device
-    ).requires_grad_(True)
+    parameters = torch.tensor(initial, dtype=real_dtype, device=device).requires_grad_(
+        True
+    )
     hamiltonian = _flagquantum_hamiltonian(n_wires)
     if engine == "flagquantum_torch":
         kernel = None
@@ -333,7 +383,9 @@ def _train_torch_engine(
             )
         start = time.perf_counter()
         kernel = compiled(
-            _flagquantum_circuit,
+            lambda values: _flagquantum_circuit(
+                values, simulator_precision=simulator_precision
+            ),
             parameters.detach(),
             backend="jax",
             interface="torch",
@@ -341,7 +393,7 @@ def _train_torch_engine(
             n_qubits=n_wires,
             hamiltonian=hamiltonian,
             jit=True,
-            compute_dtype="complex64",
+            compute_dtype=simulator_precision,
         )
         compile_seconds = time.perf_counter() - start
 
@@ -350,7 +402,11 @@ def _train_torch_engine(
     def loss_fn() -> Any:
         if kernel is not None:
             return kernel(parameters).sum()
-        return hamiltonian.expectation(_flagquantum_circuit(parameters)).sum()
+        return hamiltonian.expectation(
+            _flagquantum_circuit(
+                parameters, simulator_precision=simulator_precision
+            )
+        ).sum()
 
     # One untimed dummy forward/backward triggers lazy compilation and
     # allocator setup without changing the measured parameter trajectory.
@@ -359,7 +415,11 @@ def _train_torch_engine(
     if kernel is not None:
         dummy_loss = kernel(dummy).sum()
     else:
-        dummy_loss = hamiltonian.expectation(_flagquantum_circuit(dummy)).sum()
+        dummy_loss = hamiltonian.expectation(
+            _flagquantum_circuit(
+                dummy, simulator_precision=simulator_precision
+            )
+        ).sum()
     dummy_loss.backward()
     if device.type == "cuda":
         torch.cuda.synchronize(device)
@@ -417,8 +477,9 @@ def _train_torch_engine(
             if engine == "flagquantum_torch"
             else "torch_cuda_allocator_only_xla_pool_excluded"
         ),
-        "parameter_dtype": "float32",
-        "simulator_precision": "complex64",
+        "parameter_dtype": precision["flagquantum_parameters"],
+        "simulator_precision": simulator_precision,
+        "precision_profile": precision_profile,
         "device": str(device),
     }
     return result
@@ -431,18 +492,29 @@ def _train_jax_native(
     steps: int,
     learning_rate: float,
     initial: Any,
+    precision_profile: str,
 ) -> dict[str, Any]:
     import jax
     import jax.numpy as jnp
     import numpy as np
 
-    jax.config.update("jax_enable_x64", False)
+    precision = precision_config(precision_profile)
+    use_float64 = precision["real_dtype"] == "float64"
+    jax.config.update("jax_enable_x64", use_float64)
     jax.config.update("jax_default_matmul_precision", "highest")
+    real_dtype = jnp.float64 if use_float64 else jnp.float32
+    complex_dtype = jnp.complex128 if use_float64 else jnp.complex64
+    numpy_real_dtype = np.float64 if use_float64 else np.float32
 
     size = 2**n_wires
     index = np.arange(size, dtype=np.int32)
     bits = [
-        1.0 - 2.0 * ((index >> (n_wires - 1 - wire)) & 1).astype(np.float32)
+        jnp.asarray(
+            1.0
+            - 2.0
+            * ((index >> (n_wires - 1 - wire)) & 1).astype(numpy_real_dtype),
+            dtype=real_dtype,
+        )
         for wire in range(n_wires)
     ]
     flips = [
@@ -457,9 +529,9 @@ def _train_jax_native(
         return jnp.moveaxis(tensor, 0, wire)
 
     def ansatz(values: Any) -> Any:
-        state = (
-            jnp.zeros((2,) * n_wires, dtype=jnp.complex64).at[(0,) * n_wires].set(1.0)
-        )
+        state = jnp.zeros((2,) * n_wires, dtype=complex_dtype).at[
+            (0,) * n_wires
+        ].set(1.0)
         for layer in range(layers):
             for wire in range(n_wires):
                 half_rx = 0.5 * values[layer, wire, 0]
@@ -467,18 +539,21 @@ def _train_jax_native(
                 half_rz = 0.5 * values[layer, wire, 2]
                 c_rx, s_rx = jnp.cos(half_rx), jnp.sin(half_rx)
                 rx = jnp.array(
-                    [[c_rx, -1j * s_rx], [-1j * s_rx, c_rx]], dtype=jnp.complex64
+                    [[c_rx, -1j * s_rx], [-1j * s_rx, c_rx]],
+                    dtype=complex_dtype,
                 )
                 state = apply_single(state, wire, rx)
                 c_ry, s_ry = jnp.cos(half_ry), jnp.sin(half_ry)
-                ry = jnp.array([[c_ry, -s_ry], [s_ry, c_ry]], dtype=jnp.complex64)
+                ry = jnp.array(
+                    [[c_ry, -s_ry], [s_ry, c_ry]], dtype=complex_dtype
+                )
                 state = apply_single(state, wire, ry)
                 rz = jnp.array(
                     [
                         [jnp.exp(-1j * half_rz), 0.0],
                         [0.0, jnp.exp(1j * half_rz)],
                     ],
-                    dtype=jnp.complex64,
+                    dtype=complex_dtype,
                 )
                 state = apply_single(state, wire, rz)
             for wire in range(n_wires - 1):
@@ -497,22 +572,23 @@ def _train_jax_native(
     def loss_value(values: Any) -> Any:
         state = ansatz(values)
         probability = jnp.real(state * jnp.conj(state))
-        total = jnp.float32(0.0)
+        total = jnp.zeros((), dtype=real_dtype)
         for coefficient, pauli, wires in terms:
+            term_coefficient = jnp.asarray(coefficient, dtype=real_dtype)
             if pauli == "Z":
-                total = total + coefficient * jnp.dot(
-                    probability, jnp.asarray(bits[wires[0]])
+                total = total + term_coefficient * jnp.dot(
+                    probability, bits[wires[0]]
                 )
             elif pauli == "ZZ":
-                sign = jnp.asarray(bits[wires[0]]) * jnp.asarray(bits[wires[1]])
-                total = total + coefficient * jnp.dot(probability, sign)
+                sign = bits[wires[0]] * bits[wires[1]]
+                total = total + term_coefficient * jnp.dot(probability, sign)
             elif pauli == "X":
-                total = total + coefficient * jnp.real(
+                total = total + term_coefficient * jnp.real(
                     jnp.vdot(state, state[flips[wires[0]]])
                 )
         return total
 
-    adam_m = jnp.zeros_like(jnp.asarray(initial, dtype=jnp.float32))
+    adam_m = jnp.zeros_like(jnp.asarray(initial, dtype=real_dtype))
     adam_v = jnp.zeros_like(adam_m)
     beta1, beta2, epsilon = 0.9, 0.999, 1e-8
 
@@ -528,7 +604,7 @@ def _train_jax_native(
         )
         return values, m, v, loss, gradient
 
-    values = jnp.asarray(initial, dtype=jnp.float32)
+    values = jnp.asarray(initial, dtype=real_dtype)
     losses: list[float] = []
     cumulative: list[float] = []
     step_seconds: list[float] = []
@@ -544,7 +620,7 @@ def _train_jax_native(
         values,
         adam_m,
         adam_v,
-        jnp.asarray(1.0, dtype=jnp.float32),
+        jnp.asarray(1.0, dtype=real_dtype),
     )
     jax.block_until_ready(warm_loss)
     warmup_seconds = time.perf_counter() - warmup_started
@@ -552,7 +628,7 @@ def _train_jax_native(
 
     for step in range(1, steps + 1):
         start = time.perf_counter()
-        step_index = jnp.asarray(float(step), dtype=jnp.float32)
+        step_index = jnp.asarray(float(step), dtype=real_dtype)
         values, adam_m, adam_v, loss, gradient = train_step(
             values, adam_m, adam_v, step_index
         )
@@ -561,7 +637,9 @@ def _train_jax_native(
         if step == 1:
             initial_value = float(loss)
             initial_gradient = (
-                np.asarray(gradient, dtype=np.float32).reshape(-1).tolist()
+                np.asarray(gradient, dtype=numpy_real_dtype)
+                .reshape(-1)
+                .tolist()
             )
         cumulative_elapsed += elapsed
         losses.append(float(loss))
@@ -583,8 +661,10 @@ def _train_jax_native(
         "initialization_seconds_outside_steps": warmup_seconds,
         "peak_device_allocated_bytes": None,
         "memory_metric_scope": "not_recorded_jax_allocator",
-        "parameter_dtype": "float32",
-        "simulator_precision": "complex64",
+        "parameter_dtype": precision["jax_native_parameters"],
+        "simulator_precision": precision["jax_native_simulator"],
+        "precision_profile": precision_profile,
+        "jax_enable_x64": use_float64,
         "device": str(jax.devices()[0]),
     }
 
@@ -596,6 +676,7 @@ def _train_cudaq_engine(
     steps: int,
     learning_rate: float,
     initial: Any,
+    precision_profile: str,
 ) -> dict[str, Any]:
     import cudaq
     import numpy as np
@@ -609,7 +690,14 @@ def _train_cudaq_engine(
         _cudaq_spin_hamiltonian,
     )
 
-    _cudaq_set_target(cudaq, "nvidia")
+    precision = precision_config(precision_profile)
+    cudaq_target = precision["cudaq_target"]
+    cudaq_target_option = precision["cudaq_target_option"]
+    _cudaq_set_target(
+        cudaq,
+        cudaq_target,
+        option=cudaq_target_option,
+    )
     setup_start = time.perf_counter()
     kernel = _build_cudaq_kernel(cudaq, n_wires, layers)
     hamiltonian = _cudaq_spin_hamiltonian(cudaq, n_wires, "ising")
@@ -677,8 +765,11 @@ def _train_cudaq_engine(
         "initialization_seconds_outside_steps": setup_seconds + warmup_seconds,
         "peak_device_allocated_bytes": None,
         "memory_metric_scope": "not_recorded_cudaq_allocator",
-        "parameter_dtype": "float64_python_abi",
-        "simulator_precision": "library_controlled_cudaq_simulator",
+        "parameter_dtype": precision["cudaq_parameters"],
+        "simulator_precision": precision["cudaq_simulator"],
+        "precision_profile": precision_profile,
+        "cudaq_target": cudaq_target,
+        "cudaq_target_option": cudaq_target_option,
         "device": "cudaq:nvidia",
         "cudaq_version": importlib.metadata.version("cudaq"),
     }
@@ -699,6 +790,7 @@ def run_worker(args: argparse.Namespace) -> int:
             seed=args.seed,
             device_name=args.device,
             initial=initial,
+            precision_profile=args.precision_profile,
         )
     elif args.engine == "jax_native":
         payload = _train_jax_native(
@@ -707,6 +799,7 @@ def run_worker(args: argparse.Namespace) -> int:
             steps=args.steps,
             learning_rate=args.learning_rate,
             initial=initial,
+            precision_profile=args.precision_profile,
         )
     elif args.engine == "cudaq":
         payload = _train_cudaq_engine(
@@ -715,6 +808,7 @@ def run_worker(args: argparse.Namespace) -> int:
             steps=args.steps,
             learning_rate=args.learning_rate,
             initial=initial,
+            precision_profile=args.precision_profile,
         )
     else:
         raise ValueError(args.engine)
@@ -727,12 +821,19 @@ def run_worker(args: argparse.Namespace) -> int:
             "steps": args.steps,
             "seed": args.seed,
             "learning_rate": args.learning_rate,
+            "precision_profile": args.precision_profile,
             "initial_parameters": np.asarray(initial, dtype=np.float64)
             .reshape(-1)
             .tolist(),
             "worker_wall_seconds": time.perf_counter() - started,
         }
     )
+    if args.engine in ("flagquantum_torch", "flagquantum_jax"):
+        import flagquantum
+
+        payload["flagquantum_module_path"] = str(
+            Path(flagquantum.__file__).resolve()
+        )
     destination = Path(args.result)
     destination.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return 0
@@ -764,6 +865,8 @@ def _runtime_metadata(device: str) -> dict[str, Any]:
         "python": sys.version.split()[0],
         "torch": torch.__version__,
         "flagquantum": getattr(flagquantum, "__version__", None),
+        "flagquantum_module_path": str(Path(flagquantum.__file__).resolve()),
+        "repository_root": str(REPO_ROOT),
         "jax": _package_version("jax"),
         "cudaq": _package_version("cudaq"),
         "numpy": _package_version("numpy"),
@@ -774,11 +877,11 @@ def _runtime_metadata(device: str) -> dict[str, Any]:
     }
 
 
-def _source_metadata() -> dict[str, Any]:
-    commit = None
+def _source_metadata(attested_commit: str | None = None) -> dict[str, Any]:
+    git_commit = None
     dirty = None
     try:
-        commit = subprocess.run(
+        git_commit = subprocess.run(
             ["git", "rev-parse", "HEAD"],
             cwd=REPO_ROOT,
             capture_output=True,
@@ -797,7 +900,24 @@ def _source_metadata() -> dict[str, Any]:
         dirty = bool(status.strip())
     except (OSError, subprocess.SubprocessError):
         pass
-    return {"commit": commit, "source_dirty": dirty}
+    if attested_commit is not None and git_commit not in (None, attested_commit):
+        raise ValueError(
+            f"attested commit {attested_commit} does not match git HEAD {git_commit}"
+        )
+    commit = attested_commit or git_commit
+    return {
+        "commit": commit,
+        "source_dirty": dirty,
+        "git_head": git_commit,
+        "source_commit_attestation": "cli_argument"
+        if attested_commit is not None
+        else "git_rev_parse",
+        "source_commit_verified_against_git": (
+            bool(git_commit == attested_commit)
+            if attested_commit is not None and git_commit is not None
+            else None
+        ),
+    }
 
 
 def _case_name(engine: str, n_wires: int, seed: int) -> str:
@@ -902,9 +1022,10 @@ def run_campaign(args: argparse.Namespace) -> int:
         learning_rate=args.learning_rate,
         seeds=seeds,
         target_gap_fraction=args.target_gap_fraction,
+        precision_profile=args.precision_profile,
     )
     runtime = _runtime_metadata(args.device)
-    source = _source_metadata()
+    source = _source_metadata(args.source_commit)
     references: dict[tuple[int, int], dict[str, Any]] = {}
     ground_energies = {n: exact_ground_energy(n) for n in wires}
 
@@ -953,6 +1074,8 @@ def run_campaign(args: argparse.Namespace) -> int:
                     str(seed),
                     "--device",
                     args.device,
+                    "--precision-profile",
+                    args.precision_profile,
                     "--result",
                     str(result_path),
                 ]
@@ -1082,7 +1205,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--result", type=Path, help=argparse.SUPPRESS)
-    parser.add_argument("--engine", default="flagquantum_jax")
+    parser.add_argument("--engine", default="flagquantum_torch")
     parser.add_argument("--engines", nargs="+", default=list(DEFAULT_ENGINES))
     parser.add_argument("--wires", default="8,12")
     parser.add_argument("--layers", type=int, default=2)
@@ -1094,6 +1217,15 @@ def main() -> int:
     parser.add_argument("--gradient-atol", type=float, default=1e-3)
     parser.add_argument("--case-timeout-seconds", type=float, default=1200.0)
     parser.add_argument("--device", default="cuda")
+    parser.add_argument(
+        "--precision-profile",
+        choices=PRECISION_PROFILES,
+        default="fp32",
+    )
+    parser.add_argument(
+        "--source-commit",
+        help="Exact commit SHA extracted for measurement; recorded in provenance",
+    )
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--n-wires", type=int, default=8)
     parser.add_argument("--seed", type=int, default=11)

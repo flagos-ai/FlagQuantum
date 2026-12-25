@@ -223,11 +223,19 @@ def _max_abs_diff(left: torch.Tensor, right: torch.Tensor) -> float:
     )
 
 
-def _cudaq_set_target(cudaq: Any, target: str | None) -> None:
+def _cudaq_set_target(
+    cudaq: Any,
+    target: str | None,
+    *,
+    option: str | None = None,
+) -> None:
     if not target:
         return
     if hasattr(cudaq, "set_target"):
-        cudaq.set_target(str(target))
+        if option is None:
+            cudaq.set_target(str(target))
+        else:
+            cudaq.set_target(str(target), option=str(option))
 
 
 def _cudaq_flat_params(params: torch.Tensor) -> list[float]:
