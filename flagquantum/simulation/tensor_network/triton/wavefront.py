@@ -13,13 +13,11 @@ from .plan_builder import (
     GATE_PAIR_MIN_ELEMENTS as _GATE_PAIR_MIN_ELEMENTS,
 )
 from .plan_builder import (
-    GATE_PAIR_TILE as _GATE_PAIR_TILE,
-)
-from .plan_builder import (
     FusedPairPlan,
     PairStepMeta,
     build_fused_pair_plan,
     gate_pair_configuration,
+    gate_pair_launch_configuration,
 )
 from .stride_layout import _OutputLayout, _pack_stride_layout
 
@@ -408,8 +406,8 @@ def _build_wavefront_plan(
                 step += 1
                 continue
 
-            packed_n2, group = _gate_pair_configuration(fused_plan, dtype)
-            if group == 0:
+            launch = gate_pair_launch_configuration(fused_plan, dtype)
+            if launch.group == 0:
                 step += 1
                 continue
 
@@ -421,10 +419,10 @@ def _build_wavefront_plan(
                 gate2=gate2_node,
                 out=second_out,
                 plan=fused_plan,
-                packed_n2=packed_n2,
-                group=group,
-                tile=_GATE_PAIR_TILE,
-                warps=1,
+                packed_n2=launch.packed_n2,
+                group=launch.group,
+                tile=launch.tile,
+                warps=launch.warps,
             )
             skipped_steps.add(first_step)
             step += 2

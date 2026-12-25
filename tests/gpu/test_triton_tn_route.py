@@ -1681,7 +1681,7 @@ def test_wavefront_fused_pair_replay_matches_torch_and_graph(dtype) -> None:
 
     from flagquantum.simulation.tensor_network.triton import execution as tn
     from flagquantum.simulation.tensor_network.triton.plan_builder import (
-        gate_pair_configuration,
+        gate_pair_launch_configuration,
     )
 
     network = _random_matching_network(16, 4, dtype)
@@ -1696,7 +1696,13 @@ def test_wavefront_fused_pair_replay_matches_torch_and_graph(dtype) -> None:
     ]
     assert len(fused) == plan.fused_pairs
     for op in fused:
-        assert (op.packed_n2, op.group) == gate_pair_configuration(op.plan, dtype)
+        launch = gate_pair_launch_configuration(op.plan, dtype)
+        assert (op.packed_n2, op.group, op.tile, op.warps) == (
+            launch.packed_n2,
+            launch.group,
+            launch.tile,
+            launch.warps,
+        )
         assert op.group > 0
     peak_slack = max(512, plan.original_peak_elements // 2048)
     assert plan.peak_elements <= plan.original_peak_elements + peak_slack

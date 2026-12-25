@@ -66,10 +66,10 @@ from .wavefront import (
     _WaveSingle,
 )
 from .wavefront import (
-    _cached_batch_addresses as _cached_batch_addresses,
+    _MAX_BATCH_ADDRESS_TABLES as _MAX_BATCH_ADDRESS_TABLES,
 )
 from .wavefront import (
-    _MAX_BATCH_ADDRESS_TABLES as _MAX_BATCH_ADDRESS_TABLES,
+    _cached_batch_addresses as _cached_batch_addresses,
 )
 from .wavefront import (
     _gate_pair_configuration as _gate_pair_configuration,

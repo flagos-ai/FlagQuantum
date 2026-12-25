@@ -159,6 +159,59 @@ def test_gate_pair_configuration_tracks_output_stride_layout() -> None:
     assert tn._gate_pair_configuration(n1_four, torch.complex128) == (True, 1)
 
 
+def test_fp64_k8_launch_configuration_tracks_output_stride_order() -> None:
+    from types import SimpleNamespace
+
+    from flagquantum.simulation.tensor_network.triton.plan_builder import (
+        GatePairLaunchConfiguration,
+        gate_pair_launch_configuration,
+    )
+
+    common = {
+        "c1": 4,
+        "c2": 4,
+        "n1": 4,
+        "n2": 4,
+    }
+    n1_fast = SimpleNamespace(
+        **common,
+        output_n1=((0, 1), (1, 2)),
+        output_n2=((0, 8), (1, 16)),
+        output_outer=((0, 4),),
+    )
+    outer_fast = SimpleNamespace(
+        **common,
+        output_n1=((0, 4), (1, 8)),
+        output_n2=((0, 16), (1, 32)),
+        output_outer=((0, 1),),
+    )
+    packed = SimpleNamespace(
+        **common,
+        output_n1=((0, 8), (1, 16)),
+        output_n2=((0, 1), (1, 2)),
+        output_outer=((0, 4),),
+    )
+    other_shape = SimpleNamespace(
+        **{**common, "c1": 2},
+        output_n1=((0, 1), (1, 2)),
+        output_n2=((0, 8), (1, 16)),
+        output_outer=((0, 4),),
+    )
+
+    assert gate_pair_launch_configuration(
+        n1_fast, torch.complex128
+    ) == GatePairLaunchConfiguration(False, 2, 32, 1)
+    assert gate_pair_launch_configuration(
+        outer_fast, torch.complex128
+    ) == GatePairLaunchConfiguration(False, 4, 128, 4)
+    assert gate_pair_launch_configuration(
+        packed, torch.complex128
+    ) == GatePairLaunchConfiguration(True, 1, 32, 1)
+    assert gate_pair_launch_configuration(
+        other_shape, torch.complex128
+    ) == GatePairLaunchConfiguration(False, 1, 32, 1)
+
+
 def test_fusion_order_maximizes_matching_and_keeps_pairs_consecutive() -> None:
     from flagquantum.simulation.tensor_network.triton.fusion_order import (
         FusionEdge,

@@ -34,7 +34,17 @@ class FusedPairPlan:
     output_outer: tuple[tuple[int, int], ...]
 
 
-def fused_pair_prefers_packed_n2(plan: FusedPairPlan) -> bool:
+@dataclass(frozen=True)
+class GatePairLaunchConfiguration:
+    """Kernel launch geometry selected for one fused gate pair."""
+
+    packed_n2: bool
+    group: int
+    tile: int
+    warps: int
+
+
+def fused_pair_prefers_packed_n2(plan: object) -> bool:
     """Choose packed stores when ``n2`` is not the fastest output dimension."""
     n2 = tuple(plan.output_n2)
     other = tuple(plan.output_n1) + tuple(plan.output_outer)
@@ -72,6 +82,30 @@ def gate_pair_configuration(
         if GATE_PAIR_TILE % (plan.n1 // candidate_group) == 0:
             return packed_n2, candidate_group
     return packed_n2, 0
+
+
+def gate_pair_launch_configuration(
+    plan: object, dtype: torch.dtype | None
+) -> GatePairLaunchConfiguration:
+    """Select the kernel variant and launch geometry for one fused gate pair."""
+    packed_n2 = fused_pair_prefers_packed_n2(plan)
+    if (
+        dtype == torch.complex128
+        and not packed_n2
+        and getattr(plan, "c1", None) == 4
+        and getattr(plan, "c2", None) == 4
+        and getattr(plan, "n1", None) == 4
+        and getattr(plan, "n2", None) == 4
+    ):
+        n1_strides = tuple(stride for _, stride in plan.output_n1)
+        outer_strides = tuple(stride for _, stride in plan.output_outer)
+        if n1_strides and outer_strides:
+            if min(n1_strides) < min(outer_strides):
+                return GatePairLaunchConfiguration(False, 2, GATE_PAIR_TILE, 1)
+            return GatePairLaunchConfiguration(False, 4, 128, 4)
+
+    packed_n2, group = gate_pair_configuration(plan, dtype)
+    return GatePairLaunchConfiguration(packed_n2, group, GATE_PAIR_TILE, 1)
 
 
 def contiguous_strides(shape: Sequence[int]) -> tuple[int, ...]:
