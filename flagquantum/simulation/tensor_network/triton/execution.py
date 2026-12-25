@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from heapq import heappop, heappush
+from heapq import heapify, heappop, heappush
 from math import prod
 from operator import ge
 
@@ -608,6 +608,104 @@ def _greedy_path(plan: TensorNetworkContractionPlan) -> Path:
 
 
 def _binary_path(masks: list[int]) -> Path:
+    """Return the exact quality-greedy path while scanning only live neighbours."""
+    node_count = len(masks)
+    if node_count < 2:
+        return ()
+    max_bits = max(masks).bit_length()
+    if max_bits > 4 * node_count + 64:
+        return _binary_path_scan(masks)
+
+    # Every ordinary binary bond belongs to at most two live tensors. Keep the
+    # owners once so adding a merged tensor visits its real neighbours instead
+    # of scanning every active tensor at every contraction.
+    owner0 = [-1] * max_bits
+    owner1 = [-1] * max_bits
+    for key, mask in enumerate(masks):
+        remaining = mask
+        while remaining:
+            bit = remaining & -remaining
+            index = bit.bit_length() - 1
+            remaining ^= bit
+            if owner0[index] < 0:
+                owner0[index] = key
+            elif owner1[index] < 0:
+                owner1[index] = key
+            else:
+                return _binary_path_scan(masks)
+
+    values = list(masks)
+    neighbours: list[set[int]] = [set() for _ in range(node_count)]
+    seen = [-1] * node_count
+    heap: list[tuple[int, int, int, int]] = []
+    for key, mask in enumerate(masks):
+        remaining = mask
+        while remaining:
+            bit = remaining & -remaining
+            index = bit.bit_length() - 1
+            remaining ^= bit
+            other = owner0[index]
+            if other == key:
+                other = owner1[index]
+            if other >= 0 and seen[other] != key:
+                seen[other] = key
+                neighbours[key].add(other)
+                neighbours[other].add(key)
+                other_mask = masks[other]
+                heap.append(
+                    (
+                        -(other_mask & mask).bit_count(),
+                        (other_mask ^ mask).bit_count(),
+                        other,
+                        key,
+                    )
+                )
+    heapify(heap)
+
+    active_bits = (1 << node_count) - 1
+    path: list[tuple[int, int]] = []
+    next_node = node_count
+    while active_bits & (active_bits - 1):
+        while heap:
+            _, _, a, b = heappop(heap)
+            if (active_bits >> a) & 1 and (active_bits >> b) & 1:
+                break
+        else:
+            ordered = sorted(
+                (values[key].bit_count(), key)
+                for key in range(next_node)
+                if (active_bits >> key) & 1
+            )
+            a, b = sorted((ordered[0][1], ordered[1][1]))
+        a_position = (active_bits & ((1 << a) - 1)).bit_count()
+        b_position = (active_bits & ((1 << b) - 1)).bit_count()
+        path.append((a_position, b_position))
+        merged = values[a] ^ values[b]
+        merged_neighbours = (neighbours[a] | neighbours[b]) - {a, b}
+        for other in merged_neighbours:
+            other_neighbours = neighbours[other]
+            other_neighbours.discard(a)
+            other_neighbours.discard(b)
+            other_neighbours.add(next_node)
+            other_mask = values[other]
+            heappush(
+                heap,
+                (
+                    -(other_mask & merged).bit_count(),
+                    (other_mask ^ merged).bit_count(),
+                    other,
+                    next_node,
+                ),
+            )
+        active_bits &= ~((1 << a) | (1 << b))
+        active_bits |= 1 << next_node
+        values.append(merged)
+        neighbours.append(merged_neighbours)
+        next_node += 1
+    return tuple(path)
+
+
+def _binary_path_scan(masks: list[int]) -> Path:
     # Stable IDs increase in live-list order, preserving the planner's tie break.
     # Every non-output bit occurs twice. A merge cancels shared indices, so
     # scores between untouched operands cannot change.

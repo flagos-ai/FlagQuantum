@@ -18,6 +18,11 @@ if __name__ != "__main__":
     import subprocess
     from pathlib import Path as _FilePath
 
+    from ._search_worker_pool import (
+        _WorkerPoolBase,
+        _WorkerPoolError,
+    )
+
 DEFAULT_ROTATION_WRITE_WEIGHT = 2
 
 
@@ -753,6 +758,10 @@ def _serve_workers() -> None:
     """Serve state-cached pickle requests from the parent planner."""
     stdin = sys.stdin.buffer
     stdout = sys.stdout.buffer
+    # Announce that this worker is waiting for its first job. The parent
+    # dispatches immediately without waiting for slower sibling processes.
+    stdout.write(b"R")
+    stdout.flush()
     masks: tuple[int, ...] | None = None
     state: _BinarySearchState | None = None
     generation = -1
@@ -769,6 +778,31 @@ def _serve_workers() -> None:
             state = _BinarySearchState(*raw_state)
             generation = new_generation
             result = ("ack", generation)
+        elif message[0] == "run_one":
+            (
+                _,
+                run_generation,
+                seed,
+                refine,
+                pool_size,
+                threshold,
+            ) = message
+            if run_generation != generation or masks is None or state is None:
+                result = (
+                    "error",
+                    "state generation mismatch",
+                    run_generation,
+                    generation,
+                )
+            else:
+                result = _trial_result(
+                    masks,
+                    state,
+                    seed,
+                    refine=refine,
+                    pool_size=pool_size,
+                    min_rotation_peak_elements=threshold,
+                )
         elif message[0] == "run":
             _, run_generation, seeds, refine, pool_size, threshold = message
             if run_generation != generation or masks is None or state is None:
@@ -795,227 +829,13 @@ def _serve_workers() -> None:
         stdout.flush()
 
 
-class _WorkerPoolError(RuntimeError):
-    pass
+if __name__ != "__main__":
 
+    class _WorkerPool(_WorkerPoolBase):
+        """Bind the clean worker pool to this module's standalone entrypoint."""
 
-class _WorkerPool:
-    """Small persistent pool of clean, dependency-free worker processes."""
-
-    def __init__(self, workers: int) -> None:
-        self.processes: list[subprocess.Popen[bytes]] = []
-        self._ready = False
-        self._generation = 0
-        self._state_masks: tuple[int, ...] | None = None
-        self._state: _SerializedSearchState | None = None
-        self._state_send_count = 0
-        self._run_send_count = 0
-        try:
-            command = [
-                sys.executable,
-                "-I",
-                # Workers only use the standard library. Skipping site setup
-                # removes interpreter startup work while preserving isolation.
-                "-S",
-                str(_FilePath(__file__).resolve()),
-            ]
-            for _ in range(workers):
-                self.processes.append(
-                    subprocess.Popen(
-                        command,
-                        stdin=subprocess.PIPE,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.DEVNULL,
-                        bufsize=0,
-                    )
-                )
-        except _WorkerPoolError:
-            self.terminate()
-            raise
-        except (
-            EOFError,
-            OSError,
-            ValueError,
-            pickle.PickleError,
-            subprocess.SubprocessError,
-        ) as error:
-            self.terminate()
-            raise _WorkerPoolError("search worker failed handshake") from error
-        except BaseException:
-            self.terminate()
-            raise
-
-    def ready(self) -> None:
-        """Finish worker handshakes after their imports had time to overlap."""
-        if self._ready:
-            return
-        try:
-            for process in self.processes:
-                assert process.stdin is not None and process.stdout is not None
-                pickle.dump("ready", process.stdin, protocol=5)
-                process.stdin.flush()
-                if pickle.load(process.stdout) != "ready":
-                    raise _WorkerPoolError("search worker failed handshake")
-        except _WorkerPoolError:
-            raise
-        except (
-            EOFError,
-            OSError,
-            ValueError,
-            pickle.PickleError,
-            subprocess.SubprocessError,
-        ) as error:
-            raise _WorkerPoolError("search worker failed handshake") from error
-        self._ready = True
-
-    def map(
-        self,
-        payloads: tuple[
-            tuple[
-                tuple[int, ...],
-                _SerializedSearchState,
-                tuple[int, ...],
-                bool,
-                int,
-                int,
-            ],
-            ...,
-        ],
-    ) -> list[
-        tuple[
-            int,
-            Path,
-            tuple[int, int, int],
-            Path,
-            tuple[int, int, int],
-        ]
-    ]:
-        self.ready()
-        if not payloads:
-            return []
-        masks, state = payloads[0][0], payloads[0][1]
-        for payload in payloads[1:]:
-            if payload[0] is not masks or not self._same_state(payload[1], state):
-                raise _WorkerPoolError("search worker batch mixed state")
-        send_state = self._state_masks is not masks or not self._same_state(
-            state, self._state
-        )
-        if send_state:
-            self._generation += 1
-            self._state_send_count += 1
-        state_blob = (
-            pickle.dumps(("state", self._generation, masks, state), protocol=5)
-            if send_state
-            else None
-        )
-        generation = self._generation
-        try:
-            for process, payload in zip(self.processes, payloads, strict=True):
-                assert process.stdin is not None and process.stdout is not None
-                if state_blob is not None:
-                    remaining = memoryview(state_blob)
-                    while remaining:
-                        written = process.stdin.write(remaining)
-                        if not written:
-                            raise _WorkerPoolError("search worker state write failed")
-                        remaining = remaining[written:]
-                (
-                    _,
-                    _,
-                    seeds,
-                    refine,
-                    pool_size,
-                    threshold,
-                ) = payload
-                pickle.dump(
-                    ("run", generation, seeds, refine, pool_size, threshold),
-                    process.stdin,
-                    protocol=5,
-                )
-                process.stdin.flush()
-            rows = []
-            self._run_send_count += 1
-            for process in self.processes:
-                assert process.stdout is not None
-                if send_state:
-                    ack = pickle.load(process.stdout)
-                    if ack != ("ack", generation):
-                        raise _WorkerPoolError(f"search worker rejected state: {ack!r}")
-                chunk = pickle.load(process.stdout)
-                if isinstance(chunk, tuple) and chunk and chunk[0] == "error":
-                    raise _WorkerPoolError(f"search worker failed: {chunk!r}")
-                rows.extend(chunk)
-            self._state_masks = masks
-            self._state = state
-            return rows
-        except _WorkerPoolError:
-            raise
-        except (
-            BrokenPipeError,
-            EOFError,
-            OSError,
-            ValueError,
-            pickle.PickleError,
-        ) as error:
-            raise _WorkerPoolError("search worker communication failed") from error
-
-    @staticmethod
-    def _same_state(
-        left: _SerializedSearchState,
-        right: _SerializedSearchState | None,
-    ) -> bool:
-        return (
-            right is not None
-            and len(left) == len(right)
-            and all(first is second for first, second in zip(left, right, strict=True))
-        )
-
-    def close(self) -> None:
-        for process in self.processes:
-            if process.stdin is not None:
-                try:
-                    process.stdin.close()
-                except OSError:
-                    pass
-        for process in self.processes:
-            try:
-                process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                process.terminate()
-        for process in self.processes:
-            if process.poll() is None:
-                try:
-                    process.wait(timeout=1)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-            if process.stdout is not None:
-                process.stdout.close()
-
-    def terminate(self) -> None:
-        for process in self.processes:
-            if process.poll() is None:
-                process.terminate()
-        for process in self.processes:
-            try:
-                process.wait(timeout=1)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-            if process.stdin is not None:
-                process.stdin.close()
-            if process.stdout is not None:
-                process.stdout.close()
-
-    def abandon_in_child(self) -> None:
-        """Drop inherited pipe handles without stopping the parent's workers."""
-        for process in self.processes:
-            for stream in (process.stdin, process.stdout):
-                if stream is not None:
-                    try:
-                        stream.close()
-                    except OSError:
-                        pass
+        def __init__(self, workers: int) -> None:
+            super().__init__(workers, str(_FilePath(__file__).resolve()))
 
 
 _WORKER_POOL_LOCK = _thread.allocate_lock()
