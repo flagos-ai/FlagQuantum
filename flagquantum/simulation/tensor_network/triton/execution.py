@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from heapq import heapify, heappop, heappush
 from math import prod
 from operator import ge
@@ -511,6 +511,106 @@ class _WavefrontPlan:
     batch_count: int
     batched_ops: int
     fused_pairs: int
+    _indices_cache: dict[tuple[torch.device, tuple[int, ...]], torch.Tensor] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+
+@dataclass(frozen=True)
+class _DirectBatchSource:
+    tensor: torch.Tensor
+    indices: torch.Tensor
+    batch_stride: int
+    layout: tuple[int, ...]
+
+
+def _cached_batch_indices(
+    plan: _WavefrontPlan,
+    device: torch.device,
+    indices: tuple[int, ...],
+) -> torch.Tensor | None:
+    """Return a persistent device table safe to capture in a CUDA graph."""
+    key = (device, indices)
+    cached = plan._indices_cache.get(key)
+    if cached is not None:
+        return cached
+    if torch.cuda.is_current_stream_capturing():
+        return None
+    table = torch.tensor(indices, dtype=torch.int32, device=device)
+    plan._indices_cache[key] = table
+    return table
+
+
+def _direct_batch_source(
+    plan: _WavefrontPlan,
+    values: dict[int, torch.Tensor],
+    batch_sources: dict[int, tuple[torch.Tensor, int]],
+    nodes: tuple[int, ...],
+    permutation: tuple[int, ...],
+    expected_elements: int,
+) -> _DirectBatchSource | None:
+    """Describe one uncontracted side without stacking its input views."""
+    tensors = [values[node] for node in nodes]
+    first = tensors[0]
+    if any(
+        tensor.is_conj()
+        or tensor.is_neg()
+        or tensor.requires_grad
+        or tensor.device != first.device
+        or tensor.dtype != first.dtype
+        for tensor in tensors
+    ):
+        return None
+
+    producers = [batch_sources.get(node) for node in nodes]
+    first_producer = producers[0]
+    if first_producer is not None:
+        root = first_producer[0]
+        concrete_producers: list[tuple[torch.Tensor, int]] = []
+        for producer in producers:
+            if producer is None or producer[0] is not root:
+                break
+            concrete_producers.append(producer)
+        else:
+            if root.is_contiguous() and root.dtype == first.dtype:
+                row_elements = prod(root.shape[1:])
+                source_indices = tuple(int(source[1]) for source in concrete_producers)
+                valid_offsets = all(
+                    tensor.shape == first.shape
+                    and tensor.stride() == first.stride()
+                    and tensor.storage_offset()
+                    == root.storage_offset() + index * row_elements
+                    for tensor, index in zip(tensors, source_indices, strict=True)
+                )
+                view = first.permute(permutation)
+                layout = _pack_stride_layout(tuple(view.shape), tuple(view.stride()))
+                if (
+                    valid_offsets
+                    and view.numel() == expected_elements
+                    and layout is not None
+                ):
+                    indices = _cached_batch_indices(plan, root.device, source_indices)
+                    if indices is not None:
+                        return _DirectBatchSource(root, indices, row_elements, layout)
+
+    if all(
+        tensor.data_ptr() == first.data_ptr()
+        and tensor.shape == first.shape
+        and tensor.stride() == first.stride()
+        for tensor in tensors
+    ):
+        view = first.permute(permutation)
+        layout = _pack_stride_layout(tuple(view.shape), tuple(view.stride()))
+        if (
+            first.is_contiguous()
+            and first.stride(-1) == 1
+            and view.numel() == expected_elements
+            and layout is not None
+        ):
+            indices = _cached_batch_indices(plan, first.device, (0,) * len(nodes))
+            if indices is not None:
+                return _DirectBatchSource(first, indices, 0, layout)
+    return None
 
 
 def _live_peak_elements(
@@ -971,9 +1071,13 @@ class Schedule:
         plan = self.wavefront
         assert plan is not None
         from .gate_pair_kernel import launch_fused_disjoint_pair
-        from .wavefront_batch_kernel import launch_batched_narrow_product
+        from .wavefront_batch_kernel import (
+            launch_batched_narrow_direct_product,
+            launch_batched_narrow_product,
+        )
 
         values = dict(enumerate(operands))
+        batch_sources: dict[int, tuple[torch.Tensor, int]] = {}
         for stage in plan.stages:
             for op in stage:
                 if isinstance(op, _WaveSingle):
@@ -983,6 +1087,8 @@ class Schedule:
                         self.layouts[op.step],
                         self.output_layouts[op.step] if self.output_layouts else None,
                     )
+                    batch_sources.pop(op.left, None)
+                    batch_sources.pop(op.right, None)
                     continue
                 if isinstance(op, _WaveFusedPair):
                     big = values[op.big]
@@ -1008,35 +1114,105 @@ class Schedule:
                     values.pop(op.big)
                     values.pop(op.gate1)
                     values.pop(op.gate2)
+                    batch_sources.pop(op.big, None)
+                    batch_sources.pop(op.gate1, None)
+                    batch_sources.pop(op.gate2, None)
                     values[op.out] = out
                     continue
-                left_stack = torch.stack(
-                    [values[node].permute(op.left_permutation) for node in op.left]
-                ).contiguous()
-                right_stack = torch.stack(
-                    [values[node].permute(op.right_permutation) for node in op.right]
-                ).contiguous()
+                left_direct = _direct_batch_source(
+                    plan,
+                    values,
+                    batch_sources,
+                    op.left,
+                    op.left_permutation,
+                    op.rows * op.reduction,
+                )
+                right_direct = _direct_batch_source(
+                    plan,
+                    values,
+                    batch_sources,
+                    op.right,
+                    op.right_permutation,
+                    op.reduction * op.cols,
+                )
+                left = (
+                    left_direct.tensor
+                    if left_direct is not None
+                    else torch.stack(
+                        [values[node].permute(op.left_permutation) for node in op.left]
+                    ).contiguous()
+                )
+                right = (
+                    right_direct.tensor
+                    if right_direct is not None
+                    else torch.stack(
+                        [
+                            values[node].permute(op.right_permutation)
+                            for node in op.right
+                        ]
+                    ).contiguous()
+                )
                 batch_out = torch.empty(
                     (len(op.out), op.rows, op.cols),
-                    dtype=left_stack.dtype,
-                    device=left_stack.device,
+                    dtype=left.dtype,
+                    device=left.device,
                 )
-                launch_batched_narrow_product(
-                    torch.view_as_real(left_stack),
-                    torch.view_as_real(right_stack),
-                    torch.view_as_real(batch_out),
-                    len(op.out),
-                    op.rows,
-                    op.cols,
-                    op.reduction,
-                )
-                del left_stack, right_stack
+                if left_direct is None and right_direct is None:
+                    launch_batched_narrow_product(
+                        torch.view_as_real(left),
+                        torch.view_as_real(right),
+                        torch.view_as_real(batch_out),
+                        len(op.out),
+                        op.rows,
+                        op.cols,
+                        op.reduction,
+                    )
+                else:
+                    if left_direct is None:
+                        assert right_direct is not None
+                        left_indices = right_direct.indices
+                        left_batch_stride = 0
+                        left_layout = right_direct.layout
+                    else:
+                        left_indices = left_direct.indices
+                        left_batch_stride = left_direct.batch_stride
+                        left_layout = left_direct.layout
+                    if right_direct is None:
+                        assert left_direct is not None
+                        right_indices = left_direct.indices
+                        right_batch_stride = 0
+                        right_layout = left_direct.layout
+                    else:
+                        right_indices = right_direct.indices
+                        right_batch_stride = right_direct.batch_stride
+                        right_layout = right_direct.layout
+                    launch_batched_narrow_direct_product(
+                        left,
+                        right,
+                        batch_out,
+                        left_indices,
+                        right_indices,
+                        len(op.out),
+                        op.rows,
+                        op.cols,
+                        op.reduction,
+                        left_batch_stride,
+                        right_batch_stride,
+                        left_layout,
+                        right_layout,
+                        left_direct is not None,
+                        right_direct is not None,
+                    )
+                del left, right, left_direct, right_direct
                 for node in op.left:
                     values.pop(node)
+                    batch_sources.pop(node, None)
                 for node in op.right:
                     values.pop(node)
+                    batch_sources.pop(node, None)
                 for index, node in enumerate(op.out):
                     values[node] = batch_out[index].reshape(op.shape).permute(op.order)
+                    batch_sources[node] = (batch_out, index)
                 del batch_out
         final = len(operands) + len(self.path) - 1
         return values[final].permute(self.order)

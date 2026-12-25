@@ -1545,6 +1545,84 @@ def test_wavefront_fused_pair_replay_matches_torch_and_graph(dtype) -> None:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_wavefront_batch_reuses_shared_rows_without_stacking(
+    dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.tensor_network.local import (
+        build_local_tensor_network,
+    )
+    from flagquantum.simulation.tensor_network.triton import execution as tn
+
+    width, depth = 20, 8
+    state = torch.zeros((1, 2**width), dtype=dtype, device="cuda:0")
+    state[:, 0] = 1
+    circuit = fq.Circuit(width, device="cuda:0", dtype=dtype, inputs=state)
+    for layer in range(depth):
+        for qubit in range(width):
+            circuit.ry(qubit, 0.13 * (qubit + 1) + 0.07 * layer).rz(
+                qubit, -0.11 * (qubit + 1) + 0.05 * layer
+            )
+        for row in range(4):
+            for col in range(layer % 2, 4, 2):
+                circuit.cx(row * 5 + col, row * 5 + col + 1)
+        for col in range(5):
+            for row in range((layer + 1) % 2, 3, 2):
+                circuit.cx(row * 5 + col, (row + 1) * 5 + col)
+    network = build_local_tensor_network(circuit, device="cuda:0", dtype=dtype)
+    operands = tuple(node.tensor for node in network.nodes)
+    schedule = tn.prepare(network)
+    assert schedule.wavefront is not None
+
+    # Populate persistent index tables and compile kernels before capture.
+    warm = schedule.contract(operands)
+    torch.cuda.synchronize()
+
+    original = tn._direct_batch_source
+    monkeypatch.setattr(tn, "_direct_batch_source", lambda *_args, **_kwargs: None)
+    baseline_graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(baseline_graph):
+        baseline = schedule.contract(operands)
+    monkeypatch.setattr(tn, "_direct_batch_source", original)
+
+    hits = [0, 0]
+
+    def counted(*args, **kwargs):
+        source = original(*args, **kwargs)
+        if source is not None:
+            hits[int(source.batch_stride != 0)] += 1
+        return source
+
+    monkeypatch.setattr(tn, "_direct_batch_source", counted)
+    candidate_graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(candidate_graph):
+        candidate = schedule.contract(operands)
+    monkeypatch.setattr(tn, "_direct_batch_source", original)
+    assert hits[0] > 0
+    assert hits[1] > 0
+
+    for graph in (baseline_graph, candidate_graph):
+        graph.replay()
+    torch.cuda.synchronize()
+    tolerance = 3e-5 if dtype == torch.complex64 else 2e-12
+    torch.testing.assert_close(candidate, baseline, atol=tolerance, rtol=tolerance)
+    torch.testing.assert_close(warm, baseline, atol=tolerance, rtol=tolerance)
+    assert torch.equal(candidate, baseline)
+
+    # A first-ever capture cannot allocate tables and must use the old path.
+    schedule.wavefront._indices_cache.clear()
+    fallback_graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(fallback_graph):
+        fallback = schedule.contract(operands)
+    for _ in range(2):
+        fallback_graph.replay()
+        torch.cuda.synchronize()
+        torch.testing.assert_close(fallback, baseline, atol=tolerance, rtol=tolerance)
+        assert torch.equal(fallback, baseline)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_wavefront_gating_skips_autograd_conj_neg_and_slicing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
