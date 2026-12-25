@@ -43,9 +43,7 @@ def test_interleaved_layout_product_dispatch_is_tile_specific() -> None:
         (torch.complex128, 8, 32, 8),
     ):
         assert (
-            _interleaved_layout_product_for_dispatch(
-                dtype, tile_m, tile_n, reduction
-            )
+            _interleaved_layout_product_for_dispatch(dtype, tile_m, tile_n, reduction)
             is _interleaved_layout_product
         )
     assert (
