@@ -9,6 +9,8 @@ from typing import Literal, Protocol
 
 import torch
 
+from flagquantum.compute.local.pytorch import CUDAStream
+
 from .cuda_ipc_contract import (
     CudaIpcCleanupError,
     CudaIpcExchangeError,
@@ -79,7 +81,7 @@ class CudaIpcLocalExchange:
         ipc_links: Mapping[int, CudaIpcTensorLink],
         *,
         timeout_seconds: float = 60.0,
-        receive_stream: torch.cuda.Stream | None = None,
+        receive_stream: CUDAStream | None = None,
     ) -> None:
         if (
             isinstance(timeout_seconds, bool)
@@ -128,7 +130,7 @@ class CudaIpcLocalExchange:
         return tuple(sorted(self._peers))
 
     @property
-    def receive_stream(self) -> torch.cuda.Stream | None:
+    def receive_stream(self) -> CUDAStream | None:
         """Optional side stream used by the underlying CUDA exchanges."""
         return self._receive_stream
 

@@ -359,6 +359,18 @@ def cuda_device_count() -> int:
     return count_devices()
 
 
+def cuda_is_available() -> bool:
+    """Return whether PyTorch reports an available CUDA runtime."""
+    check: Callable[[], bool] = torch.cuda.is_available
+    return bool(check())
+
+
+def cuda_device_properties(device: torch.device | int) -> Any:
+    """Return PyTorch device properties for a visible CUDA device."""
+    properties: Any = torch.cuda.get_device_properties(device)
+    return properties
+
+
 def cuda_current_device() -> int:
     raw = getattr(torch._C, "_cuda_getDevice", None)
     if raw is not None:
@@ -451,6 +463,12 @@ CUDAStream = torch.cuda.Stream
 
 class _EventFactory(Protocol):
     def __call__(self, *, enable_timing: bool = False) -> CUDAEvent: ...
+
+
+def cuda_create_stream(device: torch.device, *, priority: int = 0) -> CUDAStream:
+    """Create one CUDA stream through the platform adapter."""
+    create_stream: _CUDAStreamFactory = torch.cuda.Stream
+    return create_stream(device=device, priority=priority)
 
 
 def cuda_timing_event() -> CUDAEvent:

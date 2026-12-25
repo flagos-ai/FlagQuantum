@@ -16,6 +16,16 @@ from typing import Any, Literal, Protocol, TypeAlias
 import torch
 import torch.distributed as dist
 
+from flagquantum.compute.local.pytorch import (
+    CUDAStream,
+    cuda_create_stream,
+    cuda_current_device,
+    cuda_device_context,
+    cuda_device_count,
+    cuda_device_properties,
+    cuda_is_available,
+)
+
 from .cuda_ipc_contract import (
     CudaIpcCleanupError,
     CudaIpcDevice,
@@ -75,7 +85,7 @@ class CudaIpcTransportConfig:
     acknowledgements ride on reverse data submissions when one is ready and
     are flushed as standalone frames before blocking waits, ``drain()`` and
     ``finish()``. Both peers must run the same setting; a peer with the
-    feature disabled rejects the extended wire frame instead of miscomputing.
+    feature disabled rejects the extended protocol frame instead of miscomputing.
     """
 
     slot_count: int = 2
@@ -288,13 +298,13 @@ class CudaIpcSession:
 
 def discover_local_cuda_devices() -> tuple[CudaIpcVisibleDevice, ...]:
     """Enumerate physical GPU UUIDs in this process's CUDA visibility order."""
-    if not torch.cuda.is_available():
+    if not cuda_is_available():
         raise CudaIpcSupportError(
             "same-host CUDA IPC bootstrap requires available CUDA devices"
         )
     devices: list[CudaIpcVisibleDevice] = []
-    for index in range(torch.cuda.device_count()):
-        properties = torch.cuda.get_device_properties(index)
+    for index in range(cuda_device_count()):
+        properties = cuda_device_properties(index)
         raw_uuid = getattr(properties, "uuid", None)
         if raw_uuid is None:
             raise CudaIpcSupportError(
@@ -468,17 +478,16 @@ def bootstrap_cuda_ipc_local_exchange(
         )
 
     runtime: CudaIpcCudaRuntime | None = None
-    send_stream: torch.cuda.Stream | None = None
-    receive_stream: torch.cuda.Stream | None = None
+    send_stream: CUDAStream | None = None
+    receive_stream: CUDAStream | None = None
     link_error: str | None = None
     if plans and link_factory is None:
         try:
             runtime = CudaIpcCudaRuntime()
             cuda_device = torch.device("cuda", local_index)
-            create_stream: Callable[..., torch.cuda.Stream] = torch.cuda.Stream
-            with torch.cuda.device(cuda_device):
-                send_stream = create_stream(device=cuda_device)
-                receive_stream = create_stream(device=cuda_device)
+            with cuda_device_context(cuda_device):
+                send_stream = cuda_create_stream(cuda_device)
+                receive_stream = cuda_create_stream(cuda_device)
         except Exception as exc:
             link_error = _error_text(exc)
             _close_many(connected.values())
@@ -590,7 +599,7 @@ def _select_local_device(
 ) -> tuple[int, str]:
     if device is None:
         try:
-            index = int(torch.cuda.current_device())
+            index = cuda_current_device()
         except Exception as exc:
             if len(visible) != 1:
                 raise CudaIpcSupportError(
@@ -1046,8 +1055,8 @@ def _build_links(
     config: CudaIpcTransportConfig,
     link_factory: CudaIpcLinkFactory | None,
     runtime: CudaIpcCudaRuntime | None,
-    send_stream: torch.cuda.Stream | None,
-    receive_stream: torch.cuda.Stream | None,
+    send_stream: CUDAStream | None,
+    receive_stream: CUDAStream | None,
 ) -> tuple[dict[int, CudaIpcTensorLink], str | None, list[str]]:
     if not plans:
         return {}, None, []
