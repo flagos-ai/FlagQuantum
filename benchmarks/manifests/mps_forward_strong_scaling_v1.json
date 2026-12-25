@@ -12,11 +12,11 @@
     {"name": "brickwork-16-d6-c256-s1616", "family": "brickwork", "wires": 16, "depth": 6, "cap": 256, "seed": 1616}
   ],
   "workload": {
-    "name": "tfim-64-d32-c64-s302",
+    "name": "tfim-64-d12-c64-s302",
     "family": "tfim",
     "role": "primary",
     "wires": 64,
-    "depth": 32,
+    "depth": 12,
     "cap": 64,
     "seed": 302
   },

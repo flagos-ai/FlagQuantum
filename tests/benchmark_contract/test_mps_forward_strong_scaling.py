@@ -442,7 +442,10 @@ def test_manifest_loads_with_stable_canonical_digest():
     changed = copy.deepcopy(raw)
     changed["workload"]["seed"] += 1
     changed["workload"]["name"] = (
-        f"tfim-64-d32-c64-s{changed['workload']['seed']}"
+        f"tfim-{changed['workload']['wires']}"
+        f"-d{changed['workload']['depth']}"
+        f"-c{changed['workload']['cap']}"
+        f"-s{changed['workload']['seed']}"
     )
     assert manifest_sha256(changed) != digest
 
@@ -712,6 +715,11 @@ def test_primary_64_wire_reference_respects_cap_and_discard_accounting():
     assert reference.cap_applied is True
     assert reference.max_bond_reached == case.cap
     assert reference.discarded_weight > 0.0
+    # The primary circuit must exercise capping without entering a strongly
+    # truncated regime where tiny backend-order differences in SVD rounding
+    # change the retained subspace and dominate the independent comparison.
+    assert reference.discarded_weight < 1e-4
+    assert reference.norm_squared == pytest.approx(1.0, abs=1e-5)
     assert 0.0 < reference.norm_squared < 1.0
     assert len(reference.tensors) == case.wires
     assert all(
