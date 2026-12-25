@@ -329,6 +329,12 @@ def _synthetic_rank_records(
             "communication_bytes": communication_bytes,
             "communication_primitive": primitive,
             "collective_communication_backend": "nccl",
+            "instruction_schedule": {
+                "policy": "input_order",
+                "wave_count": _gate_counts()[primary.name],
+                "reordered_instruction_count": 0,
+                "execution_order": list(range(_gate_counts()[primary.name])),
+            },
             "local_tensor_bytes_by_rank": list(local_tensor_bytes),
             "canonicalization_messages_by_rank": list(canonical_messages),
             "canonicalization_bytes_by_rank": list(canonical_bytes),
@@ -1199,6 +1205,45 @@ def test_timing_memory_and_execution_tampering_is_rejected():
     blockers = _blockers(scalar_claim, manifest)
     assert "development_artifact_must_reject_scalability_claim" in blockers
     assert "development_artifact_must_reject_release" in blockers
+
+    missing_schedule = copy.deepcopy(original)
+    del missing_schedule["rank_records"][0]["execution"]["instruction_schedule"]
+    assert "incomplete_rank_execution_summary" in _blockers(
+        missing_schedule, manifest
+    )
+
+    non_object_schedule = copy.deepcopy(original)
+    non_object_schedule["rank_records"][0]["execution"][
+        "instruction_schedule"
+    ] = None
+    assert "invalid_instruction_schedule" in _blockers(
+        non_object_schedule, manifest
+    )
+
+    bad_schedule_order = copy.deepcopy(original)
+    schedule = bad_schedule_order["rank_records"][0]["execution"][
+        "instruction_schedule"
+    ]
+    schedule["execution_order"][0] = schedule["execution_order"][1]
+    assert "invalid_instruction_execution_order" in _blockers(
+        bad_schedule_order, manifest
+    )
+
+    bad_reorder_count = copy.deepcopy(original)
+    bad_reorder_count["rank_records"][0]["execution"]["instruction_schedule"][
+        "reordered_instruction_count"
+    ] = 1
+    assert "instruction_schedule_reorder_mismatch" in _blockers(
+        bad_reorder_count, manifest
+    )
+
+    bad_wave_count = copy.deepcopy(original)
+    bad_wave_count["rank_records"][0]["execution"]["instruction_schedule"][
+        "wave_count"
+    ] = _gate_counts()[primary_case(manifest).name] + 1
+    assert "invalid_instruction_schedule_wave_count" in _blockers(
+        bad_wave_count, manifest
+    )
 
 
 def test_communication_partition_tampering_and_missing_cuda_ipc_accounting_are_rejected():

@@ -49,6 +49,10 @@ from .factorization import (
 from .metadata_transport import all_gather_json
 from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
 from .records import TorchDistributedMPSForwardResult
+from .scheduling import (
+    MPSForwardInstructionSchedule,
+    plan_mps_forward_schedule,
+)
 from .state import (
     MPSPartition,
     RankOwnedMPSState,
@@ -121,8 +125,34 @@ def execute_torch_distributed_mps_forward(
                     "not one-site or adjacent two-site; route it before MPS execution"
                 )
         ownership = initial_mps_ownership(ir.n_wires, world_size)
-        planned_rebalance = None
         plan_rebalances = cutoff == 0 and rebalance_threshold != float("inf")
+        if compile_site_kernels:
+            # Compiled layers own instruction-indexed caches and must execute in
+            # their prepared order. The ordinary executor can reorder gates only
+            # after independently proving that doing so preserves every
+            # noncommuting pair.
+            instruction_schedule = MPSForwardInstructionSchedule(
+                tuple(range(len(ir.instructions))),
+                int(bool(ir.instructions)),
+                0,
+                policy="compiled_layer_order",
+            )
+        elif plan_rebalances or rebalance_threshold != float("inf"):
+            # Migration checkpoints and adaptive rebalancing are defined over
+            # the original two-site gate ordinals. Keep that order until those
+            # policies have their own schedule-aware definition.
+            instruction_schedule = MPSForwardInstructionSchedule(
+                tuple(range(len(ir.instructions))),
+                len(ir.instructions),
+                0,
+                policy="rebalance_ordered",
+            )
+        else:
+            instruction_schedule = plan_mps_forward_schedule(
+                ir.instructions,
+                ownership=ownership,
+            )
+        planned_rebalance = None
         if plan_rebalances:
             planned_rebalance = _plan_mps_rebalance(
                 ir.instructions,
@@ -183,7 +213,8 @@ def execute_torch_distributed_mps_forward(
         outputs: tuple[torch.Tensor, ...]
         split_info: Mapping[str, Any] | None
         two_site_gate_index = 0
-        for instruction_index, instruction in enumerate(ir.instructions):
+        for instruction_index in instruction_schedule.instruction_order:
+            instruction = ir.instructions[instruction_index]
             if (
                 compile_site_kernels
                 and instruction.name in {"ry", "rxx", "ryy", "rzz"}
@@ -430,6 +461,12 @@ def execute_torch_distributed_mps_forward(
             layer_cache_empty_at_return=True,
             gate_matrix_materialization="per_instruction_last_use",
             point_to_point_transport=p2p_transport.communication_primitive,
+            instruction_schedule_policy=instruction_schedule.policy,
+            instruction_schedule_wave_count=instruction_schedule.wave_count,
+            instruction_schedule_reordered_count=(
+                instruction_schedule.reordered_instruction_count
+            ),
+            instruction_execution_order=instruction_schedule.instruction_order,
         )
 
     except BaseException as error:

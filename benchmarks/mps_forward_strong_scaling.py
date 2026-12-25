@@ -119,6 +119,7 @@ _EXECUTION_SUMMARY_FIELDS = (
     "communication_bytes",
     "communication_primitive",
     "collective_communication_backend",
+    "instruction_schedule",
     "local_tensor_bytes_by_rank",
     "canonicalization_messages_by_rank",
     "canonicalization_bytes_by_rank",
@@ -1355,6 +1356,54 @@ def validate_payload(
             add("production_executor_materialized_full_state")
         if execution.get("layer_cache_empty_at_return") is not True:
             add("layer_cache_not_empty_at_return")
+        schedule = execution.get("instruction_schedule")
+        if not isinstance(schedule, dict):
+            add("invalid_instruction_schedule")
+        else:
+            if (
+                not isinstance(schedule.get("policy"), str)
+                or not schedule["policy"]
+            ):
+                add("invalid_instruction_schedule_policy")
+            try:
+                wave_count = _nonnegative_int(
+                    schedule.get("wave_count"),
+                    label="execution.instruction_schedule.wave_count",
+                )
+                reordered_count = _nonnegative_int(
+                    schedule.get("reordered_instruction_count"),
+                    label=(
+                        "execution.instruction_schedule."
+                        "reordered_instruction_count"
+                    ),
+                )
+            except ValueError:
+                add("invalid_instruction_schedule_counts")
+            else:
+                order = schedule.get("execution_order")
+                expected_gate_total = expected_gate_counts[primary.name]
+                valid_order = (
+                    isinstance(order, list)
+                    and len(order) == expected_gate_total
+                    and all(
+                        not isinstance(item, bool)
+                        and isinstance(item, int)
+                        and 0 <= item < expected_gate_total
+                        for item in order
+                    )
+                    and sorted(order) == list(range(expected_gate_total))
+                )
+                if not valid_order:
+                    add("invalid_instruction_execution_order")
+                else:
+                    observed_reordered = sum(
+                        position != instruction
+                        for position, instruction in enumerate(order)
+                    )
+                    if reordered_count != observed_reordered:
+                        add("instruction_schedule_reorder_mismatch")
+                    if wave_count > expected_gate_total:
+                        add("invalid_instruction_schedule_wave_count")
         try:
             # The fixed suite drives arbitrary prebuilt matrices, so the
             # compiled site-kernel layer path is not entered and this counter

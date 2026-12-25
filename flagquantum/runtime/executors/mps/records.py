@@ -370,6 +370,10 @@ class TorchDistributedMPSForwardResult:
     layer_cache_empty_at_return: bool = True
     gate_matrix_materialization: str = "per_instruction_last_use"
     point_to_point_transport: str = "torch.distributed_point_to_point"
+    instruction_schedule_policy: str = "input_order"
+    instruction_schedule_wave_count: int = 0
+    instruction_schedule_reordered_count: int = 0
+    instruction_execution_order: tuple[int, ...] = ()
 
     def full_state(self) -> torch.Tensor:
         return self.shard_state.full_state()
@@ -427,6 +431,14 @@ class TorchDistributedMPSForwardResult:
             ),
             "communication_primitive": self.point_to_point_transport,
             "collective_communication_backend": self.backend,
+            "instruction_schedule": {
+                "policy": self.instruction_schedule_policy,
+                "wave_count": self.instruction_schedule_wave_count,
+                "reordered_instruction_count": (
+                    self.instruction_schedule_reordered_count
+                ),
+                "execution_order": list(self.instruction_execution_order),
+            },
             "local_tensor_bytes_by_rank": self.rank_tensor_bytes,
             "rebalance_count": self.rebalance_count,
             "partition_history": self.partition_history,

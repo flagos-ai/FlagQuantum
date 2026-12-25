@@ -11,6 +11,7 @@ import torch.distributed as dist
 
 import flagquantum.runtime.executors.mps.forward as mps_forward
 from flagquantum.circuit import Circuit
+from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed.context import TorchDistributedContext
 from flagquantum.runtime.executors.mps.distributed_state import (
     DistributedShardPlan,
@@ -40,6 +41,18 @@ def circuit_for_world(world: int, *, device: torch.device) -> Circuit:
     for left in range(n_wires - 2, -1, -1):
         circuit.ry(left, 0.03).rxx(left, left + 1, -0.08 - 0.01 * left)
     circuit.rxx(0, 1, 0.19).rxx(0, 1, -0.13)
+    return circuit
+
+
+def schedulable_circuit_for_world(world: int, *, device: torch.device) -> Circuit:
+    n_wires = max(6, world * 2)
+    circuit = Circuit(n_wires, device=device)
+    for wire in range(n_wires):
+        circuit.rx(wire, 0.07 * (wire + 1))
+    for left in range(n_wires - 1):
+        circuit.rzz(left, left + 1, 0.13 + 0.01 * left)
+    for wire in range(n_wires):
+        circuit.rz(wire, -0.05 * (wire + 1))
     return circuit
 
 
@@ -170,6 +183,38 @@ def main() -> None:
         )
         assert result.summary()["communication_messages"] >= result.boundary_messages
         assert result.summary()["communication_bytes"] >= result.boundary_bytes
+
+        scheduled_circuit = schedulable_circuit_for_world(world, device=device)
+        scheduled = execute_torch_distributed_mps_forward(
+            scheduled_circuit,
+            device=device,
+            max_bond=16,
+            rebalance_threshold=float("inf"),
+        )
+        schedule = scheduled.summary()["instruction_schedule"]
+        instruction_count = len(
+            ensure_circuit_ir(scheduled_circuit).instructions
+        )
+        assert schedule["policy"] == (
+            "dependency_preserving_commuting_waves_v1"
+        )
+        assert schedule["wave_count"] == 2
+        assert schedule["reordered_instruction_count"] > 0
+        assert tuple(schedule["execution_order"]) == (
+            scheduled.instruction_execution_order
+        )
+        assert sorted(schedule["execution_order"]) == list(
+            range(instruction_count)
+        )
+        scheduled_gathered = gather_mps_for_validation(scheduled)
+        if rank == 0:
+            assert scheduled_gathered is not None
+            torch.testing.assert_close(
+                scheduled_gathered.to_statevector(),
+                scheduled_circuit.state(),
+                atol=3e-5,
+                rtol=3e-5,
+            )
 
         original_policy = site_kernel_cache_policy()
         lifecycle_records = []
