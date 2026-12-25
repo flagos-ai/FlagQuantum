@@ -1,0 +1,1336 @@
+{
+  "artifact_class": "cross_framework_comparison",
+  "artifacts_read_from": {
+    "jp-a800-171": "cudaq017-robust-gpu1/",
+    "jp-a800-172": "cudaq017-robust/"
+  },
+  "benchmark": "cudaq_backend_compare",
+  "benchmark_evidence_class": "comparison_non_release",
+  "capture_count": 2,
+  "captures": [
+    {
+      "base_image": "tovx/flagquantum:0.2.0-dev",
+      "base_image_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+      "capture_note": "The existing FlagQuantum development image was used unchanged. CUDA-Q 0.17.0 was installed into the container before capture, and GPU 0 was assigned to the capture container through CUDA_VISIBLE_DEVICES=0.",
+      "cases": [
+        {
+          "batch_size": 1,
+          "case": "backend_compare_gpu",
+          "comparison": {
+            "grad_atol": 0.0001,
+            "grad_max_abs_error": 1.430511474609375e-06,
+            "loss_abs_error": 4.76837158203125e-07,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.009552352923033584,
+            "speedup_flagquantum_over_cudaq": 104.68624935210471,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 104.68624935210471
+          },
+          "cudaq_avg_seconds": 0.13231142070144414,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 3.3535642623901367,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0012638853862881661,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 3.353564739227295,
+          "forward_only": false,
+          "gradient_method": "parameter-shift",
+          "iters": 10,
+          "label": "value and gradient, ising, 8 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 8,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --device cuda --n-wires 8 --layers 2 --batch-size 1 --observable ising --mode statevector --iters 10 --warmup 5 --cudaq-target nvidia --cudaq-gradient-method parameter-shift --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/backend_compare_gpu.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "90f561186221182ee05e4f9cce72badc4bc0e2911a8250f3a6e080d5d387a2a5"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "backend_compare_qppcpu",
+          "comparison": {
+            "grad_atol": 0.0001,
+            "grad_max_abs_error": 1.0319054126739502e-06,
+            "loss_abs_error": 4.76837158203125e-07,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.006002558767314518,
+            "speedup_flagquantum_over_cudaq": 166.59562009542634,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 166.59562009542634
+          },
+          "cudaq_avg_seconds": 0.162538611702621,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 2.5753846168518066,
+          "cudaq_target": "qpp-cpu",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0009756475687026977,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 2.575385093688965,
+          "forward_only": false,
+          "gradient_method": "parameter-shift",
+          "iters": 10,
+          "label": "value and gradient, ising, 6 wires, CUDA-Q qpp-cpu target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 6,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --device cuda --n-wires 6 --layers 2 --batch-size 1 --observable ising --mode statevector --iters 10 --warmup 5 --cudaq-target qpp-cpu --cudaq-gradient-method parameter-shift --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/backend_compare_qppcpu.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "063e110525df014c1b944f17b345c3a50d560dbaafbc3f9895e5235b113c1837"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w08_n02",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 0.0,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.4115053888348969,
+            "speedup_flagquantum_over_cudaq": 2.4301018337361735,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 2.4301018337361735
+          },
+          "cudaq_avg_seconds": 0.0013661429286003113,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 3.3535642623901367,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0005621751770377159,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 3.3535642623901367,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, ising, 8 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 8,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 8 --layers 2 --device cuda --forward-only --observable ising --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/fwd_nvidia_w08_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "eb2bbf2ab9dcf4bf84f64467606a50322e715a353d5c76862bd36e198b559c8c"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w14_n02",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 1.430511474609375e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.451769828977719,
+            "speedup_flagquantum_over_cudaq": 2.2135165649791975,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 2.2135165649791975
+          },
+          "cudaq_avg_seconds": 0.0022575204260647298,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.09276008605957,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0010198796167969703,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 5.092761516571045,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, ising, 14 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 14,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 14 --layers 2 --device cuda --forward-only --observable ising --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/fwd_nvidia_w14_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "a3d9c57936a3c5c278eaac2304fa5d12b30494248a76f90ee19cc9e361df4e22"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w14_n02_nojit",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 3.337860107421875e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 123.02143333976886,
+            "speedup_flagquantum_over_cudaq": 0.00812866484198841,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 0.00812866484198841
+          },
+          "cudaq_avg_seconds": 0.002794940210878849,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.09276008605957,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.3438375508412719,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": false,
+          "flagquantum_loss": 5.092756748199463,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, ising, 14 wires, CUDA-Q nvidia target, FlagQuantum JAX JIT off",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 14,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 14 --layers 2 --device cuda --forward-only --observable ising --cudaq-target nvidia --no-jax-jit --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/fwd_nvidia_w14_n02_nojit.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "a3d9c57936a3c5c278eaac2304fa5d12b30494248a76f90ee19cc9e361df4e22"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w18_n02",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 3.337860107421875e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.5795472550942532,
+            "speedup_flagquantum_over_cudaq": 1.7254848352915888,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 1.7254848352915888
+          },
+          "cudaq_avg_seconds": 0.002384023368358612,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.8505425453186035,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0013816541992127894,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 5.850539207458496,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, ising, 18 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 18,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 18 --layers 2 --device cuda --forward-only --observable ising --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/fwd_nvidia_w18_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "306025780edabf2ef1544c27d05fc2f405b51e12649af51146a7d42934aae698"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w22_n02",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 1.239776611328125e-05,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.9603422404968595,
+            "speedup_flagquantum_over_cudaq": 1.041295444301838,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 1.041295444301838
+          },
+          "cudaq_avg_seconds": 0.003839588351547718,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 6.365242004394531,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.003687318880110979,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 6.3652544021606445,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, ising, 22 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 22,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 22 --layers 2 --device cuda --forward-only --observable ising --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/fwd_nvidia_w22_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "7a6cdf40a34487a44db9cf7d43e147481a3a75ece52b66080f96d2afcf193517"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w08_zsum",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 2.384185791015625e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.3780134263135674,
+            "speedup_flagquantum_over_cudaq": 2.645408682310893,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 2.645408682310893
+          },
+          "cudaq_avg_seconds": 0.001417941227555275,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.875932693481445,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0005360008217394352,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 5.875935077667236,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, z_sum, 8 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 8,
+          "observable": "z_sum",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 8 --layers 2 --device cuda --forward-only --observable z_sum --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/fwd_nvidia_w08_zsum.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "68f04da3b63dd65480c93b3b5931806cf5b58b3a080d1335997b27978c622f7d"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w18_zsum",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 1.9073486328125e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.38151740199152695,
+            "speedup_flagquantum_over_cudaq": 2.6211124178870584,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 2.6211124178870584
+          },
+          "cudaq_avg_seconds": 0.0024873903021216393,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 10.099743843078613,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0009489826858043671,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 10.09974193572998,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, z_sum, 18 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 18,
+          "observable": "z_sum",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 18 --layers 2 --device cuda --forward-only --observable z_sum --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/fwd_nvidia_w18_zsum.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "a66abbc7b20b149b03053984d226e1f1b3a54776a91b13603f879b2ee5e20a33"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w22_zsum",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 1.33514404296875e-05,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.43509771019145144,
+            "speedup_flagquantum_over_cudaq": 2.29833432026103,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 2.29833432026103
+          },
+          "cudaq_avg_seconds": 0.0028852833434939384,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 11.202420234680176,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0012553801760077476,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 11.202433586120605,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, z_sum, 22 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 22,
+          "observable": "z_sum",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 22 --layers 2 --device cuda --forward-only --observable z_sum --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/fwd_nvidia_w22_zsum.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "a515a441325f89fe59986859efe99f9bb2371859eba3a3f9ee3754c639efddc7"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "grad_nvidia_w14_n02",
+          "comparison": {
+            "grad_atol": 0.0001,
+            "grad_max_abs_error": 2.6226043701171875e-06,
+            "loss_abs_error": 9.5367431640625e-07,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.006025055992443417,
+            "speedup_flagquantum_over_cudaq": 165.97356128377777,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 165.97356128377777
+          },
+          "cudaq_avg_seconds": 0.3201680421829224,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.09276008605957,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0019290303811430932,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 5.092759132385254,
+          "forward_only": false,
+          "gradient_method": "parameter-shift",
+          "iters": 10,
+          "label": "value and gradient, ising, 14 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 14,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 14 --layers 2 --device cuda --observable ising --cudaq-target nvidia --iters 10 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/grad_nvidia_w14_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "7ffe6ccc5d29e8a1f133425fd3b39c41fa96b622f08b83be76fe51b6a4ac7d9e"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "grad_nvidia_w18_n02",
+          "comparison": {
+            "grad_atol": 0.0001,
+            "grad_max_abs_error": 3.982335329055786e-06,
+            "loss_abs_error": 3.337860107421875e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.006481518209024305,
+            "speedup_flagquantum_over_cudaq": 154.28484002524078,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 154.28484002524078
+          },
+          "cudaq_avg_seconds": 0.5094765750691295,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.8505425453186035,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.003302181698381901,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 5.850539207458496,
+          "forward_only": false,
+          "gradient_method": "parameter-shift",
+          "iters": 10,
+          "label": "value and gradient, ising, 18 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 18,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 18 --layers 2 --device cuda --observable ising --cudaq-target nvidia --iters 10 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust/grad_nvidia_w18_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "093df89031e575fb2e8fd56c08d5006c17d055af313beb5edce25bf4f06da572"
+          },
+          "warmup": 5
+        }
+      ],
+      "container_image_digest": "sha256:bce47a929a36ed60a3a199183aead552b8466818839325ac149c28be9f02f2b5",
+      "correctness_passed": true,
+      "driver_version": "580.126.20",
+      "environment": {
+        "cuda_available": true,
+        "cuda_device_count": 1,
+        "cudaq": "0.17.0",
+        "cudaq_installed": true,
+        "platform": "Linux-5.15.0-119-generic-x86_64-with-glibc2.39",
+        "python": "3.12.13",
+        "torch": "2.13.0+cu130"
+      },
+      "gpu": {
+        "compute_capability": "8.0",
+        "count_present": 8,
+        "count_used": 1,
+        "cuda_visible_devices": "0",
+        "model": "NVIDIA A800-SXM4-80GB",
+        "physical_index": "0"
+      },
+      "host": "jp-a800-172",
+      "host_fqdn": "bm-baai-dx-zone1-lc-a800-80g-15-172",
+      "max_grad_abs_error": 3.982335329055786e-06,
+      "max_loss_abs_error": 1.33514404296875e-05,
+      "snapshot_image": null
+    },
+    {
+      "base_image": "flagquantum/sc27-pennylane:frozen-e07a642",
+      "base_image_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+      "base_image_revision": "e07a642de9e10fc948c4c131210a243ec13b7c01",
+      "capture_note": "The capture used a local snapshot of the earlier CUDA-Q 0.17.0 runtime container, so the recorded image is not a pristine base image. GPU 0 on this host was occupied by another workload, so the snapshot container was started on idle GPU 1 through CUDA_VISIBLE_DEVICES=1.",
+      "cases": [
+        {
+          "batch_size": 1,
+          "case": "backend_compare_gpu",
+          "comparison": {
+            "grad_atol": 0.0001,
+            "grad_max_abs_error": 9.5367431640625e-07,
+            "loss_abs_error": 7.152557373046875e-07,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.009069686366754665,
+            "speedup_flagquantum_over_cudaq": 110.25739585279861,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 110.25739585279861
+          },
+          "cudaq_avg_seconds": 0.1324319751933217,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 3.3535642623901367,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0012011164799332619,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 3.3535635471343994,
+          "forward_only": false,
+          "gradient_method": "parameter-shift",
+          "iters": 10,
+          "label": "value and gradient, ising, 8 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 8,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --device cuda --n-wires 8 --layers 2 --batch-size 1 --observable ising --mode statevector --iters 10 --warmup 5 --cudaq-target nvidia --cudaq-gradient-method parameter-shift --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/backend_compare_gpu.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "90f561186221182ee05e4f9cce72badc4bc0e2911a8250f3a6e080d5d387a2a5"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "backend_compare_qppcpu",
+          "comparison": {
+            "grad_atol": 0.0001,
+            "grad_max_abs_error": 6.817281246185303e-07,
+            "loss_abs_error": 9.5367431640625e-07,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.005039350122704393,
+            "speedup_flagquantum_over_cudaq": 198.43828582074087,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 198.43828582074087
+          },
+          "cudaq_avg_seconds": 0.17657972425222396,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 2.5753846168518066,
+          "cudaq_target": "qpp-cpu",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0008898470550775528,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 2.5753836631774902,
+          "forward_only": false,
+          "gradient_method": "parameter-shift",
+          "iters": 10,
+          "label": "value and gradient, ising, 6 wires, CUDA-Q qpp-cpu target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 6,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --device cuda --n-wires 6 --layers 2 --batch-size 1 --observable ising --mode statevector --iters 10 --warmup 5 --cudaq-target qpp-cpu --cudaq-gradient-method parameter-shift --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/backend_compare_qppcpu.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "063e110525df014c1b944f17b345c3a50d560dbaafbc3f9895e5235b113c1837"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w08_n02",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 0.0,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.4081500953689508,
+            "speedup_flagquantum_over_cudaq": 2.450079055098692,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 2.450079055098692
+          },
+          "cudaq_avg_seconds": 0.0013545682653784753,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 3.3535642623901367,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.000552867166697979,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 3.3535642623901367,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, ising, 8 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 8,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 8 --layers 2 --device cuda --forward-only --observable ising --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/fwd_nvidia_w08_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "eb2bbf2ab9dcf4bf84f64467606a50322e715a353d5c76862bd36e198b559c8c"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w14_n02",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 3.337860107421875e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.5226714141860086,
+            "speedup_flagquantum_over_cudaq": 1.9132479275863352,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 1.9132479275863352
+          },
+          "cudaq_avg_seconds": 0.0019173429347574711,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.09276008605957,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0010021403431892395,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 5.092756748199463,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, ising, 14 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 14,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 14 --layers 2 --device cuda --forward-only --observable ising --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/fwd_nvidia_w14_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "a3d9c57936a3c5c278eaac2304fa5d12b30494248a76f90ee19cc9e361df4e22"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w14_n02_nojit",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 4.76837158203125e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 177.99205843239326,
+            "speedup_flagquantum_over_cudaq": 0.005618228188421283,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 0.005618228188421283
+          },
+          "cudaq_avg_seconds": 0.001963682472705841,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.09276008605957,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.34951988542452456,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": false,
+          "flagquantum_loss": 5.092755317687988,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, ising, 14 wires, CUDA-Q nvidia target, FlagQuantum JAX JIT off",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 14,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 14 --layers 2 --device cuda --forward-only --observable ising --cudaq-target nvidia --no-jax-jit --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/fwd_nvidia_w14_n02_nojit.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "a3d9c57936a3c5c278eaac2304fa5d12b30494248a76f90ee19cc9e361df4e22"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w18_n02",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 5.7220458984375e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.5740439675671303,
+            "speedup_flagquantum_over_cudaq": 1.7420268420172142,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 1.7420268420172142
+          },
+          "cudaq_avg_seconds": 0.002375980466604233,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.8505425453186035,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0013639172539114952,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 5.850536823272705,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, ising, 18 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 18,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 18 --layers 2 --device cuda --forward-only --observable ising --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/fwd_nvidia_w18_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "306025780edabf2ef1544c27d05fc2f405b51e12649af51146a7d42934aae698"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w22_n02",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 5.7220458984375e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.9490363919732684,
+            "speedup_flagquantum_over_cudaq": 1.053700372775765,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 1.053700372775765
+          },
+          "cudaq_avg_seconds": 0.003839354030787945,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 6.365242004394531,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.003643686696887016,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 6.36524772644043,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, ising, 22 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 22,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 22 --layers 2 --device cuda --forward-only --observable ising --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/fwd_nvidia_w22_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "7a6cdf40a34487a44db9cf7d43e147481a3a75ece52b66080f96d2afcf193517"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w08_zsum",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 3.337860107421875e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.3198885121482459,
+            "speedup_flagquantum_over_cudaq": 3.1260891280039784,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 3.1260891280039784
+          },
+          "cudaq_avg_seconds": 0.0016327905468642712,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.875932693481445,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0005223109386861324,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 5.875929355621338,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, z_sum, 8 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 8,
+          "observable": "z_sum",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 8 --layers 2 --device cuda --forward-only --observable z_sum --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/fwd_nvidia_w08_zsum.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "68f04da3b63dd65480c93b3b5931806cf5b58b3a080d1335997b27978c622f7d"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w18_zsum",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 4.76837158203125e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.4094504882220008,
+            "speedup_flagquantum_over_cudaq": 2.44229773505071,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 2.44229773505071
+          },
+          "cudaq_avg_seconds": 0.002228101249784231,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 10.099743843078613,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0009122971445322037,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 10.099739074707031,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, z_sum, 18 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 18,
+          "observable": "z_sum",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 18 --layers 2 --device cuda --forward-only --observable z_sum --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/fwd_nvidia_w18_zsum.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "a66abbc7b20b149b03053984d226e1f1b3a54776a91b13603f879b2ee5e20a33"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "fwd_nvidia_w22_zsum",
+          "comparison": {
+            "grad_atol": null,
+            "grad_max_abs_error": null,
+            "loss_abs_error": 2.384185791015625e-05,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.42140742374838935,
+            "speedup_flagquantum_over_cudaq": 2.373000435315236,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 2.373000435315236
+          },
+          "cudaq_avg_seconds": 0.0029775707982480524,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 11.202420234680176,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.001254770439118147,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 11.202444076538086,
+          "forward_only": true,
+          "gradient_method": "parameter-shift",
+          "iters": 20,
+          "label": "forward-only, z_sum, 22 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 22,
+          "observable": "z_sum",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 22 --layers 2 --device cuda --forward-only --observable z_sum --cudaq-target nvidia --iters 20 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/fwd_nvidia_w22_zsum.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "a515a441325f89fe59986859efe99f9bb2371859eba3a3f9ee3754c639efddc7"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "grad_nvidia_w14_n02",
+          "comparison": {
+            "grad_atol": 0.0001,
+            "grad_max_abs_error": 3.0621886253356934e-06,
+            "loss_abs_error": 2.384185791015625e-06,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.005702469652214618,
+            "speedup_flagquantum_over_cudaq": 175.36261672372757,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 175.36261672372757
+          },
+          "cudaq_avg_seconds": 0.33711835481226443,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.09276008605957,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.0019224071875214577,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 5.092757701873779,
+          "forward_only": false,
+          "gradient_method": "parameter-shift",
+          "iters": 10,
+          "label": "value and gradient, ising, 14 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 14,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 14 --layers 2 --device cuda --observable ising --cudaq-target nvidia --iters 10 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/grad_nvidia_w14_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "7ffe6ccc5d29e8a1f133425fd3b39c41fa96b622f08b83be76fe51b6a4ac7d9e"
+          },
+          "warmup": 5
+        },
+        {
+          "batch_size": 1,
+          "case": "grad_nvidia_w18_n02",
+          "comparison": {
+            "grad_atol": 0.0001,
+            "grad_max_abs_error": 3.840774297714233e-06,
+            "loss_abs_error": 1.1920928955078125e-05,
+            "loss_atol": 0.0001,
+            "slowdown_flagquantum_vs_cudaq": 0.006213295330639973,
+            "speedup_flagquantum_over_cudaq": 160.94519039979377,
+            "status": "ok"
+          },
+          "conclusion": {
+            "headline": "FlagQuantum JAX matches CUDA-Q precision for this workload.",
+            "speedup_flagquantum_over_cudaq": 160.94519039979377
+          },
+          "cudaq_avg_seconds": 0.5303061118349433,
+          "cudaq_dtype": "complex64",
+          "cudaq_loss": 5.8505425453186035,
+          "cudaq_target": "nvidia",
+          "device": "cuda",
+          "flagquantum_avg_seconds": 0.003294948488473892,
+          "flagquantum_backend": "jax",
+          "flagquantum_dtype": "complex64",
+          "flagquantum_jit": true,
+          "flagquantum_loss": 5.850530624389648,
+          "forward_only": false,
+          "gradient_method": "parameter-shift",
+          "iters": 10,
+          "label": "value and gradient, ising, 18 wires, CUDA-Q nvidia target",
+          "layers": 2,
+          "mode": "statevector",
+          "n_wires": 18,
+          "observable": "ising",
+          "source_identity": {
+            "command": "benchmarks/cudaq_backend_compare.py --n-wires 18 --layers 2 --device cuda --observable ising --cudaq-target nvidia --iters 10 --warmup 5 --cudaq-run-timeout-seconds 600 --container-digest sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2 --json-output /workspace/FlagQuantum/benchmarks/cudaq017-robust-gpu1/grad_nvidia_w18_n02.json",
+            "commit": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+            "container_digest": "sha256:9465e1fca0a8c22af1b2ee657c8a6ee7e9f9f8e74d873b0add84b274da58b9e2",
+            "hostname": "redacted",
+            "raw_log_sha256": null,
+            "source_dirty": false,
+            "workload_sha256": "093df89031e575fb2e8fd56c08d5006c17d055af313beb5edce25bf4f06da572"
+          },
+          "warmup": 5
+        }
+      ],
+      "container_image_digest": "sha256:2b6bf24e8af23ac0c3ac2c504e1bd40fdfd7d530f84c176fa3682de3eef970c2",
+      "correctness_passed": true,
+      "driver_version": "580.126.20",
+      "environment": {
+        "cuda_available": true,
+        "cuda_device_count": 1,
+        "cudaq": "0.17.0",
+        "cudaq_installed": true,
+        "platform": "Linux-5.15.0-181-generic-x86_64-with-glibc2.39",
+        "python": "3.12.13",
+        "torch": "2.13.0+cu130"
+      },
+      "gpu": {
+        "compute_capability": "8.0",
+        "count_present": 8,
+        "count_used": 1,
+        "cuda_visible_devices": "1",
+        "model": "NVIDIA A800-SXM4-80GB",
+        "physical_index": "1"
+      },
+      "host": "jp-a800-171",
+      "host_fqdn": "bm-baai-dx-zone1-lc-a800-80g-15-171",
+      "max_grad_abs_error": 3.840774297714233e-06,
+      "max_loss_abs_error": 2.384185791015625e-05,
+      "snapshot_image": "fq-cudaq017-bench-171:with-jax"
+    }
+  ],
+  "claim_evidence_type": "unknown",
+  "claim_evidence_type_note": "CLAIM_EVIDENCE_TYPES is a closed set with no cross-framework comparison member, so this payload declares 'unknown' rather than inventing one.",
+  "comparison_class": "cross_framework_measured_comparison_on_two_named_hosts",
+  "cross_host_spread": {
+    "cudaq_avg_seconds": {
+      "backend_compare_gpu": {
+        "max_seconds": 0.1324319751933217,
+        "min_seconds": 0.13231142070144414,
+        "spread_percent": 0.1
+      },
+      "backend_compare_qppcpu": {
+        "max_seconds": 0.17657972425222396,
+        "min_seconds": 0.162538611702621,
+        "spread_percent": 8.6
+      },
+      "fwd_nvidia_w08_n02": {
+        "max_seconds": 0.0013661429286003113,
+        "min_seconds": 0.0013545682653784753,
+        "spread_percent": 0.9
+      },
+      "fwd_nvidia_w08_zsum": {
+        "max_seconds": 0.0016327905468642712,
+        "min_seconds": 0.001417941227555275,
+        "spread_percent": 15.2
+      },
+      "fwd_nvidia_w14_n02": {
+        "max_seconds": 0.0022575204260647298,
+        "min_seconds": 0.0019173429347574711,
+        "spread_percent": 17.7
+      },
+      "fwd_nvidia_w14_n02_nojit": {
+        "max_seconds": 0.002794940210878849,
+        "min_seconds": 0.001963682472705841,
+        "spread_percent": 42.3
+      },
+      "fwd_nvidia_w18_n02": {
+        "max_seconds": 0.002384023368358612,
+        "min_seconds": 0.002375980466604233,
+        "spread_percent": 0.3
+      },
+      "fwd_nvidia_w18_zsum": {
+        "max_seconds": 0.0024873903021216393,
+        "min_seconds": 0.002228101249784231,
+        "spread_percent": 11.6
+      },
+      "fwd_nvidia_w22_n02": {
+        "max_seconds": 0.003839588351547718,
+        "min_seconds": 0.003839354030787945,
+        "spread_percent": 0.0
+      },
+      "fwd_nvidia_w22_zsum": {
+        "max_seconds": 0.0029775707982480524,
+        "min_seconds": 0.0028852833434939384,
+        "spread_percent": 3.2
+      },
+      "grad_nvidia_w14_n02": {
+        "max_seconds": 0.33711835481226443,
+        "min_seconds": 0.3201680421829224,
+        "spread_percent": 5.3
+      },
+      "grad_nvidia_w18_n02": {
+        "max_seconds": 0.5303061118349433,
+        "min_seconds": 0.5094765750691295,
+        "spread_percent": 4.1
+      }
+    },
+    "flagquantum_avg_seconds": {
+      "backend_compare_gpu": {
+        "max_seconds": 0.0012638853862881661,
+        "min_seconds": 0.0012011164799332619,
+        "spread_percent": 5.2
+      },
+      "backend_compare_qppcpu": {
+        "max_seconds": 0.0009756475687026977,
+        "min_seconds": 0.0008898470550775528,
+        "spread_percent": 9.6
+      },
+      "fwd_nvidia_w08_n02": {
+        "max_seconds": 0.0005621751770377159,
+        "min_seconds": 0.000552867166697979,
+        "spread_percent": 1.7
+      },
+      "fwd_nvidia_w08_zsum": {
+        "max_seconds": 0.0005360008217394352,
+        "min_seconds": 0.0005223109386861324,
+        "spread_percent": 2.6
+      },
+      "fwd_nvidia_w14_n02": {
+        "max_seconds": 0.0010198796167969703,
+        "min_seconds": 0.0010021403431892395,
+        "spread_percent": 1.8
+      },
+      "fwd_nvidia_w14_n02_nojit": {
+        "max_seconds": 0.34951988542452456,
+        "min_seconds": 0.3438375508412719,
+        "spread_percent": 1.7
+      },
+      "fwd_nvidia_w18_n02": {
+        "max_seconds": 0.0013816541992127894,
+        "min_seconds": 0.0013639172539114952,
+        "spread_percent": 1.3
+      },
+      "fwd_nvidia_w18_zsum": {
+        "max_seconds": 0.0009489826858043671,
+        "min_seconds": 0.0009122971445322037,
+        "spread_percent": 4.0
+      },
+      "fwd_nvidia_w22_n02": {
+        "max_seconds": 0.003687318880110979,
+        "min_seconds": 0.003643686696887016,
+        "spread_percent": 1.2
+      },
+      "fwd_nvidia_w22_zsum": {
+        "max_seconds": 0.0012553801760077476,
+        "min_seconds": 0.001254770439118147,
+        "spread_percent": 0.0
+      },
+      "grad_nvidia_w14_n02": {
+        "max_seconds": 0.0019290303811430932,
+        "min_seconds": 0.0019224071875214577,
+        "spread_percent": 0.3
+      },
+      "grad_nvidia_w18_n02": {
+        "max_seconds": 0.003302181698381901,
+        "min_seconds": 0.003294948488473892,
+        "spread_percent": 0.2
+      }
+    },
+    "note": "Same runner and source revision on two hosts with different base images. One GPU was used per host. Spread is (max - min) / min over the two hosts, in percent."
+  },
+  "distribution_semantics": "single_device_fast_path",
+  "hosts": [
+    "jp-a800-172",
+    "jp-a800-171"
+  ],
+  "hosts_agree_on_precision": true,
+  "methodology": {
+    "cudaq_gradient_method": "parameter-shift",
+    "cudaq_targets": [
+      "nvidia",
+      "qpp-cpu"
+    ],
+    "cudaq_versions": [
+      "0.17.0"
+    ],
+    "flagquantum_backend": "jax",
+    "flagquantum_interface": "torch",
+    "flagquantum_jit": "on except where a case disables it",
+    "flagquantum_mode": "statevector",
+    "grad_atol": 0.0001,
+    "loss_atol": 0.0001,
+    "precision_alignment": "Every case is reported only when both sides agree on the loss and, where a gradient ran, on the gradient. A case that failed the tolerance would be recorded as a failure rather than dropped.",
+    "protocols": {
+      "forward_only": {
+        "timed_iterations": 20,
+        "warmup_iterations": 5
+      },
+      "value_and_gradient": {
+        "timed_iterations": 10,
+        "warmup_iterations": 5
+      }
+    },
+    "timing": "Wall clock around the whole forward or value-and-gradient call, after warmup, averaged over the timed iterations. Host-side structure is part of what is measured on both sides."
+  },
+  "non_release_evidence": true,
+  "reading": "artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20261225.md",
+  "release_gate_allowed": false,
+  "runner": "benchmarks/cudaq_backend_compare.py",
+  "runner_sha256": "ae6e8c39658fc838015492a9664eb91879d29888867f64f6d7d12fd211f2a3c3",
+  "scalability_blockers": [
+    "One GPU was used and one logical workload ran on it. No workload was partitioned across ranks, so no capacity-expansion statement follows from this artifact.",
+    "The two sides do not execute the same schedule. The CUDA-Q side issues one host-side call per gradient evaluation while the FlagQuantum side calls one fused compiled program, so a gradient-path ratio measures call structure as well as numeric throughput."
+  ],
+  "scalability_claim_allowed": false,
+  "schema": "flagquantum.benchmark.cudaq_backend_compare_artifact.v1",
+  "source_revision": "829ed6a",
+  "source_revision_full": "829ed6ae363f0dc869a7234e7cb476b76269732a",
+  "source_revision_note": "Every raw capture records source_identity.commit as the full revision above with source_dirty=false. The runner SHA-256 was read back inside both containers.",
+  "world_size": 1
+}

@@ -29,17 +29,17 @@ A probe is a runnable repository script whose JSON payload can be landed as evid
 | `benchmarks/cudaq_gradient_capability_probe.py` | measured | Which gradient strategies the installed CUDA-Q exposes through cudaq.gradients, by runtime public-symbol inspection. |
 | `benchmarks/cudaq_backend_compare.py` | measured | Wall-clock and precision comparison of one FlagQuantum JAX kernel against one CUDA-Q target on a matched circuit, observable, dtype, gradient method, warmup, and iteration count. |
 
-First capture, `benchmarks/cudaq_gradient_capability_probe.py`: CUDA-Q 0.16.0.post1 exported ParameterShift, CentralDifference, ForwardDifference, and gradient, and exposed no adjoint, reverse, or backprop symbol. On 2026-09-30 the same survey ran three times on each of jp-a800-172 and jp-a800-171, against cuda-quantum-cu12 and cuda-quantum-cu13 respectively, and returned a byte-identical capability record on both hosts, so the statement is a property of the release rather than of one installed wheel.
+First capture, `benchmarks/cudaq_gradient_capability_probe.py`: CUDA-Q 0.17.0 exported ParameterShift, CentralDifference, ForwardDifference, and gradient through its public Python surface, and exposed no matched adjoint, reverse, or backprop symbol. On 2026-12-25 the survey ran three times on each of jp-a800-172 and jp-a800-171 inside different image histories, and all six runs returned an identical capability record, so the statement describes the installed release rather than one run.
 
-Landed payload: `benchmarks/results/comparison/cudaq_gradient_capability_a800_20260930.json`
+Landed payload: `artifacts/benchmarks/comparison/cudaq_gradient_capability_a800_20261225.json`
 
-Reading of that payload: `benchmarks/results/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md`
+Reading of that payload: `artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20261225.md`
 
-First capture, `benchmarks/cudaq_backend_compare.py`: On 2026-09-30 on jp-a800-172 and jp-a800-171, one A800-SXM4-80GB per host and CUDA-Q 0.16.0.post1 on both, the FlagQuantum JAX kernel matched CUDA-Q numerically on every configuration measured on both hosts: the largest loss deviation was 1.2e-05 and the largest gradient deviation 1.8e-05 against a 1e-4 tolerance, and every FlagQuantum timing agreed across hosts to within 10 percent. CUDA-Q's nvidia target was faster for forward-only execution at every width, widening from 1.4x at 8 wires to 89x at 22 wires, and that conclusion was insensitive to the warmup count. The FlagQuantum fused value-and-gradient program was faster per call, but its 18-wire ratio moved monotonically from 13.6x to 16.3x between one and five warmups, so an earlier 7.9x reading of the same configuration is withdrawn as under-warmed rather than reproduced.
+First capture, `benchmarks/cudaq_backend_compare.py`: On 2026-12-25 on jp-a800-172 and jp-a800-171, one A800-SXM4-80GB per host and CUDA-Q 0.17.0 on both, the FlagQuantum JAX kernel at revision 829ed6ae363f0dc869a7234e7cb476b76269732a matched CUDA-Q numerically on all 12 configurations on both hosts: the largest loss deviation was 2.4e-05 and the largest gradient deviation 4.0e-06 against a 1e-4 tolerance, and every FlagQuantum timing agreed across hosts to within 10 percent. With JAX JIT enabled, FlagQuantum held a forward-path margin over CUDA-Q's nvidia target on six of seven configurations, from 1.73x to 3.13x, and 22-wire Ising was at parity at 1.04x and 1.05x. With JAX JIT disabled, 14-wire Ising ran 123x to 178x slower than CUDA-Q. The fused FlagQuantum value-and-gradient program was faster per invocation by 104.7x to 198.4x, a ratio that includes host-side call structure: CUDA-Q issues one host-side observe call per shifted parameter while FlagQuantum calls one compiled program.
 
-Landed payload: `benchmarks/results/comparison/cudaq_backend_compare_a800_20260930.json`
+Landed payload: `artifacts/benchmarks/comparison/cudaq_backend_compare_a800_20261225.json`
 
-Reading of that payload: `benchmarks/results/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md`
+Reading of that payload: `artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20261225.md`
 
 Related CUDA-Q contracts:
 
