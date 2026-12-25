@@ -100,7 +100,7 @@ def _execution_slice_tasks(
 class _DistributedAllReduceSum(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx: object, tensor: torch.Tensor, process_group: Any | None
+        ctx: Any, tensor: torch.Tensor, process_group: Any | None
     ) -> torch.Tensor:
         ctx.process_group = _resolve_process_group(process_group)
         out = tensor.clone()
@@ -108,9 +108,7 @@ class _DistributedAllReduceSum(torch.autograd.Function):
         return out
 
     @staticmethod
-    def backward(
-        ctx: object, grad_output: torch.Tensor
-    ) -> tuple[torch.Tensor, None]:
+    def backward(ctx: Any, grad_output: torch.Tensor) -> tuple[torch.Tensor, None]:
         return (grad_output, None)
 
 
@@ -122,7 +120,7 @@ def _all_reduce_sum_autograd(
         out = tensor.clone()
         dist.all_reduce(out, op=dist.ReduceOp.SUM, group=group)
         return out
-    apply: Callable[[torch.Tensor], object] = _DistributedAllReduceSum.apply
+    apply: Callable[[torch.Tensor, Any | None], object] = _DistributedAllReduceSum.apply
     result = apply(tensor, group)
     if not isinstance(result, torch.Tensor):
         raise TypeError("TN slice reduction must return a tensor")
@@ -923,12 +921,12 @@ class _ReplicatedTNInputs(torch.autograd.Function):
     """Sum disjoint slice contributions before backpropagating into gate parameters."""
 
     @staticmethod
-    def forward(ctx: object, *inputs: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    def forward(ctx: Any, *inputs: torch.Tensor) -> tuple[torch.Tensor, ...]:
         ctx.process_group = _resolve_process_group()
         return inputs
 
     @staticmethod
-    def backward(ctx: object, *partials: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    def backward(ctx: Any, *partials: torch.Tensor) -> tuple[torch.Tensor, ...]:
         gradients = []
         for partial in partials:
             gradient = partial.contiguous().clone()

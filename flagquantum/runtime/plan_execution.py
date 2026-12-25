@@ -234,9 +234,8 @@ def execute_plan(
     from .execution import _normalize_execution_output, run_native
 
     scoped_world_size = active_world_size()
-    if (
-        scoped_world_size is not None
-        and scoped_world_size != int(execution_plan.world_size)
+    if scoped_world_size is not None and scoped_world_size != int(
+        execution_plan.world_size
     ):
         raise ValidationError(
             f"execution plan world_size={execution_plan.world_size} conflicts "

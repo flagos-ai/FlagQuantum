@@ -13,7 +13,6 @@ exit, including the fail-closed behavior of group creation inside a subgroup.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
 from contextlib import contextmanager
 from typing import Any
 
@@ -22,9 +21,6 @@ import torch.distributed as dist
 
 import flagquantum as fq
 from flagquantum.runtime.distributed import destroy_torch_distributed
-from flagquantum.runtime.executors.statevector.forward_executor import (
-    execute_torch_distributed_statevector,
-)
 from flagquantum.runtime.distributed.scope_state import (
     _collective_backend,
     _collective_enabled,
@@ -34,6 +30,9 @@ from flagquantum.runtime.distributed.scope_state import (
     active_distributed_context,
     active_process_group,
     active_world_size,
+)
+from flagquantum.runtime.executors.statevector.forward_executor import (
+    execute_torch_distributed_statevector,
 )
 
 
@@ -129,6 +128,7 @@ def _measurements_match_scope(expected: dict[str, Any]) -> None:
     for actual, reference in zip(
         result.measurements,
         expected["outputs"],
+        strict=True,
     ):
         torch.testing.assert_close(
             actual.value,

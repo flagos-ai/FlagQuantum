@@ -172,13 +172,14 @@ def execute_torch_distributed_mps_reverse(
     gradient_bucket_bytes: int = 25 * 1024 * 1024,
     canonicalization_policy: str = "dirty",
     svd_driver: str | None = "gesvd",
+    process_group: Any | None = None,
 ) -> TorchDistributedMPSGradientResult:
     """Build an explicit rank-owned tape; call ``result.backward()`` on all ranks."""
 
     if not dist.is_initialized():
         raise RuntimeError("distributed MPS reverse requires torch.distributed")
     ir = ensure_circuit_ir(circuit_or_ir)
-    group = _resolve_process_group()
+    group = _resolve_process_group(process_group)
     rank, world = dist.get_rank(group), dist.get_world_size(group)
     _validate_reverse_request(
         instructions=ir.instructions,
@@ -218,6 +219,7 @@ def execute_torch_distributed_mps_reverse(
         truncated_gradient=(
             "refuse" if gradient_policy == "exact" else "projected_stop_subspace"
         ),
+        process_group=group,
     )
     state = initialization.state
     local_tensors = state.local_tensors

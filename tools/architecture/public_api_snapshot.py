@@ -57,9 +57,7 @@ INITIAL_STATE_CONTRACT = (
     ROOT / "contracts" / "execution-initial-state-v1-candidate.json"
 )
 RUNTIME_INPUTS_CONTRACT = ROOT / "contracts/execution-runtime-inputs-v1-candidate.json"
-DISTRIBUTED_SCOPE_CONTRACT = (
-    ROOT / "contracts" / "distributed-scope-v1-candidate.json"
-)
+DISTRIBUTED_SCOPE_CONTRACT = ROOT / "contracts" / "distributed-scope-v1-candidate.json"
 ADDRESS = re.compile(r"0x[0-9a-fA-F]+")
 
 
@@ -292,12 +290,8 @@ def validate() -> tuple[str, ...]:
     if experiment_contract.get("implementation_authorized") is True:
         authorized_changes.update(experiment_contract["root_additions"])
     if distributed_scope_contract.get("implementation_authorized") is True:
-        authorized_changes.update(
-            distributed_scope_contract.get("root_additions", ())
-        )
-        authorized_changes.update(
-            distributed_scope_contract.get("root_removals", ())
-        )
+        authorized_changes.update(distributed_scope_contract.get("root_additions", ()))
+        authorized_changes.update(distributed_scope_contract.get("root_removals", ()))
     missing = sorted(set(names) - set(historical_exports) - authorized_changes)
     if missing:
         return (

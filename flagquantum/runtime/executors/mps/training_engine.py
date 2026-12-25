@@ -603,9 +603,7 @@ def _resolve_training_device(
 ) -> tuple[torch.device, Any]:
     backend = _collective_backend(process_group)
     if backend is None:
-        raise MPSTrainingError(
-            "distributed MPS training requires a live process group"
-        )
+        raise MPSTrainingError("distributed MPS training requires a live process group")
     backend = str(backend).strip().lower()
     if device is None and backend == "nccl":
         device = torch.device("cuda", torch.cuda.current_device())
@@ -703,9 +701,7 @@ def train_distributed_mps(
 
     group = _resolve_process_group()
     if not dist.is_initialized() or not _collective_enabled(group):
-        raise MPSTrainingError(
-            "train_distributed_mps requires a live process group"
-        )
+        raise MPSTrainingError("train_distributed_mps requires a live process group")
     lbfgs_transition_step = _validate_optimizer_options(
         steps=steps,
         optimizer=optimizer,

@@ -426,9 +426,7 @@ class TorchDistributedStatevectorResult:
         )
 
     def _logical_to_physical(self) -> tuple[int, ...]:
-        mapping = tuple(
-            int(qubit) for qubit in self.logical_to_physical_qubits
-        )
+        mapping = tuple(int(qubit) for qubit in self.logical_to_physical_qubits)
         if sorted(mapping) != list(range(self.n_qubits)):
             raise FullStateMaterializationError(
                 "logical_to_physical_qubits is not a permutation of "
@@ -449,10 +447,7 @@ class TorchDistributedStatevectorResult:
         )
         for wire in wires:
             physical_qubit = mapping[int(wire)]
-            bit = (
-                global_indices
-                >> (self.n_qubits - physical_qubit - 1)
-            ) & 1
+            bit = (global_indices >> (self.n_qubits - physical_qubit - 1)) & 1
             bits = (bits << 1) | bit
         return bits
 
@@ -549,10 +544,7 @@ class TorchDistributedStatevectorResult:
         mapping = self._logical_to_physical()
         expectations: list[torch.Tensor] = []
         for wire in wires:
-            bit = (
-                global_indices
-                >> (self.n_qubits - mapping[wire] - 1)
-            ) & 1
+            bit = (global_indices >> (self.n_qubits - mapping[wire] - 1)) & 1
             signs = (1 - 2 * bit).to(local_probabilities.dtype)
             expectations.append(local_probabilities @ signs)
         stacked = torch.stack(expectations, dim=-1)
@@ -626,14 +618,9 @@ class TorchDistributedStatevectorResult:
             device=global_indices.device,
         )
         for wire in z_wires:
-            parity ^= (
-                global_indices
-                >> (self.n_qubits - mapping[wire] - 1)
-            ) & 1
+            parity ^= (global_indices >> (self.n_qubits - mapping[wire] - 1)) & 1
         eigenvalues = (1 - 2 * parity).to(local_probabilities.dtype)
-        return self._reduce_probability_totals(
-            local_probabilities @ eigenvalues
-        )
+        return self._reduce_probability_totals(local_probabilities @ eigenvalues)
 
     def sample(
         self,

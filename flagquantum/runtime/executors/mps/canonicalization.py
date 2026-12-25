@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 import torch
 import torch.distributed as dist
 
-from ...distributed.scope_state import _group_global_rank
 from ....simulation.mps.canonicalization import (
     absorb_left_canonical_transfer,
     absorb_right_canonical_transfer,
@@ -18,6 +17,7 @@ from ....simulation.mps.canonicalization import (
     mps_center_norms,
 )
 from ....simulation.mps.rank_local import tensor_nbytes
+from ...distributed.scope_state import _group_global_rank
 from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
 
 if TYPE_CHECKING:

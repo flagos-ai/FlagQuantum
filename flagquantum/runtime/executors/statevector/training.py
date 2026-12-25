@@ -235,9 +235,7 @@ def _failure_detection_barrier(
     if not _collective_enabled(group) or _collective_world_size(group) <= 1:
         return
     if _collective_backend(group) == "gloo":
-        dist.monitored_barrier(
-            group=group, timeout=timedelta(seconds=timeout_seconds)
-        )
+        dist.monitored_barrier(group=group, timeout=timedelta(seconds=timeout_seconds))
     else:
         work = dist.barrier(group=group, async_op=True)
         if not work.wait(timeout=timedelta(seconds=timeout_seconds)):
@@ -735,15 +733,11 @@ class _ShardedTrainingSweep:
                 gathered_steps = [
                     torch.zeros_like(step_tensor) for _ in range(self.world_size)
                 ]
-                dist.all_gather(
-                    gathered_steps, step_tensor, group=self.process_group
-                )
+                dist.all_gather(gathered_steps, step_tensor, group=self.process_group)
                 _validate_checkpoint_generations(
                     tuple(int(item.item()) for item in gathered_steps), rank=self.rank
                 )
-            _broadcast_parameters(
-                self.parameters, self.owners, self.process_group
-            )
+            _broadcast_parameters(self.parameters, self.owners, self.process_group)
 
         if self.device.type != "cpu":
             _peak_allocated_memory(self.device, reset=True, platform=self.platform)

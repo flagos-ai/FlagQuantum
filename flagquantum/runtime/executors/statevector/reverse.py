@@ -440,7 +440,10 @@ class _ShardedStatevectorExpectation(torch.autograd.Function):
         ctx.forward_observable_weights = (
             observable_weights if policy.strategy == "reversible_adjoint" else None
         )
-        if _collective_enabled(process_group) and dist.get_world_size(process_group) > 1:
+        if (
+            _collective_enabled(process_group)
+            and dist.get_world_size(process_group) > 1
+        ):
             dist.all_reduce(value, op=dist.ReduceOp.SUM, group=process_group)
         return value
 

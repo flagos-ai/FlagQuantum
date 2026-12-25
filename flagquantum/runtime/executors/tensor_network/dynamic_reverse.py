@@ -279,12 +279,8 @@ def execute_dynamic_tn_reverse_segment(
     else:
         device = source_output_cotangent.device
     process_group = group_cache.process_group
-    _validate_segment_rank_consensus(
-        segment, device, process_group=process_group
-    )
-    _validate_resume_rank_consensus(
-        resume_from, device, process_group=process_group
-    )
+    _validate_segment_rank_consensus(segment, device, process_group=process_group)
+    _validate_resume_rank_consensus(resume_from, device, process_group=process_group)
     start_index = 0 if resume_from is None else resume_from.next_record_index
     stop_index = len(segment.records)
     if max_records is not None:

@@ -180,9 +180,7 @@ class DistributedTNMeshGroupCache:
         if self._closed:
             raise RuntimeError("partial mesh group cache is closed")
         axis = self.mesh_labels.index(int(label))
-        actual_rank = (
-            dist.get_rank(self.process_group) if rank is None else int(rank)
-        )
+        actual_rank = dist.get_rank(self.process_group) if rank is None else int(rank)
         coordinates = _rank_coordinates(actual_rank, self.mesh_shape)
         fixed = tuple(
             coordinate for index, coordinate in enumerate(coordinates) if index != axis
@@ -661,9 +659,7 @@ def _mesh_axis_group(
             for value, extent in zip(candidate, mesh_shape, strict=True):
                 candidate_rank = candidate_rank * extent + value
             members.append(candidate_rank)
-        group = dist.new_group(
-            ranks=list(_group_global_ranks(process_group, members))
-        )
+        group = dist.new_group(ranks=list(_group_global_ranks(process_group, members)))
         if rank in members:
             selected_group = group
     if selected_group is None:

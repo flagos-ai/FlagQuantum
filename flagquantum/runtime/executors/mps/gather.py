@@ -261,9 +261,7 @@ def export_distributed_mps(
         )
 
     table = _site_table(wires, tensors)
-    tables = (
-        all_gather_json(table, process_group=group) if world_size > 1 else (table,)
-    )
+    tables = all_gather_json(table, process_group=group) if world_size > 1 else (table,)
     # One all-gather carries every rank's sites, so each block is padded to the
     # widest of them and the padding is counted as part of what moved.
     elements_per_rank = max(

@@ -6,10 +6,10 @@ import datetime
 import hashlib
 import os
 import socket
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Iterator
+from typing import Any
 
 import torch
 import torch.distributed as dist
@@ -133,7 +133,9 @@ def _environment_int(name: str) -> int | None:
     try:
         parsed = int(value)
     except ValueError as error:
-        raise ValidationError(f"{name} environment variable must be an integer") from error
+        raise ValidationError(
+            f"{name} environment variable must be an integer"
+        ) from error
     if parsed < 0:
         raise ValidationError(f"{name} environment variable must be non-negative")
     return parsed
@@ -203,9 +205,7 @@ def _resolve_device_request(
     backend: str,
     local_rank: int,
 ) -> tuple[torch.device, str | None]:
-    if device is None or (
-        isinstance(device, str) and device.strip().lower() == "auto"
-    ):
+    if device is None or (isinstance(device, str) and device.strip().lower() == "auto"):
         if backend == "flagos":
             return torch.device("cpu"), "flagos"
         if backend == "nccl":
@@ -354,9 +354,7 @@ def _validate_launcher_configuration(
     )
     present_fields = [name for value, name in launcher_fields if value is not None]
     if present_fields and len(present_fields) != len(launcher_fields):
-        missing = next(
-            name for value, name in launcher_fields if value is None
-        )
+        missing = next(name for value, name in launcher_fields if value is None)
         raise ValidationError(
             "launcher environment is incomplete: "
             f"{', '.join(present_fields)} present but {missing} is missing"
@@ -506,9 +504,7 @@ def distributed(
     if active_distributed_context() is not None:
         raise ValidationError("fq.distributed scopes cannot be nested")
     if not dist.is_available():
-        raise CapabilityError(
-            "torch.distributed is unavailable in this PyTorch build"
-        )
+        raise CapabilityError("torch.distributed is unavailable in this PyTorch build")
 
     requested_backend = _normalize_public_backend(backend)
     if process_group is not None and not dist.is_initialized():
@@ -551,8 +547,7 @@ def distributed(
 
     logical_type = (
         "flagos"
-        if isinstance(device, str)
-        and device.strip().lower().startswith("flagos")
+        if isinstance(device, str) and device.strip().lower().startswith("flagos")
         else None
     )
     parsed_device: torch.device | None = None
@@ -668,8 +663,7 @@ def distributed(
             backend=resolved_backend,
             device=resolved_device,
             initialized=initialized,
-            initialized_by_flagquantum=owned_group is not None
-            or initialized_default,
+            initialized_by_flagquantum=owned_group is not None or initialized_default,
             node_rank=node_rank,
             local_world_size=local_world_size,
             node_count=node_count,

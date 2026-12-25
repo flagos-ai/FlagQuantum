@@ -164,10 +164,7 @@ def _distributed_world_size_from_options(
 
     scoped_world_size = active_world_size()
     if explicit_world_size is not None:
-        if (
-            scoped_world_size is not None
-            and explicit_world_size != scoped_world_size
-        ):
+        if scoped_world_size is not None and explicit_world_size != scoped_world_size:
             raise ValidationError(
                 f"world_size={explicit_world_size} conflicts with active "
                 f"fq.distributed world_size={scoped_world_size}"
@@ -205,15 +202,17 @@ def _production_statevector_options(
         raise ExecutionError(
             "process_group requires an initialized torch.distributed runtime"
         )
-    if world_size > 1 and process_group is None and not torch.distributed.is_initialized():
+    if (
+        world_size > 1
+        and process_group is None
+        and not torch.distributed.is_initialized()
+    ):
         raise ExecutionError(
             "production distributed statevector execution requires an initialized "
             "torch.distributed process group"
         )
     if process_group is not None:
-        actual_world_size = int(
-            torch.distributed.get_world_size(process_group)
-        )
+        actual_world_size = int(torch.distributed.get_world_size(process_group))
     elif scope is not None and not scope.initialized:
         actual_world_size = 1
     elif torch.distributed.is_initialized():

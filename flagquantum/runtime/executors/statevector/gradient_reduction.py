@@ -126,9 +126,8 @@ class AsyncGradientReducer:
         if not indices:
             return
         packed = torch.cat([self.gradients[index].reshape(-1) for index in indices])
-        if (
-            has_active_distributed_context()
-            and not _collective_enabled(self.process_group)
+        if has_active_distributed_context() and not _collective_enabled(
+            self.process_group
         ):
             self._scatter(indices, packed)
             return

@@ -614,9 +614,7 @@ class Module(torch.nn.Module):
                     for local_rank, global_rank in enumerate(scope_members)
                 }
             else:
-                scope_rank_of = {
-                    rank: rank for rank in range(actual_world_size)
-                }
+                scope_rank_of = {rank: rank for rank in range(actual_world_size)}
             if effective_state_group is None:
                 group_ranks = tuple(range(actual_world_size))
             else:
@@ -626,9 +624,7 @@ class Module(torch.nn.Module):
                         "PyTorch must expose get_process_group_ranks to validate "
                         "hybrid parallel topology"
                     )
-                members = tuple(
-                    int(rank) for rank in get_ranks(effective_state_group)
-                )
+                members = tuple(int(rank) for rank in get_ranks(effective_state_group))
                 try:
                     group_ranks = tuple(scope_rank_of[rank] for rank in members)
                 except KeyError as error:
@@ -721,8 +717,8 @@ class Module(torch.nn.Module):
         else:
             import torch.distributed as dist
 
-            from ..executors.mps.reverse import execute_torch_distributed_mps_reverse
             from ..distributed.scope_state import active_process_group
+            from ..executors.mps.reverse import execute_torch_distributed_mps_reverse
 
             if not dist.is_initialized():
                 raise ExecutionError(
@@ -978,10 +974,10 @@ class Module(torch.nn.Module):
         if distributed:
             import torch.distributed as dist
 
+            from ..distributed.scope_state import active_process_group
             from ..executors.statevector import (
                 execute_torch_distributed_statevector_reverse,
             )
-            from ..distributed.scope_state import active_process_group
 
             if self.policy.observable != "z" or len(qubits) != 1:
                 raise CapabilityError(

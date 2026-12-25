@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Any, cast
 
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 from flagquantum.simulation.tensor_network.auto_slice import (
     plan_rank_slices,
     plan_reconfigured_slices,
@@ -21,7 +22,6 @@ from flagquantum.simulation.tensor_network.models import TensorNetworkNode
 from flagquantum.simulation.tensor_network.path_search import (
     _contract_nodes_quality_multistart,
 )
-from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 from .execution import _all_reduce_sum_autograd
 from .graph_replay import TrainingPairGraph, _Layout, capture_training_pair_steps
@@ -31,15 +31,13 @@ from .sliced_tasks import DistributedTNSliceTask, plan_distributed_tn_slice_task
 class _ReplicatedInput(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx: object, packed: torch.Tensor, process_group: object | None = None
+        ctx: Any, packed: torch.Tensor, process_group: Any | None = None
     ) -> torch.Tensor:
         ctx.process_group = _resolve_process_group(process_group)
         return packed
 
     @staticmethod
-    def backward(
-        ctx: object, grad: torch.Tensor
-    ) -> tuple[torch.Tensor, None]:
+    def backward(ctx: Any, grad: torch.Tensor) -> tuple[torch.Tensor, None]:
         # The output SUM passes one identical seed to each rank. Combine
         # contributions only after autograd has scattered all local slices.
         total = grad.contiguous().clone()
@@ -58,12 +56,14 @@ class DistributedTrainingGraph:
     _layout: _Layout
     _graph: TrainingPairGraph
     tasks: tuple[DistributedTNSliceTask, ...]
-    _process_group: object | None
+    _process_group: Any | None
 
     def run(self, nodes: Sequence[TensorNetworkNode]) -> torch.Tensor:
         """Sum rank-owned outputs and return full gradients to replicated inputs."""
         packed = self._layout.pack(nodes, training=True)
-        replicate = cast(Callable[[torch.Tensor], torch.Tensor], _ReplicatedInput.apply)
+        replicate = cast(
+            Callable[[torch.Tensor, Any | None], torch.Tensor], _ReplicatedInput.apply
+        )
         bound = self._layout.bind(replicate(packed, self._process_group))
 
         def replay(task: DistributedTNSliceTask) -> torch.Tensor:

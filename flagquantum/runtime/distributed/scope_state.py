@@ -123,9 +123,7 @@ def _collective_backend(process_group: Any | None = None) -> str | None:
     return str(dist.get_backend(group)).strip().lower()
 
 
-def _group_global_ranks(
-    process_group: Any | None, ranks: Any
-) -> tuple[int, ...]:
+def _group_global_ranks(process_group: Any | None, ranks: Any) -> tuple[int, ...]:
     """Translate several group-local ranks to default-group global ranks."""
 
     return tuple(_group_global_rank(process_group, int(rank)) for rank in ranks)

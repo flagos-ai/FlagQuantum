@@ -8,7 +8,6 @@ from dataclasses import replace
 from typing import Any
 
 import torch
-import torch.distributed as dist
 
 from flagquantum.compute.local import get_platform_runtime
 from flagquantum.core.ir.circuit import CircuitIR, Instruction

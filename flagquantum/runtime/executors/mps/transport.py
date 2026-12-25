@@ -6,6 +6,7 @@ import datetime
 import math
 import time
 from collections.abc import Callable, Sequence
+from typing import Any
 
 import torch
 import torch.distributed as dist
@@ -33,7 +34,7 @@ def _p2p_state(process_group: object | None = None) -> str:
     )
 
 
-def _peer_global_rank(process_group: object | None, peer: int) -> int:
+def _peer_global_rank(process_group: Any | None, peer: int) -> int:
     if process_group is None:
         return int(peer)
     return int(dist.get_global_rank(process_group, int(peer)))
