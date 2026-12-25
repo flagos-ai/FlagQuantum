@@ -11,13 +11,18 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.compute.local import get_platform_runtime
+from flagquantum.compute.local.pytorch import (
+    CUDAStream,
+    cuda_current_stream,
+    cuda_stream_context,
+)
 
 from .errors import add_exception_note
 from .transport import _p2p_state, _p2p_timeout
 
 DEFERRED_NCCL_TENSOR_PRIMITIVE = "torch.distributed_point_to_point_deferred"
 
-_DEFERRED_NCCL_STREAMS: dict[tuple[str, int | None], torch.cuda.Stream] = {}
+_DEFERRED_NCCL_STREAMS: dict[tuple[str, int | None], CUDAStream] = {}
 
 
 @dataclass(frozen=True)
@@ -47,7 +52,7 @@ def _tensor_bytes(tensor: torch.Tensor) -> int:
     return int(tensor.numel()) * int(tensor.element_size())
 
 
-def _comm_stream(device: torch.device) -> torch.cuda.Stream | None:
+def _comm_stream(device: torch.device) -> CUDAStream | None:
     if device.type != "cuda":
         return None
     key = (device.type, device.index)
@@ -199,9 +204,9 @@ class DeferredNcclMPSTensorTransport:
         stream = _comm_stream(contiguous.device)
         try:
             if stream is not None:
-                producer = torch.cuda.current_stream(contiguous.device)
+                producer = cuda_current_stream(contiguous.device)
                 stream.wait_stream(producer)
-                with torch.cuda.stream(stream):
+                with cuda_stream_context(stream):
                     requests = tuple(
                         dist.batch_isend_irecv(
                             [
@@ -361,12 +366,12 @@ class DeferredNcclMPSTensorTransport:
         tensor: torch.Tensor,
         *,
         src: int,
-        stream: torch.cuda.Stream | None,
+        stream: CUDAStream | None,
         diagnostic: str,
     ) -> tuple[dist.Work, ...]:
         try:
             if stream is not None:
-                with torch.cuda.stream(stream):
+                with cuda_stream_context(stream):
                     requests = tuple(
                         dist.batch_isend_irecv([dist.P2POp(dist.irecv, tensor, src)])
                     )
@@ -390,7 +395,7 @@ class DeferredNcclMPSTensorTransport:
         requests: tuple[dist.Work, ...],
         *,
         device: torch.device,
-        stream: torch.cuda.Stream | None,
+        stream: CUDAStream | None,
         diagnostic: str,
     ) -> None:
         try:
@@ -400,7 +405,7 @@ class DeferredNcclMPSTensorTransport:
                 timeout=self._timeout,
             )
             if stream is not None:
-                torch.cuda.current_stream(device).wait_stream(stream)
+                cuda_current_stream(device).wait_stream(stream)
         except Exception:
             self._failed = True
             raise

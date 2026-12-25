@@ -1276,9 +1276,7 @@ def test_cuda_ipc_deferred_nccl_single_node_artifact_validates():
     assert payload["validation_blockers"] == []
     partition = payload["communication"]["partitioned_by_rank"]
     assert all(row["fallback_messages"] == 0 for row in partition)
-    assert all(
-        row["communication_primitive"] == "cuda_ipc_tensor" for row in partition
-    )
+    assert all(row["communication_primitive"] == "cuda_ipc_tensor" for row in partition)
     assert _blockers(payload, manifest) == ()
 
 

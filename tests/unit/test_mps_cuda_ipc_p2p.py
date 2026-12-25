@@ -246,8 +246,7 @@ def test_pipelined_boundary_eligibility_uses_local_ipc_group() -> None:
 
 def test_cross_host_batch_requires_an_explicit_pipelined_fallback() -> None:
     links = {
-        peer: _FakeIpcLink(pipelined_boundary_capacity_bytes=256)
-        for peer in (1, 2, 3)
+        peer: _FakeIpcLink(pipelined_boundary_capacity_bytes=256) for peer in (1, 2, 3)
     }
     default_fallback = CudaIpcMPSTensorTransport(
         links,

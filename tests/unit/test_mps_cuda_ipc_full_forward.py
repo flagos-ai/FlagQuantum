@@ -286,10 +286,7 @@ def test_boundary_rank_accepts_deferred_nccl_fallback_primitive() -> None:
             boundary_bytes=512,
             canonicalization_messages=(3,) * 8,
             canonicalization_bytes=(40,) * 8,
-            primitive=(
-                f"{CUDA_IPC_TENSOR_PRIMITIVE}+"
-                f"{DEFERRED_NCCL_TENSOR_PRIMITIVE}"
-            ),
+            primitive=(f"{CUDA_IPC_TENSOR_PRIMITIVE}+{DEFERRED_NCCL_TENSOR_PRIMITIVE}"),
         ),
         peer_ranks=tuple(range(7)),
         stats=stats,
@@ -319,8 +316,7 @@ def test_deferred_fallback_primitive_requires_explicit_opt_in() -> None:
                 canonicalization_messages=(3,) * 8,
                 canonicalization_bytes=(40,) * 8,
                 primitive=(
-                    f"{CUDA_IPC_TENSOR_PRIMITIVE}+"
-                    f"{DEFERRED_NCCL_TENSOR_PRIMITIVE}"
+                    f"{CUDA_IPC_TENSOR_PRIMITIVE}+{DEFERRED_NCCL_TENSOR_PRIMITIVE}"
                 ),
             ),
             peer_ranks=tuple(range(7)),

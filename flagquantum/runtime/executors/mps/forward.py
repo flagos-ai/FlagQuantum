@@ -550,17 +550,17 @@ def execute_torch_distributed_mps_forward(
                 instruction_schedule,
             )
         elif pipeline_boundary_batches_allowed and _can_pipeline_boundary_batches(
-                p2p_transport,
-                batch_size=bsz,
-                max_bond=max_bond,
-                element_size=torch.empty(
-                    (),
-                    dtype=resolved_dtype,
-                ).element_size(),
-                world_size=world_size,
-                rank=rank,
-                local_world_size=local_world_size,
-            ):
+            p2p_transport,
+            batch_size=bsz,
+            max_bond=max_bond,
+            element_size=torch.empty(
+                (),
+                dtype=resolved_dtype,
+            ).element_size(),
+            world_size=world_size,
+            rank=rank,
+            local_world_size=local_world_size,
+        ):
             boundary_gate_batches = _same_host_pipeline_boundary_gate_batches(
                 ir.instructions,
                 ownership,
