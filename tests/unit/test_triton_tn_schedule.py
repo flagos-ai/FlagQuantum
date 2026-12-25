@@ -1556,6 +1556,9 @@ def test_optimal_suffix_populations_without_bitwise_count(
 ) -> None:
     from flagquantum.simulation.tensor_network.triton import tail
 
+    if tail.np is None:
+        pytest.skip("NumPy is not installed")
+
     masks = [0xF0F, 0x0FF, 0x333, 0x555, 0xAAA, 0xCCC]
     path = ((0, 1), (0, 2), (0, 1), (0, 1), (0, 1))
     expected = tail._optimal_suffix(path, list(masks))
@@ -1577,7 +1580,11 @@ def test_optimal_suffix_large_integer_cost_uses_reference_fallback() -> None:
 
 
 def test_suffix_layers_cache_is_bounded() -> None:
+    from flagquantum.simulation.tensor_network.triton import tail
     from flagquantum.simulation.tensor_network.triton.tail import _suffix_layers
+
+    if tail.np is None:
+        pytest.skip("NumPy is not installed")
 
     _suffix_layers.cache_clear()
     try:
