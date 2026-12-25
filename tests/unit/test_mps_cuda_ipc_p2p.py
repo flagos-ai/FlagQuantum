@@ -14,6 +14,9 @@ from flagquantum.runtime.executors.mps.cuda_ipc_p2p import (
     CudaIpcMPSTensorTransport,
     CudaIpcMPSTransportStats,
 )
+from flagquantum.runtime.executors.mps.deferred_nccl_p2p import (
+    DeferredNcclMPSTensorTransport,
+)
 from flagquantum.runtime.executors.mps.distribution import apply_rank_boundary_gate
 from flagquantum.runtime.executors.mps.p2p_transport import (
     TORCH_DISTRIBUTED_P2P_PRIMITIVE,
@@ -63,6 +66,8 @@ class _FakeFallback:
     received: list[torch.Tensor] = field(default_factory=list)
     sent: list[tuple[torch.Tensor, int]] = field(default_factory=list)
     requested_sources: list[int] = field(default_factory=list)
+    drains: int = 0
+    drain_error: Exception | None = None
 
     def send(self, tensor: torch.Tensor, *, dst: int) -> None:
         self.sent.append((tensor, dst))
@@ -70,6 +75,11 @@ class _FakeFallback:
     def receive(self, *, src: int, reference: torch.Tensor) -> torch.Tensor:
         self.requested_sources.append(src)
         return self.received.pop(0).to(reference.device)
+
+    def drain(self) -> None:
+        self.drains += 1
+        if self.drain_error is not None:
+            raise self.drain_error
 
 
 def test_route_selection_preserves_payload_and_reports_actual_primitives() -> None:
@@ -234,6 +244,42 @@ def test_pipelined_boundary_eligibility_uses_local_ipc_group() -> None:
     )
 
 
+def test_cross_host_batch_requires_an_explicit_pipelined_fallback() -> None:
+    links = {
+        peer: _FakeIpcLink(pipelined_boundary_capacity_bytes=256)
+        for peer in (1, 2, 3)
+    }
+    default_fallback = CudaIpcMPSTensorTransport(
+        links,
+        fallback_transport=_FakeFallback(),
+    )
+    deferred_fallback = CudaIpcMPSTensorTransport(
+        links,
+        fallback_transport=DeferredNcclMPSTensorTransport(),
+    )
+
+    assert default_fallback.can_pipeline_boundary_batch(
+        tensor_bytes=256,
+        world_size=8,
+        rank=0,
+        local_world_size=4,
+    )
+    assert not default_fallback.can_pipeline_boundary_batch(
+        tensor_bytes=256,
+        world_size=8,
+        rank=0,
+        local_world_size=4,
+        include_cross_host=True,
+    )
+    assert deferred_fallback.can_pipeline_boundary_batch(
+        tensor_bytes=256,
+        world_size=8,
+        rank=0,
+        local_world_size=4,
+        include_cross_host=True,
+    )
+
+
 def test_contract_mismatch_fails_closed_without_counting_the_message() -> None:
     ipc_link = _FakeIpcLink(received=[torch.ones((2,), dtype=torch.float64)])
     transport = CudaIpcMPSTensorTransport({1: ipc_link})
@@ -275,6 +321,28 @@ def test_drain_attempts_every_peer_and_fails_closed_on_failure() -> None:
     assert any("second drain failed" in note for note in notes)
     with pytest.raises(CudaIpcTensorError, match="contract failure"):
         transport.drain()
+
+
+def test_drain_finishes_fallback_and_reports_combined_failures() -> None:
+    ipc_link = _FakeIpcLink(drain_error=RuntimeError("ipc drain failed"))
+    fallback = _FakeFallback(drain_error=RuntimeError("fallback drain failed"))
+    transport = CudaIpcMPSTensorTransport(
+        {1: ipc_link},
+        fallback_transport=fallback,
+    )
+
+    with pytest.raises(RuntimeError, match="ipc drain failed") as caught:
+        transport.drain()
+
+    assert ipc_link.drains == 1
+    assert fallback.drains == 1
+    assert transport.stats().drain_count == 1
+    assert any(
+        "fallback drain failed" in note
+        for note in getattr(caught.value, "__notes__", ())
+    )
+    with pytest.raises(CudaIpcTensorError, match="contract failure"):
+        transport.send(torch.ones((1,)), dst=2)
 
 
 @pytest.mark.parametrize(

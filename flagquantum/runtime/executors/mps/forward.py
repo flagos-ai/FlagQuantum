@@ -262,6 +262,7 @@ def _can_pipeline_boundary_batches(
     world_size: int,
     rank: int,
     local_world_size: int | None = None,
+    include_cross_host: bool = False,
 ) -> bool:
     """Check the global tensor bound against every transport route."""
 
@@ -306,14 +307,27 @@ def _can_pipeline_boundary_batches(
     )
     if not callable(eligibility):
         return False
-    return bool(
-        eligibility(
-            tensor_bytes=tensor_bytes,
-            world_size=world_size,
-            rank=rank,
-            local_world_size=resolved_local_world_size,
+    try:
+        if include_cross_host:
+            return bool(
+                eligibility(
+                    tensor_bytes=tensor_bytes,
+                    world_size=world_size,
+                    rank=rank,
+                    local_world_size=resolved_local_world_size,
+                    include_cross_host=True,
+                )
+            )
+        return bool(
+            eligibility(
+                tensor_bytes=tensor_bytes,
+                world_size=world_size,
+                rank=rank,
+                local_world_size=resolved_local_world_size,
+            )
         )
-    )
+    except TypeError:
+        return False
 
 
 def _same_host_pipeline_boundary_gate_batches(
@@ -510,17 +524,32 @@ def execute_torch_distributed_mps_forward(
         batched_two_site_members = {
             member for group in local_two_site_batches.values() for member in group[1:]
         }
-        boundary_gate_batches = (
-            _same_host_pipeline_boundary_gate_batches(
+        pipeline_boundary_batches_allowed = (
+            not compile_site_kernels
+            and not plan_rebalances
+            and rebalance_threshold == float("inf")
+            and factorization_workspace_policy.memory_budget_bytes is None
+        )
+        boundary_gate_batches: dict[int, tuple[int, ...]] = {}
+        if pipeline_boundary_batches_allowed and _can_pipeline_boundary_batches(
+            p2p_transport,
+            batch_size=bsz,
+            max_bond=max_bond,
+            element_size=torch.empty(
+                (),
+                dtype=resolved_dtype,
+            ).element_size(),
+            world_size=world_size,
+            rank=rank,
+            local_world_size=local_world_size,
+            include_cross_host=True,
+        ):
+            boundary_gate_batches = _rank_boundary_gate_batches(
                 ir.instructions,
                 ownership,
                 instruction_schedule,
-                local_world_size=local_world_size,
             )
-            if not compile_site_kernels
-            and not plan_rebalances
-            and rebalance_threshold == float("inf")
-            and _can_pipeline_boundary_batches(
+        elif pipeline_boundary_batches_allowed and _can_pipeline_boundary_batches(
                 p2p_transport,
                 batch_size=bsz,
                 max_bond=max_bond,
@@ -531,9 +560,13 @@ def execute_torch_distributed_mps_forward(
                 world_size=world_size,
                 rank=rank,
                 local_world_size=local_world_size,
+            ):
+            boundary_gate_batches = _same_host_pipeline_boundary_gate_batches(
+                ir.instructions,
+                ownership,
+                instruction_schedule,
+                local_world_size=local_world_size,
             )
-            else {}
-        )
         batched_boundary_members = {
             member for group in boundary_gate_batches.values() for member in group[1:]
         }

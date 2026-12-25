@@ -13,6 +13,9 @@ from flagquantum.runtime.executors.mps.cuda_ipc_p2p import (
     CUDA_IPC_TENSOR_PRIMITIVE,
     CudaIpcMPSTensorTransport,
 )
+from flagquantum.runtime.executors.mps.deferred_nccl_p2p import (
+    DEFERRED_NCCL_TENSOR_PRIMITIVE,
+)
 from flagquantum.runtime.executors.mps.p2p_transport import (
     TORCH_DISTRIBUTED_P2P,
     TORCH_DISTRIBUTED_P2P_PRIMITIVE,
@@ -123,6 +126,7 @@ def _assert_accounting(
     single_host: bool = True,
     expected_ipc_peers: tuple[int, ...] = (1,),
     cross_host_neighbors: tuple[int, ...] = (),
+    fallback_primitive: str = TORCH_DISTRIBUTED_P2P_PRIMITIVE,
 ) -> None:
     benchmark._assert_transport_accounting(
         mode=mode,
@@ -135,6 +139,7 @@ def _assert_accounting(
         single_host=single_host,
         expected_ipc_peers=expected_ipc_peers,
         cross_host_neighbors=cross_host_neighbors,
+        fallback_primitive=fallback_primitive,
     )
 
 
@@ -264,6 +269,68 @@ def test_boundary_rank_accepts_ipc_and_cross_host_fallback() -> None:
         expected_ipc_peers=tuple(range(7)),
         cross_host_neighbors=(8,),
     )
+
+
+def test_boundary_rank_accepts_deferred_nccl_fallback_primitive() -> None:
+    stats = _transport_stats(
+        cuda_ipc_messages_sent=1,
+        cuda_ipc_bytes_sent=256,
+        fallback_messages_sent=1,
+        fallback_bytes_sent=256,
+    )
+    _assert_accounting(
+        rank=7,
+        accounting=_accounting(
+            rank=7,
+            boundary_messages=2,
+            boundary_bytes=512,
+            canonicalization_messages=(3,) * 8,
+            canonicalization_bytes=(40,) * 8,
+            primitive=(
+                f"{CUDA_IPC_TENSOR_PRIMITIVE}+"
+                f"{DEFERRED_NCCL_TENSOR_PRIMITIVE}"
+            ),
+        ),
+        peer_ranks=tuple(range(7)),
+        stats=stats,
+        cumulative=stats,
+        links=_link_stats(6, sent=1, bytes_sent=256),
+        single_host=False,
+        expected_ipc_peers=tuple(range(7)),
+        cross_host_neighbors=(8,),
+        fallback_primitive=DEFERRED_NCCL_TENSOR_PRIMITIVE,
+    )
+
+
+def test_deferred_fallback_primitive_requires_explicit_opt_in() -> None:
+    stats = _transport_stats(
+        cuda_ipc_messages_sent=1,
+        cuda_ipc_bytes_sent=256,
+        fallback_messages_sent=1,
+        fallback_bytes_sent=256,
+    )
+    with pytest.raises(RuntimeError, match="reported primitive"):
+        _assert_accounting(
+            rank=7,
+            accounting=_accounting(
+                rank=7,
+                boundary_messages=2,
+                boundary_bytes=512,
+                canonicalization_messages=(3,) * 8,
+                canonicalization_bytes=(40,) * 8,
+                primitive=(
+                    f"{CUDA_IPC_TENSOR_PRIMITIVE}+"
+                    f"{DEFERRED_NCCL_TENSOR_PRIMITIVE}"
+                ),
+            ),
+            peer_ranks=tuple(range(7)),
+            stats=stats,
+            cumulative=stats,
+            links=_link_stats(6, sent=1, bytes_sent=256),
+            single_host=False,
+            expected_ipc_peers=tuple(range(7)),
+            cross_host_neighbors=(8,),
+        )
 
 
 def test_interior_rank_rejects_unexpected_fallback() -> None:

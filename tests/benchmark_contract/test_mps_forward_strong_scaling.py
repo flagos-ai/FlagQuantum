@@ -171,8 +171,15 @@ def _transport_counters(
         for other in (rank - 1, rank + 1)
         if 0 <= other < world_size and hosts[other] != host
     ]
-    if transport_mode != "cuda-ipc" or not same_host_peers:
-        return None, {}, "torch.distributed_point_to_point"
+    deferred_fallback = transport_mode == "cuda-ipc-deferred-nccl"
+    fallback_primitive = (
+        "torch.distributed_point_to_point_deferred"
+        if deferred_fallback
+        else "torch.distributed_point_to_point"
+    )
+    ipc_mode = transport_mode in ("cuda-ipc", "cuda-ipc-deferred-nccl")
+    if not ipc_mode or not same_host_peers:
+        return None, {}, fallback_primitive
     boundary_messages = 0 if world_size == 1 else 4
     boundary_bytes = 0 if world_size == 1 else 512
     use_fallback = bool(cross_host_neighbors) or rank in fallback_ranks
@@ -202,7 +209,7 @@ def _transport_counters(
     }
     primitives = ["cuda_ipc_tensor"]
     if use_fallback:
-        primitives.append("torch.distributed_point_to_point")
+        primitives.append(fallback_primitive)
     return stats, link_stats, "+".join(primitives)
 
 
@@ -1209,6 +1216,70 @@ def test_cuda_ipc_mixed_node_requires_cross_host_fallback_on_boundary_ranks():
             link["payload_bytes_received"] = 256
     blockers = _blockers(missing_fallback, manifest)
     assert "cross_host_boundary_missing_fallback" in blockers
+
+
+def test_cuda_ipc_deferred_nccl_multi_node_artifact_validates():
+    manifest = _manifest()
+    payload = _synthetic_artifact(
+        manifest,
+        world_size=8,
+        transport_mode="cuda-ipc-deferred-nccl",
+        local_world_size=4,
+    )
+    assert payload["transport_mode"] == "cuda-ipc-deferred-nccl"
+    assert payload["communication_scope"] == (
+        "same_host_cuda_ipc_with_cross_host_deferred_nccl_fallback"
+    )
+    assert (
+        "deferred_nccl_transport_is_experimental_opt_in"
+        in payload["scalability_blockers"]
+    )
+    assert payload["validation_blockers"] == []
+    partition = payload["communication"]["partitioned_by_rank"]
+    for row in partition:
+        assert row["transport_drain_count"] == 1
+        if row["rank"] in (3, 4):
+            assert row["fallback_messages"] == 2
+            assert row["communication_primitive"] == (
+                "cuda_ipc_tensor+torch.distributed_point_to_point_deferred"
+            )
+        else:
+            assert row["fallback_messages"] == 0
+            assert row["communication_primitive"] == "cuda_ipc_tensor"
+    assert _blockers(payload, manifest) == ()
+
+    stale_primitive = copy.deepcopy(payload)
+    for rank_record in stale_primitive["rank_records"]:
+        if rank_record["rank"] not in (3, 4):
+            continue
+        for accounting in [
+            rank_record["last_result_accounting"],
+            rank_record["execution"],
+            *(
+                entry["result_accounting"]
+                for entry in rank_record["iteration_accounting"]
+            ),
+        ]:
+            accounting["communication_primitive"] = (
+                "cuda_ipc_tensor+torch.distributed_point_to_point"
+            )
+    assert "fallback_primitive_missing" in _blockers(stale_primitive, manifest)
+
+
+def test_cuda_ipc_deferred_nccl_single_node_artifact_validates():
+    manifest = _manifest()
+    payload = _synthetic_artifact(
+        manifest,
+        world_size=4,
+        transport_mode="cuda-ipc-deferred-nccl",
+    )
+    assert payload["validation_blockers"] == []
+    partition = payload["communication"]["partitioned_by_rank"]
+    assert all(row["fallback_messages"] == 0 for row in partition)
+    assert all(
+        row["communication_primitive"] == "cuda_ipc_tensor" for row in partition
+    )
+    assert _blockers(payload, manifest) == ()
 
 
 def test_rank_coverage_placement_and_ownership_tampering_is_rejected():

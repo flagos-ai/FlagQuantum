@@ -150,6 +150,7 @@ class CudaIpcMPSTensorTransport:
         world_size: int,
         rank: int,
         local_world_size: int | None = None,
+        include_cross_host: bool = False,
     ) -> bool:
         """Return whether this rank can enqueue its same-host batch work.
 
@@ -191,10 +192,41 @@ class CudaIpcMPSTensorTransport:
         expected_peers.remove(rank)
         if set(self._ipc_links) != expected_peers:
             return False
-        return all(
+        local_eligible = all(
             _pipelined_boundary_capacity_bytes(link) >= tensor_bytes
             for link in self._ipc_links.values()
         )
+        if not local_eligible or not include_cross_host:
+            return local_eligible
+        if resolved_local_world_size == world_size:
+            return True
+        if not bool(
+            getattr(
+                self._fallback,
+                "supports_pipelined_boundary_batches",
+                False,
+            )
+        ):
+            return False
+        eligibility = getattr(
+            self._fallback,
+            "can_pipeline_boundary_batch",
+            None,
+        )
+        if not callable(eligibility):
+            return False
+        try:
+            return bool(
+                eligibility(
+                    tensor_bytes=tensor_bytes,
+                    world_size=world_size,
+                    rank=rank,
+                    local_world_size=resolved_local_world_size,
+                    include_cross_host=True,
+                )
+            )
+        except TypeError:
+            return False
 
     @property
     def communication_primitive(self) -> str:
@@ -229,6 +261,12 @@ class CudaIpcMPSTensorTransport:
                 continue
             try:
                 drain()
+            except Exception as exc:
+                errors.append(exc)
+        fallback_drain = getattr(self._fallback, "drain", None)
+        if callable(fallback_drain):
+            try:
+                fallback_drain()
             except Exception as exc:
                 errors.append(exc)
         if errors:

@@ -27,6 +27,7 @@ class MPSTensorTransport(Protocol):
         world_size: int,
         rank: int,
         local_world_size: int | None = None,
+        include_cross_host: bool = False,
     ) -> bool:
         """Whether every peer route can complete one pipelined batch safely."""
 
@@ -50,8 +51,9 @@ class TorchDistributedMPSTensorTransport:
         world_size: int,
         rank: int,
         local_world_size: int | None = None,
+        include_cross_host: bool = False,
     ) -> bool:
-        del tensor_bytes, world_size, rank, local_world_size
+        del tensor_bytes, world_size, rank, local_world_size, include_cross_host
         return False
 
     def send(self, tensor: torch.Tensor, *, dst: int) -> None:

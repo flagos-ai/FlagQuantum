@@ -70,6 +70,10 @@ from flagquantum.runtime.executors.mps.cuda_ipc_bootstrap import (  # noqa: E402
     bootstrap_cuda_ipc_local_exchange,
     discover_local_cuda_devices,
 )
+from flagquantum.runtime.executors.mps.deferred_nccl_p2p import (  # noqa: E402
+    DEFERRED_NCCL_TENSOR_PRIMITIVE,
+    DeferredNcclMPSTensorTransport,
+)
 from flagquantum.runtime.executors.mps.cuda_ipc_p2p import (  # noqa: E402
     CUDA_IPC_TENSOR_PRIMITIVE,
 )
@@ -101,7 +105,16 @@ SCHEMA = "flagquantum.mps_forward_strong_scaling.artifact.v1"
 DEFAULT_MANIFEST = (
     Path(__file__).resolve().parent / "manifests" / "mps_forward_strong_scaling_v1.json"
 )
-TRANSPORT_MODES = ("nccl", "cuda-ipc")
+TRANSPORT_MODES = ("nccl", "cuda-ipc", "cuda-ipc-deferred-nccl")
+TRANSPORT_COMMUNICATION_SCOPES = {
+    "nccl": "torch_distributed_nccl_point_to_point",
+    "cuda-ipc": (
+        "same_host_cuda_ipc_with_cross_host_torch_distributed_nccl_fallback"
+    ),
+    "cuda-ipc-deferred-nccl": (
+        "same_host_cuda_ipc_with_cross_host_deferred_nccl_fallback"
+    ),
+}
 MEASURED_MPS_ENVIRONMENT = {
     "FQ_MPS_AUTO": "1",
     "FQ_TRITON_MPS_QR_RECOVERY": "1",
@@ -348,6 +361,11 @@ def _timed_forward_once(
         single_host=single_host,
         expected_ipc_peers=expected_ipc_peers,
         cross_host_neighbors=cross_host_neighbors,
+        fallback_primitive=(
+            DEFERRED_NCCL_TENSOR_PRIMITIVE
+            if transport_mode == "cuda-ipc-deferred-nccl"
+            else TORCH_DISTRIBUTED_P2P_PRIMITIVE
+        ),
     )
     record = {
         "rank_seconds": float(rank_seconds),
@@ -636,6 +654,8 @@ def _scalability_blockers(
             blockers.append(f"strong_scaling_target_world_{target}_not_measured")
     if world_size > 1 and transport_mode == "nccl":
         blockers.append("same_host_cuda_ipc_transport_not_enabled")
+    if transport_mode == "cuda-ipc-deferred-nccl":
+        blockers.append("deferred_nccl_transport_is_experimental_opt_in")
     if node_count > 1:
         blockers.append("multi_node_hardware_and_transport_certification_pending")
     return blockers
@@ -738,11 +758,7 @@ def _build_payload(
         "node_count": node_count,
         "backend": "nccl",
         "transport_mode": args.transport,
-        "communication_scope": (
-            "torch_distributed_nccl_point_to_point"
-            if args.transport == "nccl"
-            else "same_host_cuda_ipc_with_cross_host_torch_distributed_nccl_fallback"
-        ),
+        "communication_scope": TRANSPORT_COMMUNICATION_SCOPES[args.transport],
         "automatic_transport_drain": True,
         "manifest": {
             "path": str(manifest_path),
@@ -951,11 +967,7 @@ def validate_payload(
     transport_mode = payload.get("transport_mode")
     if transport_mode not in TRANSPORT_MODES:
         add("invalid_transport_mode")
-    expected_scope = (
-        "torch_distributed_nccl_point_to_point"
-        if transport_mode == "nccl"
-        else "same_host_cuda_ipc_with_cross_host_torch_distributed_nccl_fallback"
-    )
+    expected_scope = TRANSPORT_COMMUNICATION_SCOPES.get(str(transport_mode))
     if payload.get("communication_scope") != expected_scope:
         add("invalid_communication_scope")
     if payload.get("automatic_transport_drain") is not True:
@@ -1944,7 +1956,12 @@ def validate_payload(
                 zip(rows, expected_partition, strict=True)
             ):
                 stats = rows_by_rank.get("last_iteration_transport_stats")
-                if transport_mode == "cuda-ipc":
+                if transport_mode in ("cuda-ipc", "cuda-ipc-deferred-nccl"):
+                    fallback_primitive = (
+                        DEFERRED_NCCL_TENSOR_PRIMITIVE
+                        if transport_mode == "cuda-ipc-deferred-nccl"
+                        else TORCH_DISTRIBUTED_P2P_PRIMITIVE
+                    )
                     local_host = str(rows[index]["hostname"])
                     has_same_host_peer = any(
                         other_index != index
@@ -2031,7 +2048,7 @@ def validate_payload(
                         if CUDA_IPC_TENSOR_PRIMITIVE not in components:
                             add("cuda_ipc_primitive_missing")
                     if int(row["fallback_messages"]) + int(row["fallback_bytes"]) > 0:
-                        if TORCH_DISTRIBUTED_P2P_PRIMITIVE not in components:
+                        if fallback_primitive not in components:
                             add("fallback_primitive_missing")
                     if (
                         row["cuda_ipc_messages"] == 0
@@ -2040,7 +2057,7 @@ def validate_payload(
                         and row["fallback_bytes"] == 0
                         and primitive
                         not in (
-                            TORCH_DISTRIBUTED_P2P_PRIMITIVE,
+                            fallback_primitive,
                             _NO_POINT_TO_POINT_TRANSFER_PRIMITIVE,
                         )
                     ):
@@ -2347,7 +2364,7 @@ def _transport_session(
     rank: int,
     expected_ipc_peers: tuple[int, ...],
 ) -> Iterator[CudaIpcSession | None]:
-    if args.transport != "cuda-ipc":
+    if args.transport not in ("cuda-ipc", "cuda-ipc-deferred-nccl"):
         yield None
         return
     visible_devices = discover_local_cuda_devices()
@@ -2493,12 +2510,19 @@ def run(args: argparse.Namespace) -> int:
         ) as active_session:
             session = active_session
             if session is not None:
-                transport = session.transport()
+                fallback_transport: MPSTensorTransport = (
+                    DeferredNcclMPSTensorTransport()
+                    if args.transport == "cuda-ipc-deferred-nccl"
+                    else TORCH_DISTRIBUTED_P2P
+                )
+                transport = session.transport(
+                    fallback_transport=fallback_transport,
+                )
                 if expected_ipc_peers and not hasattr(transport, "ipc_peer_ranks"):
                     raise RuntimeError(
                         "same-host peers exist but no CUDA IPC transport was built"
                     )
-                if not expected_ipc_peers and transport is not TORCH_DISTRIBUTED_P2P:
+                if not expected_ipc_peers and transport is not fallback_transport:
                     raise RuntimeError(
                         "no same-host peers exist but a CUDA IPC transport was built"
                     )
