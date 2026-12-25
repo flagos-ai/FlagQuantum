@@ -12,6 +12,7 @@ from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from ..gate_matrix import gate_matrix
 from ..kernels.dispatch import _opt_in_environment_flag
 from ..matrices import ry_mat, rz_mat
+from .exact_routing import exact_route, run_exact_route
 from .models import CompiledMPSProgram
 from .one_site_dispatch import _apply_mps_one_site
 from .state import MPSState
@@ -518,6 +519,7 @@ def run_local_mps(
         and mps.bsz == 1
         and _opt_in_environment_flag("FQ_MPS_SPATIAL_ONE_SITE")
     )
+    route = None if product_swaps else exact_route(instructions, mps)
     consumed = 0
     warned_dense_fallback = False
     for position, operation in enumerate(program.operations):
@@ -525,6 +527,9 @@ def run_local_mps(
             continue
         group = operation.instruction_indices
         instruction = instructions[group[0]]
+        if route is not None and group[0] == route.start:
+            run_exact_route(instructions, mps, route)
+            break
         if group[0] in packed:
             mps.apply_one(packed[group[0]], int(instruction.wires[0]))
             continue

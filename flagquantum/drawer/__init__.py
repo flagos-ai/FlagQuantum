@@ -42,7 +42,7 @@ def draw(
     Draw a circuit diagram
 
     Args:
-        program: FlagQuantum Circuit, CircuitIR, or device object
+        program: FlagQuantum Circuit, CircuitIR, ExecutionPlan, or device object
         format: "text", "mpl", or "latex"
         **kwargs: Additional arguments passed to the specific drawer
 

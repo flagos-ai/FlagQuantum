@@ -14,6 +14,7 @@ from flagquantum.core.operators.schema import get_operator_schema
 from flagquantum.core.parameters import Parameter, ParameterExpression
 from flagquantum.drawer.circuits._circuit_panels import stack_pictures, static_panels
 from flagquantum.drawer.circuits.hybrid_layers import _positive_count
+from flagquantum.drawer.circuits.ir_adapter import _execution_plan_parts
 from flagquantum.drawer.circuits.latex_figure import LatexFigure, _document
 
 if TYPE_CHECKING:
@@ -73,13 +74,18 @@ def _as_ir(program: object) -> CircuitIR:
         return program
     if isinstance(program, Mapping):
         return CircuitIR.from_dict(program)
+    plan_parts = _execution_plan_parts(program)
+    if plan_parts is not None:
+        n_qubits, instructions = plan_parts
+        return CircuitIR(n_wires=n_qubits, instructions=instructions)
     method = getattr(program, "to_ir", None)
     if callable(method):
         ir = method()
         if isinstance(ir, CircuitIR):
             return ir
     raise TypeError(
-        "LaTeX drawing expects a FlagQuantum Circuit, CircuitIR or its serialized mapping"
+        "LaTeX drawing expects a FlagQuantum Circuit, CircuitIR, ExecutionPlan "
+        "or a serialized CircuitIR mapping"
     )
 
 
@@ -190,10 +196,10 @@ def draw_latex(
     engine: str | None = None,
     timeout: float = 120.0,
 ) -> LatexFigure:
-    """Export a Circuit or CircuitIR without executing or compiling it.
+    """Export a circuit, IR, or ExecutionPlan without executing or compiling it.
 
     Args:
-        program: A native circuit, IR, or serialized IR mapping.
+        program: A native circuit, CircuitIR, ExecutionPlan, or serialized IR mapping.
         level: Show recorded roots, their direct calls or the stored instructions.
             Omit to retain the original drawing behavior.
         layout: Register geometry and symbols for named operations.
@@ -214,7 +220,7 @@ def draw_latex(
 
     Raises:
         ValueError: An operation cannot be represented without semantic loss.
-        TypeError: The input is not a supported circuit or IR.
+        TypeError: The input is not a supported circuit, IR, or circuit plan.
 
     Examples:
         >>> import flagquantum as fq
