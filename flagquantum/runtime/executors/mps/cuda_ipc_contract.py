@@ -81,6 +81,8 @@ class CudaIpcReceiveWindowOffer:
     memory_handles: tuple[bytes, ...]
     data_event_handles: tuple[bytes, ...]
     acknowledgement_event_handles: tuple[bytes, ...]
+    stream_signals_supported: bool = False
+    stream_signal_handles: tuple[bytes, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,7 @@ class CudaIpcDataSubmitted:
     slot: int
     byte_length: int
     metadata: bytes = b""
+    acknowledgement_through: int | None = None
 
 
 @dataclass(frozen=True)
@@ -166,9 +169,19 @@ class CudaIpcRuntime(
         """Release one local slot allocation."""
 
     def import_allocation(
-        self, handle: bytes, device: CudaIpcDevice
+        self,
+        handle: bytes,
+        device: CudaIpcDevice,
+        *,
+        owner_device_index: int | None = None,
     ) -> ImportedMemoryT:
-        """Map a peer-owned slot into the local CUDA address space."""
+        """Map a peer-owned slot into the local CUDA address space.
+
+        ``owner_device_index`` is the peer device's ordinal in the importing
+        process. Processes may expose the same physical GPUs at different
+        ordinals through ``CUDA_VISIBLE_DEVICES``. When omitted, adapters use
+        the ordinal encoded in the exported handle.
+        """
 
     def release_imported_allocation(self, memory: ImportedMemoryT) -> None:
         """Unmap one peer-owned slot."""
