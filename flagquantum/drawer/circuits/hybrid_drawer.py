@@ -79,7 +79,7 @@ def draw_hybrid(
     """Draw explicit classical layers around an authoritative native circuit.
 
     Args:
-        program: Native circuit, CircuitIR or its serialized mapping.
+        program: Native circuit, CircuitIR, ExecutionPlan, or serialized IR mapping.
         encoder: Label or ordered classical layers before the quantum circuit.
         head: Label or ordered classical layers after quantum readout.
         encoder_features: Encoder vector size; derived from detailed layers.
