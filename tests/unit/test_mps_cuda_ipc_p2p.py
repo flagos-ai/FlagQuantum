@@ -29,6 +29,7 @@ class _FakeIpcLink:
     received: list[torch.Tensor] = field(default_factory=list)
     sent: list[torch.Tensor] = field(default_factory=list)
     timeouts: list[float | None] = field(default_factory=list)
+    pipelined_boundary_capacity_bytes: int | None = None
     drains: int = 0
     drain_error: Exception | None = None
 
@@ -131,6 +132,70 @@ def test_unrouted_transport_reports_only_the_primitive_it_actually_used() -> Non
     assert transport.ipc_peer_ranks == ()
     assert transport.stats().cuda_ipc_messages_sent == 0
     assert transport.stats().fallback_messages_sent == 1
+
+
+def test_pipelined_boundary_eligibility_requires_complete_capacity_symmetry() -> None:
+    link_one = _FakeIpcLink(pipelined_boundary_capacity_bytes=128)
+    link_two = _FakeIpcLink(pipelined_boundary_capacity_bytes=256)
+    transport = CudaIpcMPSTensorTransport({1: link_one, 2: link_two})
+
+    assert transport.can_pipeline_boundary_batch(
+        tensor_bytes=128,
+        world_size=3,
+        rank=0,
+    )
+    assert not transport.can_pipeline_boundary_batch(
+        tensor_bytes=129,
+        world_size=3,
+        rank=0,
+    )
+    assert not transport.can_pipeline_boundary_batch(
+        tensor_bytes=128,
+        world_size=4,
+        rank=0,
+    )
+    assert not transport.can_pipeline_boundary_batch(
+        tensor_bytes=128,
+        world_size=3,
+        rank=1,
+    )
+
+    link_one.pipelined_boundary_capacity_bytes = None
+    assert not transport.can_pipeline_boundary_batch(
+        tensor_bytes=128,
+        world_size=3,
+        rank=0,
+    )
+
+
+def test_pipelined_boundary_eligibility_agrees_on_every_rank() -> None:
+    transports = {
+        rank: CudaIpcMPSTensorTransport(
+            {
+                peer: _FakeIpcLink(pipelined_boundary_capacity_bytes=256)
+                for peer in range(4)
+                if peer != rank
+            }
+        )
+        for rank in range(4)
+    }
+
+    assert all(
+        transports[rank].can_pipeline_boundary_batch(
+            tensor_bytes=256,
+            world_size=4,
+            rank=rank,
+        )
+        for rank in range(4)
+    )
+    assert not any(
+        transports[rank].can_pipeline_boundary_batch(
+            tensor_bytes=257,
+            world_size=4,
+            rank=rank,
+        )
+        for rank in range(4)
+    )
 
 
 def test_contract_mismatch_fails_closed_without_counting_the_message() -> None:

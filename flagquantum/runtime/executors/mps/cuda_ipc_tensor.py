@@ -254,6 +254,11 @@ class CudaIpcTensorTransport:
         """Largest logical tensor payload accepted by this transport."""
         return self._max_tensor_bytes
 
+    @property
+    def pipelined_boundary_capacity_bytes(self) -> int:
+        """Payload capacity available before a peer must post its receives."""
+        return self._exchange.slot_count * self._exchange.slot_bytes
+
     def stats(self) -> CudaIpcTensorExchangeStats:
         """Return logical and physical chunk counters for this endpoint."""
         return self._stats.snapshot()

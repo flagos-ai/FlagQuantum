@@ -18,6 +18,17 @@ class MPSTensorTransport(Protocol):
     def communication_primitive(self) -> str:
         """Primitive or composition that actually transferred tensors."""
 
+    supports_pipelined_boundary_batches: bool
+
+    def can_pipeline_boundary_batch(
+        self,
+        *,
+        tensor_bytes: int,
+        world_size: int,
+        rank: int,
+    ) -> bool:
+        """Whether every peer route can complete one pipelined batch safely."""
+
     def send(self, tensor: torch.Tensor, *, dst: int) -> None:
         """Send one logical tensor to an adjacent rank."""
 
@@ -29,6 +40,17 @@ class TorchDistributedMPSTensorTransport:
     """Default point-to-point transport backed by ``torch.distributed``."""
 
     communication_primitive = TORCH_DISTRIBUTED_P2P_PRIMITIVE
+    supports_pipelined_boundary_batches = False
+
+    def can_pipeline_boundary_batch(
+        self,
+        *,
+        tensor_bytes: int,
+        world_size: int,
+        rank: int,
+    ) -> bool:
+        del tensor_bytes, world_size, rank
+        return False
 
     def send(self, tensor: torch.Tensor, *, dst: int) -> None:
         _send_tensor_p2p(tensor, dst=dst)

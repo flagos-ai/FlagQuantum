@@ -33,6 +33,7 @@ from .compiled_layers import (
 from .distribution import (
     _plan_mps_rebalance,
     apply_rank_boundary_gate,
+    apply_rank_boundary_gate_batch,
     global_mps_bond_dimensions,
     migrate_mps_partitions,
     rebalance_mps_if_needed,
@@ -112,6 +113,127 @@ def _rank_local_two_site_batches(
             if len(group) > 1:
                 batches[group[0]] = tuple(group)
     return batches
+
+
+def _rank_boundary_gate_batches(
+    instructions: tuple[Any, ...],
+    ownership: tuple[tuple[int, ...], ...],
+    schedule: MPSForwardInstructionSchedule,
+) -> dict[int, tuple[int, ...]]:
+    """Pack consecutive, same-wave boundaries on disjoint sites.
+
+    Unlike the scheduler's matching rounds, a batch may reuse a rank on
+    different sites. That lets an interior rank exchange both boundaries of
+    its block in one pipelined phase while keeping every factorization on a
+    disjoint tensor pair. Any non-boundary instruction, dependency-wave
+    boundary, overlapping site, or repeated directed rank pair flushes the
+    current batch, so overlapping factorization order is never changed.
+    """
+
+    if len(schedule.instruction_waves) != len(instructions):
+        return {}
+    owner_by_wire = {
+        int(wire): owner
+        for owner, owned_wires in enumerate(ownership)
+        for wire in owned_wires
+    }
+    batches: dict[int, tuple[int, ...]] = {}
+    group: list[int] = []
+    used_wires: set[int] = set()
+    used_pairs: set[tuple[int, int]] = set()
+    group_wave: int | None = None
+
+    def flush() -> None:
+        nonlocal group_wave
+        if len(group) > 1:
+            batches[group[0]] = tuple(group)
+        group.clear()
+        used_wires.clear()
+        used_pairs.clear()
+        group_wave = None
+
+    for index in schedule.instruction_order:
+        instruction = instructions[index]
+        wires = tuple(int(wire) for wire in instruction.wires)
+        left_wire, right_wire = sorted(wires) if len(wires) == 2 else (None, None)
+        left_rank = owner_by_wire.get(left_wire) if left_wire is not None else None
+        right_rank = owner_by_wire.get(right_wire) if right_wire is not None else None
+        eligible = (
+            len(wires) == 2
+            and left_wire is not None
+            and right_wire is not None
+            and left_wire + 1 == right_wire
+            and not instruction.metadata.get("is_channel")
+            and left_rank is not None
+            and right_rank is not None
+            and left_rank != right_rank
+        )
+        if not eligible:
+            flush()
+            continue
+        assert left_rank is not None and right_rank is not None
+        wave = int(schedule.instruction_waves[index])
+        wire_set = {left_wire, right_wire}
+        pair = (left_rank, right_rank)
+        if group_wave is not None and (
+            wave != group_wave
+            or not used_wires.isdisjoint(wire_set)
+            or pair in used_pairs
+        ):
+            flush()
+        group_wave = wave
+        group.append(index)
+        used_wires.update(wire_set)
+        used_pairs.add(pair)
+    flush()
+    return batches
+
+
+def _can_pipeline_boundary_batches(
+    transport: object,
+    *,
+    batch_size: int,
+    max_bond: int | None,
+    element_size: int,
+    world_size: int,
+    rank: int,
+) -> bool:
+    """Check the global tensor bound against every transport route."""
+
+    if (
+        not bool(
+            getattr(
+                transport,
+                "supports_pipelined_boundary_batches",
+                False,
+            )
+        )
+        or isinstance(batch_size, bool)
+        or not isinstance(batch_size, int)
+        or batch_size <= 0
+        or isinstance(max_bond, bool)
+        or not isinstance(max_bond, int)
+        or max_bond <= 0
+        or isinstance(element_size, bool)
+        or not isinstance(element_size, int)
+        or element_size <= 0
+    ):
+        return False
+    tensor_bytes = batch_size * 2 * max_bond * max_bond * element_size
+    eligibility = getattr(
+        transport,
+        "can_pipeline_boundary_batch",
+        None,
+    )
+    if not callable(eligibility):
+        return False
+    return bool(
+        eligibility(
+            tensor_bytes=tensor_bytes,
+            world_size=world_size,
+            rank=rank,
+        )
+    )
 
 
 def execute_torch_distributed_mps_forward(
@@ -245,9 +367,33 @@ def execute_torch_distributed_mps_forward(
             else {}
         )
         batched_two_site_members = {
-            member
-            for group in local_two_site_batches.values()
-            for member in group[1:]
+            member for group in local_two_site_batches.values() for member in group[1:]
+        }
+        boundary_gate_batches = (
+            _rank_boundary_gate_batches(
+                ir.instructions,
+                ownership,
+                instruction_schedule,
+            )
+            if not compile_site_kernels
+            and not plan_rebalances
+            and rebalance_threshold == float("inf")
+            and local_world_size == world_size
+            and _can_pipeline_boundary_batches(
+                p2p_transport,
+                batch_size=bsz,
+                max_bond=max_bond,
+                element_size=torch.empty(
+                    (),
+                    dtype=resolved_dtype,
+                ).element_size(),
+                world_size=world_size,
+                rank=rank,
+            )
+            else {}
+        )
+        batched_boundary_members = {
+            member for group in boundary_gate_batches.values() for member in group[1:]
         }
         state = RankOwnedMPSState(
             n_qubits=ir.n_wires,
@@ -285,6 +431,8 @@ def execute_torch_distributed_mps_forward(
         two_site_gate_index = 0
         for instruction_index in instruction_schedule.instruction_order:
             if instruction_index in batched_two_site_members:
+                continue
+            if instruction_index in batched_boundary_members:
                 continue
             batch_indices = local_two_site_batches.get(instruction_index)
             if batch_indices is not None:
@@ -385,6 +533,34 @@ def execute_torch_distributed_mps_forward(
                         }
                     )
                 local_count += len(batch_indices)
+                continue
+            boundary_batch_indices = boundary_gate_batches.get(instruction_index)
+            if boundary_batch_indices is not None:
+                boundary_gates: list[tuple[Any, torch.Tensor | None]] = []
+                for member in boundary_batch_indices:
+                    instruction = ir.instructions[member]
+                    left_wire = min(int(wire) for wire in instruction.wires)
+                    matrix = (
+                        instruction_matrix_for_mps(
+                            instruction,
+                            bsz=bsz,
+                            device=resolved_device,
+                            dtype=resolved_dtype,
+                        )
+                        if state.owner(left_wire) == rank
+                        else None
+                    )
+                    boundary_gates.append((instruction, matrix))
+                event_messages, event_bytes, records = apply_rank_boundary_gate_batch(
+                    state,
+                    boundary_gates,
+                    transport=p2p_transport,
+                )
+                del boundary_gates
+                boundary_count += len(boundary_batch_indices)
+                messages += event_messages
+                byte_count += event_bytes
+                local_truncation_records.extend(records)
                 continue
             instruction = ir.instructions[instruction_index]
             if (

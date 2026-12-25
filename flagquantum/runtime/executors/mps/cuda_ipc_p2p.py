@@ -81,6 +81,13 @@ def _tensor_bytes(tensor: torch.Tensor) -> int:
     return int(tensor.numel()) * int(tensor.element_size())
 
 
+def _pipelined_boundary_capacity_bytes(link: object) -> int:
+    capacity = getattr(link, "pipelined_boundary_capacity_bytes", None)
+    if isinstance(capacity, bool) or not isinstance(capacity, int) or capacity <= 0:
+        return 0
+    return capacity
+
+
 class CudaIpcMPSTensorTransport:
     """Route selected peers through ordered CUDA IPC and the rest through fallback.
 
@@ -90,6 +97,12 @@ class CudaIpcMPSTensorTransport:
     rank. Returned tensors carry stream dependencies on the caller's current
     PyTorch stream, and the owning exchange drains queued copies at finish.
     """
+
+    # CUDA IPC sends can enqueue copies without first waiting for the peer's
+    # matching receive. Forward passes only use the pipelined batch protocol
+    # after checking that every routed link covers the complete rank set and
+    # can enqueue the globally bounded site tensor without backpressure.
+    supports_pipelined_boundary_batches = True
 
     def __init__(
         self,
@@ -128,6 +141,42 @@ class CudaIpcMPSTensorTransport:
     def ipc_peer_ranks(self) -> tuple[int, ...]:
         """Peer ranks whose tensors are routed through CUDA IPC."""
         return tuple(sorted(self._ipc_links))
+
+    def can_pipeline_boundary_batch(
+        self,
+        *,
+        tensor_bytes: int,
+        world_size: int,
+        rank: int,
+    ) -> bool:
+        """Return whether this rank can enqueue a whole batch without waiting.
+
+        The executor supplies a tensor-size bound derived from ``max_bond``.
+        Every peer must be on an IPC route because the distributed fallback
+        uses blocking sends. Capacity is symmetric for a negotiated exchange,
+        so every rank makes the same deterministic decision for a valid job.
+        """
+
+        if (
+            isinstance(tensor_bytes, bool)
+            or not isinstance(tensor_bytes, int)
+            or tensor_bytes <= 0
+            or isinstance(world_size, bool)
+            or not isinstance(world_size, int)
+            or world_size <= 1
+            or isinstance(rank, bool)
+            or not isinstance(rank, int)
+            or not 0 <= rank < world_size
+        ):
+            return False
+        expected_peers = set(range(world_size))
+        expected_peers.remove(rank)
+        if set(self._ipc_links) != expected_peers:
+            return False
+        return all(
+            _pipelined_boundary_capacity_bytes(link) >= tensor_bytes
+            for link in self._ipc_links.values()
+        )
 
     @property
     def communication_primitive(self) -> str:
