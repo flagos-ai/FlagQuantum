@@ -1877,8 +1877,9 @@ forward AD from explicit `torch.autograd.forward_ad.make_dual` tensors and
 plain, non-nested `torch.func.jvp` calls. The checked combinations cover
 parameters, initial states, mixed tangents and batched gate matrices on CPU and
 CUDA with matching `complex64`/`float32` or `complex128`/`float64` precision.
-The forward tangent retains reverse differentiation where its inputs already
-carry reverse-mode requirements.
+Reverse differentiation remains available when primal operands or tangent
+directions carry reverse-mode requirements. CPU tests cover both cases, and an
+A800 CUDA regression covers the native single-qubit matrix path.
 
 Native Triton kernels currently carry forward tangents only for CUDA
 `complex64`: single-qubit matrices and CX sequences of at least eight gates.

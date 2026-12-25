@@ -139,6 +139,44 @@ def test_forward_tangent_supports_reverse_differentiation() -> None:
     )
 
 
+@pytest.mark.parametrize("state_dtype", [torch.complex64, torch.complex128])
+def test_forward_direction_supports_reverse_differentiation(
+    state_dtype: torch.dtype,
+) -> None:
+    parameter_dtype = (
+        torch.float64 if state_dtype == torch.complex128 else torch.float32
+    )
+    parameters = torch.tensor(PARAMETERS, dtype=parameter_dtype)
+    tangent = torch.tensor(TANGENTS, dtype=parameter_dtype, requires_grad=True)
+    weights = torch.linspace(
+        -1.0,
+        1.0,
+        _real_state(_parameterized_circuit(parameters, state_dtype)).numel(),
+        dtype=parameter_dtype,
+    )
+
+    def program(values: torch.Tensor) -> torch.Tensor:
+        return _real_state(_parameterized_circuit(values, state_dtype))
+
+    _, output_tangent = torch.func.jvp(program, (parameters,), (tangent,))
+    gradient = torch.autograd.grad(
+        (output_tangent * weights).sum(),
+        tangent,
+    )[0]
+
+    def objective(direction: torch.Tensor) -> torch.Tensor:
+        _, current = torch.func.jvp(program, (parameters,), (direction,))
+        return (current * weights).sum()
+
+    basis = torch.eye(parameters.numel(), dtype=parameter_dtype)
+    with torch.no_grad():
+        expected = torch.stack([objective(row) for row in basis])
+
+    assert float(expected.abs().max()) > 1e-5
+    tolerance = 2e-5 if state_dtype == torch.complex64 else 1e-12
+    torch.testing.assert_close(gradient, expected, rtol=tolerance, atol=tolerance)
+
+
 @pytest.mark.parametrize(
     ("state_dtype", "parameter_dtype", "rtol", "atol"),
     [
@@ -425,4 +463,46 @@ def test_cuda_triton_forward_tangent_is_reverse_differentiable() -> None:
     )
 
     for actual, reference in zip(actual_gradients, reference_gradients, strict=True):
+        torch.testing.assert_close(actual, reference, rtol=3e-5, atol=3e-6)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires a CUDA device")
+def test_cuda_native_forward_direction_is_reverse_differentiable() -> None:
+    from flagquantum.simulation.kernels.triton.statevector import gates
+
+    torch.manual_seed(654)
+    state = torch.randn(1, 32, dtype=torch.complex64, device="cuda")
+    matrix = torch.randn(2, 2, dtype=torch.complex64, device="cuda")
+    state_direction = torch.randn_like(state, requires_grad=True)
+    matrix_direction = torch.randn_like(matrix, requires_grad=True)
+    weights = torch.randn(1, 32, device="cuda")
+
+    _, tangent = torch.func.jvp(
+        lambda values, operator: gates.single_qubit_matrix(
+            values, operator, qubit=3, n_qubits=5
+        ),
+        (state, matrix),
+        (state_direction, matrix_direction),
+    )
+    gradients = torch.autograd.grad(
+        (tangent.real * weights).sum(),
+        (state_direction, matrix_direction),
+    )
+
+    reference_state_direction = state_direction.detach().clone().requires_grad_()
+    reference_matrix_direction = matrix_direction.detach().clone().requires_grad_()
+    _, reference_tangent = torch.func.jvp(
+        lambda values, operator: gates._functional_single_qubit_matrix(
+            values, operator, 3, 5
+        ),
+        (state, matrix),
+        (reference_state_direction, reference_matrix_direction),
+    )
+    reference_gradients = torch.autograd.grad(
+        (reference_tangent.real * weights).sum(),
+        (reference_state_direction, reference_matrix_direction),
+    )
+
+    for actual, reference in zip(gradients, reference_gradients, strict=True):
         torch.testing.assert_close(actual, reference, rtol=3e-5, atol=3e-6)

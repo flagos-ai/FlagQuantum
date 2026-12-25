@@ -48,6 +48,11 @@ Benchmark claims require audited artifacts and are not inferred from this file.
   remains unsupported. These routes are unreleased and make no performance
   claim against an external statevector implementation.
 
+- Forward-mode statevector tangents retain reverse differentiation when either
+  primal operands or tangent directions require a reverse graph. CPU coverage
+  checks both cases with `complex64` and `complex128`; A800 CUDA coverage also
+  checks tangent directions through the native single-qubit matrix path.
+
 - `fq.Circuit` supports `measure()`, `reset()`, and `conditional()` for local
   dynamic circuits executed through `fq.run`. The existing
   `flagquantum.dynamic.DynamicCircuit` remains compatible.
