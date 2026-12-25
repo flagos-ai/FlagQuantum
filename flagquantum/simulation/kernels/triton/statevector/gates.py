@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Protocol
+from typing import Protocol, cast
 
 import torch
 
 from ._flat import _cdiv, _require_flat_local_address
-
 
 # Native forward AD pays two launches for the primal and its tangent.  Below
 # this conservative A800 crossover, the functional fallback is cheaper.
@@ -198,6 +197,8 @@ def _unwrap_single_functorch_level(
     if not is_wrapped(tensor):
         return tensor
     unwrapped = get_unwrapped(tensor)
+    if not isinstance(unwrapped, torch.Tensor):
+        return None
     if is_wrapped(unwrapped):
         return None
     return unwrapped
@@ -240,26 +241,22 @@ def _functorch_forward_ad_single_qubit_matrix(
     matrix_primal, matrix_tangent = matrix_operands
     if state_tangent is None and matrix_tangent is None:
         return None
-    primal = _SingleQubitMatrix.apply(
-        state_primal, matrix_primal, qubit, n_qubits
+    apply_matrix: Callable[[torch.Tensor, torch.Tensor, int, int], torch.Tensor] = (
+        _SingleQubitMatrix.apply
     )
+    primal = apply_matrix(state_primal, matrix_primal, qubit, n_qubits)
     terms: list[torch.Tensor] = []
     if state_tangent is not None:
-        terms.append(
-            _SingleQubitMatrix.apply(
-                state_tangent, matrix_primal, qubit, n_qubits
-            )
-        )
+        terms.append(apply_matrix(state_tangent, matrix_primal, qubit, n_qubits))
     if matrix_tangent is not None:
-        terms.append(
-            _SingleQubitMatrix.apply(
-                state_primal, matrix_tangent, qubit, n_qubits
-            )
-        )
+        terms.append(apply_matrix(state_primal, matrix_tangent, qubit, n_qubits))
     tangent = terms[0]
     for term in terms[1:]:
         tangent = tangent + term
-    return torch.autograd.forward_ad.make_dual(primal, tangent)  # type: ignore[no-untyped-call]
+    return cast(
+        torch.Tensor,
+        torch.autograd.forward_ad.make_dual(primal, tangent),  # type: ignore[no-untyped-call]
+    )
 
 
 def _functorch_forward_ad_cx_sequence(
@@ -292,7 +289,18 @@ def _functorch_forward_ad_cx_sequence(
     assert target is not None
     assert reverse_control is not None
     assert reverse_target is not None
-    primal = _CXSequence.apply(
+    apply_sequence: Callable[
+        [
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+            torch.Tensor,
+            int,
+        ],
+        torch.Tensor,
+    ] = _CXSequence.apply
+    primal = apply_sequence(
         state_primal,
         control,
         target,
@@ -300,7 +308,7 @@ def _functorch_forward_ad_cx_sequence(
         reverse_target,
         n_qubits,
     )
-    tangent = _CXSequence.apply(
+    tangent = apply_sequence(
         state_tangent,
         control,
         target,
@@ -308,7 +316,10 @@ def _functorch_forward_ad_cx_sequence(
         reverse_target,
         n_qubits,
     )
-    return torch.autograd.forward_ad.make_dual(primal, tangent)  # type: ignore[no-untyped-call]
+    return cast(
+        torch.Tensor,
+        torch.autograd.forward_ad.make_dual(primal, tangent),  # type: ignore[no-untyped-call]
+    )
 
 
 def _launch_single_qubit_matrix_backward(
@@ -453,9 +464,7 @@ class _CXSequence(torch.autograd.Function):
         reverse_target_masks: torch.Tensor,
         n_qubits: int,
     ) -> torch.Tensor:
-        return _launch_cx_sequence(
-            state, control_masks, target_masks, int(n_qubits)
-        )
+        return _launch_cx_sequence(state, control_masks, target_masks, int(n_qubits))
 
     @staticmethod
     def setup_context(
@@ -555,9 +564,7 @@ def cx_sequence(
             )
             if native is not None:
                 return native
-        return _functional_cx_sequence(
-            state, control_masks, target_masks, n_qubits
-        )
+        return _functional_cx_sequence(state, control_masks, target_masks, n_qubits)
     apply: Callable[..., object] = _CXSequence.apply
     result = apply(
         state,
