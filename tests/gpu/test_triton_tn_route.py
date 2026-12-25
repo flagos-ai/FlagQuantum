@@ -1055,9 +1055,10 @@ def test_direct_layout_fp32_pair_fma_used_for_measured_tile(dtype, monkeypatch):
     b = _group_axes(right, right_permutation, (1, 8, columns))
     expected = torch.bmm(a, b).reshape(shape).permute(order)
 
-    kernel_calls = {"pair_fma": 0, "legacy": 0}
+    kernel_calls = {"pair_fma": 0, "legacy": 0, "interleave2": 0}
     original_pair_fma = complex_bmm._interleaved_layout_product_pair_fma
     original_legacy = complex_bmm._interleaved_layout_product
+    original_interleave2 = complex_bmm._interleaved_layout_product_interleave2
 
     class KernelSpy:
         def __init__(self, kernel, name):
@@ -1078,11 +1079,16 @@ def test_direct_layout_fp32_pair_fma_used_for_measured_tile(dtype, monkeypatch):
         "_interleaved_layout_product",
         KernelSpy(original_legacy, "legacy"),
     )
+    monkeypatch.setattr(
+        complex_bmm,
+        "_interleaved_layout_product_interleave2",
+        KernelSpy(original_interleave2, "interleave2"),
+    )
     actual = execution._pair(left, right, layout)
     assert kernel_calls == (
-        {"pair_fma": 1, "legacy": 0}
+        {"pair_fma": 1, "legacy": 0, "interleave2": 0}
         if dtype == torch.complex64
-        else {"pair_fma": 0, "legacy": 1}
+        else {"pair_fma": 0, "legacy": 0, "interleave2": 1}
     )
     assert actual.stride() == expected.stride()
     tol = 2e-4 if dtype == torch.complex64 else 2e-10

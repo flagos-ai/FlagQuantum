@@ -21,6 +21,7 @@ from .complex_bmm_guarded import (
 )
 from .complex_bmm_outer_layout import (
     _interleaved_layout_product,
+    _interleaved_layout_product_interleave2,
     _interleaved_layout_product_pair_fma,
     _interleaved_product,
     _layout_offset,
@@ -952,6 +953,8 @@ def _interleaved_layout_product_for_dispatch(
             return _interleaved_layout_product_pair_fma
         return _interleaved_layout_product
     if dtype == torch.complex128:
+        if tile_m == 8 and tile_n == 64 and reduction == 8:
+            return _interleaved_layout_product_interleave2
         return _interleaved_layout_product
     raise ValueError(f"unsupported interleaved layout dtype: {dtype}")
 
