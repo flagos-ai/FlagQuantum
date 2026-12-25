@@ -7,6 +7,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.errors import CapabilityError
+from flagquantum.simulation.kernels import real_imag
 from flagquantum.simulation.tensor_network.local import build_local_tensor_network
 from flagquantum.simulation.tensor_network.triton import execution as tn
 
@@ -57,7 +58,7 @@ def test_pair_layout_orders_free_axes_by_physical_stride(
     left = left.permute(2, 1, 0, 3)
     right = torch.arange(30.0, dtype=torch.float64).reshape(5, 6)
     equation = "abcx,xd->abcd"
-    layout = tn._canonical_bmm_layout(equation, left, right)
+    layout = real_imag._canonical_bmm_layout(equation, left, right)
     assert layout is not None
     before = tn._pair_layout_descriptors(left, right, layout)
 
@@ -128,6 +129,59 @@ def test_prepare_preserves_permuted_intermediate_strides(
     torch.testing.assert_close(sliced._replay(tensors), expected)
 
 
+def test_pair_layout_cache_key_canonicalizes_global_label_renaming() -> None:
+    left_shape = (2, 3, 4)
+    right_shape = (3, 4, 5)
+    renamed_key = tn._pair_layout_cache_key(
+        (10, 20, 30),
+        (20, 30, 40),
+        (10, 20, 40),
+        left_shape,
+        right_shape,
+    )
+    original_key = tn._pair_layout_cache_key(
+        (0, 4, 1),
+        (4, 1, 2),
+        (0, 4, 2),
+        left_shape,
+        right_shape,
+    )
+    assert renamed_key == original_key
+    assert renamed_key != tn._pair_layout_cache_key(
+        (10, 20, 30),
+        (20, 30, 40),
+        (10, 30, 40),
+        left_shape,
+        right_shape,
+    )
+    assert renamed_key[3:] == (left_shape, right_shape)
+    assert real_imag._canonical_bmm_layout_by_labels(
+        (0, 4, 1), (4, 1, 2), (0, 4, 2), left_shape, right_shape
+    ) == real_imag._canonical_bmm_layout_by_labels(
+        (10, 20, 30), (20, 30, 40), (10, 20, 40), left_shape, right_shape
+    )
+
+
+def test_canonical_layout_by_labels_keeps_reference_edge_semantics() -> None:
+    assert (
+        real_imag._canonical_bmm_layout_by_labels((0, 0), (0,), (0,), (2, 2), (2,))
+        is None
+    )
+    assert (
+        real_imag._canonical_bmm_layout_by_labels(
+            (0, 1), (1, 2), (0, 2), (2, 3), (5, 4)
+        )
+        is None
+    )
+    duplicate_output = real_imag._canonical_bmm_layout_by_labels(
+        (0, 1), (1, 2), (0, 0, 2), (2, 3), (3, 4)
+    )
+    assert duplicate_output is not None
+    assert duplicate_output[4] == (0, 0, 2)
+    with pytest.raises(ValueError, match="not in tuple"):
+        real_imag._canonical_bmm_layout_by_labels((0,), (1,), (0, 1, 2), (2,), (3,))
+
+
 @pytest.mark.parametrize("width", [1, 2, 5, 8])
 def test_dynamic_positions_and_axes(
     monkeypatch: pytest.MonkeyPatch, width: int
@@ -175,7 +229,7 @@ def test_wide_scrambled_pairs_use_rank_safe_grouping(
     )
     right = torch.randn([extents.get(label, 1) for label in right_labels])
     equation = f"{''.join(left_labels)},{''.join(right_labels)}->{''.join(output)}"
-    layout = tn._canonical_bmm_layout(equation, left, right)
+    layout = real_imag._canonical_bmm_layout(equation, left, right)
     assert layout is not None
     assert right.ndim == rank + 1
     assert not right.permute(layout[1]).is_contiguous()

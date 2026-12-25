@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from itertools import product
+from math import prod
 from typing import Any, TypeVar
 
 import torch
@@ -17,14 +18,12 @@ from .models import (
 )
 from .path_search import (
     _QUALITY_MULTISTART_PATH_CACHE,
-    _acquire_labels,
     _contract_nodes_beam,
     _contract_nodes_greedy,
     _contract_nodes_optimal,
     _contract_nodes_quality_multistart,
     _contract_nodes_quality_reconfigured,
     _dry_run_tensor,
-    _estimate_pair,
     _label_counts,
     _label_dims,
     _linearize_contraction_tree,
@@ -32,7 +31,6 @@ from .path_search import (
     _product,
     _profile_cache_key,
     _quality_multistart_cache_key,
-    _release_labels,
     _SearchNode,
     _tree_from_steps,
 )
@@ -223,13 +221,29 @@ def _pair_steps_from_dynamic_path(
 ) -> tuple[PairContractionStep, ...]:
     """Convert a dynamic pair-position path into stable FlagQuantum steps."""
 
-    active: list[_Node] = list(nodes)
+    dims: dict[int, int] = {}
+    counts: dict[int, int] = {}
+    for node in nodes:
+        labels = node.labels
+        shape = node.tensor.shape
+        if len(labels) != len(shape):
+            raise ValueError(
+                f"Tensor-network node {node.name!r} has {len(labels)} labels "
+                f"for {len(shape)} dimensions."
+            )
+        for label, dim in zip(labels, shape, strict=True):
+            dim = int(dim)
+            if label in dims and dims[label] != dim:
+                raise ValueError(
+                    f"Inconsistent dimension for tensor-network label {label}."
+                )
+            dims[label] = dim
+            counts[label] = counts.get(label, 0) + 1
+    active = [(node.labels, node.name) for node in nodes]
     final_outputs = set(int(label) for label in output_labels)
     steps: list[PairContractionStep] = []
-    # Pair outputs keep the original extents. Only the two operands and
-    # their replacement change the live label counts.
-    dims = _label_dims(active)
-    counts = _label_counts(active)
+    append_step = steps.append
+    dims_get = dims.__getitem__
     for step_index, pair in enumerate(path):
         if len(pair) != 2:
             raise ValueError("contraction path entries require exactly two positions")
@@ -240,41 +254,57 @@ def _pair_steps_from_dynamic_path(
             and left_index != right_index
         ):
             raise ValueError("contraction path position is out of range")
-        left = active[left_index]
-        right = active[right_index]
-        cost, intermediate, pair_outputs, _ = _estimate_pair(
-            left,
-            right,
-            dims=dims,
-            label_counts=counts,
-            final_outputs=final_outputs,
+        left_labels, left_name = active[left_index]
+        right_labels, right_name = active[right_index]
+        union_labels = tuple(dict.fromkeys(left_labels + right_labels))
+        outputs: list[int] = []
+        append_output = outputs.append
+        for label in union_labels:
+            if label in final_outputs:
+                append_output(label)
+                continue
+            count = counts[label]
+            if count != 1 and (
+                count != 2 or label not in left_labels or label not in right_labels
+            ):
+                append_output(label)
+        pair_outputs = tuple(outputs)
+        output_shape = tuple(map(dims_get, pair_outputs))
+        cost = prod(map(dims_get, union_labels))
+        intermediate = prod(output_shape)
+        # Pair outputs keep the original extents. Only the two operands and
+        # their replacement change the live label counts.
+        step = object.__new__(PairContractionStep)
+        object.__setattr__(
+            step,
+            "__dict__",
+            {
+                "step": step_index,
+                "left": left_name,
+                "right": right_name,
+                "left_labels": left_labels,
+                "right_labels": right_labels,
+                "output_labels": pair_outputs,
+                "output_shape": output_shape,
+                "estimated_cost": cost,
+                "intermediate_size": intermediate,
+            },
         )
-        output_shape = tuple(dims[label] for label in pair_outputs)
-        steps.append(
-            PairContractionStep(
-                step=step_index,
-                left=left.name,
-                right=right.name,
-                left_labels=left.labels,
-                right_labels=right.labels,
-                output_labels=pair_outputs,
-                output_shape=output_shape,
-                estimated_cost=cost,
-                intermediate_size=intermediate,
-            )
+        append_step(step)
+        for label in left_labels:
+            counts[label] -= 1
+        for label in right_labels:
+            counts[label] -= 1
+        for label in pair_outputs:
+            counts[label] += 1
+        high, low = (
+            (left_index, right_index)
+            if left_index > right_index
+            else (right_index, left_index)
         )
-        _release_labels(counts, left.labels)
-        _release_labels(counts, right.labels)
-        _acquire_labels(counts, pair_outputs)
-        for index in sorted((left_index, right_index), reverse=True):
-            active.pop(index)
-        active.append(
-            _SearchNode(
-                tensor=_dry_run_tensor(output_shape, left.tensor),
-                labels=pair_outputs,
-                name=f"({left.name},{right.name})",
-            )
-        )
+        active.pop(high)
+        active.pop(low)
+        active.append((pair_outputs, f"({left_name},{right_name})"))
     if len(active) != 1:
         raise ValueError("contraction path did not reduce the network to one value")
     return tuple(steps)
