@@ -582,6 +582,10 @@ def compare_baseline(
         "schema_version",
         "manifest_sha256",
         "device_token",
+        "distribution_semantics",
+        "world_size",
+        "local_world_size",
+        "node_count",
         "torch_version",
         "cuda_version",
         "cuquantum_version",
@@ -690,6 +694,30 @@ def _device_record(device: torch.device) -> tuple[dict[str, Any], str]:
         "multi_processor_count": int(properties.multi_processor_count),
     }
     return record, token
+
+
+def _single_device_scope(device: torch.device) -> dict[str, Any]:
+    """State the local benchmark boundary without implying sharded scaling."""
+    return {
+        "distribution_semantics": "single_device_fast_path",
+        "world_size": 1,
+        "local_world_size": 1,
+        "node_count": 1,
+        "rank_placement": [
+            {
+                "rank": 0,
+                "node": 0,
+                "local_rank": 0,
+                "device": device.index,
+            }
+        ],
+        "communication_bytes": 0,
+        "scalability_claim_allowed": False,
+        "scalability_blockers": [
+            "single_device_measurement",
+            "no_sharded_multi_device_execution",
+        ],
+    }
 
 
 def configure_environment(
@@ -865,6 +893,7 @@ def main() -> int:
         "timing_scope": "complete_forward_call_including_state_and_operator_setup",
         "flags": flags,
         "results": results,
+        **_single_device_scope(device),
     }
     regression = None
     if baseline is not None:

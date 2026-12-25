@@ -23,6 +23,7 @@ from benchmarks.mps_cuquantum_forward import (
     TUNED_FLAGS,
     _cuquantum_vector,
     _reference_only,
+    _single_device_scope,
     build_summary,
     compare_baseline,
     configure_environment,
@@ -205,6 +206,23 @@ def test_configure_environment_records_only_selected_flags(
         os.environ.update(prior)
 
 
+def test_report_scope_records_local_topology_without_scalability_claim() -> None:
+    scope = _single_device_scope(torch.device("cuda", 3))
+    assert scope == {
+        "distribution_semantics": "single_device_fast_path",
+        "world_size": 1,
+        "local_world_size": 1,
+        "node_count": 1,
+        "rank_placement": [{"rank": 0, "node": 0, "local_rank": 0, "device": 3}],
+        "communication_bytes": 0,
+        "scalability_claim_allowed": False,
+        "scalability_blockers": [
+            "single_device_measurement",
+            "no_sharded_multi_device_execution",
+        ],
+    }
+
+
 def _summary_rows(speedups: list[float | None]) -> list[dict[str, Any]]:
     return [
         {
@@ -265,6 +283,10 @@ def _baseline_report(flagquantum_ms: list[float]) -> dict[str, Any]:
             "platform": "certified-test-platform",
         },
         "device_token": "device-token",
+        "distribution_semantics": "single_device_fast_path",
+        "world_size": 1,
+        "local_world_size": 1,
+        "node_count": 1,
         "torch_version": "2.13.0",
         "cuda_version": "13.0",
         "cuquantum_version": "26.12.0",
@@ -309,6 +331,8 @@ def test_baseline_regression_gate_rejects_incompatible_evidence() -> None:
     for key, value in (
         ("manifest_sha256", "different"),
         ("device_token", "different"),
+        ("distribution_semantics", "sharded_across_ranks"),
+        ("world_size", 2),
         ("torch_version", "different"),
         ("cuquantum_version", "different"),
         ("reference_precision", "other"),
