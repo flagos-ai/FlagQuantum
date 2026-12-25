@@ -45,33 +45,38 @@ They now carry the same status, because both stand on landed evidence.
 
 `benchmarks/cudaq_gradient_capability_probe.py` is `status = "measured"`. Its
 payload is
-`artifacts/benchmarks/comparison/cudaq_gradient_capability_a800_20260930.json`. The
-survey ran three times on each of two hosts on 2026-09-30 and returned a
-byte-identical capability record every time, so what it establishes is a property
-of the CUDA-Q release rather than of one installed wheel. Those hosts reached
-CUDA-Q through different binary distributions — `cuda-quantum-cu12` on
-`jp-a800-172` and `cuda-quantum-cu13` on `jp-a800-171` — which is the part that
-makes the agreement informative.
+`artifacts/benchmarks/comparison/cudaq_gradient_capability_a800_20261225.json`.
+The survey ran three times on each of two hosts on 2026-12-25 against CUDA-Q
+0.17.0 and returned an identical capability record on all six runs. CUDA-Q
+0.17.0 exported `CentralDifference`, `ForwardDifference`, `ParameterShift`, and
+`gradient`, and exposed no matched adjoint, reverse, or backprop symbol. The
+survey records the public surface of CUDA-Q 0.17.0; the compatibility pins in
+this document remain a separate baseline.
 
 `benchmarks/cudaq_backend_compare.py` is `status = "measured"`, which means a
 payload from a named machine is landed under `artifacts/benchmarks/` with its
 source revision, container image, environment, and methodology recorded next to
 it, and `benchmarks/audit_results.py` accepts it. That payload is
-`artifacts/benchmarks/comparison/cudaq_backend_compare_a800_20260930.json`, read in
-`artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md`. It was
-captured by hand on 2026-09-30 on both `jp-a800-172` and `jp-a800-171` against
-CUDA-Q 0.16.0.post1, from two different base images. Every FlagQuantum figure in it
-agreed across the two hosts to within 10 percent.
+`artifacts/benchmarks/comparison/cudaq_backend_compare_a800_20261225.json`, read
+in `artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20261225.md`. It
+was captured by hand on 2026-12-25 on both `jp-a800-172` and `jp-a800-171`
+against CUDA-Q 0.17.0, from two different image histories. Every FlagQuantum
+timing agreed across the two hosts to within 10 percent. The capture fixes five
+warmup iterations for every case and times 20 iterations for forward-only cases
+and 10 iterations for value-and-gradient cases.
 
-Two of its findings are recorded here because they bound how the payload may be
-cited. The forward-only gap is warmup-insensitive: the 22-wire case moves 0.1
-percent between one and three warmups, so the conclusion that CUDA-Q is faster at
-every width is a property of the implementations. The gradient ratio is not: the
-18-wire case moves monotonically from 13.6x to 16.3x between one and five warmups
-and has not converged. An earlier capture reported 7.9x for that configuration
-and is withdrawn rather than reproduced. A gradient ratio from this protocol is
-therefore quoted with its warmup count, and the payload carries the sweep under
-`protocol_sensitivity`.
+The findings bound how the payload may be cited. All 12 cases on both hosts
+passed the numerical tolerance: the largest loss deviation was `2.38e-05` and
+the largest gradient deviation was `3.98e-06` against `1e-4`. With JAX JIT
+enabled, FlagQuantum held a material forward-path margin on six of seven
+configurations, from 1.73x to 3.13x over CUDA-Q's `nvidia` target, and 22-wire
+Ising was at parity at 1.04x and 1.05x. Disabling JAX JIT on 14-wire Ising made
+FlagQuantum 123x to 178x slower than CUDA-Q, so JIT is a precondition for every
+forward-path result. The fused FlagQuantum value-and-gradient call was faster
+per invocation by 104.7x to 198.4x, a ratio that includes host-side call
+structure: CUDA-Q issues one host-side `observe` call per shifted parameter
+while FlagQuantum calls one compiled program. That ratio is a training-path
+comparison rather than a pure simulator-throughput measurement.
 
 No CI lane in this repository installs CUDA-Q, so a payload is only ever
 captured by hand: the PyPI `cudaq` release is a source distribution whose build
