@@ -15,7 +15,7 @@ from pathlib import Path
 
 import torch
 
-from flagquantum.simulation.kernels.triton.statevector import gates
+import flagquantum.simulation.kernels.triton.statevector.gates as gates
 
 
 def _package_version(name: str) -> str | None:
