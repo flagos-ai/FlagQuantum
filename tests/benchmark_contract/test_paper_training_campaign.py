@@ -91,8 +91,16 @@ def test_correctness_gate_and_warm_cold_timing_boundaries() -> None:
 
 def test_failure_ledgers_retain_runs_and_correctness_verdicts() -> None:
     entries = [
-        {"case": "ok", "status": "completed", "metrics": {"correctness": {"passed": True}}},
-        {"case": "wrong", "status": "completed", "metrics": {"correctness": {"passed": False}}},
+        {
+            "case": "ok",
+            "status": "completed",
+            "metrics": {"correctness": {"passed": True}},
+        },
+        {
+            "case": "wrong",
+            "status": "completed",
+            "metrics": {"correctness": {"passed": False}},
+        },
         {"case": "timeout", "status": "timeout"},
     ]
     assert campaign._failure_ledgers(entries) == {

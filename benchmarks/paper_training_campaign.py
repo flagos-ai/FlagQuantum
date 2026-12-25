@@ -186,9 +186,8 @@ def _pauli_expectation(n_wires: int, state: Any, terms: Any) -> float:
             sign = 1.0 - 2.0 * ((index >> (n_wires - 1 - wires[0])) & 1)
             total += coefficient * float(np.dot(probability, sign))
         elif pauli == "ZZ":
-            sign = (
-                (1.0 - 2.0 * ((index >> (n_wires - 1 - wires[0])) & 1))
-                * (1.0 - 2.0 * ((index >> (n_wires - 1 - wires[1])) & 1))
+            sign = (1.0 - 2.0 * ((index >> (n_wires - 1 - wires[0])) & 1)) * (
+                1.0 - 2.0 * ((index >> (n_wires - 1 - wires[1])) & 1)
             )
             total += coefficient * float(np.dot(probability, sign))
         elif pauli == "X":
@@ -206,7 +205,9 @@ def reference_value(n_wires: int, layers: int, values: Any) -> float:
     return _pauli_expectation(n_wires, state, ising_terms(n_wires))
 
 
-def reference_value_and_grad(n_wires: int, layers: int, values: Any) -> tuple[float, Any]:
+def reference_value_and_grad(
+    n_wires: int, layers: int, values: Any
+) -> tuple[float, Any]:
     import numpy as np
 
     values = np.asarray(values, dtype=np.float64)
@@ -245,9 +246,7 @@ def exact_ground_energy(n_wires: int) -> float:
     hamiltonian = csr_matrix((size, size), dtype=np.float64)
     for coefficient, pauli, wires in ising_terms(n_wires):
         if pauli == "ZZ":
-            hamiltonian = hamiltonian + coefficient * embed(
-                {wires[0]: z, wires[1]: z}
-            )
+            hamiltonian = hamiltonian + coefficient * embed({wires[0]: z, wires[1]: z})
         elif pauli == "X":
             hamiltonian = hamiltonian + coefficient * embed({wires[0]: x})
         elif pauli == "Z":
@@ -264,7 +263,10 @@ def _flagquantum_hamiltonian(n_wires: int) -> Any:
     from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
 
     return Hamiltonian(
-        [pauli_term(coefficient, pauli, wires) for coefficient, pauli, wires in ising_terms(n_wires)]
+        [
+            pauli_term(coefficient, pauli, wires)
+            for coefficient, pauli, wires in ising_terms(n_wires)
+        ]
     )
 
 
@@ -316,9 +318,9 @@ def _train_torch_engine(
     import flagquantum as fq
 
     device = torch.device(device_name)
-    parameters = torch.tensor(initial, dtype=torch.float32, device=device).requires_grad_(
-        True
-    )
+    parameters = torch.tensor(
+        initial, dtype=torch.float32, device=device
+    ).requires_grad_(True)
     hamiltonian = _flagquantum_hamiltonian(n_wires)
     if engine == "flagquantum_torch":
         kernel = None
@@ -448,11 +450,6 @@ def _train_jax_native(
         for wire in range(n_wires)
     ]
     terms = ising_terms(n_wires)
-    gates = (
-        ("rx", "rx"),
-        ("ry", "ry"),
-        ("rz", "rz"),
-    )
 
     def apply_single(state: Any, wire: int, gate: Any) -> Any:
         tensor = state.reshape((2,) * n_wires)
@@ -460,7 +457,9 @@ def _train_jax_native(
         return jnp.moveaxis(tensor, 0, wire)
 
     def ansatz(values: Any) -> Any:
-        state = jnp.zeros((2,) * n_wires, dtype=jnp.complex64).at[(0,) * n_wires].set(1.0)
+        state = (
+            jnp.zeros((2,) * n_wires, dtype=jnp.complex64).at[(0,) * n_wires].set(1.0)
+        )
         for layer in range(layers):
             for wire in range(n_wires):
                 half_rx = 0.5 * values[layer, wire, 0]
@@ -501,7 +500,9 @@ def _train_jax_native(
         total = jnp.float32(0.0)
         for coefficient, pauli, wires in terms:
             if pauli == "Z":
-                total = total + coefficient * jnp.dot(probability, jnp.asarray(bits[wires[0]]))
+                total = total + coefficient * jnp.dot(
+                    probability, jnp.asarray(bits[wires[0]])
+                )
             elif pauli == "ZZ":
                 sign = jnp.asarray(bits[wires[0]]) * jnp.asarray(bits[wires[1]])
                 total = total + coefficient * jnp.dot(probability, sign)
@@ -559,7 +560,9 @@ def _train_jax_native(
         elapsed = time.perf_counter() - start
         if step == 1:
             initial_value = float(loss)
-            initial_gradient = np.asarray(gradient, dtype=np.float32).reshape(-1).tolist()
+            initial_gradient = (
+                np.asarray(gradient, dtype=np.float32).reshape(-1).tolist()
+            )
         cumulative_elapsed += elapsed
         losses.append(float(loss))
         step_seconds.append(elapsed)
@@ -594,7 +597,9 @@ def _train_cudaq_engine(
     learning_rate: float,
     initial: Any,
 ) -> dict[str, Any]:
+    import cudaq
     import numpy as np
+
     from benchmarks.cudaq_backend_compare import (
         _build_cudaq_kernel,
         _cudaq_gradient_compute,
@@ -603,8 +608,6 @@ def _train_cudaq_engine(
         _cudaq_set_target,
         _cudaq_spin_hamiltonian,
     )
-
-    import cudaq
 
     _cudaq_set_target(cudaq, "nvidia")
     setup_start = time.perf_counter()
@@ -617,13 +620,12 @@ def _train_cudaq_engine(
     # without modifying the measured optimizer trajectory.
     warmup_started = time.perf_counter()
     dummy_values = [0.0 for _ in range(int(layers) * int(n_wires) * 3)]
-    dummy_loss_fn = lambda vector: _cudaq_observe_loss(
-        cudaq, kernel, hamiltonian, list(vector)
-    )
+
+    def dummy_loss_fn(vector: Any) -> Any:
+        return _cudaq_observe_loss(cudaq, kernel, hamiltonian, list(vector))
+
     dummy_value = dummy_loss_fn(dummy_values)
-    _cudaq_gradient_compute(
-        gradient_engine, dummy_loss_fn, dummy_values, dummy_value
-    )
+    _cudaq_gradient_compute(gradient_engine, dummy_loss_fn, dummy_values, dummy_value)
     warmup_seconds = time.perf_counter() - warmup_started
 
     values = np.asarray(initial, dtype=np.float64).reshape(-1).tolist()
@@ -637,9 +639,10 @@ def _train_cudaq_engine(
     cumulative_elapsed = 0.0
     for step in range(1, steps + 1):
         start = time.perf_counter()
-        loss_fn = lambda vector: _cudaq_observe_loss(
-            cudaq, kernel, hamiltonian, list(vector)
-        )
+
+        def loss_fn(vector: Any) -> Any:
+            return _cudaq_observe_loss(cudaq, kernel, hamiltonian, list(vector))
+
         value = loss_fn(values)
         gradient = np.asarray(
             _cudaq_gradient_compute(gradient_engine, loss_fn, values, value),
@@ -814,12 +817,10 @@ def _evaluate_case(
     import numpy as np
 
     initial_value = float(result["initial_value"])
-    initial_gradient = np.asarray(
-        result["initial_gradient"], dtype=np.float64
-    ).reshape(-1)
-    reference_gradient = np.asarray(
-        reference_gradient, dtype=np.float64
-    ).reshape(-1)
+    initial_gradient = np.asarray(result["initial_gradient"], dtype=np.float64).reshape(
+        -1
+    )
+    reference_gradient = np.asarray(reference_gradient, dtype=np.float64).reshape(-1)
     loss_error = abs(initial_value - reference_value)
     gradient_error = float(np.max(np.abs(initial_gradient - reference_gradient)))
     passed = loss_error <= loss_atol and gradient_error <= gradient_atol
@@ -829,9 +830,7 @@ def _evaluate_case(
     target = ground_energy + target_gap_fraction * initial_gap
     reached = np.nonzero(losses <= target)[0]
     steps_to_target = int(reached[0] + 1) if reached.size else None
-    seconds_to_target = (
-        float(cumulative[reached[0]]) if reached.size else None
-    )
+    seconds_to_target = float(cumulative[reached[0]]) if reached.size else None
     initialization_seconds = float(
         result.get("initialization_seconds_outside_steps", 0.0)
     )
@@ -879,9 +878,7 @@ def _failure_ledgers(entries: list[dict[str, Any]]) -> dict[str, list[str]]:
             entry["case"]
             for entry in entries
             if entry["status"] == "completed"
-            and not entry.get("metrics", {})
-            .get("correctness", {})
-            .get("passed", False)
+            and not entry.get("metrics", {}).get("correctness", {}).get("passed", False)
         ],
     }
 
@@ -915,9 +912,7 @@ def run_campaign(args: argparse.Namespace) -> int:
     for n_wires in wires:
         for seed in seeds:
             initial = initial_parameters(n_wires, args.layers, seed)
-            value, gradient = reference_value_and_grad(
-                n_wires, args.layers, initial
-            )
+            value, gradient = reference_value_and_grad(n_wires, args.layers, initial)
             reference = {
                 "n_wires": n_wires,
                 "layers": args.layers,
@@ -980,26 +975,34 @@ def run_campaign(args: argparse.Namespace) -> int:
                 except subprocess.TimeoutExpired as exc:
                     timed_out = True
                     returncode = None
-                    stdout_tail = (exc.stdout or b"").decode(
-                        "utf-8", "replace"
-                    )[-2000:] if isinstance(exc.stdout, bytes) else (exc.stdout or "")[-2000:]
-                    stderr_tail = (exc.stderr or b"").decode(
-                        "utf-8", "replace"
-                    )[-2000:] if isinstance(exc.stderr, bytes) else (exc.stderr or "")[-2000:]
+                    stdout_tail = (
+                        (exc.stdout or b"").decode("utf-8", "replace")[-2000:]
+                        if isinstance(exc.stdout, bytes)
+                        else (exc.stdout or "")[-2000:]
+                    )
+                    stderr_tail = (
+                        (exc.stderr or b"").decode("utf-8", "replace")[-2000:]
+                        if isinstance(exc.stderr, bytes)
+                        else (exc.stderr or "")[-2000:]
+                    )
                 case_wall = time.perf_counter() - case_started
                 entry: dict[str, Any] = {
                     "case": name,
                     "engine": engine,
                     "n_wires": n_wires,
                     "seed": seed,
-                    "status": "completed"
-                    if (not timed_out and returncode == 0 and result_path.exists())
-                    else ("timeout" if timed_out else "failed"),
+                    "status": (
+                        "completed"
+                        if (not timed_out and returncode == 0 and result_path.exists())
+                        else ("timeout" if timed_out else "failed")
+                    ),
                     "returncode": returncode,
                     "subprocess_wall_seconds": case_wall,
-                    "result": str(result_path.relative_to(output))
-                    if result_path.exists()
-                    else None,
+                    "result": (
+                        str(result_path.relative_to(output))
+                        if result_path.exists()
+                        else None
+                    ),
                 }
                 if entry["status"] != "completed":
                     entry["stdout_tail"] = stdout_tail
@@ -1062,7 +1065,15 @@ def run_campaign(args: argparse.Namespace) -> int:
     (output / "summary.json").write_text(
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"
     )
-    print(json.dumps({k: summary[k] for k in ("schema", "failures_retained", "correctness_failures")}, indent=2))
+    print(
+        json.dumps(
+            {
+                k: summary[k]
+                for k in ("schema", "failures_retained", "correctness_failures")
+            },
+            indent=2,
+        )
+    )
     return 0 if not summary["failures_retained"] else 1
 
 
