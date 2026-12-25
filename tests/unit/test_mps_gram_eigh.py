@@ -280,7 +280,37 @@ def test_gram_fp32_convergence_failure_retries_in_fp64_without_fallback(
     }
 
 
-def test_nonfinite_gram_outputs_are_counted_and_rejected(
+def test_nonfinite_gram_fp32_outputs_retry_in_fp64(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    matrix = torch.eye(4, dtype=torch.complex64)
+    original_eigh = torch.linalg.eigh
+    calls = []
+
+    def nonfinite_eigh(gram):
+        calls.append(gram.dtype)
+        values, vectors = original_eigh(gram)
+        if gram.dtype == torch.complex64:
+            vectors = vectors.clone()
+            vectors[0, 0] = float("nan")
+        return values, vectors
+
+    monkeypatch.setattr(torch.linalg, "eigh", nonfinite_eigh)
+    mps_factorization.reset_mps_gram_eigh_stats()
+
+    left, singular, right = _gram_eigh_projected_svd(matrix)
+
+    assert calls == [torch.complex64, torch.complex128]
+    assert left.dtype == matrix.dtype
+    assert singular.dtype == torch.float32
+    assert right.dtype == matrix.dtype
+    torch.testing.assert_close(right, left.mH @ matrix)
+    stats = mps_factorization.mps_gram_eigh_stats()
+    assert stats["fp64_retries"] == 1
+    assert stats["nonfinite_outputs"] == 0
+
+
+def test_nonfinite_gram_fp64_outputs_are_counted_and_rejected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     matrix = torch.eye(4, dtype=torch.complex64)
@@ -297,6 +327,7 @@ def test_nonfinite_gram_outputs_are_counted_and_rejected(
     with pytest.raises(torch.linalg.LinAlgError, match="returned non-finite factors"):
         _gram_eigh_projected_svd(matrix)
     stats = mps_factorization.mps_gram_eigh_stats()
+    assert stats["fp64_retries"] == 1
     assert stats["nonfinite_outputs"] == 1
 
 

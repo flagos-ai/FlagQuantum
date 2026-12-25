@@ -386,6 +386,16 @@ def _gram_eigh_projected_svd(
     )
     if _all_tensors_finite(result):
         return result
+    if (
+        not use_fp64
+        and output_dtype in (torch.complex64, torch.float32)
+    ):
+        _GRAM_EIGH_STATS["fp64_retries"] += 1
+        return _gram_eigh_projected_svd(
+            matrix,
+            use_fp64=True,
+            rank_limit=rank_limit,
+        )
     _GRAM_EIGH_STATS["nonfinite_outputs"] += 1
     error_type: object = getattr(torch.linalg, "LinAlgError")
     if not isinstance(error_type, type) or not issubclass(error_type, RuntimeError):
