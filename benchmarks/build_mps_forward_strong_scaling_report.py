@@ -14,6 +14,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import statistics
 from typing import Any
 
 from benchmarks.mps_forward_scaling_core import (
@@ -133,11 +134,204 @@ def _weak_target_assessment(
     }
 
 
+def _single_card_cuquantum_report(
+    *,
+    artifact_path: Path | None,
+    source_commit: str,
+    target_geomean_speedup: float,
+) -> dict[str, Any]:
+    """Validate an optional fixed-suite single-device cuQuantum comparison."""
+
+    if artifact_path is None:
+        return {
+            "status": "not_measured",
+            "passed": False,
+            "target_geomean_speedup": target_geomean_speedup,
+            "observed_geomean_speedup": None,
+            "blocker": "single_card_cuquantum_comparison_not_integrated",
+            "required_input": (
+                "a fixed public single-card FlagQuantum-versus-cuQuantum MPS "
+                "forward comparison artifact"
+            ),
+        }
+
+    path = Path(artifact_path)
+    raw, digest = _read_json_strict(path)
+    if not isinstance(raw, dict):
+        raise ValueError(f"cuQuantum artifact {artifact_path} must be a JSON object")
+    if raw.get("schema_version") != "flagquantum.mps_cuquantum_forward.report.v1":
+        raise ValueError("cuQuantum artifact has an unexpected schema")
+    if raw.get("source_revision") != source_commit:
+        raise ValueError(
+            "cuQuantum artifact source revision does not match the report source commit"
+        )
+    if (
+        raw.get("world_size") != 1
+        or raw.get("local_world_size") != 1
+        or raw.get("node_count") != 1
+        or raw.get("distribution_semantics") != "single_device_fast_path"
+        or raw.get("communication_bytes") != 0
+    ):
+        raise ValueError("cuQuantum artifact is not a single-device comparison")
+    if raw.get("scalability_claim_allowed") is not False:
+        raise ValueError("cuQuantum artifact must reject scalability claims")
+
+    summary = raw.get("summary")
+    if not isinstance(summary, dict):
+        raise ValueError("cuQuantum artifact is missing its summary")
+    results = raw.get("results")
+    if not isinstance(results, list) or not results:
+        raise ValueError("cuQuantum artifact is missing per-case results")
+    iterations = raw.get("iterations")
+    if type(iterations) is not int or iterations < 31:
+        raise ValueError("cuQuantum artifact has insufficient timing iterations")
+    if summary.get("cases_total") != len(results):
+        raise ValueError("cuQuantum artifact case count is inconsistent")
+
+    passed_cases = 0
+    ratios: list[float] = []
+    fastest_counts: dict[str, int] = {}
+    for row in results:
+        if not isinstance(row, dict):
+            raise ValueError("cuQuantum artifact contains an invalid case row")
+        name = row.get("name")
+        if row.get("accuracy_passed") is True:
+            passed_cases += 1
+        if row.get("accuracy_passed") is not True:
+            raise ValueError(f"cuQuantum artifact case {name} failed accuracy")
+        if row.get("timing_complete") is not True:
+            raise ValueError(f"cuQuantum artifact case {name} has incomplete timing")
+        fastest = row.get("fastest_qualified_cuquantum")
+        qualified = row.get("qualified_cuquantum_drivers")
+        if (
+            not isinstance(fastest, str)
+            or not isinstance(qualified, list)
+            or fastest not in qualified
+        ):
+            raise ValueError(f"cuQuantum artifact case {name} has invalid drivers")
+        fastest_counts[fastest] = fastest_counts.get(fastest, 0) + 1
+
+        samples = row.get("samples_ms")
+        medians = row.get("median_ms")
+        if not isinstance(samples, dict) or not isinstance(medians, dict):
+            raise ValueError(f"cuQuantum artifact case {name} is missing timings")
+        for engine, values in samples.items():
+            if (
+                not isinstance(values, list)
+                or len(values) != iterations
+                or any(
+                    type(value) not in (int, float)
+                    or not math.isfinite(float(value))
+                    or float(value) <= 0.0
+                    for value in values
+                )
+            ):
+                raise ValueError(
+                    f"cuQuantum artifact case {name} has invalid {engine} samples"
+                )
+            recorded = medians.get(engine)
+            if (
+                type(recorded) not in (int, float)
+                or not math.isclose(
+                    statistics.median(values),
+                    float(recorded),
+                    rel_tol=1e-12,
+                    abs_tol=1e-12,
+                )
+            ):
+                raise ValueError(
+                    f"cuQuantum artifact case {name} has an inconsistent "
+                    f"{engine} median"
+                )
+        fastest_median = medians.get(f"cuquantum.{fastest}")
+        flagquantum_median = medians.get("flagquantum")
+        if (
+            type(fastest_median) not in (int, float)
+            or type(flagquantum_median) not in (int, float)
+            or float(flagquantum_median) <= 0.0
+        ):
+            raise ValueError(f"cuQuantum artifact case {name} is missing medians")
+        ratio = row.get("speedup_vs_fastest_qualified_cuquantum")
+        expected_ratio = float(fastest_median) / float(flagquantum_median)
+        if (
+            type(ratio) not in (int, float)
+            or not math.isfinite(float(ratio))
+            or not math.isclose(
+                float(ratio), expected_ratio, rel_tol=1e-12, abs_tol=1e-12
+            )
+        ):
+            raise ValueError(
+                f"cuQuantum artifact case {name} has an inconsistent speedup"
+            )
+        ratios.append(float(ratio))
+
+    geomean = statistics.geometric_mean(ratios)
+    minimum = min(ratios)
+    if summary.get("cases_accuracy_passed") != passed_cases:
+        raise ValueError("cuQuantum artifact accuracy count is inconsistent")
+    if summary.get("accuracy_passed") is not True:
+        raise ValueError("cuQuantum artifact accuracy did not pass")
+    if (
+        summary.get("timing_complete") is not True
+        or summary.get("certified_set_complete") is not True
+    ):
+        raise ValueError("cuQuantum artifact is not a complete certified timing set")
+    for key in (
+        "arbitrary_circuit_claim_allowed",
+        "scalability_claim_allowed",
+        "release_gate_allowed",
+    ):
+        if summary.get(key) is not False:
+            raise ValueError(f"cuQuantum artifact {key} must be false")
+    summary_geomean = summary.get("cuquantum_geomean_speedup")
+    summary_minimum = summary.get("cuquantum_minimum_speedup")
+    if (
+        type(summary_geomean) not in (int, float)
+        or not math.isclose(
+            geomean, float(summary_geomean), rel_tol=1e-12, abs_tol=1e-12
+        )
+    ):
+        raise ValueError("cuQuantum artifact geomean speedup is inconsistent")
+    if (
+        type(summary_minimum) not in (int, float)
+        or not math.isclose(
+            minimum, float(summary_minimum), rel_tol=1e-12, abs_tol=1e-12
+        )
+    ):
+        raise ValueError("cuQuantum artifact minimum speedup is inconsistent")
+    if summary.get("single_node_target") != target_geomean_speedup:
+        raise ValueError(
+            "cuQuantum artifact target differs from the strong-scaling manifest"
+        )
+    passed = geomean >= target_geomean_speedup
+    if summary.get("single_node_target_met") is not passed:
+        raise ValueError("cuQuantum artifact target assessment is inconsistent")
+
+    return {
+        "status": "passed" if passed else "failed",
+        "passed": passed,
+        "target_geomean_speedup": target_geomean_speedup,
+        "observed_geomean_speedup": geomean,
+        "observed_minimum_speedup": minimum,
+        "cases_total": len(results),
+        "cases_accuracy_passed": passed_cases,
+        "timing_complete": True,
+        "certified_set_complete": True,
+        "source_revision": source_commit,
+        "cuquantum_version": str(raw.get("cuquantum_version")),
+        "fastest_qualified_driver_counts": fastest_counts,
+        "claim_scope": str(summary.get("claim_scope")),
+        "artifact": {"path": str(path), "sha256": digest},
+        "blocker": None if passed else "single_card_cuquantum_target_not_met",
+    }
+
+
 def build_report(
     *,
     manifest_path: Path,
     artifact_paths: list[Path],
     source_commit: str,
+    cuquantum_artifact_path: Path | None = None,
 ) -> dict[str, Any]:
     """Load, validate, and aggregate one non-release strong-scaling report."""
 
@@ -269,11 +463,18 @@ def build_report(
         world for world in manifest_worlds if world not in measured_worlds
     ]
 
-    blockers: list[str] = [
-        "development_artifact_not_release_certificate",
-        "single_card_cuquantum_comparison_not_integrated",
-        "certified_regression_baseline_not_integrated",
-    ]
+    single_card_cuquantum = _single_card_cuquantum_report(
+        artifact_path=cuquantum_artifact_path,
+        source_commit=source_commit,
+        target_geomean_speedup=float(
+            manifest["targets"]["single_card_cuquantum_geomean_speedup"]
+        ),
+    )
+
+    blockers: list[str] = ["development_artifact_not_release_certificate"]
+    if single_card_cuquantum["blocker"]:
+        blockers.append(str(single_card_cuquantum["blocker"]))
+    blockers.append("certified_regression_baseline_not_integrated")
     for world in missing_worlds:
         blockers.append(f"manifest_world_size_{world}_not_measured")
     for target in strong_targets:
@@ -287,19 +488,6 @@ def build_report(
     if hardware["measured_ranks_max"] < 64:
         blockers.append("weak_scaling_64_rank_measurement_not_observed")
 
-    single_card_cuquantum = {
-        "status": "not_measured",
-        "passed": False,
-        "target_geomean_speedup": float(
-            manifest["targets"]["single_card_cuquantum_geomean_speedup"]
-        ),
-        "observed_geomean_speedup": None,
-        "blocker": "single_card_cuquantum_comparison_not_integrated",
-        "required_input": (
-            "a fixed public single-card FlagQuantum-versus-cuQuantum MPS "
-            "forward comparison artifact"
-        ),
-    }
     certified_regression = {
         "status": "not_measured",
         "passed": False,
@@ -399,6 +587,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--input", type=Path, action="append", required=True)
+    parser.add_argument("--cuquantum-input", type=Path, default=None)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--source-commit", required=True)
     return parser.parse_args(argv)
@@ -410,6 +599,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest_path=args.manifest,
         artifact_paths=list(args.input),
         source_commit=args.source_commit,
+        cuquantum_artifact_path=args.cuquantum_input,
     )
     _atomic_write_json(args.output, report)
     return 0

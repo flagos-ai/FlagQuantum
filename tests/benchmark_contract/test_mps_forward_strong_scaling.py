@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import copy
 import functools
+import hashlib
 import json
 import os
 import platform
+import statistics
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1503,6 +1505,72 @@ def _write_artifact(tmp_path: Path, name: str, payload: dict[str, Any]) -> Path:
     return path
 
 
+def _synthetic_cuquantum_artifact(
+    *,
+    ratios: tuple[float, ...] = (3.0, 2.0),
+    source_revision: str = SOURCE_COMMIT,
+) -> dict[str, Any]:
+    iterations = 31
+    target = 1.5
+    results: list[dict[str, Any]] = []
+    for index, ratio in enumerate(ratios):
+        cuquantum_median = 30.0 + index
+        flagquantum_median = cuquantum_median / ratio
+        results.append(
+            {
+                "name": f"synthetic-{index}",
+                "accuracy_passed": True,
+                "timing_complete": True,
+                "fastest_qualified_cuquantum": "gesvd",
+                "qualified_cuquantum_drivers": ["gesvd"],
+                "samples_ms": {
+                    "cuquantum.gesvd": [cuquantum_median] * iterations,
+                    "flagquantum": [flagquantum_median] * iterations,
+                },
+                "median_ms": {
+                    "cuquantum.gesvd": cuquantum_median,
+                    "flagquantum": flagquantum_median,
+                },
+                "speedup_vs_fastest_qualified_cuquantum": (
+                    cuquantum_median / flagquantum_median
+                ),
+            }
+        )
+    case_ratios = [
+        row["speedup_vs_fastest_qualified_cuquantum"] for row in results
+    ]
+    geomean = statistics.geometric_mean(case_ratios)
+    return {
+        "schema_version": "flagquantum.mps_cuquantum_forward.report.v1",
+        "source_revision": source_revision,
+        "world_size": 1,
+        "local_world_size": 1,
+        "node_count": 1,
+        "distribution_semantics": "single_device_fast_path",
+        "communication_bytes": 0,
+        "cuquantum_version": "26.12.0",
+        "warmup": 2,
+        "iterations": iterations,
+        "scalability_claim_allowed": False,
+        "results": results,
+        "summary": {
+            "cases_total": len(results),
+            "cases_accuracy_passed": len(results),
+            "accuracy_passed": True,
+            "timing_complete": True,
+            "certified_set_complete": True,
+            "cuquantum_geomean_speedup": geomean,
+            "cuquantum_minimum_speedup": min(case_ratios),
+            "single_node_target": target,
+            "single_node_target_met": geomean >= target,
+            "arbitrary_circuit_claim_allowed": False,
+            "scalability_claim_allowed": False,
+            "release_gate_allowed": False,
+            "claim_scope": "synthetic single-device contract fixture",
+        },
+    }
+
+
 def test_report_aggregates_measured_worlds_and_keeps_release_blockers(tmp_path: Path):
     manifest = _manifest()
     world_1 = _synthetic_artifact(manifest, world_size=1, iteration_seconds=0.2)
@@ -1575,6 +1643,152 @@ def test_report_aggregates_measured_worlds_and_keeps_release_blockers(tmp_path: 
     assert report_payload["certified_strong_scaling_world_sizes"] == []
     assert report_payload["hardware"]["measured_ranks_max"] == 2
     assert [item["world_size"] for item in report_payload["input_artifacts"]] == [1, 2]
+
+
+def test_report_integrates_single_card_cuquantum_comparison(tmp_path: Path):
+    manifest = _manifest()
+    world_1 = _synthetic_artifact(manifest, world_size=1)
+    world_1_path = _write_artifact(tmp_path, "world_1.json", world_1)
+    cuquantum = _synthetic_cuquantum_artifact()
+    cuquantum_path = _write_artifact(tmp_path, "cuquantum.json", cuquantum)
+
+    report_payload = report.build_report(
+        manifest_path=MANIFEST_PATH,
+        artifact_paths=[world_1_path],
+        source_commit=SOURCE_COMMIT,
+        cuquantum_artifact_path=cuquantum_path,
+    )
+
+    single_card = report_payload["single_card_cuquantum"]
+    assert single_card["status"] == "passed"
+    assert single_card["passed"] is True
+    assert single_card["observed_geomean_speedup"] == pytest.approx(
+        cuquantum["summary"]["cuquantum_geomean_speedup"]
+    )
+    assert single_card["observed_minimum_speedup"] == pytest.approx(min(3.0, 2.0))
+    assert single_card["cases_total"] == 2
+    assert single_card["cases_accuracy_passed"] == 2
+    assert single_card["source_revision"] == SOURCE_COMMIT
+    assert single_card["blocker"] is None
+    assert single_card["artifact"]["sha256"] == hashlib.sha256(
+        cuquantum_path.read_bytes()
+    ).hexdigest()
+    assert (
+        "single_card_cuquantum_comparison_not_integrated"
+        not in report_payload["scalability_blockers"]
+    )
+    assert "certified_regression_baseline_not_integrated" in report_payload[
+        "scalability_blockers"
+    ]
+    assert report_payload["scalability_claim_allowed"] is False
+    assert report_payload["release_gate_allowed"] is False
+
+    output = tmp_path / "report-with-cuquantum.json"
+    exit_code = report.main(
+        [
+            "--manifest",
+            str(MANIFEST_PATH),
+            "--input",
+            str(world_1_path),
+            "--cuquantum-input",
+            str(cuquantum_path),
+            "--output",
+            str(output),
+            "--source-commit",
+            SOURCE_COMMIT,
+        ]
+    )
+    assert exit_code == 0
+    written = json.loads(output.read_text(encoding="utf-8"))
+    assert written["single_card_cuquantum"]["status"] == "passed"
+
+
+def test_report_records_single_card_cuquantum_below_target_as_failed(tmp_path: Path):
+    manifest = _manifest()
+    world_1 = _synthetic_artifact(manifest, world_size=1)
+    world_1_path = _write_artifact(tmp_path, "world_1.json", world_1)
+    cuquantum = _synthetic_cuquantum_artifact(ratios=(1.2, 1.1))
+    cuquantum_path = _write_artifact(tmp_path, "slow_cuquantum.json", cuquantum)
+
+    report_payload = report.build_report(
+        manifest_path=MANIFEST_PATH,
+        artifact_paths=[world_1_path],
+        source_commit=SOURCE_COMMIT,
+        cuquantum_artifact_path=cuquantum_path,
+    )
+
+    single_card = report_payload["single_card_cuquantum"]
+    assert single_card["status"] == "failed"
+    assert single_card["passed"] is False
+    assert single_card["observed_geomean_speedup"] == pytest.approx(
+        cuquantum["summary"]["cuquantum_geomean_speedup"]
+    )
+    assert single_card["blocker"] == "single_card_cuquantum_target_not_met"
+    assert "single_card_cuquantum_target_not_met" in report_payload[
+        "scalability_blockers"
+    ]
+    assert (
+        "single_card_cuquantum_comparison_not_integrated"
+        not in report_payload["scalability_blockers"]
+    )
+
+
+def test_report_rejects_inconsistent_cuquantum_artifacts(tmp_path: Path):
+    manifest = _manifest()
+    world_1 = _synthetic_artifact(manifest, world_size=1)
+    world_1_path = _write_artifact(tmp_path, "world_1.json", world_1)
+
+    def write(name: str, payload: dict[str, Any]) -> Path:
+        return _write_artifact(tmp_path, name, payload)
+
+    wrong_revision = _synthetic_cuquantum_artifact(source_revision="0" * 40)
+    with pytest.raises(ValueError, match="source revision"):
+        report.build_report(
+            manifest_path=MANIFEST_PATH,
+            artifact_paths=[world_1_path],
+            source_commit=SOURCE_COMMIT,
+            cuquantum_artifact_path=write("wrong_revision.json", wrong_revision),
+        )
+
+    tampered_speedup = _synthetic_cuquantum_artifact()
+    tampered_speedup["results"][0]["speedup_vs_fastest_qualified_cuquantum"] += 0.5
+    with pytest.raises(ValueError, match="inconsistent speedup"):
+        report.build_report(
+            manifest_path=MANIFEST_PATH,
+            artifact_paths=[world_1_path],
+            source_commit=SOURCE_COMMIT,
+            cuquantum_artifact_path=write("tampered_speedup.json", tampered_speedup),
+        )
+
+    incomplete = _synthetic_cuquantum_artifact()
+    incomplete["results"][0]["timing_complete"] = False
+    with pytest.raises(ValueError, match="incomplete timing"):
+        report.build_report(
+            manifest_path=MANIFEST_PATH,
+            artifact_paths=[world_1_path],
+            source_commit=SOURCE_COMMIT,
+            cuquantum_artifact_path=write("incomplete.json", incomplete),
+        )
+
+    not_single_device = _synthetic_cuquantum_artifact()
+    not_single_device["world_size"] = 8
+    with pytest.raises(ValueError, match="single-device"):
+        report.build_report(
+            manifest_path=MANIFEST_PATH,
+            artifact_paths=[world_1_path],
+            source_commit=SOURCE_COMMIT,
+            cuquantum_artifact_path=write("sharded.json", not_single_device),
+        )
+
+    claimed = _synthetic_cuquantum_artifact()
+    claimed["summary"]["scalability_claim_allowed"] = True
+    with pytest.raises(ValueError, match="scalability_claim_allowed"):
+        report.build_report(
+            manifest_path=MANIFEST_PATH,
+            artifact_paths=[world_1_path],
+            source_commit=SOURCE_COMMIT,
+            cuquantum_artifact_path=write("claimed.json", claimed),
+        )
 
 
 def test_report_records_transport_mode_per_world(tmp_path: Path):
