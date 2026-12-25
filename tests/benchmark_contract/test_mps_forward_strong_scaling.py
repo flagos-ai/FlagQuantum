@@ -1229,7 +1229,7 @@ def test_timing_memory_and_execution_tampering_is_rejected():
     bad_wave_count = copy.deepcopy(original)
     bad_wave_count["rank_records"][0]["execution"]["instruction_schedule"][
         "wave_count"
-    ] = _gate_counts()[primary_case(manifest).name] + 1
+    ] = (_gate_counts()[primary_case(manifest).name] + 1)
     assert "invalid_instruction_schedule_wave_count" in _blockers(
         bad_wave_count, manifest
     )

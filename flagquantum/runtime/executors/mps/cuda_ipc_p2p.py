@@ -100,8 +100,9 @@ class CudaIpcMPSTensorTransport:
 
     # CUDA IPC sends can enqueue copies without first waiting for the peer's
     # matching receive. Forward passes only use the pipelined batch protocol
-    # after checking that every routed link covers the complete rank set and
-    # can enqueue the globally bounded site tensor without backpressure.
+    # after checking that the routed links cover the complete same-host rank
+    # group and can enqueue the globally bounded site tensor without
+    # backpressure.
     supports_pipelined_boundary_batches = True
 
     def __init__(
@@ -148,12 +149,15 @@ class CudaIpcMPSTensorTransport:
         tensor_bytes: int,
         world_size: int,
         rank: int,
+        local_world_size: int | None = None,
     ) -> bool:
-        """Return whether this rank can enqueue a whole batch without waiting.
+        """Return whether this rank can enqueue its same-host batch work.
 
         The executor supplies a tensor-size bound derived from ``max_bond``.
-        Every peer must be on an IPC route because the distributed fallback
-        uses blocking sends. Capacity is symmetric for a negotiated exchange,
+        Ranks in one local group must all be connected by CUDA IPC because the
+        distributed fallback uses blocking sends. A multi-node forward may
+        still pipeline each host's disjoint gates and execute its cross-host
+        boundary separately. Capacity is symmetric for a negotiated exchange,
         so every rank makes the same deterministic decision for a valid job.
         """
 
@@ -164,12 +168,26 @@ class CudaIpcMPSTensorTransport:
             or isinstance(world_size, bool)
             or not isinstance(world_size, int)
             or world_size <= 1
+            or (
+                local_world_size is not None
+                and (
+                    isinstance(local_world_size, bool)
+                    or not isinstance(local_world_size, int)
+                    or local_world_size <= 0
+                    or local_world_size > world_size
+                    or world_size % local_world_size != 0
+                )
+            )
             or isinstance(rank, bool)
             or not isinstance(rank, int)
             or not 0 <= rank < world_size
         ):
             return False
-        expected_peers = set(range(world_size))
+        resolved_local_world_size = (
+            world_size if local_world_size is None else local_world_size
+        )
+        node_start = (rank // resolved_local_world_size) * resolved_local_world_size
+        expected_peers = set(range(node_start, node_start + resolved_local_world_size))
         expected_peers.remove(rank)
         if set(self._ipc_links) != expected_peers:
             return False

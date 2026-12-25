@@ -109,11 +109,13 @@ def _matrix_diagonal_flags(
 def _diagonal_flags(instructions: Sequence[Instruction]) -> list[bool]:
     carried = _matrix_diagonal_flags(instructions)
     return [
-        is_diagonal
-        if is_diagonal is not None
-        else instruction.matrix is None
-        and instruction.name in _DIAGONAL_OPCODES
-        and not instruction.metadata.get("is_channel")
+        (
+            is_diagonal
+            if is_diagonal is not None
+            else instruction.matrix is None
+            and instruction.name in _DIAGONAL_OPCODES
+            and not instruction.metadata.get("is_channel")
+        )
         for instruction, is_diagonal in zip(instructions, carried, strict=True)
     ]
 
@@ -125,7 +127,7 @@ def plan_mps_forward_schedule(
 ) -> MPSForwardInstructionSchedule:
     """Return a legal order that exposes commuting gates as parallel waves.
 
-    Two operations are treated as commuting only when their wire supports are
+    Two operations are treated as commuting only when the sites they act on are
     disjoint, or when both operators are proven diagonal in the computational
     basis. Every other overlapping pair keeps its input order. A gate joins the
     first wave after all of its noncommuting predecessors.
@@ -142,8 +144,8 @@ def plan_mps_forward_schedule(
         return MPSForwardInstructionSchedule((), 0, 0, instruction_waves=())
 
     diagonal = _diagonal_flags(instructions)
-    # Per-wire maxima make the dependency wave computation linear in instruction
-    # count and wire arity instead of quadratic in gate count.
+    # Per-site maxima make the dependency wave computation linear in instruction
+    # count and operation arity instead of quadratic in gate count.
     latest_any_wave: dict[int, int] = {}
     latest_nondiagonal_wave: dict[int, int] = {}
     waves: list[int] = []
@@ -178,8 +180,8 @@ def plan_mps_forward_schedule(
     owner_by_wire: dict[int, int] | None = None
     if ownership is not None:
         owner_by_wire = {}
-        for owner, wires in enumerate(ownership):
-            for wire in wires:
+        for owner, owned_wires in enumerate(ownership):
+            for wire in owned_wires:
                 owner_by_wire[int(wire)] = int(owner)
 
     def _ordered_wave(wave_instructions: list[int]) -> list[int]:

@@ -100,15 +100,15 @@ def _rank_local_two_site_batches(
         packed: list[list[int]] = []
         used_wires: list[set[int]] = []
         for index in by_wave[wave]:
-            wires = {int(wire) for wire in instructions[index].wires}
+            wire_set = {int(wire) for wire in instructions[index].wires}
             for position, occupied in enumerate(used_wires):
-                if occupied.isdisjoint(wires):
+                if occupied.isdisjoint(wire_set):
                     packed[position].append(index)
-                    occupied.update(wires)
+                    occupied.update(wire_set)
                     break
             else:
                 packed.append([index])
-                used_wires.append(wires)
+                used_wires.append(wire_set)
         for group in packed:
             if len(group) > 1:
                 batches[group[0]] = tuple(group)
@@ -171,9 +171,14 @@ def _rank_boundary_gate_batches(
         if not eligible:
             flush()
             continue
-        assert left_rank is not None and right_rank is not None
+        assert (
+            left_wire is not None
+            and right_wire is not None
+            and left_rank is not None
+            and right_rank is not None
+        )
         wave = int(schedule.instruction_waves[index])
-        wire_set = {left_wire, right_wire}
+        wire_set: set[int] = {left_wire, right_wire}
         pair = (left_rank, right_rank)
         if group_wave is not None and (
             wave != group_wave
@@ -197,9 +202,13 @@ def _can_pipeline_boundary_batches(
     element_size: int,
     world_size: int,
     rank: int,
+    local_world_size: int | None = None,
 ) -> bool:
     """Check the global tensor bound against every transport route."""
 
+    resolved_local_world_size = (
+        world_size if local_world_size is None else local_world_size
+    )
     if (
         not bool(
             getattr(
@@ -217,6 +226,17 @@ def _can_pipeline_boundary_batches(
         or isinstance(element_size, bool)
         or not isinstance(element_size, int)
         or element_size <= 0
+        or isinstance(world_size, bool)
+        or not isinstance(world_size, int)
+        or world_size <= 1
+        or isinstance(resolved_local_world_size, bool)
+        or not isinstance(resolved_local_world_size, int)
+        or resolved_local_world_size <= 0
+        or resolved_local_world_size > world_size
+        or world_size % resolved_local_world_size != 0
+        or isinstance(rank, bool)
+        or not isinstance(rank, int)
+        or not 0 <= rank < world_size
     ):
         return False
     tensor_bytes = batch_size * 2 * max_bond * max_bond * element_size
@@ -232,8 +252,54 @@ def _can_pipeline_boundary_batches(
             tensor_bytes=tensor_bytes,
             world_size=world_size,
             rank=rank,
+            local_world_size=resolved_local_world_size,
         )
     )
+
+
+def _same_host_pipeline_boundary_gate_batches(
+    instructions: tuple[Any, ...],
+    ownership: tuple[tuple[int, ...], ...],
+    schedule: MPSForwardInstructionSchedule,
+    *,
+    local_world_size: int,
+) -> dict[int, tuple[int, ...]]:
+    """Drop cross-host gates from otherwise pipeline-eligible boundary groups.
+
+    Boundary batches contain pairwise-disjoint gates from one dependency
+    wave. Splitting a group preserves both properties. Same-host members keep
+    their nonblocking CUDA IPC pipeline while a cross-host member remains on
+    the explicit blocking distributed fallback. Every rank uses the same
+    contiguous local-rank partition and therefore makes the same split.
+    """
+
+    if (
+        isinstance(local_world_size, bool)
+        or not isinstance(local_world_size, int)
+        or local_world_size <= 0
+    ):
+        return {}
+    owner_by_wire = {
+        int(wire): owner
+        for owner, owned_wires in enumerate(ownership)
+        for wire in owned_wires
+    }
+    eligible: dict[int, tuple[int, ...]] = {}
+    for group in _rank_boundary_gate_batches(
+        instructions,
+        ownership,
+        schedule,
+    ).values():
+        same_host: list[int] = []
+        for member in group:
+            wires = tuple(int(wire) for wire in instructions[member].wires)
+            left_rank = owner_by_wire[wires[0]]
+            right_rank = owner_by_wire[wires[1]]
+            if left_rank // local_world_size == right_rank // local_world_size:
+                same_host.append(member)
+        if len(same_host) > 1:
+            eligible[same_host[0]] = tuple(same_host)
+    return eligible
 
 
 def execute_torch_distributed_mps_forward(
@@ -370,15 +436,15 @@ def execute_torch_distributed_mps_forward(
             member for group in local_two_site_batches.values() for member in group[1:]
         }
         boundary_gate_batches = (
-            _rank_boundary_gate_batches(
+            _same_host_pipeline_boundary_gate_batches(
                 ir.instructions,
                 ownership,
                 instruction_schedule,
+                local_world_size=local_world_size,
             )
             if not compile_site_kernels
             and not plan_rebalances
             and rebalance_threshold == float("inf")
-            and local_world_size == world_size
             and _can_pipeline_boundary_batches(
                 p2p_transport,
                 batch_size=bsz,
@@ -389,6 +455,7 @@ def execute_torch_distributed_mps_forward(
                 ).element_size(),
                 world_size=world_size,
                 rank=rank,
+                local_world_size=local_world_size,
             )
             else {}
         )
@@ -539,7 +606,7 @@ def execute_torch_distributed_mps_forward(
                 boundary_gates: list[tuple[Any, torch.Tensor | None]] = []
                 for member in boundary_batch_indices:
                     instruction = ir.instructions[member]
-                    left_wire = min(int(wire) for wire in instruction.wires)
+                    trimmed_left_wire = min(int(wire) for wire in instruction.wires)
                     matrix = (
                         instruction_matrix_for_mps(
                             instruction,
@@ -547,7 +614,7 @@ def execute_torch_distributed_mps_forward(
                             device=resolved_device,
                             dtype=resolved_dtype,
                         )
-                        if state.owner(left_wire) == rank
+                        if state.owner(trimmed_left_wire) == rank
                         else None
                     )
                     boundary_gates.append((instruction, matrix))
@@ -620,7 +687,7 @@ def execute_torch_distributed_mps_forward(
             elif len(owners) == 1:
                 owner = next(iter(owners))
                 if rank == owner:
-                    left = min(wires)
+                    left_wire = min(wires)
                     if instruction_index in precomputed:
                         cached_output = precomputed.pop(instruction_index)
                         if len(cached_output) != 3:
@@ -633,8 +700,8 @@ def execute_torch_distributed_mps_forward(
                         outputs, split_info = _apply_rank_local_instruction(
                             instruction,
                             (
-                                state.local_tensors[left],
-                                state.local_tensors[left + 1],
+                                state.local_tensors[left_wire],
+                                state.local_tensors[left_wire + 1],
                             ),
                             state.config,
                             bsz=bsz,
@@ -643,10 +710,14 @@ def execute_torch_distributed_mps_forward(
                         )
                         updated_left, updated_right = outputs
                         assert split_info is not None
-                    state.local_tensors[left] = updated_left
-                    state.local_tensors[left + 1] = updated_right
+                    state.local_tensors[left_wire] = updated_left
+                    state.local_tensors[left_wire + 1] = updated_right
                     local_truncation_records.append(
-                        {**dict(split_info), "bond": left, "source": "rank_local_gate"}
+                        {
+                            **dict(split_info),
+                            "bond": left_wire,
+                            "source": "rank_local_gate",
+                        }
                     )
                     local_count += 1
             else:

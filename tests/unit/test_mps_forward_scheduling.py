@@ -316,8 +316,7 @@ def test_batched_rank_local_execution_matches_individual_path(
         (record["bond"], record["source"]) for record in batched.truncation_records
     }
     individual_records = {
-        (record["bond"], record["source"])
-        for record in individual.truncation_records
+        (record["bond"], record["source"]) for record in individual.truncation_records
     }
     assert batched_records == individual_records
 

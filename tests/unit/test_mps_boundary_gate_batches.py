@@ -127,6 +127,27 @@ def test_boundary_batches_flush_at_waves_and_non_boundary_instructions() -> None
     )
 
 
+def test_boundary_batches_split_cross_host_members_from_each_ipc_group() -> None:
+    instructions = tuple(
+        Instruction("rzz", (wire, wire + 1), params={"theta": 0.1 * wire})
+        for wire in (3, 7, 11, 15, 19, 23, 27, 31)
+    )
+    ownership = tuple(tuple(range(4 * rank, 4 * rank + 4)) for rank in range(16))
+    schedule = plan_mps_forward_schedule(instructions, ownership=ownership)
+
+    assert forward._rank_boundary_gate_batches(
+        instructions,
+        ownership,
+        schedule,
+    ) == {0: schedule.instruction_order}
+    assert forward._same_host_pipeline_boundary_gate_batches(
+        instructions,
+        ownership,
+        schedule,
+        local_world_size=8,
+    ) == {0: tuple(member for member in schedule.instruction_order if member != 7)}
+
+
 @dataclass
 class _BoundedPipelineTransport:
     capacity_bytes: int
@@ -138,7 +159,9 @@ class _BoundedPipelineTransport:
         tensor_bytes: int,
         world_size: int,
         rank: int,
+        local_world_size: int | None = None,
     ) -> bool:
+        del local_world_size
         return world_size == 2 and rank == 0 and tensor_bytes <= self.capacity_bytes
 
 

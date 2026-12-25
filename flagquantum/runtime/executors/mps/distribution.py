@@ -89,7 +89,7 @@ def apply_rank_boundary_gate_batch(
     enqueues every right-hand tensor it must send, then receives and factors
     all gates for which it owns the left site, enqueues their updated right
     tensors, and finally receives the updates for its right-owned sites.
-    Requiring pairwise-disjoint wires keeps every factorization on the same
+    Requiring pairwise-disjoint sites keeps every factorization on the same
     original tensor pair. The transport must permit sends to return before a
     matching receive is posted, which makes the rank-local ordering
     deadlock-free and preserves FIFO traffic on each directed peer link.
@@ -156,8 +156,8 @@ def apply_rank_boundary_gate_batch(
             byte_count += _tensor_nbytes(right)
             transport.send(right, dst=item.left_rank)
 
-    # Phase two: receive and factor every left-owned gate. These gates have
-    # pairwise-disjoint wires, so shared-rank work keeps its tensor pairing.
+    # Phase two: receive and factor every left-owned gate. These gates act on
+    # pairwise-disjoint sites, so shared-rank work keeps its tensor pairing.
     received: dict[int, torch.Tensor] = {}
     for item in work:
         if state.rank == item.left_rank:

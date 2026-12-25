@@ -375,9 +375,11 @@ def _gram_eigh_projected_svd(
     singular_dtype = (
         torch.float32
         if output_dtype in (torch.complex64, torch.float32)
-        else torch.float64
-        if output_dtype in (torch.complex128, torch.float64)
-        else output_dtype
+        else (
+            torch.float64
+            if output_dtype in (torch.complex128, torch.float64)
+            else output_dtype
+        )
     )
     result = (
         left.to(output_dtype),
@@ -386,10 +388,7 @@ def _gram_eigh_projected_svd(
     )
     if _all_tensors_finite(result):
         return result
-    if (
-        not use_fp64
-        and output_dtype in (torch.complex64, torch.float32)
-    ):
+    if not use_fp64 and output_dtype in (torch.complex64, torch.float32):
         _GRAM_EIGH_STATS["fp64_retries"] += 1
         return _gram_eigh_projected_svd(
             matrix,

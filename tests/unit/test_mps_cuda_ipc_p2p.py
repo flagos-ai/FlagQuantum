@@ -198,6 +198,42 @@ def test_pipelined_boundary_eligibility_agrees_on_every_rank() -> None:
     )
 
 
+def test_pipelined_boundary_eligibility_uses_local_ipc_group() -> None:
+    transports = {
+        rank: CudaIpcMPSTensorTransport(
+            {
+                peer: _FakeIpcLink(pipelined_boundary_capacity_bytes=256)
+                for peer in range(8)
+                if peer // 4 == rank // 4 and peer != rank
+            },
+            fallback_transport=_FakeFallback(),
+        )
+        for rank in range(8)
+    }
+
+    assert all(
+        transports[rank].can_pipeline_boundary_batch(
+            tensor_bytes=256,
+            world_size=8,
+            rank=rank,
+            local_world_size=4,
+        )
+        for rank in range(8)
+    )
+    assert not transports[0].can_pipeline_boundary_batch(
+        tensor_bytes=256,
+        world_size=8,
+        rank=0,
+        local_world_size=3,
+    )
+    assert not transports[0].can_pipeline_boundary_batch(
+        tensor_bytes=257,
+        world_size=8,
+        rank=0,
+        local_world_size=4,
+    )
+
+
 def test_contract_mismatch_fails_closed_without_counting_the_message() -> None:
     ipc_link = _FakeIpcLink(received=[torch.ones((2,), dtype=torch.float64)])
     transport = CudaIpcMPSTensorTransport({1: ipc_link})
