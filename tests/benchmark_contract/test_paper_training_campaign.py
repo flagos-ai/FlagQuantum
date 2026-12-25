@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-import numpy as np
 import pytest
 
-from benchmarks import paper_training_campaign as campaign
+np = pytest.importorskip("numpy")
+
+from benchmarks import paper_training_campaign as campaign  # noqa: E402
 
 pytestmark = [pytest.mark.benchmark_contract]
 
