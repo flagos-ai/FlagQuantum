@@ -1113,6 +1113,79 @@ def test_wide_complex128_tile_is_limited_to_large_short_products() -> None:
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize(
+    ("rows", "expected_kernel", "expected_grid", "expected_tile_m", "expected_warps"),
+    [
+        (2**19, "_interleaved_layout_product_pair_load_k8", 2**14, 32, 1),
+        (2**17, "_interleaved_layout_product_two_dot_k8", 2**13, 16, 1),
+        (2**18, "_interleaved_layout_product", 2**13, 32, 2),
+    ],
+)
+def test_fp64_k8_direct_layout_launches_measured_plan(
+    rows,
+    expected_kernel,
+    expected_grid,
+    expected_tile_m,
+    expected_warps,
+    monkeypatch,
+):
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm
+
+    calls = []
+
+    class KernelSpy:
+        def __init__(self, name):
+            self.name = name
+
+        def __getitem__(self, grid):
+            def launch(*args, **kwargs):
+                calls.append(
+                    (
+                        self.name,
+                        grid[0],
+                        args[10],
+                        args[11],
+                        kwargs["num_warps"],
+                    )
+                )
+
+            return launch
+
+    for name in (
+        "_interleaved_layout_product",
+        "_interleaved_layout_product_pair_load_k8",
+        "_interleaved_layout_product_two_dot_k8",
+    ):
+        monkeypatch.setattr(complex_bmm, name, KernelSpy(name))
+
+    row = torch.empty((1, 1, 8), dtype=torch.complex128, device="cuda")
+    left = row.expand(1, rows, 8)
+    right = torch.empty((1, 8, 32), dtype=torch.complex128, device="cuda")
+    layout = (
+        (0, 1, 2),
+        (0, 1, 2),
+        (1, rows, 32),
+        (1, rows, 32),
+        (0, 1, 2),
+        ((1,), (1,), (8,), (8,)),
+    )
+    descriptors = ((1,), (1,), (1,), (1,))
+
+    actual = complex_bmm.tn_matmul_layout(left, right, layout, descriptors)
+
+    assert actual.shape == (1, rows, 32)
+    assert calls == [
+        (
+            expected_kernel,
+            expected_grid,
+            expected_tile_m,
+            32,
+            expected_warps,
+        )
+    ]
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
     ("m", "k", "n"),
     [
         (1, 2, 2),

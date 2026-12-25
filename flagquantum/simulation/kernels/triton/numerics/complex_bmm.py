@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from math import prod
 from typing import TYPE_CHECKING, Protocol
 
@@ -22,6 +23,8 @@ from .complex_bmm_guarded import (
 from .complex_bmm_outer_layout import (
     _interleaved_layout_product,
     _interleaved_layout_product_pair_fma,
+    _interleaved_layout_product_pair_load_k8,
+    _interleaved_layout_product_two_dot_k8,
     _interleaved_product,
     _layout_offset,
     _narrow_layout_product,
@@ -996,6 +999,64 @@ def _layout_product_num_warps(product: Callable[..., object], measured: int) -> 
     return measured
 
 
+@dataclass(frozen=True)
+class _InterleavedLayoutProductLaunchPlan:
+    product: Callable[..., object]
+    tile_m: int
+    tile_n: int
+    grid: int
+    num_warps: int
+
+
+def _interleaved_layout_product_launch_plan(
+    dtype: torch.dtype,
+    rows: int,
+    columns: int,
+    reduction: int,
+    tile_m: int,
+    tile_n: int,
+    measured_warps: int,
+) -> _InterleavedLayoutProductLaunchPlan:
+    """Select a measured FP64 K=8 kernel and its matching physical tile."""
+    measured_square_tile = (
+        dtype == torch.complex128
+        and columns == 32
+        and reduction == 8
+        and tile_m == 32
+        and tile_n == 32
+    )
+    if measured_square_tile and rows == 2**19:
+        return _InterleavedLayoutProductLaunchPlan(
+            product=_interleaved_layout_product_pair_load_k8,
+            tile_m=32,
+            tile_n=32,
+            grid=rows * columns // (32 * 32),
+            num_warps=1,
+        )
+    if measured_square_tile and rows == 2**17:
+        tile_m, tile_n = 16, 32
+        return _InterleavedLayoutProductLaunchPlan(
+            product=_interleaved_layout_product_two_dot_k8,
+            tile_m=tile_m,
+            tile_n=tile_n,
+            grid=rows * columns // (tile_m * tile_n),
+            num_warps=1,
+        )
+    product = _interleaved_layout_product_for_dispatch(
+        dtype,
+        tile_m,
+        tile_n,
+        reduction,
+    )
+    return _InterleavedLayoutProductLaunchPlan(
+        product=product,
+        tile_m=tile_m,
+        tile_n=tile_n,
+        grid=rows * columns // (tile_m * tile_n),
+        num_warps=_layout_product_num_warps(product, measured_warps),
+    )
+
+
 def tn_matmul_layout(
     left: torch.Tensor,
     right: torch.Tensor,
@@ -1126,30 +1187,16 @@ def tn_matmul_layout(
     wide = _wide_complex128_tile(rows, columns, reduction, left.dtype)
     if layout_tile is not None:
         tile_m, tile_n, num_warps = layout_tile
-        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
-            left.dtype, tile_m, tile_n, reduction
-        )
-        interleaved_layout_product[(rows * columns // (tile_m * tile_n),)](
-            torch.view_as_real(left),
-            torch.view_as_real(right),
-            torch.view_as_real(out),
+        launch_plan = _interleaved_layout_product_launch_plan(
+            left.dtype,
+            rows,
             columns,
-            reduction,
-            left_row_layout,
-            left_reduction_layout,
-            right_reduction_layout,
-            right_column_layout,
             reduction,
             tile_m,
             tile_n,
-            num_warps=_layout_product_num_warps(interleaved_layout_product, num_warps),
+            num_warps,
         )
-    elif wide is not None:
-        wide_tm, wide_tn, num_warps, num_stages = wide
-        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
-            left.dtype, wide_tm, wide_tn, reduction
-        )
-        interleaved_layout_product[(rows * columns // (wide_tm * wide_tn),)](
+        launch_plan.product[(launch_plan.grid,)](
             torch.view_as_real(left),
             torch.view_as_real(right),
             torch.view_as_real(out),
@@ -1160,9 +1207,35 @@ def tn_matmul_layout(
             right_reduction_layout,
             right_column_layout,
             reduction,
+            launch_plan.tile_m,
+            launch_plan.tile_n,
+            num_warps=launch_plan.num_warps,
+        )
+    elif wide is not None:
+        wide_tm, wide_tn, num_warps, num_stages = wide
+        launch_plan = _interleaved_layout_product_launch_plan(
+            left.dtype,
+            rows,
+            columns,
+            reduction,
             wide_tm,
             wide_tn,
-            num_warps=_layout_product_num_warps(interleaved_layout_product, num_warps),
+            num_warps,
+        )
+        launch_plan.product[(launch_plan.grid,)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(out),
+            columns,
+            reduction,
+            left_row_layout,
+            left_reduction_layout,
+            right_reduction_layout,
+            right_column_layout,
+            reduction,
+            launch_plan.tile_m,
+            launch_plan.tile_n,
+            num_warps=launch_plan.num_warps,
             num_stages=num_stages,
         )
     else:
@@ -1171,10 +1244,16 @@ def tn_matmul_layout(
             tm, tn, strip_warps = strip_tile
         else:
             strip_warps = 2 if tm * tn >= 1024 else 1
-        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
-            left.dtype, tm, tn, reduction
+        launch_plan = _interleaved_layout_product_launch_plan(
+            left.dtype,
+            rows,
+            columns,
+            reduction,
+            tm,
+            tn,
+            strip_warps,
         )
-        interleaved_layout_product[(rows * columns // (tm * tn),)](
+        launch_plan.product[(launch_plan.grid,)](
             torch.view_as_real(left),
             torch.view_as_real(right),
             torch.view_as_real(out),
@@ -1185,11 +1264,9 @@ def tn_matmul_layout(
             right_reduction_layout,
             right_column_layout,
             reduction if reduction <= 8 else 0,
-            tm,
-            tn,
-            num_warps=_layout_product_num_warps(
-                interleaved_layout_product, strip_warps
-            ),
+            launch_plan.tile_m,
+            launch_plan.tile_n,
+            num_warps=launch_plan.num_warps,
         )
     return out.reshape(output_shape).permute(output_order)
 
