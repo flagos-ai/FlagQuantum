@@ -38,10 +38,15 @@ Benchmark claims require audited artifacts and are not inferred from this file.
   `torch.func.jvp` calls. CPU execution covers `complex64`/`float32` and
   `complex128`/`float64`; CUDA additionally uses native Triton kernels for
   `complex64` single-qubit matrices and sufficiently long CX sequences. Other
-  forward-AD cases retain functional PyTorch execution. Distributed statevector
-  forward AD and native batched composition through `vmap(jvp(...))` remain
-  unsupported. This support is unreleased and makes no performance claim
-  against an external statevector implementation.
+  forward-AD cases retain functional PyTorch execution. Distributed sharded
+  statevector expectations additionally accept first-order forward AD for real
+  parameter tangents and weighted `Z`/`ZZ` observables by contracting exact
+  local adjoint factors. Local two-rank CPU/Gloo coverage includes default and
+  owner-sharded reductions. CUDA distributed and multi-node forward AD remain
+  unverified, complex parameter tangents and full-state distributed tangents
+  are unsupported, and native batched composition through `vmap(jvp(...))`
+  remains unsupported. These routes are unreleased and make no performance
+  claim against an external statevector implementation.
 
 - `fq.Circuit` supports `measure()`, `reset()`, and `conditional()` for local
   dynamic circuits executed through `fq.run`. The existing

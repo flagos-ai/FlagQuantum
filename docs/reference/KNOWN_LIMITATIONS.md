@@ -1886,6 +1886,16 @@ Short CX sequences and CUDA `complex128` use the functional PyTorch path.
 Nested functional transforms such as `vmap(jvp(...))` also use that path and do
 not receive native batching. The unboxing uses PyTorch private functorch
 interfaces, with a fallback when an interface is unavailable, so compatibility
-must be checked when the supported PyTorch window changes. Distributed
-statevector execution has no forward-AD route. None of these paths establishes
-a performance lead over external statevector implementations.
+must be checked when the supported PyTorch window changes.
+
+The distributed sharded statevector expectation executor accepts first-order
+forward AD through explicit dual tensors and `torch.func.jvp` for real
+parameter tangents and weighted `Z`/`ZZ` observables. It contracts the exact
+local adjoint factors with the incoming parameter tangents, including the
+owner-sharded reduction when configured. This is a correctness route that runs
+the reverse engine during the primal call; it is not a forward-only tangent
+sweep and establishes no performance claim. Local CPU tests cover two-rank Gloo
+at `complex128` with both default and owner-sharded reductions. CUDA distributed
+and multi-node forward AD remain unverified. Complex parameter tangents and
+distributed full-state tangents are unsupported. None of these paths
+establishes a performance lead over external statevector implementations.
