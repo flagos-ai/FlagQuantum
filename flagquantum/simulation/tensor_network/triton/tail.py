@@ -5,23 +5,36 @@ from __future__ import annotations
 from functools import lru_cache
 from math import comb
 from random import Random
-from typing import cast
+from typing import TYPE_CHECKING, Any, cast
 
-import numpy as np
 import torch
-from numpy.typing import NDArray
 
 from ..models import TensorNetworkContractionPlan
 
 Path = tuple[tuple[int, int], ...]
 _WindowFeature = tuple[int, int, int, int, int]
-SuffixLayer = tuple[
-    NDArray[np.uint32],
-    NDArray[np.uint32],
-    NDArray[np.int64],
-    NDArray[np.uint32],
-    NDArray[np.int64],
-]
+
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import NDArray
+
+    SuffixLayer = tuple[
+        NDArray[np.uint32],
+        NDArray[np.uint32],
+        NDArray[np.int64],
+        NDArray[np.uint32],
+        NDArray[np.int64],
+    ]
+else:
+    try:
+        import numpy as np
+        from numpy.typing import NDArray
+    except ModuleNotFoundError as error:
+        if error.name != "numpy":
+            raise
+        np = None
+        NDArray = Any
+    SuffixLayer = tuple[Any, ...]
 
 # Exhaustive suffix DP grows as 3**window. Replay across random, brickwall and
 # grid networks retains the useful improvements at 11 nodes while cutting the
@@ -109,6 +122,7 @@ def _select_dp_masks(path: Path, masks: tuple[int, ...]) -> tuple[Path, str]:
 @lru_cache(maxsize=4)
 def _suffix_layers(size: int) -> tuple[SuffixLayer, ...]:
     """Cache vectorized split indices grouped by parent cardinality."""
+    assert np is not None
     total = 1 << size
     cardinality = np.fromiter(
         (int(value).bit_count() for value in range(total)),
@@ -145,6 +159,7 @@ def _suffix_layers(size: int) -> tuple[SuffixLayer, ...]:
 
 def _subset_populations(masks: list[int], total: int) -> NDArray[np.int64]:
     """Count set axes for every subset after compacting sparse label bits."""
+    assert np is not None
     all_axes = 0
     for mask in masks:
         all_axes |= mask
@@ -227,6 +242,7 @@ def _optimal_suffix(path: Path, live: list[int]) -> Path:
         size > _NUMPY_SUFFIX_MAX_SIZE
         or candidate_limit > _INT64_MAX
         or packed_limit > _INT64_MAX
+        or np is None
     ):
         return _optimal_suffix_python(path, live)
 

@@ -50,6 +50,7 @@ class MPSState(MPSPlanningMixin):
         self.tensors = list(tensors)
         self.config = config or MPSConfig()
         self.local_swap_count = 0
+        self.saved_routing_swaps = 0
         self.truncation_errors: list[float] = []
         self.truncation_records: list[MPSTruncationRecord] = []
         self.orthogonality_center: int | None = None
@@ -265,6 +266,7 @@ class MPSState(MPSPlanningMixin):
             config=self.config,
         )
         out.local_swap_count = self.local_swap_count
+        out.saved_routing_swaps = self.saved_routing_swaps
         out.truncation_errors = list(self.truncation_errors)
         out.truncation_records = list(self.truncation_records)
         out.orthogonality_center = self.orthogonality_center
