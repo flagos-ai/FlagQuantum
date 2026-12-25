@@ -29,6 +29,7 @@ from benchmarks.mps_forward_scaling_core import (
     manifest_sha256,
     mps_inner_product,
     precision_cases,
+    precision_cases_for_world,
     primary_case,
     reference_metadata,
     validate_manifest,
@@ -137,12 +138,14 @@ def _synthetic_correctness_case(
     }
 
 
-def _synthetic_correctness(manifest: dict[str, Any]) -> dict[str, Any]:
+def _synthetic_correctness(
+    manifest: dict[str, Any], *, world_size: int
+) -> dict[str, Any]:
     primary = primary_case(manifest)
     cases = [_synthetic_correctness_case(primary, manifest)]
     cases.extend(
         _synthetic_correctness_case(case, manifest)
-        for case in precision_cases(manifest)
+        for case in precision_cases_for_world(manifest, world_size)
     )
     return runner._correctness_summary(cases)
 
@@ -413,11 +416,13 @@ def _synthetic_artifact(
         manifest=manifest,
         manifest_digest=manifest_digest,
         primary=primary_case(manifest),
-        precision=precision_cases(manifest),
+        precision=precision_cases_for_world(manifest, world_size),
         gate_counts=_gate_counts(),
         gate_digests=_gate_digests(),
         rank_records=records,
-        correctness=_synthetic_correctness(manifest),
+        correctness=_synthetic_correctness(
+            manifest, world_size=world_size
+        ),
     )
     return payload
 
@@ -1040,6 +1045,29 @@ def test_complete_world_1_and_world_2_artifacts_validate():
         assert payload["distribution_semantics"] == "sharded_across_ranks"
         assert payload["node_count"] == 1
         assert _blockers(payload, manifest) == ()
+
+
+def test_world_16_artifact_records_ineligible_precision_cases_explicitly():
+    manifest = _manifest()
+    payload = _synthetic_artifact(manifest, world_size=16)
+
+    assert payload["validation_blockers"] == []
+    assert [case["name"] for case in payload["precision_cases"]] == [
+        "ghz-16-d1-c2-s1602",
+        "brickwork-16-d6-c256-s1616",
+    ]
+    assert {
+        case["name"] for case in payload["skipped_precision_cases"]
+    } == {
+        "ghz-8-d1-c2-s802",
+        "brickwork-8-d8-c16-s808",
+        "brickwork-12-d8-c64-s1212",
+    }
+    assert all(
+        case["reason"] == "world_size_exceeds_rank_owned_sites"
+        for case in payload["skipped_precision_cases"]
+    )
+    assert _blockers(payload, manifest) == ()
 
 
 def test_cuda_ipc_single_node_artifacts_validate_with_link_accounting():

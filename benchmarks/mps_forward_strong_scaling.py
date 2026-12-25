@@ -59,6 +59,7 @@ from benchmarks.mps_forward_scaling_core import (  # noqa: E402
     load_manifest,
     manifest_sha256,
     precision_cases,
+    precision_cases_for_world,
     primary_case,
     reference_metadata,
 )
@@ -625,6 +626,14 @@ def _build_payload(
 ) -> dict[str, Any]:
     ordered = sorted(rank_records, key=lambda row: int(row["rank"]))
     world_size = len(ordered)
+    all_precision = precision_cases(manifest)
+    expected_precision = precision_cases_for_world(manifest, world_size)
+    if precision != expected_precision:
+        raise ValueError(
+            "precision cases must contain exactly the manifest cases eligible "
+            f"for world_size={world_size}"
+        )
+    skipped_precision = tuple(case for case in all_precision if case not in precision)
     hostnames = sorted({str(row["hostname"]) for row in ordered})
     node_count = len(hostnames)
     local_world_sizes = {int(row["local_world_size"]) for row in ordered}
@@ -728,6 +737,18 @@ def _build_payload(
                 "gate_digest_sha256": gate_digests[case.name],
             }
             for case in precision
+        ],
+        "skipped_precision_cases": [
+            {
+                "name": case.name,
+                "family": case.family,
+                "wires": case.wires,
+                "depth": case.depth,
+                "cap": case.cap,
+                "seed": case.seed,
+                "reason": "world_size_exceeds_rank_owned_sites",
+            }
+            for case in skipped_precision
         ],
         "gate_digests_sha256": gate_digests,
         "timing": {
@@ -1010,11 +1031,12 @@ def validate_payload(
         add("rank_placement_mismatch")
 
     primary = primary_case(manifest)
-    precision = precision_cases(manifest)
+    all_precision = precision_cases(manifest)
+    precision = precision_cases_for_world(manifest, world_size)
     expected_cases = (primary, *precision)
     expected_gate_counts: dict[str, int] = {}
     expected_gate_digests: dict[str, str] = {}
-    for case in expected_cases:
+    for case in (primary, *all_precision):
         count, digest = _expected_gate_summary(case)
         expected_gate_counts[case.name] = count
         expected_gate_digests[case.name] = digest
@@ -1058,6 +1080,24 @@ def validate_payload(
     ]
     if precision_payload != expected_precision_entries:
         add("precision_case_contract_mismatch")
+
+    skipped_precision = tuple(
+        case for case in all_precision if case.wires < world_size
+    )
+    expected_skipped_entries = [
+        {
+            "name": case.name,
+            "family": case.family,
+            "wires": case.wires,
+            "depth": case.depth,
+            "cap": case.cap,
+            "seed": case.seed,
+            "reason": "world_size_exceeds_rank_owned_sites",
+        }
+        for case in skipped_precision
+    ]
+    if payload.get("skipped_precision_cases") != expected_skipped_entries:
+        add("skipped_precision_case_contract_mismatch")
 
     expected_ownership = [
         list(
@@ -2200,8 +2240,8 @@ def run(args: argparse.Namespace) -> int:
     manifest_path = Path(args.manifest)
     manifest, manifest_digest = load_manifest(manifest_path)
     primary = primary_case(manifest)
-    precision = precision_cases(manifest)
-    all_cases = (*precision, primary)
+    all_precision = precision_cases(manifest)
+    all_cases = (*all_precision, primary)
     gates_by_case = {case.name: gates_for(case) for case in all_cases}
     gate_counts = {case.name: len(gates_by_case[case.name]) for case in all_cases}
     gate_digests = {
@@ -2225,6 +2265,17 @@ def run(args: argparse.Namespace) -> int:
     if world_size not in set(int(value) for value in manifest["world_sizes"]):
         raise RuntimeError(
             f"torchrun world size {world_size} is not declared by the manifest"
+        )
+    precision = precision_cases_for_world(manifest, world_size)
+    unsupported_precision = tuple(
+        case for case in all_precision if case.wires < world_size
+    )
+    if rank == 0 and unsupported_precision:
+        print(
+            "[rank 0] precision cases unsupported at "
+            f"world_size={world_size}: "
+            + ", ".join(case.name for case in unsupported_precision),
+            flush=True,
         )
     local_rank = int(os.environ.get("LOCAL_RANK", rank))
     if local_rank >= torch.cuda.device_count():
@@ -2309,7 +2360,7 @@ def run(args: argparse.Namespace) -> int:
                     gates_by_case[case.name],
                     device,
                 )
-                for case in all_cases
+                for case in (*precision, primary)
             }
             last_primary_result, measurements = _measure_primary(
                 ir=irs[primary.name],

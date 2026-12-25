@@ -317,6 +317,18 @@ def precision_cases(manifest: dict[str, Any]) -> tuple[CircuitCase, ...]:
     )
 
 
+def precision_cases_for_world(
+    manifest: dict[str, Any], world_size: int
+) -> tuple[CircuitCase, ...]:
+    """Return precision cases that have at least one unique site per rank."""
+
+    if world_size < 1:
+        raise ValueError("world_size must be positive")
+    return tuple(
+        case for case in precision_cases(manifest) if case.wires >= world_size
+    )
+
+
 def primary_case(manifest: dict[str, Any]) -> CircuitCase:
     """Return the validated primary timing workload."""
 
