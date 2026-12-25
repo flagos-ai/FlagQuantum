@@ -123,6 +123,54 @@ def test_parallel_search_matches_exact_serial_rows_and_reuses_pool() -> None:
     assert pool._run_send_count == 2
 
 
+def test_worker_accepts_queued_followup_jobs_before_state_ack() -> None:
+    masks = _chain_masks(10)
+    state = path_search._prepare_binary_search(masks)
+    state_tuple = (
+        state.owner0,
+        state.owner1,
+        state.sizes,
+        state.heap,
+        state.node_bits,
+        state.below,
+        state.powers,
+    )
+    pool = _binary_search._WorkerPool(1)
+    pool.ready()
+    process = pool.processes[0]
+    assert process.stdin is not None and process.stdout is not None
+
+    pool._write_message(
+        process,
+        pickle.dumps(("state", 7, masks, state_tuple), protocol=5),
+    )
+    for seed in (3, 5):
+        pickle.dump(
+            ("run_one", 7, seed, True, 4, 1),
+            process.stdin,
+            protocol=5,
+        )
+    process.stdin.flush()
+
+    assert pickle.load(process.stdout) == ("ack", 7)
+    assert pickle.load(process.stdout) == _binary_search._trial_result(
+        masks,
+        state,
+        3,
+        refine=True,
+        pool_size=4,
+        min_rotation_peak_elements=1,
+    )
+    assert pickle.load(process.stdout) == _binary_search._trial_result(
+        masks,
+        state,
+        5,
+        refine=True,
+        pool_size=4,
+        min_rotation_peak_elements=1,
+    )
+
+
 def test_worker_pool_refreshes_cached_state_when_inputs_change() -> None:
     masks = _chain_masks(10)
     state = path_search._prepare_binary_search(masks)
