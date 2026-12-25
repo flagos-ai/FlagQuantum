@@ -120,27 +120,24 @@ JIUDING_REVISIONS = (
 #: other answer the rule accepts.
 UNEXPANDABLE_ABBREVIATION = "699890e9"
 
-#: The revision the two CUDA-Q comparison records already accounted for before this
-#: change, by stating it in full beside the value the run recorded. It is in no
-#: repository: the runtime containers ship no git binary, so the two records state a
-#: null commit, the revision the comparison ran against, and the note explaining that.
-ALREADY_ANSWERED_REVISION = "6cfc4c3708227a4bb2c6e35c9f71e502239a2e63"
+#: The mainline revision recorded by the refreshed CUDA-Q 0.17 comparison artifacts.
+#: They state it in full beside the abbreviated value, and this repository reaches it.
+CURRENT_CUDA_Q_COMPARISON_REVISION = "829ed6ae363f0dc869a7234e7cb476b76269732a"
 
 #: Every revision-named field under the walked roots that holds fewer than forty
 #: characters, as the recorded value and the revision it names -- `None` where no
-#: measurement here produces that revision. Sixteen values in thirty-one fields: the
-#: fifteen this change reached, and the one the CUDA-Q comparison records had already
-#: answered. The mapping is exhaustive rather than a list of the values under test, so
-#: an artifact that records a new abbreviation fails here instead of passing unread.
+#: measurement here produces that revision. The mapping is exhaustive rather than a
+#: list of the values under test, so an artifact that records a new abbreviation fails
+#: here instead of passing unread.
 ABBREVIATIONS: dict[str, str | None] = {
     "155c8c4ad": "155c8c4ad686287d29caaecce275ad0f55373c6b",
     "24108fc21": "24108fc21b96eec85723e02ddc15841ce4138b95",
     "59a517cd": "59a517cdcbdfbf10f4156767ce65dac8bd341164",
     "699890e9": None,
-    "6cfc4c3": ALREADY_ANSWERED_REVISION,
     "7592e06d": "7592e06d7219ad3e57465ddfd1222cd9a08d6ccc",
     "7939533e": "7939533e392c43e3d57260665f2826a440ef19fb",
     "7b588ea5": "7b588ea530643d69d98c43d91a8040388e1d9bd0",
+    "829ed6a": CURRENT_CUDA_Q_COMPARISON_REVISION,
     "8f77d0c04": "8f77d0c044076dc5e25eb5128d64699ebfd69d92",
     "9cd38efc": "9cd38efcd136abc9a705151be3378f9487d1064e",
     "a9e9ec2": "a9e9ec258b9a84be6d00ce93bc8cf04ba34583b6",
@@ -150,7 +147,7 @@ ABBREVIATIONS: dict[str, str | None] = {
     "ef3affbd": "ef3affbd99cc5f0bbabc6ff6403ec1dbdfc48ddc",
 }
 
-#: The fourteen revisions that were recorded only in fewer than forty characters
+#: The thirteen revisions that were recorded only in fewer than forty characters
 #: before this change, and that the field-name rule therefore read for the first time.
 #: Each is now written out in full beside the value it abbreviates, and each was
 #: measured against the repository-scoped commit endpoint the check's own table
@@ -161,7 +158,7 @@ ABBREVIATIONS: dict[str, str | None] = {
 ABBREVIATED_REVISIONS = tuple(
     revision
     for revision in ABBREVIATIONS.values()
-    if revision is not None and revision != ALREADY_ANSWERED_REVISION
+    if revision is not None and revision != CURRENT_CUDA_Q_COMPARISON_REVISION
 )
 
 DECLARATION_HEADER = 'schema = "flagquantum.evidence_revision_origins.v1"\n'
