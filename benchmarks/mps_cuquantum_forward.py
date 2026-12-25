@@ -15,6 +15,7 @@ import json
 import math
 import os
 import platform
+import re
 import statistics
 import struct
 import sys
@@ -55,6 +56,7 @@ TUNED_FLAGS = {
     "FQ_TRITON_MPS_QR": "1",
     "FQ_TRITON_MPS_TWO_SITE": "1",
 }
+FULL_REVISION = re.compile(r"[0-9a-f]{40}")
 
 
 @dataclass(frozen=True)
@@ -601,7 +603,7 @@ def compare_baseline(
         mismatches.append("fidelity_tolerance")
     if report.get("norm_squared_tolerance") != baseline.get("norm_squared_tolerance"):
         mismatches.append("norm_squared_tolerance")
-    for key in ("python_version", "platform"):
+    for key in ("python_version", "platform", "hostname"):
         if report.get("environment", {}).get(key) != baseline.get(
             "environment", {}
         ).get(key):
@@ -664,6 +666,7 @@ def _environment_record() -> dict[str, Any]:
     return {
         "python_version": platform.python_version(),
         "platform": platform.platform(),
+        "hostname": platform.node(),
         "torch_version": torch.__version__,
         "cuda_version": cuda_version,
         "flagquantum_version": package_version,
@@ -748,6 +751,13 @@ def configure_environment(
     }
 
 
+def validate_source_revision(value: str | None) -> str:
+    """Require an explicit full commit for a reproducible certified run."""
+    if value is None or FULL_REVISION.fullmatch(value) is None:
+        raise ValueError("source revision must be a full lowercase Git commit")
+    return value
+
+
 def build_summary(
     results: list[dict[str, Any]],
     *,
@@ -818,6 +828,10 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument(
+        "--source-revision",
+        help="Full lowercase Git commit of the measured FlagQuantum snapshot",
+    )
+    parser.add_argument(
         "--device", default="cuda:0", help="CUDA device used by both engines"
     )
     parser.add_argument(
@@ -849,6 +863,10 @@ def main() -> int:
     suite = load_suite(args.manifest)
     if args.reference_only:
         return _reference_only(suite)
+    try:
+        source_revision = validate_source_revision(args.source_revision)
+    except ValueError as exc:
+        parser.error(str(exc))
     flags = configure_environment(args.profile, args.route_mode, args.flag)
     device = torch.device(args.device)
     if not torch.cuda.is_available():
@@ -875,6 +893,7 @@ def main() -> int:
     timestamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     report: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
+        "source_revision": source_revision,
         "manifest": str(args.manifest),
         "manifest_sha256": suite.manifest_sha256,
         "timestamp_utc": timestamp,

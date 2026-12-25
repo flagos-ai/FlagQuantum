@@ -33,6 +33,7 @@ from benchmarks.mps_cuquantum_forward import (
     load_suite,
     prepare_execution,
     state_metrics,
+    validate_source_revision,
 )
 
 pytestmark = pytest.mark.benchmark_contract
@@ -223,6 +224,14 @@ def test_report_scope_records_local_topology_without_scalability_claim() -> None
     }
 
 
+def test_source_revision_requires_full_lowercase_commit() -> None:
+    revision = "0123456789abcdef0123456789abcdef01234567"
+    assert validate_source_revision(revision) == revision
+    for invalid in (None, "0123456", revision.upper(), "g" * 40, revision + "0"):
+        with pytest.raises(ValueError, match="full lowercase Git commit"):
+            validate_source_revision(invalid)
+
+
 def _summary_rows(speedups: list[float | None]) -> list[dict[str, Any]]:
     return [
         {
@@ -281,7 +290,9 @@ def _baseline_report(flagquantum_ms: list[float]) -> dict[str, Any]:
         "environment": {
             "python_version": "3.12.14",
             "platform": "certified-test-platform",
+            "hostname": "certified-test-host",
         },
+        "source_revision": "0123456789abcdef0123456789abcdef01234567",
         "device_token": "device-token",
         "distribution_semantics": "single_device_fast_path",
         "world_size": 1,
@@ -348,6 +359,11 @@ def test_baseline_regression_gate_rejects_incompatible_evidence() -> None:
     current = copy.deepcopy(baseline)
     current["environment"]["platform"] = "different"
     with pytest.raises(ValueError, match="environment.platform"):
+        compare_baseline(current, baseline)
+
+    current = copy.deepcopy(baseline)
+    current["environment"]["hostname"] = "different"
+    with pytest.raises(ValueError, match="environment.hostname"):
         compare_baseline(current, baseline)
 
     bad_accuracy = copy.deepcopy(baseline)
