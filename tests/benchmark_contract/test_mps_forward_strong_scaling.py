@@ -1103,9 +1103,9 @@ def test_rank_environment_and_factorization_stats_are_required_and_consistent():
     assert "missing_rank_factorization_stats" in _blockers(missing_stats, manifest)
 
     invalid_stats = copy.deepcopy(original)
-    invalid_stats["rank_records"][0]["factorization_stats"]["gram_eigh"]["selected"] = (
-        True
-    )
+    invalid_stats["rank_records"][0]["factorization_stats"]["gram_eigh"][
+        "selected"
+    ] = True
     assert "invalid_rank_factorization_stats" in _blockers(invalid_stats, manifest)
 
 
@@ -1322,7 +1322,7 @@ def test_timing_memory_and_execution_tampering_is_rejected():
     bad_wave_count = copy.deepcopy(original)
     bad_wave_count["rank_records"][0]["execution"]["instruction_schedule"][
         "wave_count"
-    ] = _gate_counts()[primary_case(manifest).name] + 1
+    ] = (_gate_counts()[primary_case(manifest).name] + 1)
     assert "invalid_instruction_schedule_wave_count" in _blockers(
         bad_wave_count, manifest
     )
@@ -1536,9 +1536,7 @@ def _synthetic_cuquantum_artifact(
                 ),
             }
         )
-    case_ratios = [
-        row["speedup_vs_fastest_qualified_cuquantum"] for row in results
-    ]
+    case_ratios = [row["speedup_vs_fastest_qualified_cuquantum"] for row in results]
     geomean = statistics.geometric_mean(case_ratios)
     return {
         "schema_version": "flagquantum.mps_cuquantum_forward.report.v1",
@@ -1670,16 +1668,18 @@ def test_report_integrates_single_card_cuquantum_comparison(tmp_path: Path):
     assert single_card["cases_accuracy_passed"] == 2
     assert single_card["source_revision"] == SOURCE_COMMIT
     assert single_card["blocker"] is None
-    assert single_card["artifact"]["sha256"] == hashlib.sha256(
-        cuquantum_path.read_bytes()
-    ).hexdigest()
+    assert (
+        single_card["artifact"]["sha256"]
+        == hashlib.sha256(cuquantum_path.read_bytes()).hexdigest()
+    )
     assert (
         "single_card_cuquantum_comparison_not_integrated"
         not in report_payload["scalability_blockers"]
     )
-    assert "certified_regression_baseline_not_integrated" in report_payload[
-        "scalability_blockers"
-    ]
+    assert (
+        "certified_regression_baseline_not_integrated"
+        in report_payload["scalability_blockers"]
+    )
     assert report_payload["scalability_claim_allowed"] is False
     assert report_payload["release_gate_allowed"] is False
 
@@ -1724,9 +1724,9 @@ def test_report_records_single_card_cuquantum_below_target_as_failed(tmp_path: P
         cuquantum["summary"]["cuquantum_geomean_speedup"]
     )
     assert single_card["blocker"] == "single_card_cuquantum_target_not_met"
-    assert "single_card_cuquantum_target_not_met" in report_payload[
-        "scalability_blockers"
-    ]
+    assert (
+        "single_card_cuquantum_target_not_met" in report_payload["scalability_blockers"]
+    )
     assert (
         "single_card_cuquantum_comparison_not_integrated"
         not in report_payload["scalability_blockers"]
@@ -1819,9 +1819,10 @@ def test_report_records_transport_mode_per_world(tmp_path: Path):
         "1": "nccl",
         "8": "cuda-ipc",
     }
-    assert [
-        row["transport_mode"] for row in report_payload["world_results"]
-    ] == ["nccl", "cuda-ipc"]
+    assert [row["transport_mode"] for row in report_payload["world_results"]] == [
+        "nccl",
+        "cuda-ipc",
+    ]
 
 
 def test_report_marks_below_target_strong_scaling_as_failed(tmp_path: Path):

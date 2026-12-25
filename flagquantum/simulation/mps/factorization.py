@@ -485,8 +485,7 @@ def _pair_qr(
             if factors is not None:
                 triton_q, triton_r = factors
                 if bool(
-                    torch.isfinite(triton_q).all()
-                    & torch.isfinite(triton_r).all()
+                    torch.isfinite(triton_q).all() & torch.isfinite(triton_r).all()
                 ):
                     return triton_q, triton_r
 
