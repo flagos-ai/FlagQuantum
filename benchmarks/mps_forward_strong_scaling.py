@@ -421,13 +421,13 @@ def _cpu_candidate(
     result: Any,
     *,
     rank: int,
-) -> tuple[tuple[torch.Tensor, ...], dict[str, Any]] | None:
+) -> tuple[tuple[torch.Tensor, ...] | None, dict[str, Any]]:
     summary = _execution_summary(result.summary())
     candidate = gather_mps_for_validation(result)
     if rank != 0:
         if candidate is not None:
             raise RuntimeError("a non-destination rank materialized validation MPS")
-        return None
+        return None, summary
     if candidate is None:
         raise RuntimeError("rank 0 did not materialize the validation MPS")
     tensors = []
@@ -2278,9 +2278,14 @@ def run(args: argparse.Namespace) -> int:
             primary_candidate = _cpu_candidate(last_primary_result, rank=rank)
             del last_primary_result
             torch.cuda.synchronize(device)
-            if primary_candidate is None:
-                raise RuntimeError("rank 0 did not capture the primary candidate MPS")
             primary_tensors, primary_execution = primary_candidate
+            if rank == 0:
+                if primary_tensors is None:
+                    raise RuntimeError(
+                        "rank 0 did not capture the primary candidate MPS"
+                    )
+            else:
+                assert primary_tensors is None
 
             precision_candidates: dict[str, tuple[torch.Tensor, ...]] = {}
             for case in precision:
@@ -2297,11 +2302,15 @@ def run(args: argparse.Namespace) -> int:
                 captured = _cpu_candidate(result, rank=rank)
                 del result
                 torch.cuda.synchronize(device)
-                if captured is None:
-                    raise RuntimeError(
-                        "rank 0 did not capture precision candidate MPS"
-                    )
-                precision_candidates[case.name] = captured[0]
+                captured_tensors, _ = captured
+                if rank == 0:
+                    if captured_tensors is None:
+                        raise RuntimeError(
+                            "rank 0 did not capture precision candidate MPS"
+                        )
+                    precision_candidates[case.name] = captured_tensors
+                else:
+                    assert captured_tensors is None
 
         last_accounting = measurements["iteration_accounting"][-1][
             "result_accounting"

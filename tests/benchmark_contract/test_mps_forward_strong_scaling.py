@@ -1672,6 +1672,16 @@ def test_cpu_candidate_unbatches_rank_zero_and_rejects_unexpected_materializatio
     assert summary["rank"] == 0
     assert summary["layer_cache_empty_at_return"] is True
 
+    monkeypatch.setattr(runner, "gather_mps_for_validation", lambda result: None)
+    candidate, summary = runner._cpu_candidate(result, rank=1)
+    assert candidate is None
+    assert summary["rank"] == 0
+
+    monkeypatch.setattr(
+        runner,
+        "gather_mps_for_validation",
+        lambda result: _GatheredMPS(result.tensors),
+    )
     with pytest.raises(RuntimeError, match="a non-destination rank materialized"):
         runner._cpu_candidate(result, rank=1)
 
