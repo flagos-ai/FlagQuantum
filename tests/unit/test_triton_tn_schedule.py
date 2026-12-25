@@ -1094,7 +1094,12 @@ def _reference_randomized_binary_path_with_cost(
     sizes = [mask.bit_count() for mask in masks]
     live = list(range(len(masks)))
     alive = [True] * (2 * len(masks) - 1)
-    pool = list(_prepare_binary_search(masks).heap)
+    # Restore the redundant union-size field for the explicit candidate-pool
+    # reference used below.
+    pool = [
+        (neg_common, output, output - neg_common, left, right)
+        for neg_common, output, left, right in _prepare_binary_search(masks).heap
+    ]
     path: list[tuple[int, int]] = []
     products = writes = peak = 0
     while len(live) > 1:

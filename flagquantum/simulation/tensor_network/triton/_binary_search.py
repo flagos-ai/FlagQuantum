@@ -397,7 +397,7 @@ def _path_cost(masks: tuple[int, ...], path: Path) -> tuple[int, int, int]:
 Path = tuple[tuple[int, int], ...]
 
 
-HeapEntry = tuple[int, int, int, int, int]
+HeapEntry = tuple[int, int, int, int]
 _SerializedSearchState = tuple[
     tuple[int, ...],
     tuple[int, ...],
@@ -478,6 +478,8 @@ def _prepare_binary_search(masks: tuple[int, ...]) -> _BinarySearchState:
                 raise ValueError("randomized binary search requires binary bonds")
         touches.append(tuple(indices))
 
+    # Entries hold (-common_bits, output_elements, left, right). The union
+    # size is recovered from the two operands and -common_bits when popped.
     candidates: list[HeapEntry] = []
     seen = [0] * max(1, 2 * n - 1)
     stamp = 0
@@ -497,11 +499,9 @@ def _prepare_binary_search(masks: tuple[int, ...]) -> _BinarySearchState:
             common = (new_mask & masks[other]).bit_count()
             if not common:
                 continue
-            other_size = sizes[other]
-            output = new_size + other_size - 2 * common
-            union = new_size + other_size - common
+            output = new_size + sizes[other] - common - common
             left, right = sorted((new_id, other))
-            candidates.append((-common, output, union, left, right))
+            candidates.append((-common, output, left, right))
     candidates.sort()
 
     powers = tuple(1 << index for index in range(max(max_bits, 2 * n - 1) + 1))
@@ -552,10 +552,11 @@ def _randomized_binary_path_with_cost(
     # avoids heap sift comparisons on multi-field tuples, and dead entries are
     # skipped in place without shifting the live tail.
     heap = list(initial_state.heap)
-    head = 0
+    # Every initial pair is live, so the first window can be sliced directly.
+    window = heap[:pool_size]
+    window_len = len(window)
+    head = window_len
     heap_len = len(heap)
-    window: list[tuple[int, int, int, int, int]] = []
-    window_len = 0
     smallest: list[tuple[int, int]] | None = None
     # Live node IDs grow monotonically, so a bitset maps one to its current
     # pair position by counting surviving lower IDs in a single C-level op.
@@ -568,22 +569,14 @@ def _randomized_binary_path_with_cost(
     active_count = n
     products = writes = peak = 0
     while active_count > 1:
-        while window_len < pool_size and head < heap_len:
-            entry = heap[head]
-            head += 1
-            candidate_left = entry[3]
-            candidate_right = entry[4]
-            if alive[candidate_left] and alive[candidate_right]:
-                window.append(entry)
-                window_len += 1
         if window_len:
             rank = int(random() ** 2 * window_len)
             entry = window.pop(rank)
             window_len -= 1
             new_size = entry[1]
-            union_size = entry[2]
-            left = entry[3]
-            right = entry[4]
+            left = entry[2]
+            right = entry[3]
+            union_size = sizes[left] + sizes[right] + entry[0]
         else:
             if smallest is None:
                 # Pair candidates normally cover the whole contraction. Only
@@ -607,8 +600,6 @@ def _randomized_binary_path_with_cost(
             union_size = (values[left] | values[right]).bit_count()
         left_pos = (live_nodes & below[left]).bit_count()
         right_pos = (live_nodes & below[right]).bit_count()
-        if right_pos < left_pos:
-            left_pos, right_pos = right_pos, left_pos
         path.append((left_pos, right_pos))
         merged = values[left] ^ values[right]
         if window_len == 0:
@@ -623,13 +614,13 @@ def _randomized_binary_path_with_cost(
         live_nodes &= ~(node_bits[left] | node_bits[right])
         live_nodes |= node_bits[next_id]
         if window_len:
-            window = [entry for entry in window if alive[entry[3]] and alive[entry[4]]]
+            window = [entry for entry in window if alive[entry[2]] and alive[entry[3]]]
             window_len = len(window)
         while window_len < pool_size and head < heap_len:
             entry = heap[head]
             head += 1
-            candidate_left = entry[3]
-            candidate_right = entry[4]
+            candidate_left = entry[2]
+            candidate_right = entry[3]
             if alive[candidate_left] and alive[candidate_right]:
                 window.append(entry)
                 window_len += 1
@@ -641,15 +632,12 @@ def _randomized_binary_path_with_cost(
         stamp += 1
         remaining = merged
         while remaining:
-            index = (remaining & -remaining).bit_length() - 1
-            remaining &= remaining - 1
+            index = remaining.bit_length() - 1
+            remaining -= powers[index]
             first = owner0[index]
-            second = owner1[index]
             if first == left or first == right:
-                if second == left or second == right:
-                    owner0[index] = -1
-                    owner1[index] = -1
-                elif second < 0:
+                second = owner1[index]
+                if second < 0:
                     owner0[index] = next_id
                     owner1[index] = -1
                 else:
@@ -658,14 +646,11 @@ def _randomized_binary_path_with_cost(
                     if seen[second] != stamp:
                         seen[second] = stamp
                         neighbors.append(second)
-            elif second == left or second == right:
-                owner0[index] = first
+            else:
                 owner1[index] = next_id
                 if seen[first] != stamp:
                     seen[first] = stamp
                     neighbors.append(first)
-            else:
-                raise ValueError("randomized binary search requires binary bonds")
 
         values[next_id] = merged
         sizes[next_id] = new_size
@@ -673,13 +658,9 @@ def _randomized_binary_path_with_cost(
             heappush(smallest, (new_size, next_id))
         for other in neighbors:
             common = (merged & values[other]).bit_count()
-            if not common:
-                continue
-            total_size = new_size + sizes[other]
             candidate = (
                 -common,
-                total_size - 2 * common,
-                total_size - common,
+                new_size + sizes[other] - common - common,
                 other,
                 next_id,
             )
