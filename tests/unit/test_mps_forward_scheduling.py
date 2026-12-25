@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import gc
 import math
+import weakref
 
 import pytest
 import torch
 
 import flagquantum as fq
 import flagquantum.runtime.executors.mps.forward as forward
+import flagquantum.runtime.executors.mps.scheduling as scheduling
 from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
 from flagquantum.runtime.executors.mps.scheduling import (
     MPSForwardInstructionSchedule,
@@ -117,6 +120,93 @@ def test_prebuilt_diagonal_proof_is_exact_after_mutation() -> None:
     mutated = plan_mps_forward_schedule(instructions)
     assert mutated.wave_count == 2
     assert mutated.instruction_order == (0, 1)
+
+
+def test_matrix_diagonal_proof_cache_reuses_unchanged_tensor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scheduling._clear_matrix_diagonal_cache()
+    diagonal = torch.diag(torch.tensor([1, 1j, -1j, 1], dtype=torch.complex64))
+    circuit = fq.Circuit(3)
+    circuit.any(0, 1, matrix=diagonal, name="prebuilt")
+    circuit.any(1, 2, matrix=diagonal, name="prebuilt")
+    instructions = ensure_circuit_ir(circuit).instructions
+
+    calls = 0
+    original_cat = torch.cat
+
+    def counting_cat(*args: object, **kwargs: object) -> torch.Tensor:
+        nonlocal calls
+        calls += 1
+        return original_cat(*args, **kwargs)
+
+    monkeypatch.setattr(scheduling.torch, "cat", counting_cat)
+
+    first = plan_mps_forward_schedule(instructions)
+    assert first.wave_count == 1
+    assert calls == 1
+
+    second = plan_mps_forward_schedule(instructions)
+    assert second == first
+    assert calls == 1
+
+    # Restoring the diagonal entry bumps _version again and must recompute.
+    diagonal[0, 1] = 0
+    restored = plan_mps_forward_schedule(instructions)
+    assert restored.wave_count == 1
+    assert calls == 2
+
+
+def test_matrix_diagonal_proof_cache_invalidates_through_shared_view() -> None:
+    scheduling._clear_matrix_diagonal_cache()
+    diagonal = torch.diag(torch.tensor([1, 1j, -1j, 1], dtype=torch.complex64))
+    circuit = fq.Circuit(3)
+    circuit.any(0, 1, matrix=diagonal, name="prebuilt")
+    circuit.any(1, 2, matrix=diagonal, name="prebuilt")
+    instructions = ensure_circuit_ir(circuit).instructions
+
+    assert plan_mps_forward_schedule(instructions).wave_count == 1
+
+    alias = diagonal.view(-1, 4)
+    alias[0, 1] = 2.0e-7
+    assert plan_mps_forward_schedule(instructions).wave_count == 2
+
+    alias[0, 1] = 0
+    assert plan_mps_forward_schedule(instructions).wave_count == 1
+
+
+def test_matrix_diagonal_proof_cache_does_not_retain_matrices() -> None:
+    scheduling._clear_matrix_diagonal_cache()
+    matrix = torch.diag(torch.tensor([1, 1j, -1j, 1], dtype=torch.complex64))
+    reference = weakref.ref(matrix)
+    circuit = fq.Circuit(3)
+    circuit.any(0, 1, matrix=matrix, name="prebuilt")
+    instructions = ensure_circuit_ir(circuit).instructions
+
+    plan_mps_forward_schedule(instructions)
+    assert scheduling._MATRIX_DIAGONAL_CACHE
+
+    del matrix, instructions, circuit
+    gc.collect()
+
+    assert reference() is None
+    assert not scheduling._MATRIX_DIAGONAL_CACHE
+
+
+def test_matrix_diagonal_proof_cache_skips_functorch_wrapped_tensors() -> None:
+    scheduling._clear_matrix_diagonal_cache()
+    matrix = torch.diag(torch.tensor([1, 1j, -1j, 1], dtype=torch.complex64))
+    seen: list[bool] = []
+
+    def inner(batched: torch.Tensor) -> torch.Tensor:
+        seen.append(scheduling._matrix_is_cacheable(batched))
+        return batched * 2
+
+    torch.func.vmap(inner)(matrix.expand(2, 4, 4))
+    torch.func.vmap(inner)(matrix.expand(2, 4, 4))
+
+    assert seen == [False, False]
+    assert scheduling._matrix_is_cacheable(matrix)
 
 
 def test_reordered_evolution_matches_independent_dense_reference() -> None:

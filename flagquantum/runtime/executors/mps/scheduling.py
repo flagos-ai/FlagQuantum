@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import weakref
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -56,6 +58,80 @@ class MPSForwardInstructionSchedule:
             for position, instruction in enumerate(self.instruction_order)
         )
 
+# Proofs are keyed by tensor identity and its in-place mutation counter. The
+# cache holds only a weak reference, so dropping a circuit releases its
+# matrices even when their entries have not been evicted yet. A changed
+# ``_version`` invalidates the proof, including mutations made through views
+# because PyTorch views share the base tensor's version counter.
+_MATRIX_DIAGONAL_CACHE_LOCK = threading.RLock()
+_MATRIX_DIAGONAL_CACHE: dict[
+    tuple[int, int],
+    tuple[weakref.ReferenceType[torch.Tensor], int, bool],
+] = {}
+
+
+def _remove_matrix_diagonal_cache_entry(
+    key: tuple[int, int],
+    reference: weakref.ReferenceType[torch.Tensor],
+) -> None:
+    with _MATRIX_DIAGONAL_CACHE_LOCK:
+        entry = _MATRIX_DIAGONAL_CACHE.get(key)
+        if entry is not None and entry[0] is reference:
+            del _MATRIX_DIAGONAL_CACHE[key]
+
+
+def _clear_matrix_diagonal_cache() -> None:
+    """Drop every cached proof; intended for tests and diagnostics."""
+    with _MATRIX_DIAGONAL_CACHE_LOCK:
+        _MATRIX_DIAGONAL_CACHE.clear()
+
+
+def _is_functorch_wrapped(matrix: torch.Tensor) -> bool:
+    functorch = getattr(getattr(torch, "_C", None), "_functorch", None)
+    wrapped_check = getattr(functorch, "is_functorch_wrapped_tensor", None)
+    if wrapped_check is None:
+        return False
+    try:
+        return bool(wrapped_check(matrix))
+    except Exception:
+        return True
+
+
+def _matrix_is_cacheable(matrix: torch.Tensor) -> bool:
+    """Restrict identity-keyed caching to plain eager tensor objects."""
+    if type(matrix) is not torch.Tensor:
+        return False
+    is_compiling = getattr(getattr(torch, "compiler", None), "is_compiling", None)
+    if is_compiling is not None:
+        try:
+            if is_compiling():
+                return False
+        except Exception:
+            return False
+    return not _is_functorch_wrapped(matrix)
+
+
+def _matrix_version(matrix: torch.Tensor) -> int | None:
+    try:
+        return int(matrix._version)
+    except (AttributeError, TypeError):
+        return None
+
+
+def _store_matrix_diagonality(
+    matrix: torch.Tensor,
+    arity: int,
+    version: int,
+    value: bool,
+) -> None:
+    key = (id(matrix), arity)
+    reference = weakref.ref(
+        matrix,
+        lambda dead, key=key: _remove_matrix_diagonal_cache_entry(key, dead),
+    )
+    with _MATRIX_DIAGONAL_CACHE_LOCK:
+        _MATRIX_DIAGONAL_CACHE[key] = (reference, version, value)
+
 
 def _matrix_diagonal_flags(
     instructions: Sequence[Instruction],
@@ -65,44 +141,76 @@ def _matrix_diagonal_flags(
     Matrices are grouped by device and dtype so CUDA inputs are checked in one
     synchronous decision per group rather than one host transfer per gate.
     ``None`` means the gate carries no torch matrix and still needs opcode
-    classification.
+    classification. Unchanged plain tensors reuse a previously proven result
+    keyed by identity and ``_version``; any in-place mutation recomputes it.
     """
 
     flags: list[bool | None] = [None] * len(instructions)
     groups: dict[
-        tuple[torch.device, torch.dtype, int], list[tuple[int, torch.Tensor]]
+        tuple[torch.device, torch.dtype, int],
+        list[tuple[int, torch.Tensor, torch.Tensor, int, int | None]],
     ] = defaultdict(list)
-    for index, instruction in enumerate(instructions):
-        matrix = instruction.matrix
-        if matrix is None:
-            continue
-        if not isinstance(matrix, torch.Tensor):
-            flags[index] = False
-            continue
-        arity = len(instruction.wires)
-        dimension = 2**arity
-        if (
-            matrix.ndim < 2
-            or tuple(matrix.shape[-2:]) != (dimension, dimension)
-            or matrix.numel() == 0
-        ):
-            flags[index] = False
-            continue
-        groups[(matrix.device, matrix.dtype, arity)].append(
-            (index, matrix.detach().reshape(-1, dimension, dimension))
-        )
+    is_compiling = getattr(getattr(torch, "compiler", None), "is_compiling", None)
+    allow_cache = True
+    if is_compiling is not None:
+        try:
+            allow_cache = not is_compiling()
+        except Exception:
+            allow_cache = False
+
+    cache = _MATRIX_DIAGONAL_CACHE
+    with _MATRIX_DIAGONAL_CACHE_LOCK:
+        for index, instruction in enumerate(instructions):
+            matrix = instruction.matrix
+            if matrix is None:
+                continue
+            if not isinstance(matrix, torch.Tensor):
+                flags[index] = False
+                continue
+            arity = len(instruction.wires)
+            dimension = 2**arity
+            if (
+                matrix.ndim < 2
+                or matrix.shape[-2] != dimension
+                or matrix.shape[-1] != dimension
+                or matrix.numel() == 0
+            ):
+                flags[index] = False
+                continue
+            version: int | None = None
+            if allow_cache and type(matrix) is torch.Tensor:
+                try:
+                    version = matrix._version
+                except AttributeError:
+                    version = None
+                if version is not None:
+                    entry = cache.get((id(matrix), arity))
+                    if entry is not None:
+                        reference, cached_version, value = entry
+                        if reference() is matrix and cached_version == version:
+                            flags[index] = value
+                            continue
+                    if _is_functorch_wrapped(matrix):
+                        version = None
+            reshaped = matrix.detach().reshape(-1, dimension, dimension)
+            groups[(matrix.device, matrix.dtype, arity)].append(
+                (index, reshaped, matrix, arity, version)
+            )
 
     for entries in groups.values():
-        operators = torch.cat([matrix for _, matrix in entries], dim=0)
+        operators = torch.cat([reshaped for _, reshaped, *_ in entries], dim=0)
         diagonals = operators.diagonal(dim1=-2, dim2=-1)
         valid = operators == torch.diag_embed(diagonals)
         valid = valid.all(dim=(-2, -1)) & torch.isfinite(diagonals).all(dim=-1)
         rows = valid.tolist()
         cursor = 0
-        for index, matrix in entries:
-            width = int(matrix.shape[0])
-            flags[index] = all(rows[cursor : cursor + width])
+        for index, reshaped, original, arity, version in entries:
+            width = int(reshaped.shape[0])
+            value = all(rows[cursor : cursor + width])
             cursor += width
+            flags[index] = value
+            if version is not None and _matrix_version(original) == version:
+                _store_matrix_diagonality(original, arity, version, value)
     return flags
 
 
