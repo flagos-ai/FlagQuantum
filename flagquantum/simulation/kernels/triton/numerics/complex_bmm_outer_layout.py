@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import prod
 from typing import TYPE_CHECKING
 
+import torch
+import triton
 import triton.language as tl
 
 if TYPE_CHECKING:
@@ -365,6 +368,79 @@ def _interleaved_product(
     tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))
 
 
+def tn_matmul_outer_layout(
+    left: torch.Tensor,
+    right: torch.Tensor,
+    *,
+    shape: tuple[int, ...],
+    strides: tuple[int, ...],
+    order: tuple[int, ...],
+    packed_layout: tuple[int, ...],
+) -> torch.Tensor | None:
+    """Contract an outer product into a preselected physical layout."""
+    if (
+        left.dtype not in (torch.complex64, torch.complex128)
+        or left.dtype != right.dtype
+        or not left.is_cuda
+        or not right.is_cuda
+        or left.device != right.device
+        or len(shape) != len(strides)
+    ):
+        return None
+    batch, rows, reduction = left.shape
+    right_batch, right_reduction, cols = right.shape
+    if (
+        batch != 1
+        or right_batch != 1
+        or reduction != 1
+        or right_reduction != 1
+        or rows * cols != prod(shape)
+    ):
+        return None
+    storage = torch.empty(rows * cols, dtype=left.dtype, device=left.device)
+    out = torch.as_strided(storage, shape, strides).permute(order)
+    tile_plan = (
+        _outer_layout_tile_plan(packed_layout, rows * cols, cols)
+        if rows * cols >= 2**20
+        else None
+    )
+    if tile_plan is None:
+        _narrow_outer_layout_product[(triton.cdiv(rows * cols, 256),)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(storage),
+            cols,
+            left.stride(1),
+            right.stride(2),
+            rows * cols,
+            packed_layout,
+            256,
+            num_warps=8,
+            num_stages=1,
+        )
+    else:
+        tile_outputs = tile_plan.tile_rows * tile_plan.tile_cols
+        _narrow_outer_layout_tiled_product[(rows * cols // tile_outputs,)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(storage),
+            cols,
+            left.stride(1),
+            right.stride(2),
+            rows * cols,
+            tile_plan.inverse_layout,
+            tile_plan.row_logical_layout,
+            tile_plan.col_logical_layout,
+            tile_plan.row_physical_layout,
+            tile_plan.col_physical_layout,
+            tile_plan.tile_rows,
+            tile_plan.tile_cols,
+            num_warps=8,
+            num_stages=1,
+        )
+    return out
+
+
 @jit
 def _interleaved_layout_product(
     a: tl.tensor,
@@ -402,5 +478,49 @@ def _interleaved_layout_product(
         bi = tl.load(b + 2 * right_offsets + 1)
         real += ar * br - ai * bi
         imag += ar * bi + ai * br
+    idx = m[:, None] * (2 * cols) + (start * 2 + tl.arange(0, 2 * tn))[None, :]
+    tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))
+
+
+@jit
+def _interleaved_layout_product_pair_fma(
+    a: tl.tensor,
+    b: tl.tensor,
+    out: tl.tensor,
+    cols: tl.tensor,
+    reduction: tl.tensor,
+    left_row_layout: tl.constexpr,
+    left_reduction_layout: tl.constexpr,
+    right_reduction_layout: tl.constexpr,
+    right_column_layout: tl.constexpr,
+    fixed: tl.constexpr,
+    tm: tl.constexpr,
+    tn: tl.constexpr,
+) -> None:
+    """Load interleaved complex64 pairs together and use explicit FP32 FMAs."""
+    pid = tl.program_id(0)
+    m = pid // (cols // tn) * tm + tl.arange(0, tm)
+    start = pid % (cols // tn) * tn
+    n = start + tl.arange(0, tn)
+    m_offsets = _layout_offset(m, left_row_layout)
+    n_offsets = _layout_offset(n, right_column_layout)
+    pair = tl.arange(0, 2)
+    real = tl.zeros((tm, tn), a.dtype.element_ty)
+    imag = tl.zeros((tm, tn), a.dtype.element_ty)
+    for i in tl.range(
+        fixed if fixed else reduction, loop_unroll_factor=fixed if fixed else 1
+    ):
+        left_k = _layout_offset(i, left_reduction_layout)
+        right_k = _layout_offset(i, right_reduction_layout)
+        left_offsets = 2 * (m_offsets + left_k)
+        right_offsets = 2 * (right_k + n_offsets)
+        left_pairs = tl.load(a + left_offsets[:, None] + pair[None, :])
+        right_pairs = tl.load(b + right_offsets[:, None] + pair[None, :])
+        ar, ai = tl.split(left_pairs)
+        br, bi = tl.split(right_pairs)
+        real = tl.fma(ar[:, None], br[None, :], real)
+        real = tl.fma(-ai[:, None], bi[None, :], real)
+        imag = tl.fma(ar[:, None], bi[None, :], imag)
+        imag = tl.fma(ai[:, None], br[None, :], imag)
     idx = m[:, None] * (2 * cols) + (start * 2 + tl.arange(0, 2 * tn))[None, :]
     tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))

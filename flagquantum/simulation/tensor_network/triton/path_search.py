@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from functools import lru_cache
+from threading import Lock
 
 import torch
 
@@ -16,6 +18,10 @@ from ._binary_search import (
     _randomized_binary_path_with_cost,
     prewarm_worker_pool,
     run_parallel_trials,
+)
+from .fusion_order import (
+    fusion_tree_within_budget,
+    rank_fusion_tree_paths,
 )
 from .tail import _select_search_masks
 from .tree_refine import (
@@ -45,6 +51,14 @@ BINARY_SEARCH_PARALLEL_MIN_NODES = 128
 # the strongest estimates need the more expensive exact suffix DP.
 BINARY_SEARCH_SUFFIX_CANDIDATES = 4
 MIN_BINARY_SEARCH_PEAK_ELEMENTS = 1 << 16
+# Retain a small, deterministic shortlist of scalar-budgeted search trees for
+# exact fusion lowering. The proxy ranking avoids lowering all 64 seeds.
+FUSION_TREE_CANDIDATES = 4
+_FUSION_TREE_PORTFOLIO_MAXSIZE = 64
+_FUSION_TREE_PORTFOLIOS: OrderedDict[
+    tuple[tuple[int, ...], Path, bool], tuple[Path, ...]
+] = OrderedDict()
+_FUSION_TREE_PORTFOLIOS_LOCK = Lock()
 _DEFAULT_PATH_COST = _path_cost
 _DEFAULT_REFINE_MASKS = _refine_masks
 _DEFAULT_REFINE_MASKS_WITH_COST = _refine_masks_with_cost
@@ -155,6 +169,50 @@ def search_binary_path(
     return _search_cached(masks, path, double)
 
 
+def _remember_fusion_tree_portfolio(
+    masks: tuple[int, ...],
+    incumbent: Path,
+    double: bool,
+    candidates: list[Path],
+) -> None:
+    ranked = rank_fusion_tree_paths(
+        masks,
+        candidates,
+        limit=FUSION_TREE_CANDIDATES,
+    )
+    if not ranked:
+        return
+    key = (masks, incumbent, double)
+    with _FUSION_TREE_PORTFOLIOS_LOCK:
+        _FUSION_TREE_PORTFOLIOS[key] = ranked
+        _FUSION_TREE_PORTFOLIOS.move_to_end(key)
+        while len(_FUSION_TREE_PORTFOLIOS) > _FUSION_TREE_PORTFOLIO_MAXSIZE:
+            _FUSION_TREE_PORTFOLIOS.popitem(last=False)
+
+
+def search_fusion_candidates(
+    plan: TensorNetworkContractionPlan,
+    incumbent: Path,
+) -> tuple[Path, ...]:
+    """Return the shortlisted raw trees from the completed binary search."""
+    if len(incumbent) < 2:
+        return ()
+    masks = _binary_masks(plan)
+    if masks is None:
+        return ()
+    original = _path_cost(masks, incumbent)
+    if original[2] < MIN_BINARY_SEARCH_PEAK_ELEMENTS:
+        return ()
+    double = plan.nodes[0].tensor.dtype == torch.complex128
+    key = (masks, incumbent, double)
+    with _FUSION_TREE_PORTFOLIOS_LOCK:
+        candidates = _FUSION_TREE_PORTFOLIOS.get(key)
+        if candidates is not None:
+            _FUSION_TREE_PORTFOLIOS.move_to_end(key)
+            return candidates
+    return ()
+
+
 @lru_cache(maxsize=64)
 def _search_cached(
     masks: tuple[int, ...],
@@ -170,6 +228,7 @@ def _search_cached(
     seen = {incumbent}
     initial_state = _prepare_binary_search(masks)
     suffix_candidates: list[tuple[tuple[int, int, int, int], int, Path]] = []
+    fusion_candidates: list[Path] = []
 
     start = 0
     while start < BINARY_SEARCH_TRIALS:
@@ -226,8 +285,10 @@ def _search_cached(
                     refined_cost = raw_cost
                 rows.append((seed, raw, raw_cost, refined, refined_cost))
 
-        for seed, raw, _, refined, refined_cost in rows:
+        for seed, raw, raw_cost, refined, refined_cost in rows:
             suffix_candidates.append((_search_rank(refined_cost), seed, raw))
+            if fusion_tree_within_budget(raw_cost, incumbent_cost):
+                fusion_candidates.append(raw)
 
             if refined not in seen:
                 seen.add(refined)
@@ -255,8 +316,20 @@ def _search_cached(
             suffix_candidates,
         )
         if best == incumbent or stop == BINARY_SEARCH_TRIALS:
+            _remember_fusion_tree_portfolio(
+                masks,
+                incumbent,
+                double,
+                fusion_candidates,
+            )
             return best, best != incumbent
         start = stop
+    _remember_fusion_tree_portfolio(
+        masks,
+        incumbent,
+        double,
+        fusion_candidates,
+    )
     return incumbent, False
 
 
