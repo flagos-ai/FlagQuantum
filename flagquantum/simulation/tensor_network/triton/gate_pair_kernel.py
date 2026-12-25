@@ -122,6 +122,39 @@ def _reduce_c2_fma_c2(
     return acc_real, acc_imag
 
 
+@triton.jit
+def _reduce_loaded_gate2(
+    first_real,
+    first_imag,
+    gate2_real,
+    gate2_imag,
+    c2: tl.constexpr,
+    group: tl.constexpr,
+    tile: tl.constexpr,
+):
+    if c2 == 4:
+        return _reduce_c2_fma_c4(
+            first_real,
+            first_imag,
+            gate2_real,
+            gate2_imag,
+            group,
+            tile,
+        )
+    if c2 == 2:
+        return _reduce_c2_fma_c2(
+            first_real,
+            first_imag,
+            gate2_real,
+            gate2_imag,
+        )
+    g2r = gate2_real[None, None, :]
+    g2i = gate2_imag[None, None, :]
+    result_real = tl.sum(tl.fma(g2r, first_real, -(g2i * first_imag)), axis=2)
+    result_imag = tl.sum(tl.fma(g2r, first_imag, g2i * first_real), axis=2)
+    return result_real, result_imag
+
+
 @triton.jit(do_not_specialize=["patches"])
 def _fused_disjoint_pair_n1bundled_fma_u64(
     big,
@@ -193,37 +226,55 @@ def _fused_disjoint_pair_n1bundled_fma_u64(
 
     if packed_n2:
         n2_indices = tl.arange(0, n2)
-        packed_real = tl.zeros((group, tile, n2), dtype=tl.float32)
-        packed_imag = tl.zeros((group, tile, n2), dtype=tl.float32)
-        for n2_index in tl.static_range(n2):
-            gate2_offset = gate2_c2_base + _static_bit_offset(n2_index, gate2_n2)
+        if n2 == 4:
+            gate2_offset = gate2_c2_base + _static_bit_offset(0, gate2_n2)
             gate2_real, gate2_imag = _unpack_complex_fp32(tl.load(gate2 + gate2_offset))
-            if c2 == 4:
-                result_real, result_imag = _reduce_c2_fma_c4(
+            r0, i0 = _reduce_loaded_gate2(
+                first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
+            )
+            gate2_offset = gate2_c2_base + _static_bit_offset(1, gate2_n2)
+            gate2_real, gate2_imag = _unpack_complex_fp32(tl.load(gate2 + gate2_offset))
+            r1, i1 = _reduce_loaded_gate2(
+                first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
+            )
+            gate2_offset = gate2_c2_base + _static_bit_offset(2, gate2_n2)
+            gate2_real, gate2_imag = _unpack_complex_fp32(tl.load(gate2 + gate2_offset))
+            r2, i2 = _reduce_loaded_gate2(
+                first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
+            )
+            gate2_offset = gate2_c2_base + _static_bit_offset(3, gate2_n2)
+            gate2_real, gate2_imag = _unpack_complex_fp32(tl.load(gate2 + gate2_offset))
+            r3, i3 = _reduce_loaded_gate2(
+                first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
+            )
+            packed_real = tl.reshape(
+                tl.join(tl.join(r0, r2), tl.join(r1, r3)),
+                (group, tile, 4),
+            )
+            packed_imag = tl.reshape(
+                tl.join(tl.join(i0, i2), tl.join(i1, i3)),
+                (group, tile, 4),
+            )
+        else:
+            packed_real = tl.zeros((group, tile, n2), dtype=tl.float32)
+            packed_imag = tl.zeros((group, tile, n2), dtype=tl.float32)
+            for n2_index in tl.static_range(n2):
+                gate2_offset = gate2_c2_base + _static_bit_offset(n2_index, gate2_n2)
+                gate2_real, gate2_imag = _unpack_complex_fp32(
+                    tl.load(gate2 + gate2_offset)
+                )
+                result_real, result_imag = _reduce_loaded_gate2(
                     first_real,
                     first_imag,
                     gate2_real,
                     gate2_imag,
+                    c2,
                     group,
                     tile,
                 )
-            elif c2 == 2:
-                result_real, result_imag = _reduce_c2_fma_c2(
-                    first_real,
-                    first_imag,
-                    gate2_real,
-                    gate2_imag,
-                )
-            else:
-                g2r = gate2_real[None, None, :]
-                g2i = gate2_imag[None, None, :]
-                result_real = tl.sum(
-                    tl.fma(g2r, first_real, -(g2i * first_imag)), axis=2
-                )
-                result_imag = tl.sum(tl.fma(g2r, first_imag, g2i * first_real), axis=2)
-            selected = n2_indices[None, None, :] == n2_index
-            packed_real = tl.where(selected, result_real[:, :, None], packed_real)
-            packed_imag = tl.where(selected, result_imag[:, :, None], packed_imag)
+                selected = n2_indices[None, None, :] == n2_index
+                packed_real = tl.where(selected, result_real[:, :, None], packed_real)
+                packed_imag = tl.where(selected, result_imag[:, :, None], packed_imag)
         output_offset = (
             out_outer_offset[None, :, None]
             + out_n1_offset[:, :, None]
@@ -342,38 +393,58 @@ def _fused_disjoint_pair_n1bundled_fma_f64(
 
     if packed_n2:
         n2_indices = tl.arange(0, n2)
-        packed_real = tl.zeros((group, tile, n2), dtype=tl.float64)
-        packed_imag = tl.zeros((group, tile, n2), dtype=tl.float64)
-        for n2_index in tl.static_range(n2):
-            gate2_offset = gate2_c2_base + _static_bit_offset(n2_index, gate2_n2)
+        if n2 == 4:
+            gate2_offset = gate2_c2_base + _static_bit_offset(0, gate2_n2)
             gate2_real = tl.load(gate2 + 2 * gate2_offset)
             gate2_imag = tl.load(gate2 + 2 * gate2_offset + 1)
-            if c2 == 4:
-                result_real, result_imag = _reduce_c2_fma_c4(
+            r0, i0 = _reduce_loaded_gate2(
+                first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
+            )
+            gate2_offset = gate2_c2_base + _static_bit_offset(1, gate2_n2)
+            gate2_real = tl.load(gate2 + 2 * gate2_offset)
+            gate2_imag = tl.load(gate2 + 2 * gate2_offset + 1)
+            r1, i1 = _reduce_loaded_gate2(
+                first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
+            )
+            gate2_offset = gate2_c2_base + _static_bit_offset(2, gate2_n2)
+            gate2_real = tl.load(gate2 + 2 * gate2_offset)
+            gate2_imag = tl.load(gate2 + 2 * gate2_offset + 1)
+            r2, i2 = _reduce_loaded_gate2(
+                first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
+            )
+            gate2_offset = gate2_c2_base + _static_bit_offset(3, gate2_n2)
+            gate2_real = tl.load(gate2 + 2 * gate2_offset)
+            gate2_imag = tl.load(gate2 + 2 * gate2_offset + 1)
+            r3, i3 = _reduce_loaded_gate2(
+                first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
+            )
+            packed_real = tl.reshape(
+                tl.join(tl.join(r0, r2), tl.join(r1, r3)),
+                (group, tile, 4),
+            )
+            packed_imag = tl.reshape(
+                tl.join(tl.join(i0, i2), tl.join(i1, i3)),
+                (group, tile, 4),
+            )
+        else:
+            packed_real = tl.zeros((group, tile, n2), dtype=tl.float64)
+            packed_imag = tl.zeros((group, tile, n2), dtype=tl.float64)
+            for n2_index in tl.static_range(n2):
+                gate2_offset = gate2_c2_base + _static_bit_offset(n2_index, gate2_n2)
+                gate2_real = tl.load(gate2 + 2 * gate2_offset)
+                gate2_imag = tl.load(gate2 + 2 * gate2_offset + 1)
+                result_real, result_imag = _reduce_loaded_gate2(
                     first_real,
                     first_imag,
                     gate2_real,
                     gate2_imag,
+                    c2,
                     group,
                     tile,
                 )
-            elif c2 == 2:
-                result_real, result_imag = _reduce_c2_fma_c2(
-                    first_real,
-                    first_imag,
-                    gate2_real,
-                    gate2_imag,
-                )
-            else:
-                g2r = gate2_real[None, None, :]
-                g2i = gate2_imag[None, None, :]
-                result_real = tl.sum(
-                    tl.fma(g2r, first_real, -(g2i * first_imag)), axis=2
-                )
-                result_imag = tl.sum(tl.fma(g2r, first_imag, g2i * first_real), axis=2)
-            selected = n2_indices[None, None, :] == n2_index
-            packed_real = tl.where(selected, result_real[:, :, None], packed_real)
-            packed_imag = tl.where(selected, result_imag[:, :, None], packed_imag)
+                selected = n2_indices[None, None, :] == n2_index
+                packed_real = tl.where(selected, result_real[:, :, None], packed_real)
+                packed_imag = tl.where(selected, result_imag[:, :, None], packed_imag)
         output_offset = (
             out_outer_offset[None, :, None]
             + out_n1_offset[:, :, None]
