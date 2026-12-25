@@ -44,6 +44,10 @@ class MPSForwardInstructionSchedule:
     wave_count: int
     reordered_instruction_count: int
     policy: str = "dependency_preserving_commuting_waves_v1"
+    # Indexed by original instruction index.  The executor uses equal wave
+    # identifiers to batch mutually commuting rank-local gates.  Empty means
+    # the policy did not expose dependency waves (compiled or rebalance order).
+    instruction_waves: tuple[int, ...] = ()
 
     @property
     def reordered(self) -> bool:
@@ -135,7 +139,7 @@ def plan_mps_forward_schedule(
     """
 
     if not instructions:
-        return MPSForwardInstructionSchedule((), 0, 0)
+        return MPSForwardInstructionSchedule((), 0, 0, instruction_waves=())
 
     diagonal = _diagonal_flags(instructions)
     # Per-wire maxima make the dependency wave computation linear in instruction
@@ -164,6 +168,7 @@ def plan_mps_forward_schedule(
             tuple(range(len(instructions))),
             max(waves, default=-1) + 1,
             0,
+            instruction_waves=tuple(waves),
         )
 
     by_wave: dict[int, list[int]] = defaultdict(list)
@@ -237,6 +242,7 @@ def plan_mps_forward_schedule(
         instruction_order=order,
         wave_count=max(waves, default=-1) + 1,
         reordered_instruction_count=reordered,
+        instruction_waves=tuple(waves),
     )
 
 

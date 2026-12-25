@@ -12,6 +12,7 @@ import torch.distributed as dist
 from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 
+from ....simulation.mps.compiled_layers import apply_compiled_mps_two_site_bucket
 from ....simulation.mps.models import MPSConfig
 from ....simulation.mps.rank_local import (
     apply_rank_local_mps_instruction as _apply_rank_local_instruction,
@@ -62,6 +63,55 @@ from .state import (
 )
 
 _prepare_compiled_layer = prepare_compiled_mps_layer
+
+
+def _rank_local_two_site_batches(
+    instructions: tuple[Any, ...],
+    ownership: tuple[tuple[int, ...], ...],
+    schedule: MPSForwardInstructionSchedule,
+    rank: int,
+) -> dict[int, tuple[int, ...]]:
+    """Pack disjoint, same-wave, same-rank adjacent gates into batches."""
+
+    if len(schedule.instruction_waves) != len(instructions):
+        return {}
+    owner_by_wire = {
+        int(wire): owner
+        for owner, owned_wires in enumerate(ownership)
+        for wire in owned_wires
+    }
+    by_wave: dict[int, list[int]] = {}
+    for index in schedule.instruction_order:
+        instruction = instructions[index]
+        wires = tuple(int(wire) for wire in instruction.wires)
+        if (
+            len(wires) != 2
+            or wires[0] + 1 != wires[1]
+            or instruction.metadata.get("is_channel")
+            or owner_by_wire.get(wires[0]) != rank
+            or owner_by_wire.get(wires[1]) != rank
+        ):
+            continue
+        by_wave.setdefault(schedule.instruction_waves[index], []).append(index)
+
+    batches: dict[int, tuple[int, ...]] = {}
+    for wave in sorted(by_wave):
+        packed: list[list[int]] = []
+        used_wires: list[set[int]] = []
+        for index in by_wave[wave]:
+            wires = {int(wire) for wire in instructions[index].wires}
+            for position, occupied in enumerate(used_wires):
+                if occupied.isdisjoint(wires):
+                    packed[position].append(index)
+                    occupied.update(wires)
+                    break
+            else:
+                packed.append([index])
+                used_wires.append(wires)
+        for group in packed:
+            if len(group) > 1:
+                batches[group[0]] = tuple(group)
+    return batches
 
 
 def execute_torch_distributed_mps_forward(
@@ -181,6 +231,24 @@ def execute_torch_distributed_mps_forward(
         factorization_workspace_policy = factorization_workspace_policy or (
             FactorizationWorkspacePolicy(svd_driver=mps_svd_driver(resolved_device))
         )
+        local_two_site_batches = (
+            _rank_local_two_site_batches(
+                ir.instructions,
+                ownership,
+                instruction_schedule,
+                rank,
+            )
+            if not compile_site_kernels
+            and not plan_rebalances
+            and rebalance_threshold == float("inf")
+            and factorization_workspace_policy.memory_budget_bytes is None
+            else {}
+        )
+        batched_two_site_members = {
+            member
+            for group in local_two_site_batches.values()
+            for member in group[1:]
+        }
         state = RankOwnedMPSState(
             n_qubits=ir.n_wires,
             bsz=bsz,
@@ -216,6 +284,108 @@ def execute_torch_distributed_mps_forward(
         split_info: Mapping[str, Any] | None
         two_site_gate_index = 0
         for instruction_index in instruction_schedule.instruction_order:
+            if instruction_index in batched_two_site_members:
+                continue
+            batch_indices = local_two_site_batches.get(instruction_index)
+            if batch_indices is not None:
+                batch_by_shape: dict[
+                    tuple[tuple[int, ...], tuple[int, ...]], list[int]
+                ] = {}
+                for member in batch_indices:
+                    wires = tuple(int(wire) for wire in ir.instructions[member].wires)
+                    key = (
+                        tuple(state.local_tensors[wires[0]].shape),
+                        tuple(state.local_tensors[wires[1]].shape),
+                    )
+                    batch_by_shape.setdefault(key, []).append(member)
+                outputs_by_index: dict[int, dict[str, Any]] = {}
+                for members in batch_by_shape.values():
+                    bond = max(
+                        max(left_shape[1], right_shape[-1])
+                        for left_shape, right_shape in batch_by_shape
+                    )
+                    chunk_limit = factorization_workspace_policy.maximum_chunk_size
+                    if bond >= factorization_workspace_policy.high_bond_threshold:
+                        chunk_limit = min(
+                            chunk_limit,
+                            factorization_workspace_policy.high_bond_maximum_chunk_size,
+                        )
+                    for start in range(0, len(members), chunk_limit):
+                        chunk = members[start : start + chunk_limit]
+                        if len(chunk) == 1:
+                            member = chunk[0]
+                            instruction = ir.instructions[member]
+                            wires = tuple(int(wire) for wire in instruction.wires)
+                            outputs, split_info = _apply_rank_local_instruction(
+                                instruction,
+                                (
+                                    state.local_tensors[wires[0]],
+                                    state.local_tensors[wires[1]],
+                                ),
+                                state.config,
+                                bsz=bsz,
+                                device=resolved_device,
+                                dtype=resolved_dtype,
+                            )
+                            assert split_info is not None
+                            outputs_by_index[member] = {
+                                "left": outputs[0],
+                                "right": outputs[1],
+                                "info": split_info,
+                            }
+                            continue
+                        split_outputs = apply_compiled_mps_two_site_bucket(
+                            tuple(ir.instructions[member] for member in chunk),
+                            tuple(
+                                state.local_tensors[
+                                    min(
+                                        int(wire)
+                                        for wire in ir.instructions[member].wires
+                                    )
+                                ]
+                                for member in chunk
+                            ),
+                            tuple(
+                                state.local_tensors[
+                                    min(
+                                        int(wire)
+                                        for wire in ir.instructions[member].wires
+                                    )
+                                    + 1
+                                ]
+                                for member in chunk
+                            ),
+                            state.config,
+                            bsz=bsz,
+                            device=resolved_device,
+                            dtype=resolved_dtype,
+                            isolate_factorizations=False,
+                            svd_driver=factorization_workspace_policy.svd_driver,
+                            compiled=False,
+                        )
+                        for member, (left, right, split_info) in zip(
+                            chunk, split_outputs, strict=True
+                        ):
+                            outputs_by_index[member] = {
+                                "left": left,
+                                "right": right,
+                                "info": split_info,
+                            }
+                for member in batch_indices:
+                    instruction = ir.instructions[member]
+                    wires = tuple(int(wire) for wire in instruction.wires)
+                    output = outputs_by_index[member]
+                    state.local_tensors[wires[0]] = output["left"]
+                    state.local_tensors[wires[1]] = output["right"]
+                    local_truncation_records.append(
+                        {
+                            **dict(output["info"]),
+                            "bond": wires[0],
+                            "source": "rank_local_gate",
+                        }
+                    )
+                local_count += len(batch_indices)
+                continue
             instruction = ir.instructions[instruction_index]
             if (
                 compile_site_kernels

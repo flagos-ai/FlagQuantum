@@ -6,8 +6,10 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.core.ir.circuit import ensure_circuit_ir
+import flagquantum.runtime.executors.mps.forward as forward
+from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
 from flagquantum.runtime.executors.mps.scheduling import (
+    MPSForwardInstructionSchedule,
     plan_mps_forward_schedule,
 )
 from flagquantum.simulation.gate_matrix import gate_matrix
@@ -41,6 +43,7 @@ def test_diagonal_chain_preserves_its_contiguous_bond_sweep_on_one_rank() -> Non
     assert schedule.wave_count == 2
     assert schedule.instruction_order == tuple(range(len(instructions)))
     assert schedule.reordered_instruction_count == 0
+    assert schedule.instruction_waves == (0,) * 8 + (1,) * 7
 
 
 def test_diagonal_chain_pipelines_rank_local_sweeps_before_boundaries() -> None:
@@ -167,6 +170,156 @@ def test_reordered_evolution_matches_independent_dense_reference() -> None:
         reordered = _apply_dense(reordered, instruction.wires, matrix)
 
     torch.testing.assert_close(reordered, original, atol=1e-12, rtol=1e-12)
+
+
+def test_rank_local_batches_respect_waves_ownership_and_disjoint_wires() -> None:
+    instructions = (
+        Instruction("rzz", (0, 1), params={"theta": 0.1}),
+        Instruction("rzz", (1, 2), params={"theta": 0.2}),
+        Instruction("rzz", (2, 3), params={"theta": 0.3}),
+        Instruction("rx", (3,), params={"theta": 0.4}),
+        Instruction("rzz", (1, 0), params={"theta": 0.5}),
+        Instruction(
+            "rzz",
+            (0, 1),
+            params={"theta": 0.6},
+            metadata={"is_channel": True},
+        ),
+        Instruction("rzz", (3, 4), params={"theta": 0.7}),
+        Instruction("rzz", (0, 2), params={"theta": 0.8}),
+        Instruction("rzz", (4, 5), params={"theta": 0.9}),
+    )
+    schedule = MPSForwardInstructionSchedule(
+        instruction_order=tuple(range(len(instructions))),
+        wave_count=1,
+        reordered_instruction_count=0,
+        instruction_waves=(0,) * len(instructions),
+    )
+
+    batches = forward._rank_local_two_site_batches(
+        instructions,
+        ownership=((0, 1, 2, 3), (4, 5)),
+        schedule=schedule,
+        rank=0,
+    )
+
+    # The two even bonds are packed. The overlapping odd bond stays on the
+    # ordinary path, as do reversed, channel, non-adjacent, and cross-rank gates.
+    assert batches == {0: (0, 2)}
+
+
+def test_rank_local_batches_are_disabled_without_dependency_waves() -> None:
+    instructions = (
+        Instruction("rzz", (0, 1), params={"theta": 0.1}),
+        Instruction("rzz", (2, 3), params={"theta": 0.2}),
+    )
+    schedule = MPSForwardInstructionSchedule(
+        instruction_order=(0, 1),
+        wave_count=2,
+        reordered_instruction_count=0,
+        policy="compiled_layer_order",
+    )
+
+    assert (
+        forward._rank_local_two_site_batches(
+            instructions,
+            ownership=((0, 1, 2, 3),),
+            schedule=schedule,
+            rank=0,
+        )
+        == {}
+    )
+
+
+def _configure_single_rank_forward(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(forward.dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(forward.dist, "get_world_size", lambda: 1)
+    monkeypatch.setattr(forward.dist, "get_rank", lambda: 0)
+    monkeypatch.setattr(forward.dist, "get_backend", lambda: "gloo")
+    monkeypatch.setattr(forward._placement, "resolve_local_world_size", lambda _: 1)
+    monkeypatch.setattr(forward.dist, "all_gather", lambda *args, **kwargs: None)
+    monkeypatch.setattr(forward, "all_gather_json", lambda records: (records,))
+    monkeypatch.setattr(
+        forward,
+        "canonicalize_rank_owned_mps",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(forward, "global_mps_bond_dimensions", lambda _: ())
+
+
+def _dense_state_from_result(
+    result: forward.TorchDistributedMPSForwardResult,
+) -> torch.Tensor:
+    tensors = result.shard_state.local_tensors
+    wires = sorted(tensors)
+    dense = tensors[wires[0]][0]
+    for wire in wires[1:]:
+        dense = torch.tensordot(dense, tensors[wire][0], dims=([-1], [0]))
+    return dense.squeeze(-1)
+
+
+@pytest.mark.parametrize("max_bond", [None, 2])
+def test_batched_rank_local_execution_matches_individual_path(
+    monkeypatch: pytest.MonkeyPatch,
+    max_bond: int | None,
+) -> None:
+    _configure_single_rank_forward(monkeypatch)
+    circuit = fq.Circuit(6, dtype=torch.complex128)
+    for layer in range(2):
+        for wire in range(6):
+            circuit.ry(wire, 0.17 + 0.03 * wire + 0.01 * layer)
+        for wire in range(5):
+            circuit.rzz(wire, wire + 1, 0.11 + 0.02 * wire + 0.013 * layer)
+
+    original = forward._rank_local_two_site_batches
+    monkeypatch.setattr(
+        forward,
+        "_rank_local_two_site_batches",
+        lambda *args, **kwargs: {},
+    )
+    individual = forward.execute_torch_distributed_mps_forward(
+        circuit,
+        rebalance_threshold=float("inf"),
+        dtype=torch.complex128,
+        max_bond=max_bond,
+    )
+    batch_calls = 0
+
+    def count_bucket(*args, **kwargs):
+        nonlocal batch_calls
+        batch_calls += 1
+        assert kwargs["compiled"] is False
+        assert kwargs["isolate_factorizations"] is False
+        return original_bucket(*args, **kwargs)
+
+    original_bucket = forward.apply_compiled_mps_two_site_bucket
+    monkeypatch.setattr(forward, "_rank_local_two_site_batches", original)
+    monkeypatch.setattr(forward, "apply_compiled_mps_two_site_bucket", count_bucket)
+    batched = forward.execute_torch_distributed_mps_forward(
+        circuit,
+        rebalance_threshold=float("inf"),
+        dtype=torch.complex128,
+        max_bond=max_bond,
+    )
+
+    assert batch_calls > 0
+    actual = _dense_state_from_result(batched)
+    expected = _dense_state_from_result(individual)
+    fidelity_error = 1.0 - float(
+        (actual.conj() * expected).sum().abs().square()
+        / (actual.abs().square().sum() * expected.abs().square().sum())
+    )
+    assert fidelity_error <= 1e-5
+    assert batched.local_gate_count == individual.local_gate_count
+    assert len(batched.truncation_records) == len(individual.truncation_records)
+    batched_records = {
+        (record["bond"], record["source"]) for record in batched.truncation_records
+    }
+    individual_records = {
+        (record["bond"], record["source"])
+        for record in individual.truncation_records
+    }
+    assert batched_records == individual_records
 
 
 @pytest.mark.parametrize(
