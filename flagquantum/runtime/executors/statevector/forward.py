@@ -469,10 +469,10 @@ class TorchDistributedStatevectorResult:
         dist.all_reduce(probabilities, op=dist.ReduceOp.SUM, group=group)
         return probabilities
 
-    def marginal_probabilities(self, wires: Sequence[int]) -> torch.Tensor:
+    def marginal_probabilities(self, qubits: Sequence[int]) -> torch.Tensor:
         """Return one joint probability marginal in logical qubit order."""
 
-        normalized = tuple(int(wire) for wire in wires)
+        normalized = tuple(int(qubit) for qubit in qubits)
         if any(not 0 <= wire < self.n_qubits for wire in normalized):
             raise ValueError(
                 f"measurement qubits {normalized!r} are outside a "

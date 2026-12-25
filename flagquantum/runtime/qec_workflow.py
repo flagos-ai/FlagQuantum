@@ -92,12 +92,12 @@ def train_twin_predecoder(
         process_group = context.process_group
         group_backend = (
             str(dist.get_backend(process_group)).strip().lower().split(":", 1)[-1]
-            if dist.is_initialized() and process_group is not None
+            if dist.is_initialized()
             else None
         )
         if (
             not dist.is_initialized()
-            or process_group is None
+            or not context.initialized
             or context.device.type != "cpu"
             or context.backend != "gloo"
             or group_backend != "gloo"

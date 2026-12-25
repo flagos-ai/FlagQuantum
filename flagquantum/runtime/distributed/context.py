@@ -868,19 +868,29 @@ def init_torch_distributed(
         process_group_initialized=dist.is_initialized(),
         platform_identity=platform_identity,
     )
+    initialized = dist.is_initialized()
+    process_group: Any | None = None
+    if initialized:
+        world_group = getattr(dist.group, "WORLD", None)
+        process_group_type = getattr(dist, "ProcessGroup", None)
+        if world_group is not None and (
+            process_group_type is None or isinstance(world_group, process_group_type)
+        ):
+            process_group = world_group
     return TorchDistributedContext(
         rank=rank,
         world_size=world_size,
         local_rank=local_rank,
         backend=resolved_backend,
         device=resolved_device,
-        initialized=dist.is_initialized(),
+        initialized=initialized,
         initialized_by_flagquantum=initialized_by_flagquantum,
         node_rank=node_rank,
         local_world_size=local_world_size,
         node_count=node_count,
         hostname=hostname,
         identity=identity,
+        process_group=process_group,
     )
 
 

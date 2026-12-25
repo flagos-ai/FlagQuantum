@@ -72,13 +72,14 @@ def test_reverse_metadata_encoder_rejects_invalid_dimensions(dimension: object) 
 def test_disjoint_layer_metadata_uses_one_fixed_tensor_collective(monkeypatch):
     calls = 0
 
-    def all_reduce(value, op):
+    def all_reduce(value, op, group=None):
         nonlocal calls
         calls += 1
         assert value.shape == (2, 21)
         assert op == torch.distributed.ReduceOp.SUM
+        assert group is None
 
-    monkeypatch.setattr(torch.distributed, "get_rank", lambda: 0)
+    monkeypatch.setattr(torch.distributed, "get_rank", lambda group=None: 0)
     monkeypatch.setattr(torch.distributed, "all_reduce", all_reduce)
     reference = torch.zeros((), dtype=torch.complex64)
     payloads = {
@@ -118,8 +119,10 @@ def test_layer_metadata_costs_one_host_transfer_per_collective(monkeypatch):
         return original_cpu(self, *args, **kwargs)
 
     monkeypatch.setattr(torch.Tensor, "cpu", counted_cpu)
-    monkeypatch.setattr(torch.distributed, "get_rank", lambda: 0)
-    monkeypatch.setattr(torch.distributed, "all_reduce", lambda value, op: None)
+    monkeypatch.setattr(torch.distributed, "get_rank", lambda group=None: 0)
+    monkeypatch.setattr(
+        torch.distributed, "all_reduce", lambda value, op, group=None: None
+    )
     reference = torch.zeros((), dtype=torch.complex64)
     entries = tuple((index, 0) for index in range(15))
     payloads = {
@@ -386,6 +389,7 @@ def test_layer_halo_prefetch_reports_inter_node_payload_and_wait(monkeypatch):
     state = SimpleNamespace(
         rank=0,
         world_size=2,
+        process_group=None,
         local_tensors={0: tensor},
         owner=lambda wire: wire,
     )
@@ -394,7 +398,7 @@ def test_layer_halo_prefetch_reports_inter_node_payload_and_wait(monkeypatch):
     monkeypatch.setattr(
         torch.distributed,
         "P2POp",
-        lambda operation, value, peer: (operation, value, peer),
+        lambda operation, value, peer, group=None: (operation, value, peer),
     )
     monkeypatch.setattr(
         torch.distributed,

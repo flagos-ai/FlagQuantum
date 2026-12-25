@@ -52,7 +52,7 @@ def surface_study(
             world > 1
             and (
                 not dist.is_initialized()
-                or process_group is None
+                or not context.initialized
                 or dist.get_world_size(process_group) != world
                 or dist.get_rank(process_group) != rank
             )

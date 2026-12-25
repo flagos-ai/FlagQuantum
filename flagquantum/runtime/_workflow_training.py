@@ -126,10 +126,15 @@ def train_shards(
             "Sharded training requires a live multi-rank process group"
         )
     group = context.process_group
-    if group is None or (context.rank, context.world_size, context.backend) != (
-        dist.get_rank(group),
-        dist.get_world_size(group),
-        str(dist.get_backend(group)).strip().lower().split(":", 1)[-1],
+    active_rank = dist.get_rank() if group is None else dist.get_rank(group)
+    active_world_size = (
+        dist.get_world_size() if group is None else dist.get_world_size(group)
+    )
+    active_backend = dist.get_backend() if group is None else dist.get_backend(group)
+    if (context.rank, context.world_size, context.backend) != (
+        active_rank,
+        active_world_size,
+        str(active_backend).strip().lower().split(":", 1)[-1],
     ):
         raise ValidationError("Training context does not match the active group")
     device = context.device

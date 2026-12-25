@@ -10,13 +10,12 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 import torch
-import torch.distributed as dist
 
 from flagquantum.compute.local import resolve_platform_device
 from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.distributed.scope_state import (
-    _collective_enabled,
+    _collective_backend,
     _collective_rank,
     _collective_world_size,
     _group_global_rank,
@@ -180,11 +179,7 @@ class _ShardedForwardSweep:
         )
         self.world_size = _collective_world_size(self.process_group)
         self.rank = _collective_rank(self.process_group)
-        self.backend = (
-            str(dist.get_backend(self.process_group)).strip().lower()
-            if _collective_enabled(self.process_group)
-            else "single_process"
-        )
+        self.backend = _collective_backend(self.process_group) or "single_process"
         if self.world_size > 1 and os.getenv(
             "FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", "1"
         ).strip().lower() in {"0", "false", "off", "no"}:

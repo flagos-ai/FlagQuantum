@@ -81,7 +81,9 @@ def _collective_rank(process_group: Any | None = None) -> int:
     if not _collective_enabled(process_group):
         return int(context.rank) if process_group is None and context is not None else 0
     group = _resolve_process_group(process_group)
-    return int(dist.get_rank(group))
+    if group is None:
+        return int(dist.get_rank())
+    return int(dist.get_rank(group=group))
 
 
 def _collective_world_size(process_group: Any | None = None) -> int:
@@ -96,7 +98,9 @@ def _collective_world_size(process_group: Any | None = None) -> int:
         scoped_world_size = active_world_size()
         return 1 if scoped_world_size is None else scoped_world_size
     group = _resolve_process_group(process_group)
-    return int(dist.get_world_size(group))
+    if group is None:
+        return int(dist.get_world_size())
+    return int(dist.get_world_size(group=group))
 
 
 def _group_global_rank(process_group: Any | None, rank: int) -> int:
@@ -120,7 +124,9 @@ def _collective_backend(process_group: Any | None = None) -> str | None:
     if not _collective_enabled(process_group):
         return None
     group = _resolve_process_group(process_group)
-    return str(dist.get_backend(group)).strip().lower()
+    if group is None:
+        return str(dist.get_backend()).strip().lower()
+    return str(dist.get_backend(group=group)).strip().lower()
 
 
 def _group_global_ranks(process_group: Any | None, ranks: Any) -> tuple[int, ...]:

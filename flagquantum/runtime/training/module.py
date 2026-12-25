@@ -577,21 +577,20 @@ class Module(torch.nn.Module):
         if scope is not None:
             if effective_state_group is None:
                 effective_state_group = active_process_group()
-            actual_world_size = int(scope.world_size)
-            actual_rank = int(scope.rank)
-        elif not dist.is_initialized():
-            actual_world_size = 1
-            actual_rank = 0
-        else:
-            actual_world_size = int(dist.get_world_size())
-            actual_rank = int(dist.get_rank())
 
         if not dist.is_initialized():
             if plan.world_size != 1:
                 raise ExecutionError(
                     "multi-rank parallel plan requires an initialized process group"
                 )
+            actual_world_size = 1
+            actual_rank = 0
         else:
+            actual_world_size = (
+                int(scope.world_size)
+                if scope is not None
+                else int(dist.get_world_size())
+            )
             if actual_world_size != plan.world_size:
                 raise ValidationError(
                     "global process-group size does not match plan.world_size: "
@@ -604,6 +603,7 @@ class Module(torch.nn.Module):
                     f"plan.state_parallel_size: {group_size} != "
                     f"{plan.state_parallel_size}"
                 )
+            actual_rank = int(scope.rank) if scope is not None else int(dist.get_rank())
             if scope is not None and scope.process_group is not None:
                 scope_members = tuple(
                     int(rank)
