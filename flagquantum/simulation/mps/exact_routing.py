@@ -1,4 +1,4 @@
-"""Reuse physical wire positions between untruncated local MPS gates."""
+"""Reuse physical qubit positions between untruncated local MPS gates."""
 
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ def exact_route(
 ) -> ExactRoute | None:
     """Require the worst-case Schmidt rank even after a layout change.
 
-    A cap covering ``2 ** (n // 2)`` cannot bind under any wire permutation.
+    A cap covering ``2 ** (n // 2)`` cannot bind under any qubit permutation.
     Balanced full-rank factorizations may therefore change the tensor gauge
     without changing the represented state or introducing truncation.
     """
