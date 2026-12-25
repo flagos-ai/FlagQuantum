@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeGuard
 
 from flagquantum.core.operators.schema import get_operator_schema
 
@@ -107,7 +107,7 @@ def _detected_qubit_count(op_history: Sequence[Mapping[str, Any]]) -> int:
     return highest + 1 if highest >= 0 else 0
 
 
-def _is_sequence(value: Any) -> bool:
+def _is_sequence(value: Any) -> TypeGuard[Sequence[Any]]:
     return isinstance(value, Sequence) and not isinstance(value, (str, bytes))
 
 
@@ -139,9 +139,7 @@ def _execution_plan_parts(program: Any) -> tuple[int, tuple[Any, ...]] | None:
     for _, layer in ordered_layers:
         layer_instructions = getattr(layer, "instructions", None)
         if not _is_sequence(layer_instructions):
-            raise TypeError(
-                "ExecutionPlan layers must expose an instruction sequence"
-            )
+            raise TypeError("ExecutionPlan layers must expose an instruction sequence")
         instructions.extend(layer_instructions)
     return n_qubits, tuple(instructions)
 
