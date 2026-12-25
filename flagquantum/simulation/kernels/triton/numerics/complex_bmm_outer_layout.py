@@ -404,3 +404,47 @@ def _interleaved_layout_product(
         imag += ar * bi + ai * br
     idx = m[:, None] * (2 * cols) + (start * 2 + tl.arange(0, 2 * tn))[None, :]
     tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))
+
+
+@jit
+def _interleaved_layout_product_pair_fma(
+    a: tl.tensor,
+    b: tl.tensor,
+    out: tl.tensor,
+    cols: tl.tensor,
+    reduction: tl.tensor,
+    left_row_layout: tl.constexpr,
+    left_reduction_layout: tl.constexpr,
+    right_reduction_layout: tl.constexpr,
+    right_column_layout: tl.constexpr,
+    fixed: tl.constexpr,
+    tm: tl.constexpr,
+    tn: tl.constexpr,
+) -> None:
+    """Load interleaved complex64 pairs together and use explicit FP32 FMAs."""
+    pid = tl.program_id(0)
+    m = pid // (cols // tn) * tm + tl.arange(0, tm)
+    start = pid % (cols // tn) * tn
+    n = start + tl.arange(0, tn)
+    m_offsets = _layout_offset(m, left_row_layout)
+    n_offsets = _layout_offset(n, right_column_layout)
+    pair = tl.arange(0, 2)
+    real = tl.zeros((tm, tn), a.dtype.element_ty)
+    imag = tl.zeros((tm, tn), a.dtype.element_ty)
+    for i in tl.range(
+        fixed if fixed else reduction, loop_unroll_factor=fixed if fixed else 1
+    ):
+        left_k = _layout_offset(i, left_reduction_layout)
+        right_k = _layout_offset(i, right_reduction_layout)
+        left_offsets = 2 * (m_offsets + left_k)
+        right_offsets = 2 * (right_k + n_offsets)
+        left_pairs = tl.load(a + left_offsets[:, None] + pair[None, :])
+        right_pairs = tl.load(b + right_offsets[:, None] + pair[None, :])
+        ar, ai = tl.split(left_pairs)
+        br, bi = tl.split(right_pairs)
+        real = tl.fma(ar[:, None], br[None, :], real)
+        real = tl.fma(-ai[:, None], bi[None, :], real)
+        imag = tl.fma(ar[:, None], bi[None, :], imag)
+        imag = tl.fma(ai[:, None], br[None, :], imag)
+    idx = m[:, None] * (2 * cols) + (start * 2 + tl.arange(0, 2 * tn))[None, :]
+    tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))

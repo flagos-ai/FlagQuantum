@@ -21,6 +21,7 @@ from .complex_bmm_guarded import (
 )
 from .complex_bmm_outer_layout import (
     _interleaved_layout_product,
+    _interleaved_layout_product_pair_fma,
     _interleaved_product,
     _layout_offset,
     _narrow_layout_product,
@@ -939,6 +940,22 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     )
 
 
+def _interleaved_layout_product_for_dispatch(
+    dtype: torch.dtype,
+    tile_m: int,
+    tile_n: int,
+    reduction: int,
+) -> Callable[..., object]:
+    """Select the measured direct-layout product for an exact dispatch tile."""
+    if dtype == torch.complex64:
+        if tile_m == 8 and tile_n == 32 and reduction == 8:
+            return _interleaved_layout_product_pair_fma
+        return _interleaved_layout_product
+    if dtype == torch.complex128:
+        return _interleaved_layout_product
+    raise ValueError(f"unsupported interleaved layout dtype: {dtype}")
+
+
 def tn_matmul_layout(
     left: torch.Tensor,
     right: torch.Tensor,
@@ -1069,7 +1086,10 @@ def tn_matmul_layout(
     wide = _wide_complex128_tile(rows, columns, reduction, left.dtype)
     if layout_tile is not None:
         tile_m, tile_n, num_warps = layout_tile
-        _interleaved_layout_product[(rows * columns // (tile_m * tile_n),)](
+        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
+            left.dtype, tile_m, tile_n, reduction
+        )
+        interleaved_layout_product[(rows * columns // (tile_m * tile_n),)](
             torch.view_as_real(left),
             torch.view_as_real(right),
             torch.view_as_real(out),
@@ -1086,7 +1106,10 @@ def tn_matmul_layout(
         )
     elif wide is not None:
         wide_tm, wide_tn, num_warps, num_stages = wide
-        _interleaved_layout_product[(rows * columns // (wide_tm * wide_tn),)](
+        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
+            left.dtype, wide_tm, wide_tn, reduction
+        )
+        interleaved_layout_product[(rows * columns // (wide_tm * wide_tn),)](
             torch.view_as_real(left),
             torch.view_as_real(right),
             torch.view_as_real(out),
@@ -1108,7 +1131,10 @@ def tn_matmul_layout(
             tm, tn, strip_warps = strip_tile
         else:
             strip_warps = 2 if tm * tn >= 1024 else 1
-        _interleaved_layout_product[(rows * columns // (tm * tn),)](
+        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
+            left.dtype, tm, tn, reduction
+        )
+        interleaved_layout_product[(rows * columns // (tm * tn),)](
             torch.view_as_real(left),
             torch.view_as_real(right),
             torch.view_as_real(out),

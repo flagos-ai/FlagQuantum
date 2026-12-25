@@ -975,6 +975,18 @@ def test_direct_layout_pair_avoids_high_rank_materialization(dtype, monkeypatch)
 
     calls = []
     direct = complex_bmm.tn_matmul_layout
+    kernel_calls = {"pair_fma": 0, "legacy": 0}
+    original_pair_fma = complex_bmm._interleaved_layout_product_pair_fma
+    original_legacy = complex_bmm._interleaved_layout_product
+
+    class KernelSpy:
+        def __init__(self, kernel, name):
+            self.kernel = kernel
+            self.name = name
+
+        def __getitem__(self, grid):
+            kernel_calls[self.name] += 1
+            return self.kernel[grid]
 
     def record(*args):
         calls.append(True)
@@ -982,12 +994,96 @@ def test_direct_layout_pair_avoids_high_rank_materialization(dtype, monkeypatch)
 
     monkeypatch.setattr(complex_bmm, "tn_matmul_layout", record)
     monkeypatch.setattr(
+        complex_bmm,
+        "_interleaved_layout_product_pair_fma",
+        KernelSpy(original_pair_fma, "pair_fma"),
+    )
+    monkeypatch.setattr(
+        complex_bmm,
+        "_interleaved_layout_product",
+        KernelSpy(original_legacy, "legacy"),
+    )
+    monkeypatch.setattr(
         execution,
         "_group_axes",
         lambda *args: pytest.fail("materialized a direct-layout operand"),
     )
     actual = execution._pair(left, right, layout)
     assert calls == [True]
+    assert kernel_calls == {"pair_fma": 0, "legacy": 1}
+    assert actual.stride() == expected.stride()
+    tol = 2e-4 if dtype == torch.complex64 else 2e-10
+    torch.testing.assert_close(actual, expected, rtol=tol, atol=tol / 10)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_direct_layout_fp32_pair_fma_used_for_measured_tile(dtype, monkeypatch):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.real_imag import (
+        _canonical_bmm_layout,
+        _canonical_layout_requires_materialization,
+        _group_axes,
+    )
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm
+    from flagquantum.simulation.tensor_network.triton import execution
+
+    labels = iter(string.ascii_letters)
+    row_labels = [next(labels) for _ in range(3)]
+    reduction_labels = [next(labels) for _ in range(3)]
+    column_labels = [next(labels) for _ in range(17)]
+    left_labels = "".join(row_labels + reduction_labels)
+    right_labels = "".join(reduction_labels + column_labels)
+    output_labels = "".join(row_labels + column_labels)
+    equation = f"{left_labels},{right_labels}->{output_labels}"
+    left_shape = (2,) * 6
+    right_shape = (2,) * 20
+
+    generator = torch.Generator(device="cuda").manual_seed(3141)
+    left = torch.randn(left_shape, device="cuda", dtype=dtype, generator=generator)
+    right_storage = torch.randn(
+        right_shape, device="cuda", dtype=dtype, generator=generator
+    )
+    right = right_storage.permute((1, 0, *range(2, len(right_shape))))
+    layout = _canonical_bmm_layout(equation, left, right)
+    assert layout is not None
+    assert _canonical_layout_requires_materialization(left, right, layout)
+
+    left_permutation, right_permutation, (_, rows, columns), shape, order, _ = layout
+    assert (rows, columns) == (8, 2**17)
+    a = _group_axes(left, left_permutation, (1, rows, 8))
+    b = _group_axes(right, right_permutation, (1, 8, columns))
+    expected = torch.bmm(a, b).reshape(shape).permute(order)
+
+    kernel_calls = {"pair_fma": 0, "legacy": 0}
+    original_pair_fma = complex_bmm._interleaved_layout_product_pair_fma
+    original_legacy = complex_bmm._interleaved_layout_product
+
+    class KernelSpy:
+        def __init__(self, kernel, name):
+            self.kernel = kernel
+            self.name = name
+
+        def __getitem__(self, grid):
+            kernel_calls[self.name] += 1
+            return self.kernel[grid]
+
+    monkeypatch.setattr(
+        complex_bmm,
+        "_interleaved_layout_product_pair_fma",
+        KernelSpy(original_pair_fma, "pair_fma"),
+    )
+    monkeypatch.setattr(
+        complex_bmm,
+        "_interleaved_layout_product",
+        KernelSpy(original_legacy, "legacy"),
+    )
+    actual = execution._pair(left, right, layout)
+    assert kernel_calls == (
+        {"pair_fma": 1, "legacy": 0}
+        if dtype == torch.complex64
+        else {"pair_fma": 0, "legacy": 1}
+    )
     assert actual.stride() == expected.stride()
     tol = 2e-4 if dtype == torch.complex64 else 2e-10
     torch.testing.assert_close(actual, expected, rtol=tol, atol=tol / 10)

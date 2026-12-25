@@ -9,6 +9,9 @@ from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
     _four_dot_complex128_tile,
     _guarded_fp16x3_eligible,
     _guarded_fp16x3_scratch_bytes,
+    _interleaved_layout_product,
+    _interleaved_layout_product_for_dispatch,
+    _interleaved_layout_product_pair_fma,
     _launch_guarded_fp16x3_complex64,
     _outer_layout_tile_plan,
     _packed_complex_tile,
@@ -26,6 +29,31 @@ from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.triton, pytest.mark.gpu]
+
+
+def test_interleaved_layout_product_dispatch_is_tile_specific() -> None:
+    assert (
+        _interleaved_layout_product_for_dispatch(torch.complex64, 8, 32, 8)
+        is _interleaved_layout_product_pair_fma
+    )
+    for dtype, tile_m, tile_n, reduction in (
+        (torch.complex64, 4, 64, 4),
+        (torch.complex64, 64, 4, 4),
+        (torch.complex64, 8, 32, 16),
+        (torch.complex128, 8, 32, 8),
+    ):
+        assert (
+            _interleaved_layout_product_for_dispatch(
+                dtype, tile_m, tile_n, reduction
+            )
+            is _interleaved_layout_product
+        )
+    assert (
+        _interleaved_layout_product_for_dispatch(torch.complex128, 8, 64, 8)
+        is _interleaved_layout_product
+    )
+    with pytest.raises(ValueError, match="unsupported interleaved layout dtype"):
+        _interleaved_layout_product_for_dispatch(torch.float32, 8, 32, 8)
 
 
 def test_complex128_layout_tile_uses_measured_fp64_dispatch() -> None:
