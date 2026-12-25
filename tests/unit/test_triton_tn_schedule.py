@@ -444,6 +444,78 @@ def test_packed_stride_layout_matches_grouped_row_major_offsets() -> None:
     assert tn._pack_stride_layout((3,) * 33, (1000,) * 33) is None
 
 
+def test_direct_batch_source_uses_address_table_for_separate_views(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tensors = tuple(
+        torch.complex(
+            torch.full((6,), float(index), dtype=torch.float64),
+            torch.zeros(6, dtype=torch.float64),
+        )
+        .reshape(2, 3)
+        .transpose(0, 1)
+        for index in range(4)
+    )
+    plan = tn._WavefrontPlan((), 0, 0, 0, 0, 0)
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
+
+    source = tn._direct_batch_source(
+        plan,
+        dict(enumerate(tensors)),
+        {},
+        (0, 1, 2, 3),
+        (1, 0),
+        6,
+    )
+
+    assert source is not None
+    assert source.address_table
+    assert source.tensor is tensors[0]
+    assert source.indices.dtype == torch.int64
+    assert source.indices.tolist() == [tensor.data_ptr() for tensor in tensors]
+    assert source.layout == tn._pack_stride_layout((2, 3), (3, 1))
+
+
+def test_direct_batch_source_rejects_mixed_strides_for_address_table() -> None:
+    tensors = (
+        torch.zeros((2, 3), dtype=torch.complex128),
+        torch.zeros((2, 3), dtype=torch.complex128).transpose(0, 1),
+    )
+    plan = tn._WavefrontPlan((), 0, 0, 0, 0, 0)
+
+    assert (
+        tn._direct_batch_source(
+            plan,
+            dict(enumerate(tensors)),
+            {},
+            (0, 1),
+            (0, 1),
+            6,
+        )
+        is None
+    )
+
+
+def test_batch_address_cache_is_bounded_and_reuses_entries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = tn._WavefrontPlan((), 0, 0, 0, 0, 0)
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
+    device = torch.device("cpu")
+
+    tables = [
+        tn._cached_batch_addresses(plan, device, (index,))
+        for index in range(tn._MAX_BATCH_ADDRESS_TABLES)
+    ]
+    assert all(table is not None for table in tables)
+    assert tn._cached_batch_addresses(plan, device, (0,)) is tables[0]
+    assert (
+        tn._cached_batch_addresses(plan, device, (tn._MAX_BATCH_ADDRESS_TABLES,))
+        is None
+    )
+    assert len(plan._address_cache) == tn._MAX_BATCH_ADDRESS_TABLES
+
+
 def test_pair_layout_orders_free_axes_by_physical_stride(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -90,6 +90,8 @@ def _batched_narrow_direct_product(
     right_layout: tl.constexpr,
     left_direct: tl.constexpr,
     right_direct: tl.constexpr,
+    left_address_table: tl.constexpr,
+    right_address_table: tl.constexpr,
     block: tl.constexpr,
     fixed: tl.constexpr,
 ) -> None:
@@ -100,14 +102,28 @@ def _batched_narrow_direct_product(
     local = index - b * output_per_batch
     row = local // cols
     col = local - row * cols
+    left_pointer = lhs
     if left_direct:
-        source = tl.load(left_indices + b, valid, 0).to(tl.int64)
-        left_base = source * left_batch_stride
+        if left_address_table:
+            left_pointer = tl.load(left_indices + b, valid, 0).to(
+                tl.pointer_type(lhs.dtype.element_ty)
+            )
+            left_base = 0
+        else:
+            source = tl.load(left_indices + b, valid, 0).to(tl.int64)
+            left_base = source * left_batch_stride
     else:
         left_base = b.to(tl.int64) * rows * reduction
+    right_pointer = rhs
     if right_direct:
-        source = tl.load(right_indices + b, valid, 0).to(tl.int64)
-        right_base = source * right_batch_stride
+        if right_address_table:
+            right_pointer = tl.load(right_indices + b, valid, 0).to(
+                tl.pointer_type(rhs.dtype.element_ty)
+            )
+            right_base = 0
+        else:
+            source = tl.load(right_indices + b, valid, 0).to(tl.int64)
+            right_base = source * right_batch_stride
     else:
         right_base = b.to(tl.int64) * reduction * cols
     real = tl.zeros((block,), lhs.dtype.element_ty)
@@ -127,10 +143,10 @@ def _batched_narrow_direct_product(
             right_offset = right_base + k * cols + col
         ia = 2 * left_offset
         ib = 2 * right_offset
-        ar = tl.load(lhs + ia, valid, 0.0)
-        ai = tl.load(lhs + ia + 1, valid, 0.0)
-        br = tl.load(rhs + ib, valid, 0.0)
-        bi = tl.load(rhs + ib + 1, valid, 0.0)
+        ar = tl.load(left_pointer + ia, valid, 0.0)
+        ai = tl.load(left_pointer + ia + 1, valid, 0.0)
+        br = tl.load(right_pointer + ib, valid, 0.0)
+        bi = tl.load(right_pointer + ib + 1, valid, 0.0)
         real += ar * br - ai * bi
         imag += ar * bi + ai * br
     tl.store(out + 2 * index, real, valid)
@@ -180,6 +196,8 @@ def launch_batched_narrow_direct_product(
     right_layout: tuple[int, ...],
     left_direct: bool,
     right_direct: bool,
+    left_address_table: bool,
+    right_address_table: bool,
 ) -> None:
     """Launch a batch that reads selected rows from strided source views."""
     outputs = batch * rows * cols
@@ -201,6 +219,8 @@ def launch_batched_narrow_direct_product(
         right_layout,
         left_direct,
         right_direct,
+        left_address_table,
+        right_address_table,
         block=block,
         fixed=fixed,
         num_warps=block // 32,

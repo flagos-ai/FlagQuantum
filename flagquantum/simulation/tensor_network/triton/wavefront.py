@@ -71,6 +71,7 @@ _WAVEFRONT_MAX_LOCAL_ELEMENTS = 64
 _WAVEFRONT_MAX_BATCH_ELEMENTS = 2**28
 _WAVEFRONT_MIN_PEAK_SLACK = 512
 _FUSION_ORDER_LIVE_PEAK_SLACK = 512
+_MAX_BATCH_ADDRESS_TABLES = 64
 
 
 def _gate_pair_configuration(
@@ -90,6 +91,9 @@ class _WavefrontPlan:
     _indices_cache: dict[tuple[torch.device, tuple[int, ...]], torch.Tensor] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+    _address_cache: dict[tuple[torch.device, tuple[int, ...]], torch.Tensor] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
 
 @dataclass(frozen=True)
@@ -98,6 +102,19 @@ class _DirectBatchSource:
     indices: torch.Tensor
     batch_stride: int
     layout: tuple[int, ...]
+    address_table: bool = False
+
+
+def _is_current_stream_capturing(device: torch.device) -> bool:
+    backend = torch.get_device_module(device)
+    check = getattr(backend, "is_current_stream_capturing", None)
+    if check is None:
+        return bool(torch.cuda.is_current_stream_capturing())
+    context = getattr(backend, "device", None)
+    if context is None:
+        return bool(check())
+    with context(device):
+        return bool(check())
 
 
 def _cached_batch_indices(
@@ -110,12 +127,29 @@ def _cached_batch_indices(
     cached = plan._indices_cache.get(key)
     if cached is not None:
         return cached
-    backend = torch.get_device_module(device)
-    with backend.device(device):
-        if bool(backend.is_current_stream_capturing()):
-            return None
+    if _is_current_stream_capturing(device):
+        return None
     table = torch.tensor(indices, dtype=torch.int32, device=device)
     plan._indices_cache[key] = table
+    return table
+
+
+def _cached_batch_addresses(
+    plan: _WavefrontPlan,
+    device: torch.device,
+    addresses: tuple[int, ...],
+) -> torch.Tensor | None:
+    """Return a persistent device pointer table safe to capture in a graph."""
+    key = (device, addresses)
+    cached = plan._address_cache.get(key)
+    if cached is not None:
+        return cached
+    if _is_current_stream_capturing(device):
+        return None
+    if len(plan._address_cache) >= _MAX_BATCH_ADDRESS_TABLES:
+        return None
+    table = torch.tensor(addresses, dtype=torch.int64, device=device)
+    plan._address_cache[key] = table
     return table
 
 
@@ -172,22 +206,41 @@ def _direct_batch_source(
                         return _DirectBatchSource(root, indices, row_elements, layout)
 
     if all(
-        tensor.data_ptr() == first.data_ptr()
-        and tensor.shape == first.shape
-        and tensor.stride() == first.stride()
+        tensor.shape == first.shape and tensor.stride() == first.stride()
         for tensor in tensors
     ):
         view = first.permute(permutation)
         layout = _pack_stride_layout(tuple(view.shape), tuple(view.stride()))
-        if (
-            first.is_contiguous()
-            and first.stride(-1) == 1
-            and view.numel() == expected_elements
-            and layout is not None
-        ):
-            indices = _cached_batch_indices(plan, first.device, (0,) * len(nodes))
-            if indices is not None:
-                return _DirectBatchSource(first, indices, 0, layout)
+        if view.numel() == expected_elements and layout is not None:
+            storage_ptr = first.untyped_storage().data_ptr()
+            same_storage = all(
+                tensor.untyped_storage().data_ptr() == storage_ptr for tensor in tensors
+            )
+            if same_storage:
+                if (
+                    all(tensor.data_ptr() == first.data_ptr() for tensor in tensors)
+                    and first.is_contiguous()
+                    and first.stride(-1) == 1
+                ):
+                    indices = _cached_batch_indices(
+                        plan, first.device, (0,) * len(nodes)
+                    )
+                    if indices is not None:
+                        return _DirectBatchSource(first, indices, 0, layout)
+            else:
+                addresses = _cached_batch_addresses(
+                    plan,
+                    first.device,
+                    tuple(tensor.data_ptr() for tensor in tensors),
+                )
+                if addresses is not None:
+                    return _DirectBatchSource(
+                        first,
+                        addresses,
+                        0,
+                        layout,
+                        address_table=True,
+                    )
     return None
 
 

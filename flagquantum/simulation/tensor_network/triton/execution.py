@@ -66,6 +66,12 @@ from .wavefront import (
     _WaveSingle,
 )
 from .wavefront import (
+    _cached_batch_addresses as _cached_batch_addresses,
+)
+from .wavefront import (
+    _MAX_BATCH_ADDRESS_TABLES as _MAX_BATCH_ADDRESS_TABLES,
+)
+from .wavefront import (
     _gate_pair_configuration as _gate_pair_configuration,
 )
 
@@ -391,6 +397,8 @@ class Schedule:
                         right_layout,
                         left_direct is not None,
                         right_direct is not None,
+                        left_direct is not None and left_direct.address_table,
+                        right_direct is not None and right_direct.address_table,
                     )
                 del left, right, left_direct, right_direct
                 for node in op.left:

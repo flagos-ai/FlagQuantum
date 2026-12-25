@@ -65,6 +65,29 @@ from .complex_bmm_tiles import (
     _wide_complex128_tile,
 )
 
+
+def _load_fp64_gluon_layout_product() -> Callable[..., object] | None:
+    """Load the measured Gluon epilogue only on its verified Triton release."""
+    if triton.__version__ != "3.7.1":
+        return None
+    try:
+        from .complex_bmm_gluon import _fp64_8x64_k8_layout_product
+    except ModuleNotFoundError as exc:
+        if exc.name not in {
+            "triton.experimental",
+            "triton.experimental.gluon",
+            "triton.experimental.gluon.language",
+            "triton.experimental.gluon.language.nvidia",
+            "triton.experimental.gluon.language.nvidia.ampere",
+        }:
+            raise
+        return None
+    return _fp64_8x64_k8_layout_product
+
+
+_FP64_GLUON_LAYOUT_PRODUCT = _load_fp64_gluon_layout_product()
+
+
 if TYPE_CHECKING:
     from .._jit import Kernel, jit
 else:
@@ -955,8 +978,22 @@ def _interleaved_layout_product_for_dispatch(
             return _interleaved_layout_product_pair_fma
         return _interleaved_layout_product
     if dtype == torch.complex128:
+        if (
+            tile_m == 8
+            and tile_n == 64
+            and reduction == 8
+            and _FP64_GLUON_LAYOUT_PRODUCT is not None
+        ):
+            return _FP64_GLUON_LAYOUT_PRODUCT
         return _interleaved_layout_product
     raise ValueError(f"unsupported interleaved layout dtype: {dtype}")
+
+
+def _layout_product_num_warps(product: Callable[..., object], measured: int) -> int:
+    """Return the launch warp count required by the selected layout product."""
+    if product is _FP64_GLUON_LAYOUT_PRODUCT and _FP64_GLUON_LAYOUT_PRODUCT is not None:
+        return 4
+    return measured
 
 
 def tn_matmul_layout(
@@ -1105,7 +1142,7 @@ def tn_matmul_layout(
             reduction,
             tile_m,
             tile_n,
-            num_warps=num_warps,
+            num_warps=_layout_product_num_warps(interleaved_layout_product, num_warps),
         )
     elif wide is not None:
         wide_tm, wide_tn, num_warps, num_stages = wide
@@ -1125,7 +1162,7 @@ def tn_matmul_layout(
             reduction,
             wide_tm,
             wide_tn,
-            num_warps=num_warps,
+            num_warps=_layout_product_num_warps(interleaved_layout_product, num_warps),
             num_stages=num_stages,
         )
     else:
@@ -1150,7 +1187,9 @@ def tn_matmul_layout(
             reduction if reduction <= 8 else 0,
             tm,
             tn,
-            num_warps=strip_warps,
+            num_warps=_layout_product_num_warps(
+                interleaved_layout_product, strip_warps
+            ),
         )
     return out.reshape(output_shape).permute(output_order)
 

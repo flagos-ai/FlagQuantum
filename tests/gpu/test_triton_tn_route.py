@@ -1055,9 +1055,10 @@ def test_direct_layout_fp32_pair_fma_used_for_measured_tile(dtype, monkeypatch):
     b = _group_axes(right, right_permutation, (1, 8, columns))
     expected = torch.bmm(a, b).reshape(shape).permute(order)
 
-    kernel_calls = {"pair_fma": 0, "legacy": 0}
+    kernel_calls = {"pair_fma": 0, "legacy": 0, "fp64_gluon": 0}
     original_pair_fma = complex_bmm._interleaved_layout_product_pair_fma
     original_legacy = complex_bmm._interleaved_layout_product
+    original_fp64_gluon = complex_bmm._FP64_GLUON_LAYOUT_PRODUCT
 
     class KernelSpy:
         def __init__(self, kernel, name):
@@ -1078,12 +1079,20 @@ def test_direct_layout_fp32_pair_fma_used_for_measured_tile(dtype, monkeypatch):
         "_interleaved_layout_product",
         KernelSpy(original_legacy, "legacy"),
     )
+    if original_fp64_gluon is not None:
+        monkeypatch.setattr(
+            complex_bmm,
+            "_FP64_GLUON_LAYOUT_PRODUCT",
+            KernelSpy(original_fp64_gluon, "fp64_gluon"),
+        )
     actual = execution._pair(left, right, layout)
-    assert kernel_calls == (
-        {"pair_fma": 1, "legacy": 0}
-        if dtype == torch.complex64
-        else {"pair_fma": 0, "legacy": 1}
-    )
+    if dtype == torch.complex64:
+        expected_kernel_calls = {"pair_fma": 1, "legacy": 0, "fp64_gluon": 0}
+    elif original_fp64_gluon is not None:
+        expected_kernel_calls = {"pair_fma": 0, "legacy": 0, "fp64_gluon": 1}
+    else:
+        expected_kernel_calls = {"pair_fma": 0, "legacy": 1, "fp64_gluon": 0}
+    assert kernel_calls == expected_kernel_calls
     assert actual.stride() == expected.stride()
     tol = 2e-4 if dtype == torch.complex64 else 2e-10
     torch.testing.assert_close(actual, expected, rtol=tol, atol=tol / 10)
@@ -1684,12 +1693,14 @@ def test_wavefront_batch_reuses_shared_rows_without_stacking(
         baseline = schedule.contract(operands)
     monkeypatch.setattr(tn, "_direct_batch_source", original)
 
-    hits = [0, 0]
+    hits = {"producer": 0, "address_table": 0}
 
     def counted(*args, **kwargs):
         source = original(*args, **kwargs)
-        if source is not None:
-            hits[int(source.batch_stride != 0)] += 1
+        if source is not None and source.address_table:
+            hits["address_table"] += 1
+        elif source is not None and source.batch_stride != 0:
+            hits["producer"] += 1
         return source
 
     monkeypatch.setattr(tn, "_direct_batch_source", counted)
@@ -1697,8 +1708,8 @@ def test_wavefront_batch_reuses_shared_rows_without_stacking(
     with torch.cuda.graph(candidate_graph):
         candidate = schedule.contract(operands)
     monkeypatch.setattr(tn, "_direct_batch_source", original)
-    assert hits[0] > 0
-    assert hits[1] > 0
+    assert hits["address_table"] > 0
+    assert hits["producer"] > 0
 
     for graph in (baseline_graph, candidate_graph):
         graph.replay()
@@ -1710,6 +1721,7 @@ def test_wavefront_batch_reuses_shared_rows_without_stacking(
 
     # A first-ever capture cannot allocate tables and must use the old path.
     schedule.wavefront._indices_cache.clear()
+    schedule.wavefront._address_cache.clear()
     fallback_graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(fallback_graph):
         fallback = schedule.contract(operands)
