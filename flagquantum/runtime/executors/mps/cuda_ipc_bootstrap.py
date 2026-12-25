@@ -41,6 +41,7 @@ from .cuda_ipc_local_exchange import (
     CudaIpcTensorLink,
 )
 from .cuda_ipc_tensor import CudaIpcTensorTransport
+from .errors import add_exception_note
 from .metadata_transport import all_gather_json
 from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
 
@@ -1226,9 +1227,7 @@ def _combine_bootstrap_details(error: str, cleanup: Sequence[str]) -> str:
 
 
 def _add_note(error: BaseException, note: str) -> None:
-    add_note = getattr(error, "add_note", None)
-    if callable(add_note):
-        add_note(note)
+    add_exception_note(error, note)
 
 
 __all__ = (

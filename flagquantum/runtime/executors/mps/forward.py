@@ -39,6 +39,7 @@ from .errors import (
     MPSForwardLifetimeError,
     MPSFullMaterializationError,
     NonlocalMPSCompilationError,
+    add_exception_note,
 )
 from .factorization import (
     FactorizationWorkspacePolicy,
@@ -454,9 +455,7 @@ def _add_transport_cleanup_note(
         "MPS point-to-point transport drain also failed: "
         f"{type(cleanup).__name__}: {cleanup}"
     )
-    add_note = getattr(primary, "add_note", None)
-    if callable(add_note):
-        add_note(note)
+    add_exception_note(primary, note)
 
 
 def gather_mps_for_validation(

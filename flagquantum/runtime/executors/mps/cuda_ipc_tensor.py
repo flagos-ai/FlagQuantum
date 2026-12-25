@@ -19,6 +19,7 @@ from .cuda_ipc_exchange import (
     CudaIpcProtocolError,
     CudaIpcTensorError,
 )
+from .errors import add_exception_note
 
 MAX_TENSOR_RANK = 16
 _UINT32_MAX = (1 << 32) - 1
@@ -683,9 +684,7 @@ class CudaIpcTensorTransport:
                     )
                 except Exception as cleanup:
                     note = f"CUDA IPC stream cleanup also failed: {cleanup}"
-                    add_note = getattr(error, "add_note", None)
-                    if callable(add_note):
-                        add_note(note)
+                    add_exception_note(error, note)
             raise
         else:
             try:
@@ -763,9 +762,7 @@ class CudaIpcTensorTransport:
                     )
                 except Exception as cleanup:
                     note = f"CUDA IPC stream cleanup also failed: {cleanup}"
-                    add_note = getattr(error, "add_note", None)
-                    if callable(add_note):
-                        add_note(note)
+                    add_exception_note(error, note)
             raise
         else:
             try:

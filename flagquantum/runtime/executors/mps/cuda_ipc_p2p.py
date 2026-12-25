@@ -10,6 +10,7 @@ from typing import Protocol
 import torch
 
 from .cuda_ipc_exchange import CudaIpcTensorError
+from .errors import add_exception_note
 from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
 
 CUDA_IPC_TENSOR_PRIMITIVE = "cuda_ipc_tensor"
@@ -171,9 +172,7 @@ class CudaIpcMPSTensorTransport:
                     f"CUDA IPC transport drain failure {index}: "
                     f"{type(error).__name__}: {error}"
                 )
-                add_note = getattr(primary, "add_note", None)
-                if callable(add_note):
-                    add_note(note)
+                add_exception_note(primary, note)
             raise primary
 
     def send(self, tensor: torch.Tensor, *, dst: int) -> None:

@@ -19,6 +19,7 @@ from .cuda_ipc_contract import (
 from .cuda_ipc_exchange import CudaIpcExchangeStats
 from .cuda_ipc_p2p import CudaIpcMPSTensorTransport
 from .cuda_ipc_tensor import CudaIpcTensorExchangeStats
+from .errors import add_exception_note
 from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
 
 
@@ -305,9 +306,7 @@ def _raise_combined(errors: list[Exception], operation: str) -> None:
 
 
 def _add_note(error: BaseException, note: str) -> None:
-    add_note = getattr(error, "add_note", None)
-    if callable(add_note):
-        add_note(note)
+    add_exception_note(error, note)
 
 
 __all__ = (

@@ -6,6 +6,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .errors import add_exception_note
+
 
 @dataclass(frozen=True)
 class CudaIpcExchangeStats:
@@ -136,9 +138,4 @@ def _positive_finite(value: float, name: str) -> float:
 
 def _attach_cleanup_context(error: BaseException, cleanup: BaseException) -> None:
     note = f"CUDA IPC cleanup also failed: {cleanup}"
-    add_note = getattr(error, "add_note", None)
-    if callable(add_note):
-        add_note(note)
-        return
-    existing = getattr(error, "__flagquantum_cuda_ipc_cleanup__", ())
-    setattr(error, "__flagquantum_cuda_ipc_cleanup__", (*existing, note))
+    add_exception_note(error, note)
