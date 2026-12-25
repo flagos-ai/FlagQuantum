@@ -57,20 +57,33 @@ def local_mixed_canonical_residual(
         raise ValueError("MPS canonical residual requires at least one local tensor")
     reference = next(iter(tensors.values()))
     residual = torch.zeros((), dtype=torch.float64, device=reference.device)
+    groups: dict[tuple[bool, tuple[int, ...]], list[torch.Tensor]] = {}
     for wire, tensor in tensors.items():
         if wire == center:
             continue
         for batch_tensor in tensor:
             if wire < center:
                 matrix = batch_tensor.reshape(-1, batch_tensor.shape[-1])
-                gram = matrix.mH @ matrix
+                key = (True, tuple(matrix.shape))
             else:
                 matrix = batch_tensor.reshape(batch_tensor.shape[0], -1)
-                gram = matrix @ matrix.mH
-            eye = torch.eye(gram.shape[0], dtype=gram.dtype, device=gram.device)
-            residual = torch.maximum(
-                residual, torch.max(torch.abs(gram - eye)).double()
+                key = (False, tuple(matrix.shape))
+            groups.setdefault(key, []).append(matrix)
+    for (left_canonical, _shape), matrices in groups.items():
+        if len(matrices) == 1:
+            matrix = matrices[0]
+            gram = matrix.mH @ matrix if left_canonical else matrix @ matrix.mH
+        else:
+            stacked = torch.stack(matrices)
+            gram = (
+                torch.bmm(stacked.mH, stacked)
+                if left_canonical
+                else torch.bmm(stacked, stacked.mH)
             )
+        eye = torch.eye(gram.shape[-1], dtype=gram.dtype, device=gram.device).expand_as(
+            gram
+        )
+        residual = torch.maximum(residual, torch.max(torch.abs(gram - eye)).double())
     return residual
 
 

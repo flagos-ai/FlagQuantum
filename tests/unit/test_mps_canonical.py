@@ -89,3 +89,78 @@ def test_canonical_residual_and_center_norms_are_local_numerics():
     torch.testing.assert_close(
         mps_center_norms(center), torch.tensor([1.0, 4.0], dtype=torch.float64)
     )
+
+
+def _reference_local_mixed_canonical_residual(
+    tensors: dict[int, torch.Tensor],
+    center: int,
+) -> torch.Tensor:
+    reference = next(iter(tensors.values()))
+    residual = torch.zeros((), dtype=torch.float64, device=reference.device)
+    for wire, tensor in tensors.items():
+        if wire == center:
+            continue
+        for batch_tensor in tensor:
+            if wire < center:
+                matrix = batch_tensor.reshape(-1, batch_tensor.shape[-1])
+                gram = matrix.mH @ matrix
+            else:
+                matrix = batch_tensor.reshape(batch_tensor.shape[0], -1)
+                gram = matrix @ matrix.mH
+            eye = torch.eye(gram.shape[0], dtype=gram.dtype, device=gram.device)
+            residual = torch.maximum(
+                residual, torch.max(torch.abs(gram - eye)).double()
+            )
+    return residual
+
+
+def _embedded_orthonormal_site(
+    rows: int,
+    columns: int,
+    batch_size: int,
+    *,
+    left_canonical: bool,
+) -> torch.Tensor:
+    matrices = torch.zeros((batch_size, rows, columns), dtype=torch.complex128)
+    diagonal = torch.arange(min(rows, columns))
+    matrices[:, diagonal, diagonal] = 1
+    if left_canonical:
+        return matrices.reshape(batch_size, rows // 2, 2, columns)
+    return matrices.reshape(batch_size, rows, 2, columns // 2)
+
+
+def test_local_mixed_canonical_residual_groups_matching_shapes():
+    left_small = _embedded_orthonormal_site(4, 2, 2, left_canonical=True)
+    left_small[1, 0, 0, 0] += 2e-4
+    left_large = _embedded_orthonormal_site(8, 4, 3, left_canonical=True)
+    right_small = _embedded_orthonormal_site(2, 4, 2, left_canonical=False)
+    right_large = _embedded_orthonormal_site(3, 6, 2, left_canonical=False)
+    right_small[1, 0, 0, 0] -= 3e-4
+    center = torch.full((2, 2, 2, 2), float("nan"), dtype=torch.complex128)
+    tensors = {
+        0: left_small,
+        1: left_large,
+        2: center,
+        3: right_small,
+        4: right_large,
+    }
+
+    actual = local_mixed_canonical_residual(tensors, center=2)
+    expected = _reference_local_mixed_canonical_residual(tensors, center=2)
+
+    torch.testing.assert_close(actual, expected, rtol=0, atol=1e-12)
+    assert torch.isfinite(actual)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_local_mixed_canonical_residual_preserves_nonfinite_propagation(value):
+    left = _embedded_orthonormal_site(4, 2, 2, left_canonical=True)
+    left[1, 0, 0, 0] = value
+    right = _embedded_orthonormal_site(2, 4, 2, left_canonical=False)
+    tensors = {0: left, 2: right}
+
+    actual = local_mixed_canonical_residual(tensors, center=1)
+    expected = _reference_local_mixed_canonical_residual(tensors, center=1)
+
+    torch.testing.assert_close(actual, expected, equal_nan=True)
+    assert not torch.isfinite(actual)
