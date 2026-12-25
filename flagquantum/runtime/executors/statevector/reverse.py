@@ -102,7 +102,9 @@ def _parameter_layout(
         for name, value in instruction.params.items():
             if not isinstance(value, torch.Tensor):
                 continue
-            _, forward_tangent = torch.autograd.forward_ad.unpack_dual(value)
+            _, forward_tangent = torch.autograd.forward_ad.unpack_dual(  # type: ignore[no-untyped-call]
+                value
+            )
             if not value.requires_grad and forward_tangent is None:
                 continue
             identity_value = value
@@ -787,7 +789,7 @@ def execute_torch_distributed_statevector_reverse(
         )
     parameters, slots, occurrences = _parameter_layout(execution_ir)
     has_forward_dual = any(
-        torch.autograd.forward_ad.unpack_dual(parameter)[1] is not None
+        torch.autograd.forward_ad.unpack_dual(parameter)[1] is not None  # type: ignore[no-untyped-call]
         for parameter in parameters
     )
     # Detached snapshots cannot be built inside a functorch transform because

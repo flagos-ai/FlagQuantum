@@ -283,6 +283,7 @@ def test_explicit_dual_tensors_track_parameters_and_initial_states(
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires a CUDA device")
 def test_cuda_triton_forward_ad_selects_gate_paths(monkeypatch) -> None:
     from flagquantum.simulation.kernels.triton.statevector import gates
@@ -361,9 +362,7 @@ def test_cuda_triton_forward_ad_selects_gate_paths(monkeypatch) -> None:
     )
     torch.testing.assert_close(
         batched_tangent,
-        gates._functional_single_qubit_matrix(
-            batched_state, batched_direction, 2, 5
-        ),
+        gates._functional_single_qubit_matrix(batched_state, batched_direction, 2, 5),
         rtol=2e-5,
         atol=2e-6,
     )
@@ -478,6 +477,7 @@ def test_cuda_triton_forward_ad_selects_gate_paths(monkeypatch) -> None:
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires a CUDA device")
 def test_cuda_triton_forward_tangent_is_reverse_differentiable(monkeypatch) -> None:
     from flagquantum.simulation.kernels.triton.statevector import gates
@@ -523,6 +523,7 @@ def test_cuda_triton_forward_tangent_is_reverse_differentiable(monkeypatch) -> N
 
 
 @pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires a CUDA device")
 def test_cuda_native_forward_direction_is_reverse_differentiable() -> None:
     from flagquantum.simulation.kernels.triton.statevector import gates
