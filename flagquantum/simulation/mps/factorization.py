@@ -83,6 +83,7 @@ _SVD_FALLBACK_STATS = {
 _GRAM_EIGH_STATS = {
     "selected": 0,
     "selected_fp64": 0,
+    "fp64_retries": 0,
     "fallbacks": 0,
     "ineligible_requests": 0,
     "nonfinite_outputs": 0,
@@ -228,6 +229,15 @@ def _all_tensors_finite(values: tuple[torch.Tensor, ...]) -> bool:
     return bool(finite)
 
 
+def _is_linalg_error(error: RuntimeError) -> bool:
+    error_type: object = getattr(torch.linalg, "LinAlgError", None)
+    return (
+        isinstance(error_type, type)
+        and issubclass(error_type, RuntimeError)
+        and isinstance(error, error_type)
+    )
+
+
 def _auto_cuda_factorization_driver(matrix: torch.Tensor) -> str:
     rows = int(matrix.shape[-2])
     columns = int(matrix.shape[-1])
@@ -327,13 +337,41 @@ def _gram_eigh_projected_svd(
 
     if rows <= columns:
         gram = torch.matmul(work, work.conj().transpose(-2, -1))
-        eigenvalues, vectors = torch.linalg.eigh(gram)
+        try:
+            eigenvalues, vectors = torch.linalg.eigh(gram)
+        except RuntimeError as error:
+            if (
+                not use_fp64
+                and output_dtype in (torch.complex64, torch.float32)
+                and _is_linalg_error(error)
+            ):
+                _GRAM_EIGH_STATS["fp64_retries"] += 1
+                return _gram_eigh_projected_svd(
+                    matrix,
+                    use_fp64=True,
+                    rank_limit=rank_limit,
+                )
+            raise
         eigenvalues = torch.flip(eigenvalues, dims=(-1,)).real
         left = torch.flip(vectors, dims=(-1,))[..., :factor_rank]
         singular = torch.sqrt(torch.clamp(eigenvalues, min=0.0))
     else:
         gram = torch.matmul(work.conj().transpose(-2, -1), work)
-        eigenvalues, vectors = torch.linalg.eigh(gram)
+        try:
+            eigenvalues, vectors = torch.linalg.eigh(gram)
+        except RuntimeError as error:
+            if (
+                not use_fp64
+                and output_dtype in (torch.complex64, torch.float32)
+                and _is_linalg_error(error)
+            ):
+                _GRAM_EIGH_STATS["fp64_retries"] += 1
+                return _gram_eigh_projected_svd(
+                    matrix,
+                    use_fp64=True,
+                    rank_limit=rank_limit,
+                )
+            raise
         eigenvalues = torch.flip(eigenvalues, dims=(-1,)).real
         singular = torch.sqrt(torch.clamp(eigenvalues, min=0.0))
         retained_vectors = torch.flip(vectors, dims=(-1,))[

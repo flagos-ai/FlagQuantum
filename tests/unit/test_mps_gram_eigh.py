@@ -141,6 +141,7 @@ def test_projected_split_uses_gram_path_and_reports_driver(
     assert mps_factorization.mps_gram_eigh_stats() == {
         "selected": 1,
         "selected_fp64": int(driver == "gram_eigh_fp64"),
+        "fp64_retries": 0,
         "fallbacks": 0,
         "ineligible_requests": 0,
         "nonfinite_outputs": 0,
@@ -232,7 +233,53 @@ def test_gram_failure_falls_back_to_gesvd_and_updates_counters(
     assert mps_factorization.mps_gram_eigh_stats() == {
         "selected": 0,
         "selected_fp64": 0,
+        "fp64_retries": 0,
         "fallbacks": 1,
+        "ineligible_requests": 0,
+        "nonfinite_outputs": 0,
+    }
+
+
+def test_gram_fp32_convergence_failure_retries_in_fp64_without_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    matrix = torch.randn(
+        2,
+        8,
+        8,
+        generator=torch.Generator().manual_seed(117),
+        dtype=torch.complex64,
+    )
+    original_eigh = torch.linalg.eigh
+    calls = []
+
+    def convergence_failing_eigh(gram):
+        calls.append(gram.dtype)
+        if gram.dtype == torch.complex64:
+            raise torch.linalg.LinAlgError(
+                "synthetic FP32 convergence failure"
+            )
+        return original_eigh(gram)
+
+    monkeypatch.setattr(torch.linalg, "eigh", convergence_failing_eigh)
+    mps_factorization.reset_mps_gram_eigh_stats()
+
+    left, singular, right = _gram_eigh_projected_svd(
+        matrix,
+        use_fp64=False,
+        rank_limit=4,
+    )
+
+    assert calls == [torch.complex64, torch.complex128]
+    assert left.dtype == matrix.dtype
+    assert singular.dtype == torch.float32
+    assert right.dtype == matrix.dtype
+    torch.testing.assert_close(right, left.mH @ matrix)
+    assert mps_factorization.mps_gram_eigh_stats() == {
+        "selected": 0,
+        "selected_fp64": 0,
+        "fp64_retries": 1,
+        "fallbacks": 0,
         "ineligible_requests": 0,
         "nonfinite_outputs": 0,
     }

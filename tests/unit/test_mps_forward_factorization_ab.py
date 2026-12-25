@@ -69,6 +69,7 @@ def _measured_record(
                 "selected_fp64": (
                     7 if driver == "gram_eigh_fp64" else 0
                 ),
+                "fp64_retries": 0,
                 "fallbacks": 0,
                 "ineligible_requests": 0,
                 "nonfinite_outputs": 0,
