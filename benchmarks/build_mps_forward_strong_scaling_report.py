@@ -185,9 +185,15 @@ def build_report(
 
     if 1 not in artifacts_by_world:
         raise ValueError("a world_size=1 artifact is required as the scaling baseline")
-    transport_mode = _uniform(
-        [str(artifact["transport_mode"]) for artifact in artifacts_by_world.values()],
-        label="transport mode",
+    transport_modes_by_world = {
+        world: str(artifacts_by_world[world]["transport_mode"])
+        for world in sorted(artifacts_by_world)
+    }
+    unique_transport_modes = set(transport_modes_by_world.values())
+    transport_mode = (
+        next(iter(unique_transport_modes))
+        if len(unique_transport_modes) == 1
+        else "mixed"
     )
 
     ordered_world_sizes = sorted(artifacts_by_world)
@@ -321,6 +327,7 @@ def build_report(
         "release_gate_allowed": False,
         "distribution_semantics": "sharded_across_ranks",
         "transport_mode": transport_mode,
+        "transport_modes_by_world": transport_modes_by_world,
         "manifest": {
             "path": str(manifest_path),
             "schema_version": manifest["schema_version"],

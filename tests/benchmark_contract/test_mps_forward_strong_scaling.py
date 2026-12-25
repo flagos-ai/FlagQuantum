@@ -1570,6 +1570,39 @@ def test_report_aggregates_measured_worlds_and_keeps_release_blockers(tmp_path: 
     assert [item["world_size"] for item in report_payload["input_artifacts"]] == [1, 2]
 
 
+def test_report_records_transport_mode_per_world(tmp_path: Path):
+    manifest = _manifest()
+    world_1 = _synthetic_artifact(
+        manifest,
+        world_size=1,
+        transport_mode="nccl",
+    )
+    world_8 = _synthetic_artifact(
+        manifest,
+        world_size=8,
+        transport_mode="cuda-ipc",
+    )
+    paths = [
+        _write_artifact(tmp_path, "world_1.json", world_1),
+        _write_artifact(tmp_path, "world_8.json", world_8),
+    ]
+
+    report_payload = report.build_report(
+        manifest_path=MANIFEST_PATH,
+        artifact_paths=paths,
+        source_commit=SOURCE_COMMIT,
+    )
+
+    assert report_payload["transport_mode"] == "mixed"
+    assert report_payload["transport_modes_by_world"] == {
+        "1": "nccl",
+        "8": "cuda-ipc",
+    }
+    assert [
+        row["transport_mode"] for row in report_payload["world_results"]
+    ] == ["nccl", "cuda-ipc"]
+
+
 def test_report_marks_below_target_strong_scaling_as_failed(tmp_path: Path):
     manifest = _manifest()
     world_1 = _synthetic_artifact(manifest, world_size=1, iteration_seconds=0.2)
