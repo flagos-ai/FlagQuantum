@@ -204,6 +204,36 @@ and SWAP order. It can change the approximate state and discarded weights.
 SVD can cost more than QR. The option does not change remote gate routing
 or guarantee a smaller error against untruncated evolution.
 
+## Local exact routing
+
+Set `FQ_MPS_EXACT_ROUTE=1` to reuse a physical site order across remote
+one- and two-site gates. With `FQ_MPS_AUTO=1`, `auto` enables the same path
+for 8 to 12 complex64 sites on an A800. Set `FQ_MPS_EXACT_ROUTE=0` to disable
+it explicitly.
+
+The route requires a finite bond cap covering every possible cut, namely
+`2 ** floor(n / 2)`, zero cutoff, one complex64 sample, disabled gradients,
+rank-one starting bonds, and an uncaptured CUDA stream. It preserves the
+configured SWAP operator and verifies the retained matrix on every call.
+Full-rank balanced SVD splits are compatible because they change the tensor
+gauge without changing the state or discarding weight.
+
+Instructions before the first remote two-site gate remain on the ordinary
+path. The routed suffix accepts registered unitary one- and two-site gates
+with static parameters, native gates such as CX and CZ, and strided dense
+matrices. It rejects channels, metadata-bearing instructions, dynamic
+compiled parameter slots, and gates on more than two sites, then continues
+on the ordinary path. The planner includes the final restoration in its cost
+comparison and engages only when it removes enough routing swaps to cover
+its overhead. Logical wire order is restored before the state returns.
+
+`local_swap_count` counts every physical adjacent SWAP application, including
+routed moves and final restoration. `saved_routing_swaps` reports the net
+reduction relative to the same suffix on the ordinary path. Their sum equals
+the ordinary suffix swap count, so route evidence cannot hide restoration.
+Run `tests/unit/test_mps_exact_routing.py` for the dense-reference parity,
+restoration, policy, and fail-closed guards.
+
 ### Double-precision SVD streams
 
 For local CUDA forwards under `torch.no_grad()`, set
