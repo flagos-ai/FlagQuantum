@@ -68,8 +68,8 @@ repository = "quantumlib/Cirq"
 # the walk now asks about seven records rather than four and about the same five
 # revisions; the paragraph on citations at the end of this comment explains why.
 #
-# The table below declares eighty-five distinct revisions -- sixty-three
-# `unreferenced_object`, eighteen `producing_host_history` and four
+# The table below declares eighty-six distinct revisions -- sixty-three
+# `unreferenced_object`, nineteen `producing_host_history` and four
 # `external_dependency` -- and they are exactly the revisions no ref of this repository
 # reaches, so this half of the question is countable from the file itself. Sixty-three
 # is the count the measurement described in the method paragraph produces for the
@@ -349,7 +349,7 @@ repository = "quantumlib/Cirq"
 # and any reader with repository access can repeat it, which is what the fetch method
 # could not promise.
 #
-# `producing_host_history` (eighteen revisions) means the run happened in a history
+# `producing_host_history` (nineteen revisions) means the run happened in a history
 # this repository does not contain. Seventeen are commits of
 # `FlagQuantum/FlagQuantum`, whose history was re-created from a product baseline on
 # 2026-07-27 rather than cloned from this one and which has been a separate line of
@@ -369,6 +369,14 @@ repository = "quantumlib/Cirq"
 # link from payload to source is a `runner_sha256` read back inside the container.
 # That digest is then the whole of the evidence tying the measurement to the code,
 # and it is checkable only against a revision a reader cannot obtain.
+#
+# The nineteenth, `e07a642de9e10fc948c4c131210a243ec13b7c01`, is the
+# `org.opencontainers.image.revision` label of the frozen
+# `flagquantum/sc27-pennylane:frozen-e07a642` image from which the 2026-12-25
+# CUDA-Q 0.17.0 capture on `jp-a800-171` was snapshotted. This repository does not
+# hold the revision, and `flagos-ai/FlagQuantum` and `FlagQuantum/FlagQuantum` both
+# refuse to serve the object by name, so the revision is recorded with the
+# producing host's history rather than pointed at another commit.
 #
 # `external_dependency` (four revisions) means the revision is a commit of code this
 # repository does not vendor, and `repository` names where a reader obtains it. Each
@@ -728,30 +736,6 @@ origin = "producing_host_history"
 
 
 [[artifact]]
-path = "artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md"
-
-[[artifact.revision]]
-value = "6cfc4c3708227a4bb2c6e35c9f71e502239a2e63"
-origin = "producing_host_history"
-
-
-[[artifact]]
-path = "artifacts/benchmarks/comparison/cudaq_backend_compare_a800_20260930.json"
-
-[[artifact.revision]]
-value = "6cfc4c3708227a4bb2c6e35c9f71e502239a2e63"
-origin = "producing_host_history"
-
-
-[[artifact]]
-path = "artifacts/benchmarks/comparison/cudaq_gradient_capability_a800_20260930.json"
-
-[[artifact.revision]]
-value = "6cfc4c3708227a4bb2c6e35c9f71e502239a2e63"
-origin = "producing_host_history"
-
-
-[[artifact]]
 path = "artifacts/benchmarks/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md"
 
 [[artifact.revision]]
@@ -769,6 +753,33 @@ path = "artifacts/benchmarks/comparison/flagquantum_qiskit_aer_cpu_arm64_2026092
 [[artifact.revision]]
 value = "4d976abe5c415414846c857616ffce6cbadeeefc"
 origin = "unreferenced_object"
+
+
+# The 2026-12-25 CUDA-Q 0.17.0 capture on jp-a800-171 ran inside a snapshot of
+# the frozen SC27 PennyLane image whose org.opencontainers.image.revision label
+# names this revision.
+[[artifact]]
+path = "artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20261225.md"
+
+[[artifact.revision]]
+value = "e07a642de9e10fc948c4c131210a243ec13b7c01"
+origin = "producing_host_history"
+
+
+[[artifact]]
+path = "artifacts/benchmarks/comparison/cudaq_backend_compare_a800_20261225.json"
+
+[[artifact.revision]]
+value = "e07a642de9e10fc948c4c131210a243ec13b7c01"
+origin = "producing_host_history"
+
+
+[[artifact]]
+path = "artifacts/benchmarks/comparison/cudaq_gradient_capability_a800_20261225.json"
+
+[[artifact.revision]]
+value = "e07a642de9e10fc948c4c131210a243ec13b7c01"
+origin = "producing_host_history"
 
 
 [[artifact]]
