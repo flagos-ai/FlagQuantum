@@ -12,7 +12,10 @@ import torch.distributed as dist
 from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 
-from ....simulation.mps.compiled_layers import apply_compiled_mps_two_site_bucket
+from ....simulation.mps.compiled_layers import (
+    apply_compiled_mps_two_site_bucket,
+    apply_mps_one_site_bucket,
+)
 from ....simulation.mps.models import MPSConfig
 from ....simulation.mps.rank_local import (
     apply_rank_local_mps_instruction as _apply_rank_local_instruction,
@@ -64,6 +67,62 @@ from .state import (
 )
 
 _prepare_compiled_layer = prepare_compiled_mps_layer
+
+
+def _rank_local_one_site_batches(
+    instructions: tuple[Any, ...],
+    ownership: tuple[tuple[int, ...], ...],
+    schedule: MPSForwardInstructionSchedule,
+    rank: int,
+) -> dict[int, tuple[int, ...]]:
+    """Pack disjoint, same-wave, same-rank one-site gates into batches.
+
+    Metadata-bearing operations and channels are execution barriers. Within a
+    barrier-delimited dependency-wave segment, greedy wire-disjoint packing
+    keeps every site's gate order intact while exposing independent sites to
+    one batched contraction.
+    """
+
+    if len(schedule.instruction_waves) != len(instructions):
+        return {}
+    owner_by_wire = {
+        int(wire): owner
+        for owner, owned_wires in enumerate(ownership)
+        for wire in owned_wires
+    }
+    by_segment_wave: dict[tuple[int, int], list[int]] = {}
+    segment = 0
+    for index in schedule.instruction_order:
+        instruction = instructions[index]
+        if instruction.metadata:
+            # Channels and metadata-bearing custom operations keep their
+            # scheduling role and are never reordered across by this packing.
+            segment += 1
+            continue
+        wires = tuple(int(wire) for wire in instruction.wires)
+        if len(wires) != 1 or owner_by_wire.get(wires[0]) != rank:
+            continue
+        wave = int(schedule.instruction_waves[index])
+        by_segment_wave.setdefault((segment, wave), []).append(index)
+
+    batches: dict[int, tuple[int, ...]] = {}
+    for key in sorted(by_segment_wave):
+        packed: list[list[int]] = []
+        used_wires: list[set[int]] = []
+        for index in by_segment_wave[key]:
+            wire_set = {int(instructions[index].wires[0])}
+            for position, occupied in enumerate(used_wires):
+                if occupied.isdisjoint(wire_set):
+                    packed[position].append(index)
+                    occupied.update(wire_set)
+                    break
+            else:
+                packed.append([index])
+                used_wires.append(wire_set)
+        for group in packed:
+            if len(group) > 1:
+                batches[group[0]] = tuple(group)
+    return batches
 
 
 def _rank_local_two_site_batches(
@@ -432,6 +491,22 @@ def execute_torch_distributed_mps_forward(
             and factorization_workspace_policy.memory_budget_bytes is None
             else {}
         )
+        local_one_site_batches = (
+            _rank_local_one_site_batches(
+                ir.instructions,
+                ownership,
+                instruction_schedule,
+                rank,
+            )
+            if not compile_site_kernels
+            and not plan_rebalances
+            and rebalance_threshold == float("inf")
+            and factorization_workspace_policy.memory_budget_bytes is None
+            else {}
+        )
+        batched_one_site_members = {
+            member for group in local_one_site_batches.values() for member in group[1:]
+        }
         batched_two_site_members = {
             member for group in local_two_site_batches.values() for member in group[1:]
         }
@@ -497,9 +572,40 @@ def execute_torch_distributed_mps_forward(
         split_info: Mapping[str, Any] | None
         two_site_gate_index = 0
         for instruction_index in instruction_schedule.instruction_order:
+            if instruction_index in batched_one_site_members:
+                continue
             if instruction_index in batched_two_site_members:
                 continue
             if instruction_index in batched_boundary_members:
+                continue
+            one_site_batch_indices = local_one_site_batches.get(instruction_index)
+            if one_site_batch_indices is not None:
+                batch_by_shape: dict[
+                    tuple[tuple[int, ...], torch.dtype, torch.device], list[int]
+                ] = {}
+                for member in one_site_batch_indices:
+                    wire = int(ir.instructions[member].wires[0])
+                    tensor = state.local_tensors[wire]
+                    key = (tuple(tensor.shape), tensor.dtype, tensor.device)
+                    batch_by_shape.setdefault(key, []).append(member)
+                outputs_by_index: dict[int, torch.Tensor] = {}
+                for members in batch_by_shape.values():
+                    outputs = apply_mps_one_site_bucket(
+                        tuple(ir.instructions[member] for member in members),
+                        tuple(
+                            state.local_tensors[int(ir.instructions[member].wires[0])]
+                            for member in members
+                        ),
+                        bsz=bsz,
+                        device=resolved_device,
+                        dtype=resolved_dtype,
+                        compile_ry=False,
+                    )
+                    outputs_by_index.update(zip(members, outputs, strict=True))
+                for member in one_site_batch_indices:
+                    wire = int(ir.instructions[member].wires[0])
+                    state.local_tensors[wire] = outputs_by_index[member]
+                local_count += len(one_site_batch_indices)
                 continue
             batch_indices = local_two_site_batches.get(instruction_index)
             if batch_indices is not None:

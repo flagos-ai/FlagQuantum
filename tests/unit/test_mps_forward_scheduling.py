@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 import torch
 
@@ -208,6 +210,82 @@ def test_rank_local_batches_respect_waves_ownership_and_disjoint_wires() -> None
     assert batches == {0: (0, 2)}
 
 
+def test_rank_local_one_site_batches_respect_waves_ownership_and_barriers() -> None:
+    instructions = (
+        Instruction("x", (0,)),
+        Instruction("h", (1,)),
+        Instruction("x", (2,)),
+        Instruction("h", (3,)),
+        Instruction(
+            "x",
+            (0,),
+            metadata={"is_channel": True},
+        ),
+        Instruction("x", (4,)),
+        Instruction("x", (0,)),
+        Instruction("h", (1,)),
+        Instruction(
+            "x",
+            (2,),
+            metadata={"opaque": True},
+        ),
+        Instruction("x", (2,)),
+        Instruction("h", (3,)),
+        Instruction("x", (0,)),
+    )
+    schedule = MPSForwardInstructionSchedule(
+        instruction_order=tuple(range(len(instructions))),
+        wave_count=1,
+        reordered_instruction_count=0,
+        instruction_waves=(0,) * len(instructions),
+    )
+
+    batches = forward._rank_local_one_site_batches(
+        instructions,
+        ownership=((0, 1, 2, 3), (4, 5)),
+        schedule=schedule,
+        rank=0,
+    )
+
+    # Each group contains only same-rank, same-wave, disjoint-wire gates and
+    # keeps their scheduled order. Channels and metadata-bearing operations
+    # split the packing segments, while cross-rank gates never enter a batch.
+    assert batches == {
+        0: (0, 1, 2, 3),
+        6: (6, 7),
+        9: (9, 10, 11),
+    }
+    for group in batches.values():
+        assert len({int(instructions[index].wires[0]) for index in group}) == len(group)
+        assert list(group) == sorted(group)
+        for index in group:
+            assert instructions[index].wires[0] < 4
+            assert not instructions[index].metadata
+
+
+def test_rank_local_one_site_batches_are_disabled_without_dependency_waves() -> None:
+    instructions = (
+        Instruction("x", (0,)),
+        Instruction("h", (1,)),
+    )
+    schedule = MPSForwardInstructionSchedule(
+        instruction_order=(0, 1),
+        wave_count=2,
+        reordered_instruction_count=0,
+        policy="compiled_layer_order",
+    )
+
+    assert (
+        forward._rank_local_one_site_batches(
+            instructions,
+            ownership=((0, 1),),
+            schedule=schedule,
+            rank=0,
+        )
+        == {}
+    )
+
+
 def test_rank_local_batches_are_disabled_without_dependency_waves() -> None:
     instructions = (
         Instruction("rzz", (0, 1), params={"theta": 0.1}),
@@ -258,20 +336,46 @@ def _dense_state_from_result(
     return dense.squeeze(-1)
 
 
+@pytest.mark.parametrize("one_site_name", ["ry", "prebuilt"])
 @pytest.mark.parametrize("max_bond", [None, 2])
 def test_batched_rank_local_execution_matches_individual_path(
     monkeypatch: pytest.MonkeyPatch,
     max_bond: int | None,
+    one_site_name: str,
 ) -> None:
     _configure_single_rank_forward(monkeypatch)
     circuit = fq.Circuit(6, dtype=torch.complex128)
     for layer in range(2):
         for wire in range(6):
-            circuit.ry(wire, 0.17 + 0.03 * wire + 0.01 * layer)
+            theta = 0.17 + 0.03 * wire + 0.01 * layer
+            if one_site_name == "ry":
+                circuit.ry(wire, theta)
+            else:
+                cosine, sine = math.cos(theta), math.sin(theta)
+                phase = 0.07 * wire - 0.05 * layer
+                rotation = torch.tensor(
+                    [
+                        [cosine, -1j * sine],
+                        [-1j * sine, cosine],
+                    ],
+                    dtype=torch.complex128,
+                )
+                unitary = rotation @ torch.diag(
+                    torch.exp(
+                        1j * torch.tensor([phase, -phase], dtype=torch.complex128)
+                    )
+                )
+                circuit.any(wire, matrix=unitary, name="prebuilt")
         for wire in range(5):
             circuit.rzz(wire, wire + 1, 0.11 + 0.02 * wire + 0.013 * layer)
 
-    original = forward._rank_local_two_site_batches
+    original_one_site_batches = forward._rank_local_one_site_batches
+    original_two_site_batches = forward._rank_local_two_site_batches
+    monkeypatch.setattr(
+        forward,
+        "_rank_local_one_site_batches",
+        lambda *args, **kwargs: {},
+    )
     monkeypatch.setattr(
         forward,
         "_rank_local_two_site_batches",
@@ -283,18 +387,36 @@ def test_batched_rank_local_execution_matches_individual_path(
         dtype=torch.complex128,
         max_bond=max_bond,
     )
-    batch_calls = 0
+    one_site_batch_calls = 0
+    two_site_batch_calls = 0
 
-    def count_bucket(*args, **kwargs):
-        nonlocal batch_calls
-        batch_calls += 1
+    def count_one_site_bucket(*args, **kwargs):
+        nonlocal one_site_batch_calls
+        one_site_batch_calls += 1
+        assert kwargs["compile_ry"] is False
+        return original_one_site_bucket(*args, **kwargs)
+
+    def count_two_site_bucket(*args, **kwargs):
+        nonlocal two_site_batch_calls
+        two_site_batch_calls += 1
         assert kwargs["compiled"] is False
         assert kwargs["isolate_factorizations"] is False
-        return original_bucket(*args, **kwargs)
+        return original_two_site_bucket(*args, **kwargs)
 
-    original_bucket = forward.apply_compiled_mps_two_site_bucket
-    monkeypatch.setattr(forward, "_rank_local_two_site_batches", original)
-    monkeypatch.setattr(forward, "apply_compiled_mps_two_site_bucket", count_bucket)
+    original_one_site_bucket = forward.apply_mps_one_site_bucket
+    original_two_site_bucket = forward.apply_compiled_mps_two_site_bucket
+    monkeypatch.setattr(
+        forward, "_rank_local_one_site_batches", original_one_site_batches
+    )
+    monkeypatch.setattr(
+        forward, "_rank_local_two_site_batches", original_two_site_batches
+    )
+    monkeypatch.setattr(forward, "apply_mps_one_site_bucket", count_one_site_bucket)
+    monkeypatch.setattr(
+        forward,
+        "apply_compiled_mps_two_site_bucket",
+        count_two_site_bucket,
+    )
     batched = forward.execute_torch_distributed_mps_forward(
         circuit,
         rebalance_threshold=float("inf"),
@@ -302,7 +424,8 @@ def test_batched_rank_local_execution_matches_individual_path(
         max_bond=max_bond,
     )
 
-    assert batch_calls > 0
+    assert one_site_batch_calls > 0
+    assert two_site_batch_calls > 0
     actual = _dense_state_from_result(batched)
     expected = _dense_state_from_result(individual)
     fidelity_error = 1.0 - float(
