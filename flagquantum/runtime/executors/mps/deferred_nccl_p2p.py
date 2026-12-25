@@ -10,6 +10,8 @@ from dataclasses import dataclass
 import torch
 import torch.distributed as dist
 
+from flagquantum.compute.local import get_platform_runtime
+
 from .errors import add_exception_note
 from .transport import _p2p_state, _p2p_timeout
 
@@ -51,7 +53,7 @@ def _comm_stream(device: torch.device) -> torch.cuda.Stream | None:
     key = (device.type, device.index)
     stream = _DEFERRED_NCCL_STREAMS.get(key)
     if stream is None:
-        stream = torch.cuda.Stream(device=device)
+        stream = get_platform_runtime(device.type).stream(device)
         _DEFERRED_NCCL_STREAMS[key] = stream
     return stream
 
@@ -146,15 +148,12 @@ class DeferredNcclMPSTensorTransport:
             or world_size <= 1
         ):
             return False
-        if (
-            local_world_size is not None
-            and (
-                isinstance(local_world_size, bool)
-                or not isinstance(local_world_size, int)
-                or local_world_size <= 0
-                or local_world_size > world_size
-                or world_size % local_world_size != 0
-            )
+        if local_world_size is not None and (
+            isinstance(local_world_size, bool)
+            or not isinstance(local_world_size, int)
+            or local_world_size <= 0
+            or local_world_size > world_size
+            or world_size % local_world_size != 0
         ):
             return False
         if (
@@ -182,11 +181,7 @@ class DeferredNcclMPSTensorTransport:
         """Enqueue one descriptor and payload without waiting for the peer."""
 
         self._require_operational("send")
-        if (
-            isinstance(dst, bool)
-            or not isinstance(dst, int)
-            or dst < 0
-        ):
+        if isinstance(dst, bool) or not isinstance(dst, int) or dst < 0:
             self._fail("send destination must be a non-negative rank")
             raise ValueError("send destination must be a non-negative rank")
         contiguous = tensor.contiguous()
@@ -259,11 +254,7 @@ class DeferredNcclMPSTensorTransport:
         """Receive one ordered descriptor and payload from ``src``."""
 
         self._require_operational("receive")
-        if (
-            isinstance(src, bool)
-            or not isinstance(src, int)
-            or src < 0
-        ):
+        if isinstance(src, bool) or not isinstance(src, int) or src < 0:
             self._fail("receive source must be a non-negative rank")
             raise ValueError("receive source must be a non-negative rank")
         descriptor = torch.empty(
@@ -377,15 +368,11 @@ class DeferredNcclMPSTensorTransport:
             if stream is not None:
                 with torch.cuda.stream(stream):
                     requests = tuple(
-                        dist.batch_isend_irecv(
-                            [dist.P2POp(dist.irecv, tensor, src)]
-                        )
+                        dist.batch_isend_irecv([dist.P2POp(dist.irecv, tensor, src)])
                     )
             else:
                 requests = tuple(
-                    dist.batch_isend_irecv(
-                        [dist.P2POp(dist.irecv, tensor, src)]
-                    )
+                    dist.batch_isend_irecv([dist.P2POp(dist.irecv, tensor, src)])
                 )
         except Exception as exc:
             self._fail(f"could not enqueue receive from rank {src}: {exc}")

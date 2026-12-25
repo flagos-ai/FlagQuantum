@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import gc
 import weakref
-from datetime import timedelta
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 import pytest
 import torch
@@ -104,9 +104,9 @@ def test_receive_restores_shape_and_dtype_and_joins_on_the_caller(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_operations(monkeypatch)
-    expected = torch.arange(6, dtype=torch.float32).to(torch.complex64).reshape(
-        2, 3
-    ) + 2j
+    expected = (
+        torch.arange(6, dtype=torch.float32).to(torch.complex64).reshape(2, 3) + 2j
+    )
     operations: list[_Operation] = []
     works: list[_FakeWork] = []
 
@@ -142,7 +142,9 @@ def test_receive_restores_shape_and_dtype_and_joins_on_the_caller(
         [timedelta(seconds=4.0)],
     ]
     assert transport.stats().messages_received == 1
-    assert transport.stats().bytes_received == expected.numel() * expected.element_size()
+    assert (
+        transport.stats().bytes_received == expected.numel() * expected.element_size()
+    )
 
 
 def test_drain_is_reusable_and_waits_for_each_send_only_once(
