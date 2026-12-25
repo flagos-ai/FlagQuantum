@@ -7,6 +7,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.errors import CapabilityError
+from flagquantum.simulation.kernels import real_imag
 from flagquantum.simulation.tensor_network.local import build_local_tensor_network
 from flagquantum.simulation.tensor_network.triton import execution as tn
 
@@ -57,7 +58,7 @@ def test_pair_layout_orders_free_axes_by_physical_stride(
     left = left.permute(2, 1, 0, 3)
     right = torch.arange(30.0, dtype=torch.float64).reshape(5, 6)
     equation = "abcx,xd->abcd"
-    layout = tn._canonical_bmm_layout(equation, left, right)
+    layout = real_imag._canonical_bmm_layout(equation, left, right)
     assert layout is not None
     before = tn._pair_layout_descriptors(left, right, layout)
 
@@ -106,6 +107,11 @@ def test_prepare_preserves_permuted_intermediate_strides(
     )
     path = ((0, 1), (0, 1))
     schedule = tn.prepare(plan, path)
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        refine_binary_path,
+    )
+
+    assert refine_binary_path(plan, path) == (path, False)
 
     # The first pair returns a canonical buffer before restoring the logical
     # output order. Its real strides make the second pair swap right free axes.
@@ -121,6 +127,59 @@ def test_prepare_preserves_permuted_intermediate_strides(
     sliced = tn.prepare(plan, path, memory_limit=6 * tensors[0].element_size())
     assert sliced.slices > 1
     torch.testing.assert_close(sliced._replay(tensors), expected)
+
+
+def test_pair_layout_cache_key_canonicalizes_global_label_renaming() -> None:
+    left_shape = (2, 3, 4)
+    right_shape = (3, 4, 5)
+    renamed_key = tn._pair_layout_cache_key(
+        (10, 20, 30),
+        (20, 30, 40),
+        (10, 20, 40),
+        left_shape,
+        right_shape,
+    )
+    original_key = tn._pair_layout_cache_key(
+        (0, 4, 1),
+        (4, 1, 2),
+        (0, 4, 2),
+        left_shape,
+        right_shape,
+    )
+    assert renamed_key == original_key
+    assert renamed_key != tn._pair_layout_cache_key(
+        (10, 20, 30),
+        (20, 30, 40),
+        (10, 30, 40),
+        left_shape,
+        right_shape,
+    )
+    assert renamed_key[3:] == (left_shape, right_shape)
+    assert real_imag._canonical_bmm_layout_by_labels(
+        (0, 4, 1), (4, 1, 2), (0, 4, 2), left_shape, right_shape
+    ) == real_imag._canonical_bmm_layout_by_labels(
+        (10, 20, 30), (20, 30, 40), (10, 20, 40), left_shape, right_shape
+    )
+
+
+def test_canonical_layout_by_labels_keeps_reference_edge_semantics() -> None:
+    assert (
+        real_imag._canonical_bmm_layout_by_labels((0, 0), (0,), (0,), (2, 2), (2,))
+        is None
+    )
+    assert (
+        real_imag._canonical_bmm_layout_by_labels(
+            (0, 1), (1, 2), (0, 2), (2, 3), (5, 4)
+        )
+        is None
+    )
+    duplicate_output = real_imag._canonical_bmm_layout_by_labels(
+        (0, 1), (1, 2), (0, 0, 2), (2, 3), (3, 4)
+    )
+    assert duplicate_output is not None
+    assert duplicate_output[4] == (0, 0, 2)
+    with pytest.raises(ValueError, match="not in tuple"):
+        real_imag._canonical_bmm_layout_by_labels((0,), (1,), (0, 1, 2), (2,), (3,))
 
 
 @pytest.mark.parametrize("width", [1, 2, 5, 8])
@@ -170,7 +229,7 @@ def test_wide_scrambled_pairs_use_rank_safe_grouping(
     )
     right = torch.randn([extents.get(label, 1) for label in right_labels])
     equation = f"{''.join(left_labels)},{''.join(right_labels)}->{''.join(output)}"
-    layout = tn._canonical_bmm_layout(equation, left, right)
+    layout = real_imag._canonical_bmm_layout(equation, left, right)
     assert layout is not None
     assert right.ndim == rank + 1
     assert not right.permute(layout[1]).is_contiguous()
@@ -239,8 +298,8 @@ def test_tail_dp_keeps_peak_and_respects_explicit_order(
     explicit = tn.prepare(plan, greedy)
     optimized = tn.prepare(plan)
     assert explicit.path == greedy
-    assert optimized.strategy == "quality_greedy_tail_dp"
-    assert optimized.path[:-11] == greedy[:-11]
+    assert optimized.strategy.startswith("quality_greedy_tail_dp_rotated")
+    assert optimized.path != greedy
     assert optimized.peak_elements <= explicit.peak_elements
     assert optimized.estimated_cost < explicit.estimated_cost
     operands = tuple(n.tensor for n in plan.nodes)
@@ -248,6 +307,71 @@ def test_tail_dp_keeps_peak_and_respects_explicit_order(
     torch.testing.assert_close(
         optimized._replay(operands), explicit._replay(operands), atol=2e-6, rtol=2e-5
     )
+
+
+def test_binary_tree_rotations_reduce_writes_without_raising_peak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _dynamic_path_from_pair_steps,
+    )
+    from flagquantum.simulation.tensor_network.triton.tail import _cost
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        _binary_masks,
+        _refine_cached,
+    )
+
+    c = fq.Circuit(10)
+    for layer in range(8):
+        for q in range(10):
+            c.ry(q, 0.13 * (q + 1) + 0.07 * layer).rz(q, -0.11 * (q + 1) + 0.05 * layer)
+        for q in range(layer % 2, 9, 2):
+            c.cx(q, q + 1)
+    plan = build_local_tensor_network(c)
+    greedy = _dynamic_path_from_pair_steps(plan.nodes, plan.quality_greedy_path())
+    baseline = tn.prepare(plan, greedy)
+    _refine_cached.cache_clear()
+    rotated = tn.prepare(plan)
+    assert rotated.strategy == "quality_greedy_rotated"
+    assert rotated.path != greedy
+    assert _refine_cached.cache_info().misses == 1
+    assert tn.prepare(plan).path == rotated.path
+    assert _refine_cached.cache_info().hits == 1
+    assert rotated.peak_elements <= baseline.peak_elements
+    masks = _binary_masks(plan)
+    assert masks is not None
+    products, writes, peak = _cost(list(masks), rotated.path)
+    base_products, base_writes, base_peak = _cost(list(masks), greedy)
+    assert peak <= base_peak
+    assert products + 2 * writes < base_products + 2 * base_writes
+    assert writes <= base_writes
+
+    monkeypatch.setattr(tn, "_multiply", torch.bmm)
+    operands = tuple(node.tensor for node in plan.nodes)
+    expected = baseline._replay(operands)
+    actual = rotated._replay(operands)
+    torch.testing.assert_close(actual, expected, atol=2e-5, rtol=2e-5)
+
+
+def test_binary_tree_rotations_skip_small_networks() -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _dynamic_path_from_pair_steps,
+    )
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        refine_binary_path,
+    )
+
+    circuit = fq.Circuit(8)
+    for layer in range(8):
+        for q in range(8):
+            circuit.ry(q, 0.13 * (q + 1) + 0.07 * layer).rz(
+                q, -0.11 * (q + 1) + 0.05 * layer
+            )
+        for q in range(layer % 2, 7, 2):
+            circuit.cx(q, q + 1)
+    plan = build_local_tensor_network(circuit)
+    greedy = _dynamic_path_from_pair_steps(plan.nodes, plan.quality_greedy_path())
+    assert refine_binary_path(plan, greedy) == (greedy, False)
 
 
 def test_batched_rotations_rebuild_every_dynamic_gate_and_gradient() -> None:
@@ -348,9 +472,16 @@ def test_fp64_suffix_is_deterministic_and_bounded():
     from math import prod
     from random import Random
 
+    from flagquantum.simulation.tensor_network.contraction import (
+        _dynamic_path_from_pair_steps,
+    )
     from flagquantum.simulation.tensor_network.local import (
         build_shape_only_tensor_network,
     )
+    from flagquantum.simulation.tensor_network.triton.path_search import (
+        _search_cached,
+    )
+    from flagquantum.simulation.tensor_network.triton.tail import _select_cached
 
     rng = Random(7)
     c = fq.Circuit(20)
@@ -363,22 +494,26 @@ def test_fp64_suffix_is_deterministic_and_bounded():
             c.cx(order[q], order[q + 1])
     single = build_shape_only_tensor_network(c.to_ir(), dtype=torch.complex64)
     double = build_shape_only_tensor_network(c.to_ir(), dtype=torch.complex128)
-    from flagquantum.simulation.tensor_network.triton.tail import _select_cached
 
     _select_cached.cache_clear()
+    _search_cached.cache_clear()
     baseline = tn.prepare(single)
     selected = tn.prepare(double)
-    assert baseline.strategy != "quality_greedy_fp64_multistart"
-    assert selected.strategy == "quality_greedy_fp64_multistart"
+    assert "fp64" not in baseline.strategy
+    assert selected.strategy == "quality_greedy_fp64_multistart_rotated"
     assert _select_cached.cache_info().misses == 2
+    assert _search_cached.cache_info().misses == 2
     clone = build_shape_only_tensor_network(c.to_ir(), dtype=torch.complex128)
     assert selected.path == tn.prepare(clone).path
     assert _select_cached.cache_info().hits == 1
-    assert tn.prepare(double, baseline.path).path == baseline.path
-    assert selected.peak_elements <= baseline.peak_elements
-    assert selected.estimated_cost < baseline.estimated_cost
+    assert _search_cached.cache_info().hits == 1
+    greedy = _dynamic_path_from_pair_steps(double.nodes, double.quality_greedy_path())
+    explicit = tn.prepare(double, greedy)
+    assert explicit.strategy == "explicit"
+    assert selected.peak_elements <= explicit.peak_elements
+    assert selected.estimated_cost < explicit.estimated_cost
     assert sum(prod(x[2]) for x in selected.layouts) <= sum(
-        prod(x[2]) for x in baseline.layouts
+        prod(x[2]) for x in explicit.layouts
     )
 
 
@@ -388,6 +523,12 @@ def test_fp32_large_suffix_reduces_graph_memory():
 
     from flagquantum.simulation.tensor_network.local import (
         build_shape_only_tensor_network,
+    )
+    from flagquantum.simulation.tensor_network.triton.tail import select_tail
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        _binary_masks,
+        _path_cost,
+        refine_binary_path,
     )
 
     rng = Random(7)
@@ -402,8 +543,444 @@ def test_fp32_large_suffix_reduces_graph_memory():
     plan = build_shape_only_tensor_network(circuit.to_ir(), dtype=torch.complex64)
     schedule = tn.prepare(plan)
     assert schedule.strategy == "quality_greedy_fp32_multistart"
+    masks = _binary_masks(plan)
+    assert masks is not None
+    incumbent, _ = select_tail(plan, tn._greedy_path(plan))
+    incumbent, _ = refine_binary_path(plan, incumbent)
+    before = _path_cost(masks, incumbent)
+    after = _path_cost(masks, schedule.path)
+    assert after[0] <= before[0]
+    assert after[1] <= before[1]
+    assert after[2] <= before[2]
+    assert after == before
     assert sum(prod(x[2]) for x in schedule.layouts) * 8 < 512 * 1024**2
     assert tn.prepare(plan, schedule.path).strategy == "explicit"
+
+
+def test_pruned_multistart_matches_reference_portfolio() -> None:
+    from random import Random
+
+    from flagquantum.simulation.tensor_network.triton.tail import _cost, _multistart
+
+    def reference_candidate(
+        live: list[int], bias: float, bonus: float, seed: int
+    ) -> tuple[tuple[int, int], ...]:
+        rng = Random(seed)
+        active: list[int] = []
+        masks = live.copy()
+        sizes = [mask.bit_count() for mask in masks]
+        edges: list[tuple[int, int, float]] = []
+
+        def add(i: int) -> None:
+            for j in active:
+                common = (masks[i] & masks[j]).bit_count()
+                if common:
+                    width = sizes[i] + sizes[j] - 2 * common
+                    score = width - bonus * common - bias * max(sizes[i], sizes[j])
+                    edges.append((j, i, score))
+            active.append(i)
+
+        for i in range(len(live)):
+            add(i)
+        pairs = []
+        while len(active) > 1:
+            best = float("inf")
+            if edges:
+                for j, i, base in edges:
+                    score = base + 1.5 * rng.random()
+                    if score < best:
+                        best = score
+                        lo, hi = j, i
+                edges = [
+                    edge
+                    for edge in edges
+                    if edge[0] != lo
+                    and edge[1] != lo
+                    and edge[0] != hi
+                    and edge[1] != hi
+                ]
+            else:
+                lo, hi = sorted(sorted(active, key=sizes.__getitem__)[:2])
+            pairs.append((active.index(lo), active.index(hi)))
+            active.remove(hi)
+            active.remove(lo)
+            masks.append(masks[lo] ^ masks[hi])
+            sizes.append(masks[-1].bit_count())
+            add(len(masks) - 1)
+        return tuple(pairs)
+
+    def reference_multistart(
+        masks: list[int], baseline: tuple[tuple[int, int], ...]
+    ) -> tuple[tuple[int, int], ...]:
+        products, writes, peak = _cost(masks, baseline)
+        if products < 2**24:
+            return baseline
+        original = best = products + 2 * writes
+        result = baseline
+        for count in (22, 28, 36):
+            cut = len(masks) - count
+            if cut < 0:
+                continue
+            live = masks.copy()
+            for i, j in baseline[:cut]:
+                live.append(live.pop(max(i, j)) ^ live.pop(min(i, j)))
+            old_products, old_writes, _ = _cost(live, baseline[cut:])
+            for bias in (0.9, 1.1):
+                for bonus in (0.5, 0.0):
+                    for seed in (1, 2, 3):
+                        candidate = reference_candidate(live, bias, bonus, seed)
+                        work, size, high = _cost(live, candidate)
+                        if high > peak or size > old_writes or work > old_products:
+                            continue
+                        score = original + work - old_products + 2 * (size - old_writes)
+                        if score < best:
+                            best = score
+                            result = baseline[:cut] + candidate
+        return result if 10 * best <= 9 * original else baseline
+
+    rng = Random(20261225)
+    eligible = changed = 0
+    for index in range(128):
+        nodes = rng.choice((22, 24, 28, 30, 36, 38))
+        masks = [0] * nodes
+        for axis in range(rng.randint(2 * nodes, 3 * nodes)):
+            left, right = rng.sample(range(nodes), 2)
+            bit = 1 << axis
+            masks[left] |= bit
+            masks[right] |= bit
+
+        active = list(masks)
+        baseline: list[tuple[int, int]] = []
+        if index % 2:
+            baseline = list(
+                reference_candidate(masks, 1.1, 0.5, rng.randrange(1, 1000))
+            )
+        else:
+            while len(active) > 1:
+                i, j = sorted(rng.sample(range(len(active)), 2))
+                baseline.append((i, j))
+                active.append(active.pop(j) ^ active.pop(i))
+
+        products = _cost(masks, baseline)[0]
+        eligible += products >= 2**24
+        expected = reference_multistart(masks, tuple(baseline))
+        actual = _multistart(list(masks), tuple(baseline))
+        assert actual == expected
+        changed += expected != tuple(baseline)
+
+    assert eligible >= 80
+    assert changed >= 70
+
+
+def test_binary_path_search_skips_small_networks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _dynamic_path_from_pair_steps,
+    )
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    circuit = fq.Circuit(8)
+    for q in range(8):
+        circuit.ry(q, 0.1 * (q + 1)).rz(q, -0.2)
+    for q in range(7):
+        circuit.cx(q, q + 1)
+    plan = build_local_tensor_network(circuit)
+    path = _dynamic_path_from_pair_steps(plan.nodes, plan.quality_greedy_path())
+    monkeypatch.setattr(
+        path_search,
+        "_search_cached",
+        lambda *_args, **_kwargs: pytest.fail("small network entered search"),
+    )
+    assert path_search.search_binary_path(plan, path) == (path, False)
+
+
+def test_explicit_path_bypasses_binary_path_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _dynamic_path_from_pair_steps,
+    )
+
+    circuit = fq.Circuit(8)
+    for q in range(8):
+        circuit.ry(q, 0.1 * (q + 1)).rz(q, -0.2)
+    for q in range(7):
+        circuit.cx(q, q + 1)
+    plan = build_local_tensor_network(circuit)
+    path = _dynamic_path_from_pair_steps(plan.nodes, plan.quality_greedy_path())
+    monkeypatch.setattr(
+        tn,
+        "search_binary_path",
+        lambda *_args, **_kwargs: pytest.fail("explicit path entered search"),
+    )
+    schedule = tn.prepare(plan, path)
+    assert schedule.path == path
+    assert schedule.strategy == "explicit"
+
+
+@pytest.mark.parametrize(
+    "masks,incumbent,candidate",
+    [
+        (
+            (52, 13, 34, 1, 26),
+            ((0, 1), (0, 1), (0, 1), (0, 1)),
+            ((0, 4), (0, 2), (0, 2), (0, 1)),
+        ),
+        (
+            (20, 17, 9, 2, 14),
+            ((0, 3), (0, 3), (0, 1), (0, 1)),
+            ((0, 2), (0, 3), (0, 1), (0, 1)),
+        ),
+        (
+            (4, 16, 26, 13, 3),
+            ((0, 2), (0, 3), (0, 1), (0, 1)),
+            ((0, 2), (1, 3), (1, 2), (0, 1)),
+        ),
+    ],
+)
+def test_binary_path_search_rejects_individual_metric_regressions(
+    monkeypatch: pytest.MonkeyPatch,
+    masks: tuple[int, ...],
+    incumbent: tuple[tuple[int, int], ...],
+    candidate: tuple[tuple[int, int], ...],
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 1)
+    monkeypatch.setattr(
+        path_search,
+        "_randomized_binary_path",
+        lambda *_args, **_kwargs: candidate,
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, path: (path, "quality_greedy"),
+    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == incumbent
+    assert not changed
+
+
+def test_binary_path_search_accepts_pareto_improvement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    candidate = ((0, 1), (0, 3), (1, 2), (0, 1))
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 1)
+    monkeypatch.setattr(
+        path_search,
+        "_randomized_binary_path",
+        lambda *_args, **_kwargs: candidate,
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, path: (path, "quality_greedy"),
+    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == candidate
+    assert changed
+
+
+def test_binary_path_search_stops_after_unchanged_early_trials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    candidate = ((0, 1), (0, 2), (0, 1), (0, 1))
+    seeds = []
+
+    def randomized(*_args, **kwargs):
+        seeds.append(kwargs["seed"])
+        return candidate
+
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 8)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_EARLY_STOP_TRIALS", 2)
+    monkeypatch.setattr(path_search, "_randomized_binary_path", randomized)
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, path: (path, "quality_greedy"),
+    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == incumbent
+    assert not changed
+    assert seeds == [0, 1]
+
+
+def test_binary_path_search_continues_after_early_improvement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    intermediate = ((0, 2), (2, 3), (0, 1), (0, 1))
+    best = ((0, 2), (2, 3), (0, 2), (0, 1))
+
+    def randomized(*_args, **kwargs):
+        return best if kwargs["seed"] >= 2 else intermediate
+
+    def search(full_budget: bool, trials: list[int]):
+        seeds = []
+
+        def record(*_args, **kwargs):
+            seeds.append(kwargs["seed"])
+            return randomized(*_args, **kwargs)
+
+        monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 8)
+        monkeypatch.setattr(
+            path_search,
+            "BINARY_SEARCH_EARLY_STOP_TRIALS",
+            8 if full_budget else 2,
+        )
+        monkeypatch.setattr(path_search, "_randomized_binary_path", record)
+        monkeypatch.setattr(
+            path_search,
+            "_select_search_masks",
+            lambda _masks, path: (path, "quality_greedy"),
+        )
+        result = path_search._search_cached.__wrapped__(masks, incumbent, False)
+        trials.extend(seeds)
+        return result
+
+    full_trials: list[int] = []
+    early_trials: list[int] = []
+    full = search(True, full_trials)
+    early = search(False, early_trials)
+    assert full_trials == list(range(8))
+    assert early_trials == list(range(8))
+    assert early == full == (best, True)
+
+
+def test_binary_path_search_disables_early_stop_for_small_budgets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    candidate = ((0, 1), (0, 2), (0, 1), (0, 1))
+    seeds = []
+
+    def randomized(*_args, **kwargs):
+        seeds.append(kwargs["seed"])
+        return candidate
+
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 4)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_EARLY_STOP_TRIALS", 24)
+    monkeypatch.setattr(path_search, "_randomized_binary_path", randomized)
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, path: (path, "quality_greedy"),
+    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == incumbent
+    assert not changed
+    assert seeds == [0, 1, 2, 3]
+
+
+def test_binary_path_search_limits_exact_suffix_dp_to_top_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search, tail
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    candidate = ((0, 2), (2, 3), (0, 2), (0, 1))
+    calls = 0
+    original = path_search._select_search_masks
+
+    def select(masks, path):
+        nonlocal calls
+        calls += 1
+        return original(masks, path)
+
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 6)
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_SUFFIX_CANDIDATES", 2)
+    monkeypatch.setattr(
+        path_search,
+        "_randomized_binary_path",
+        lambda *_args, **_kwargs: candidate,
+    )
+    monkeypatch.setattr(path_search, "_select_search_masks", select)
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == candidate
+    assert changed
+    assert calls == 2
+    assert tail.TAIL_DP_WINDOW == 11
+
+
+def test_binary_path_search_keeps_strictly_better_raw_refinement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    candidate = ((0, 2), (2, 3), (0, 2), (0, 1))
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 1)
+    monkeypatch.setattr(
+        path_search,
+        "_randomized_binary_path",
+        lambda *_args, **_kwargs: candidate,
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, _path: (incumbent, "quality_greedy"),
+    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == candidate
+    assert changed
+
+
+def test_binary_path_search_preserves_suffix_winner_on_equal_rank(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import path_search
+
+    masks = (10, 5, 19, 0, 28)
+    incumbent = ((0, 1), (0, 1), (0, 1), (0, 1))
+    raw = ((0, 2), (2, 3), (0, 2), (0, 1))
+    suffix = ((0, 1), (0, 3), (1, 2), (0, 1))
+    costs = {
+        incumbent: (64, 33, 16),
+        raw: (37, 14, 8),
+        suffix: (37, 14, 8),
+    }
+    monkeypatch.setattr(path_search, "BINARY_SEARCH_TRIALS", 1)
+    monkeypatch.setattr(
+        path_search,
+        "_randomized_binary_path",
+        lambda *_args, **_kwargs: raw,
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_refine_masks",
+        lambda _masks, path, _cost: (path, False),
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_select_search_masks",
+        lambda _masks, _path: (suffix, "quality_greedy_tail_dp"),
+    )
+    monkeypatch.setattr(
+        path_search,
+        "_path_cost",
+        lambda _masks, path: costs[path],
+    )
+    result, changed = path_search._search_cached.__wrapped__(masks, incumbent, False)
+    assert result == suffix
+    assert changed
 
 
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
@@ -503,3 +1080,513 @@ def test_outer_output_layout_targets_consumer_contiguous_order() -> None:
     )
     semantic = physical.permute(hint.order)
     assert semantic.permute(consumer[1]).is_contiguous()
+
+
+def test_binary_planner_edge_cases() -> None:
+    from flagquantum.simulation.tensor_network.triton.path_search import (
+        _prepare_binary_search,
+        _randomized_binary_path,
+    )
+    from flagquantum.simulation.tensor_network.triton.tail import _cost
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        _path_cost,
+    )
+
+    assert _randomized_binary_path((), seed=0, pool_size=1) == ()
+    assert _randomized_binary_path((1,), seed=0, pool_size=1) == ()
+    assert _path_cost((1,), ()) == (0, 0, 0)
+    assert _cost([1], ()) == (0, 0, 0)
+    with pytest.raises(ValueError, match="reduce the network to one tensor"):
+        _path_cost((), ())
+    with pytest.raises(ValueError, match="binary bonds"):
+        _prepare_binary_search((1, 1, 1))
+    with pytest.raises(ValueError, match="pool_size must be positive"):
+        _randomized_binary_path((3, 5), seed=0, pool_size=0)
+
+
+def test_randomized_binary_path_is_deterministic_and_matches_snapshot() -> None:
+    from flagquantum.simulation.tensor_network.triton.path_search import (
+        _prepare_binary_search,
+        _randomized_binary_path,
+    )
+
+    masks = (3, 6, 12, 24, 0)
+    shared = _prepare_binary_search(masks)
+    expected = {
+        (0, 4): ((1, 2), (1, 3), (0, 2), (0, 1)),
+        (0, 1): ((0, 1), (0, 1), (1, 2), (0, 1)),
+        (1, 4): ((0, 1), (0, 3), (0, 2), (0, 1)),
+        (1, 1): ((0, 1), (0, 1), (1, 2), (0, 1)),
+    }
+    for (seed, pool_size), path in expected.items():
+        first = _randomized_binary_path(masks, seed=seed, pool_size=pool_size)
+        second = _randomized_binary_path(
+            masks, seed=seed, pool_size=pool_size, initial_state=shared
+        )
+        assert first == second == path
+    for seed in range(8):
+        first = _randomized_binary_path(masks, seed=seed, pool_size=4)
+        second = _randomized_binary_path(
+            masks, seed=seed, pool_size=4, initial_state=shared
+        )
+        assert first == second
+        assert len(first) == len(masks) - 1
+
+
+def _reference_randomized_binary_path_with_cost(
+    masks: tuple[int, ...], seed: int, pool_size: int
+) -> tuple[tuple[tuple[int, int], ...], tuple[int, int, int]]:
+    """Keep every live candidate in a list and pick from its sorted best k."""
+    from random import Random
+
+    from flagquantum.simulation.tensor_network.triton.path_search import (
+        _prepare_binary_search,
+    )
+
+    rng = Random(seed)
+    values = list(masks)
+    sizes = [mask.bit_count() for mask in masks]
+    live = list(range(len(masks)))
+    alive = [True] * (2 * len(masks) - 1)
+    # Restore the redundant union-size field for the explicit candidate-pool
+    # reference used below.
+    pool = [
+        (neg_common, output, output - neg_common, left, right)
+        for neg_common, output, left, right in _prepare_binary_search(masks).heap
+    ]
+    path: list[tuple[int, int]] = []
+    products = writes = peak = 0
+    while len(live) > 1:
+        valid = sorted(entry for entry in pool if alive[entry[3]] and alive[entry[4]])[
+            :pool_size
+        ]
+        if valid:
+            rank = min(len(valid) - 1, int(rng.random() ** 2 * len(valid)))
+            entry = valid[rank]
+            pool.remove(entry)
+            new_size = entry[1]
+            union_size = entry[2]
+            left = entry[3]
+            right = entry[4]
+        else:
+            left, right = sorted(sorted(live, key=lambda node: (sizes[node], node))[:2])
+            union_size = (values[left] | values[right]).bit_count()
+            new_size = union_size
+        left_pos = live.index(left)
+        right_pos = live.index(right)
+        if right_pos < left_pos:
+            left_pos, right_pos = right_pos, left_pos
+        path.append((left_pos, right_pos))
+        merged = values[left] ^ values[right]
+        products += 1 << union_size
+        written = 1 << new_size
+        writes += written
+        if written > peak:
+            peak = written
+        alive[left] = False
+        alive[right] = False
+        live.remove(left)
+        live.remove(right)
+        values.append(merged)
+        sizes.append(new_size)
+        next_id = len(masks) + len(path) - 1
+        alive[next_id] = True
+        live.append(next_id)
+        for other in live:
+            if other == next_id:
+                continue
+            common = (merged & values[other]).bit_count()
+            if not common:
+                continue
+            total_size = new_size + sizes[other]
+            pool.append(
+                (
+                    -common,
+                    total_size - 2 * common,
+                    total_size - common,
+                    other,
+                    next_id,
+                )
+            )
+    return tuple(path), (products, writes, peak)
+
+
+@pytest.mark.parametrize(
+    ("masks", "pools"),
+    [
+        ((3, 6, 12, 24, 0), (1, 2, 4, 8)),
+        ((3, 3, 12, 12), (1, 2, 3)),
+        ((3, 3, 12, 24, 48), (1, 2, 5)),
+        ((3, 5, 6, 24, 40, 48), (2, 4, 8)),
+    ],
+)
+def test_randomized_binary_path_best_k_window_matches_explicit_candidate_pool(
+    masks: tuple[int, ...], pools: tuple[int, ...]
+) -> None:
+    from flagquantum.simulation.tensor_network.triton.path_search import (
+        _prepare_binary_search,
+        _randomized_binary_path_with_cost,
+    )
+
+    for pool_size in pools:
+        for seed in range(12):
+            state = _prepare_binary_search(masks)
+            actual = _randomized_binary_path_with_cost(
+                masks, seed=seed, pool_size=pool_size, initial_state=state
+            )
+            expected = _reference_randomized_binary_path_with_cost(
+                masks, seed, pool_size
+            )
+            assert actual == expected
+
+
+def _reference_tree_refine(
+    masks: tuple[int, ...],
+    path: tuple[tuple[int, int], ...],
+    write_weight: int,
+) -> tuple[tuple[int, int], ...]:
+    class Node:
+        __slots__ = ("mask", "left", "right", "leaf")
+
+        def __init__(self, mask: int, left=None, right=None, leaf=None) -> None:
+            self.mask = mask
+            self.left = left
+            self.right = right
+            self.leaf = leaf
+
+        def is_leaf(self) -> bool:
+            return self.left is None
+
+    def product_cost(left: Node, right: Node) -> int:
+        return 1 << (left.mask | right.mask).bit_count()
+
+    def tree_cost(root: Node) -> tuple[int, int, int]:
+        products = writes = peak = 0
+        stack = [root]
+        while stack:
+            node = stack.pop()
+            if node.is_leaf():
+                continue
+            assert node.left is not None and node.right is not None
+            products += product_cost(node.left, node.right)
+            size = 1 << node.mask.bit_count()
+            writes += size
+            peak = max(peak, size)
+            stack.extend((node.left, node.right))
+        return products, writes, peak
+
+    live = [Node(mask, leaf=index) for index, mask in enumerate(masks)]
+    peak_limit = 1
+    for left_index, right_index in path:
+        left = live[left_index]
+        right = live[right_index]
+        merged = Node(left.mask ^ right.mask, left, right)
+        live.pop(max(left_index, right_index))
+        live.pop(min(left_index, right_index))
+        live.append(merged)
+        peak_limit = max(peak_limit, 1 << merged.mask.bit_count())
+    root = live[0]
+    original_products, original_writes, _ = tree_cost(root)
+
+    changed = True
+    passes = 0
+    while changed and passes < 32:
+        changed = False
+        passes += 1
+        order: list[Node] = []
+        stack = [(root, False)]
+        while stack:
+            node, expanded = stack.pop()
+            if node.is_leaf():
+                continue
+            assert node.left is not None and node.right is not None
+            if expanded:
+                order.append(node)
+                continue
+            stack.append((node, True))
+            stack.append((node.right, False))
+            stack.append((node.left, False))
+        for parent in order:
+            x, y = parent.left, parent.right
+            assert x is not None and y is not None
+            parent_cost = product_cost(x, y)
+            if x.is_leaf():
+                x_root_cost = 0
+            else:
+                assert x.left is not None and x.right is not None
+                x_root_cost = product_cost(x.left, x.right)
+            if y.is_leaf():
+                y_root_cost = 0
+            else:
+                assert y.left is not None and y.right is not None
+                y_root_cost = product_cost(y.left, y.right)
+            x_size = 1 << x.mask.bit_count()
+            y_size = 1 << y.mask.bit_count()
+            options: list[tuple[Node, Node, Node]] = []
+            if not x.is_leaf():
+                assert x.left is not None and x.right is not None
+                options.append((x.left, y, x.right))
+                options.append((x.right, y, x.left))
+            if not y.is_leaf():
+                assert y.left is not None and y.right is not None
+                options.append((x, y.left, y.right))
+                options.append((x, y.right, y.left))
+            best_delta = 0
+            best: tuple[Node, Node, Node] | None = None
+            for u, v, third in options:
+                first_mask = u.mask ^ v.mask
+                first_size = 1 << first_mask.bit_count()
+                if first_size > peak_limit:
+                    continue
+                first_cost = product_cost(u, v)
+                new_parent_cost = 1 << (first_mask | third.mask).bit_count()
+                delta = new_parent_cost - parent_cost + first_cost
+                delta_writes = first_size
+                if x is not u and x is not v and x is not third:
+                    delta -= x_root_cost
+                    delta_writes -= x_size
+                if y is not u and y is not v and y is not third:
+                    delta -= y_root_cost
+                    delta_writes -= y_size
+                objective_delta = delta + write_weight * delta_writes
+                if objective_delta < best_delta:
+                    best_delta = objective_delta
+                    best = (u, v, third)
+            if best is not None:
+                u, v, third = best
+                parent.left = Node(u.mask ^ v.mask, u, v)
+                parent.right = third
+                changed = True
+
+    products, writes, refined_peak = tree_cost(root)
+    if (
+        refined_peak > peak_limit
+        or products + write_weight * writes
+        >= original_products + write_weight * original_writes
+    ):
+        return path
+
+    active = list(range(len(masks)))
+    result: list[tuple[int, int]] = []
+    values: list[int] = []
+    next_token = -1
+    stack = [(root, False)]
+    while stack:
+        node, expanded = stack.pop()
+        if node.is_leaf():
+            values.append(node.leaf)
+            continue
+        if not expanded:
+            assert node.left is not None and node.right is not None
+            stack.append((node, True))
+            stack.append((node.right, False))
+            stack.append((node.left, False))
+            continue
+        right = values.pop()
+        left = values.pop()
+        left_index = active.index(left)
+        right_index = active.index(right)
+        result.append((min(left_index, right_index), max(left_index, right_index)))
+        active.pop(max(left_index, right_index))
+        active.pop(min(left_index, right_index))
+        token = next_token
+        next_token -= 1
+        active.append(token)
+        values.append(token)
+    return tuple(result)
+
+
+@pytest.mark.parametrize("write_weight", [0, 2, 8])
+def test_tree_refinement_matches_independent_reference(write_weight: int) -> None:
+    from random import Random
+
+    from flagquantum.simulation.tensor_network.triton.tail import _cost
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        _path_cost,
+        _refine_cached,
+    )
+
+    rng = Random(20261225 + write_weight)
+    for _ in range(24):
+        n = rng.randint(3, 9)
+        masks = [0] * n
+        for bit in range(rng.randint(n, 2 * n + 2)):
+            if rng.random() < 0.12:
+                masks[rng.randrange(n)] |= 1 << bit
+            else:
+                a = rng.randrange(n)
+                b = rng.randrange(n - 1)
+                if b >= a:
+                    b += 1
+                masks[a] |= 1 << bit
+                masks[b] |= 1 << bit
+        live = list(range(n))
+        path: list[tuple[int, int]] = []
+        while len(live) > 1:
+            i, j = sorted(rng.sample(range(len(live)), 2))
+            path.append((i, j))
+            live.pop(j)
+            live.pop(i)
+            live.append(-1)
+        frozen_masks = tuple(masks)
+        frozen_path = tuple(path)
+        expected = _reference_tree_refine(frozen_masks, frozen_path, write_weight)
+        actual = _refine_cached.__wrapped__(frozen_masks, frozen_path, write_weight)
+        assert actual == expected
+        before = _path_cost(frozen_masks, frozen_path)
+        after = _path_cost(frozen_masks, actual)
+        assert after == _cost(list(frozen_masks), actual)
+        if actual != frozen_path:
+            assert after[2] <= before[2]
+            assert after[0] + write_weight * after[1] < (
+                before[0] + write_weight * before[1]
+            )
+
+
+def test_optimal_suffix_matches_reference_snapshots() -> None:
+    from flagquantum.simulation.tensor_network.triton.tail import (
+        _cost,
+        _optimal_suffix,
+    )
+
+    cases = [
+        (
+            (1009, 96, 512, 257, 158),
+            ((2, 3), (1, 2), (0, 1), (0, 1)),
+            ((3, 2), (3, 0), (2, 0), (0, 1)),
+        ),
+        (
+            (33, 50, 144, 204, 79),
+            ((0, 4), (0, 2), (0, 1), (0, 1)),
+            ((4, 3), (3, 2), (2, 1), (1, 0)),
+        ),
+        (
+            (2325, 1552, 106, 2757, 1322),
+            ((1, 3), (2, 3), (0, 1), (0, 1)),
+            ((4, 2), (3, 1), (2, 0), (1, 0)),
+        ),
+    ]
+    for masks, path, expected in cases:
+        actual = _optimal_suffix(path, list(masks))
+        assert actual == expected
+        before = _cost(list(masks), path)
+        after = _cost(list(masks), actual)
+        assert after[2] <= before[2]
+        assert after[0] + after[1] < before[0] + before[1]
+
+
+def test_optimal_suffix_vectorized_matches_reference_on_random_paths(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from random import Random
+
+    from flagquantum.simulation.tensor_network.triton.tail import (
+        _cost,
+        _optimal_suffix,
+        _optimal_suffix_python,
+    )
+
+    rng = Random(20261225)
+    from flagquantum.simulation.tensor_network.triton import tail
+
+    try:
+        for window in range(1, 9):
+            monkeypatch.setattr(tail, "TAIL_DP_WINDOW", window)
+            for _ in range(30):
+                node_count = rng.randint(2, 10)
+                masks = [0] * node_count
+                for bit in range(rng.randint(node_count - 1, 2 * node_count + 2)):
+                    left, right = rng.sample(range(node_count), 2)
+                    masks[left] ^= 1 << bit
+                    masks[right] ^= 1 << bit
+                active = list(range(node_count))
+                path: list[tuple[int, int]] = []
+                for _ in range(node_count - 1):
+                    left, right = sorted(rng.sample(range(len(active)), 2))
+                    path.append((left, right))
+                    active.pop(right)
+                    active.pop(left)
+                    active.append(-1)
+                frozen_path = tuple(path)
+                expected = _optimal_suffix_python(frozen_path, masks.copy())
+                actual = _optimal_suffix(frozen_path, masks.copy())
+                assert actual == expected
+                assert _cost(masks, actual)[2] <= _cost(masks, frozen_path)[2]
+    finally:
+        tail.TAIL_DP_WINDOW = 11
+
+
+def test_optimal_suffix_vectorized_preserves_tied_edge_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import tail
+
+    monkeypatch.setattr(tail, "TAIL_DP_WINDOW", 6)
+    masks = [3, 3, 12, 12, 48, 48]
+    path = ((0, 1), (0, 1), (0, 1), (0, 1), (0, 1))
+    actual = tail._optimal_suffix(path, masks.copy())
+    assert actual == tail._optimal_suffix_python(path, masks.copy())
+
+
+def test_optimal_suffix_peak_pruning_matches_reference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import tail
+
+    monkeypatch.setattr(tail, "TAIL_DP_WINDOW", 8)
+    cases = (
+        (
+            (0xF0F, 0x0FF, 0x333, 0x555, 0xAAA, 0xCCC),
+            ((0, 1), (0, 2), (0, 1), (0, 1), (0, 1)),
+        ),
+        (
+            (1 << 90, 1 << 90, 1 << 95, 1 << 95, 1 << 100, 1 << 100),
+            ((2, 3), (0, 2), (0, 1), (0, 1), (0, 1)),
+        ),
+    )
+    for masks, path in cases:
+        expected = tail._optimal_suffix_python(path, list(masks))
+        actual = tail._optimal_suffix(path, list(masks))
+        assert actual == expected
+        assert tail._cost(list(masks), actual)[2] <= tail._cost(list(masks), path)[2]
+
+
+def test_optimal_suffix_populations_without_bitwise_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import tail
+
+    masks = [0xF0F, 0x0FF, 0x333, 0x555, 0xAAA, 0xCCC]
+    path = ((0, 1), (0, 2), (0, 1), (0, 1), (0, 1))
+    expected = tail._optimal_suffix(path, list(masks))
+    monkeypatch.setattr(tail.np, "bitwise_count", None)
+    assert tail._optimal_suffix(path, list(masks)) == expected
+
+
+def test_optimal_suffix_large_integer_cost_uses_reference_fallback() -> None:
+    from flagquantum.simulation.tensor_network.triton.tail import (
+        _optimal_suffix,
+        _optimal_suffix_python,
+    )
+
+    masks = [1 << 100, 1 << 100]
+    path = ((0, 1),)
+    assert _optimal_suffix(path, masks.copy()) == _optimal_suffix_python(
+        path, masks.copy()
+    )
+
+
+def test_suffix_layers_cache_is_bounded() -> None:
+    from flagquantum.simulation.tensor_network.triton.tail import _suffix_layers
+
+    _suffix_layers.cache_clear()
+    try:
+        layers = _suffix_layers(5)
+        assert len(layers) == 4
+        assert _suffix_layers(5) is layers
+        cache = _suffix_layers.cache_info()
+        assert cache.maxsize == 4
+        assert cache.hits == 1
+        assert cache.misses == 1
+    finally:
+        _suffix_layers.cache_clear()

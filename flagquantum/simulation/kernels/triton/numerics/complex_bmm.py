@@ -49,6 +49,7 @@ from .complex_bmm_three_m import (
     _three_m_launch_config as _three_m_launch_config,
 )
 from .complex_bmm_tiles import (
+    _complex64_layout_tile,
     _complex128_layout_tile,
     _four_dot_complex128_tile,
     _four_dot_complex_product,
@@ -1102,6 +1103,11 @@ def tn_matmul_layout(
             num_stages=num_stages,
         )
     else:
+        strip_tile = _complex64_layout_tile(rows, columns, reduction, left.dtype)
+        if strip_tile is not None:
+            tm, tn, strip_warps = strip_tile
+        else:
+            strip_warps = 2 if tm * tn >= 1024 else 1
         _interleaved_layout_product[(rows * columns // (tm * tn),)](
             torch.view_as_real(left),
             torch.view_as_real(right),
@@ -1115,7 +1121,7 @@ def tn_matmul_layout(
             reduction if reduction <= 8 else 0,
             tm,
             tn,
-            num_warps=2 if tm * tn >= 1024 else 1,
+            num_warps=strip_warps,
         )
     return out.reshape(output_shape).permute(output_order)
 

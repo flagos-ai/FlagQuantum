@@ -335,6 +335,101 @@ def _three_m_complex_product(
     _store_three_m_tile(out, offsets, packed)
 
 
+@jit
+def _three_m_grouped_complex128_product(
+    a: tl.tensor,
+    b: tl.tensor,
+    out: tl.tensor,
+    rows: tl.constexpr,
+    cols: tl.constexpr,
+    reduction: tl.constexpr,
+    tm: tl.constexpr,
+    tn: tl.constexpr,
+    tk: tl.constexpr,
+    group_m: tl.constexpr,
+    grid_mode: tl.constexpr,
+    a_row_stride: tl.constexpr,
+    b_row_stride: tl.constexpr,
+) -> None:
+    """Contract packed FP64 matrices in one launch with the existing 3M tile.
+
+    ``a``, ``b`` and ``out`` have a leading matrix dimension followed by
+    ``rows x cols`` complex entries.  Flattening the matrix and tile indices
+    keeps every tile's arithmetic identical to the single-product kernel while
+    removing repeated launch gaps and tail-wave imbalance across the 49
+    Strassen inner products.
+    """
+    pid = tl.program_id(0)
+    num_pid_m: tl.constexpr = rows // tm
+    num_pid_n: tl.constexpr = cols // tn
+    tiles: tl.constexpr = num_pid_m * num_pid_n
+    matrix = pid // tiles
+    local = pid - matrix * tiles
+    if grid_mode == 1:
+        pid_inner = local % group_m
+        remainder = local // group_m
+        pid_n = remainder % num_pid_n
+        pid_outer = remainder // num_pid_n
+        pid_m = pid_outer * group_m + pid_inner
+    else:
+        pids_per_group: tl.constexpr = group_m * num_pid_n
+        group_id = local // pids_per_group
+        first_pid_m = group_id * group_m
+        group_size_m = num_pid_m - group_id * group_m
+        group_size_m = tl.minimum(group_size_m, group_m)
+        within_group = local % pids_per_group
+        pid_m = first_pid_m + within_group % group_size_m
+        pid_n = within_group // group_size_m
+
+    matrix_stride: tl.constexpr = 2 * rows * cols
+    a_base = matrix * matrix_stride
+    b_base = matrix * matrix_stride
+    c_base = matrix * matrix_stride
+    m = pid_m * tm + tl.arange(0, tm)
+    start = pid_n * tn
+    packed_n = 2 * start + tl.arange(0, 2 * tn)
+    k1 = tl.zeros((tm, tn), dtype=a.dtype.element_ty)
+    k2 = tl.zeros((tm, tn), dtype=a.dtype.element_ty)
+    k3 = tl.zeros((tm, tn), dtype=a.dtype.element_ty)
+    for step in range(reduction // tk):
+        ka = step * (2 * tk) + tl.arange(0, 2 * tk)
+        kb = step * tk + tl.arange(0, tk)
+        x = _load_three_m_tile(
+            a + a_base,
+            m[:, None] * a_row_stride + ka[None, :],
+        )
+        y = _load_three_m_tile(
+            b + b_base,
+            kb[:, None] * b_row_stride + packed_n[None, :],
+        )
+        xr, xi = tl.split(tl.reshape(x, (tm, tk, 2)))
+        yr, yi = tl.split(tl.reshape(y, (tk, tn, 2)))
+        k1 = tl.dot(
+            xr + xi,
+            yr,
+            k1,
+            input_precision="ieee",
+            out_dtype=a.dtype.element_ty,
+        )
+        k2 = tl.dot(
+            xr,
+            yi - yr,
+            k2,
+            input_precision="ieee",
+            out_dtype=a.dtype.element_ty,
+        )
+        k3 = tl.dot(
+            xi,
+            yr + yi,
+            k3,
+            input_precision="ieee",
+            out_dtype=a.dtype.element_ty,
+        )
+    packed = tl.reshape(tl.join(k1 - k3, k1 + k2), (tm, 2 * tn))
+    offsets = m[:, None] * (2 * cols) + packed_n[None, :]
+    _store_three_m_tile(out + c_base, offsets, packed)
+
+
 def _packed_complex_tile(
     rows: int,
     cols: int,
@@ -447,4 +542,34 @@ def _complex128_layout_tile(
         return 32, 32, 1
     if reduction == 8 and rows == 8 and columns % 64 == 0:
         return 8, 64, 1
+    return None
+
+
+def _complex64_layout_tile(
+    rows: int,
+    columns: int,
+    reduction: int,
+    dtype: torch.dtype,
+) -> tuple[int, int, int] | None:
+    """Select measured FP32 tiles for large strip-shaped direct-layout products.
+
+    Square 8x8 and 16x16 tiles under-utilize the memory pipeline when one
+    output dimension is only one or two groups wide and the other is huge.
+    The measured single-warp tiles below stretch along the long output axis
+    while keeping enough programs to occupy the GPU.
+    """
+    if dtype != torch.complex64 or rows * columns < 2**18:
+        return None
+    if reduction not in (8, 16) or reduction != min(rows, columns):
+        return None
+    if rows >= columns:
+        if columns == 8 and rows >= 2**16 and rows % 64 == 0:
+            return 64, 4, 1
+        if columns == 16 and rows >= 2**16 and rows % 64 == 0:
+            return 64, 8, 1
+    else:
+        if rows == 8 and columns >= 2**16 and columns % 32 == 0:
+            return 8, 32, 1
+        if rows == 16 and columns >= 2**16 and columns % 64 == 0:
+            return 8, 64, 1
     return None
