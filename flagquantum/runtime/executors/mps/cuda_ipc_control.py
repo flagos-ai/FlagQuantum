@@ -26,10 +26,14 @@ _TAG_RECEIVE_WINDOW = 1
 _TAG_DATA_SUBMITTED = 2
 _TAG_ACKNOWLEDGEMENT_SUBMITTED = 3
 _TAG_FINISH = 4
+_TAG_RECEIVE_WINDOW_STREAM_SIGNALS = 5
+_TAG_DATA_SUBMITTED_WITH_ACKNOWLEDGEMENT = 6
 
 _LENGTH = struct.Struct("!I")
 _OFFER = struct.Struct("!BIQ")
+_OFFER_STREAM_SIGNALS = struct.Struct("!BIQBI")
 _DATA = struct.Struct("!BQIQH")
+_DATA_WITH_ACKNOWLEDGEMENT = struct.Struct("!BQIQHQ")
 _ACKNOWLEDGEMENT = struct.Struct("!BQI")
 _FINISH = struct.Struct("!B")
 _HANDLE_LENGTH = struct.Struct("!I")
@@ -92,6 +96,8 @@ def _encode_message(message: CudaIpcControlMessage) -> bytes:
     if isinstance(message, CudaIpcReceiveWindowOffer):
         slot_count = _uint(message.slot_count, "slot_count", _UINT32_MAX, minimum=1)
         slot_bytes = _uint(message.slot_bytes, "slot_bytes", _UINT64_MAX, minimum=1)
+        if not isinstance(message.stream_signals_supported, bool):
+            raise ValueError("stream_signals_supported must be a bool")
         memory = _handles(
             message.memory_handles,
             "memory_handles",
@@ -107,8 +113,30 @@ def _encode_message(message: CudaIpcControlMessage) -> bytes:
             "acknowledgement_event_handles",
             slot_count=slot_count,
         )
-        body = bytearray(_OFFER.pack(_TAG_RECEIVE_WINDOW, slot_count, slot_bytes))
-        for handle in (*memory, *data, *acknowledgement):
+        if message.stream_signals_supported:
+            signals = _handles(
+                message.stream_signal_handles,
+                "stream_signal_handles",
+                slot_count=slot_count,
+            )
+            body = bytearray(
+                _OFFER_STREAM_SIGNALS.pack(
+                    _TAG_RECEIVE_WINDOW_STREAM_SIGNALS,
+                    slot_count,
+                    slot_bytes,
+                    1,
+                    slot_count,
+                )
+            )
+            handle_groups = (*memory, *data, *acknowledgement, *signals)
+        else:
+            if message.stream_signal_handles:
+                raise ValueError(
+                    "stream_signal_handles require stream_signals_supported"
+                )
+            body = bytearray(_OFFER.pack(_TAG_RECEIVE_WINDOW, slot_count, slot_bytes))
+            handle_groups = (*memory, *data, *acknowledgement)
+        for handle in handle_groups:
             body.extend(_HANDLE_LENGTH.pack(len(handle)))
             body.extend(handle)
         return bytes(body)
@@ -121,13 +149,38 @@ def _encode_message(message: CudaIpcControlMessage) -> bytes:
                 f"byte_length={len(message.metadata)}, "
                 f"maximum={MAX_TRANSFER_METADATA_BYTES}"
             )
+        sequence = _uint(message.sequence, "sequence", _UINT64_MAX)
+        slot = _uint(message.slot, "slot", _UINT32_MAX)
+        byte_length = _uint(
+            message.byte_length,
+            "byte_length",
+            _UINT64_MAX,
+            minimum=1,
+        )
+        if message.acknowledgement_through is None:
+            return (
+                _DATA.pack(
+                    _TAG_DATA_SUBMITTED,
+                    sequence,
+                    slot,
+                    byte_length,
+                    len(message.metadata),
+                )
+                + message.metadata
+            )
+        acknowledgement_through = _uint(
+            message.acknowledgement_through,
+            "acknowledgement_through",
+            _UINT64_MAX,
+        )
         return (
-            _DATA.pack(
-                _TAG_DATA_SUBMITTED,
-                _uint(message.sequence, "sequence", _UINT64_MAX),
-                _uint(message.slot, "slot", _UINT32_MAX),
-                _uint(message.byte_length, "byte_length", _UINT64_MAX, minimum=1),
+            _DATA_WITH_ACKNOWLEDGEMENT.pack(
+                _TAG_DATA_SUBMITTED_WITH_ACKNOWLEDGEMENT,
+                sequence,
+                slot,
+                byte_length,
                 len(message.metadata),
+                acknowledgement_through,
             )
             + message.metadata
         )
@@ -164,22 +217,43 @@ def _decode_offer(body: bytes) -> CudaIpcReceiveWindowOffer:
     if len(body) <= _OFFER.size:
         raise CudaIpcProtocolError("truncated receive-window offer control frame")
     tag, slot_count, slot_bytes = _OFFER.unpack_from(body)
-    if tag != _TAG_RECEIVE_WINDOW:
+    if tag not in (_TAG_RECEIVE_WINDOW, _TAG_RECEIVE_WINDOW_STREAM_SIGNALS):
         raise CudaIpcProtocolError("receive-window offer has an invalid tag")
     if slot_count == 0 or slot_bytes == 0:
         raise CudaIpcProtocolError(
             "receive-window offer dimensions must both be positive"
         )
 
-    offset = _OFFER.size
-    minimum_remaining = 3 * slot_count * (_HANDLE_LENGTH.size + 1)
+    stream_signals_supported = False
+    if tag == _TAG_RECEIVE_WINDOW_STREAM_SIGNALS:
+        if len(body) < _OFFER_STREAM_SIGNALS.size:
+            raise CudaIpcProtocolError(
+                "truncated stream-signaled receive-window offer control frame"
+            )
+        _, _, _, flag, signal_count = _OFFER_STREAM_SIGNALS.unpack_from(body)
+        if flag not in (0, 1):
+            raise CudaIpcProtocolError(
+                "stream-signaled receive-window offer has an invalid flag"
+            )
+        stream_signals_supported = bool(flag)
+        if signal_count != (slot_count if stream_signals_supported else 0):
+            raise CudaIpcProtocolError(
+                "stream-signaled receive-window offer handle count is invalid"
+            )
+        offset = _OFFER_STREAM_SIGNALS.size
+        collection_count = 4 if stream_signals_supported else 3
+    else:
+        offset = _OFFER.size
+        collection_count = 3
+
+    minimum_remaining = collection_count * slot_count * (_HANDLE_LENGTH.size + 1)
     if minimum_remaining > len(body) - offset:
         raise CudaIpcProtocolError(
             "receive-window offer is truncated or has an invalid slot count"
         )
 
     collections: list[tuple[bytes, ...]] = []
-    for _collection in range(3):
+    for _collection in range(collection_count):
         handles: list[bytes] = []
         for _slot in range(slot_count):
             if len(body) - offset < _HANDLE_LENGTH.size:
@@ -208,6 +282,8 @@ def _decode_offer(body: bytes) -> CudaIpcReceiveWindowOffer:
         memory_handles=collections[0],
         data_event_handles=collections[1],
         acknowledgement_event_handles=collections[2],
+        stream_signals_supported=stream_signals_supported,
+        stream_signal_handles=(collections[3] if stream_signals_supported else ()),
     )
 
 
@@ -215,12 +291,29 @@ def _decode_control_body(body: bytes) -> CudaIpcControlMessage:
     if not body:
         raise CudaIpcProtocolError("CUDA IPC control frame cannot be empty")
     tag = body[0]
-    if tag == _TAG_RECEIVE_WINDOW:
+    if tag in (_TAG_RECEIVE_WINDOW, _TAG_RECEIVE_WINDOW_STREAM_SIGNALS):
         return _decode_offer(body)
-    if tag == _TAG_DATA_SUBMITTED:
-        if len(body) < _DATA.size:
-            raise CudaIpcProtocolError("truncated data submission control frame")
-        _tag, sequence, slot, byte_length, metadata_length = _DATA.unpack_from(body)
+    if tag in (_TAG_DATA_SUBMITTED, _TAG_DATA_SUBMITTED_WITH_ACKNOWLEDGEMENT):
+        acknowledgement_through: int | None = None
+        if tag == _TAG_DATA_SUBMITTED_WITH_ACKNOWLEDGEMENT:
+            if len(body) < _DATA_WITH_ACKNOWLEDGEMENT.size:
+                raise CudaIpcProtocolError(
+                    "truncated data submission with acknowledgement control frame"
+                )
+            (
+                _tag,
+                sequence,
+                slot,
+                byte_length,
+                metadata_length,
+                acknowledgement_through,
+            ) = _DATA_WITH_ACKNOWLEDGEMENT.unpack_from(body)
+            header_size = _DATA_WITH_ACKNOWLEDGEMENT.size
+        else:
+            if len(body) < _DATA.size:
+                raise CudaIpcProtocolError("truncated data submission control frame")
+            _tag, sequence, slot, byte_length, metadata_length = _DATA.unpack_from(body)
+            header_size = _DATA.size
         if metadata_length > MAX_TRANSFER_METADATA_BYTES:
             raise CudaIpcProtocolError(
                 "data submission metadata exceeds the configured bound: "
@@ -229,7 +322,7 @@ def _decode_control_body(body: bytes) -> CudaIpcControlMessage:
             )
         _require_fixed_body(
             body,
-            _DATA.size + metadata_length,
+            header_size + metadata_length,
             "data submission",
         )
         if byte_length == 0:
@@ -240,7 +333,8 @@ def _decode_control_body(body: bytes) -> CudaIpcControlMessage:
             sequence=sequence,
             slot=slot,
             byte_length=byte_length,
-            metadata=body[_DATA.size :],
+            metadata=body[header_size:],
+            acknowledgement_through=acknowledgement_through,
         )
     if tag == _TAG_ACKNOWLEDGEMENT_SUBMITTED:
         _require_fixed_body(

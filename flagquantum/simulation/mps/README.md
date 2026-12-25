@@ -204,6 +204,36 @@ and SWAP order. It can change the approximate state and discarded weights.
 SVD can cost more than QR. The option does not change remote gate routing
 or guarantee a smaller error against untruncated evolution.
 
+## Local exact routing
+
+Set `FQ_MPS_EXACT_ROUTE=1` to reuse a physical site order across remote
+one- and two-site gates. With `FQ_MPS_AUTO=1`, `auto` enables the same path
+for 8 to 12 complex64 sites on an A800. Set `FQ_MPS_EXACT_ROUTE=0` to disable
+it explicitly.
+
+The route requires a finite bond cap covering every possible cut, namely
+`2 ** floor(n / 2)`, zero cutoff, one complex64 sample, disabled gradients,
+rank-one starting bonds, and an uncaptured CUDA stream. It preserves the
+configured SWAP operator and verifies the retained matrix on every call.
+Full-rank balanced SVD splits are compatible because they change the tensor
+gauge without changing the state or discarding weight.
+
+Instructions before the first remote two-site gate remain on the ordinary
+path. The routed suffix accepts registered unitary one- and two-site gates
+with static parameters, native gates such as CX and CZ, and strided dense
+matrices. It rejects channels, metadata-bearing instructions, dynamic
+compiled parameter slots, and gates on more than two sites, then continues
+on the ordinary path. The planner includes the final restoration in its cost
+comparison and engages only when it removes enough routing swaps to cover
+its overhead. Logical wire order is restored before the state returns.
+
+`local_swap_count` counts every physical adjacent SWAP application, including
+routed moves and final restoration. `saved_routing_swaps` reports the net
+reduction relative to the same suffix on the ordinary path. Their sum equals
+the ordinary suffix swap count, so route evidence cannot hide restoration.
+Run `tests/unit/test_mps_exact_routing.py` for the dense-reference parity,
+restoration, policy, and fail-closed guards.
+
 ### Double-precision SVD streams
 
 For local CUDA forwards under `torch.no_grad()`, set
@@ -229,3 +259,43 @@ uses its normal fallback below the Triton threshold. This can change
 rounding before later SVDs. Use `spatial_one_site_bucket_count` to count
 packed contractions and `spatial_one_site_bucketed_gate_count` to count
 their constituent gates.
+
+## Fixed cuQuantum forward audit
+
+`benchmarks/mps_cuquantum_forward.py` compares FlagQuantum with cuQuantum
+cuTensorNet `NetworkState` MPS on the frozen 18-case suite in
+`benchmarks/manifests/mps_cuquantum_forward_v1.json`. The suite covers
+`random`, `brickwork`, `qaoa`, `tfim`, `qft`, and `swap` circuits at 8, 10,
+and 12 sites. Every case uses the full-rank bond cap
+`2 ** floor(n / 2)` and zero cutoff.
+
+A CPU complex128 dense evolution supplies the independent statevector.
+The benchmark requires fidelity error at most `1e-5`, squared-norm error at
+most `1e-4`, and cross fidelity within `1e-5` of every qualified cuQuantum
+driver. It runs two warmup passes and 31 cyclically rotated samples, then
+uses the median. The timed Forward API covers `run_mps` for FlagQuantum and
+`NetworkState` construction, tensor-operator registration, and
+`compute_output_state` for cuQuantum. Circuit construction, gate creation,
+reference evolution, output materialization, gradients, measurements, and
+sampling are outside the timed region.
+
+Run the certified suite on one CUDA device from a clean checkout:
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python benchmarks/mps_cuquantum_forward.py \
+  --source-revision "$(git rev-parse HEAD)" \
+  --output /tmp/mps-cuquantum-forward.json \
+  --device cuda:0 --profile tuned --route-mode auto
+```
+
+Pass an earlier report with `--baseline` to enforce the per-case 5 percent
+regression gate. The comparison rejects different devices, versions,
+environment identities, flags, timing protocols, and input digests.
+`--reference-only` validates the deterministic inputs and dense references
+without CUDA.
+
+The report records applicability and qualification failures instead of
+silently selecting a faster cuQuantum driver. Its scope is explicitly one
+device and this fixed exact-state suite. It does not establish approximate
+MPS accuracy, arbitrary-circuit or multi-GPU performance, or release-wide
+scalability.

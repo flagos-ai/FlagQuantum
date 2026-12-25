@@ -39,6 +39,7 @@ from .errors import (
     MPSForwardLifetimeError,
     MPSFullMaterializationError,
     NonlocalMPSCompilationError,
+    add_exception_note,
 )
 from .factorization import (
     FactorizationWorkspacePolicy,
@@ -78,352 +79,383 @@ def execute_torch_distributed_mps_forward(
 ) -> TorchDistributedMPSForwardResult:
     """Execute adjacent-gate IR while retaining only rank-owned MPS sites."""
 
-    if not dist.is_initialized():
-        raise RuntimeError("rank-owned MPS execution requires torch.distributed")
-    ir = ensure_circuit_ir(circuit_or_ir)
-    if global_error_budget is not None and global_error_budget < 0:
-        raise ValueError("global_error_budget must be non-negative")
-    if error_budget_policy not in {"enforce", "report_only"}:
-        raise ValueError("error_budget_policy must be enforce or report_only")
-    if truncation_gradient_policy not in {"exact", "approximate", "unsupported"}:
-        raise ValueError(
-            "truncation_gradient_policy must be exact, approximate, or unsupported"
-        )
-    if compile_site_kernels and rebalance_threshold != float("inf"):
-        raise ValueError("compiled site buckets require rebalance_threshold=inf")
-    world_size = dist.get_world_size()
-    rank = dist.get_rank()
-    backend = str(dist.get_backend())
-    local_world_size = _placement.resolve_local_world_size(world_size)
-    resolved_device = torch.device(device or "cpu")
-    resolved_dtype = dtype or getattr(torch, ir.dtype)
-    bsz = int(ir.metadata.get("batch_size", 1))
-    for index, instruction in enumerate(ir.instructions):
-        wires = tuple(int(wire) for wire in instruction.wires)
-        if (
-            compile_site_kernels
-            and instruction.name in {"rxx", "ryy", "rzz"}
-            and wires != tuple(sorted(wires))
-        ):
-            raise NonlocalMPSCompilationError(
-                "compiled site-sharded two-site rotations require ascending adjacent wire order"
+    primary_error: BaseException | None = None
+    try:
+        if not dist.is_initialized():
+            raise RuntimeError("rank-owned MPS execution requires torch.distributed")
+        ir = ensure_circuit_ir(circuit_or_ir)
+        if global_error_budget is not None and global_error_budget < 0:
+            raise ValueError("global_error_budget must be non-negative")
+        if error_budget_policy not in {"enforce", "report_only"}:
+            raise ValueError("error_budget_policy must be enforce or report_only")
+        if truncation_gradient_policy not in {"exact", "approximate", "unsupported"}:
+            raise ValueError(
+                "truncation_gradient_policy must be exact, approximate, or unsupported"
             )
-        if (
-            instruction.metadata.get("is_channel")
-            or len(wires) not in {1, 2}
-            or (len(wires) == 2 and abs(wires[0] - wires[1]) != 1)
-        ):
-            raise NonlocalMPSCompilationError(
-                f"instruction {index}:{instruction.name} on wires {wires} is "
-                "not one-site or adjacent two-site; route it before MPS execution"
+        if compile_site_kernels and rebalance_threshold != float("inf"):
+            raise ValueError("compiled site buckets require rebalance_threshold=inf")
+        world_size = dist.get_world_size()
+        rank = dist.get_rank()
+        backend = str(dist.get_backend())
+        local_world_size = _placement.resolve_local_world_size(world_size)
+        resolved_device = torch.device(device or "cpu")
+        resolved_dtype = dtype or getattr(torch, ir.dtype)
+        bsz = int(ir.metadata.get("batch_size", 1))
+        for index, instruction in enumerate(ir.instructions):
+            wires = tuple(int(wire) for wire in instruction.wires)
+            if (
+                compile_site_kernels
+                and instruction.name in {"rxx", "ryy", "rzz"}
+                and wires != tuple(sorted(wires))
+            ):
+                raise NonlocalMPSCompilationError(
+                    "compiled site-sharded two-site rotations require ascending adjacent wire order"
+                )
+            if (
+                instruction.metadata.get("is_channel")
+                or len(wires) not in {1, 2}
+                or (len(wires) == 2 and abs(wires[0] - wires[1]) != 1)
+            ):
+                raise NonlocalMPSCompilationError(
+                    f"instruction {index}:{instruction.name} on wires {wires} is "
+                    "not one-site or adjacent two-site; route it before MPS execution"
+                )
+        ownership = initial_mps_ownership(ir.n_wires, world_size)
+        planned_rebalance = None
+        plan_rebalances = cutoff == 0 and rebalance_threshold != float("inf")
+        if plan_rebalances:
+            planned_rebalance = _plan_mps_rebalance(
+                ir.instructions,
+                n_qubits=ir.n_wires,
+                world_size=world_size,
+                batch_size=bsz,
+                element_size=torch.empty((), dtype=resolved_dtype).element_size(),
+                max_bond=max_bond,
+                cutoff=cutoff,
+                threshold=rebalance_threshold,
             )
-    ownership = initial_mps_ownership(ir.n_wires, world_size)
-    planned_rebalance = None
-    plan_rebalances = cutoff == 0 and rebalance_threshold != float("inf")
-    if plan_rebalances:
-        planned_rebalance = _plan_mps_rebalance(
-            ir.instructions,
+        # |0> is written as a device-side comparison rather than by assigning the
+        # integer 1 into a slice: assigning a host scalar lifts one fresh device
+        # scalar per owned site, which a profiler records as a host-to-device copy
+        # per site in the measured region, while a comparison produces the same
+        # amplitude on the device without staging anything through the host.
+        zero_state = (torch.arange(2, device=resolved_device) == 0).to(resolved_dtype)
+        local_tensors = {}
+        for wire in ownership[rank]:
+            tensor = torch.zeros(
+                (bsz, 1, 2, 1), dtype=resolved_dtype, device=resolved_device
+            )
+            tensor[:, :, 0, :] = zero_state[0]
+            local_tensors[wire] = tensor
+        state = RankOwnedMPSState(
             n_qubits=ir.n_wires,
+            bsz=bsz,
+            rank=rank,
             world_size=world_size,
-            batch_size=bsz,
-            element_size=torch.empty((), dtype=resolved_dtype).element_size(),
-            max_bond=max_bond,
-            cutoff=cutoff,
-            threshold=rebalance_threshold,
-        )
-    # |0> is written as a device-side comparison rather than by assigning the
-    # integer 1 into a slice: assigning a host scalar lifts one fresh device
-    # scalar per owned site, which a profiler records as a host-to-device copy
-    # per site in the measured region, while a comparison produces the same
-    # amplitude on the device without staging anything through the host.
-    zero_state = (torch.arange(2, device=resolved_device) == 0).to(resolved_dtype)
-    local_tensors = {}
-    for wire in ownership[rank]:
-        tensor = torch.zeros(
-            (bsz, 1, 2, 1), dtype=resolved_dtype, device=resolved_device
-        )
-        tensor[:, :, 0, :] = zero_state[0]
-        local_tensors[wire] = tensor
-    state = RankOwnedMPSState(
-        n_qubits=ir.n_wires,
-        bsz=bsz,
-        rank=rank,
-        world_size=world_size,
-        config=MPSConfig(
-            max_bond=max_bond,
-            cutoff=cutoff,
-            # The policy this executor already declares authorizes the rule: a
-            # split that discarded weight cannot serve an exact gradient, so
-            # `approximate` must be the only value that lets one through.
-            truncated_gradient=(
-                "projected_stop_subspace"
-                if truncation_gradient_policy == "approximate"
-                else "refuse"
+            config=MPSConfig(
+                max_bond=max_bond,
+                cutoff=cutoff,
+                # The policy this executor already declares authorizes the rule: a
+                # split that discarded weight cannot serve an exact gradient, so
+                # `approximate` must be the only value that lets one through.
+                truncated_gradient=(
+                    "projected_stop_subspace"
+                    if truncation_gradient_policy == "approximate"
+                    else "refuse"
+                ),
             ),
-        ),
-        local_tensors=local_tensors,
-        ownership=ownership,
-    )
-    factorization_workspace_policy = (
-        factorization_workspace_policy or FactorizationWorkspacePolicy()
-    )
-    local_count = boundary_count = messages = byte_count = rebalances = 0
-    rebalance_messages = rebalance_bytes = 0
-    local_truncation_records: list[dict[str, Any]] = []
-    history = [ownership]
-    precomputed: dict[int, _PreparedMPSOutput] = {}
-    prepared: set[int] = set()
-    layer_ends: dict[int, tuple[int, int, str, int]] = {}
-    layer_lifecycle_records: list[dict[str, Any]] = []
-    factorization_records: list[dict[str, Any]] = []
-    layer_sequence = 0
-    outputs: tuple[torch.Tensor, ...]
-    split_info: Mapping[str, Any] | None
-    two_site_gate_index = 0
-    for instruction_index, instruction in enumerate(ir.instructions):
-        if (
-            compile_site_kernels
-            and instruction.name in {"ry", "rxx", "ryy", "rzz"}
-            and instruction_index not in prepared
-        ):
-            layer, prepared_outputs, layer_factorization_records = (
-                _prepare_compiled_layer(
-                    ir.instructions,
-                    layer_start=instruction_index,
-                    state=state,
+            local_tensors=local_tensors,
+            ownership=ownership,
+        )
+        factorization_workspace_policy = (
+            factorization_workspace_policy or FactorizationWorkspacePolicy()
+        )
+        local_count = boundary_count = messages = byte_count = rebalances = 0
+        rebalance_messages = rebalance_bytes = 0
+        local_truncation_records: list[dict[str, Any]] = []
+        history = [ownership]
+        precomputed: dict[int, _PreparedMPSOutput] = {}
+        prepared: set[int] = set()
+        layer_ends: dict[int, tuple[int, int, str, int]] = {}
+        layer_lifecycle_records: list[dict[str, Any]] = []
+        factorization_records: list[dict[str, Any]] = []
+        layer_sequence = 0
+        outputs: tuple[torch.Tensor, ...]
+        split_info: Mapping[str, Any] | None
+        two_site_gate_index = 0
+        for instruction_index, instruction in enumerate(ir.instructions):
+            if (
+                compile_site_kernels
+                and instruction.name in {"ry", "rxx", "ryy", "rzz"}
+                and instruction_index not in prepared
+            ):
+                layer, prepared_outputs, layer_factorization_records = (
+                    _prepare_compiled_layer(
+                        ir.instructions,
+                        layer_start=instruction_index,
+                        state=state,
+                        bsz=bsz,
+                        device=resolved_device,
+                        dtype=resolved_dtype,
+                        factorization_workspace_policy=factorization_workspace_policy,
+                        factorization_memory_provider=factorization_memory_provider,
+                    )
+                )
+                factorization_records.extend(layer_factorization_records)
+                if precomputed:
+                    raise MPSForwardLifetimeError(
+                        "new compiled MPS layer began before the previous cache drained"
+                    )
+                precomputed.update(prepared_outputs)
+                prepared.update(index for index, _, _ in layer)
+                layer_end = layer[-1][0]
+                layer_ends[layer_end] = (
+                    layer_sequence,
+                    instruction_index,
+                    instruction.name,
+                    len(prepared_outputs),
+                )
+                layer_sequence += 1
+            wires = tuple(int(wire) for wire in instruction.wires)
+            owners = {_owner(state.ownership, wire) for wire in wires}
+            if len(wires) == 1:
+                if rank in owners:
+                    if instruction_index in precomputed:
+                        cached_output = precomputed.pop(instruction_index)
+                        if len(cached_output) != 1:
+                            raise MPSForwardLifetimeError(
+                                "one-site compiled MPS instruction requires one cached tensor"
+                            )
+                        outputs = cached_output
+                    else:
+                        outputs, _ = _apply_rank_local_instruction(
+                            instruction,
+                            (state.local_tensors[wires[0]],),
+                            state.config,
+                            bsz=bsz,
+                            device=resolved_device,
+                            dtype=resolved_dtype,
+                        )
+                    state.local_tensors[wires[0]] = outputs[0]
+                    local_count += 1
+            elif len(owners) == 1:
+                owner = next(iter(owners))
+                if rank == owner:
+                    left = min(wires)
+                    if instruction_index in precomputed:
+                        cached_output = precomputed.pop(instruction_index)
+                        if len(cached_output) != 3:
+                            raise MPSForwardLifetimeError(
+                                "two-site compiled MPS instruction requires two cached "
+                                "tensors and split metadata"
+                            )
+                        updated_left, updated_right, split_info = cached_output
+                    else:
+                        outputs, split_info = _apply_rank_local_instruction(
+                            instruction,
+                            (
+                                state.local_tensors[left],
+                                state.local_tensors[left + 1],
+                            ),
+                            state.config,
+                            bsz=bsz,
+                            device=resolved_device,
+                            dtype=resolved_dtype,
+                        )
+                        updated_left, updated_right = outputs
+                        assert split_info is not None
+                    state.local_tensors[left] = updated_left
+                    state.local_tensors[left + 1] = updated_right
+                    local_truncation_records.append(
+                        {**dict(split_info), "bond": left, "source": "rank_local_gate"}
+                    )
+                    local_count += 1
+            else:
+                matrix = instruction_matrix_for_mps(
+                    instruction,
                     bsz=bsz,
                     device=resolved_device,
                     dtype=resolved_dtype,
-                    factorization_workspace_policy=factorization_workspace_policy,
-                    factorization_memory_provider=factorization_memory_provider,
                 )
-            )
-            factorization_records.extend(layer_factorization_records)
-            if precomputed:
-                raise MPSForwardLifetimeError(
-                    "new compiled MPS layer began before the previous cache drained"
+                event_messages, event_bytes, record = apply_rank_boundary_gate(
+                    state, instruction, matrix, transport=p2p_transport
                 )
-            precomputed.update(prepared_outputs)
-            prepared.update(index for index, _, _ in layer)
-            layer_end = layer[-1][0]
-            layer_ends[layer_end] = (
-                layer_sequence,
-                instruction_index,
-                instruction.name,
-                len(prepared_outputs),
-            )
-            layer_sequence += 1
-        wires = tuple(int(wire) for wire in instruction.wires)
-        owners = {_owner(state.ownership, wire) for wire in wires}
-        if len(wires) == 1:
-            if rank in owners:
-                if instruction_index in precomputed:
-                    cached_output = precomputed.pop(instruction_index)
-                    if len(cached_output) != 1:
-                        raise MPSForwardLifetimeError(
-                            "one-site compiled MPS instruction requires one cached tensor"
+                del matrix
+                boundary_count += 1
+                messages += event_messages
+                byte_count += event_bytes
+                if record is not None:
+                    local_truncation_records.append(record)
+            if len(wires) == 2:
+                two_site_gate_index += 1
+                if plan_rebalances:
+                    if (
+                        planned_rebalance is not None
+                        and two_site_gate_index == planned_rebalance[0]
+                        and state.ownership != planned_rebalance[1]
+                    ):
+                        event_messages, event_bytes = migrate_mps_partitions(
+                            state,
+                            planned_rebalance[1],
+                            transport=p2p_transport,
                         )
-                    outputs = cached_output
-                else:
-                    outputs, _ = _apply_rank_local_instruction(
-                        instruction,
-                        (state.local_tensors[wires[0]],),
-                        state.config,
-                        bsz=bsz,
-                        device=resolved_device,
-                        dtype=resolved_dtype,
-                    )
-                state.local_tensors[wires[0]] = outputs[0]
-                local_count += 1
-        elif len(owners) == 1:
-            owner = next(iter(owners))
-            if rank == owner:
-                left = min(wires)
-                if instruction_index in precomputed:
-                    cached_output = precomputed.pop(instruction_index)
-                    if len(cached_output) != 3:
-                        raise MPSForwardLifetimeError(
-                            "two-site compiled MPS instruction requires two cached "
-                            "tensors and split metadata"
-                        )
-                    updated_left, updated_right, split_info = cached_output
-                else:
-                    outputs, split_info = _apply_rank_local_instruction(
-                        instruction,
-                        (
-                            state.local_tensors[left],
-                            state.local_tensors[left + 1],
-                        ),
-                        state.config,
-                        bsz=bsz,
-                        device=resolved_device,
-                        dtype=resolved_dtype,
-                    )
-                    updated_left, updated_right = outputs
-                    assert split_info is not None
-                state.local_tensors[left] = updated_left
-                state.local_tensors[left + 1] = updated_right
-                local_truncation_records.append(
-                    {**dict(split_info), "bond": left, "source": "rank_local_gate"}
-                )
-                local_count += 1
-        else:
-            matrix = instruction_matrix_for_mps(
-                instruction,
-                bsz=bsz,
-                device=resolved_device,
-                dtype=resolved_dtype,
-            )
-            event_messages, event_bytes, record = apply_rank_boundary_gate(
-                state, instruction, matrix, transport=p2p_transport
-            )
-            del matrix
-            boundary_count += 1
-            messages += event_messages
-            byte_count += event_bytes
-            if record is not None:
-                local_truncation_records.append(record)
-        if len(wires) == 2:
-            two_site_gate_index += 1
-            if plan_rebalances:
-                if (
-                    planned_rebalance is not None
-                    and two_site_gate_index == planned_rebalance[0]
-                    and state.ownership != planned_rebalance[1]
-                ):
-                    event_messages, event_bytes = migrate_mps_partitions(
+                        rebalance_messages += event_messages
+                        rebalance_bytes += event_bytes
+                        rebalances += 1
+                        history.append(state.ownership)
+                elif rebalance_threshold != float("inf"):
+                    rebalanced, event_messages, event_bytes = rebalance_mps_if_needed(
                         state,
-                        planned_rebalance[1],
+                        rebalance_threshold,
                         transport=p2p_transport,
                     )
                     rebalance_messages += event_messages
                     rebalance_bytes += event_bytes
-                    rebalances += 1
-                    history.append(state.ownership)
-            elif rebalance_threshold != float("inf"):
-                rebalanced, event_messages, event_bytes = rebalance_mps_if_needed(
-                    state,
-                    rebalance_threshold,
-                    transport=p2p_transport,
+                    if rebalanced:
+                        rebalances += 1
+                        history.append(state.ownership)
+            if instruction_index in layer_ends:
+                sequence, layer_start, kind, prepared_entries = layer_ends.pop(
+                    instruction_index
                 )
-                rebalance_messages += event_messages
-                rebalance_bytes += event_bytes
-                if rebalanced:
-                    rebalances += 1
-                    history.append(state.ownership)
-        if instruction_index in layer_ends:
-            sequence, layer_start, kind, prepared_entries = layer_ends.pop(
-                instruction_index
+                require_layer_cache_drained(
+                    precomputed,
+                    layer_sequence=sequence,
+                    layer_start=layer_start,
+                    layer_end=instruction_index,
+                )
+                lifecycle_record: dict[str, Any] = {
+                    "layer_sequence": sequence,
+                    "kind": kind,
+                    "instruction_start": layer_start,
+                    "instruction_end": instruction_index,
+                    "instruction_count": instruction_index - layer_start + 1,
+                    "prepared_entry_count": prepared_entries,
+                    "remaining_precomputed_entries": 0,
+                    "local_tensor_bytes": sum(
+                        tensor_nbytes(tensor) for tensor in state.local_tensors.values()
+                    ),
+                    "last_operation": f"{instruction_index}:{instruction.name}",
+                    **device_memory_metadata(resolved_device),
+                }
+                layer_lifecycle_records.append(lifecycle_record)
+                if layer_lifecycle_callback is not None:
+                    layer_lifecycle_callback(dict(lifecycle_record))
+        require_layer_cache_drained(
+            precomputed,
+            layer_sequence=layer_sequence,
+            layer_start=len(ir.instructions),
+            layer_end=len(ir.instructions),
+        )
+        canonicalization = canonicalize_rank_owned_mps(
+            state, center=canonical_center, transport=p2p_transport
+        )
+        bond_dimensions = global_mps_bond_dimensions(state)
+        gathered_records = all_gather_json(local_truncation_records)
+        truncation_records = tuple(
+            record for rank_records in gathered_records for record in rank_records
+        )
+        truncation_error = sum(
+            float(record["discarded_weight"]) for record in truncation_records
+        )
+        # `nan` compares false against every bound, so the plain
+        # `truncation_error > global_error_budget` reading let a total that was
+        # never measured pass the policy that exists to stop the run on overspend.
+        # A non-finite total is a violation, not a comfortable margin, so the
+        # negated comparison fails closed on it -- the polarity
+        # `TorchDistributedMPSForwardResult.summary` already reports
+        # `error_budget_satisfied` with.
+        if (
+            global_error_budget is not None
+            and not truncation_error <= global_error_budget
+            and error_budget_policy == "enforce"
+        ):
+            # The refused run states which boundary it failed, and `nan > budget` is
+            # not a true statement about the value that was read, so the non-finite
+            # case says what it is instead of asserting the inequality.
+            detail = (
+                f"{truncation_error} > {global_error_budget}"
+                if math.isfinite(truncation_error)
+                else f"{truncation_error} is not a finite truncation error"
             )
-            require_layer_cache_drained(
-                precomputed,
-                layer_sequence=sequence,
-                layer_start=layer_start,
-                layer_end=instruction_index,
+            raise RuntimeError(
+                f"distributed MPS truncation error exceeded global_error_budget: {detail}"
             )
-            lifecycle_record: dict[str, Any] = {
-                "layer_sequence": sequence,
-                "kind": kind,
-                "instruction_start": layer_start,
-                "instruction_end": instruction_index,
-                "instruction_count": instruction_index - layer_start + 1,
-                "prepared_entry_count": prepared_entries,
-                "remaining_precomputed_entries": 0,
-                "local_tensor_bytes": sum(
-                    tensor_nbytes(tensor) for tensor in state.local_tensors.values()
-                ),
-                "last_operation": f"{instruction_index}:{instruction.name}",
-                **device_memory_metadata(resolved_device),
-            }
-            layer_lifecycle_records.append(lifecycle_record)
-            if layer_lifecycle_callback is not None:
-                layer_lifecycle_callback(dict(lifecycle_record))
-    require_layer_cache_drained(
-        precomputed,
-        layer_sequence=layer_sequence,
-        layer_start=len(ir.instructions),
-        layer_end=len(ir.instructions),
-    )
-    canonicalization = canonicalize_rank_owned_mps(
-        state, center=canonical_center, transport=p2p_transport
-    )
-    bond_dimensions = global_mps_bond_dimensions(state)
-    gathered_records = all_gather_json(local_truncation_records)
-    truncation_records = tuple(
-        record for rank_records in gathered_records for record in rank_records
-    )
-    truncation_error = sum(
-        float(record["discarded_weight"]) for record in truncation_records
-    )
-    # `nan` compares false against every bound, so the plain
-    # `truncation_error > global_error_budget` reading let a total that was
-    # never measured pass the policy that exists to stop the run on overspend.
-    # A non-finite total is a violation, not a comfortable margin, so the
-    # negated comparison fails closed on it -- the polarity
-    # `TorchDistributedMPSForwardResult.summary` already reports
-    # `error_budget_satisfied` with.
-    if (
-        global_error_budget is not None
-        and not truncation_error <= global_error_budget
-        and error_budget_policy == "enforce"
-    ):
-        # The refused run states which boundary it failed, and `nan > budget` is
-        # not a true statement about the value that was read, so the non-finite
-        # case says what it is instead of asserting the inequality.
-        detail = (
-            f"{truncation_error} > {global_error_budget}"
-            if math.isfinite(truncation_error)
-            else f"{truncation_error} is not a finite truncation error"
+        # The same reading applies to the exact-gradient policy: `nan > 0` is false,
+        # so an unmeasured weight used to satisfy a policy that cannot describe a
+        # truncated forward. Only a measured zero is compatible with it.
+        if truncation_gradient_policy == "exact" and any(
+            not float(record["discarded_weight"]) <= 0 for record in truncation_records
+        ):
+            raise RuntimeError(
+                "exact truncation-gradient policy cannot describe a truncated forward"
+            )
+        # The footprint is a host-known integer, so it is scaled onto the device
+        # rather than written into a device vector element by element: writing it
+        # would lift one fresh device scalar inside the region the caller may be
+        # timing, and the exchange below is the only interchange this accounting
+        # needs. The gathered vector is read back once, not once per rank.
+        footprint = sum(
+            tensor_nbytes(tensor) for tensor in state.local_tensors.values()
         )
-        raise RuntimeError(
-            f"distributed MPS truncation error exceeded global_error_budget: {detail}"
+        local_bytes = (
+            torch.ones((), dtype=torch.int64, device=resolved_device) * footprint
         )
-    # The same reading applies to the exact-gradient policy: `nan > 0` is false,
-    # so an unmeasured weight used to satisfy a policy that cannot describe a
-    # truncated forward. Only a measured zero is compatible with it.
-    if truncation_gradient_policy == "exact" and any(
-        not float(record["discarded_weight"]) <= 0 for record in truncation_records
-    ):
-        raise RuntimeError(
-            "exact truncation-gradient policy cannot describe a truncated forward"
+        gathered_bytes = [torch.zeros_like(local_bytes) for _ in range(world_size)]
+        dist.all_gather(gathered_bytes, local_bytes)
+        rank_tensor_bytes = tuple(
+            int(value) for value in torch.stack(gathered_bytes).tolist()
         )
-    # The footprint is a host-known integer, so it is scaled onto the device
-    # rather than written into a device vector element by element: writing it
-    # would lift one fresh device scalar inside the region the caller may be
-    # timing, and the exchange below is the only interchange this accounting
-    # needs. The gathered vector is read back once, not once per rank.
-    footprint = sum(tensor_nbytes(tensor) for tensor in state.local_tensors.values())
-    local_bytes = torch.ones((), dtype=torch.int64, device=resolved_device) * footprint
-    gathered_bytes = [torch.zeros_like(local_bytes) for _ in range(world_size)]
-    dist.all_gather(gathered_bytes, local_bytes)
-    rank_tensor_bytes = tuple(
-        int(value) for value in torch.stack(gathered_bytes).tolist()
+        return TorchDistributedMPSForwardResult(
+            shard_state=state,
+            local_gate_count=local_count,
+            boundary_gate_count=boundary_count,
+            boundary_messages=messages,
+            boundary_bytes=byte_count,
+            rebalance_messages=rebalance_messages,
+            rebalance_bytes=rebalance_bytes,
+            rebalance_count=rebalances,
+            partition_history=tuple(history),
+            bond_dimensions=bond_dimensions,
+            rank_tensor_bytes=rank_tensor_bytes,
+            canonicalization=canonicalization,
+            truncation_records=truncation_records,
+            global_error_budget=global_error_budget,
+            error_budget_policy=error_budget_policy,
+            truncation_gradient_policy=truncation_gradient_policy,
+            backend=backend,
+            local_world_size=local_world_size,
+            layer_lifecycle_records=tuple(layer_lifecycle_records),
+            factorization_records=tuple(factorization_records),
+            layer_cache_empty_at_return=True,
+            gate_matrix_materialization="per_instruction_last_use",
+            point_to_point_transport=p2p_transport.communication_primitive,
+        )
+
+    except BaseException as error:
+        primary_error = error
+        raise
+    finally:
+        drain = getattr(p2p_transport, "drain", None)
+        if callable(drain):
+            try:
+                drain()
+            except BaseException as cleanup_error:
+                if primary_error is None:
+                    raise
+                _add_transport_cleanup_note(primary_error, cleanup_error)
+
+
+def _add_transport_cleanup_note(
+    primary: BaseException,
+    cleanup: BaseException,
+) -> None:
+    """Attach a cleanup failure without hiding the forward failure."""
+    note = (
+        "MPS point-to-point transport drain also failed: "
+        f"{type(cleanup).__name__}: {cleanup}"
     )
-    return TorchDistributedMPSForwardResult(
-        shard_state=state,
-        local_gate_count=local_count,
-        boundary_gate_count=boundary_count,
-        boundary_messages=messages,
-        boundary_bytes=byte_count,
-        rebalance_messages=rebalance_messages,
-        rebalance_bytes=rebalance_bytes,
-        rebalance_count=rebalances,
-        partition_history=tuple(history),
-        bond_dimensions=bond_dimensions,
-        rank_tensor_bytes=rank_tensor_bytes,
-        canonicalization=canonicalization,
-        truncation_records=truncation_records,
-        global_error_budget=global_error_budget,
-        error_budget_policy=error_budget_policy,
-        truncation_gradient_policy=truncation_gradient_policy,
-        backend=backend,
-        local_world_size=local_world_size,
-        layer_lifecycle_records=tuple(layer_lifecycle_records),
-        factorization_records=tuple(factorization_records),
-        layer_cache_empty_at_return=True,
-        gate_matrix_materialization="per_instruction_last_use",
-        point_to_point_transport=p2p_transport.communication_primitive,
-    )
+    add_exception_note(primary, note)
 
 
 def gather_mps_for_validation(

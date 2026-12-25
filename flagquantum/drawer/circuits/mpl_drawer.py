@@ -848,7 +848,7 @@ def draw_mpl(
     Draw a circuit diagram in matplotlib format
 
     Args:
-        qdev: FlagQuantum Circuit, CircuitIR, or device object
+        qdev: FlagQuantum Circuit, CircuitIR, ExecutionPlan, or device object
         show_initial_state: Whether to show the initial state (e.g., "0: |0⟩")
         **kwargs: Additional parameters
             - decimals: Precision for parameter display

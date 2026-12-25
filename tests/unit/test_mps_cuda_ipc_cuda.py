@@ -161,6 +161,16 @@ class _FakeCudaRuntime:
         self._next_allocation += 0x1000
         return (0, address)
 
+    def cudaMemset(
+        self,
+        address: int,
+        value: int,
+        byte_length: int,
+    ) -> tuple[int, ...]:
+        self._record("cudaMemset", address, value, byte_length)
+        error = self._error("cudaMemset")
+        return (error,) if error else (0,)
+
     def cudaFree(self, address: int) -> tuple[int, ...]:
         self._record("cudaFree", address)
         error = self._error("cudaFree")
@@ -294,6 +304,100 @@ class _FakeCudaRuntime:
         return (0, text)
 
 
+@dataclass(frozen=True)
+class _DriverStream:
+    raw: int
+
+
+@dataclass(frozen=True)
+class _DriverCall:
+    name: str
+    args: tuple[Any, ...]
+
+
+@dataclass
+class _FakeCudaDriver:
+    streaming_memory_supported: int = 1
+    wait_flag: int = 17
+    write_flag: int = 23
+
+    def __post_init__(self) -> None:
+        self.calls: list[_DriverCall] = []
+        self.stream_conversions = 0
+        self.failures: dict[str, int] = {}
+        self.CUdevice_attribute = SimpleNamespace(
+            CU_DEVICE_ATTRIBUTE_CAN_USE_64_BIT_STREAM_MEM_OPS=122
+        )
+        self.CUstreamWaitValue_flags = SimpleNamespace(
+            CU_STREAM_WAIT_VALUE_GEQ=self.wait_flag
+        )
+        self.CUstreamWriteValue_flags = SimpleNamespace(
+            CU_STREAM_WRITE_VALUE_DEFAULT=self.write_flag
+        )
+
+    def _record(self, name: str, *args: Any) -> tuple[int, ...]:
+        self.calls.append(_DriverCall(name=name, args=args))
+        error = self.failures.get(name, 0)
+        return (error,)
+
+    def CUstream(self, raw: int) -> _DriverStream:
+        self.stream_conversions += 1
+        return _DriverStream(raw=int(raw))
+
+    def cuDeviceGet(self, device_index: int) -> tuple[int, int]:
+        self.calls.append(_DriverCall("cuDeviceGet", (device_index,)))
+        error = self.failures.get("cuDeviceGet", 0)
+        if error:
+            return (error, 0)
+        return (0, 0x100 + device_index)
+
+    def cuDeviceGetAttribute(
+        self,
+        attribute: int,
+        device: int,
+    ) -> tuple[int, int]:
+        self.calls.append(
+            _DriverCall(
+                "cuDeviceGetAttribute",
+                (attribute, device),
+            )
+        )
+        error = self.failures.get("cuDeviceGetAttribute", 0)
+        if error:
+            return (error, 0)
+        return (0, self.streaming_memory_supported)
+
+    def cuStreamWaitValue64(
+        self,
+        stream: _DriverStream,
+        address: int,
+        value: int,
+        flags: int,
+    ) -> tuple[int, ...]:
+        return self._record(
+            "cuStreamWaitValue64",
+            stream,
+            address,
+            value,
+            flags,
+        )
+
+    def cuStreamWriteValue64(
+        self,
+        stream: _DriverStream,
+        address: int,
+        value: int,
+        flags: int,
+    ) -> tuple[int, ...]:
+        return self._record(
+            "cuStreamWriteValue64",
+            stream,
+            address,
+            value,
+            flags,
+        )
+
+
 class _DeviceContext:
     def __init__(self, runtime: _FakeCudaRuntime) -> None:
         self.runtime = runtime
@@ -424,6 +528,23 @@ def test_import_maps_encoded_memory_handle_on_local_device(
         (raw, 1),
         1,
     )
+
+
+def test_import_uses_peer_device_index_translated_for_this_process(
+    harness: _Harness,
+) -> None:
+    slot = harness.adapter.allocate(_LOCAL, 192)
+    encoded = harness.adapter.export_allocation(slot)
+
+    imported = harness.adapter.import_allocation(
+        encoded,
+        _PEER,
+        owner_device_index=7,
+    )
+
+    assert imported.local_device == _PEER
+    assert imported.owner_device_index == 7
+    assert imported.byte_length == 192
 
 
 def test_allocation_release_is_idempotent_and_blocks_reuse(
@@ -967,3 +1088,211 @@ def test_missing_optional_cuda_bindings_report_unsupported_runtime(
 
     with pytest.raises(CudaIpcSupportError, match="cuda.bindings.runtime"):
         CudaIpcCudaRuntime()
+
+
+def _signal_adapter(
+    harness: _Harness,
+    driver: _FakeCudaDriver,
+) -> CudaIpcCudaRuntime:
+    return CudaIpcCudaRuntime(
+        cuda_runtime=harness.runtime,
+        cuda_driver=driver,
+        device_context=harness.context,
+    )
+
+
+def test_stream_signal_capability_probe_is_cached_per_device(
+    harness: _Harness,
+) -> None:
+    driver = _FakeCudaDriver()
+    adapter = _signal_adapter(harness, driver)
+
+    assert adapter.supports_stream_memory_signals(_LOCAL)
+    assert adapter.supports_stream_memory_signals(_LOCAL)
+
+    assert driver.calls == [
+        _DriverCall("cuDeviceGet", (0,)),
+        _DriverCall("cuDeviceGetAttribute", (122, 0x100)),
+    ]
+
+
+def test_stream_signal_capability_rejects_unsupported_device(
+    harness: _Harness,
+) -> None:
+    driver = _FakeCudaDriver(streaming_memory_supported=0)
+    adapter = _signal_adapter(harness, driver)
+
+    assert not adapter.supports_stream_memory_signals(_LOCAL)
+    assert not adapter.supports_stream_memory_signals(_LOCAL)
+    assert len(driver.calls) == 2
+
+
+def test_stream_signal_capability_rejects_missing_driver_symbol(
+    harness: _Harness,
+) -> None:
+    driver = _FakeCudaDriver()
+    driver.cuStreamWaitValue64 = None  # type: ignore[method-assign]
+    adapter = _signal_adapter(harness, driver)
+
+    assert not adapter.supports_stream_memory_signals(_LOCAL)
+    assert driver.calls == []
+
+
+def test_stream_signal_capability_handles_missing_driver_bindings(
+    harness: _Harness,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_load() -> Any:
+        raise CudaIpcSupportError("cuda.bindings.driver is unavailable")
+
+    monkeypatch.setattr(
+        "flagquantum.runtime.executors.mps.cuda_ipc_cuda._load_cuda_driver",
+        fail_load,
+    )
+    adapter = CudaIpcCudaRuntime(
+        cuda_runtime=harness.runtime,
+        device_context=harness.context,
+    )
+
+    assert not adapter.supports_stream_memory_signals(_LOCAL)
+    with pytest.raises(CudaIpcSupportError, match="cuda.bindings.driver"):
+        adapter.wait_stream_value64(_stream(), 0x1000, 1)
+
+
+def test_initialize_stream_signal_zeros_the_allocation_on_its_device(
+    harness: _Harness,
+) -> None:
+    slot = harness.adapter.allocate(_LOCAL, 128)
+
+    harness.adapter.initialize_stream_signal(slot)
+
+    assert harness.calls("cudaMemset") == [
+        _Call("cudaMemset", (slot.address, 0, 128), 0)
+    ]
+    assert harness.context.entered == [0, 0]
+
+    short = CudaIpcAllocation(
+        address=0x200000,
+        byte_length=8,
+        device=_LOCAL,
+    )
+    with pytest.raises(CudaIpcRuntimeError, match="at least 16 bytes"):
+        harness.adapter.initialize_stream_signal(short)
+
+    harness.adapter.release_allocation(slot)
+    with pytest.raises(CudaIpcRuntimeError, match="already been released"):
+        harness.adapter.initialize_stream_signal(slot)
+
+
+def test_stream_memory_address_maps_ready_and_free_words_for_both_owners(
+    harness: _Harness,
+) -> None:
+    local = CudaIpcAllocation(
+        address=0x400000,
+        byte_length=32,
+        device=_LOCAL,
+    )
+    imported = CudaIpcImportedMemory(
+        address=0x900000,
+        local_device=_LOCAL,
+        owner_device_index=1,
+        byte_length=32,
+    )
+
+    assert harness.adapter.stream_memory_address(local, 0) == 0x400000
+    assert harness.adapter.stream_memory_address(local, 1) == 0x400008
+    assert harness.adapter.stream_memory_address(imported, 0) == 0x900000
+    assert harness.adapter.stream_memory_address(imported, 1) == 0x900008
+
+    for invalid in (-1, 2, True):
+        with pytest.raises(CudaIpcRuntimeError, match="index must be 0 or 1"):
+            harness.adapter.stream_memory_address(local, invalid)
+
+    local._released = True
+    imported._released = True
+    with pytest.raises(CudaIpcRuntimeError, match="already been released"):
+        harness.adapter.stream_memory_address(local, 0)
+    with pytest.raises(CudaIpcRuntimeError, match="already been released"):
+        harness.adapter.stream_memory_address(imported, 0)
+
+
+def test_stream_value64_wait_and_write_use_driver_flags_and_device_context(
+    harness: _Harness,
+) -> None:
+    driver = _FakeCudaDriver()
+    adapter = _signal_adapter(harness, driver)
+    stream = _stream(0, raw=0xB100)
+
+    adapter.wait_stream_value64(stream, 0x123456789ABCDEF0, 7)
+    adapter.write_stream_value64(stream, 0x123456789ABCDEF0, 9)
+
+    assert driver.calls == [
+        _DriverCall(
+            "cuStreamWaitValue64",
+            (_DriverStream(0xB100), 0x123456789ABCDEF0, 7, 17),
+        ),
+        _DriverCall(
+            "cuStreamWriteValue64",
+            (_DriverStream(0xB100), 0x123456789ABCDEF0, 9, 23),
+        ),
+    ]
+    assert harness.context.entered == [0, 0]
+    assert harness.runtime.current_device is None
+    assert driver.stream_conversions == 1
+
+
+def test_stream_value64_reuses_stream_metadata_and_driver_wrapper(
+    harness: _Harness,
+) -> None:
+    driver = _FakeCudaDriver()
+    adapter = _signal_adapter(harness, driver)
+
+    class CountingStream:
+        def __init__(self) -> None:
+            self._raw = 0xC300
+            self.device = _FakeDevice("cuda", 0)
+            self.cuda_stream_reads = 0
+
+        @property
+        def cuda_stream(self) -> int:
+            self.cuda_stream_reads += 1
+            return self._raw
+
+    stream = CountingStream()
+    for value in range(1, 5):
+        adapter.wait_stream_value64(stream, 0x1234, value)
+        adapter.write_stream_value64(stream, 0x1234, value)
+
+    assert stream.cuda_stream_reads == 1
+    assert driver.stream_conversions == 1
+    assert len(driver.calls) == 8
+    assert {call.args[0] for call in driver.calls} == {_DriverStream(0xC300)}
+
+
+@pytest.mark.parametrize(
+    ("address", "value"),
+    [
+        (0, 0),
+        (-1, 0),
+        (1 << 64, 0),
+        (True, 0),
+        (0x1000, -1),
+        (0x1000, 1 << 63),
+        (0x1000, True),
+    ],
+)
+def test_stream_value64_operations_reject_out_of_range_arguments(
+    harness: _Harness,
+    address: Any,
+    value: Any,
+) -> None:
+    driver = _FakeCudaDriver()
+    adapter = _signal_adapter(harness, driver)
+
+    with pytest.raises(CudaIpcRuntimeError, match="unsigned 64-bit"):
+        adapter.wait_stream_value64(_stream(), address, value)
+    with pytest.raises(CudaIpcRuntimeError, match="unsigned 64-bit"):
+        adapter.write_stream_value64(_stream(), address, value)
+
+    assert driver.calls == []
+    assert harness.runtime.calls == []

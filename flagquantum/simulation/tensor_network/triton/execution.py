@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from heapq import heappop, heappush
+from heapq import heapify, heappop, heappush
 from math import prod
+from operator import ge
 
 import torch
 
@@ -12,7 +13,7 @@ from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.errors import CapabilityError
 from flagquantum.simulation.gate_matrix import gate_matrix
 from flagquantum.simulation.kernels.real_imag import (
-    _canonical_bmm_layout,
+    _canonical_bmm_layout_by_labels,
     _canonical_layout_requires_materialization,
     _CanonicalBMMLayout,
     _group_axes,
@@ -20,10 +21,22 @@ from flagquantum.simulation.kernels.real_imag import (
 
 from ..contraction import _dynamic_path_from_pair_steps, _pair_steps_from_dynamic_path
 from ..models import PairContractionStep, TensorNetworkContractionPlan
-from ..stages import pair_equation
+from .path_search import (
+    finish_binary_search_prewarm,
+    prewarm_binary_search_from_plan,
+    search_binary_path,
+)
 from .tail import select_tail
+from .tree_refine import refine_binary_path
 
 Path = tuple[tuple[int, int], ...]
+_PairLayoutKey = tuple[
+    tuple[int, ...],
+    tuple[int, ...],
+    tuple[int, ...],
+    tuple[int, ...],
+    tuple[int, ...],
+]
 _MAX_DIRECT_LAYOUT_AXES = 32
 
 
@@ -98,19 +111,11 @@ def _pair_layout_descriptors(
     return descriptors  # type: ignore[return-value]
 
 
-def _reorder_free_axes_by_stride(
+def _reorder_free_axes_by_strides(
     layout: _CanonicalBMMLayout,
-    left: torch.Tensor,
-    right: torch.Tensor,
+    left_strides: tuple[int, ...],
+    right_strides: tuple[int, ...],
 ) -> _CanonicalBMMLayout:
-    """Order output groups from major to minor physical strides.
-
-    The canonical output order is private to a pair contraction: its final
-    permutation restores the logical tensor axes. Ordering free axes by
-    decreasing source stride makes adjacent rows and columns contiguous in
-    storage, which both increases transaction utilization and lets the direct
-    Triton address decoder merge adjacent axes.
-    """
     (
         left_permutation,
         right_permutation,
@@ -124,31 +129,47 @@ def _reorder_free_axes_by_stride(
     contracted_rank = len(contracted_shape)
     right_rank = len(right_shape)
 
-    def stride_order(tensor: torch.Tensor, axes: tuple[int, ...]) -> tuple[int, ...]:
-        return tuple(
-            sorted(
-                range(len(axes)),
-                key=lambda index: -tensor.stride(axes[index]),
-            )
-        )
-
     left_axes = left_permutation[batch_rank : batch_rank + left_rank]
     right_axes = right_permutation[batch_rank + contracted_rank :]
-    left_order = stride_order(left, left_axes)
-    right_order = stride_order(right, right_axes)
-    if left_order == tuple(range(left_rank)) and right_order == tuple(
-        range(right_rank)
+    left_free_strides = tuple(map(left_strides.__getitem__, left_axes))
+    right_free_strides = tuple(map(right_strides.__getitem__, right_axes))
+    # Almost every pair already receives its free axes from major to minor
+    # strides. Checking monotonicity avoids two sorts on that common path.
+    if all(map(ge, left_free_strides, left_free_strides[1:])) and all(
+        map(ge, right_free_strides, right_free_strides[1:])
     ):
         return layout
 
-    def inverse(order: tuple[int, ...]) -> tuple[int, ...]:
-        result = [0] * len(order)
-        for new_index, old_index in enumerate(order):
-            result[old_index] = new_index
-        return tuple(result)
-
-    inverse_left = inverse(left_order)
-    inverse_right = inverse(right_order)
+    left_order = sorted(
+        range(left_rank), key=left_free_strides.__getitem__, reverse=True
+    )
+    right_order = sorted(
+        range(right_rank), key=right_free_strides.__getitem__, reverse=True
+    )
+    identity_left = list(range(left_rank))
+    identity_right = list(range(right_rank))
+    left_reordered = left_order != identity_left
+    right_reordered = right_order != identity_right
+    if left_reordered:
+        inverse_left = [0] * left_rank
+        for new_index, old_index in enumerate(left_order):
+            inverse_left[old_index] = new_index
+        ordered_left_axes = tuple(left_axes[index] for index in left_order)
+        new_left_shape = tuple(left_shape[index] for index in left_order)
+    else:
+        inverse_left = identity_left
+        ordered_left_axes = left_axes
+        new_left_shape = left_shape
+    if right_reordered:
+        inverse_right = [0] * right_rank
+        for new_index, old_index in enumerate(right_order):
+            inverse_right[old_index] = new_index
+        ordered_right_axes = tuple(right_axes[index] for index in right_order)
+        new_right_shape = tuple(right_shape[index] for index in right_order)
+    else:
+        inverse_right = identity_right
+        ordered_right_axes = right_axes
+        new_right_shape = right_shape
     old_to_new = (
         tuple(range(batch_rank))
         + tuple(batch_rank + inverse_left[index] for index in range(left_rank))
@@ -158,14 +179,12 @@ def _reorder_free_axes_by_stride(
     )
     new_left_permutation = (
         left_permutation[:batch_rank]
-        + tuple(left_axes[index] for index in left_order)
+        + ordered_left_axes
         + left_permutation[batch_rank + left_rank :]
     )
-    new_right_permutation = right_permutation[: batch_rank + contracted_rank] + tuple(
-        right_axes[index] for index in right_order
+    new_right_permutation = (
+        right_permutation[: batch_rank + contracted_rank] + ordered_right_axes
     )
-    new_left_shape = tuple(left_shape[index] for index in left_order)
-    new_right_shape = tuple(right_shape[index] for index in right_order)
     return (
         new_left_permutation,
         new_right_permutation,
@@ -174,6 +193,22 @@ def _reorder_free_axes_by_stride(
         tuple(old_to_new[index] for index in output_order),
         (batch_shape, new_left_shape, contracted_shape, new_right_shape),
     )
+
+
+def _reorder_free_axes_by_stride(
+    layout: _CanonicalBMMLayout,
+    left: torch.Tensor,
+    right: torch.Tensor,
+) -> _CanonicalBMMLayout:
+    """Order output groups from major to minor physical strides.
+
+    The canonical output order is private to a pair contraction: its final
+    permutation restores the logical tensor axes. Ordering free axes by
+    decreasing source stride makes adjacent rows and columns contiguous in
+    storage, which both increases transaction utilization and lets the direct
+    Triton address decoder merge adjacent axes.
+    """
+    return _reorder_free_axes_by_strides(layout, left.stride(), right.stride())
 
 
 def _pair(
@@ -234,6 +269,34 @@ def _contiguous_strides(shape: tuple[int, ...]) -> tuple[int, ...]:
     for axis in range(len(shape) - 2, -1, -1):
         strides[axis] = strides[axis + 1] * shape[axis + 1]
     return tuple(strides)
+
+
+def _pair_layout_cache_key(
+    left_labels: tuple[int, ...],
+    right_labels: tuple[int, ...],
+    output_labels: tuple[int, ...],
+    left_shape: tuple[int, ...],
+    right_shape: tuple[int, ...],
+) -> _PairLayoutKey:
+    """Map a pair's labels to first-occurrence ids so renamed steps share a layout."""
+    mapping: dict[int, int] = {}
+    normalized: list[tuple[int, ...]] = []
+    for labels in (left_labels, right_labels, output_labels):
+        pattern = []
+        for label in labels:
+            index = mapping.get(label)
+            if index is None:
+                index = len(mapping)
+                mapping[label] = index
+            pattern.append(index)
+        normalized.append(tuple(pattern))
+    return (
+        normalized[0],
+        normalized[1],
+        normalized[2],
+        left_shape,
+        right_shape,
+    )
 
 
 def _outer_output_layouts(
@@ -545,6 +608,104 @@ def _greedy_path(plan: TensorNetworkContractionPlan) -> Path:
 
 
 def _binary_path(masks: list[int]) -> Path:
+    """Return the exact quality-greedy path while scanning only live neighbours."""
+    node_count = len(masks)
+    if node_count < 2:
+        return ()
+    max_bits = max(masks).bit_length()
+    if max_bits > 4 * node_count + 64:
+        return _binary_path_scan(masks)
+
+    # Every ordinary binary bond belongs to at most two live tensors. Keep the
+    # owners once so adding a merged tensor visits its real neighbours instead
+    # of scanning every active tensor at every contraction.
+    owner0 = [-1] * max_bits
+    owner1 = [-1] * max_bits
+    for key, mask in enumerate(masks):
+        remaining = mask
+        while remaining:
+            bit = remaining & -remaining
+            index = bit.bit_length() - 1
+            remaining ^= bit
+            if owner0[index] < 0:
+                owner0[index] = key
+            elif owner1[index] < 0:
+                owner1[index] = key
+            else:
+                return _binary_path_scan(masks)
+
+    values = list(masks)
+    neighbours: list[set[int]] = [set() for _ in range(node_count)]
+    seen = [-1] * node_count
+    heap: list[tuple[int, int, int, int]] = []
+    for key, mask in enumerate(masks):
+        remaining = mask
+        while remaining:
+            bit = remaining & -remaining
+            index = bit.bit_length() - 1
+            remaining ^= bit
+            other = owner0[index]
+            if other == key:
+                other = owner1[index]
+            if other >= 0 and seen[other] != key:
+                seen[other] = key
+                neighbours[key].add(other)
+                neighbours[other].add(key)
+                other_mask = masks[other]
+                heap.append(
+                    (
+                        -(other_mask & mask).bit_count(),
+                        (other_mask ^ mask).bit_count(),
+                        other,
+                        key,
+                    )
+                )
+    heapify(heap)
+
+    active_bits = (1 << node_count) - 1
+    path: list[tuple[int, int]] = []
+    next_node = node_count
+    while active_bits & (active_bits - 1):
+        while heap:
+            _, _, a, b = heappop(heap)
+            if (active_bits >> a) & 1 and (active_bits >> b) & 1:
+                break
+        else:
+            ordered = sorted(
+                (values[key].bit_count(), key)
+                for key in range(next_node)
+                if (active_bits >> key) & 1
+            )
+            a, b = sorted((ordered[0][1], ordered[1][1]))
+        a_position = (active_bits & ((1 << a) - 1)).bit_count()
+        b_position = (active_bits & ((1 << b) - 1)).bit_count()
+        path.append((a_position, b_position))
+        merged = values[a] ^ values[b]
+        merged_neighbours = (neighbours[a] | neighbours[b]) - {a, b}
+        for other in merged_neighbours:
+            other_neighbours = neighbours[other]
+            other_neighbours.discard(a)
+            other_neighbours.discard(b)
+            other_neighbours.add(next_node)
+            other_mask = values[other]
+            heappush(
+                heap,
+                (
+                    -(other_mask & merged).bit_count(),
+                    (other_mask ^ merged).bit_count(),
+                    other,
+                    next_node,
+                ),
+            )
+        active_bits &= ~((1 << a) | (1 << b))
+        active_bits |= 1 << next_node
+        values.append(merged)
+        neighbours.append(merged_neighbours)
+        next_node += 1
+    return tuple(path)
+
+
+def _binary_path_scan(masks: list[int]) -> Path:
     # Stable IDs increase in live-list order, preserving the planner's tie break.
     # Every non-output bit occurs twice. A merge cancels shared indices, so
     # scores between untouched operands cannot change.
@@ -587,8 +748,16 @@ def prepare(
         raise CapabilityError("Triton TN requires at least one operand")
     strategy = "explicit"
     if path is None:
+        prewarmed = prewarm_binary_search_from_plan(plan)
         path = _greedy_path(plan)
+        finish_binary_search_prewarm(plan, path, prewarmed)
         path, strategy = select_tail(plan, path)
+        path, refined = refine_binary_path(plan, path)
+        if refined:
+            strategy += "_rotated"
+        path, searched = search_binary_path(plan, path)
+        if searched:
+            strategy += "_searched"
     steps = _pair_steps_from_dynamic_path(plan.nodes, plan.output_labels, path)
     shapes = tuple(tuple(node.tensor.shape) for node in plan.nodes)
     peak = max((step.intermediate_size for step in steps), default=prod(shapes[0]))
@@ -614,28 +783,82 @@ def prepare(
         if max(step.intermediate_size for step in steps) > limit:
             raise CapabilityError("Triton TN sliced intermediate exceeds memory limit")
         strategy += "_sliced"
-    live = [torch.empty(shape, device="meta") for shape in shapes]
+    live = [(shape, _contiguous_strides(shape), prod(shape)) for shape in shapes]
     for i, axis, _ in axes:
-        live[i] = live[i].narrow(axis, 0, 1)
+        shape, strides, numel = live[i]
+        live[i] = (
+            (*shape[:axis], 1, *shape[axis + 1 :]),
+            strides,
+            numel // shape[axis],
+        )
     layouts = []
     labels = plan.nodes[0].labels
+    layout_cache: dict[
+        _PairLayoutKey,
+        tuple[
+            _CanonicalBMMLayout,
+            tuple[int, ...],
+            tuple[int, ...],
+            _CanonicalBMMLayout,
+            tuple[tuple[int, ...], tuple[int, ...], int],
+        ],
+    ] = {}
+    offset_limit = 2**30
     for (i, j), step in zip(path, steps, strict=True):
         # Reorder the smaller operands before the last product when possible.
         labels = plan.output_labels if step is steps[-1] else step.output_labels
-        equation = pair_equation(step.left_labels, step.right_labels, labels)
-        layout = _canonical_bmm_layout(equation, live[i], live[j])
-        if layout is None or layout[2][0] > 65535:
-            raise CapabilityError("pair cannot be lowered to a Triton CUDA BMM")
-        layout = _reorder_free_axes_by_stride(layout, live[i], live[j])
+        left_live = live[i]
+        right_live = live[j]
+        cache_key = _pair_layout_cache_key(
+            step.left_labels,
+            step.right_labels,
+            labels,
+            left_live[0],
+            right_live[0],
+        )
+        entry = layout_cache.get(cache_key)
+        if entry is not None and entry[1] == left_live[1] and entry[2] == right_live[1]:
+            layout = entry[3]
+            next_live = entry[4]
+        else:
+            if entry is None:
+                canonical = _canonical_bmm_layout_by_labels(
+                    step.left_labels,
+                    step.right_labels,
+                    labels,
+                    left_live[0],
+                    right_live[0],
+                )
+                if canonical is None or canonical[2][0] > 65535:
+                    raise CapabilityError("pair cannot be lowered to a Triton CUDA BMM")
+            else:
+                canonical = entry[0]
+            layout = _reorder_free_axes_by_strides(
+                canonical, left_live[1], right_live[1]
+            )
+            # Pair kernels write the canonical buffer contiguously and return a
+            # permuted view. Preserve those physical strides for the next pair.
+            _, _, _, canonical_shape, output_order, _ = layout
+            canonical_strides = _contiguous_strides(canonical_shape)
+            next_live = (
+                tuple(map(canonical_shape.__getitem__, output_order)),
+                tuple(map(canonical_strides.__getitem__, output_order)),
+                prod(canonical_shape),
+            )
+            layout_cache[cache_key] = (
+                canonical,
+                left_live[1],
+                right_live[1],
+                layout,
+                next_live,
+            )
         # The real/imag kernel uses signed 32-bit float offsets.
-        if max(live[i].numel(), live[j].numel(), prod(step.output_shape)) > 2**30:
+        if max(left_live[2], right_live[2], step.intermediate_size) > offset_limit:
             raise CapabilityError("complex BMM exceeds the 32-bit offset range")
         layouts.append(layout)
         live.pop(max(i, j))
         live.pop(min(i, j))
-        # Pair kernels write the canonical buffer contiguously and return a
-        # permuted view. Preserve those physical strides for the next pair.
-        live.append(torch.empty(layout[3], device="meta").permute(layout[4]))
+        live.append(next_live)
     slices = 1 << len(cuts)
     # For short runs the cost of stacking and splitting exceeds the launch savings.
     lanes = 8 if slices >= 8 else 1

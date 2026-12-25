@@ -15,9 +15,11 @@ from .cuda_ipc_exchange import (
     CudaIpcDeadlineError,
     CudaIpcExchange,
     CudaIpcExchangeError,
+    CudaIpcExchangeStats,
     CudaIpcProtocolError,
     CudaIpcTensorError,
 )
+from .errors import add_exception_note
 
 MAX_TENSOR_RANK = 16
 _UINT32_MAX = (1 << 32) - 1
@@ -256,6 +258,37 @@ class CudaIpcTensorTransport:
         """Return logical and physical chunk counters for this endpoint."""
         return self._stats.snapshot()
 
+    def exchange_stats(self) -> CudaIpcExchangeStats:
+        """Return physical protocol and CUDA timing counters for this link."""
+        return self._exchange.stats()
+
+    @property
+    def stream_signals_enabled(self) -> bool:
+        """Whether this link uses CUDA stream memory signals."""
+        return self._exchange.stream_signals_enabled
+
+    def drain(self) -> None:
+        """Complete this scope while keeping the IPC link reusable."""
+        self._require_operational("drain")
+        try:
+            self._exchange.drain()
+        except Exception:
+            self._failed = True
+            raise
+
+    def finish(self) -> None:
+        """Terminate the IPC link after its final transfer scope."""
+        self._require_operational("finish")
+        try:
+            self._exchange.finish()
+        except Exception:
+            self._failed = True
+            raise
+
+    def close(self) -> None:
+        """Release the underlying exchange resources."""
+        self._exchange.close()
+
     def send(
         self,
         tensor: torch.Tensor,
@@ -452,6 +485,7 @@ class CudaIpcTensorTransport:
                 ticket = self._exchange.receive(
                     destination_chunk,
                     expected_metadata=metadata,
+                    expected_byte_length=expected_bytes,
                 )
                 self._exchange.wait_for_enqueue(
                     ticket,
@@ -479,6 +513,273 @@ class CudaIpcTensorTransport:
             operation="receive",
         )
         return destination
+
+    def receive_into(
+        self,
+        tensor: torch.Tensor,
+        *,
+        timeout_seconds: float | None = None,
+    ) -> None:
+        """Receive one tensor directly into a caller-owned CUDA destination.
+
+        The destination allocation is never replaced or copied to a temporary
+        logical tensor. Its dtype, shape, and contiguous layout must exactly
+        match the incoming message. The receive stream waits for prior work on
+        the destination's current PyTorch stream, and the caller's current
+        stream is ordered after all queued IPC receives before this method
+        returns.
+        """
+        self._require_operational("receive into")
+        if not isinstance(tensor, torch.Tensor):
+            _tensor_description(tensor)
+        if not tensor.is_cuda:
+            raise CudaIpcTensorError(
+                "CUDA IPC receive_into requires a CUDA destination tensor"
+            )
+        if tensor.is_conj() or tensor.is_neg():
+            raise CudaIpcTensorError(
+                "CUDA IPC receive_into destination must not be a conjugated or "
+                "negated view"
+            )
+        if not tensor.is_contiguous():
+            raise CudaIpcTensorError(
+                "CUDA IPC receive_into destination must be contiguous"
+            )
+        dtype, shape, total_bytes = _tensor_description(tensor)
+        if total_bytes > self._max_tensor_bytes:
+            raise CudaIpcTensorError(
+                "CUDA IPC receive destination exceeds the configured bound: "
+                f"byte_length={total_bytes}, maximum={self._max_tensor_bytes}"
+            )
+
+        if self._exchange.stream_signals_enabled:
+            self._receive_into_stream_signaled(
+                tensor,
+                dtype=dtype,
+                shape=shape,
+                total_bytes=total_bytes,
+                timeout_seconds=timeout_seconds,
+            )
+            return
+
+        try:
+            metadata = self._exchange.incoming_metadata(timeout_seconds=timeout_seconds)
+        except CudaIpcDeadlineError:
+            raise
+        except Exception:
+            self._failed = True
+            raise
+        try:
+            first = _decode_frame(metadata)
+        except Exception:
+            self._failed = True
+            raise
+        if first.total_bytes > self._max_tensor_bytes:
+            self._failed = True
+            raise CudaIpcTensorError(
+                "incoming CUDA IPC tensor message exceeds the configured bound: "
+                f"byte_length={first.total_bytes}, "
+                f"maximum={self._max_tensor_bytes}"
+            )
+        expected_chunk_bytes = min(
+            self._exchange.slot_bytes,
+            first.total_bytes,
+        )
+        if (
+            first.chunk_index != 0
+            or first.chunk_offset != 0
+            or first.chunk_bytes != expected_chunk_bytes
+        ):
+            self._failed = True
+            raise CudaIpcProtocolError(
+                "CUDA IPC tensor message does not begin with its expected first chunk"
+            )
+        if first.dtype != dtype:
+            self._failed = True
+            raise CudaIpcTensorError(
+                "incoming CUDA IPC tensor dtype does not match the receive "
+                f"destination: incoming={first.dtype}, destination={dtype}"
+            )
+        if first.shape != shape:
+            self._failed = True
+            raise CudaIpcTensorError(
+                "incoming CUDA IPC tensor shape does not match the receive "
+                f"destination: incoming={first.shape}, destination={shape}"
+            )
+        if first.total_bytes != total_bytes:
+            self._failed = True
+            raise CudaIpcTensorError(
+                "incoming CUDA IPC tensor byte length does not match the "
+                "receive destination: "
+                f"incoming={first.total_bytes}, destination={total_bytes}"
+            )
+
+        ordered = False
+        try:
+            self._order_after_tensor_stream(
+                tensor,
+                self._exchange.receive_stream,
+                operation="receive_into",
+            )
+            ordered = True
+            self._record_stream_use(
+                tensor,
+                self._exchange.receive_stream,
+                operation="receive_into",
+            )
+            raw = _byte_view(tensor)
+            expected_offset = 0
+            for chunk_index in range(first.chunk_count):
+                if chunk_index != 0:
+                    metadata = self._exchange.incoming_metadata(
+                        timeout_seconds=timeout_seconds
+                    )
+                    frame = _decode_frame(metadata)
+                else:
+                    frame = first
+                expected_bytes = min(
+                    self._exchange.slot_bytes,
+                    first.total_bytes - expected_offset,
+                )
+                if (
+                    frame.dtype != first.dtype
+                    or frame.shape != first.shape
+                    or frame.total_bytes != first.total_bytes
+                    or frame.chunk_count != first.chunk_count
+                    or frame.chunk_index != chunk_index
+                    or frame.chunk_offset != expected_offset
+                    or frame.chunk_bytes != expected_bytes
+                ):
+                    raise CudaIpcProtocolError(
+                        "CUDA IPC tensor chunk metadata is inconsistent: "
+                        f"chunk={chunk_index}, expected_offset={expected_offset}"
+                    )
+                destination_chunk = raw[
+                    expected_offset : expected_offset + expected_bytes
+                ]
+                ticket = self._exchange.receive(
+                    destination_chunk,
+                    expected_metadata=metadata,
+                    expected_byte_length=expected_bytes,
+                )
+                self._exchange.wait_for_enqueue(
+                    ticket,
+                    timeout_seconds=timeout_seconds,
+                )
+                expected_offset += expected_bytes
+                self._stats.chunks_received += 1
+                self._stats.payload_bytes_received += expected_bytes
+            if expected_offset != first.total_bytes:
+                raise CudaIpcProtocolError(
+                    "CUDA IPC tensor chunks did not cover the logical payload"
+                )
+        except Exception as error:
+            self._failed = True
+            if ordered:
+                try:
+                    self._order_current_after_stream(
+                        tensor,
+                        self._exchange.receive_stream,
+                        operation="receive_into",
+                    )
+                except Exception as cleanup:
+                    note = f"CUDA IPC stream cleanup also failed: {cleanup}"
+                    add_exception_note(error, note)
+            raise
+        else:
+            try:
+                self._order_current_after_stream(
+                    tensor,
+                    self._exchange.receive_stream,
+                    operation="receive_into",
+                )
+            except Exception:
+                self._failed = True
+                raise
+
+        self._stats.logical_messages_received += 1
+        self._stats.maximum_message_bytes = max(
+            self._stats.maximum_message_bytes,
+            first.total_bytes,
+        )
+
+    def _receive_into_stream_signaled(
+        self,
+        tensor: torch.Tensor,
+        *,
+        dtype: torch.dtype,
+        shape: tuple[int, ...],
+        total_bytes: int,
+        timeout_seconds: float | None,
+    ) -> None:
+        ordered = False
+        try:
+            self._order_after_tensor_stream(
+                tensor,
+                self._exchange.receive_stream,
+                operation="receive_into",
+            )
+            ordered = True
+            self._record_stream_use(
+                tensor,
+                self._exchange.receive_stream,
+                operation="receive_into",
+            )
+            raw = _byte_view(tensor)
+            chunk_bytes = self._exchange.slot_bytes
+            chunk_count = (total_bytes + chunk_bytes - 1) // chunk_bytes
+            for chunk_index in range(chunk_count):
+                chunk_offset = chunk_index * chunk_bytes
+                current_bytes = min(chunk_bytes, total_bytes - chunk_offset)
+                metadata = _encode_frame(
+                    _TensorFrame(
+                        dtype=dtype,
+                        shape=shape,
+                        total_bytes=total_bytes,
+                        chunk_index=chunk_index,
+                        chunk_count=chunk_count,
+                        chunk_offset=chunk_offset,
+                        chunk_bytes=current_bytes,
+                    )
+                )
+                destination_chunk = raw[chunk_offset : chunk_offset + current_bytes]
+                self._exchange.receive(
+                    destination_chunk,
+                    expected_metadata=metadata,
+                    expected_byte_length=current_bytes,
+                    timeout_seconds=timeout_seconds,
+                )
+                self._stats.chunks_received += 1
+                self._stats.payload_bytes_received += current_bytes
+        except Exception as error:
+            self._failed = True
+            if ordered:
+                try:
+                    self._order_current_after_stream(
+                        tensor,
+                        self._exchange.receive_stream,
+                        operation="receive_into",
+                    )
+                except Exception as cleanup:
+                    note = f"CUDA IPC stream cleanup also failed: {cleanup}"
+                    add_exception_note(error, note)
+            raise
+        else:
+            try:
+                self._order_current_after_stream(
+                    tensor,
+                    self._exchange.receive_stream,
+                    operation="receive_into",
+                )
+            except Exception:
+                self._failed = True
+                raise
+
+        self._stats.logical_messages_received += 1
+        self._stats.maximum_message_bytes = max(
+            self._stats.maximum_message_bytes,
+            total_bytes,
+        )
 
     def _require_operational(self, action: str) -> None:
         if self._failed:

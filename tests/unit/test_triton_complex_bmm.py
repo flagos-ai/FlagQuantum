@@ -4,6 +4,7 @@ import torch
 pytest.importorskip("triton")
 
 from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
+    _complex64_layout_tile,
     _complex128_layout_tile,
     _four_dot_complex128_tile,
     _guarded_fp16x3_eligible,
@@ -54,6 +55,21 @@ def test_complex128_layout_tile_uses_measured_fp64_dispatch() -> None:
     assert (
         _complex128_layout_tile(16, 2**24 - 1, 16, torch.complex128, scattered) is None
     )
+
+
+def test_complex64_layout_tile_uses_measured_strip_dispatch() -> None:
+    assert _complex64_layout_tile(8, 2**17, 8, torch.complex64) == (8, 32, 1)
+    assert _complex64_layout_tile(2**17, 8, 8, torch.complex64) == (64, 4, 1)
+    assert _complex64_layout_tile(16, 2**16, 16, torch.complex64) == (8, 64, 1)
+    assert _complex64_layout_tile(2**16, 16, 16, torch.complex64) == (64, 8, 1)
+    # FP64 keeps its dedicated dispatch, and shapes without measured strip
+    # evidence fall back to the existing square-tile selection.
+    assert _complex64_layout_tile(8, 2**17, 8, torch.complex128) is None
+    assert _complex64_layout_tile(2**18, 4, 4, torch.complex64) is None
+    assert _complex64_layout_tile(4, 2**18, 4, torch.complex64) is None
+    assert _complex64_layout_tile(8, 2**15, 8, torch.complex64) is None
+    assert _complex64_layout_tile(8, 2**17, 4, torch.complex64) is None
+    assert _complex64_layout_tile(2**16 + 1, 16, 16, torch.complex64) is None
 
 
 def test_split_dot_blocks_follow_measured_narrow_output_limits() -> None:
@@ -955,6 +971,88 @@ def test_guarded_fp16x3_falls_back_for_subnormal_inputs() -> None:
     actual = float(out[0, 0, 0].real.item())
     assert actual > 0.0
     assert abs(actual - 1.0e-40) <= 1.0e-43
+
+
+def test_two_level_strassen_dispatches_one_grouped_three_m(monkeypatch) -> None:
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm_strassen
+
+    calls: list[tuple[str, tuple[int, ...], dict[str, object], tuple]] = []
+
+    class _Spy:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def __getitem__(self, grid: object):
+            normalized = (
+                tuple(int(item) for item in grid)
+                if isinstance(grid, tuple)
+                else (int(grid),)
+            )
+
+            def launch(*args: object, **kwargs: object) -> None:
+                shapes = tuple(
+                    tuple(arg.shape) for arg in args if isinstance(arg, torch.Tensor)
+                )
+                calls.append(
+                    (
+                        self.name,
+                        normalized,
+                        kwargs,
+                        shapes,
+                    )
+                )
+
+            return launch
+
+    def grouped(
+        left: torch.Tensor,
+        right: torch.Tensor,
+        out: torch.Tensor,
+        inner: int,
+    ) -> None:
+        calls.append(
+            (
+                "grouped_three_m",
+                (inner,),
+                {},
+                (tuple(left.shape), tuple(right.shape), tuple(out.shape)),
+            )
+        )
+
+    monkeypatch.setattr(
+        complex_bmm_strassen,
+        "_strassen_two_level_prepare_complex128",
+        _Spy("prepare"),
+    )
+    monkeypatch.setattr(
+        complex_bmm_strassen,
+        "_strassen_two_level_combine_complex128",
+        _Spy("combine"),
+    )
+    monkeypatch.setattr(
+        complex_bmm_strassen, "_launch_three_m_grouped_complex128", grouped
+    )
+
+    left = torch.empty((1, 256, 256), dtype=torch.complex128)
+    right = torch.empty_like(left)
+    output = complex_bmm_strassen._strassen_two_level_complex_product(left, right)
+
+    assert output.shape == left.shape
+    assert output.dtype == left.dtype
+    assert [call[0] for call in calls] == [
+        "prepare",
+        "prepare",
+        "grouped_three_m",
+        "combine",
+    ]
+    assert calls[0][1] == (32,)
+    assert calls[0][2]["side"] == 0
+    assert calls[1][2]["side"] == 1
+    assert calls[2][3] == (
+        (49, 64, 64),
+        (49, 64, 64),
+        (49, 64, 64),
+    )
 
 
 def test_strassen_complex128_dispatch_boundaries() -> None:
