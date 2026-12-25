@@ -1,0 +1,228 @@
+"""Correctness and rejection checks for checked local canonical chains."""
+
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from flagquantum.runtime.executors.mps import canonicalization as sweep
+from flagquantum.runtime.executors.mps.p2p_transport import (
+    TorchDistributedMPSTensorTransport,
+)
+from flagquantum.simulation.mps import canonical_chain as chain
+from flagquantum.simulation.mps.canonical_chain import ChainFactorization
+from flagquantum.simulation.mps.canonicalization import (
+    absorb_left_canonical_transfer,
+    absorb_right_canonical_transfer,
+    factor_left_canonical_site,
+    factor_right_canonical_site,
+    local_mixed_canonical_residual,
+    mps_center_norms,
+)
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("right", [False, True])
+@pytest.mark.parametrize("length", [2, 5, 8])
+@torch.no_grad()
+def test_prefix_chain_matches_sequential_qr(right: bool, length: int) -> None:
+    generator = torch.Generator().manual_seed(58)
+    sites = [
+        (torch.randn(1, 8, 2, 8, dtype=torch.complex64, generator=generator) / 12)
+        .conj()
+        for _ in range(length)
+    ]
+
+    valid, canonical, transfer = chain._prefix_chain(sites, right=right)
+
+    assert bool(valid)
+    expected_transfer = None
+    for site, actual in zip(sites, canonical.split(1, dim=0), strict=True):
+        matrix = site.to(torch.complex128)
+        if right:
+            if expected_transfer is not None:
+                matrix = absorb_right_canonical_transfer(matrix, expected_transfer)
+            expected_transfer, reference = factor_right_canonical_site(matrix)
+        else:
+            if expected_transfer is not None:
+                matrix = absorb_left_canonical_transfer(expected_transfer, matrix)
+            reference, expected_transfer = factor_left_canonical_site(matrix)
+        torch.testing.assert_close(
+            actual.to(torch.complex128),
+            reference,
+            atol=2e-6,
+            rtol=2e-5,
+        )
+    assert expected_transfer is not None
+    torch.testing.assert_close(
+        transfer.to(torch.complex128),
+        expected_transfer,
+        atol=2e-6,
+        rtol=2e-5,
+    )
+
+
+@pytest.mark.parametrize("right", [False, True])
+@pytest.mark.parametrize("bad", [0.0, float("nan"), float("inf")])
+def test_bad_site_rejects_entire_chain(right: bool, bad: float) -> None:
+    first = torch.randn(1, 8, 2, 8, dtype=torch.complex64)
+    before = first.clone()
+
+    result = chain._factor_chain([first, torch.full_like(first, bad)], right=right)
+
+    assert result is None
+    torch.testing.assert_close(first, before, atol=0, rtol=0)
+
+
+def test_bad_triangular_solve_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    solve = torch.linalg.solve_triangular
+    monkeypatch.setattr(
+        torch.linalg,
+        "solve_triangular",
+        lambda *args, **kwargs: -solve(*args, **kwargs),
+    )
+    site = torch.randn(1, 8, 2, 8, dtype=torch.complex64)
+
+    assert chain._factor_chain([site, site], right=False) is None
+
+
+def test_single_nonfinite_entry_rejects_chain() -> None:
+    first = torch.randn(1, 8, 2, 8, dtype=torch.complex64)
+    first[0, 0, 0, 0] = float("inf")
+
+    assert chain._factor_chain([first, torch.randn_like(first)], right=False) is None
+
+
+def test_supported_entry_requires_cuda_and_exact_shape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FQ_MPS_CHAIN_QR", "1")
+    sites = [torch.randn(1, 64, 2, 64, dtype=torch.complex64) for _ in range(2)]
+
+    assert chain.try_canonical_chain(sites, right=False) is None
+
+
+@pytest.mark.parametrize("right", [False, True])
+@pytest.mark.parametrize("reject", [False, True])
+def test_local_steps_group_runs_after_incoming_edge(
+    right: bool,
+    reject: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    local_tensors = {
+        wire: torch.zeros(1, 64, 2, 64) for wire in range(1, 11)
+    }
+    state = SimpleNamespace(local_tensors=local_tensors)
+    attempts: list[tuple[int, bool]] = []
+
+    def attempt(
+        sites: list[torch.Tensor], *, right: bool
+    ) -> ChainFactorization | None:
+        attempts.append((len(sites), right))
+        if reject:
+            return None
+        return ChainFactorization(
+            tuple(sites),
+            torch.eye(64, dtype=torch.complex64),
+            12_345,
+        )
+
+    monkeypatch.setattr(sweep, "try_canonical_chain", attempt)
+    order = range(12, 0, -1) if right else range(0, 13)
+
+    steps = list(sweep._local_steps(state, order, right=right, grouped=True))
+
+    assert attempts == [(8, right), (2, right)]
+    ready = [(wire, item is not None) for wire, item, _ in steps]
+    if reject:
+        assert [wire for wire, _, _ in steps] == list(order)
+        assert all(item is None for _, item, _ in steps)
+    else:
+        expected_wires = [12, 11, 3, 1] if right else [0, 8, 10, 11, 12]
+        assert [wire for wire, _, _ in steps] == expected_wires
+        assert ready == (
+            [(12, False), (11, False), (3, True), (1, True)]
+            if right
+            else [(0, False), (8, True), (10, True), (11, False), (12, False)]
+        )
+        assert all(extra in (0, 12_345) for _, _, extra in steps)
+
+
+@torch.no_grad()
+def test_grouped_local_sweep_preserves_canonical_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    generator = torch.Generator().manual_seed(302)
+    local = {
+        0: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator)
+        / 12,
+        1: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator)
+        / 12,
+        2: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator)
+        / 12,
+        3: torch.randn(1, 64, 2, 64, dtype=torch.complex64, generator=generator)
+        / 12,
+        4: torch.randn(1, 64, 2, 2, dtype=torch.complex64, generator=generator)
+        / 12,
+    }
+    state = SimpleNamespace(
+        local_tensors=local,
+        rank=0,
+        n_qubits=5,
+        ownership=(tuple(range(5)),),
+        owner=lambda wire: 0,
+    )
+    baseline = {wire: tensor.clone() for wire, tensor in local.items()}
+    baseline_state = SimpleNamespace(
+        local_tensors=baseline,
+        rank=0,
+        n_qubits=5,
+        ownership=(tuple(range(5)),),
+        owner=lambda wire: 0,
+    )
+    transport = TorchDistributedMPSTensorTransport()
+    for wire, ready, _extra in sweep._local_steps(
+        baseline_state,
+        range(4),
+        right=False,
+        grouped=False,
+    ):
+        sweep._left_step(
+            baseline_state,
+            wire,
+            transport=transport,
+            ready=ready,
+        )
+    expected_norms = mps_center_norms(baseline[4])
+    attempts = []
+
+    def grouped_factor(
+        sites: list[torch.Tensor], *, right: bool
+    ) -> ChainFactorization | None:
+        attempts.append(len(sites))
+        return chain._factor_chain(sites, right=right)
+
+    monkeypatch.setattr(
+        sweep,
+        "try_canonical_chain",
+        grouped_factor,
+    )
+
+    for wire, ready, _extra in sweep._local_steps(
+        state,
+        range(4),
+        right=False,
+        grouped=True,
+    ):
+        sweep._left_step(state, wire, transport=transport, ready=ready)
+
+    assert attempts == [4]
+    torch.testing.assert_close(
+        mps_center_norms(local[4]),
+        expected_norms,
+        atol=2e-6,
+        rtol=2e-5,
+    )
+    assert float(local_mixed_canonical_residual(local, 4)) < 2e-5
+    torch.testing.assert_close(local[4], baseline[4], atol=3e-5, rtol=3e-5)

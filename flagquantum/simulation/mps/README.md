@@ -28,6 +28,8 @@ evidence.
 - Start in `dense_island.py` for experimental dense-island MPS numerics.
 - Start in `canonicalization.py` for canonical-site factorization, transfer
   absorption, residuals, and center norms.
+- Start in `canonical_chain.py` for checked batched prefix-Cholesky sweeps
+  over consecutive equal-width sites.
 - Start in `low_rank.py` for fixed-rank factorization primitives.
 - Start in `observables.py` for local observable and MPO environment scans.
 - Start in `reverse.py` for reverse factorization, projection, and local VJP
@@ -79,6 +81,25 @@ or run on successful native batches. A finite Triton result keeps the reduced
 QR width and complex64 storage. A rejected or nonfinite Triton result continues
 to the existing complex128 retry. Graphs under capture, gradients, other
 dtypes, and single-matrix native paths retain their original behavior.
+
+## Checked local canonical chains
+
+A canonicalization sweep in `runtime/executors/mps/canonicalization.py` can
+group 2–8 consecutive local `complex64` sites of shape `[1, 64, 2, 64]` into
+one batched prefix-Cholesky factorization. The batch lives in
+`simulation/mps/canonical_chain.py`. With `FQ_MPS_AUTO=1` on an A800, the
+grouped route is selected automatically when gradients are disabled, inference
+mode is off, and no CUDA graph is capturing. Set `FQ_MPS_CHAIN_QR=1` or
+`FQ_MPS_CHAIN_QR=0` to force the grouped or per-site route explicitly.
+
+Each local run after an incoming rank boundary transfer is factored in
+`complex128`, then stored back in `complex64`. Before any input is replaced,
+the batch checks Cholesky status, input and output finiteness, an isometry
+defect below `1e-9`, and the complex64 rounding reconstruction error. A failed
+check returns control to the existing per-site QR steps without modifying the
+state. The final site of every run still uses the existing step and transfer
+path, so cross-rank message counts, communicated bytes, and canonicalization
+accounting stay unchanged.
 
 ## Planning depends on the numerical state
 
