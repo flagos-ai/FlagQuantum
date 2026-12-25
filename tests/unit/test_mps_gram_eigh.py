@@ -10,6 +10,7 @@ from flagquantum.runtime.executors.mps.factorization import (
 )
 from flagquantum.simulation.mps import factorization as mps_factorization
 from flagquantum.simulation.mps.factorization import (
+    _balanced_projected_factors,
     _gram_eigh_projected_svd,
     _resolve_mps_factorization_driver,
     _split_pair_matrix,
@@ -89,12 +90,25 @@ def test_gram_eigh_projected_factorization_matches_best_rank_projection(
     assert float(residual / scale) < reconstruction_tolerance
 
 
+def test_balanced_projected_factors_keep_zero_singular_values_finite() -> None:
+    identity = torch.eye(2, dtype=torch.complex64)
+    singular = torch.tensor([4.0, 0.0], dtype=torch.float32)
+    projected = torch.diag(torch.tensor([4.0, 0.0], dtype=torch.complex64))
+    left, right = _balanced_projected_factors(identity, singular, projected, 2)
+    expected = torch.diag(torch.tensor([2.0, 0.0], dtype=torch.complex64))
+    assert bool(torch.isfinite(left).all() & torch.isfinite(right).all())
+    torch.testing.assert_close(left, expected)
+    torch.testing.assert_close(right, expected)
+
+
 @pytest.mark.parametrize("bucketed", [False, True])
 @pytest.mark.parametrize("driver", ["gram_eigh", "gram_eigh_fp64"])
+@pytest.mark.parametrize("balanced", [False, True])
 def test_projected_split_uses_gram_path_and_reports_driver(
     monkeypatch: pytest.MonkeyPatch,
     bucketed: bool,
     driver: str,
+    balanced: bool,
 ) -> None:
     _enable_simulated_cuda(monkeypatch)
     generator = torch.Generator().manual_seed(82)
@@ -110,6 +124,7 @@ def test_projected_split_uses_gram_path_and_reports_driver(
                 left_dim=4,
                 right_dim=4,
                 config=config,
+                balanced=balanced,
             )
             left, right, info = results[0]
             source = matrices[0]
@@ -119,6 +134,7 @@ def test_projected_split_uses_gram_path_and_reports_driver(
                 left_dim=4,
                 right_dim=4,
                 config=config,
+                balanced=balanced,
             )
             source = matrices[0]
 
@@ -286,7 +302,7 @@ def test_nonfinite_gram_outputs_are_counted_and_rejected(
 
 @pytest.mark.parametrize(
     "ineligible",
-    ["grad_enabled", "requires_grad", "inference_mode", "capturing", "balanced"],
+    ["grad_enabled", "requires_grad", "inference_mode", "capturing"],
 )
 def test_gram_eligibility_fails_closed(
     monkeypatch: pytest.MonkeyPatch, ineligible: str
@@ -315,7 +331,7 @@ def test_gram_eligibility_fails_closed(
             resolved, selected = _resolve_mps_factorization_driver(
                 matrix,
                 driver="gram_eigh",
-                balanced=ineligible == "balanced",
+                balanced=False,
             )
 
     assert (resolved, selected) == ("gesvd", False)

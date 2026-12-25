@@ -247,14 +247,15 @@ select the route explicitly. With `FQ_MPS_AUTO=1` on an A800, the local
 `auto` selects fixed FP64 Gram-eigh only for eligible CUDA matrices with a
 minor dimension from 64 through 1024 and a bounded Gram element count. Other
 shapes remain on `gesvd`. An explicit driver always overrides this policy.
+The route also supplies the balanced split under `FQ_MPS_BALANCED_SVD=1`.
 
 The FP32 `gram_eigh` route retries the same Gram eigendecomposition in FP64
 when `torch.linalg.eigh` raises a convergence error or returns non-finite
 factors. FP64 still rejects non-finite factors. A failed Gram solve falls
 back to `gesvd`, and
 `mps_gram_eigh_stats` and `mps_svd_fallback_stats` record retries, selected
-precision, and fallbacks. Gradients, inference mode, graph capture, explicit
-driver switches, and ineligible shapes keep their existing paths.
+precision, and fallbacks. Gradients, inference mode, graph capture, and
+ineligible shapes keep their existing paths.
 
 ### Double-precision SVD streams
 

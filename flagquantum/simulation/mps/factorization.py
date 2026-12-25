@@ -291,7 +291,7 @@ def _resolve_mps_factorization_driver(
         )
     if resolved not in _GRAM_EIGH_DRIVERS:
         return resolved, False
-    if not balanced and _gram_eigh_eligible(matrix):
+    if _gram_eigh_eligible(matrix):
         return resolved, True
     if not automatic or _is_cuda_tensor(matrix):
         _GRAM_EIGH_STATS["ineligible_requests"] += 1
@@ -503,6 +503,26 @@ def _balanced_factors(
     return u[..., :rank] * scale.unsqueeze(-2), scale.unsqueeze(-1) * vh[..., :rank, :]
 
 
+def _balanced_projected_factors(
+    u: torch.Tensor,
+    singular: torch.Tensor,
+    projected: torch.Tensor,
+    rank: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Balance projected Gram factors without materializing right singular vectors."""
+    retained_singular = singular[..., :rank]
+    scale = retained_singular.sqrt()
+    positive = retained_singular > 0
+    denominator = torch.where(positive, scale, torch.ones_like(scale))
+    left = u[..., :rank] * scale.unsqueeze(-2)
+    right = torch.where(
+        positive.unsqueeze(-1),
+        projected[..., :rank, :] / denominator.unsqueeze(-1),
+        torch.zeros_like(projected[..., :rank, :]),
+    )
+    return left, right
+
+
 def _split_pair_matrix(
     matrix: torch.Tensor,
     *,
@@ -584,8 +604,16 @@ def _split_pair_matrix(
         retained = retained.detach()
         right = _project_through_frozen_subspace(retained, matrix, config=config)
     elif balanced:
-        assert batched_vh is not None
-        retained, right = _balanced_factors(batched_u, batched_s, batched_vh, rank)
+        if projected_right is not None:
+            retained, right = _balanced_projected_factors(
+                batched_u,
+                batched_s,
+                projected_right,
+                rank,
+            )
+        else:
+            assert batched_vh is not None
+            retained, right = _balanced_factors(batched_u, batched_s, batched_vh, rank)
     elif projected_right is not None:
         right = projected_right[:, :rank, :]
     else:
@@ -747,8 +775,16 @@ def _split_pair_matrix_bucket(
         statistics = list(zip(ranks, gaps, errors, strict=True))
     balanced_pair = None
     if balanced:
-        assert vh is not None
-        balanced_pair = _balanced_factors(u, s, vh, statistics[0][0])
+        if projected_right is not None:
+            balanced_pair = _balanced_projected_factors(
+                u,
+                s,
+                projected_right,
+                statistics[0][0],
+            )
+        else:
+            assert vh is not None
+            balanced_pair = _balanced_factors(u, s, vh, statistics[0][0])
     projections = _bucket_projection(u, matrices, config, statistics)
     outputs: list[tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]] = []
     for item, (rank, singular_value_gap, step_error) in enumerate(statistics):
