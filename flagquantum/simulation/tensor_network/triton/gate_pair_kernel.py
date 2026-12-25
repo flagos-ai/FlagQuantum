@@ -362,19 +362,28 @@ def _fused_disjoint_pair_n1bundled_fma_f64(
     first_real = tl.zeros((group, c2, tile), dtype=tl.float64)
     first_imag = tl.zeros((group, c2, tile), dtype=tl.float64)
     c2_index = tl.arange(0, c2)[:, None]
+    pair_axis = tl.arange(0, 2)
     input_c2_base = _mapped_offset(c2_index, input_c2)
 
     for c1_index in tl.static_range(c1):
         gate1_offset = gate1_n1_offset + _static_bit_offset(c1_index, gate1_c1)
-        gate1_real = tl.load(gate1 + 2 * gate1_offset)
-        gate1_imag = tl.load(gate1 + 2 * gate1_offset + 1)
+        gate1_pair = tl.load(
+            gate1 + (2 * gate1_offset)[:, :, None] + pair_axis[None, None, :]
+        )
+        gate1_real, gate1_imag = tl.split(gate1_pair)
         input_offset = (
             input_outer_offset[None, :]
             + input_c2_base
             + _static_bit_offset(c1_index, input_c1)
         )
-        input_real = tl.load(big + 2 * input_offset, valid[None, :], 0.0)
-        input_imag = tl.load(big + 2 * input_offset + 1, valid[None, :], 0.0)
+        input_pair = tl.load(
+            big
+            + (2 * input_offset)[:, :, None]
+            + pair_axis[None, None, :],
+            valid[None, :, None],
+            0.0,
+        )
+        input_real, input_imag = tl.split(input_pair)
         gate1_real = gate1_real[:, None, :]
         gate1_imag = gate1_imag[:, None, :]
         input_real = input_real[None, :, :]
@@ -395,26 +404,34 @@ def _fused_disjoint_pair_n1bundled_fma_f64(
         n2_indices = tl.arange(0, n2)
         if n2 == 4:
             gate2_offset = gate2_c2_base + _static_bit_offset(0, gate2_n2)
-            gate2_real = tl.load(gate2 + 2 * gate2_offset)
-            gate2_imag = tl.load(gate2 + 2 * gate2_offset + 1)
+            gate2_pair = tl.load(
+                gate2 + (2 * gate2_offset)[:, None] + pair_axis[None, :]
+            )
+            gate2_real, gate2_imag = tl.split(gate2_pair)
             r0, i0 = _reduce_loaded_gate2(
                 first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
             )
             gate2_offset = gate2_c2_base + _static_bit_offset(1, gate2_n2)
-            gate2_real = tl.load(gate2 + 2 * gate2_offset)
-            gate2_imag = tl.load(gate2 + 2 * gate2_offset + 1)
+            gate2_pair = tl.load(
+                gate2 + (2 * gate2_offset)[:, None] + pair_axis[None, :]
+            )
+            gate2_real, gate2_imag = tl.split(gate2_pair)
             r1, i1 = _reduce_loaded_gate2(
                 first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
             )
             gate2_offset = gate2_c2_base + _static_bit_offset(2, gate2_n2)
-            gate2_real = tl.load(gate2 + 2 * gate2_offset)
-            gate2_imag = tl.load(gate2 + 2 * gate2_offset + 1)
+            gate2_pair = tl.load(
+                gate2 + (2 * gate2_offset)[:, None] + pair_axis[None, :]
+            )
+            gate2_real, gate2_imag = tl.split(gate2_pair)
             r2, i2 = _reduce_loaded_gate2(
                 first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
             )
             gate2_offset = gate2_c2_base + _static_bit_offset(3, gate2_n2)
-            gate2_real = tl.load(gate2 + 2 * gate2_offset)
-            gate2_imag = tl.load(gate2 + 2 * gate2_offset + 1)
+            gate2_pair = tl.load(
+                gate2 + (2 * gate2_offset)[:, None] + pair_axis[None, :]
+            )
+            gate2_real, gate2_imag = tl.split(gate2_pair)
             r3, i3 = _reduce_loaded_gate2(
                 first_real, first_imag, gate2_real, gate2_imag, c2, group, tile
             )
@@ -431,8 +448,10 @@ def _fused_disjoint_pair_n1bundled_fma_f64(
             packed_imag = tl.zeros((group, tile, n2), dtype=tl.float64)
             for n2_index in tl.static_range(n2):
                 gate2_offset = gate2_c2_base + _static_bit_offset(n2_index, gate2_n2)
-                gate2_real = tl.load(gate2 + 2 * gate2_offset)
-                gate2_imag = tl.load(gate2 + 2 * gate2_offset + 1)
+                gate2_pair = tl.load(
+                    gate2 + (2 * gate2_offset)[:, None] + pair_axis[None, :]
+                )
+                gate2_real, gate2_imag = tl.split(gate2_pair)
                 result_real, result_imag = _reduce_loaded_gate2(
                     first_real,
                     first_imag,
@@ -450,13 +469,18 @@ def _fused_disjoint_pair_n1bundled_fma_f64(
             + out_n1_offset[:, :, None]
             + _mapped_offset(n2_indices, output_n2)[None, None, :]
         )
-        tl.store(out + 2 * output_offset, packed_real, valid[None, :, None])
-        tl.store(out + 2 * output_offset + 1, packed_imag, valid[None, :, None])
+        tl.store(
+            out + (2 * output_offset)[:, :, :, None] + pair_axis[None, None, None, :],
+            tl.join(packed_real, packed_imag),
+            valid[None, :, None, None],
+        )
     else:
         for n2_index in tl.static_range(n2):
             gate2_offset = gate2_c2_base + _static_bit_offset(n2_index, gate2_n2)
-            gate2_real = tl.load(gate2 + 2 * gate2_offset)
-            gate2_imag = tl.load(gate2 + 2 * gate2_offset + 1)
+            gate2_pair = tl.load(
+                gate2 + (2 * gate2_offset)[:, None] + pair_axis[None, :]
+            )
+            gate2_real, gate2_imag = tl.split(gate2_pair)
             if c2 == 4:
                 result_real, result_imag = _reduce_c2_fma_c4(
                     first_real,
@@ -485,8 +509,11 @@ def _fused_disjoint_pair_n1bundled_fma_f64(
                 + out_n1_offset
                 + _static_bit_offset(n2_index, output_n2)
             )
-            tl.store(out + 2 * output_offset, result_real, valid[None, :])
-            tl.store(out + 2 * output_offset + 1, result_imag, valid[None, :])
+            tl.store(
+                out + (2 * output_offset)[:, :, None] + pair_axis[None, None, :],
+                tl.join(result_real, result_imag),
+                valid[None, :, None],
+            )
 
 
 def launch_fused_disjoint_pair(
