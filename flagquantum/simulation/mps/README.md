@@ -70,6 +70,16 @@ on the retry path or if the replacement factors are nonfinite after
 conversion back to complex64. A finite result alone does not certify
 orthogonality or reconstruction accuracy.
 
+## CUDA batched QR failure recovery
+
+Set `FQ_TRITON_MPS_QR_RECOVERY=1` to authorize the cataloged Triton reduced QR
+kernel only after a native batched CUDA complex64 QR returns nonfinite factors.
+It does not enable the direct Triton QR route, change its truncation window,
+or run on successful native batches. A finite Triton result keeps the reduced
+QR width and complex64 storage. A rejected or nonfinite Triton result continues
+to the existing complex128 retry. Graphs under capture, gradients, other
+dtypes, and single-matrix native paths retain their original behavior.
+
 ## Planning depends on the numerical state
 
 `MPSPlanningMixin` is an abstract base for diagnostics and local refinement

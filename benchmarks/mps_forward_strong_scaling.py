@@ -102,7 +102,10 @@ DEFAULT_MANIFEST = (
     Path(__file__).resolve().parent / "manifests" / "mps_forward_strong_scaling_v1.json"
 )
 TRANSPORT_MODES = ("nccl", "cuda-ipc")
-MEASURED_MPS_ENVIRONMENT = {"FQ_MPS_AUTO": "1"}
+MEASURED_MPS_ENVIRONMENT = {
+    "FQ_MPS_AUTO": "1",
+    "FQ_TRITON_MPS_QR_RECOVERY": "1",
+}
 MPS_ENVIRONMENT_PREFIXES = ("FQ_MPS_", "FQ_TRITON_MPS_")
 FACTORIZATION_STATS_SCOPE = "primary_warmup_and_measured_iterations"
 # Reported by ``CudaIpcMPSTensorTransport`` when its routes carried no

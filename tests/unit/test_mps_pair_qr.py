@@ -11,12 +11,20 @@ pytestmark = pytest.mark.unit
 
 def test_qr_window(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FQ_TRITON_MPS_QR", raising=False)
+    monkeypatch.delenv("FQ_TRITON_MPS_QR_RECOVERY", raising=False)
     assert not qr_dispatch._allow_pair_qr(MPSConfig(), 12)
+    assert not qr_dispatch._allow_pair_qr_recovery()
     monkeypatch.setenv("FQ_TRITON_MPS_QR", "1")
     assert qr_dispatch._allow_pair_qr(MPSConfig(max_bond=64), 12)
+    assert not qr_dispatch._allow_pair_qr_recovery()
     assert not qr_dispatch._allow_pair_qr(MPSConfig(max_bond=63), 12)
     assert not qr_dispatch._allow_pair_qr(MPSConfig(cutoff=1e-8), 12)
     assert qr_dispatch._try_pair_qr(torch.eye(4).unsqueeze(0)) is None
+    monkeypatch.setenv("FQ_TRITON_MPS_QR_RECOVERY", "1")
+    assert qr_dispatch._allow_pair_qr_recovery()
+    monkeypatch.setenv("FQ_TRITON_MPS_QR", "0")
+    assert not qr_dispatch._allow_pair_qr(MPSConfig(max_bond=64), 12)
+    assert qr_dispatch._allow_pair_qr_recovery()
 
 
 @pytest.mark.gpu

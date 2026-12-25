@@ -77,8 +77,14 @@ def test_shared_rank_preserves_each_samples_cutoff(
 def test_cuda_pair_qr_recovery(monkeypatch, bucketed: bool, failure: str) -> None:
     from flagquantum.simulation.mps import factorization
 
+    monkeypatch.delenv("FQ_TRITON_MPS_QR_RECOVERY", raising=False)
     monkeypatch.setattr(factorization, "_is_cuda_tensor", lambda _: True)
     monkeypatch.setattr(factorization, "cuda_stream_is_capturing", lambda device: False)
+    monkeypatch.setattr(
+        factorization,
+        "_try_pair_qr",
+        lambda matrix: pytest.fail("disabled recovery must not call Triton"),
+    )
     original = torch.linalg.qr
     calls = []
 
@@ -116,6 +122,156 @@ def test_cuda_pair_qr_recovery(monkeypatch, bucketed: bool, failure: str) -> Non
     assert calls == (
         [torch.complex64] if failure == "none" else [torch.complex64, torch.complex128]
     )
+
+
+@pytest.mark.parametrize("triton_result", ["finite", "none", "nonfinite"])
+def test_cuda_pair_qr_triton_failure_recovery(
+    monkeypatch, triton_result: str
+) -> None:
+    from flagquantum.simulation.mps import factorization
+
+    monkeypatch.setenv("FQ_TRITON_MPS_QR_RECOVERY", "1")
+    monkeypatch.setattr(factorization, "_is_cuda_tensor", lambda _: True)
+    monkeypatch.setattr(factorization, "cuda_stream_is_capturing", lambda device: False)
+    original = torch.linalg.qr
+    calls = []
+    triton_calls = []
+
+    def solver(matrix: torch.Tensor, *, mode: str):
+        calls.append(matrix.dtype)
+        q, r = original(matrix, mode=mode)
+        if len(calls) == 1:
+            q.fill_(float("nan"))
+        return q, r
+
+    def triton(matrix: torch.Tensor):
+        triton_calls.append(matrix.dtype)
+        assert calls == [torch.complex64]
+        if triton_result == "none":
+            return None
+        q, r = original(matrix, mode="reduced")
+        if triton_result == "nonfinite":
+            r.fill_(float("nan"))
+        return q, r
+
+    monkeypatch.setattr(torch.linalg, "qr", solver)
+    monkeypatch.setattr(factorization, "_try_pair_qr", triton)
+    matrix = torch.randn(2, 4, 6, dtype=torch.complex64)
+    matrix[..., 2:] = 0
+
+    split = _split_pair_matrix_bucket(
+        matrix.unsqueeze(1),
+        left_dim=2,
+        right_dim=3,
+        config=MPSConfig(),
+    )
+
+    assert triton_calls == [torch.complex64]
+    if triton_result == "finite":
+        assert calls == [torch.complex64]
+    else:
+        assert calls == [torch.complex64, torch.complex128]
+    for index, (left, right, info) in enumerate(split):
+        assert info["method"] == "qr" and info["rank"] == 4
+        torch.testing.assert_close(
+            left.flatten(1, 2) @ right.flatten(2), matrix[index : index + 1]
+        )
+
+
+def test_cuda_pair_qr_recovery_preserves_persistent_failure(monkeypatch) -> None:
+    from flagquantum.simulation.mps import factorization
+
+    monkeypatch.setenv("FQ_TRITON_MPS_QR_RECOVERY", "1")
+    monkeypatch.setattr(factorization, "_is_cuda_tensor", lambda _: True)
+    monkeypatch.setattr(factorization, "cuda_stream_is_capturing", lambda device: False)
+    original = torch.linalg.qr
+    calls = []
+
+    def solver(matrix: torch.Tensor, *, mode: str):
+        calls.append(matrix.dtype)
+        q, r = original(matrix, mode=mode)
+        q.fill_(float("nan"))
+        return q, r
+
+    monkeypatch.setattr(torch.linalg, "qr", solver)
+    monkeypatch.setattr(factorization, "_try_pair_qr", lambda matrix: None)
+    with pytest.raises(RuntimeError, match="non-finite factors"):
+        _split_pair_matrix(
+            torch.randn(2, 4, 6, dtype=torch.complex64),
+            left_dim=2,
+            right_dim=3,
+            config=MPSConfig(),
+        )
+    assert calls == [torch.complex64, torch.complex128]
+
+
+def test_cuda_pair_qr_recovery_skips_successful_native_batches(monkeypatch) -> None:
+    from flagquantum.simulation.mps import factorization
+
+    monkeypatch.setenv("FQ_TRITON_MPS_QR_RECOVERY", "1")
+    monkeypatch.setattr(factorization, "_is_cuda_tensor", lambda _: True)
+    monkeypatch.setattr(factorization, "cuda_stream_is_capturing", lambda device: False)
+    monkeypatch.setattr(
+        factorization,
+        "_try_pair_qr",
+        lambda matrix: pytest.fail("successful native QR must not call Triton"),
+    )
+    matrix = torch.eye(6, dtype=torch.complex64).repeat(2, 1, 1)
+    q, r = factorization._pair_qr(matrix)
+    torch.testing.assert_close(q @ r, matrix)
+
+
+def test_cuda_pair_qr_direct_triton_failure_is_not_retried(monkeypatch) -> None:
+    from flagquantum.simulation.mps import factorization
+
+    monkeypatch.setenv("FQ_TRITON_MPS_QR_RECOVERY", "1")
+    monkeypatch.setattr(factorization, "_is_cuda_tensor", lambda _: True)
+    monkeypatch.setattr(factorization, "cuda_stream_is_capturing", lambda device: False)
+    original = torch.linalg.qr
+    calls = []
+    triton_calls = []
+
+    def solver(matrix: torch.Tensor, *, mode: str):
+        calls.append(matrix.dtype)
+        q, r = original(matrix, mode=mode)
+        if len(calls) == 1:
+            q.fill_(float("nan"))
+        return q, r
+
+    def triton(matrix: torch.Tensor):
+        triton_calls.append(matrix.dtype)
+        return None
+
+    monkeypatch.setattr(torch.linalg, "qr", solver)
+    monkeypatch.setattr(factorization, "_try_pair_qr", triton)
+    matrix = torch.randn(2, 4, 6, dtype=torch.complex64)
+    matrix[..., 2:] = 0
+    q, r = factorization._pair_qr(matrix, allow_triton=True)
+    torch.testing.assert_close(q @ r, matrix)
+    assert triton_calls == [torch.complex64]
+    assert calls == [torch.complex64, torch.complex128]
+
+
+def test_cuda_pair_qr_recovery_skips_capture_and_wide_inputs(monkeypatch) -> None:
+    from flagquantum.simulation.mps import factorization
+
+    monkeypatch.setenv("FQ_TRITON_MPS_QR_RECOVERY", "1")
+    monkeypatch.setattr(factorization, "_is_cuda_tensor", lambda _: True)
+    monkeypatch.setattr(
+        factorization,
+        "_try_pair_qr",
+        lambda matrix: pytest.fail("unsupported recovery input must not call Triton"),
+    )
+    matrix = torch.eye(6, dtype=torch.complex64).repeat(2, 1, 1)
+
+    monkeypatch.setattr(factorization, "cuda_stream_is_capturing", lambda device: True)
+    q, r = factorization._pair_qr(matrix)
+    torch.testing.assert_close(q @ r, matrix)
+
+    monkeypatch.setattr(factorization, "cuda_stream_is_capturing", lambda device: False)
+    wide = matrix.to(torch.complex128)
+    q, r = factorization._pair_qr(wide)
+    torch.testing.assert_close(q @ r, wide)
 
 
 @pytest.mark.gpu

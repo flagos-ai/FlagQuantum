@@ -362,7 +362,10 @@ def _synthetic_rank_records(
                     "torch_cuda_version": str(torch.version.cuda),
                     "python_version": platform.python_version(),
                     "platform": platform.platform(),
-                    "mps_environment": {"FQ_MPS_AUTO": "1"},
+                    "mps_environment": {
+                        "FQ_MPS_AUTO": "1",
+                        "FQ_TRITON_MPS_QR_RECOVERY": "1",
+                    },
                     "svd_driver": "auto",
                 },
                 "factorization_stats": {
@@ -1046,13 +1049,17 @@ def test_measured_environment_clears_inherited_mps_switches(monkeypatch):
 
     measured = runner.configure_measured_environment()
 
-    assert measured == {"FQ_MPS_AUTO": "1"}
+    assert measured == {
+        "FQ_MPS_AUTO": "1",
+        "FQ_TRITON_MPS_QR_RECOVERY": "1",
+    }
     assert os.environ["FQ_MPS_AUTO"] == "1"
+    assert os.environ["FQ_TRITON_MPS_QR_RECOVERY"] == "1"
     assert os.environ["UNRELATED_ENVIRONMENT"] == "preserved"
     assert not any(
         key.startswith(("FQ_MPS_", "FQ_TRITON_MPS_"))
         for key in os.environ
-        if key != "FQ_MPS_AUTO"
+        if key not in runner.MEASURED_MPS_ENVIRONMENT
     )
 
 

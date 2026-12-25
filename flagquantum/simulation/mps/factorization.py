@@ -11,7 +11,7 @@ from torch.profiler import record_function
 from ...errors import CapabilityError
 from ..kernels.dispatch import _opt_in_environment_flag
 from .models import MPSConfig, MpsSplitInfo
-from .qr_dispatch import _try_pair_qr
+from .qr_dispatch import _allow_pair_qr_recovery, _try_pair_qr
 from .svd_dispatch import _bucket_projection, _svd_validator
 from .svd_streams import _streamed_svd
 from .training_policy import cuda_stream_is_capturing
@@ -480,6 +480,15 @@ def _pair_qr(
             q, r = torch.linalg.qr(matrix, mode="reduced")
         if bool(torch.isfinite(q).all() & torch.isfinite(r).all()):
             return q, r
+        if not allow_triton and _allow_pair_qr_recovery():
+            factors = _try_pair_qr(matrix)
+            if factors is not None:
+                triton_q, triton_r = factors
+                if bool(
+                    torch.isfinite(triton_q).all()
+                    & torch.isfinite(triton_r).all()
+                ):
+                    return triton_q, triton_r
 
     # Rank-deficient batches can produce NaNs even for finite complex64 inputs.
     # Keep reduced QR, the original rank, and the caller's storage precision.
