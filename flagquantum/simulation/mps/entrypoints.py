@@ -13,8 +13,27 @@ from .local import run_local_mps
 from .models import MPSAdaptiveRunResult, MPSConfig, TruncatedGradient
 from .noisy import run_local_noisy_mps_trajectory
 from .state import MPSState
+from .training_policy import mps_svd_driver
 
 _TRUNCATED_GRADIENT_POLICIES = frozenset({"refuse", "projected_stop_subspace"})
+
+
+def _config(
+    *,
+    device: torch.device | str,
+    max_bond: int | None,
+    cutoff: float,
+    dense_observable_qubits: int,
+    truncated_gradient: TruncatedGradient,
+) -> MPSConfig:
+    resolved_device = torch.device(device)
+    return MPSConfig(
+        max_bond=max_bond,
+        cutoff=cutoff,
+        dense_observable_qubits=dense_observable_qubits,
+        svd_driver=mps_svd_driver(resolved_device),
+        truncated_gradient=truncated_gradient,
+    )
 
 
 def run_mps(
@@ -50,7 +69,8 @@ def run_mps(
             mps = MPSState.from_statevector(
                 state,
                 ir.n_wires,
-                config=MPSConfig(
+                config=_config(
+                    device=state.device,
                     max_bond=max_bond,
                     cutoff=cutoff,
                     dense_observable_qubits=dense_observable_qubits,
@@ -58,12 +78,14 @@ def run_mps(
                 ),
             )
         else:
+            circuit_device = getattr(circuit_or_ir, "device", device)
             mps = MPSState.zero(
                 ir.n_wires,
                 bsz=getattr(circuit_or_ir, "bsz", bsz),
-                device=getattr(circuit_or_ir, "device", device),
+                device=circuit_device,
                 dtype=getattr(circuit_or_ir, "dtype", dtype),
-                config=MPSConfig(
+                config=_config(
+                    device=circuit_device,
                     max_bond=max_bond,
                     cutoff=cutoff,
                     dense_observable_qubits=dense_observable_qubits,
@@ -77,7 +99,8 @@ def run_mps(
             bsz=bsz,
             device=device,
             dtype=dtype,
-            config=MPSConfig(
+            config=_config(
+                device=device,
                 max_bond=max_bond,
                 cutoff=cutoff,
                 dense_observable_qubits=dense_observable_qubits,

@@ -18,7 +18,6 @@ from typing import Any
 
 from benchmarks.mps_forward_scaling_core import (
     load_manifest,
-    manifest_sha256,
     primary_case,
 )
 from benchmarks.mps_forward_strong_scaling import (
@@ -50,11 +49,7 @@ def _uniform(values: list[Any], *, label: str) -> Any:
 def _hardware_summary(
     artifacts: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    rows = [
-        row
-        for artifact in artifacts
-        for row in artifact["rank_records"]
-    ]
+    rows = [row for artifact in artifacts for row in artifact["rank_records"]]
     accelerators = _uniform(
         [
             {
@@ -80,14 +75,14 @@ def _hardware_summary(
             label="Python version",
         ),
     }
-    platforms = sorted(
-        {str(row["runtime"]["platform"]) for row in rows}
-    )
+    platforms = sorted({str(row["runtime"]["platform"]) for row in rows})
     return {
         "accelerator": accelerators,
         "runtime": runtime,
         "platforms": platforms,
-        "measured_ranks_max": max(int(artifact["world_size"]) for artifact in artifacts),
+        "measured_ranks_max": max(
+            int(artifact["world_size"]) for artifact in artifacts
+        ),
     }
 
 
@@ -264,7 +259,9 @@ def build_report(
 
     measured_worlds = set(ordered_world_sizes)
     manifest_worlds = [int(value) for value in manifest["world_sizes"]]
-    missing_worlds = [world for world in manifest_worlds if world not in measured_worlds]
+    missing_worlds = [
+        world for world in manifest_worlds if world not in measured_worlds
+    ]
 
     blockers: list[str] = [
         "development_artifact_not_release_certificate",
@@ -342,9 +339,7 @@ def build_report(
             "cap": primary.cap,
             "seed": primary.seed,
             "gate_count": int(baseline["workload"]["gate_count"]),
-            "gate_digest_sha256": str(
-                baseline["workload"]["gate_digest_sha256"]
-            ),
+            "gate_digest_sha256": str(baseline["workload"]["gate_digest_sha256"]),
         },
         "measurement_protocol": {
             "timing_scope": baseline["timing"]["scope"],

@@ -234,6 +234,28 @@ the ordinary suffix swap count, so route evidence cannot hide restoration.
 Run `tests/unit/test_mps_exact_routing.py` for the dense-reference parity,
 restoration, policy, and fail-closed guards.
 
+## Projected Gram-eigh factorization
+
+For eligible CUDA forwards, `gram_eigh` forms the Gram matrix, computes its
+eigenbasis, and projects the original matrix onto the retained left subspace.
+The resulting factorization satisfies `left @ right = left @ left^H @ A`.
+It avoids the full SVD while preserving the requested bond rank and cutoff.
+
+Set `FQ_MPS_SVD_DRIVER` to `gram_eigh`, `gram_eigh_fp64`, or `auto` to
+select the route explicitly. With `FQ_MPS_AUTO=1` on an A800, the local
+`run_mps` entry point and distributed forward executor default to `auto`.
+`auto` selects fixed FP64 Gram-eigh only for eligible CUDA matrices with a
+minor dimension from 64 through 1024 and a bounded Gram element count. Other
+shapes remain on `gesvd`. An explicit driver always overrides this policy.
+
+The FP32 `gram_eigh` route retries the same Gram eigendecomposition in FP64
+when `torch.linalg.eigh` raises a convergence error or returns non-finite
+factors. FP64 still rejects non-finite factors. A failed Gram solve falls
+back to `gesvd`, and
+`mps_gram_eigh_stats` and `mps_svd_fallback_stats` record retries, selected
+precision, and fallbacks. Gradients, inference mode, graph capture, explicit
+driver switches, and ineligible shapes keep their existing paths.
+
 ### Double-precision SVD streams
 
 For local CUDA forwards under `torch.no_grad()`, set

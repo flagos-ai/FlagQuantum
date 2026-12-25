@@ -66,9 +66,7 @@ def _measured_record(
             },
             "gram_eigh_stats": {
                 "selected": gram_selected,
-                "selected_fp64": (
-                    7 if driver == "gram_eigh_fp64" else 0
-                ),
+                "selected_fp64": (7 if driver == "gram_eigh_fp64" else 0),
                 "fp64_retries": 0,
                 "fallbacks": 0,
                 "ineligible_requests": 0,
@@ -230,9 +228,7 @@ def test_build_payload_validates_complete_correct_matrix(
     assert payload["summary"]["correctness_all_passed"] is True
     relative = payload["summary"]["relative_performance"]
     assert relative["rows"][0]["baseline_driver"] == "gesvd"
-    assert relative["rows"][0]["median_speedup_over_baseline"] == pytest.approx(
-        1.0
-    )
+    assert relative["rows"][0]["median_speedup_over_baseline"] == pytest.approx(1.0)
 
 
 def test_validation_flags_incomplete_matrix_and_gram_routing_failure(

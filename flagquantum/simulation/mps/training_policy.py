@@ -40,6 +40,14 @@ def _training_mode(name: str, device: torch.device) -> str | None:
     return None
 
 
+def mps_svd_driver(device: torch.device) -> str:
+    """Resolve the forward factorization driver without enabling it globally."""
+    explicit = os.getenv("FQ_MPS_SVD_DRIVER")
+    if explicit is not None:
+        return explicit.strip()
+    return "auto" if _auto_enabled(device) else "gesvd"
+
+
 def _projection_mode(matrices: torch.Tensor, rank: int) -> str | None:
     """Larger batched GEMMs can perturb the next truncated subspace."""
     explicit = os.getenv("FQ_MPS_SVD_PROJECTION")

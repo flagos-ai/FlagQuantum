@@ -108,8 +108,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         nargs="+",
         default=["primary"],
         help=(
-            "'primary', 'all', or one or more precision case names from the "
-            "manifest"
+            "'primary', 'all', or one or more precision case names from the manifest"
         ),
     )
     parser.add_argument("--warmups", type=_nonnegative_int_argument)
@@ -165,21 +164,21 @@ def _source_snapshot() -> dict[str, Any]:
         if len(source_commit) != 40 or any(
             character not in "0123456789abcdef" for character in source_commit
         ):
-            raise ValueError(
-                "FLAGQUANTUM_SOURCE_COMMIT must be a 40-character SHA"
+            raise ValueError("FLAGQUANTUM_SOURCE_COMMIT must be a 40-character SHA")
+        dirty_text = (
+            os.environ.get(
+                "FLAGQUANTUM_SOURCE_TREE_DIRTY",
+                "true",
             )
-        dirty_text = os.environ.get(
-            "FLAGQUANTUM_SOURCE_TREE_DIRTY",
-            "true",
-        ).strip().lower()
+            .strip()
+            .lower()
+        )
         if dirty_text in {"0", "false", "no"}:
             source_tree_dirty = False
         elif dirty_text in {"1", "true", "yes"}:
             source_tree_dirty = True
         else:
-            raise ValueError(
-                "FLAGQUANTUM_SOURCE_TREE_DIRTY must be a boolean value"
-            )
+            raise ValueError("FLAGQUANTUM_SOURCE_TREE_DIRTY must be a boolean value")
         return {
             "source_commit": source_commit,
             "source_tree_dirty": source_tree_dirty,
@@ -198,9 +197,7 @@ def _source_snapshot() -> dict[str, Any]:
     try:
         return {
             "source_commit": run("git", "rev-parse", "HEAD"),
-            "source_tree_dirty": bool(
-                run("git", "status", "--porcelain=v1")
-            ),
+            "source_tree_dirty": bool(run("git", "status", "--porcelain=v1")),
         }
     except (FileNotFoundError, subprocess.CalledProcessError):
         return {
@@ -415,8 +412,7 @@ def _measure_case_driver(
             "maximum_seconds": max(host_samples),
             "mean_seconds": statistics.fmean(host_samples),
             "coefficient_of_variation": (
-                statistics.pstdev(host_samples)
-                / statistics.fmean(host_samples)
+                statistics.pstdev(host_samples) / statistics.fmean(host_samples)
             ),
             "device_median_seconds": statistics.median(device_samples),
         },
@@ -429,9 +425,7 @@ def _measure_case_driver(
         "factorization": {
             "qr_count_last_call": qr_count,
             "svd_count_last_call": svd_count,
-            "actual_svd_driver_counts_last_call": dict(
-                sorted(driver_counts.items())
-            ),
+            "actual_svd_driver_counts_last_call": dict(sorted(driver_counts.items())),
             "svd_fallback_stats": fallback_stats,
             "gram_eigh_stats": gram_stats,
         },
@@ -499,9 +493,7 @@ def _relative_performance(
     drivers: list[str],
     cases: list[str],
 ) -> dict[str, Any]:
-    by_key = {
-        (record["driver"], record["case"]): record for record in records
-    }
+    by_key = {(record["driver"], record["case"]): record for record in records}
     rows: list[dict[str, Any]] = []
     baseline_driver = "gesvd"
     for driver in drivers:
@@ -517,12 +509,8 @@ def _relative_performance(
                 or candidate.get("status") != "measured"
             ):
                 continue
-            baseline_median = _finite_positive(
-                baseline["timing"]["median_seconds"]
-            )
-            candidate_median = _finite_positive(
-                candidate["timing"]["median_seconds"]
-            )
+            baseline_median = _finite_positive(baseline["timing"]["median_seconds"])
+            candidate_median = _finite_positive(candidate["timing"]["median_seconds"])
             if baseline_median is None or candidate_median is None:
                 continue
             rows.append(
@@ -535,9 +523,7 @@ def _relative_performance(
                     "median_speedup_over_baseline": (
                         baseline_median / candidate_median
                     ),
-                    "case_correctness_passed": bool(
-                        candidate["correctness"]["passed"]
-                    ),
+                    "case_correctness_passed": bool(candidate["correctness"]["passed"]),
                 }
             )
     primary_speedups: dict[str, list[float]] = {}
@@ -576,9 +562,7 @@ def _build_payload(
 ) -> dict[str, Any]:
     measured = [record for record in records if record["status"] == "measured"]
     passed = [
-        record
-        for record in measured
-        if record["correctness"].get("passed") is True
+        record for record in measured if record["correctness"].get("passed") is True
     ]
     failed_cases = [
         f"{record['driver']}:{record['case']}"
@@ -832,9 +816,7 @@ def validate_payload(
         ):
             add("invalid_gram_eigh_stats")
         else:
-            svd_count = _nonnegative_int(
-                factorization.get("svd_count_last_call")
-            )
+            svd_count = _nonnegative_int(factorization.get("svd_count_last_call"))
             if svd_count is None:
                 add("invalid_svd_count")
             elif driver in _GRAM_DRIVERS and svd_count > 0:
@@ -895,9 +877,7 @@ def run(args: argparse.Namespace) -> int:
     manifest, manifest_digest = load_manifest(manifest_path)
     selected_cases = _select_cases(manifest, list(args.cases))
     warmups = (
-        int(manifest["timing"]["warmup"])
-        if args.warmups is None
-        else int(args.warmups)
+        int(manifest["timing"]["warmup"]) if args.warmups is None else int(args.warmups)
     )
     iterations = (
         int(manifest["timing"]["iterations"])
@@ -909,9 +889,7 @@ def run(args: argparse.Namespace) -> int:
     cutoff = float(manifest["cutoff"])
 
     gates_by_case = {case.name: gates_for(case) for case in selected_cases}
-    gate_counts = {
-        case.name: len(gates_by_case[case.name]) for case in selected_cases
-    }
+    gate_counts = {case.name: len(gates_by_case[case.name]) for case in selected_cases}
     gate_digests = {
         case.name: gate_digest(gates_by_case[case.name]) for case in selected_cases
     }
@@ -934,9 +912,7 @@ def run(args: argparse.Namespace) -> int:
         raise RuntimeError("torch.distributed is unavailable")
     if not dist.is_initialized():
         if "RANK" not in os.environ or "WORLD_SIZE" not in os.environ:
-            raise RuntimeError(
-                "launch with torchrun --standalone --nproc-per-node=1"
-            )
+            raise RuntimeError("launch with torchrun --standalone --nproc-per-node=1")
         dist.init_process_group(
             backend="nccl",
             timeout=timedelta(seconds=600.0),
@@ -1000,9 +976,7 @@ def run(args: argparse.Namespace) -> int:
             correctness = record["correctness"]
             timing = record.get("timing")
             median_text = (
-                "unavailable"
-                if timing is None
-                else f"{timing['median_seconds']:.6f}s"
+                "unavailable" if timing is None else f"{timing['median_seconds']:.6f}s"
             )
             print(
                 f"[rank 0] result driver={driver} case={case.name} "

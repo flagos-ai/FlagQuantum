@@ -161,9 +161,7 @@ def _transport_counters(
 ) -> tuple[dict[str, int] | None, dict[str, dict[str, int]], str]:
     host = hosts[rank]
     same_host_peers = [
-        other
-        for other in range(world_size)
-        if other != rank and hosts[other] == host
+        other for other in range(world_size) if other != rank and hosts[other] == host
     ]
     cross_host_neighbors = [
         other
@@ -237,8 +235,7 @@ def _synthetic_rank_records(
         base_local + (1 if rank < remainder else 0) for rank in range(world_size)
     ]
     bond_dimensions = [
-        min(primary.cap, 1 + index % primary.cap)
-        for index in range(primary.wires - 1)
+        min(primary.cap, 1 + index % primary.cap) for index in range(primary.wires - 1)
     ]
     local_tensor_bytes = [4096 for _ in range(world_size)]
     canonical_messages = [3 for _ in range(world_size)]
@@ -274,8 +271,7 @@ def _synthetic_rank_records(
             "communication_primitive": primitive,
         }
         host_samples = [
-            iteration_seconds * (1.0 + 0.01 * index)
-            for index in range(iterations)
+            iteration_seconds * (1.0 + 0.01 * index) for index in range(iterations)
         ]
         device_samples = [value * 0.8 for value in host_samples]
         iteration_accounting = [
@@ -287,17 +283,13 @@ def _synthetic_rank_records(
             }
             for index in range(iterations)
         ]
-        allocated_samples = [
-            1024 * 1024 * (16 + rank) for _ in range(iterations)
-        ]
+        allocated_samples = [1024 * 1024 * (16 + rank) for _ in range(iterations)]
         reserved_samples = [value * 2 for value in allocated_samples]
         execution = {
             "executor": "pytorch_native_rank_owned_mps_forward_v1",
             "state_mode": "distributed_mps",
             "distribution_semantics": (
-                "single_device_fast_path"
-                if world_size == 1
-                else "sharded_across_ranks"
+                "single_device_fast_path" if world_size == 1 else "sharded_across_ranks"
             ),
             "backend": "nccl",
             "world_size": world_size,
@@ -341,9 +333,7 @@ def _synthetic_rank_records(
             "local_tensor_bytes_by_rank": list(local_tensor_bytes),
             "canonicalization_messages_by_rank": list(canonical_messages),
             "canonicalization_bytes_by_rank": list(canonical_bytes),
-            "canonicalization_temporary_bytes_by_rank": list(
-                canonical_temporary_bytes
-            ),
+            "canonicalization_temporary_bytes_by_rank": list(canonical_temporary_bytes),
             "truncation_error": 0.0,
             "truncation_semantics": "manifest_cutoff",
             "full_mps_reconstruction_count": 0,
@@ -420,9 +410,7 @@ def _synthetic_artifact(
         gate_counts=_gate_counts(),
         gate_digests=_gate_digests(),
         rank_records=records,
-        correctness=_synthetic_correctness(
-            manifest, world_size=world_size
-        ),
+        correctness=_synthetic_correctness(manifest, world_size=world_size),
     )
     return payload
 
@@ -779,12 +767,8 @@ def _random_mps(
     generator = torch.Generator().manual_seed(seed)
     tensors = []
     for left, right in zip(bonds[:-1], bonds[1:], strict=True):
-        real = torch.randn(
-            left, 2, right, generator=generator, dtype=torch.float64
-        )
-        imag = torch.randn(
-            left, 2, right, generator=generator, dtype=torch.float64
-        )
+        real = torch.randn(left, 2, right, generator=generator, dtype=torch.float64)
+        imag = torch.randn(left, 2, right, generator=generator, dtype=torch.float64)
         tensors.append(torch.complex(real, imag).to(torch.complex128))
     return tuple(tensors)
 
@@ -920,9 +904,7 @@ def test_compare_candidate_rejects_normalization_drift_and_phase_error():
     )
     assert drift["state_fidelity"] == pytest.approx(1.0, abs=1e-12)
     assert drift["candidate_norm_squared"] == pytest.approx(4.0, abs=1e-6)
-    assert drift["norm_squared_relative_error"] == pytest.approx(
-        3.0, abs=1e-6
-    )
+    assert drift["norm_squared_relative_error"] == pytest.approx(3.0, abs=1e-6)
     assert drift["passed"] is False
 
     flipped = [tensor.clone() for tensor in tensors]
@@ -1056,9 +1038,7 @@ def test_world_16_artifact_records_ineligible_precision_cases_explicitly():
         "ghz-16-d1-c2-s1602",
         "brickwork-16-d6-c256-s1616",
     ]
-    assert {
-        case["name"] for case in payload["skipped_precision_cases"]
-    } == {
+    assert {case["name"] for case in payload["skipped_precision_cases"]} == {
         "ghz-8-d1-c2-s802",
         "brickwork-8-d8-c16-s808",
         "brickwork-12-d8-c64-s1212",
@@ -1080,17 +1060,12 @@ def test_cuda_ipc_single_node_artifacts_validate_with_link_accounting():
         )
         assert payload["validation_blockers"] == []
         partition = payload["communication"]["partitioned_by_rank"]
-        assert [row["transport_mode"] for row in partition] == [
-            "cuda-ipc"
-        ] * world_size
+        assert [row["transport_mode"] for row in partition] == ["cuda-ipc"] * world_size
         assert all(row["cuda_ipc_messages"] > 0 for row in partition)
         assert all(row["fallback_messages"] == 0 for row in partition)
+        assert all(row["transport_drain_count"] == 1 for row in partition)
         assert all(
-            row["transport_drain_count"] == 1 for row in partition
-        )
-        assert all(
-            row["communication_primitive"] == "cuda_ipc_tensor"
-            for row in partition
+            row["communication_primitive"] == "cuda_ipc_tensor" for row in partition
         )
         assert _blockers(payload, manifest) == ()
 
@@ -1172,17 +1147,17 @@ def test_rank_coverage_placement_and_ownership_tampering_is_rejected():
     assert "invalid_rank_ownership" in _blockers(wrong_ownership, manifest)
 
     wrong_execution_ownership = copy.deepcopy(original)
-    wrong_execution_ownership["rank_records"][0]["execution"][
-        "rank_ownership"
-    ]["local_tensor_wires"] = [0, 1]
+    wrong_execution_ownership["rank_records"][0]["execution"]["rank_ownership"][
+        "local_tensor_wires"
+    ] = [0, 1]
     assert "rank_execution_ownership_mismatch" in _blockers(
         wrong_execution_ownership, manifest
     )
 
     wrong_execution_placement = copy.deepcopy(original)
-    wrong_execution_placement["rank_records"][0]["execution"][
-        "rank_placement"
-    ]["node_rank"] = 1
+    wrong_execution_placement["rank_records"][0]["execution"]["rank_placement"][
+        "node_rank"
+    ] = 1
     assert "rank_execution_placement_mismatch" in _blockers(
         wrong_execution_placement, manifest
     )
@@ -1208,24 +1183,16 @@ def test_timing_memory_and_execution_tampering_is_rejected():
 
     invalid_memory = copy.deepcopy(original)
     invalid_memory["rank_records"][0]["peak_reserved_bytes"] = 1
-    assert "rank_peak_reserved_below_allocated" in _blockers(
-        invalid_memory, manifest
-    )
+    assert "rank_peak_reserved_below_allocated" in _blockers(invalid_memory, manifest)
 
     empty_footprint = copy.deepcopy(original)
     for row in empty_footprint["rank_records"]:
         row["execution"]["local_tensor_bytes_by_rank"] = [0, 0]
-    assert "empty_rank_tensor_footprint" in _blockers(
-        empty_footprint, manifest
-    )
+    assert "empty_rank_tensor_footprint" in _blockers(empty_footprint, manifest)
 
     leakage = copy.deepcopy(original)
-    leakage["rank_records"][0]["execution"][
-        "full_state_materialization"
-    ] = True
-    assert "production_executor_materialized_full_state" in _blockers(
-        leakage, manifest
-    )
+    leakage["rank_records"][0]["execution"]["full_state_materialization"] = True
+    assert "production_executor_materialized_full_state" in _blockers(leakage, manifest)
 
     scalar_claim = copy.deepcopy(original)
     scalar_claim["scalability_claim_allowed"] = True
@@ -1236,17 +1203,11 @@ def test_timing_memory_and_execution_tampering_is_rejected():
 
     missing_schedule = copy.deepcopy(original)
     del missing_schedule["rank_records"][0]["execution"]["instruction_schedule"]
-    assert "incomplete_rank_execution_summary" in _blockers(
-        missing_schedule, manifest
-    )
+    assert "incomplete_rank_execution_summary" in _blockers(missing_schedule, manifest)
 
     non_object_schedule = copy.deepcopy(original)
-    non_object_schedule["rank_records"][0]["execution"][
-        "instruction_schedule"
-    ] = None
-    assert "invalid_instruction_schedule" in _blockers(
-        non_object_schedule, manifest
-    )
+    non_object_schedule["rank_records"][0]["execution"]["instruction_schedule"] = None
+    assert "invalid_instruction_schedule" in _blockers(non_object_schedule, manifest)
 
     bad_schedule_order = copy.deepcopy(original)
     schedule = bad_schedule_order["rank_records"][0]["execution"][
@@ -1286,9 +1247,7 @@ def test_communication_partition_tampering_and_missing_cuda_ipc_accounting_are_r
     wrong_partition["communication"]["partitioned_by_rank"][0][
         "communication_bytes"
     ] += 1
-    assert "communication_partition_mismatch" in _blockers(
-        wrong_partition, manifest
-    )
+    assert "communication_partition_mismatch" in _blockers(wrong_partition, manifest)
 
     wrong_link = copy.deepcopy(original)
     wrong_link["rank_records"][0]["last_iteration_link_stats"]["1"][
@@ -1411,9 +1370,7 @@ def test_correctness_tampering_is_rejected():
     assert "correctness_failed" in blockers
 
     forged_reference = copy.deepcopy(original)
-    forged_reference["correctness"]["cases"][0]["reference"][
-        "independent"
-    ] = False
+    forged_reference["correctness"]["cases"][0]["reference"]["independent"] = False
     assert f"reference_not_independent_{primary_name}" in _blockers(
         forged_reference, manifest
     )
@@ -1526,20 +1483,14 @@ def test_report_aggregates_measured_worlds_and_keeps_release_blockers(tmp_path: 
     assert "weak_scaling_64_rank_measurement_not_observed" in blockers
     assert report_payload["certified_strong_scaling_world_sizes"] == []
     assert report_payload["hardware"]["measured_ranks_max"] == 2
-    assert [
-        item["world_size"] for item in report_payload["input_artifacts"]
-    ] == [1, 2]
+    assert [item["world_size"] for item in report_payload["input_artifacts"]] == [1, 2]
 
 
 def test_report_marks_below_target_strong_scaling_as_failed(tmp_path: Path):
     manifest = _manifest()
     world_1 = _synthetic_artifact(manifest, world_size=1, iteration_seconds=0.2)
-    world_8_slow = _synthetic_artifact(
-        manifest, world_size=8, iteration_seconds=0.05
-    )
-    world_8_fast = _synthetic_artifact(
-        manifest, world_size=8, iteration_seconds=0.02
-    )
+    world_8_slow = _synthetic_artifact(manifest, world_size=8, iteration_seconds=0.05)
+    world_8_fast = _synthetic_artifact(manifest, world_size=8, iteration_seconds=0.02)
     slow_paths = [
         _write_artifact(tmp_path, "slow_1.json", world_1),
         _write_artifact(tmp_path, "slow_8.json", world_8_slow),
@@ -1557,12 +1508,11 @@ def test_report_marks_below_target_strong_scaling_as_failed(tmp_path: Path):
     assert slow_target["status"] == "failed"
     assert slow_target["passed"] is False
     assert slow_target["measured_efficiency"] == pytest.approx(0.5, abs=1e-3)
-    assert slow_target["blocker"] == (
+    assert slow_target["blocker"] == ("strong_scaling_efficiency_below_target_world_8")
+    assert (
         "strong_scaling_efficiency_below_target_world_8"
+        in slow_report["scalability_blockers"]
     )
-    assert "strong_scaling_efficiency_below_target_world_8" in slow_report[
-        "scalability_blockers"
-    ]
 
     fast_dir = tmp_path / "fast"
     fast_dir.mkdir()
@@ -1589,7 +1539,9 @@ def test_report_marks_below_target_strong_scaling_as_failed(tmp_path: Path):
     assert fast_report["release_gate_allowed"] is False
 
 
-def test_report_rejects_missing_baseline_duplicates_and_invalid_artifacts(tmp_path: Path):
+def test_report_rejects_missing_baseline_duplicates_and_invalid_artifacts(
+    tmp_path: Path,
+):
     manifest = _manifest()
     world_1 = _synthetic_artifact(manifest, world_size=1)
     world_2 = _synthetic_artifact(manifest, world_size=2)
@@ -1699,17 +1651,15 @@ class _GatheredMPS:
 
 
 class _FakeResult:
-    def __init__(self, execution: dict[str, Any], tensors: tuple[torch.Tensor, ...]) -> None:
+    def __init__(
+        self, execution: dict[str, Any], tensors: tuple[torch.Tensor, ...]
+    ) -> None:
         self._summary = {
             **execution,
             "forward_tensor_lifetime": {
                 "layer_drain_count": execution["layer_drain_count"],
-                "gate_matrix_materialization": execution[
-                    "gate_matrix_materialization"
-                ],
-                "layer_cache_empty_at_return": execution[
-                    "layer_cache_empty_at_return"
-                ],
+                "gate_matrix_materialization": execution["gate_matrix_materialization"],
+                "layer_cache_empty_at_return": execution["layer_cache_empty_at_return"],
             },
         }
         self.tensors = tensors

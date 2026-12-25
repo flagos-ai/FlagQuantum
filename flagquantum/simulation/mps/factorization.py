@@ -242,9 +242,7 @@ def _auto_cuda_factorization_driver(matrix: torch.Tensor) -> str:
     rows = int(matrix.shape[-2])
     columns = int(matrix.shape[-1])
     minor_dim = min(rows, columns)
-    if not (
-        _AUTO_GRAM_SVD_MIN_DIM <= minor_dim <= _AUTO_GRAM_SVD_MAX_DIM
-    ):
+    if not (_AUTO_GRAM_SVD_MIN_DIM <= minor_dim <= _AUTO_GRAM_SVD_MAX_DIM):
         return "gesvd"
     batch_items = int(matrix.numel()) // max(rows * columns, 1)
     if batch_items * minor_dim * minor_dim > _AUTO_GRAM_SVD_MAX_GRAM_ELEMENTS:
@@ -273,10 +271,7 @@ def _gram_eigh_eligible(matrix: torch.Tensor) -> bool:
         return False
     minor_dim = min(rows, columns)
     batch_items = int(matrix.numel()) // (rows * columns)
-    return (
-        batch_items * minor_dim * minor_dim
-        <= _AUTO_GRAM_SVD_MAX_GRAM_ELEMENTS
-    )
+    return batch_items * minor_dim * minor_dim <= _AUTO_GRAM_SVD_MAX_GRAM_ELEMENTS
 
 
 def _resolve_mps_factorization_driver(
@@ -319,9 +314,7 @@ def _gram_eigh_projected_svd(
     output_dtype = matrix.dtype
     work = matrix
     if use_fp64 and output_dtype in (torch.complex64, torch.float32):
-        work = matrix.to(
-            torch.complex128 if matrix.is_complex() else torch.float64
-        )
+        work = matrix.to(torch.complex128 if matrix.is_complex() else torch.float64)
     rows = int(work.shape[-2])
     columns = int(work.shape[-1])
     full_rank = min(rows, columns)
@@ -374,9 +367,7 @@ def _gram_eigh_projected_svd(
             raise
         eigenvalues = torch.flip(eigenvalues, dims=(-1,)).real
         singular = torch.sqrt(torch.clamp(eigenvalues, min=0.0))
-        retained_vectors = torch.flip(vectors, dims=(-1,))[
-            ..., :factor_rank
-        ]
+        retained_vectors = torch.flip(vectors, dims=(-1,))[..., :factor_rank]
         projected = torch.matmul(work, retained_vectors)
         left, _ = torch.linalg.qr(projected, mode="reduced")
     right = torch.matmul(left.conj().transpose(-2, -1), work)

@@ -21,6 +21,7 @@ from ....simulation.mps.rank_local import (
     tensor_nbytes,
 )
 from ....simulation.mps.state import MPSState
+from ....simulation.mps.training_policy import mps_svd_driver
 from .canonicalization import canonicalize_rank_owned_mps
 from .compiled_layers import (
     _PreparedMPSOutput,
@@ -177,8 +178,8 @@ def execute_torch_distributed_mps_forward(
             )
             tensor[:, :, 0, :] = zero_state[0]
             local_tensors[wire] = tensor
-        factorization_workspace_policy = (
-            factorization_workspace_policy or FactorizationWorkspacePolicy()
+        factorization_workspace_policy = factorization_workspace_policy or (
+            FactorizationWorkspacePolicy(svd_driver=mps_svd_driver(resolved_device))
         )
         state = RankOwnedMPSState(
             n_qubits=ir.n_wires,

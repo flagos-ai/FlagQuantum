@@ -261,7 +261,9 @@ def validate_manifest(raw: Any) -> dict[str, Any]:
     for target_name in ("strong_scaling_efficiency", "weak_scaling_efficiency"):
         mapping = targets[target_name]
         if not isinstance(mapping, dict) or not mapping:
-            raise ValueError(f"manifest.targets.{target_name} must be a non-empty object")
+            raise ValueError(
+                f"manifest.targets.{target_name} must be a non-empty object"
+            )
         for world_key, threshold in mapping.items():
             try:
                 world = int(world_key)
@@ -324,9 +326,7 @@ def precision_cases_for_world(
 
     if world_size < 1:
         raise ValueError("world_size must be positive")
-    return tuple(
-        case for case in precision_cases(manifest) if case.wires >= world_size
-    )
+    return tuple(case for case in precision_cases(manifest) if case.wires >= world_size)
 
 
 def primary_case(manifest: dict[str, Any]) -> CircuitCase:
@@ -362,9 +362,7 @@ def gates_for(case: CircuitCase) -> list[Gate]:
         for layer in range(case.depth):
             for qubit in range(n):
                 a, b = torch.randn(2, generator=rng, dtype=real_dtype) / 2
-                ry = torch.stack(
-                    [a.cos(), -a.sin(), a.sin(), a.cos()]
-                ).reshape(2, 2)
+                ry = torch.stack([a.cos(), -a.sin(), a.sin(), a.cos()]).reshape(2, 2)
                 rz = torch.diag(torch.stack([(-1j * b).exp(), (1j * b).exp()]))
                 result.append(((qubit,), (rz @ ry.to(torch.complex128)).to(dtype)))
             for qubit in range(layer % 2, n - 1, 2):
@@ -386,10 +384,9 @@ def gates_for(case: CircuitCase) -> list[Gate]:
                 result.append(
                     (
                         (qubit,),
-                        (
-                            math.cos(rx) * identity
-                            - 1j * math.sin(rx) * pauli_x
-                        ).to(dtype),
+                        (math.cos(rx) * identity - 1j * math.sin(rx) * pauli_x).to(
+                            dtype
+                        ),
                     )
                 )
             for qubit in range(n - 1):
@@ -421,8 +418,9 @@ def gate_digest(gates: list[Gate]) -> str:
     return digest.hexdigest()
 
 
-def _apply_dense_gate(state: torch.Tensor, wires: tuple[int, ...], matrix: torch.Tensor) -> torch.Tensor:
-    n_qubits = state.ndim
+def _apply_dense_gate(
+    state: torch.Tensor, wires: tuple[int, ...], matrix: torch.Tensor
+) -> torch.Tensor:
     if len(wires) == 1:
         axis = wires[0]
         moved = state.movedim(axis, -1)
@@ -491,12 +489,12 @@ def evolve_mps_reference(
         if len(wires) != 2 or wires[1] != wires[0] + 1:
             raise ValueError("reference MPS execution requires adjacent ordered wires")
         left, right = wires
-        theta = torch.einsum(
-            "lsm,mtr->lstr", tensors[left], tensors[right]
-        )
+        theta = torch.einsum("lsm,mtr->lstr", tensors[left], tensors[right])
         bond_left = theta.shape[0]
         bond_right = theta.shape[3]
-        pair = torch.einsum("oi,lir->lor", matrix, theta.reshape(bond_left, 4, bond_right))
+        pair = torch.einsum(
+            "oi,lir->lor", matrix, theta.reshape(bond_left, 4, bond_right)
+        )
         pair_matrix = pair.reshape(bond_left * 2, 2 * bond_right)
         u, singular, vh = torch.linalg.svd(pair_matrix, full_matrices=False)
         full_rank = int(singular.shape[0])
@@ -513,9 +511,7 @@ def evolve_mps_reference(
         tensors[left] = retained.reshape(bond_left, 2, rank)
         tensors[right] = right_factor.reshape(rank, 2, bond_right)
     frozen = tuple(tensor.contiguous() for tensor in tensors)
-    norm_squared = float(
-        torch.real(mps_inner_product(frozen, frozen)).item()
-    )
+    norm_squared = float(torch.real(mps_inner_product(frozen, frozen)).item())
     return ReferenceState(
         method="independent_cpu_mps_complex128",
         exact_circuit=False,
@@ -551,9 +547,7 @@ def _normalize_mps_tensors(
     )
     for index, tensor in enumerate(normalized):
         if tensor.ndim != 3 or tensor.shape[1] != 2:
-            raise ValueError(
-                f"MPS site {index} must have shape [left, 2, right]"
-            )
+            raise ValueError(f"MPS site {index} must have shape [left, 2, right]")
         if not bool(torch.isfinite(tensor).all()):
             raise ValueError(f"MPS site {index} contains a non-finite value")
         if index and tensor.shape[0] != normalized[index - 1].shape[2]:
@@ -576,11 +570,12 @@ def mps_inner_product(
         raise ValueError("MPS states have different site counts")
     environment = torch.ones((1, 1), dtype=torch.complex128)
     for site, (left, right) in enumerate(zip(bra_tensors, ket_tensors, strict=True)):
-        if left.shape[0] != environment.shape[0] or right.shape[0] != environment.shape[1]:
+        if (
+            left.shape[0] != environment.shape[0]
+            or right.shape[0] != environment.shape[1]
+        ):
             raise ValueError(f"MPS bond mismatch at site {site}")
-        updated = torch.zeros(
-            (left.shape[2], right.shape[2]), dtype=torch.complex128
-        )
+        updated = torch.zeros((left.shape[2], right.shape[2]), dtype=torch.complex128)
         for physical in range(2):
             bra_slice = torch.conj(left[:, physical, :]).transpose(0, 1)
             ket_slice = right[:, physical, :]

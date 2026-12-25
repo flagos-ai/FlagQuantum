@@ -20,15 +20,11 @@ def _apply_dense(
 ) -> torch.Tensor:
     if len(wires) == 1:
         moved = state.movedim(wires[0], -1)
-        updated = torch.einsum(
-            "oi,...i->...o", matrix, moved.reshape(-1, 2)
-        )
+        updated = torch.einsum("oi,...i->...o", matrix, moved.reshape(-1, 2))
         return updated.reshape(moved.shape).movedim(-1, wires[0])
     left, right = wires
     moved = state.movedim((left, right), (-2, -1))
-    updated = torch.einsum(
-        "oi,...i->...o", matrix, moved.reshape(-1, 4)
-    )
+    updated = torch.einsum("oi,...i->...o", matrix, moved.reshape(-1, 4))
     return updated.reshape(moved.shape).movedim((-2, -1), (left, right))
 
 
@@ -102,9 +98,7 @@ def test_overlapping_noncommuting_gates_keep_their_input_order() -> None:
 
 
 def test_prebuilt_diagonal_proof_is_exact_after_mutation() -> None:
-    diagonal = torch.diag(
-        torch.tensor([1, 1j, -1j, 1], dtype=torch.complex64)
-    )
+    diagonal = torch.diag(torch.tensor([1, 1j, -1j, 1], dtype=torch.complex64))
     circuit = fq.Circuit(3)
     circuit.any(0, 1, matrix=diagonal, name="prebuilt")
     circuit.any(1, 2, matrix=diagonal, name="prebuilt")
@@ -187,12 +181,14 @@ def test_degenerate_and_unproved_inputs_remain_in_input_order(reason: str) -> No
     else:
         instruction = ensure_circuit_ir(fq.Circuit(2).rzz(0, 1, 0.2)).instructions[0]
         if reason == "channel":
-            instructions = (instruction.__class__(
-                instruction.name,
-                instruction.wires,
-                params=instruction.params,
-                metadata={"is_channel": True},
-            ),)
+            instructions = (
+                instruction.__class__(
+                    instruction.name,
+                    instruction.wires,
+                    params=instruction.params,
+                    metadata={"is_channel": True},
+                ),
+            )
         elif reason == "wrong_matrix_shape":
             malformed = object.__new__(instruction.__class__)
             object.__setattr__(malformed, "name", "prebuilt")

@@ -26,9 +26,10 @@ import statistics
 import sys
 import time
 import traceback
+from collections.abc import Iterator
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import torch
 import torch.distributed as dist
@@ -52,8 +53,8 @@ from benchmarks.mps_cuda_ipc_full_forward import (  # noqa: E402
 )
 from benchmarks.mps_forward_scaling_core import (  # noqa: E402
     CircuitCase,
-    compute_reference_state,
     compare_candidate_to_reference,
+    compute_reference_state,
     gate_digest,
     gates_for,
     load_manifest,
@@ -454,12 +455,8 @@ def _correctness_case(
     cutoff: float,
 ) -> dict[str, Any]:
     prefix = "large_workload_" if case.role == "primary" else ""
-    fidelity_tolerance = float(
-        manifest["tolerances"][f"{prefix}fidelity_error"]
-    )
-    norm_tolerance = float(
-        manifest["tolerances"][f"{prefix}norm_squared_error"]
-    )
+    fidelity_tolerance = float(manifest["tolerances"][f"{prefix}fidelity_error"])
+    norm_tolerance = float(manifest["tolerances"][f"{prefix}norm_squared_error"])
     try:
         reference = compute_reference_state(case, gates, cutoff=cutoff)
         comparison = compare_candidate_to_reference(
@@ -554,9 +551,7 @@ def _communication_partition(
                 "rebalance_bytes": int(accounting["rebalance_bytes"]),
                 "canonicalization_messages": int(messages_by_rank[rank]),
                 "canonicalization_bytes": int(bytes_by_rank[rank]),
-                "communication_messages": int(
-                    accounting["communication_messages"]
-                ),
+                "communication_messages": int(accounting["communication_messages"]),
                 "communication_bytes": int(accounting["communication_bytes"]),
                 "transport_p2p_messages": expected_messages,
                 "transport_p2p_bytes": expected_bytes,
@@ -565,9 +560,7 @@ def _communication_partition(
                 "fallback_messages": fallback_messages,
                 "fallback_bytes": fallback_bytes,
                 "transport_drain_count": drain_count,
-                "communication_primitive": str(
-                    accounting["communication_primitive"]
-                ),
+                "communication_primitive": str(accounting["communication_primitive"]),
             }
         )
     return result
@@ -601,7 +594,9 @@ def _scalability_blockers(
     ]
     if world_size < max(int(value) for value in manifest["world_sizes"]):
         blockers.append("remaining_manifest_world_sizes_not_measured_by_this_artifact")
-    for target in sorted(int(value) for value in manifest["targets"]["strong_scaling_efficiency"]):
+    for target in sorted(
+        int(value) for value in manifest["targets"]["strong_scaling_efficiency"]
+    ):
         if world_size != target:
             blockers.append(f"strong_scaling_target_world_{target}_not_measured")
     if world_size > 1 and transport_mode == "nccl":
@@ -664,8 +659,7 @@ def _build_payload(
         transport_mode=args.transport,
     )
     total_state_bytes = sum(
-        int(value)
-        for value in ordered[0]["execution"]["local_tensor_bytes_by_rank"]
+        int(value) for value in ordered[0]["execution"]["local_tensor_bytes_by_rank"]
     )
     max_communication_bytes = max(
         (row["communication_bytes"] for row in communication),
@@ -798,9 +792,7 @@ def _build_payload(
             for row in ordered
         ],
         "ownership_by_rank": ordered[0]["execution"]["partition_history"][0],
-        "rank_peak_memory_bytes": [
-            int(row["peak_allocated_bytes"]) for row in ordered
-        ],
+        "rank_peak_memory_bytes": [int(row["peak_allocated_bytes"]) for row in ordered],
         "rank_peak_reserved_bytes": [
             int(row["peak_reserved_bytes"]) for row in ordered
         ],
@@ -843,9 +835,7 @@ def _build_payload(
             "python_versions": sorted(
                 {str(row["runtime"]["python_version"]) for row in ordered}
             ),
-            "platforms": sorted(
-                {str(row["runtime"]["platform"]) for row in ordered}
-            ),
+            "platforms": sorted({str(row["runtime"]["platform"]) for row in ordered}),
             "device_names": sorted({str(row["device_name"]) for row in ordered}),
             "device_capabilities": sorted(
                 {str(row["device_capability"]) for row in ordered}
@@ -1016,17 +1006,21 @@ def validate_payload(
         if row.get("world_size") != world_size:
             add("rank_record_world_size_mismatch")
 
-    expected_placement = [
-        {
-            "rank": index,
-            "local_rank": index % local_world_size,
-            "node_rank": index // local_world_size,
-            "hostname": str(rows[index]["hostname"]),
-            "device": str(rows[index].get("device", "")),
-            "device_name": str(rows[index].get("device_name", "")),
-        }
-        for index in range(world_size)
-    ] if local_world_size > 0 else []
+    expected_placement = (
+        [
+            {
+                "rank": index,
+                "local_rank": index % local_world_size,
+                "node_rank": index // local_world_size,
+                "hostname": str(rows[index]["hostname"]),
+                "device": str(rows[index].get("device", "")),
+                "device_name": str(rows[index].get("device_name", "")),
+            }
+            for index in range(world_size)
+        ]
+        if local_world_size > 0
+        else []
+    )
     if payload.get("rank_placement") != expected_placement:
         add("rank_placement_mismatch")
 
@@ -1081,9 +1075,7 @@ def validate_payload(
     if precision_payload != expected_precision_entries:
         add("precision_case_contract_mismatch")
 
-    skipped_precision = tuple(
-        case for case in all_precision if case.wires < world_size
-    )
+    skipped_precision = tuple(case for case in all_precision if case.wires < world_size)
     expected_skipped_entries = [
         {
             "name": case.name,
@@ -1130,9 +1122,7 @@ def validate_payload(
         if not isinstance(value, dict):
             return False
         try:
-            reported_rank = _nonnegative_int(
-                value.get("rank"), label="accounting.rank"
-            )
+            reported_rank = _nonnegative_int(value.get("rank"), label="accounting.rank")
             if reported_rank != expected_rank:
                 return False
             boundary_messages = _nonnegative_int(
@@ -1169,9 +1159,7 @@ def validate_payload(
         except ValueError:
             return False
         if communication_messages != (
-            boundary_messages
-            + rebalance_messages
-            + canonical_messages[expected_rank]
+            boundary_messages + rebalance_messages + canonical_messages[expected_rank]
         ):
             return False
         if communication_bytes != (
@@ -1257,7 +1245,7 @@ def validate_payload(
             not isinstance(capability, str)
             or not capability
             or not all(part.isdigit() for part in capability.split("."))
-    ):
+        ):
             add("invalid_rank_device_capability")
 
         runtime = row.get("runtime")
@@ -1274,7 +1262,10 @@ def validate_payload(
                     add("invalid_rank_runtime_inventory")
 
         iteration_accounting = row.get("iteration_accounting")
-        if not isinstance(iteration_accounting, list) or len(iteration_accounting) != iteration_count:
+        if (
+            not isinstance(iteration_accounting, list)
+            or len(iteration_accounting) != iteration_count
+        ):
             add("invalid_iteration_accounting")
             all_row_transport_valid = False
         else:
@@ -1322,7 +1313,9 @@ def validate_payload(
                     all_row_transport_valid = False
                     break
                 if stats is not None:
-                    if not isinstance(stats, dict) or set(stats) != set(transport_fields):
+                    if not isinstance(stats, dict) or set(stats) != set(
+                        transport_fields
+                    ):
                         add("invalid_iteration_transport_stats")
                         all_row_transport_valid = False
                         break
@@ -1349,9 +1342,10 @@ def validate_payload(
             all_row_transport_valid = False
         elif isinstance(iteration_accounting, list) and iteration_accounting:
             last_entry = iteration_accounting[-1]
-            if isinstance(last_entry, dict) and last_entry.get(
-                "result_accounting"
-            ) != last_result_accounting:
+            if (
+                isinstance(last_entry, dict)
+                and last_entry.get("result_accounting") != last_result_accounting
+            ):
                 add("last_result_accounting_mismatch")
                 all_row_transport_valid = False
             if isinstance(last_entry, dict) and last_entry.get(
@@ -1400,10 +1394,7 @@ def validate_payload(
         if not isinstance(schedule, dict):
             add("invalid_instruction_schedule")
         else:
-            if (
-                not isinstance(schedule.get("policy"), str)
-                or not schedule["policy"]
-            ):
+            if not isinstance(schedule.get("policy"), str) or not schedule["policy"]:
                 add("invalid_instruction_schedule_policy")
             try:
                 wave_count = _nonnegative_int(
@@ -1413,8 +1404,7 @@ def validate_payload(
                 reordered_count = _nonnegative_int(
                     schedule.get("reordered_instruction_count"),
                     label=(
-                        "execution.instruction_schedule."
-                        "reordered_instruction_count"
+                        "execution.instruction_schedule.reordered_instruction_count"
                     ),
                 )
             except ValueError:
@@ -1540,11 +1530,7 @@ def validate_payload(
                 execution.get("communication_bytes"),
                 label="execution.communication_bytes",
             )
-            if (
-                rebalance_messages != 0
-                or rebalance_bytes != 0
-                or rebalance_count != 0
-            ):
+            if rebalance_messages != 0 or rebalance_bytes != 0 or rebalance_count != 0:
                 add("rebalancing_enabled_in_fixed_scaling_run")
             if isinstance(execution.get("canonicalization_messages_by_rank"), list):
                 if communication_messages != (
@@ -1567,7 +1553,7 @@ def validate_payload(
         if partition_history != [expected_ownership]:
             add("unexpected_partition_history")
         try:
-            local_gate_count = _nonnegative_int(
+            _nonnegative_int(
                 execution.get("local_gate_count"),
                 label="execution.local_gate_count",
             )
@@ -1621,7 +1607,10 @@ def validate_payload(
         if not isinstance(timing, dict):
             add("missing_timing_section")
         else:
-            if timing.get("statistic") != "median" or timing.get("order") != "sequential":
+            if (
+                timing.get("statistic") != "median"
+                or timing.get("order") != "sequential"
+            ):
                 add("timing_protocol_mismatch")
             if timing.get("warmup") != int(manifest["timing"]["warmup"]):
                 add("timing_warmup_mismatch")
@@ -1683,7 +1672,10 @@ def validate_payload(
                 actual_ratio, expected_ratio, rel_tol=1.0e-12, abs_tol=1.0e-15
             ):
                 add("invalid_rank_imbalance")
-            if imbalance.get("metric") != "max_rank_host_median_over_min_rank_host_median":
+            if (
+                imbalance.get("metric")
+                != "max_rank_host_median_over_min_rank_host_median"
+            ):
                 add("invalid_rank_imbalance_metric")
             if imbalance.get("rank_host_median_seconds") != rank_host_medians:
                 add("invalid_imbalance_host_medians")
@@ -1693,7 +1685,10 @@ def validate_payload(
         add("incomplete_rank_timing_evidence")
 
     if local_bytes_by_rank_lists:
-        if any(item != local_bytes_by_rank_lists[0] for item in local_bytes_by_rank_lists[1:]):
+        if any(
+            item != local_bytes_by_rank_lists[0]
+            for item in local_bytes_by_rank_lists[1:]
+        ):
             add("rank_tensor_footprint_disagreement")
         total_state_bytes = sum(local_bytes_by_rank_lists[0])
     else:
@@ -1722,7 +1717,10 @@ def validate_payload(
         if len(local_gate_counts) == world_size and all(
             count >= 0 for count in local_gate_counts
         ):
-            if sum(local_gate_counts) + boundary_gate_counts[0] != expected_gate_counts[primary.name]:
+            if (
+                sum(local_gate_counts) + boundary_gate_counts[0]
+                != expected_gate_counts[primary.name]
+            ):
                 add("rank_gate_counts_do_not_cover_circuit")
 
     memory = payload.get("memory")
@@ -1793,7 +1791,10 @@ def validate_payload(
             if communication.get("rank_communication_bytes") != expected_rank_bytes:
                 add("rank_communication_bytes_mismatch")
             max_communication_bytes = max(expected_rank_bytes, default=0)
-            if communication.get("maximum_rank_communication_bytes") != max_communication_bytes:
+            if (
+                communication.get("maximum_rank_communication_bytes")
+                != max_communication_bytes
+            ):
                 add("maximum_communication_bytes_mismatch")
             if communication.get("total_tensor_bytes") != total_state_bytes:
                 add("total_tensor_bytes_mismatch")
@@ -1832,17 +1833,13 @@ def validate_payload(
                         and str(rows[other]["hostname"]) != local_host
                     ]
                     if stats is not None:
-                        if (
-                            int(row["cuda_ipc_messages"])
-                            + int(row["fallback_messages"])
-                            != int(row["transport_p2p_messages"])
-                        ):
+                        if int(row["cuda_ipc_messages"]) + int(
+                            row["fallback_messages"]
+                        ) != int(row["transport_p2p_messages"]):
                             add("transport_message_partition_mismatch")
-                        if (
-                            int(row["cuda_ipc_bytes"])
-                            + int(row["fallback_bytes"])
-                            != int(row["transport_p2p_bytes"])
-                        ):
+                        if int(row["cuda_ipc_bytes"]) + int(
+                            row["fallback_bytes"]
+                        ) != int(row["transport_p2p_bytes"]):
                             add("transport_byte_partition_mismatch")
                         link_stats = rows_by_rank.get("last_iteration_link_stats")
                         if not isinstance(link_stats, dict):
@@ -1932,17 +1929,16 @@ def validate_payload(
         add("missing_correctness_section")
     else:
         cases = correctness.get("cases")
-        if not isinstance(cases, list) or [
-            case.get("name") if isinstance(case, dict) else None
-            for case in cases
-        ] != expected_case_names:
+        if (
+            not isinstance(cases, list)
+            or [case.get("name") if isinstance(case, dict) else None for case in cases]
+            != expected_case_names
+        ):
             add("incomplete_correctness_cases")
         else:
             passed_names: list[str] = []
             failed_names: list[str] = []
-            for case_result, case_definition in zip(
-                cases, expected_cases, strict=True
-            ):
+            for case_result, case_definition in zip(cases, expected_cases, strict=True):
                 name = case_definition.name
                 if case_result.get("passed") is True:
                     passed_names.append(name)
@@ -1955,8 +1951,7 @@ def validate_payload(
                 if case_result.get("error") is not None:
                     add(f"correctness_error_present_{name}")
                 if (
-                    case_result.get("gate_count")
-                    != expected_gate_counts[name]
+                    case_result.get("gate_count") != expected_gate_counts[name]
                     or case_result.get("gate_digest_sha256")
                     != expected_gate_digests[name]
                 ):
@@ -2065,9 +2060,7 @@ def validate_payload(
                     abs_tol=1.0e-15,
                 ):
                     add(f"reference_norm_mismatch_{name}")
-                expected_fidelity = overlap_squared / (
-                    reference_norm * candidate_norm
-                )
+                expected_fidelity = overlap_squared / (reference_norm * candidate_norm)
                 if not math.isclose(
                     fidelity, expected_fidelity, rel_tol=1.0e-12, abs_tol=1.0e-15
                 ):
@@ -2153,9 +2146,7 @@ def validate_payload(
                 "python_versions": sorted(
                     {str(item.get("python_version")) for item in runtimes}
                 ),
-                "platforms": sorted(
-                    {str(item.get("platform")) for item in runtimes}
-                ),
+                "platforms": sorted({str(item.get("platform")) for item in runtimes}),
             }
         else:
             runtime_summary = {}
@@ -2184,6 +2175,7 @@ def validate_payload(
         add("artifact_previously_failed_validation")
 
     return tuple(blockers)
+
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -2412,9 +2404,7 @@ def run(args: argparse.Namespace) -> int:
                 else:
                     assert captured_tensors is None
 
-        last_accounting = measurements["iteration_accounting"][-1][
-            "result_accounting"
-        ]
+        last_accounting = measurements["iteration_accounting"][-1]["result_accounting"]
         last_transport = measurements["iteration_accounting"][-1]["transport_stats"]
         local_record = {
             "rank": rank,

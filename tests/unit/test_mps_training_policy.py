@@ -10,6 +10,7 @@ from flagquantum.simulation.mps.training_rotations import _training_launcher
 
 pytestmark = pytest.mark.unit
 _FLAGS = (
+    "FQ_MPS_SVD_DRIVER",
     "FQ_MPS_TRAINING_ROTATIONS",
     "FQ_MPS_TRAINING_Z_ZZ",
     "FQ_MPS_SVD_PROJECTION",
@@ -57,6 +58,31 @@ def test_auto_defaults_and_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (
         training_policy._training_mode("FQ_MPS_TRAINING_ROTATIONS", device) == "torch"
     )
+
+
+def test_svd_driver_auto_policy_and_explicit_override(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    device = torch.device("cuda:0")
+    monkeypatch.delenv("FQ_MPS_SVD_DRIVER", raising=False)
+    monkeypatch.setattr(training_policy, "_auto_enabled", lambda _: False)
+    assert training_policy.mps_svd_driver(device) == "gesvd"
+    monkeypatch.setattr(training_policy, "_auto_enabled", lambda _: True)
+    assert training_policy.mps_svd_driver(device) == "auto"
+    monkeypatch.setenv("FQ_MPS_SVD_DRIVER", "gram_eigh_fp64")
+    assert training_policy.mps_svd_driver(device) == "gram_eigh_fp64"
+    monkeypatch.setattr(training_policy, "_auto_enabled", lambda _: False)
+    assert training_policy.mps_svd_driver(device) == "gram_eigh_fp64"
+
+
+def test_run_mps_propagates_resolved_svd_driver(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.mps import entrypoints
+
+    monkeypatch.setattr(entrypoints, "mps_svd_driver", lambda _: "auto")
+    state = run_mps(fq.Circuit(1), device="cpu")
+    assert state.config.svd_driver == "auto"
 
 
 @pytest.mark.gpu

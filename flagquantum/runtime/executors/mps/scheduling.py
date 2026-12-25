@@ -10,7 +10,6 @@ import torch
 
 from flagquantum.core.ir.circuit import Instruction
 
-
 # These built-in operators are diagonal in the computational basis for every
 # valid parameter value. Custom matrices take the exact elementwise proof path
 # below, so a matrix-based operation is never classified by its spelling.
@@ -66,9 +65,9 @@ def _matrix_diagonal_flags(
     """
 
     flags: list[bool | None] = [None] * len(instructions)
-    groups: dict[tuple[torch.device, torch.dtype, int], list[tuple[int, torch.Tensor]]] = (
-        defaultdict(list)
-    )
+    groups: dict[
+        tuple[torch.device, torch.dtype, int], list[tuple[int, torch.Tensor]]
+    ] = defaultdict(list)
     for index, instruction in enumerate(instructions):
         matrix = instruction.matrix
         if matrix is None:
@@ -229,9 +228,7 @@ def plan_mps_forward_schedule(
         return ordered
 
     order = tuple(
-        index
-        for wave in sorted(by_wave)
-        for index in _ordered_wave(by_wave[wave])
+        index for wave in sorted(by_wave) for index in _ordered_wave(by_wave[wave])
     )
     reordered = sum(
         position != instruction for position, instruction in enumerate(order)

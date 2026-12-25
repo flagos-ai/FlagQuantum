@@ -192,20 +192,14 @@ def main() -> None:
             rebalance_threshold=float("inf"),
         )
         schedule = scheduled.summary()["instruction_schedule"]
-        instruction_count = len(
-            ensure_circuit_ir(scheduled_circuit).instructions
-        )
-        assert schedule["policy"] == (
-            "dependency_preserving_commuting_waves_v1"
-        )
+        instruction_count = len(ensure_circuit_ir(scheduled_circuit).instructions)
+        assert schedule["policy"] == ("dependency_preserving_commuting_waves_v1")
         assert schedule["wave_count"] == 2
         assert schedule["reordered_instruction_count"] > 0
         assert tuple(schedule["execution_order"]) == (
             scheduled.instruction_execution_order
         )
-        assert sorted(schedule["execution_order"]) == list(
-            range(instruction_count)
-        )
+        assert sorted(schedule["execution_order"]) == list(range(instruction_count))
         scheduled_gathered = gather_mps_for_validation(scheduled)
         if rank == 0:
             assert scheduled_gathered is not None
