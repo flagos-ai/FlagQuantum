@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 import triton
 import triton.language as tl
 
+if TYPE_CHECKING:
+    from ...kernels.triton._jit import jit
+else:
+    from triton import jit
 
-@triton.jit
+
+@jit
 def _layout_offset(index: tl.tensor, packed_layout: tl.constexpr) -> int | tl.tensor:
     offset = 0
     remaining = index
@@ -19,7 +26,7 @@ def _layout_offset(index: tl.tensor, packed_layout: tl.constexpr) -> int | tl.te
     return offset
 
 
-@triton.jit(do_not_specialize=["batch", "rows", "cols", "reduction"])
+@jit(do_not_specialize=["batch", "rows", "cols", "reduction"])
 def _batched_narrow_product(
     lhs: tl.tensor,
     rhs: tl.tensor,
@@ -57,7 +64,7 @@ def _batched_narrow_product(
     tl.store(out + 2 * index + 1, imag, valid)
 
 
-@triton.jit(
+@jit(
     do_not_specialize=[
         "batch",
         "rows",

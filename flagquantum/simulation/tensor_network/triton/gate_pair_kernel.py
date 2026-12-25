@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, cast
+
 import torch
 import triton
 import triton.language as tl
@@ -9,11 +11,16 @@ import triton.language as tl
 try:
     from .plan_builder import FusedPairPlan
 except ImportError:  # pragma: no cover - standalone benchmark import
-    from plan_builder import FusedPairPlan
+    from plan_builder import FusedPairPlan  # type: ignore[no-redef]
+
+if TYPE_CHECKING:
+    from ...kernels.triton._jit import jit
+else:
+    from triton import jit
 
 
-@triton.jit
-def _mapped_offset(coord, mapping: tl.constexpr):
+@jit
+def _mapped_offset(coord: tl.tensor, mapping: tl.constexpr) -> int | tl.tensor:
     offset = 0
     for position in tl.static_range(len(mapping)):
         bit = mapping[position][0]
@@ -22,8 +29,8 @@ def _mapped_offset(coord, mapping: tl.constexpr):
     return offset
 
 
-@triton.jit
-def _static_bit_offset(index, mapping: tl.constexpr):
+@jit
+def _static_bit_offset(index: tl.tensor, mapping: tl.constexpr) -> int | tl.tensor:
     offset = 0
     for position in tl.static_range(len(mapping)):
         bit = mapping[position][0]
@@ -32,22 +39,26 @@ def _static_bit_offset(index, mapping: tl.constexpr):
     return offset
 
 
-@triton.jit
-def _unpack_complex_fp32(packed):
+@jit
+def _unpack_complex_fp32(
+    packed: tl.tensor,
+) -> tuple[tl.tensor, tl.tensor]:
     real = packed.to(tl.uint32).to(tl.float32, bitcast=True)
     imag = (packed >> 32).to(tl.uint32).to(tl.float32, bitcast=True)
     return real, imag
 
 
-@triton.jit
-def _pack_complex_fp32(real, imag):
+@jit
+def _pack_complex_fp32(real: tl.tensor, imag: tl.tensor) -> tl.tensor:
     real_bits = real.to(tl.uint32, bitcast=True).to(tl.uint64)
     imag_bits = imag.to(tl.uint32, bitcast=True).to(tl.uint64)
     return real_bits | (imag_bits << 32)
 
 
-@triton.jit
-def _split_quad_to_scalars(x):
+@jit
+def _split_quad_to_scalars(
+    x: tl.tensor,
+) -> tuple[tl.tensor, tl.tensor, tl.tensor, tl.tensor]:
     mat = tl.reshape(x, (2, 2))
     even, odd = tl.split(mat)
     x0, x2 = tl.split(even)
@@ -55,20 +66,20 @@ def _split_quad_to_scalars(x):
     return x0, x1, x2, x3
 
 
-@triton.jit
-def _fma_sub(acc, left, right):
+@jit
+def _fma_sub(acc: tl.tensor, left: tl.tensor, right: tl.tensor) -> tl.tensor:
     return acc - left * right
 
 
-@triton.jit
+@jit
 def _reduce_c2_fma_c4(
-    first_real,
-    first_imag,
-    gate2_real,
-    gate2_imag,
+    first_real: tl.tensor,
+    first_imag: tl.tensor,
+    gate2_real: tl.tensor,
+    gate2_imag: tl.tensor,
     group: tl.constexpr,
     tile: tl.constexpr,
-):
+) -> tuple[tl.tensor, tl.tensor]:
     r_even, r_odd = tl.split(tl.reshape(first_real, (group, tile, 2, 2)))
     r0, r2 = tl.split(r_even)
     r1, r3 = tl.split(r_odd)
@@ -98,13 +109,13 @@ def _reduce_c2_fma_c4(
     return acc_real, acc_imag
 
 
-@triton.jit
+@jit
 def _reduce_c2_fma_c2(
-    first_real,
-    first_imag,
-    gate2_real,
-    gate2_imag,
-):
+    first_real: tl.tensor,
+    first_imag: tl.tensor,
+    gate2_real: tl.tensor,
+    gate2_imag: tl.tensor,
+) -> tuple[tl.tensor, tl.tensor]:
     r0, r1 = tl.split(first_real)
     i0, i1 = tl.split(first_imag)
     g0r, g1r = tl.split(gate2_real)
@@ -122,31 +133,37 @@ def _reduce_c2_fma_c2(
     return acc_real, acc_imag
 
 
-@triton.jit
+@jit
 def _reduce_loaded_gate2(
-    first_real,
-    first_imag,
-    gate2_real,
-    gate2_imag,
+    first_real: tl.tensor,
+    first_imag: tl.tensor,
+    gate2_real: tl.tensor,
+    gate2_imag: tl.tensor,
     c2: tl.constexpr,
     group: tl.constexpr,
     tile: tl.constexpr,
-):
+) -> tuple[tl.tensor, tl.tensor]:
     if c2 == 4:
-        return _reduce_c2_fma_c4(
-            first_real,
-            first_imag,
-            gate2_real,
-            gate2_imag,
-            group,
-            tile,
+        return cast(
+            "tuple[tl.tensor, tl.tensor]",
+            _reduce_c2_fma_c4(
+                first_real,
+                first_imag,
+                gate2_real,
+                gate2_imag,
+                group,
+                tile,
+            ),
         )
     if c2 == 2:
-        return _reduce_c2_fma_c2(
-            first_real,
-            first_imag,
-            gate2_real,
-            gate2_imag,
+        return cast(
+            "tuple[tl.tensor, tl.tensor]",
+            _reduce_c2_fma_c2(
+                first_real,
+                first_imag,
+                gate2_real,
+                gate2_imag,
+            ),
         )
     g2r = gate2_real[None, None, :]
     g2i = gate2_imag[None, None, :]
@@ -155,13 +172,13 @@ def _reduce_loaded_gate2(
     return result_real, result_imag
 
 
-@triton.jit(do_not_specialize=["patches"])
+@jit(do_not_specialize=["patches"])
 def _fused_disjoint_pair_n1bundled_fma_u64(
-    big,
-    gate1,
-    gate2,
-    out,
-    patches,
+    big: tl.tensor,
+    gate1: tl.tensor,
+    gate2: tl.tensor,
+    out: tl.tensor,
+    patches: tl.tensor,
     c1: tl.constexpr,
     c2: tl.constexpr,
     n1: tl.constexpr,
@@ -179,7 +196,7 @@ def _fused_disjoint_pair_n1bundled_fma_u64(
     group: tl.constexpr,
     tile: tl.constexpr,
     packed_n2: tl.constexpr,
-):
+) -> None:
     lanes = tl.arange(0, tile)
     n1_groups = n1 // group
     n1_base = (lanes % n1_groups) * group
@@ -324,13 +341,13 @@ def _fused_disjoint_pair_n1bundled_fma_u64(
             )
 
 
-@triton.jit(do_not_specialize=["patches"])
+@jit(do_not_specialize=["patches"])
 def _fused_disjoint_pair_n1bundled_fma_f64(
-    big,
-    gate1,
-    gate2,
-    out,
-    patches,
+    big: tl.tensor,
+    gate1: tl.tensor,
+    gate2: tl.tensor,
+    out: tl.tensor,
+    patches: tl.tensor,
     c1: tl.constexpr,
     c2: tl.constexpr,
     n1: tl.constexpr,
@@ -348,7 +365,7 @@ def _fused_disjoint_pair_n1bundled_fma_f64(
     group: tl.constexpr,
     tile: tl.constexpr,
     packed_n2: tl.constexpr,
-):
+) -> None:
     lanes = tl.arange(0, tile)
     n1_groups = n1 // group
     n1_base = (lanes % n1_groups) * group
@@ -377,9 +394,7 @@ def _fused_disjoint_pair_n1bundled_fma_f64(
             + _static_bit_offset(c1_index, input_c1)
         )
         input_pair = tl.load(
-            big
-            + (2 * input_offset)[:, :, None]
-            + pair_axis[None, None, :],
+            big + (2 * input_offset)[:, :, None] + pair_axis[None, None, :],
             valid[None, :, None],
             0.0,
         )

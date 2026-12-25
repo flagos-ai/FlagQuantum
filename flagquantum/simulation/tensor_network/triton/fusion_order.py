@@ -368,7 +368,9 @@ def order_matched_blocks(
     block_min = [min(original_index[node] for node in block) for block in blocks]
     block_max = [max(original_index[node] for node in block) for block in blocks]
 
-    def priority(block_id: int) -> tuple[int, ...]:
+    def priority(
+        block_id: int,
+    ) -> tuple[int, int, tuple[int, ...]] | tuple[int, int, int, tuple[int, ...]]:
         block = blocks[block_id]
         if priority_mode == "min_original":
             return (block_min[block_id], block_max[block_id], block)

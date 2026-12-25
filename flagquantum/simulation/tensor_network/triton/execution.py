@@ -39,6 +39,7 @@ from .plan_builder import (
     GATE_PAIR_TILE as _GATE_PAIR_TILE,
 )
 from .plan_builder import (
+    FusedPairPlan,
     PairStepMeta,
     build_fused_pair_plan,
     canonical_output_view,
@@ -462,7 +463,7 @@ class _WaveFusedPair:
     gate1: int
     gate2: int
     out: int
-    plan: object
+    plan: FusedPairPlan
     packed_n2: bool
     group: int
     tile: int
@@ -493,12 +494,12 @@ _WAVEFRONT_MIN_PEAK_SLACK = 512
 _FUSION_ORDER_LIVE_PEAK_SLACK = 512
 
 
-def _fused_pair_prefers_packed_n2(plan: object) -> bool:
+def _fused_pair_prefers_packed_n2(plan: FusedPairPlan) -> bool:
     return fused_pair_prefers_packed_n2(plan)
 
 
 def _gate_pair_configuration(
-    plan: object, dtype: torch.dtype | None
+    plan: FusedPairPlan, dtype: torch.dtype | None
 ) -> tuple[bool, int]:
     return gate_pair_configuration(plan, dtype)
 
@@ -885,8 +886,8 @@ def _build_wavefront_plan(
         live_mid.clear()
         live_total = 0
         wave_peak = base_elements
-        for stage in stages:
-            for op in stage:
+        for wave in stages:
+            for op in wave:
                 if isinstance(op, _WaveSingle):
                     out_size = sizes[op.out]
                     wave_peak = max(wave_peak, base_elements + live_total + out_size)

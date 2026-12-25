@@ -63,7 +63,7 @@ from .complex_bmm_tiles import (
 )
 
 if TYPE_CHECKING:
-    from .._jit import jit
+    from .._jit import Kernel, jit
 else:
     from triton import jit
 
@@ -945,7 +945,7 @@ def _interleaved_layout_product_for_dispatch(
     tile_m: int,
     tile_n: int,
     reduction: int,
-) -> Callable[..., object]:
+) -> Kernel:
     """Select the measured direct-layout product for an exact dispatch tile."""
     if dtype == torch.complex64:
         if tile_m == 8 and tile_n == 32 and reduction == 8:
