@@ -736,7 +736,7 @@ def draw_text(
     Draw a text circuit diagram
 
     Args:
-        qdev: FlagQuantum Circuit, CircuitIR, or device object
+        qdev: FlagQuantum Circuit, CircuitIR, ExecutionPlan, or device object
         qubit_order: Qubit order (top to bottom), e.g., [0, 1, 2, 3] or ["q0", "q1"]
         show_all_qubits: Whether to show all qubits (including unused ones)
         decimals: Precision for parameter display

@@ -185,3 +185,46 @@ def test_native_circuit_still_draws_after_the_adapter_change() -> None:
     assert draw(circuit, show_all_qubits=True) == draw(
         circuit.to_ir(), show_all_qubits=True
     )
+
+
+def test_draw_accepts_source_compiled_plan_and_result_plans() -> None:
+    """Every stage stays viewable while the plan view reflects lowered layers."""
+
+    source = fq.Circuit(3).x(0).x(0).h(1).cx(1, 2)
+    compiled = source.compile()
+    plan = fq.plan(source)
+    result = fq.run(source)
+
+    adapted = to_drawable_circuit(plan)
+    assert adapted.n_qubits == 3
+    assert [op["name"] for op in adapted.op_history] == ["h", "cx"]
+    assert draw(plan) == draw(compiled)
+    assert draw(result.plan) == draw(plan)
+    assert draw(source) != draw(plan)
+
+
+def test_execution_plan_draws_in_text_and_latex() -> None:
+    plan = fq.plan(fq.Circuit(2).h(0).cx(0, 1))
+
+    assert "H" in draw(plan)
+
+    source = draw(plan, format="latex", standalone=False).source
+    assert "h q[0];" in source
+    assert "cnot q[1] | q[0];" in source
+
+
+def test_execution_plan_draws_in_mpl() -> None:
+    plan = fq.plan(fq.Circuit(2).h(0).cx(0, 1))
+
+    pytest.importorskip("matplotlib")
+    figure, _ = draw(plan, format="mpl", show_all_qubits=True)
+    assert figure.axes
+
+
+def test_non_circuit_execution_plan_is_rejected_clearly() -> None:
+    class NativeNonCircuitPlan:
+        analysis = None
+        layers = ()
+
+    with pytest.raises(TypeError, match="native non-circuit plans"):
+        to_drawable_circuit(NativeNonCircuitPlan())
