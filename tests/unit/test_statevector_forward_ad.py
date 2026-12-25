@@ -284,7 +284,7 @@ def test_explicit_dual_tensors_track_parameters_and_initial_states(
 
 @pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires a CUDA device")
-def test_cuda_triton_forward_ad_selects_native_gate_paths(monkeypatch) -> None:
+def test_cuda_triton_forward_ad_selects_gate_paths(monkeypatch) -> None:
     from flagquantum.simulation.kernels.triton.statevector import gates
 
     torch.manual_seed(123)
@@ -315,13 +315,71 @@ def test_cuda_triton_forward_ad_selects_native_gate_paths(monkeypatch) -> None:
     _, matrix_tangent = torch.func.jvp(matrix_program, (state,), (tangent,))
     torch.testing.assert_close(
         matrix_tangent,
+        gates._functional_single_qubit_matrix(tangent, matrix, 2, 5),
+        rtol=2e-5,
+        atol=2e-6,
+    )
+    assert matrix_calls == 0
+
+    matrix_direction = torch.randn_like(matrix)
+    _, parameter_tangent = torch.func.jvp(
+        lambda operator: gates.single_qubit_matrix(
+            state, operator, qubit=2, n_qubits=5
+        ),
+        (matrix,),
+        (matrix_direction,),
+    )
+    torch.testing.assert_close(
+        parameter_tangent,
+        gates._functional_single_qubit_matrix(state, matrix_direction, 2, 5),
+        rtol=2e-5,
+        atol=2e-6,
+    )
+    assert matrix_calls == 0
+
+    with torch.autograd.forward_ad.dual_level():
+        dual_state = torch.autograd.forward_ad.make_dual(state, tangent)
+        dual_matrix = torch.autograd.forward_ad.make_dual(matrix, matrix_direction)
+        _, explicit = torch.autograd.forward_ad.unpack_dual(
+            gates.single_qubit_matrix(dual_state, dual_matrix, qubit=2, n_qubits=5)
+        )
+    expected_explicit = gates._functional_single_qubit_matrix(
+        tangent, matrix, 2, 5
+    ) + gates._functional_single_qubit_matrix(state, matrix_direction, 2, 5)
+    torch.testing.assert_close(explicit, expected_explicit, rtol=2e-5, atol=2e-6)
+    assert matrix_calls == 1
+
+    batched_state = torch.cat((state, 0.5 * state))
+    batched_matrix = torch.stack((matrix, 0.5 * matrix))
+    batched_direction = torch.stack((matrix_direction, -matrix_direction))
+    _, batched_tangent = torch.func.jvp(
+        lambda operator: gates.single_qubit_matrix(
+            batched_state, operator, qubit=2, n_qubits=5
+        ),
+        (batched_matrix,),
+        (batched_direction,),
+    )
+    torch.testing.assert_close(
+        batched_tangent,
+        gates._functional_single_qubit_matrix(
+            batched_state, batched_direction, 2, 5
+        ),
+        rtol=2e-5,
+        atol=2e-6,
+    )
+    assert matrix_calls == 1
+
+    matrix_calls = 0
+    monkeypatch.setattr(gates, "_FUNCTORCH_NATIVE_SINGLE_QUBIT_MATRIX", True)
+    _, matrix_tangent = torch.func.jvp(matrix_program, (state,), (tangent,))
+    torch.testing.assert_close(
+        matrix_tangent,
         original_matrix_launch(tangent, matrix, 2, 5),
         rtol=2e-5,
         atol=2e-6,
     )
     assert matrix_calls == 2
 
-    matrix_direction = torch.randn_like(matrix)
     _, parameter_tangent = torch.func.jvp(
         lambda operator: gates.single_qubit_matrix(
             state, operator, qubit=2, n_qubits=5
@@ -347,11 +405,8 @@ def test_cuda_triton_forward_ad_selects_native_gate_paths(monkeypatch) -> None:
         tangent, matrix, 2, 5
     ) + original_matrix_launch(state, matrix_direction, 2, 5)
     torch.testing.assert_close(explicit, expected_explicit, rtol=2e-5, atol=2e-6)
-    assert matrix_calls == 7
+    assert matrix_calls == 5
 
-    batched_state = torch.cat((state, 0.5 * state))
-    batched_matrix = torch.stack((matrix, 0.5 * matrix))
-    batched_direction = torch.stack((matrix_direction, -matrix_direction))
     _, batched_tangent = torch.func.jvp(
         lambda operator: gates.single_qubit_matrix(
             batched_state, operator, qubit=2, n_qubits=5
@@ -365,7 +420,7 @@ def test_cuda_triton_forward_ad_selects_native_gate_paths(monkeypatch) -> None:
         rtol=2e-5,
         atol=2e-6,
     )
-    assert matrix_calls == 9
+    assert matrix_calls == 7
 
     controls = torch.tensor([1, 4, 16, 2, 8, 1, 4, 16], device="cuda")
     targets = torch.tensor([2, 8, 1, 4, 16, 2, 8, 1], device="cuda")
@@ -424,9 +479,10 @@ def test_cuda_triton_forward_ad_selects_native_gate_paths(monkeypatch) -> None:
 
 @pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires a CUDA device")
-def test_cuda_triton_forward_tangent_is_reverse_differentiable() -> None:
+def test_cuda_triton_forward_tangent_is_reverse_differentiable(monkeypatch) -> None:
     from flagquantum.simulation.kernels.triton.statevector import gates
 
+    monkeypatch.setattr(gates, "_FUNCTORCH_NATIVE_SINGLE_QUBIT_MATRIX", True)
     torch.manual_seed(321)
     state = torch.randn(1, 32, dtype=torch.complex64, device="cuda")
     matrix = torch.randn(2, 2, dtype=torch.complex64, device="cuda")

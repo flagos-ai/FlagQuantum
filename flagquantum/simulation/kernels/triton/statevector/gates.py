@@ -12,6 +12,10 @@ from ._flat import _cdiv, _require_flat_local_address
 # Native forward AD pays two launches for the primal and its tangent.  Below
 # this conservative A800 crossover, the functional fallback is cheaper.
 _FUNCTORCH_NATIVE_CX_MIN_SEQUENCE = 8
+# A800 measurements show the functional path is 2.4x faster at 16 qubits and
+# 1.5x faster at 22 qubits for a single-qubit matrix tangent.  Keep the native
+# implementation available for validation, but do not select it by default.
+_FUNCTORCH_NATIVE_SINGLE_QUBIT_MATRIX = False
 
 
 class _GateContext(Protocol):
@@ -401,13 +405,15 @@ class _SingleQubitMatrix(torch.autograd.Function):
     ) -> torch.Tensor | None:
         del qubit_tangent, n_qubits_tangent
         state, matrix = ctx.saved_tensors
+        # Explicit make_dual follows the same faster functional tangent route
+        # as torch.func.jvp; primal and reverse still use the Triton kernels.
         result: torch.Tensor | None = None
         if state_tangent is not None:
-            result = _launch_single_qubit_matrix(
+            result = _functional_single_qubit_matrix(
                 state_tangent, matrix, ctx.qubit, ctx.n_qubits
             )
         if matrix_tangent is not None:
-            matrix_term = _launch_single_qubit_matrix(
+            matrix_term = _functional_single_qubit_matrix(
                 state, matrix_tangent, ctx.qubit, ctx.n_qubits
             )
             result = matrix_term if result is None else result + matrix_term
@@ -439,11 +445,12 @@ def single_qubit_matrix(
     if matrix.shape not in {(2, 2), (state.shape[0], 2, 2)}:
         raise ValueError("matrix must have shape [2, 2] or [batch, 2, 2]")
     if torch._C._are_functorch_transforms_active():
-        native = _functorch_forward_ad_single_qubit_matrix(
-            state, matrix, qubit, n_qubits
-        )
-        if native is not None:
-            return native
+        if _FUNCTORCH_NATIVE_SINGLE_QUBIT_MATRIX:
+            native = _functorch_forward_ad_single_qubit_matrix(
+                state, matrix, qubit, n_qubits
+            )
+            if native is not None:
+                return native
         return _functional_single_qubit_matrix(state, matrix, qubit, n_qubits)
     apply: Callable[[torch.Tensor, torch.Tensor, int, int], object] = (
         _SingleQubitMatrix.apply

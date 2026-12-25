@@ -35,6 +35,16 @@ def _disabled_dispatch(name: str):
         setattr(gates, name, original)
 
 
+@contextmanager
+def _module_flag(name: str, value: bool):
+    original = getattr(gates, name)
+    setattr(gates, name, value)
+    try:
+        yield
+    finally:
+        setattr(gates, name, original)
+
+
 def _measure(function, warmup: int, repeats: int) -> dict[str, object]:
     for _ in range(warmup):
         output = function()
@@ -82,9 +92,9 @@ def _matrix_case(
     forward()
     torch.cuda.synchronize()
     cold_microseconds = (time.perf_counter_ns() - cold_started) / 1e3
-    native = _measure(forward, warmup, repeats)
-
-    with _disabled_dispatch("_functorch_forward_ad_single_qubit_matrix"):
+    with _module_flag("_FUNCTORCH_NATIVE_SINGLE_QUBIT_MATRIX", True):
+        native = _measure(forward, warmup, repeats)
+    with _module_flag("_FUNCTORCH_NATIVE_SINGLE_QUBIT_MATRIX", False):
         fallback = _measure(forward, warmup, repeats)
 
     max_abs_error = float((native["output"] - fallback["output"]).abs().max())
