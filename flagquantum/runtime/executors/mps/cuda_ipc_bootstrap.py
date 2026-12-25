@@ -475,9 +475,10 @@ def bootstrap_cuda_ipc_local_exchange(
         try:
             runtime = CudaIpcCudaRuntime()
             cuda_device = torch.device("cuda", local_index)
+            create_stream: Callable[..., torch.cuda.Stream] = torch.cuda.Stream
             with torch.cuda.device(cuda_device):
-                send_stream = torch.cuda.Stream(device=cuda_device)
-                receive_stream = torch.cuda.Stream(device=cuda_device)
+                send_stream = create_stream(device=cuda_device)
+                receive_stream = create_stream(device=cuda_device)
         except Exception as exc:
             link_error = _error_text(exc)
             _close_many(connected.values())

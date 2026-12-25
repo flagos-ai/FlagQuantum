@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import partial
-from typing import Generic, Literal, NoReturn, TypeVar
+from typing import Generic, Literal, NoReturn, TypeVar, cast
 
 from flagquantum.runtime.executors.mps.cuda_ipc_contract import (
     MAX_TRANSFER_METADATA_BYTES,
@@ -1410,7 +1410,7 @@ class CudaIpcExchange(
             raise CudaIpcSupportError(
                 f"CUDA IPC runtime does not expose {name} for stream signals"
             )
-        return method
+        return cast(Callable[..., _ResultT], method)
 
     def _resolve_signal_addresses(
         self,
