@@ -172,6 +172,27 @@ def test_drain_is_reusable_and_waits_for_each_send_only_once(
     assert transport.stats().drain_count == 3
 
 
+def test_send_accepts_a_coalesced_work_handle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_operations(monkeypatch)
+    work = _FakeWork()
+    monkeypatch.setattr(
+        deferred.dist,
+        "batch_isend_irecv",
+        lambda batch: [work],
+    )
+    transport = DeferredNcclMPSTensorTransport(timeout_seconds=3.0)
+
+    transport.send(torch.ones((2, 3), dtype=torch.complex64), dst=1)
+    assert work.waits == []
+    transport.drain()
+
+    assert work.waits == [timedelta(seconds=3.0)]
+    assert transport.stats().messages_enqueued == 1
+    assert transport.stats().messages_drained == 1
+
+
 def test_drain_translates_timeout_and_wait_failures_and_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -229,20 +250,18 @@ def test_receive_rejects_an_invalid_descriptor_and_fails_closed(
         transport.send(torch.ones((1,), dtype=torch.complex64), dst=1)
 
 
-@pytest.mark.parametrize("wrong_count", [1, 3])
-def test_unexpected_send_handle_count_fails_closed(
+def test_empty_send_handle_list_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
-    wrong_count: int,
 ) -> None:
     _install_operations(monkeypatch)
     monkeypatch.setattr(
         deferred.dist,
         "batch_isend_irecv",
-        lambda batch: [_FakeWork() for _ in range(wrong_count)],
+        lambda batch: [],
     )
     transport = DeferredNcclMPSTensorTransport()
 
-    with pytest.raises(RuntimeError, match=f"returned {wrong_count} work handles"):
+    with pytest.raises(RuntimeError, match="returned no work handles"):
         transport.send(torch.ones((1,), dtype=torch.complex64), dst=1)
 
     assert transport.pending_send_count == 0
@@ -252,6 +271,28 @@ def test_unexpected_send_handle_count_fails_closed(
             src=1,
             reference=torch.ones((1,), dtype=torch.complex64),
         )
+
+
+def test_empty_receive_handle_list_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_operations(monkeypatch)
+    monkeypatch.setattr(
+        deferred.dist,
+        "batch_isend_irecv",
+        lambda batch: [],
+    )
+    transport = DeferredNcclMPSTensorTransport()
+
+    with pytest.raises(RuntimeError, match="returned no work handles"):
+        transport.receive(
+            src=1,
+            reference=torch.ones((1,), dtype=torch.complex64),
+        )
+
+    assert transport.stats().messages_received == 0
+    with pytest.raises(RuntimeError, match="after a deferred NCCL transport failure"):
+        transport.send(torch.ones((1,), dtype=torch.complex64), dst=1)
 
 
 def test_enqueue_errors_are_wrapped_and_fail_closed(

@@ -229,7 +229,7 @@ class DeferredNcclMPSTensorTransport:
             raise RuntimeError(
                 f"MPS deferred P2P send enqueue failed: {diagnostic}; {_p2p_state()}"
             ) from exc
-        if len(requests) != 2:
+        if not requests:
             self._failed_pending.append(
                 _PendingSend(
                     diagnostic=diagnostic,
@@ -240,10 +240,8 @@ class DeferredNcclMPSTensorTransport:
                     byte_length=byte_length,
                 )
             )
-            self._fail("send enqueue must return two work handles")
-            raise RuntimeError(
-                f"MPS deferred P2P send returned {len(requests)} work handles, expected 2"
-            )
+            self._fail("send enqueue must return at least one work handle")
+            raise RuntimeError("MPS deferred P2P send returned no work handles")
         self._pending.append(
             _PendingSend(
                 diagnostic=diagnostic,
@@ -395,11 +393,9 @@ class DeferredNcclMPSTensorTransport:
                 f"MPS deferred P2P receive enqueue failed: {diagnostic}; "
                 f"{_p2p_state()}"
             ) from exc
-        if len(requests) != 1:
-            self._fail("receive enqueue must return one work handle")
-            raise RuntimeError(
-                f"MPS deferred P2P receive returned {len(requests)} work handles, expected 1"
-            )
+        if not requests:
+            self._fail("receive enqueue must return at least one work handle")
+            raise RuntimeError("MPS deferred P2P receive returned no work handles")
         return requests
 
     def _wait_and_join(
