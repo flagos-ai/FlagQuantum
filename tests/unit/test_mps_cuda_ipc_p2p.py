@@ -29,6 +29,8 @@ class _FakeIpcLink:
     received: list[torch.Tensor] = field(default_factory=list)
     sent: list[torch.Tensor] = field(default_factory=list)
     timeouts: list[float | None] = field(default_factory=list)
+    drains: int = 0
+    drain_error: Exception | None = None
 
     def send(
         self,
@@ -47,6 +49,11 @@ class _FakeIpcLink:
     ) -> torch.Tensor:
         self.timeouts.append(timeout_seconds)
         return self.received.pop(0).to(device)
+
+    def drain(self) -> None:
+        self.drains += 1
+        if self.drain_error is not None:
+            raise self.drain_error
 
 
 @dataclass
@@ -138,6 +145,35 @@ def test_contract_mismatch_fails_closed_without_counting_the_message() -> None:
     assert transport.communication_primitive == "no_point_to_point_transfer"
     with pytest.raises(CudaIpcTensorError, match="contract failure"):
         transport.send(reference, dst=5)
+
+
+def test_drain_is_counted_and_reusable_across_forward_scopes() -> None:
+    first = _FakeIpcLink()
+    second = _FakeIpcLink()
+    transport = CudaIpcMPSTensorTransport({2: second, 1: first})
+
+    transport.drain()
+    transport.drain()
+
+    assert first.drains == second.drains == 2
+    assert transport.stats().drain_count == 2
+    assert transport.communication_primitive == "no_point_to_point_transfer"
+
+
+def test_drain_attempts_every_peer_and_fails_closed_on_failure() -> None:
+    first = _FakeIpcLink(drain_error=RuntimeError("first drain failed"))
+    second = _FakeIpcLink(drain_error=RuntimeError("second drain failed"))
+    transport = CudaIpcMPSTensorTransport({1: first, 2: second})
+
+    with pytest.raises(RuntimeError, match="first drain failed") as caught:
+        transport.drain()
+
+    assert first.drains == second.drains == 1
+    assert transport.stats().drain_count == 1
+    notes = getattr(caught.value, "__notes__", ())
+    assert any("second drain failed" in note for note in notes)
+    with pytest.raises(CudaIpcTensorError, match="contract failure"):
+        transport.drain()
 
 
 @pytest.mark.parametrize(

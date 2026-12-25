@@ -47,6 +47,7 @@ class CudaIpcMPSTransportStats:
     fallback_messages_received: int
     fallback_bytes_sent: int
     fallback_bytes_received: int
+    drain_count: int = 0
 
 
 @dataclass
@@ -59,6 +60,7 @@ class _MutableTransportStats:
     fallback_messages_received: int = 0
     fallback_bytes_sent: int = 0
     fallback_bytes_received: int = 0
+    drain_count: int = 0
 
     def snapshot(self) -> CudaIpcMPSTransportStats:
         return CudaIpcMPSTransportStats(
@@ -70,6 +72,7 @@ class _MutableTransportStats:
             fallback_messages_received=self.fallback_messages_received,
             fallback_bytes_sent=self.fallback_bytes_sent,
             fallback_bytes_received=self.fallback_bytes_received,
+            drain_count=self.drain_count,
         )
 
 
@@ -146,6 +149,32 @@ class CudaIpcMPSTensorTransport:
     def stats(self) -> CudaIpcMPSTransportStats:
         """Return logical message and payload counters for each route."""
         return self._stats.snapshot()
+
+    def drain(self) -> None:
+        """Finish queued IPC work while retaining reusable peer links."""
+        self._require_operational("drain")
+        self._stats.drain_count += 1
+        errors: list[Exception] = []
+        for peer in sorted(self._ipc_links):
+            drain = getattr(self._ipc_links[peer], "drain", None)
+            if not callable(drain):
+                continue
+            try:
+                drain()
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            self._failed = True
+            primary = errors[0]
+            for index, error in enumerate(errors[1:], start=1):
+                note = (
+                    f"CUDA IPC transport drain failure {index}: "
+                    f"{type(error).__name__}: {error}"
+                )
+                add_note = getattr(primary, "add_note", None)
+                if callable(add_note):
+                    add_note(note)
+            raise primary
 
     def send(self, tensor: torch.Tensor, *, dst: int) -> None:
         """Send one logical tensor to ``dst`` through its selected route."""

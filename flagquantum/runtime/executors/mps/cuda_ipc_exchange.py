@@ -86,6 +86,25 @@ class CudaIpcExchangeStats:
     acknowledgements_received: int
     backpressure_waits: int
     host_wait_seconds: float
+    control_polls: int = 0
+    control_messages_published: int = 0
+    control_messages_received: int = 0
+    control_poll_seconds: float = 0.0
+    control_publish_seconds: float = 0.0
+    slot_wait_seconds: float = 0.0
+    acknowledgement_wait_seconds: float = 0.0
+    metadata_wait_seconds: float = 0.0
+    drain_wait_seconds: float = 0.0
+    finish_wait_seconds: float = 0.0
+    stream_synchronize_seconds: float = 0.0
+    copy_send_seconds: float = 0.0
+    copy_receive_seconds: float = 0.0
+    event_record_seconds: float = 0.0
+    event_wait_seconds: float = 0.0
+    tensor_metadata_seconds: float = 0.0
+    stream_signal_waits: int = 0
+    stream_signal_writes: int = 0
+    stream_signal_enqueue_seconds: float = 0.0
 
 
 @dataclass
@@ -98,6 +117,25 @@ class _MutableStats:
     acknowledgements_received: int = 0
     backpressure_waits: int = 0
     host_wait_seconds: float = 0.0
+    control_polls: int = 0
+    control_messages_published: int = 0
+    control_messages_received: int = 0
+    control_poll_seconds: float = 0.0
+    control_publish_seconds: float = 0.0
+    slot_wait_seconds: float = 0.0
+    acknowledgement_wait_seconds: float = 0.0
+    metadata_wait_seconds: float = 0.0
+    drain_wait_seconds: float = 0.0
+    finish_wait_seconds: float = 0.0
+    stream_synchronize_seconds: float = 0.0
+    copy_send_seconds: float = 0.0
+    copy_receive_seconds: float = 0.0
+    event_record_seconds: float = 0.0
+    event_wait_seconds: float = 0.0
+    tensor_metadata_seconds: float = 0.0
+    stream_signal_waits: int = 0
+    stream_signal_writes: int = 0
+    stream_signal_enqueue_seconds: float = 0.0
 
     def snapshot(self) -> CudaIpcExchangeStats:
         return CudaIpcExchangeStats(
@@ -109,6 +147,25 @@ class _MutableStats:
             acknowledgements_received=self.acknowledgements_received,
             backpressure_waits=self.backpressure_waits,
             host_wait_seconds=self.host_wait_seconds,
+            control_polls=self.control_polls,
+            control_messages_published=self.control_messages_published,
+            control_messages_received=self.control_messages_received,
+            control_poll_seconds=self.control_poll_seconds,
+            control_publish_seconds=self.control_publish_seconds,
+            slot_wait_seconds=self.slot_wait_seconds,
+            acknowledgement_wait_seconds=self.acknowledgement_wait_seconds,
+            metadata_wait_seconds=self.metadata_wait_seconds,
+            drain_wait_seconds=self.drain_wait_seconds,
+            finish_wait_seconds=self.finish_wait_seconds,
+            stream_synchronize_seconds=self.stream_synchronize_seconds,
+            copy_send_seconds=self.copy_send_seconds,
+            copy_receive_seconds=self.copy_receive_seconds,
+            event_record_seconds=self.event_record_seconds,
+            event_wait_seconds=self.event_wait_seconds,
+            tensor_metadata_seconds=self.tensor_metadata_seconds,
+            stream_signal_waits=self.stream_signal_waits,
+            stream_signal_writes=self.stream_signal_writes,
+            stream_signal_enqueue_seconds=self.stream_signal_enqueue_seconds,
         )
 
 
@@ -127,6 +184,15 @@ class _TransferRecord:
     ticket: CudaIpcTransfer
     acknowledged: bool = False
     completed: bool = False
+
+
+@dataclass
+class _PendingSignalReceive:
+    slot: int
+    capacity: int
+    byte_length: int
+    expected_metadata: bytes | None
+    enqueued: bool = False
 
 
 def _positive_finite(value: float, name: str) -> float:
@@ -177,6 +243,7 @@ class CudaIpcExchange(
         slot_bytes: int,
         timeout_seconds: float = 30.0,
         poll_interval_seconds: float = 0.001,
+        piggyback_acknowledgements: bool = False,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
@@ -191,6 +258,8 @@ class CudaIpcExchange(
             )
         if local.participant == peer.participant:
             raise CudaIpcProtocolError("a peer link requires distinct participants")
+        if not isinstance(piggyback_acknowledgements, bool):
+            raise ValueError("piggyback_acknowledgements must be a bool")
 
         self._runtime = runtime
         self._control_plane = control_plane
@@ -204,6 +273,7 @@ class CudaIpcExchange(
         self._poll_interval_seconds = _positive_finite(
             poll_interval_seconds, "poll_interval_seconds"
         )
+        self._piggyback_acknowledgements = piggyback_acknowledgements
         self._clock = clock
         self._sleep = sleep
         self._state: Literal["open", "failed", "closed"] = "open"
@@ -211,6 +281,7 @@ class CudaIpcExchange(
         self._drained = False
         self._peer_finished = False
         self._finish_published = False
+        self._device_work_pending = False
         self._released = False
         self._cleanup_error: CudaIpcCleanupError | None = None
         self._resources: list[tuple[str, Callable[[], None]]] = []
@@ -221,12 +292,24 @@ class CudaIpcExchange(
         self._local_data_events: list[LocalEventT] = []
         self._local_ack_events: list[LocalEventT] = []
         self._peer_memory: list[ImportedMemoryT] = []
+        self._local_signal_allocations: list[AllocationT] = []
+        self._peer_signal_allocations: list[ImportedMemoryT] = []
+        self._local_signal_addresses: list[tuple[int, int]] = []
+        self._peer_signal_addresses: list[tuple[int, int]] = []
         self._peer_data_events: list[PeerEventT] = []
         self._peer_ack_events: list[PeerEventT] = []
+        self._stream_signals_supported = False
+        self._stream_signals_enabled = False
+        self._signal_address_method: Callable[..., int] | None = None
+        self._signal_wait_method: Callable[..., None] | None = None
+        self._signal_write_method: Callable[..., None] | None = None
+        self._signal_receives: dict[int, _PendingSignalReceive] = {}
+        self._ready_acknowledgement_sequences: set[int] = set()
 
         self._next_send_sequence = 0
         self._next_receive_sequence = 0
         self._next_ack_sequence = 0
+        self._last_acknowledgement_sequence_published = -1
         self._next_incoming_data_sequence = 0
         self._next_received_ack_sequence = 0
         self._send_records: dict[int, _TransferRecord] = {}
@@ -264,6 +347,16 @@ class CudaIpcExchange(
     def receive_stream(self) -> StreamT:
         """Stream that enqueues copies from local receive slots."""
         return self._receive_stream
+
+    @property
+    def stream_signals_enabled(self) -> bool:
+        """Whether both endpoints agreed to use CUDA stream memory signals."""
+        return self._stream_signals_enabled
+
+    @property
+    def piggyback_acknowledgements(self) -> bool:
+        """Whether acknowledgements may ride on reverse data submissions."""
+        return self._piggyback_acknowledgements
 
     def stats(self) -> CudaIpcExchangeStats:
         """Return a snapshot of local CUDA IPC statistics."""
@@ -310,6 +403,12 @@ class CudaIpcExchange(
         duration = self._timeout_seconds
         if timeout_seconds is not None:
             duration = _positive_finite(timeout_seconds, "timeout_seconds")
+        if self._stream_signals_enabled:
+            return self._send_stream_signaled(
+                source,
+                byte_length=byte_length,
+                metadata=metadata,
+            )
         deadline = self._deadline(duration, "an acknowledged peer receive slot")
         wait_started: float | None = None
         while True:
@@ -324,16 +423,21 @@ class CudaIpcExchange(
                 raise CudaIpcDeadlineError(
                     "timed out waiting for an acknowledged CUDA IPC receive slot"
                 )
+            self._flush_acknowledgements(
+                "flush CUDA IPC acknowledgements before backpressure wait"
+            )
             if wait_started is None:
                 wait_started = self._clock()
             self._stats.backpressure_waits += 1
             self._sleep(min(self._poll_interval_seconds, remaining))
         if wait_started is not None:
-            self._stats.host_wait_seconds += max(0.0, self._clock() - wait_started)
+            elapsed = max(0.0, self._clock() - wait_started)
+            self._stats.host_wait_seconds += elapsed
+            self._stats.slot_wait_seconds += elapsed
 
         sequence = self._next_send_sequence
         self._next_send_sequence += 1
-        self._runtime_call(
+        self._runtime_timed_call(
             f"copy send sequence {sequence} into peer slot {slot}",
             partial(
                 self._runtime.copy_to_peer,
@@ -342,26 +446,18 @@ class CudaIpcExchange(
                 byte_length,
                 self._send_stream,
             ),
+            "copy_send_seconds",
         )
-        self._runtime_call(
+        self._device_work_pending = True
+        self._runtime_timed_call(
             f"record peer data event for send sequence {sequence}",
             partial(
                 self._runtime.record_peer_event,
                 self._peer_data_events[slot],
                 self._send_stream,
             ),
+            "event_record_seconds",
         )
-        submission = CudaIpcDataSubmitted(
-            sequence=sequence,
-            slot=slot,
-            byte_length=byte_length,
-            metadata=metadata,
-        )
-        self._control_call(
-            f"publish data submission for send sequence {sequence}",
-            partial(self._control_plane.publish, self._peer.participant, submission),
-        )
-
         ticket = CudaIpcTransfer(
             sequence=sequence,
             slot=slot,
@@ -370,6 +466,12 @@ class CudaIpcExchange(
         )
         self._send_records[sequence] = _TransferRecord(ticket=ticket)
         self._send_slot_sequences[slot] = sequence
+        self._publish_data_submission(
+            sequence=sequence,
+            slot=slot,
+            byte_length=byte_length,
+            metadata=metadata,
+        )
         self._stats.payloads_sent += 1
         self._stats.payload_bytes_sent += byte_length
         return ticket
@@ -379,6 +481,8 @@ class CudaIpcExchange(
         destination: TensorT,
         *,
         expected_metadata: bytes | None = None,
+        expected_byte_length: int | None = None,
+        timeout_seconds: float | None = None,
     ) -> CudaIpcTransfer:
         """Register a borrowed destination for the next ordered payload."""
         self._require_operational("receive")
@@ -413,6 +517,53 @@ class CudaIpcExchange(
                     f"byte_length={len(expected_metadata)}, "
                     f"maximum={MAX_TRANSFER_METADATA_BYTES}"
                 )
+        if expected_byte_length is not None:
+            if (
+                isinstance(expected_byte_length, bool)
+                or not isinstance(expected_byte_length, int)
+                or expected_byte_length <= 0
+            ):
+                raise CudaIpcTensorError(
+                    "CUDA IPC expected transfer byte length must be a positive "
+                    "integer"
+                )
+            if expected_byte_length > tensor_metadata.byte_length:
+                raise CudaIpcTensorError(
+                    "receive destination is smaller than the expected payload: "
+                    f"expected_bytes={expected_byte_length}, "
+                    f"destination_bytes={tensor_metadata.byte_length}"
+                )
+            if expected_byte_length > self._slot_bytes:
+                raise CudaIpcTensorError(
+                    "expected transfer byte length exceeds one receive slot: "
+                    f"byte_length={expected_byte_length}, "
+                    f"slot_bytes={self._slot_bytes}"
+                )
+
+        if self._stream_signals_enabled:
+            if timeout_seconds is not None:
+                _positive_finite(timeout_seconds, "timeout_seconds")
+            if expected_byte_length is None:
+                submission = self._next_incoming_submission(
+                    timeout_seconds=timeout_seconds
+                )
+                if (
+                    expected_metadata is not None
+                    and submission.metadata != expected_metadata
+                ):
+                    self._state = "failed"
+                    raise CudaIpcProtocolError(
+                        "received transfer metadata does not match the expected "
+                        "metadata before stream-signaled receive registration"
+                    )
+                expected_metadata = submission.metadata
+                expected_byte_length = submission.byte_length
+            return self._receive_stream_signaled(
+                destination,
+                capacity=tensor_metadata.byte_length,
+                expected_metadata=expected_metadata,
+                expected_byte_length=expected_byte_length,
+            )
 
         sequence = self._next_receive_sequence
         self._next_receive_sequence += 1
@@ -433,6 +584,12 @@ class CudaIpcExchange(
 
     def incoming_metadata(self, *, timeout_seconds: float | None = None) -> bytes:
         """Wait for, but do not consume, metadata for the next ordered payload."""
+        return self._next_incoming_submission(timeout_seconds=timeout_seconds).metadata
+
+    def _next_incoming_submission(
+        self, *, timeout_seconds: float | None = None
+    ) -> CudaIpcDataSubmitted:
+        """Wait for, but do not consume, the next ordered data submission."""
         self._require_operational("inspect incoming transfer metadata")
         duration = self._timeout_seconds
         if timeout_seconds is not None:
@@ -440,9 +597,15 @@ class CudaIpcExchange(
         deadline = self._deadline(duration, "incoming transfer metadata")
         while True:
             self._pump_control()
-            message = self._incoming_data.get(self._next_ack_sequence)
+            if self._stream_signals_enabled and self._incoming_data:
+                sequence = min(self._incoming_data)
+            elif self._stream_signals_enabled:
+                sequence = self._next_incoming_data_sequence
+            else:
+                sequence = self._next_ack_sequence
+            message = self._incoming_data.get(sequence)
             if message is not None:
-                return message.metadata
+                return message
             if self._peer_finished:
                 raise CudaIpcExchangeError(
                     "peer finished before publishing the next incoming payload"
@@ -452,9 +615,14 @@ class CudaIpcExchange(
                 raise CudaIpcDeadlineError(
                     "timed out waiting for incoming CUDA IPC transfer metadata"
                 )
+            self._flush_acknowledgements(
+                "flush CUDA IPC acknowledgements before metadata wait"
+            )
             started = self._clock()
             self._sleep(min(self._poll_interval_seconds, remaining))
-            self._stats.host_wait_seconds += max(0.0, self._clock() - started)
+            elapsed = max(0.0, self._clock() - started)
+            self._stats.host_wait_seconds += elapsed
+            self._stats.metadata_wait_seconds += elapsed
 
     def wait(
         self,
@@ -468,9 +636,10 @@ class CudaIpcExchange(
         self._wait_until_acknowledged(transfer, record, timeout_seconds)
 
         stream = self._send_stream if transfer.kind == "send" else self._receive_stream
-        self._runtime_call(
+        self._runtime_timed_call(
             f"synchronize {transfer.kind} transfer {transfer.sequence}",
             partial(self._runtime.synchronize_stream, stream),
+            "stream_synchronize_seconds",
         )
         self._complete_transfer(transfer)
 
@@ -516,9 +685,14 @@ class CudaIpcExchange(
                     f"timed out waiting for {transfer.kind} transfer "
                     f"sequence {transfer.sequence}"
                 )
+            self._flush_acknowledgements(
+                "flush CUDA IPC acknowledgements before acknowledgement wait"
+            )
             started = self._clock()
             self._sleep(min(self._poll_interval_seconds, remaining))
-            self._stats.host_wait_seconds += max(0.0, self._clock() - started)
+            elapsed = max(0.0, self._clock() - started)
+            self._stats.host_wait_seconds += elapsed
+            self._stats.acknowledgement_wait_seconds += elapsed
 
     def _complete_transfer(self, transfer: CudaIpcTransfer) -> None:
         records = (
@@ -532,6 +706,84 @@ class CudaIpcExchange(
             self._receive_records.pop(transfer.sequence, None)
             self._receive_destinations.pop(transfer.sequence, None)
 
+    def drain(self) -> None:
+        """Drain submitted transfers while keeping the link reusable.
+
+        Every locally submitted send and receive must be matched and
+        acknowledged, and both CUDA streams must complete before this method
+        returns. Sequence numbers, the receive window, and imported peer
+        resources remain live for the next execution scope. Incoming data that
+        was already queued for a later scope stays queued as long as the peer
+        used receive-window slots in order.
+        """
+        self._require_operational("drain")
+        deadline = self._deadline(self._timeout_seconds, "drain exchange")
+
+        while True:
+            self._pump_control()
+            self._advance_incoming()
+            self._flush_acknowledgements("flush CUDA IPC acknowledgements during drain")
+            if self._peer_finished:
+                self._protocol_failure(
+                    "peer finished while the CUDA IPC link was expected "
+                    "to remain reusable"
+                )
+
+            sends_pending = sorted(
+                sequence
+                for sequence, record in self._send_records.items()
+                if not record.acknowledged
+            )
+            receives_pending = sorted(
+                sequence
+                for sequence, record in self._receive_records.items()
+                if not record.acknowledged
+            )
+            if not sends_pending and not receives_pending and not self._signal_receives:
+                if any(sequence is not None for sequence in self._send_slot_sequences):
+                    self._protocol_failure(
+                        "drain found active send slots without matching transfers"
+                    )
+                if self._device_work_pending:
+                    self._runtime_timed_call(
+                        "synchronize CUDA IPC send stream during drain",
+                        partial(
+                            self._runtime.synchronize_stream,
+                            self._send_stream,
+                        ),
+                        "stream_synchronize_seconds",
+                    )
+                    self._runtime_timed_call(
+                        "synchronize CUDA IPC receive stream during drain",
+                        partial(
+                            self._runtime.synchronize_stream,
+                            self._receive_stream,
+                        ),
+                        "stream_synchronize_seconds",
+                    )
+                    self._device_work_pending = False
+                for record in self._send_records.values():
+                    record.completed = True
+                for record in self._receive_records.values():
+                    record.completed = True
+                self._send_records.clear()
+                self._receive_records.clear()
+                self._receive_destinations.clear()
+                return
+
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                self._state = "failed"
+                raise CudaIpcDeadlineError(
+                    "timed out draining CUDA IPC exchange: "
+                    f"pending={self._pending_description()}"
+                )
+            started = self._clock()
+            self._sleep(min(self._poll_interval_seconds, remaining))
+            elapsed = max(0.0, self._clock() - started)
+            self._stats.host_wait_seconds += elapsed
+            self._stats.drain_wait_seconds += elapsed
+
     def finish(self) -> None:
         """Drain transfers, synchronize both streams, and exchange shutdown."""
         self._require_open("finish")
@@ -543,10 +795,14 @@ class CudaIpcExchange(
         while True:
             self._pump_control(stop_after_peer_finish=True)
             self._advance_incoming()
+            self._flush_acknowledgements(
+                "flush CUDA IPC acknowledgements during finish"
+            )
             unmatched = sorted(
                 sequence
                 for sequence in self._incoming_data
                 if sequence not in self._receive_destinations
+                or sequence in self._signal_receives
             )
             if unmatched:
                 self._incomplete_failure(
@@ -561,21 +817,24 @@ class CudaIpcExchange(
                 receives_acked = all(
                     record.acknowledged for record in self._receive_records.values()
                 )
-                if sends_acked and receives_acked:
-                    self._runtime_call(
+                if sends_acked and receives_acked and not self._signal_receives:
+                    self._runtime_timed_call(
                         "synchronize CUDA IPC send stream before finish",
                         partial(
                             self._runtime.synchronize_stream,
                             self._send_stream,
                         ),
+                        "stream_synchronize_seconds",
                     )
-                    self._runtime_call(
+                    self._runtime_timed_call(
                         "synchronize CUDA IPC receive stream before finish",
                         partial(
                             self._runtime.synchronize_stream,
                             self._receive_stream,
                         ),
+                        "stream_synchronize_seconds",
                     )
+                    self._device_work_pending = False
                     for record in self._send_records.values():
                         record.completed = True
                     for record in self._receive_records.values():
@@ -593,13 +852,9 @@ class CudaIpcExchange(
                             "finish found active slots without matching transfers"
                         )
                     finish = CudaIpcFinishSubmitted()
-                    self._control_call(
+                    self._publish_control(
                         "publish CUDA IPC finish",
-                        partial(
-                            self._control_plane.publish,
-                            self._peer.participant,
-                            finish,
-                        ),
+                        finish,
                     )
                     self._finish_published = True
 
@@ -619,7 +874,9 @@ class CudaIpcExchange(
                 )
             started = self._clock()
             self._sleep(min(self._poll_interval_seconds, remaining))
-            self._stats.host_wait_seconds += max(0.0, self._clock() - started)
+            elapsed = max(0.0, self._clock() - started)
+            self._stats.host_wait_seconds += elapsed
+            self._stats.finish_wait_seconds += elapsed
 
     def close(self) -> None:
         """Release every acquired resource and preserve cleanup failures."""
@@ -703,6 +960,17 @@ class CudaIpcExchange(
                 f"CUDA IPC capability check failed for peer={self._peer.participant}"
             ) from exc
 
+        self._stream_signals_supported = self._runtime_supports_stream_signals()
+        if self._stream_signals_supported:
+            self._signal_address_method = self._signal_runtime_method(
+                "stream_memory_address"
+            )
+            self._signal_wait_method = self._signal_runtime_method(
+                "wait_stream_value64"
+            )
+            self._signal_write_method = self._signal_runtime_method(
+                "write_stream_value64"
+            )
         for slot in range(self._slot_count):
             allocation = self._runtime_call(
                 f"allocate receive slot {slot}",
@@ -731,14 +999,40 @@ class CudaIpcExchange(
                 f"local acknowledgement event slot={slot}",
                 partial(self._runtime.release_local_event, local_ack),
             )
+            if self._stream_signals_supported:
+                signal_allocation = self._runtime_call(
+                    f"allocate receive stream signal slot {slot}",
+                    partial(self._runtime.allocate, self._local, 16),
+                )
+                self._local_signal_allocations.append(signal_allocation)
+                self._add_resource(
+                    f"local receive stream signal allocation slot={slot}",
+                    partial(
+                        self._runtime.release_allocation,
+                        signal_allocation,
+                    ),
+                )
+                self._runtime_call(
+                    f"initialize receive stream signal slot {slot}",
+                    partial(
+                        self._signal_runtime_method("initialize_stream_signal"),
+                        signal_allocation,
+                    ),
+                )
+                self._local_signal_addresses.append(
+                    self._resolve_signal_addresses(
+                        f"local stream signal slot {slot}",
+                        signal_allocation,
+                    )
+                )
 
         offers = self._runtime_call(
             "export receiver window",
             self._make_offer,
         )
-        self._control_call(
+        self._publish_control(
             "publish receiver window offer",
-            partial(self._control_plane.publish, self._peer.participant, offers),
+            offers,
         )
         remote_offer = self._poll_offer(
             self._deadline(self._timeout_seconds, "receive window offer")
@@ -752,6 +1046,7 @@ class CudaIpcExchange(
                     self._runtime.import_allocation,
                     handle,
                     self._local,
+                    owner_device_index=self._peer.device_index,
                 ),
             )
             self._peer_memory.append(memory)
@@ -779,6 +1074,31 @@ class CudaIpcExchange(
                 f"peer acknowledgement event slot={slot}",
                 partial(self._runtime.release_peer_event, event),
             )
+        if self._stream_signals_enabled:
+            for slot, handle in enumerate(remote_offer.stream_signal_handles):
+                signal_memory = self._runtime_call(
+                    f"import peer stream signal slot {slot}",
+                    partial(
+                        self._runtime.import_allocation,
+                        handle,
+                        self._local,
+                        owner_device_index=self._peer.device_index,
+                    ),
+                )
+                self._peer_signal_allocations.append(signal_memory)
+                self._peer_signal_addresses.append(
+                    self._resolve_signal_addresses(
+                        f"peer stream signal slot {slot}",
+                        signal_memory,
+                    )
+                )
+                self._add_resource(
+                    f"peer stream signal allocation slot={slot}",
+                    partial(
+                        self._runtime.release_imported_allocation,
+                        signal_memory,
+                    ),
+                )
 
     def _make_offer(self) -> CudaIpcReceiveWindowOffer:
         return CudaIpcReceiveWindowOffer(
@@ -794,6 +1114,15 @@ class CudaIpcExchange(
             acknowledgement_event_handles=tuple(
                 self._runtime.export_event(event) for event in self._local_ack_events
             ),
+            stream_signals_supported=self._stream_signals_supported,
+            stream_signal_handles=(
+                tuple(
+                    self._runtime.export_allocation(allocation)
+                    for allocation in self._local_signal_allocations
+                )
+                if self._stream_signals_supported
+                else ()
+            ),
         )
 
     def _poll_offer(self, deadline: float) -> CudaIpcReceiveWindowOffer:
@@ -804,10 +1133,7 @@ class CudaIpcExchange(
                     f"timed out waiting for peer={self._peer.participant} "
                     "receive window offer"
                 )
-            message = self._control_call(
-                "poll receive window offer",
-                partial(self._control_plane.poll, self._peer.participant),
-            )
+            message = self._poll_control("poll receive window offer")
             if message is not None:
                 if not isinstance(message, CudaIpcReceiveWindowOffer):
                     self._protocol_failure(
@@ -837,6 +1163,26 @@ class CudaIpcExchange(
                     f"{label} handles must contain {self._slot_count} "
                     "non-empty byte strings"
                 )
+        if offer.stream_signals_supported != self._stream_signals_supported:
+            self._protocol_failure(
+                "CUDA IPC stream-signal capability mismatch between peers: "
+                f"local={self._stream_signals_supported}, "
+                f"peer={offer.stream_signals_supported}"
+            )
+        if offer.stream_signals_supported:
+            handles = offer.stream_signal_handles
+            if len(handles) != self._slot_count or any(
+                not isinstance(handle, bytes) or not handle for handle in handles
+            ):
+                self._protocol_failure(
+                    "stream signal handles must contain "
+                    f"{self._slot_count} non-empty byte strings"
+                )
+            self._stream_signals_enabled = True
+        elif offer.stream_signal_handles:
+            self._protocol_failure(
+                "peer advertised stream signal handles without stream signal support"
+            )
 
     def _runtime_call(
         self,
@@ -863,6 +1209,116 @@ class CudaIpcExchange(
             raise CudaIpcRuntimeError(
                 f"{operation} failed: {type(exc).__name__}: {exc}"
             ) from exc
+
+    def _runtime_timed_call(
+        self,
+        operation: str,
+        action: Callable[[], _ResultT],
+        stats_field: str,
+    ) -> _ResultT:
+        started = self._clock()
+        try:
+            return self._runtime_call(operation, action)
+        finally:
+            elapsed = max(0.0, self._clock() - started)
+            setattr(
+                self._stats,
+                stats_field,
+                getattr(self._stats, stats_field) + elapsed,
+            )
+
+    def _publish_control(
+        self,
+        operation: str,
+        message: CudaIpcControlMessage,
+    ) -> None:
+        started = self._clock()
+        try:
+            self._control_call(
+                operation,
+                partial(self._control_plane.publish, self._peer.participant, message),
+            )
+            self._stats.control_messages_published += 1
+        finally:
+            self._stats.control_publish_seconds += max(0.0, self._clock() - started)
+
+    def _publish_data_submission(
+        self,
+        *,
+        sequence: int,
+        slot: int,
+        byte_length: int,
+        metadata: bytes,
+    ) -> None:
+        acknowledgement_through: int | None = None
+        if self._piggyback_acknowledgements:
+            pending_through = self._next_ack_sequence - 1
+            if pending_through > self._last_acknowledgement_sequence_published:
+                acknowledgement_through = pending_through
+        submission = CudaIpcDataSubmitted(
+            sequence=sequence,
+            slot=slot,
+            byte_length=byte_length,
+            metadata=metadata,
+            acknowledgement_through=acknowledgement_through,
+        )
+        self._publish_control(
+            f"publish data submission for send sequence {sequence}",
+            submission,
+        )
+        if acknowledgement_through is not None:
+            self._record_acknowledgements_published(acknowledgement_through)
+
+    def _flush_acknowledgements(self, operation: str) -> None:
+        if not self._piggyback_acknowledgements:
+            return
+        through = self._next_ack_sequence - 1
+        if through <= self._last_acknowledgement_sequence_published:
+            return
+        acknowledgement = CudaIpcAcknowledgementSubmitted(
+            sequence=through,
+            slot=through % self._slot_count,
+        )
+        self._publish_control(
+            f"{operation} through sequence {through}",
+            acknowledgement,
+        )
+        self._record_acknowledgements_published(through)
+
+    def _record_acknowledgements_published(self, through: int) -> None:
+        previous = self._last_acknowledgement_sequence_published
+        if through <= previous:
+            self._protocol_failure(
+                "acknowledgement publication did not advance: "
+                f"previous={previous}, through={through}"
+            )
+        self._last_acknowledgement_sequence_published = through
+        self._stats.acknowledgements_sent += through - previous
+
+    def _record_ready_acknowledgement(self, sequence: int) -> None:
+        if sequence < self._next_ack_sequence:
+            self._protocol_failure(
+                "duplicate local acknowledgement readiness: "
+                f"next={self._next_ack_sequence}, actual={sequence}"
+            )
+        self._ready_acknowledgement_sequences.add(sequence)
+        while self._next_ack_sequence in self._ready_acknowledgement_sequences:
+            self._ready_acknowledgement_sequences.remove(self._next_ack_sequence)
+            self._next_ack_sequence += 1
+
+    def _poll_control(self, operation: str) -> CudaIpcControlMessage | None:
+        started = self._clock()
+        try:
+            message = self._control_call(
+                operation,
+                partial(self._control_plane.poll, self._peer.participant),
+            )
+            self._stats.control_polls += 1
+            if message is not None:
+                self._stats.control_messages_received += 1
+            return message
+        finally:
+            self._stats.control_poll_seconds += max(0.0, self._clock() - started)
 
     def _add_resource(self, label: str, release: Callable[[], None]) -> None:
         self._resources.append((label, release))
@@ -918,10 +1374,275 @@ class CudaIpcExchange(
     def _tensor_metadata(
         self, operation: str, tensor: TensorT
     ) -> CudaIpcTensorMetadata:
-        return self._runtime_call(
+        return self._runtime_timed_call(
             operation,
             partial(self._runtime.tensor_metadata, tensor),
+            "tensor_metadata_seconds",
         )
+
+    def _runtime_supports_stream_signals(self) -> bool:
+        probe = getattr(
+            self._runtime,
+            "supports_stream_memory_signals",
+            None,
+        )
+        required = (
+            "initialize_stream_signal",
+            "stream_memory_address",
+            "wait_stream_value64",
+            "write_stream_value64",
+        )
+        if not callable(probe) or any(
+            not callable(getattr(self._runtime, name, None)) for name in required
+        ):
+            return False
+        try:
+            supported = probe(self._local)
+        except Exception:
+            return False
+        if not isinstance(supported, bool):
+            raise CudaIpcRuntimeError("supports_stream_memory_signals must return bool")
+        return supported
+
+    def _signal_runtime_method(self, name: str) -> Callable[..., _ResultT]:
+        method = getattr(self._runtime, name, None)
+        if not callable(method):
+            raise CudaIpcSupportError(
+                f"CUDA IPC runtime does not expose {name} for stream signals"
+            )
+        return method
+
+    def _resolve_signal_addresses(
+        self,
+        label: str,
+        memory: AllocationT | ImportedMemoryT,
+    ) -> tuple[int, int]:
+        resolver = self._signal_address_method
+        if resolver is None:
+            raise CudaIpcSupportError(
+                "CUDA IPC stream signal address resolver is unavailable"
+            )
+        ready = self._runtime_call(
+            f"resolve {label} ready address",
+            partial(resolver, memory, 0),
+        )
+        free = self._runtime_call(
+            f"resolve {label} free address",
+            partial(resolver, memory, 1),
+        )
+        return ready, free
+
+    def _stream_signal_wait(
+        self,
+        stream: StreamT,
+        address: int,
+        value: int,
+    ) -> None:
+        started = self._clock()
+        try:
+            wait = self._signal_wait_method
+            if wait is None:
+                raise CudaIpcSupportError("CUDA IPC stream signal wait is unavailable")
+            try:
+                wait(stream, address, value)
+            except Exception as exc:
+                self._state = "failed"
+                raise CudaIpcRuntimeError(
+                    "enqueue CUDA IPC stream signal wait failed: "
+                    f"{type(exc).__name__}: {exc}"
+                ) from exc
+            self._stats.stream_signal_waits += 1
+        finally:
+            self._stats.stream_signal_enqueue_seconds += max(
+                0.0, self._clock() - started
+            )
+
+    def _stream_signal_write(
+        self,
+        stream: StreamT,
+        address: int,
+        value: int,
+    ) -> None:
+        started = self._clock()
+        try:
+            write = self._signal_write_method
+            if write is None:
+                raise CudaIpcSupportError("CUDA IPC stream signal write is unavailable")
+            try:
+                write(stream, address, value)
+            except Exception as exc:
+                self._state = "failed"
+                raise CudaIpcRuntimeError(
+                    "enqueue CUDA IPC stream signal write failed: "
+                    f"{type(exc).__name__}: {exc}"
+                ) from exc
+            self._stats.stream_signal_writes += 1
+        finally:
+            self._stats.stream_signal_enqueue_seconds += max(
+                0.0, self._clock() - started
+            )
+
+    def _send_stream_signaled(
+        self,
+        source: TensorT,
+        *,
+        byte_length: int,
+        metadata: bytes,
+    ) -> CudaIpcTransfer:
+        sequence = self._next_send_sequence
+        self._next_send_sequence += 1
+        slot = sequence % self._slot_count
+        if sequence >= self._slot_count:
+            self._stream_signal_wait(
+                self._send_stream,
+                self._peer_signal_addresses[slot][1],
+                sequence - self._slot_count + 1,
+            )
+        self._runtime_timed_call(
+            f"copy send sequence {sequence} into peer slot {slot}",
+            partial(
+                self._runtime.copy_to_peer,
+                source,
+                self._peer_memory[slot],
+                byte_length,
+                self._send_stream,
+            ),
+            "copy_send_seconds",
+        )
+        self._device_work_pending = True
+        self._stream_signal_write(
+            self._send_stream,
+            self._peer_signal_addresses[slot][0],
+            sequence + 1,
+        )
+        ticket = CudaIpcTransfer(
+            sequence=sequence,
+            slot=slot,
+            kind="send",
+            _owner=self._owner,
+        )
+        self._send_records[sequence] = _TransferRecord(ticket=ticket)
+        self._send_slot_sequences[slot] = sequence
+        self._publish_data_submission(
+            sequence=sequence,
+            slot=slot,
+            byte_length=byte_length,
+            metadata=metadata,
+        )
+        self._stats.payloads_sent += 1
+        self._stats.payload_bytes_sent += byte_length
+        return ticket
+
+    def _receive_stream_signaled(
+        self,
+        destination: TensorT,
+        *,
+        capacity: int,
+        expected_metadata: bytes | None,
+        expected_byte_length: int,
+    ) -> CudaIpcTransfer:
+        sequence = self._next_receive_sequence
+        self._next_receive_sequence += 1
+        slot = sequence % self._slot_count
+        ticket = CudaIpcTransfer(
+            sequence=sequence,
+            slot=slot,
+            kind="receive",
+            _owner=self._owner,
+        )
+        self._receive_records[sequence] = _TransferRecord(
+            ticket=ticket,
+            acknowledged=True,
+        )
+        self._receive_destinations[sequence] = (
+            destination,
+            capacity,
+            expected_metadata,
+        )
+        self._signal_receives[sequence] = _PendingSignalReceive(
+            slot=slot,
+            capacity=capacity,
+            byte_length=expected_byte_length,
+            expected_metadata=expected_metadata,
+        )
+        self._validate_signal_receive_expectations(sequence)
+
+        self._stream_signal_wait(
+            self._receive_stream,
+            self._local_signal_addresses[slot][0],
+            sequence + 1,
+        )
+        self._runtime_timed_call(
+            f"copy received sequence {sequence} from local slot {slot}",
+            partial(
+                self._runtime.copy_from_allocation,
+                self._local_allocations[slot],
+                destination,
+                expected_byte_length,
+                self._receive_stream,
+            ),
+            "copy_receive_seconds",
+        )
+        self._device_work_pending = True
+        self._stream_signal_write(
+            self._receive_stream,
+            self._local_signal_addresses[slot][1],
+            sequence + 1,
+        )
+        self._signal_receives[sequence].enqueued = True
+        self._complete_signal_receive_pair(sequence)
+        self._stats.payloads_received += 1
+        self._stats.payload_bytes_received += expected_byte_length
+        return ticket
+
+    def _validate_signal_receive_expectations(self, sequence: int) -> None:
+        expectation = self._signal_receives.get(sequence)
+        message = self._incoming_data.get(sequence)
+        if expectation is None or message is None:
+            return
+        if (
+            expectation.expected_metadata is not None
+            and message.metadata != expectation.expected_metadata
+        ):
+            self._state = "failed"
+            raise CudaIpcProtocolError(
+                "received transfer metadata does not match the expected "
+                f"metadata: sequence={sequence}"
+            )
+        if message.byte_length != expectation.byte_length:
+            self._state = "failed"
+            raise CudaIpcProtocolError(
+                "data submission byte length does not match the pre-enqueued "
+                f"CUDA IPC receive: sequence={sequence}, "
+                f"expected={expectation.byte_length}, actual={message.byte_length}"
+            )
+        if message.byte_length > expectation.capacity:
+            self._state = "failed"
+            raise CudaIpcTensorError(
+                "receive destination is smaller than the submitted payload: "
+                f"sequence={sequence}, byte_length={message.byte_length}, "
+                f"destination_bytes={expectation.capacity}"
+            )
+
+    def _complete_signal_receive_pair(self, sequence: int) -> None:
+        expectation = self._signal_receives.get(sequence)
+        message = self._incoming_data.get(sequence)
+        if expectation is None or message is None or not expectation.enqueued:
+            return
+        self._validate_signal_receive_expectations(sequence)
+        del self._incoming_data[sequence]
+        del self._signal_receives[sequence]
+        self._record_ready_acknowledgement(sequence)
+        if not self._piggyback_acknowledgements:
+            acknowledgement = CudaIpcAcknowledgementSubmitted(
+                sequence=sequence,
+                slot=expectation.slot,
+            )
+            self._publish_control(
+                f"publish stream-signal acknowledgement sequence {sequence}",
+                acknowledgement,
+            )
+            self._stats.acknowledgements_sent += 1
 
     def _available_send_slot(self) -> int | None:
         slot = self._next_send_sequence % self._slot_count
@@ -931,10 +1652,7 @@ class CudaIpcExchange(
 
     def _pump_control(self, *, stop_after_peer_finish: bool = False) -> None:
         while True:
-            message = self._control_call(
-                "poll CUDA IPC control plane",
-                partial(self._control_plane.poll, self._peer.participant),
-            )
+            message = self._poll_control("poll CUDA IPC control plane")
             if message is None:
                 return
             if isinstance(message, CudaIpcDataSubmitted):
@@ -987,21 +1705,49 @@ class CudaIpcExchange(
                 f"sequence={message.sequence}, expected_slot={expected_slot}, "
                 f"actual_slot={message.slot}"
             )
-        if self._incoming_slot_sequences[message.slot] is not None:
+        if (
+            not self._stream_signals_enabled
+            and self._incoming_slot_sequences[message.slot] is not None
+        ):
             self._protocol_failure(
                 "peer reused a receive slot before local acknowledgement: "
                 f"slot={message.slot}, "
                 f"active_sequence={self._incoming_slot_sequences[message.slot]}, "
                 f"new_sequence={message.sequence}"
             )
-        self._incoming_slot_sequences[message.slot] = message.sequence
+        if message.acknowledgement_through is not None:
+            if not self._piggyback_acknowledgements:
+                self._protocol_failure(
+                    "received a piggybacked acknowledgement while "
+                    "acknowledgement piggybacking is disabled"
+                )
+            self._accept_cumulative_acknowledgement(message.acknowledgement_through)
+        if not self._stream_signals_enabled:
+            self._incoming_slot_sequences[message.slot] = message.sequence
         self._incoming_data[message.sequence] = message
         self._next_incoming_data_sequence += 1
-        self._advance_incoming()
+        if self._stream_signals_enabled:
+            self._complete_signal_receive_pair(message.sequence)
+        else:
+            self._advance_incoming()
 
     def _accept_acknowledgement(self, message: CudaIpcAcknowledgementSubmitted) -> None:
         if self._peer_finished:
             self._protocol_failure("received acknowledgement after peer finish")
+        if self._piggyback_acknowledgements:
+            if not 0 <= message.slot < self._slot_count:
+                self._protocol_failure(
+                    f"acknowledgement slot out of range: slot={message.slot}"
+                )
+            expected_slot = message.sequence % self._slot_count
+            if message.slot != expected_slot:
+                self._protocol_failure(
+                    "cumulative acknowledgement slot does not match its sequence: "
+                    f"through={message.sequence}, expected_slot={expected_slot}, "
+                    f"actual_slot={message.slot}"
+                )
+            self._accept_cumulative_acknowledgement(message.sequence)
+            return
         if message.sequence != self._next_received_ack_sequence:
             self._protocol_failure(
                 "out-of-order acknowledgement: "
@@ -1023,20 +1769,71 @@ class CudaIpcExchange(
                 "acknowledgement does not match an active send: "
                 f"sequence={message.sequence}, slot={message.slot}"
             )
-        self._runtime_call(
-            f"wait for peer acknowledgement sequence {message.sequence}",
-            partial(
-                self._runtime.wait_peer_event,
-                self._send_stream,
-                self._peer_ack_events[message.slot],
-            ),
-        )
+        if not self._stream_signals_enabled:
+            self._runtime_timed_call(
+                f"wait for peer acknowledgement sequence {message.sequence}",
+                partial(
+                    self._runtime.wait_peer_event,
+                    self._send_stream,
+                    self._peer_ack_events[message.slot],
+                ),
+                "event_wait_seconds",
+            )
         record.acknowledged = True
-        self._send_slot_sequences[message.slot] = None
+        if self._send_slot_sequences[message.slot] == message.sequence:
+            self._send_slot_sequences[message.slot] = None
         self._next_received_ack_sequence += 1
         self._stats.acknowledgements_received += 1
 
+    def _accept_cumulative_acknowledgement(self, through: int) -> None:
+        first = self._next_received_ack_sequence
+        if through < first:
+            self._protocol_failure(
+                "out-of-order acknowledgement: " f"expected>={first}, actual={through}"
+            )
+        if through >= self._next_send_sequence:
+            self._protocol_failure(
+                "acknowledgement advances beyond submitted sends: "
+                f"through={through}, submitted={self._next_send_sequence}"
+            )
+        sequences = tuple(range(first, through + 1))
+        for sequence in sequences:
+            slot = sequence % self._slot_count
+            record = self._send_records.get(sequence)
+            if (
+                record is None
+                or record.ticket.kind != "send"
+                or record.ticket.slot != slot
+                or record.acknowledged
+            ):
+                self._protocol_failure(
+                    "acknowledgement does not match an active send: "
+                    f"sequence={sequence}, slot={slot}"
+                )
+        if not self._stream_signals_enabled:
+            for sequence in sequences:
+                slot = sequence % self._slot_count
+                self._runtime_timed_call(
+                    f"wait for peer acknowledgement sequence {sequence}",
+                    partial(
+                        self._runtime.wait_peer_event,
+                        self._send_stream,
+                        self._peer_ack_events[slot],
+                    ),
+                    "event_wait_seconds",
+                )
+        for sequence in sequences:
+            slot = sequence % self._slot_count
+            record = self._send_records[sequence]
+            record.acknowledged = True
+            if self._send_slot_sequences[slot] == sequence:
+                self._send_slot_sequences[slot] = None
+        self._next_received_ack_sequence = through + 1
+        self._stats.acknowledgements_received += len(sequences)
+
     def _advance_incoming(self) -> None:
+        if self._stream_signals_enabled:
+            return
         while True:
             sequence = self._next_ack_sequence
             message = self._incoming_data.get(sequence)
@@ -1059,15 +1856,16 @@ class CudaIpcExchange(
                     f"sequence={sequence}, byte_length={message.byte_length}, "
                     f"destination_bytes={capacity}"
                 )
-            self._runtime_call(
+            self._runtime_timed_call(
                 f"wait for peer data event sequence {sequence}",
                 partial(
                     self._runtime.wait_local_event,
                     self._receive_stream,
                     self._local_data_events[message.slot],
                 ),
+                "event_wait_seconds",
             )
-            self._runtime_call(
+            self._runtime_timed_call(
                 f"copy received sequence {sequence} from local slot {message.slot}",
                 partial(
                     self._runtime.copy_from_allocation,
@@ -1076,34 +1874,34 @@ class CudaIpcExchange(
                     message.byte_length,
                     self._receive_stream,
                 ),
+                "copy_receive_seconds",
             )
-            self._runtime_call(
+            self._device_work_pending = True
+            self._runtime_timed_call(
                 f"record acknowledgement event sequence {sequence}",
                 partial(
                     self._runtime.record_local_event,
                     self._local_ack_events[message.slot],
                     self._receive_stream,
                 ),
-            )
-            acknowledgement = CudaIpcAcknowledgementSubmitted(
-                sequence=sequence,
-                slot=message.slot,
-            )
-            self._control_call(
-                f"publish acknowledgement sequence {sequence}",
-                partial(
-                    self._control_plane.publish,
-                    self._peer.participant,
-                    acknowledgement,
-                ),
+                "event_record_seconds",
             )
             del self._incoming_data[sequence]
             self._incoming_slot_sequences[message.slot] = None
             record.acknowledged = True
-            self._next_ack_sequence += 1
+            self._record_ready_acknowledgement(sequence)
             self._stats.payloads_received += 1
             self._stats.payload_bytes_received += message.byte_length
-            self._stats.acknowledgements_sent += 1
+            if not self._piggyback_acknowledgements:
+                acknowledgement = CudaIpcAcknowledgementSubmitted(
+                    sequence=sequence,
+                    slot=message.slot,
+                )
+                self._publish_control(
+                    f"publish acknowledgement sequence {sequence}",
+                    acknowledgement,
+                )
+                self._stats.acknowledgements_sent += 1
 
     def _pending_description(self) -> str:
         parts: list[str] = []
@@ -1113,4 +1911,6 @@ class CudaIpcExchange(
             parts.append(f"receives={sorted(self._receive_records)}")
         if self._incoming_data:
             parts.append(f"incoming={sorted(self._incoming_data)}")
+        if self._signal_receives:
+            parts.append(f"stream_receives={sorted(self._signal_receives)}")
         return ", ".join(parts)

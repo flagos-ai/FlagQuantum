@@ -109,6 +109,16 @@ def _load_cuda_runtime() -> Any:
         ) from exc
 
 
+def _load_cuda_driver() -> Any:
+    try:
+        return importlib.import_module("cuda.bindings.driver")
+    except Exception as exc:
+        raise CudaIpcSupportError(
+            "CUDA IPC stream signals require the optional cuda-python driver "
+            "bindings (cuda.bindings.driver)"
+        ) from exc
+
+
 @dataclass
 class CudaIpcAllocation:
     """One independently allocated receiver-owned IPC ring slot."""
@@ -175,9 +185,19 @@ class CudaIpcCudaRuntime:
         self,
         *,
         cuda_runtime: Any | None = None,
+        cuda_driver: Any | None = None,
         device_context: Callable[[int], AbstractContextManager[Any]] | None = None,
     ) -> None:
         self._runtime = _load_cuda_runtime() if cuda_runtime is None else cuda_runtime
+        self._driver_override = cuda_driver
+        self._driver: Any | None = cuda_driver
+        self._signal_driver: Any | None = None
+        self._signal_wait: Callable[..., Any] | None = None
+        self._signal_write: Callable[..., Any] | None = None
+        self._signal_wait_flag: int | None = None
+        self._signal_write_flag: int | None = None
+        self._signal_stream_cache: dict[int, tuple[object, Any, int]] = {}
+        self._stream_signal_support: dict[int, bool] = {}
         self._device_context = (
             _cuda_ipc_device_context if device_context is None else device_context
         )
@@ -208,6 +228,54 @@ class CudaIpcCudaRuntime:
                 f"local={local.device_index}, peer={peer.device_index}, "
                 f"visible_devices={count}"
             )
+
+    def supports_stream_memory_signals(self, device: CudaIpcDevice) -> bool:
+        """Report whether this device supports 64-bit stream memory operations."""
+        cached = self._stream_signal_support.get(device.device_index)
+        if cached is not None:
+            return cached
+        try:
+            driver = self._driver
+            if driver is None:
+                driver = _load_cuda_driver()
+                self._driver = driver
+            required = (
+                "cuDeviceGet",
+                "cuDeviceGetAttribute",
+                "cuStreamWaitValue64",
+                "cuStreamWriteValue64",
+                "CUstream",
+            )
+            if any(getattr(driver, name, None) is None for name in required):
+                supported = False
+            else:
+                driver_device = self._call(
+                    "cuDeviceGet for CUDA IPC stream signal capability",
+                    driver.cuDeviceGet(device.device_index),
+                )
+                attribute = getattr(driver, "CUdevice_attribute", None)
+                stream_memory_attribute = int(
+                    getattr(
+                        attribute,
+                        "CU_DEVICE_ATTRIBUTE_CAN_USE_64_BIT_STREAM_MEM_OPS",
+                        122,
+                    )
+                )
+                supported = bool(
+                    int(
+                        self._call(
+                            "cuDeviceGetAttribute for stream memory operations",
+                            driver.cuDeviceGetAttribute(
+                                stream_memory_attribute,
+                                driver_device,
+                            ),
+                        )
+                    )
+                )
+        except Exception:
+            supported = False
+        self._stream_signal_support[device.device_index] = supported
+        return supported
 
     def tensor_metadata(self, tensor: Any) -> CudaIpcTensorMetadata:
         device_index, _pointer, byte_length, contiguous = self._tensor_info(
@@ -243,6 +311,181 @@ class CudaIpcCudaRuntime:
             device=device,
         )
 
+    def initialize_stream_signal(self, allocation: CudaIpcAllocation) -> None:
+        """Zero one local stream-signal allocation before exporting it."""
+        self._require_live_allocation(allocation)
+        if allocation.byte_length < 16:
+            raise CudaIpcRuntimeError(
+                "CUDA IPC stream-signal allocation must be at least 16 bytes"
+            )
+        with self._on_device(
+            allocation.device.device_index,
+            "initialize CUDA IPC stream signal",
+        ):
+            self._call(
+                "cudaMemset for CUDA IPC stream signal",
+                self._api("cudaMemset")(
+                    allocation.address,
+                    0,
+                    allocation.byte_length,
+                ),
+            )
+
+    def stream_memory_address(
+        self,
+        memory: CudaIpcAllocation | CudaIpcImportedMemory,
+        signal_index: int,
+    ) -> int:
+        """Return the mapped device address of ready or free signal slot."""
+        if isinstance(memory, CudaIpcAllocation):
+            self._require_live_allocation(memory)
+            base = memory.address
+        elif isinstance(memory, CudaIpcImportedMemory):
+            self._require_live_imported_memory(memory)
+            base = memory.address
+        else:
+            raise CudaIpcRuntimeError(
+                f"unsupported CUDA IPC stream-signal memory: {type(memory).__name__}"
+            )
+        if isinstance(signal_index, bool) or signal_index not in (0, 1):
+            raise CudaIpcRuntimeError(
+                f"CUDA IPC stream-signal index must be 0 or 1: {signal_index}"
+            )
+        return base + signal_index * 8
+
+    def wait_stream_value64(
+        self,
+        stream: Any,
+        address: int,
+        value: int,
+    ) -> None:
+        """Enqueue a GEQ wait for one 64-bit device-memory signal."""
+        if (
+            isinstance(address, bool)
+            or not isinstance(address, int)
+            or not 0 < address < (1 << 64)
+            or isinstance(value, bool)
+            or not isinstance(value, int)
+            or not 0 <= value < (1 << 63)
+        ):
+            raise CudaIpcRuntimeError(
+                "CUDA IPC stream wait requires an address in the unsigned "
+                "64-bit range and a non-negative signed 64-bit value"
+            )
+        driver = self._require_signal_driver()
+        self._prepare_signal_driver(driver)
+        native_stream, stream_device = self._signal_stream(
+            stream,
+            driver,
+            "CUDA IPC stream signal wait",
+        )
+        wait = self._signal_wait
+        flag = self._signal_wait_flag
+        if wait is None or flag is None:
+            raise CudaIpcRuntimeError(
+                "CUDA IPC stream signal wait driver is unavailable"
+            )
+        with self._on_device(stream_device, "enqueue CUDA IPC stream wait"):
+            self._call(
+                "cuStreamWaitValue64",
+                wait(
+                    native_stream,
+                    int(address),
+                    int(value),
+                    flag,
+                ),
+            )
+
+    def write_stream_value64(
+        self,
+        stream: Any,
+        address: int,
+        value: int,
+    ) -> None:
+        """Enqueue a memory-barriered 64-bit stream signal write."""
+        if (
+            isinstance(address, bool)
+            or not isinstance(address, int)
+            or not 0 < address < (1 << 64)
+            or isinstance(value, bool)
+            or not isinstance(value, int)
+            or not 0 <= value < (1 << 63)
+        ):
+            raise CudaIpcRuntimeError(
+                "CUDA IPC stream write requires an address in the unsigned "
+                "64-bit range and a non-negative signed 64-bit value"
+            )
+        driver = self._require_signal_driver()
+        self._prepare_signal_driver(driver)
+        native_stream, stream_device = self._signal_stream(
+            stream,
+            driver,
+            "CUDA IPC stream signal write",
+        )
+        write = self._signal_write
+        flag = self._signal_write_flag
+        if write is None or flag is None:
+            raise CudaIpcRuntimeError(
+                "CUDA IPC stream signal write driver is unavailable"
+            )
+        with self._on_device(stream_device, "enqueue CUDA IPC stream write"):
+            self._call(
+                "cuStreamWriteValue64",
+                write(
+                    native_stream,
+                    int(address),
+                    int(value),
+                    flag,
+                ),
+            )
+
+    def _require_signal_driver(self) -> Any:
+        if self._driver is None:
+            self._driver = _load_cuda_driver()
+        return self._driver
+
+    def _prepare_signal_driver(self, driver: Any) -> None:
+        if self._signal_driver is driver:
+            return
+        wait = getattr(driver, "cuStreamWaitValue64", None)
+        write = getattr(driver, "cuStreamWriteValue64", None)
+        stream_type = getattr(driver, "CUstream", None)
+        if not callable(wait) or not callable(write) or not callable(stream_type):
+            raise CudaIpcSupportError(
+                "CUDA driver does not expose stream memory signal operations"
+            )
+        wait_flags = getattr(driver, "CUstreamWaitValue_flags", None)
+        write_flags = getattr(driver, "CUstreamWriteValue_flags", None)
+        self._signal_driver = driver
+        self._signal_wait = wait
+        self._signal_write = write
+        self._signal_wait_flag = int(getattr(wait_flags, "CU_STREAM_WAIT_VALUE_GEQ", 0))
+        self._signal_write_flag = int(
+            getattr(write_flags, "CU_STREAM_WRITE_VALUE_DEFAULT", 0)
+        )
+        self._signal_stream_cache.clear()
+
+    def _signal_stream(
+        self,
+        stream: Any,
+        driver: Any,
+        operation: str,
+    ) -> tuple[Any, int]:
+        key = id(stream)
+        cached = self._signal_stream_cache.get(key)
+        if cached is not None and cached[0] is stream:
+            return cached[1], cached[2]
+        stream_raw, device_index = self._stream_info(stream, operation)
+        try:
+            native = driver.CUstream(stream_raw)
+        except Exception as exc:
+            raise CudaIpcRuntimeError(
+                f"failed to construct CUstream for {operation}: "
+                f"{type(exc).__name__}: {exc}"
+            ) from exc
+        self._signal_stream_cache[key] = (stream, native, device_index)
+        return native, device_index
+
     def export_allocation(self, allocation: CudaIpcAllocation) -> bytes:
         self._require_live_allocation(allocation)
         with self._on_device(allocation.device.device_index, "export CUDA IPC slot"):
@@ -269,11 +512,20 @@ class CudaIpcCudaRuntime:
         allocation._released = True
 
     def import_allocation(
-        self, handle: bytes, device: CudaIpcDevice
+        self,
+        handle: bytes,
+        device: CudaIpcDevice,
+        *,
+        owner_device_index: int | None = None,
     ) -> CudaIpcImportedMemory:
-        owner_device_index, byte_length, raw = _decode_handle(
+        encoded_owner, byte_length, raw = _decode_handle(
             handle, expected_kind=_HANDLE_MEMORY
         )
+        owner = encoded_owner if owner_device_index is None else owner_device_index
+        if isinstance(owner, bool) or not isinstance(owner, int) or owner < 0:
+            raise CudaIpcRuntimeError(
+                "CUDA IPC owner device index must be a non-negative integer"
+            )
         with self._on_device(device.device_index, "import CUDA IPC slot"):
             native = self._new_native_handle("cudaIpcMemHandle_t", raw)
             flags = int(self._api_value("cudaIpcMemLazyEnablePeerAccess"))
@@ -294,7 +546,7 @@ class CudaIpcCudaRuntime:
         return CudaIpcImportedMemory(
             address=pointer,
             local_device=device,
-            owner_device_index=owner_device_index,
+            owner_device_index=owner,
             byte_length=byte_length,
         )
 
