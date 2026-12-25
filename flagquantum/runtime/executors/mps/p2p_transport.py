@@ -14,7 +14,9 @@ TORCH_DISTRIBUTED_P2P_PRIMITIVE = "torch.distributed_point_to_point"
 class MPSTensorTransport(Protocol):
     """Logical tensor transfer used by MPS boundary gates and canonicalization."""
 
-    communication_primitive: str
+    @property
+    def communication_primitive(self) -> str:
+        """Primitive or composition that actually transferred tensors."""
 
     def send(self, tensor: torch.Tensor, *, dst: int) -> None:
         """Send one logical tensor to an adjacent rank."""

@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 import pytest
 
 from flagquantum.runtime.executors.mps.cuda_ipc_control import (
+    _DATA_WITH_ACKNOWLEDGEMENT,
+    _OFFER_STREAM_SIGNALS,
     FRAME_LENGTH_BYTES,
     MAX_FRAME_BYTES,
     CudaIpcSocketControlPlane,
@@ -101,6 +103,26 @@ def _offer(slot_count: int = 2) -> CudaIpcReceiveWindowOffer:
     )
 
 
+def _signal_offer(slot_count: int = 2) -> CudaIpcReceiveWindowOffer:
+    return CudaIpcReceiveWindowOffer(
+        slot_count=slot_count,
+        slot_bytes=128,
+        memory_handles=tuple(f"memory-{slot}".encode() for slot in range(slot_count)),
+        data_event_handles=tuple(f"data-{slot}".encode() for slot in range(slot_count)),
+        acknowledgement_event_handles=tuple(
+            f"ack-{slot}".encode() for slot in range(slot_count)
+        ),
+        stream_signals_supported=True,
+        stream_signal_handles=tuple(
+            f"signal-{slot}".encode() for slot in range(slot_count)
+        ),
+    )
+
+
+def _handles_wire(handles: tuple[bytes, ...]) -> bytes:
+    return b"".join(struct.pack("!I", len(handle)) + handle for handle in handles)
+
+
 def test_round_trip_preserves_each_peer_direction_and_fifo_order(
     control_pair: _ControlPair,
 ) -> None:
@@ -140,6 +162,107 @@ def test_data_submission_metadata_round_trips(
 
     control_pair.left.publish("right", message)
     assert control_pair.right.poll("left") == message
+
+
+def test_data_submission_piggybacked_ack_round_trips(
+    control_pair: _ControlPair,
+) -> None:
+    message = CudaIpcDataSubmitted(
+        sequence=8,
+        slot=0,
+        byte_length=64,
+        metadata=b"reverse-data",
+        acknowledgement_through=5,
+    )
+
+    control_pair.left.publish("right", message)
+
+    assert control_pair.right.poll("left") == message
+
+
+def test_legacy_data_submission_wire_encoding_is_unchanged(
+    control_pair: _ControlPair,
+) -> None:
+    message = CudaIpcDataSubmitted(sequence=4, slot=1, byte_length=96)
+
+    frame = _encode_control_frame(message)
+    body = frame[FRAME_LENGTH_BYTES:]
+
+    assert body == struct.pack("!BQIQH", 2, 4, 1, 96, 0)
+    control_pair.left_socket.sendall(frame)
+    decoded = control_pair.right.poll("left")
+    assert decoded == message
+    assert isinstance(decoded, CudaIpcDataSubmitted)
+    assert decoded.acknowledgement_through is None
+
+
+def test_data_submission_rejects_invalid_piggybacked_ack_sequence() -> None:
+    for invalid in (-1, True, 1 << 64):
+        message = CudaIpcDataSubmitted(
+            sequence=0,
+            slot=0,
+            byte_length=1,
+            acknowledgement_through=invalid,  # type: ignore[arg-type]
+        )
+        with pytest.raises(ValueError, match="acknowledgement_through"):
+            _encode_control_frame(message)
+
+
+def test_stream_signal_offer_round_trips(control_pair: _ControlPair) -> None:
+    offer = _signal_offer(slot_count=3)
+    control_pair.left.publish("right", offer)
+
+    decoded = control_pair.right.poll("left")
+
+    assert decoded == offer
+    assert isinstance(decoded, CudaIpcReceiveWindowOffer)
+    assert decoded.stream_signals_supported
+    assert decoded.stream_signal_handles == (
+        b"signal-0",
+        b"signal-1",
+        b"signal-2",
+    )
+
+
+def test_legacy_offer_remains_decodable_without_stream_signals(
+    control_pair: _ControlPair,
+) -> None:
+    offer = _offer(slot_count=2)
+    control_pair.left.publish("right", offer)
+
+    decoded = control_pair.right.poll("left")
+
+    assert decoded == offer
+    assert isinstance(decoded, CudaIpcReceiveWindowOffer)
+    assert not decoded.stream_signals_supported
+    assert decoded.stream_signal_handles == ()
+
+
+def test_stream_signal_offer_encoding_rejects_inconsistent_handles() -> None:
+    base = _signal_offer(slot_count=2)
+    invalid = [
+        CudaIpcReceiveWindowOffer(
+            slot_count=2,
+            slot_bytes=128,
+            memory_handles=base.memory_handles,
+            data_event_handles=base.data_event_handles,
+            acknowledgement_event_handles=base.acknowledgement_event_handles,
+            stream_signals_supported=True,
+            stream_signal_handles=(b"only-one",),
+        ),
+        CudaIpcReceiveWindowOffer(
+            slot_count=2,
+            slot_bytes=128,
+            memory_handles=base.memory_handles,
+            data_event_handles=base.data_event_handles,
+            acknowledgement_event_handles=base.acknowledgement_event_handles,
+            stream_signals_supported=False,
+            stream_signal_handles=base.stream_signal_handles,
+        ),
+    ]
+    for offer in invalid:
+        with pytest.raises(ValueError):
+            _encode_control_frame(offer)
 
 
 def test_data_submission_rejects_oversized_metadata() -> None:
@@ -262,6 +385,25 @@ def test_unknown_peer_is_rejected(control_pair: _ControlPair) -> None:
         _frame(struct.pack("!BIQ", 1, 1, 64) + b"\0" * 15),
         _frame(struct.pack("!BQIQ", 2, 0, 0, 0)),
         _frame(b"\x03\0\0\0"),
+        _frame(struct.pack("!BIQI", 6, 1, 0, 0)),
+        _frame(struct.pack("!BIQI", 6, 2, 0, 0)),
+        _frame(struct.pack("!BIQI", 6, 2, 0, 0) + b"\0"),
+        _frame(struct.pack("!BI", 6, 65536)),
+        _frame(b"\x06"),
+        _frame(struct.pack("!BQIQH", 6, 0, 0, 1, 0)),
+        _frame(struct.pack("!BQIQH", 6, 0, 0, 1, 1)),
+        _frame(_DATA_WITH_ACKNOWLEDGEMENT.pack(6, 0, 0, 1, 0, 0) + b"x"),
+        _frame(_DATA_WITH_ACKNOWLEDGEMENT.pack(6, 0, 0, 0, 0, 0)),
+        _frame(
+            _DATA_WITH_ACKNOWLEDGEMENT.pack(
+                6,
+                0,
+                0,
+                1,
+                MAX_TRANSFER_METADATA_BYTES + 1,
+                0,
+            )
+        ),
     ],
 )
 def test_malformed_frames_fail_closed(
@@ -277,6 +419,37 @@ def test_malformed_frames_fail_closed(
     with pytest.raises(CudaIpcProtocolError, match="fail-closed"):
         control_pair.right.publish("left", CudaIpcFinishSubmitted())
     assert control_pair.left.poll("right") is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _OFFER_STREAM_SIGNALS.pack(5, 1, 128, 2, 1) + b"\x01a" * 4,
+        _OFFER_STREAM_SIGNALS.pack(5, 1, 128, 1, 0)
+        + _handles_wire((b"memory", b"data", b"ack")),
+        _OFFER_STREAM_SIGNALS.pack(5, 1, 128, 1, 1)
+        + _handles_wire((b"memory", b"data", b"ack")),
+        _OFFER_STREAM_SIGNALS.pack(5, 1, 128, 1, 1)
+        + _handles_wire((b"memory", b"data", b"ack", b"signal"))
+        + b"x",
+        (
+            _OFFER_STREAM_SIGNALS.pack(5, 1, 128, 1, 1)
+            + _handles_wire((b"memory", b"data", b"ack", b"signal"))
+        )[:-1],
+        _OFFER_STREAM_SIGNALS.pack(5, 1, 128, 1, 1)
+        + _handles_wire((b"memory", b"data", b"ack", b"")),
+    ],
+)
+def test_malformed_stream_signal_offer_frames_fail_closed(
+    control_pair: _ControlPair,
+    body: bytes,
+) -> None:
+    control_pair.left_socket.sendall(_frame(body))
+
+    with pytest.raises(CudaIpcProtocolError, match="fail-closed"):
+        control_pair.right.poll("left")
+    with pytest.raises(CudaIpcProtocolError, match="fail-closed"):
+        control_pair.right.poll("left")
 
 
 def test_peer_eof_fails_closed(control_pair: _ControlPair) -> None:

@@ -11102,13 +11102,6 @@
       "artifact_sha256": "0e7fb68d43f25b82967ac1b790ef144072062978653b778114587cabbac53dbd"
     },
     {
-      "old": "benchmarks/results/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md",
-      "new": "artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md",
-      "symbols": [],
-      "compatibility": "none",
-      "artifact_sha256": "4897fe25b64c1cf9b7006e2abb51c4d320ef57a73e27a2406b99128fabc6d9fd"
-    },
-    {
       "old": "benchmarks/results/comparison/DIFFERENTIABLE_SIMULATOR_CORPUS_CPU_ARM64_20260928.md",
       "new": "artifacts/benchmarks/comparison/DIFFERENTIABLE_SIMULATOR_CORPUS_CPU_ARM64_20260928.md",
       "symbols": [],
@@ -11555,20 +11548,6 @@
       "symbols": [],
       "compatibility": "none",
       "artifact_sha256": "1dacb09192acb9bdb745d10083bb2d4a4b4c6cc8e4b8cfbaa29992ebd714e232"
-    },
-    {
-      "old": "benchmarks/results/comparison/cudaq_backend_compare_a800_20260930.json",
-      "new": "artifacts/benchmarks/comparison/cudaq_backend_compare_a800_20260930.json",
-      "symbols": [],
-      "compatibility": "none",
-      "artifact_sha256": "cfd63eac0f256c3f3303c51b73c3f76b34941e661cca7360315c687bcb33c75f"
-    },
-    {
-      "old": "benchmarks/results/comparison/cudaq_gradient_capability_a800_20260930.json",
-      "new": "artifacts/benchmarks/comparison/cudaq_gradient_capability_a800_20260930.json",
-      "symbols": [],
-      "compatibility": "none",
-      "artifact_sha256": "4dab30fa8115e428b0afc1df02e81458b31990c125a7ad203b59f919c461c5d1"
     },
     {
       "old": "benchmarks/results/comparison/differentiable_simulator_corpus_cpu_arm64_20260928.json",

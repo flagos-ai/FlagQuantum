@@ -13,6 +13,100 @@ from flagquantum.runtime.executors.mps import compiled_layers
 pytestmark = pytest.mark.unit
 
 
+class _DrainOnlyTransport:
+    communication_primitive = "test.drain-only"
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.drain_calls = 0
+
+    def drain(self) -> None:
+        self.drain_calls += 1
+        if self.error is not None:
+            raise self.error
+
+
+def _configure_single_rank_forward(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(forward.dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(forward.dist, "get_world_size", lambda *args, **kwargs: 1)
+    monkeypatch.setattr(forward.dist, "get_rank", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(forward.dist, "get_backend", lambda *args, **kwargs: "gloo")
+    monkeypatch.setattr(forward._placement, "resolve_local_world_size", lambda _: 1)
+    monkeypatch.setattr(forward.dist, "all_gather", lambda *args, **kwargs: None)
+    monkeypatch.setattr(forward, "all_gather_json", lambda *args, **kwargs: [[]])
+    monkeypatch.setattr(
+        forward,
+        "canonicalize_rank_owned_mps",
+        lambda *args, **kwargs: None,
+    )
+    monkeypatch.setattr(forward, "global_mps_bond_dimensions", lambda _: ())
+
+
+def test_successful_forward_drains_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_single_rank_forward(monkeypatch)
+    transport = _DrainOnlyTransport()
+
+    result = forward.execute_torch_distributed_mps_forward(
+        fq.Circuit(1),
+        rebalance_threshold=float("inf"),
+        p2p_transport=transport,
+    )
+
+    assert result.point_to_point_transport == "test.drain-only"
+    assert transport.drain_calls == 1
+
+
+def test_forward_failure_preserves_primary_error_when_drain_succeeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(forward.dist, "is_initialized", lambda: True)
+    transport = _DrainOnlyTransport()
+
+    with pytest.raises(ValueError, match="global_error_budget"):
+        forward.execute_torch_distributed_mps_forward(
+            fq.Circuit(1),
+            global_error_budget=-1.0,
+            p2p_transport=transport,
+        )
+
+    assert transport.drain_calls == 1
+
+
+def test_forward_failure_keeps_primary_error_and_notes_drain_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(forward.dist, "is_initialized", lambda: True)
+    transport = _DrainOnlyTransport(RuntimeError("cleanup failed"))
+
+    with pytest.raises(ValueError, match="global_error_budget") as caught:
+        forward.execute_torch_distributed_mps_forward(
+            fq.Circuit(1),
+            global_error_budget=-1.0,
+            p2p_transport=transport,
+        )
+
+    assert transport.drain_calls == 1
+    assert any(
+        "cleanup failed" in note for note in getattr(caught.value, "__notes__", ())
+    )
+
+
+def test_successful_forward_propagates_drain_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_single_rank_forward(monkeypatch)
+    transport = _DrainOnlyTransport(RuntimeError("cleanup failed"))
+
+    with pytest.raises(RuntimeError, match="cleanup failed"):
+        forward.execute_torch_distributed_mps_forward(
+            fq.Circuit(1),
+            rebalance_threshold=float("inf"),
+            p2p_transport=transport,
+        )
+
+    assert transport.drain_calls == 1
+
+
 def test_forward_validates_policy_before_tensor_allocation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -42,9 +136,9 @@ def test_forward_rejects_cache_entry_for_wrong_gate_width(
     ir = circuit.to_ir()
     layer = ((0, ir.instructions[0], ir.instructions[0].wires),)
     monkeypatch.setattr(forward.dist, "is_initialized", lambda: True)
-    monkeypatch.setattr(forward.dist, "get_world_size", lambda: 1)
-    monkeypatch.setattr(forward.dist, "get_rank", lambda: 0)
-    monkeypatch.setattr(forward.dist, "get_backend", lambda: "gloo")
+    monkeypatch.setattr(forward.dist, "get_world_size", lambda *args, **kwargs: 1)
+    monkeypatch.setattr(forward.dist, "get_rank", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(forward.dist, "get_backend", lambda *args, **kwargs: "gloo")
     monkeypatch.setattr(
         forward,
         "_prepare_compiled_layer",

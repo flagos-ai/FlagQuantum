@@ -149,12 +149,14 @@ and `e6281661ce1c48d982bc483cf8a173c1bbeb5d31` is the same class in `stanfordnlp
 no FlagQuantum repository contains either and neither is this repository's to account
 for. The class the walk left outside until now -- a revision named in prose by a
 comparison record under `artifacts/benchmarks/` -- is no longer outside:
-`artifacts/benchmarks/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md` and
-`artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20260930.md` are asked about
-the three revisions they name, `aaa3a70c698dc629c37baa2719607444aa3b6381` among them,
-and the three are declared in `config/evidence-revision-origins.toml` against the files that
-name them. Which file type a revision is written in no longer decides whether a reader
-is told what it is.
+`artifacts/benchmarks/comparison/FLAGQUANTUM_QISKIT_AER_CPU_ARM64_20260923.md`
+was asked about the three revisions it named, `aaa3a70c698dc629c37baa2719607444aa3b6381`
+among them, and the three are declared in `config/evidence-revision-origins.toml`
+against the file that names them. The superseded 2026-09-30 CUDA-Q comparison
+record was removed from the tree and from that registry when CUDA-Q 0.17.0
+evidence replaced it, so its citations no longer enter the walk. Which file type
+a revision is written in no longer decides whether a reader is told what a file
+records.
 
 The walk asks what an artifact records; it does not ask whether a reader can turn the
 citation into a commit. A shortened hexadecimal run cannot be expanded by a reader

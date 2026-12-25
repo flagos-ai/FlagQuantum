@@ -245,6 +245,7 @@ _SHORT_REVISION_PATTERN = re.compile(
 #: an artifact.
 REVISION_FIELD_NAMES = (
     "base_commit",
+    "base_image_revision",
     "baseline_kernel_revision",
     "baseline_rotation_revision",
     "benchmark_driver_commit",

@@ -682,7 +682,7 @@ name = "flagquantum-native-compiler"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "hashbrown 0.17.1",
+ "hashbrown 0.17.2",
  "indexmap",
  "mimalloc",
  "ndarray",
@@ -1037,9 +1037,9 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
-version = "0.17.1"
+version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 dependencies = [
  "allocator-api2",
  "equivalent",
@@ -1078,7 +1078,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
- "hashbrown 0.17.1",
+ "hashbrown 0.17.2",
  "rayon",
 ]
 
@@ -1915,7 +1915,7 @@ version = "0.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "700d18fa267b73b9b521fd7e13580e2f446916f176cacee1ab63fcc8191f1655"
 dependencies = [
- "hashbrown 0.17.1",
+ "hashbrown 0.17.2",
  "indexmap",
  "libc",
  "num-bigint",
@@ -1994,7 +1994,7 @@ dependencies = [
  "bytemuck",
  "crossterm",
  "foldhash 0.2.0",
- "hashbrown 0.17.1",
+ "hashbrown 0.17.2",
  "indexmap",
  "itertools 0.16.0",
  "lexical-core",
@@ -2029,7 +2029,7 @@ dependencies = [
  "bytemuck",
  "fixedbitset 0.5.9",
  "foldhash 0.2.0",
- "hashbrown 0.17.1",
+ "hashbrown 0.17.2",
  "itertools 0.16.0",
  "nalgebra 0.35.0",
  "ndarray",
@@ -2056,7 +2056,7 @@ dependencies = [
  "bytemuck",
  "faer",
  "fixedbitset 0.5.9",
- "hashbrown 0.17.1",
+ "hashbrown 0.17.2",
  "itertools 0.16.0",
  "nalgebra 0.35.0",
  "ndarray",
@@ -2088,7 +2088,7 @@ dependencies = [
  "bytemuck",
  "fixedbitset 0.5.9",
  "foldhash 0.2.0",
- "hashbrown 0.17.1",
+ "hashbrown 0.17.2",
  "indexmap",
  "itertools 0.16.0",
  "nalgebra 0.35.0",
@@ -2422,7 +2422,7 @@ checksum = "54299df1d95fb17c25f9ae7f4169db76de708c231a19e29a50b7d74e87853246"
 dependencies = [
  "fixedbitset 0.5.9",
  "foldhash 0.1.5",
- "hashbrown 0.17.1",
+ "hashbrown 0.17.2",
  "indexmap",
  "ndarray",
  "num-traits",

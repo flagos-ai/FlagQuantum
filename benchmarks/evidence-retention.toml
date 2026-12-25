@@ -26,3 +26,8 @@ consumers = ["docs/development/API_CHANGE_PROPOSAL_084_DYNAMIC_EXECUTION_UNIFIED
 class = "regression_baseline"
 reason = "Records the regime in which statevector, MPS, and tensor-network execution were measured to agree, and the bound the spread held to inside it. The conformance test enforces the invariant over a small subgrid; this payload is the measured grid that subgrid stands for, including which cells were truncated and which all-to-all widths the tensor-network path could not afford."
 consumers = ["tests/integration/test_representation_agreement_sweep.py"]
+
+[entries."artifacts/benchmarks/comparison/CUDAQ_BACKEND_COMPARE_A800_20261225.md"]
+class = "current_claim"
+reason = "Retains the two-host A800 comparison of FlagQuantum and CUDA-Q 0.17.0 that backs the refreshed CUDA-Q parity contract, including numerical agreement, timing ratios, measured limitations, and explicit non-scalability boundaries."
+consumers = ["contracts/cudaq-parity-matrix.toml", "docs/reference/CUDAQ_PARITY_MATRIX.md", "docs/development/CUDAQ_PARITY_BASELINE.md", "config/evidence-revision-origins.toml"]
