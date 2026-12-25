@@ -695,6 +695,30 @@ def test_binary_path_search_skips_small_networks(
     assert path_search.search_binary_path(plan, path) == (path, False)
 
 
+def test_binary_path_adjacency_matches_full_scan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fallback = tn._binary_path_scan
+    fallback_calls = 0
+
+    def recording_fallback(masks):
+        nonlocal fallback_calls
+        fallback_calls += 1
+        return fallback(masks)
+
+    monkeypatch.setattr(tn, "_binary_path_scan", recording_fallback)
+    cases = (
+        (3, 6, 12, 24, 0),
+        (1, 4, 2, 1, 4, 2),
+        (3, 5, 9, 0),
+        (1, 1, 1 << 100, 1 << 100),
+    )
+    for masks in cases:
+        expected = fallback(list(masks))
+        assert tn._binary_path(list(masks)) == expected
+    assert fallback_calls == 2
+
+
 def test_explicit_path_bypasses_binary_path_search(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
