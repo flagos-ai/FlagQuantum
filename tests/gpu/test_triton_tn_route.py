@@ -1042,7 +1042,7 @@ def test_small_pairs(m, k, n, dtype, monkeypatch):
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("precision", ["complex64", "complex128"])
-def test_triton_auto_slice_and_budget_isolation(precision):
+def test_triton_budget_isolation_avoids_unnecessary_slice(precision):
     from random import Random
 
     from flagquantum.runtime.executors.tensor_network.triton_replay import _cache
@@ -1076,13 +1076,14 @@ def test_triton_auto_slice_and_budget_isolation(precision):
     full = run(8 * size)
     part = run(size)
     assert full.runtime["tn_slices"] == 1
-    assert part.runtime["tn_slices"] == 4
-    assert part.runtime["tn_shared_pairs"] > 0
+    # Path search finds an order whose unsliced peak equals the output size,
+    # so the tight budget needs no slicing workaround.
+    assert part.runtime["tn_slices"] == 1
     assert part.runtime["tn_slice_batch"] == 1
-    assert part.runtime["tn_triton_pairs"] < 4 * full.runtime["tn_triton_pairs"]
-    assert part.runtime["tn_graph_phase"] == "sliced"
+    assert part.runtime["tn_triton_pairs"] == full.runtime["tn_triton_pairs"]
+    assert part.runtime["tn_graph_phase"] == "budget"
     assert part.runtime["tn_peak_intermediate_elements"] == 2**16
-    assert part.runtime["tn_unsliced_peak_elements"] == 2**18
+    assert part.runtime["tn_unsliced_peak_elements"] == 2**16
     assert not part.runtime["tn_schedule_hit"]
     assert run(size).runtime["tn_schedule_hit"]
     torch.testing.assert_close(full.statevector(), part.statevector())
@@ -1250,3 +1251,391 @@ def test_large_outer_product_uses_physical_tile_plan(
     expected = (left.reshape(-1)[:, None] * right.reshape(1, -1)).reshape(shape)
     tolerance = 2e-5 if dtype == torch.complex64 else 2e-12
     torch.testing.assert_close(actual, expected, atol=tolerance, rtol=tolerance * 10)
+
+
+def _random_matching_network(
+    width: int, depth: int, dtype: torch.dtype, *, seed: int = 90210
+):
+    import random
+
+    from flagquantum.simulation.tensor_network.local import build_local_tensor_network
+
+    device = "cuda:0"
+    state = torch.zeros((1, 2**width), dtype=dtype, device=device)
+    state[:, 0] = 1
+    circuit = fq.Circuit(width, device=device, dtype=dtype, inputs=state)
+    rng = random.Random(seed)
+    for layer in range(depth):
+        for qubit in range(width):
+            circuit.ry(qubit, 0.13 * (qubit + 1) + 0.07 * layer).rz(
+                qubit, -0.11 * (qubit + 1) + 0.05 * layer
+            )
+        wires = list(range(width))
+        rng.shuffle(wires)
+        for index in range(0, width - 1, 2):
+            circuit.cx(wires[index], wires[index + 1])
+    return build_local_tensor_network(circuit, device=device, dtype=dtype)
+
+
+def _torch_contraction_reference(
+    operands: tuple[torch.Tensor, ...],
+    labels: list[list[int]],
+    output_labels: list[int],
+    path: tuple[tuple[int, int], ...],
+) -> torch.Tensor:
+    """Replay a saved path with dense torch matmuls only."""
+    from math import prod
+
+    live = list(operands)
+    live_labels = [tuple(label) for label in labels]
+    for i, j in path:
+        left, right = live[i], live[j]
+        left_labels, right_labels = live_labels[i], live_labels[j]
+        right_set = set(right_labels)
+        shared = [label for label in left_labels if label in right_set]
+        shared_set = set(shared)
+        left_keep = [label for label in left_labels if label not in shared_set]
+        right_keep = [label for label in right_labels if label not in shared_set]
+        dims = dict(zip(left_labels, left.shape, strict=True))
+        dims.update(zip(right_labels, right.shape, strict=True))
+        left_matrix = left.permute(
+            [left_labels.index(label) for label in (*left_keep, *shared)]
+        ).reshape(
+            prod(dims[label] for label in left_keep),
+            prod(dims[label] for label in shared),
+        )
+        right_matrix = right.permute(
+            [right_labels.index(label) for label in (*shared, *right_keep)]
+        ).reshape(
+            prod(dims[label] for label in shared),
+            prod(dims[label] for label in right_keep),
+        )
+        out_labels = tuple((*left_keep, *right_keep))
+        result = (left_matrix @ right_matrix).reshape(
+            tuple(dims[label] for label in out_labels)
+        )
+        for position in sorted((i, j), reverse=True):
+            live.pop(position)
+            live_labels.pop(position)
+        live.append(result)
+        live_labels.append(out_labels)
+    assert len(live) == 1
+    final, final_labels = live[0], live_labels[0]
+    order = [final_labels.index(label) for label in output_labels]
+    return final.permute(order)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("c2", [2, 4])
+@pytest.mark.parametrize(
+    "dtype,variants",
+    [
+        (
+            torch.complex64,
+            (
+                (1, "n1x1_fma_u64"),
+                (2, "n1x2_fma_u64"),
+                (4, "n1x4_fma_u64"),
+                (1, "n1x1_n2packed_u64"),
+                (2, "n1x2_n2packed_u64"),
+                (4, "n1x4_n2packed_u64"),
+            ),
+        ),
+        (
+            torch.complex128,
+            (
+                (1, "n1x1_fma_f64"),
+                (2, "n1x2_fma_f64"),
+                (4, "n1x4_fma_f64"),
+                (1, "n1x1_n2packed_f64"),
+                (2, "n1x2_n2packed_f64"),
+                (4, "n1x4_n2packed_f64"),
+            ),
+        ),
+    ],
+)
+def test_fused_disjoint_pair_kernel_matches_torch_einsum(c2, dtype, variants):
+    pytest.importorskip("triton")
+    import random
+
+    from flagquantum.simulation.tensor_network.triton.gate_pair_kernel import (
+        launch_fused_disjoint_pair,
+    )
+    from flagquantum.simulation.tensor_network.triton.plan_builder import (
+        PairStepMeta,
+        build_fused_pair_plan,
+        canonical_output_view,
+        contiguous_strides,
+    )
+
+    rng = random.Random(113 + c2 * (1 if dtype == torch.complex64 else 3))
+    outer = list(range(16))
+    c1_label = 16
+    c2_labels = [17, 18][: c2.bit_length() - 1]
+    n1_labels = [30, 31]
+    n2_labels = [32, 33]
+    big_labels = [*outer, c1_label, *c2_labels]
+    rng.shuffle(big_labels)
+    gate1_labels = [c1_label, *n1_labels]
+    rng.shuffle(gate1_labels)
+    gate2_labels = [*c2_labels, *n2_labels]
+    rng.shuffle(gate2_labels)
+    mid_labels = (*outer, *n1_labels, *c2_labels)
+    out_labels = (*outer, *n1_labels, *n2_labels)
+
+    def permuted(rank: int, rotate: int) -> torch.Tensor:
+        storage = torch.randn(
+            (2,) * rank,
+            dtype=dtype,
+            device="cuda",
+            generator=generator,
+        )
+        axes = list(range(rank))
+        return storage.permute(axes[rotate:] + axes[:rotate])
+
+    generator = torch.Generator(device="cuda").manual_seed(907 + c2)
+    big = permuted(len(big_labels), 5)
+    gate1 = permuted(len(gate1_labels), 1)
+    gate2 = permuted(len(gate2_labels), 1)
+    assert not big.is_contiguous()
+    assert not gate1.is_contiguous()
+    assert not gate2.is_contiguous()
+
+    mid_shape = (2,) * len(mid_labels)
+    out_shape = (2,) * len(out_labels)
+    out_order = tuple(reversed(range(len(out_labels))))
+    mid_axes = tuple(range(len(mid_shape)))
+    out_axes = tuple(range(len(out_shape)))
+    first = PairStepMeta(
+        step=0,
+        left=0,
+        right=1,
+        out=2,
+        layout=(
+            mid_axes,
+            mid_axes,
+            (1, 4, 2),
+            mid_shape,
+            mid_axes,
+            ((), (4,), (2, 8), (1,)),
+        ),
+        left_labels=tuple(big_labels),
+        right_labels=tuple(gate1_labels),
+        output_labels=mid_labels,
+        left_shape=tuple(big.shape),
+        right_shape=tuple(gate1.shape),
+        output_shape=mid_shape,
+        left_strides=tuple(big.stride()),
+        right_strides=tuple(gate1.stride()),
+        output_strides=contiguous_strides(mid_shape),
+    )
+    second = PairStepMeta(
+        step=1,
+        left=2,
+        right=3,
+        out=4,
+        layout=(
+            out_axes,
+            out_axes,
+            (1, 4, 2),
+            out_shape,
+            out_order,
+            ((), (4,), (2, 8), (1,)),
+        ),
+        left_labels=mid_labels,
+        right_labels=tuple(gate2_labels),
+        output_labels=out_labels,
+        left_shape=mid_shape,
+        right_shape=tuple(gate2.shape),
+        output_shape=out_shape,
+        left_strides=contiguous_strides(mid_shape),
+        right_strides=tuple(gate2.stride()),
+        output_strides=tuple(contiguous_strides(out_shape)[axis] for axis in out_order),
+    )
+    plan = build_fused_pair_plan(first, second)
+    assert (plan.c1, plan.c2, plan.n1, plan.n2) == (2, c2, 4, 4)
+    assert plan.patches == 1 << 16
+
+    letters = {
+        label: chr(ord("a") + index)
+        for index, label in enumerate(
+            sorted({*big_labels, *gate1_labels, *gate2_labels})
+        )
+    }
+
+    def subscript(labels) -> str:
+        return "".join(letters[label] for label in labels)
+
+    reference_mid = torch.einsum(
+        f"{subscript(big_labels)},{subscript(gate1_labels)}->{subscript(mid_labels)}",
+        big,
+        gate1,
+    )
+    expected = torch.einsum(
+        f"{subscript(mid_labels)},{subscript(gate2_labels)}->{subscript(out_labels)}",
+        reference_mid,
+        gate2,
+    )
+    tolerance = 2e-5 if dtype == torch.complex64 else 2e-12
+    for _group, variant in variants:
+        out = canonical_output_view(second.layout, dtype, "cuda")
+        launch_fused_disjoint_pair(
+            big,
+            gate1,
+            gate2,
+            out,
+            plan,
+            block=32,
+            num_warps=1,
+            variant=variant,
+        )
+        torch.cuda.synchronize()
+        torch.testing.assert_close(out, expected, atol=tolerance, rtol=tolerance)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_wavefront_fused_pair_replay_matches_torch_and_graph(dtype) -> None:
+    pytest.importorskip("triton")
+    from dataclasses import replace
+
+    from flagquantum.simulation.tensor_network.triton import execution as tn
+    from flagquantum.simulation.tensor_network.triton.plan_builder import (
+        gate_pair_configuration,
+    )
+
+    network = _random_matching_network(16, 4, dtype)
+    operands = tuple(node.tensor for node in network.nodes)
+    schedule = tn.prepare(network)
+    assert schedule.strategy.endswith("_fusion_ordered")
+    plan = schedule.wavefront
+    assert plan is not None
+    assert plan.fused_pairs >= 1
+    fused = [
+        op for stage in plan.stages for op in stage if isinstance(op, tn._WaveFusedPair)
+    ]
+    assert len(fused) == plan.fused_pairs
+    for op in fused:
+        assert (op.packed_n2, op.group) == gate_pair_configuration(op.plan, dtype)
+        assert op.group > 0
+    peak_slack = max(512, plan.original_peak_elements // 2048)
+    assert plan.peak_elements <= plan.original_peak_elements + peak_slack
+
+    reference = _torch_contraction_reference(
+        tuple(node.tensor.to(torch.complex128) for node in network.nodes),
+        [node.labels for node in network.nodes],
+        network.output_labels,
+        schedule.path,
+    ).to(dtype)
+    eager = schedule.contract(operands)
+    torch.cuda.synchronize()
+    tolerance = 5e-5 if dtype == torch.complex64 else 5e-12
+    torch.testing.assert_close(eager, reference, atol=tolerance, rtol=tolerance)
+
+    single = replace(schedule, wavefront=None).contract(operands)
+    torch.testing.assert_close(eager, single, atol=tolerance, rtol=tolerance)
+
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph):
+        captured = schedule.contract(operands)
+    for _ in range(2):
+        graph.replay()
+        torch.cuda.synchronize()
+        torch.testing.assert_close(captured, eager, atol=tolerance, rtol=tolerance)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_wavefront_gating_skips_autograd_conj_neg_and_slicing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.tensor_network.triton import execution as tn
+
+    network = _random_matching_network(16, 4, torch.complex64)
+    operands = tuple(node.tensor for node in network.nodes)
+    schedule = tn.prepare(network)
+    assert schedule.wavefront is not None
+    reference = _torch_contraction_reference(
+        tuple(node.tensor.to(torch.complex128) for node in network.nodes),
+        [node.labels for node in network.nodes],
+        network.output_labels,
+        schedule.path,
+    ).to(torch.complex64)
+    negated = (operands[0].neg(), *operands[1:])
+    negated_reference = _torch_contraction_reference(
+        tuple(t.to(torch.complex128) for t in negated),
+        [node.labels for node in network.nodes],
+        network.output_labels,
+        schedule.path,
+    ).to(torch.complex64)
+    assert not negated[0].is_neg()
+    torch.testing.assert_close(
+        schedule.contract(negated),
+        negated_reference,
+        atol=5e-5,
+        rtol=5e-5,
+    )
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("wavefront replay entered an ineligible call")
+
+    monkeypatch.setattr(tn.Schedule, "_wavefront_replay", forbidden)
+
+    gradient_operands = list(operands)
+    gradient_operands[0] = operands[0].detach().clone().requires_grad_()
+    actual = schedule.contract(tuple(gradient_operands))
+    assert actual.requires_grad
+    actual.real.sum().backward()
+    assert gradient_operands[0].grad is not None
+    torch.testing.assert_close(actual.detach(), reference, atol=5e-5, rtol=5e-5)
+
+    conjugated = (operands[0].conj(), *operands[1:])
+    conjugated_reference = _torch_contraction_reference(
+        tuple(t.to(torch.complex128) for t in conjugated),
+        [node.labels for node in network.nodes],
+        network.output_labels,
+        schedule.path,
+    ).to(torch.complex64)
+    torch.testing.assert_close(
+        schedule.contract(conjugated),
+        conjugated_reference,
+        atol=5e-5,
+        rtol=5e-5,
+    )
+    neg_view = (torch.ops.aten._neg_view(operands[0]), *operands[1:])
+    assert neg_view[0].is_neg()
+    neg_view_reference = _torch_contraction_reference(
+        tuple(t.to(torch.complex128) for t in neg_view),
+        [node.labels for node in network.nodes],
+        network.output_labels,
+        schedule.path,
+    ).to(torch.complex64)
+    torch.testing.assert_close(
+        schedule.contract(neg_view),
+        neg_view_reference,
+        atol=5e-5,
+        rtol=5e-5,
+    )
+
+    from flagquantum.simulation.tensor_network.local import build_local_tensor_network
+
+    circuit = fq.Circuit(3).h(0).cx(0, 1).ry(2, 0.7).cx(1, 2).rz(1, 0.3)
+    small = build_local_tensor_network(circuit, device="cuda:0", dtype=torch.complex64)
+    small_operands = tuple(node.tensor for node in small.nodes)
+    explicit_path = ((3, 5), (3, 4)) + ((0, 1),) * (len(small_operands) - 3)
+    sliced = tn.prepare(
+        small,
+        path=explicit_path,
+        memory_limit=8 * torch.complex64.itemsize,
+    )
+    assert sliced.cuts
+    assert sliced.wavefront is None
+    sliced_reference = _torch_contraction_reference(
+        tuple(t.to(torch.complex128) for t in small_operands),
+        [node.labels for node in small.nodes],
+        small.output_labels,
+        explicit_path,
+    ).to(torch.complex64)
+    torch.testing.assert_close(
+        sliced.contract(small_operands), sliced_reference, atol=5e-5, rtol=5e-5
+    )

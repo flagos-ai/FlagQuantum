@@ -21,13 +21,33 @@ from flagquantum.simulation.kernels.real_imag import (
 
 from ..contraction import _dynamic_path_from_pair_steps, _pair_steps_from_dynamic_path
 from ..models import PairContractionStep, TensorNetworkContractionPlan
+from .fusion_order import (
+    fusion_configuration_gain,
+    fusion_order_candidates,
+    fusion_tree_within_budget,
+)
 from .path_search import (
     finish_binary_search_prewarm,
     prewarm_binary_search_from_plan,
     search_binary_path,
+    search_fusion_candidates,
+)
+from .plan_builder import (
+    GATE_PAIR_MIN_ELEMENTS as _GATE_PAIR_MIN_ELEMENTS,
+)
+from .plan_builder import (
+    GATE_PAIR_TILE as _GATE_PAIR_TILE,
+)
+from .plan_builder import (
+    PairStepMeta,
+    build_fused_pair_plan,
+    canonical_output_view,
+    collect_step_meta,
+    fused_pair_prefers_packed_n2,
+    gate_pair_configuration,
 )
 from .tail import select_tail
-from .tree_refine import refine_binary_path
+from .tree_refine import _binary_masks, _path_cost, refine_binary_path
 
 Path = tuple[tuple[int, int], ...]
 _PairLayoutKey = tuple[
@@ -427,6 +447,413 @@ def _batched_pair(
 
 
 @dataclass(frozen=True)
+class _WaveSingle:
+    step: int
+    left: int
+    right: int
+    out: int
+
+
+@dataclass(frozen=True)
+class _WaveFusedPair:
+    first_step: int
+    second_step: int
+    big: int
+    gate1: int
+    gate2: int
+    out: int
+    plan: object
+    packed_n2: bool
+    group: int
+    tile: int
+    warps: int
+
+
+@dataclass(frozen=True)
+class _WaveBatch:
+    steps: tuple[int, ...]
+    left: tuple[int, ...]
+    right: tuple[int, ...]
+    out: tuple[int, ...]
+    left_permutation: tuple[int, ...]
+    right_permutation: tuple[int, ...]
+    rows: int
+    cols: int
+    reduction: int
+    shape: tuple[int, ...]
+    order: tuple[int, ...]
+
+
+_WaveOp = _WaveSingle | _WaveFusedPair | _WaveBatch
+_WAVEFRONT_BATCH_MIN = 4
+_WAVEFRONT_REDUCTIONS = frozenset((1, 2, 4, 8, 16))
+_WAVEFRONT_MAX_LOCAL_ELEMENTS = 64
+_WAVEFRONT_MAX_BATCH_ELEMENTS = 2**28
+_WAVEFRONT_MIN_PEAK_SLACK = 512
+_FUSION_ORDER_LIVE_PEAK_SLACK = 512
+
+
+def _fused_pair_prefers_packed_n2(plan: object) -> bool:
+    return fused_pair_prefers_packed_n2(plan)
+
+
+def _gate_pair_configuration(
+    plan: object, dtype: torch.dtype | None
+) -> tuple[bool, int]:
+    return gate_pair_configuration(plan, dtype)
+
+
+@dataclass(frozen=True)
+class _WavefrontPlan:
+    stages: tuple[tuple[_WaveOp, ...], ...]
+    original_peak_elements: int
+    peak_elements: int
+    batch_count: int
+    batched_ops: int
+    fused_pairs: int
+
+
+def _live_peak_elements(
+    path: Path,
+    layouts: tuple[_CanonicalBMMLayout, ...],
+    shapes: tuple[tuple[int, ...], ...],
+) -> int:
+    """Return total live elements for the exact execution order."""
+    offset = len(shapes)
+    sizes = {index: prod(shape) for index, shape in enumerate(shapes)}
+    live = list(range(offset))
+    base_elements = sum(sizes.values())
+    live_mid: set[int] = set()
+    live_total = 0
+    peak = base_elements
+    for step, ((left_index, right_index), layout) in enumerate(
+        zip(path, layouts, strict=True)
+    ):
+        left = live[left_index]
+        right = live[right_index]
+        out = offset + step
+        out_size = prod(layout[3])
+        sizes[out] = out_size
+        peak = max(peak, base_elements + live_total + out_size)
+        if left >= offset:
+            live_mid.remove(left)
+            live_total -= sizes[left]
+        if right >= offset:
+            live_mid.remove(right)
+            live_total -= sizes[right]
+        live_mid.add(out)
+        live_total += out_size
+        live.pop(max(left_index, right_index))
+        live.pop(min(left_index, right_index))
+        live.append(out)
+    return peak
+
+
+def _build_wavefront_plan(
+    path: Path,
+    layouts: tuple[_CanonicalBMMLayout, ...],
+    shapes: tuple[tuple[int, ...], ...],
+    hints: tuple[_OutputLayout | None, ...],
+    metas: dict[int, PairStepMeta] | None = None,
+    dtype: torch.dtype | None = None,
+) -> _WavefrontPlan | None:
+    """Group independent tiny contractions without increasing live memory."""
+    offset = len(shapes)
+    if len(path) < 2 or offset < 2:
+        return None
+
+    sizes = {index: prod(shape) for index, shape in enumerate(shapes)}
+    semantic_shapes = {index: shape for index, shape in enumerate(shapes)}
+    live_nodes = list(range(offset))
+    depths: list[int] = []
+    records: list[
+        tuple[
+            int,
+            int,
+            int,
+            int,
+            int,
+            tuple[object, ...],
+            int,
+        ]
+    ] = []
+
+    for step, ((i, j), layout) in enumerate(zip(path, layouts, strict=True)):
+        left, right = live_nodes[i], live_nodes[j]
+        out = offset + step
+        lp, rp, bmr, shape, order, groups = layout
+        out_shape = tuple(shape[axis] for axis in order)
+        out_size = prod(shape)
+        sizes[out] = out_size
+        semantic_shapes[out] = out_shape
+        depth = 1 + max(
+            -1 if left < offset else depths[left - offset],
+            -1 if right < offset else depths[right - offset],
+        )
+        depths.append(depth)
+        key = (
+            tuple(lp),
+            tuple(rp),
+            tuple(bmr),
+            tuple(shape),
+            tuple(order),
+            tuple(tuple(group) for group in groups),
+            semantic_shapes[left],
+            semantic_shapes[right],
+        )
+        records.append((step, left, right, out, depth, key, out_size))
+        live_nodes.pop(max(i, j))
+        live_nodes.pop(min(i, j))
+        live_nodes.append(out)
+
+    base_elements = sum(sizes[index] for index in range(offset))
+    original_peak = _live_peak_elements(path, layouts, shapes)
+    live_mid: set[int] = set()
+
+    by_depth: dict[
+        int,
+        list[
+            tuple[
+                int,
+                int,
+                int,
+                int,
+                int,
+                tuple[object, ...],
+                int,
+            ]
+        ],
+    ] = {}
+    for record in records:
+        by_depth.setdefault(record[4], []).append(record)
+
+    fused_by_second: dict[int, _WaveFusedPair] = {}
+    skipped_steps: set[int] = set()
+    if metas is not None:
+        consumers: dict[int, list[int]] = {}
+        for step, left, right, out, _, _, _ in records:
+            consumers.setdefault(left, []).append(step)
+            consumers.setdefault(right, []).append(step)
+
+        step = 0
+        while step + 1 < len(records):
+            first = records[step]
+            second = records[step + 1]
+            first_step, first_left, first_right, first_out, *_ = first
+            second_step, second_left, second_right, second_out, *_ = second
+            if consumers.get(first_out) != [second_step]:
+                step += 1
+                continue
+            if second_left == first_out:
+                gate2_node = second_right
+            elif second_right == first_out:
+                gate2_node = second_left
+            else:
+                step += 1
+                continue
+
+            first_meta = metas[first_step]
+            second_meta = metas[second_step]
+            big_is_left = prod(first_meta.left_shape) >= prod(first_meta.right_shape)
+            big_size = prod(
+                first_meta.left_shape if big_is_left else first_meta.right_shape
+            )
+            if big_size < _GATE_PAIR_MIN_ELEMENTS:
+                step += 1
+                continue
+            try:
+                fused_plan = build_fused_pair_plan(
+                    first_meta,
+                    second_meta,
+                    min_big_elements=_GATE_PAIR_MIN_ELEMENTS,
+                )
+            except ValueError:
+                step += 1
+                continue
+            if fused_plan.c2 > 4:
+                step += 1
+                continue
+            if hints[first_step] is not None or hints[second_step] is not None:
+                step += 1
+                continue
+
+            packed_n2, group = _gate_pair_configuration(fused_plan, dtype)
+            if group == 0:
+                step += 1
+                continue
+
+            fused_by_second[second_step] = _WaveFusedPair(
+                first_step=first_step,
+                second_step=second_step,
+                big=first_left if big_is_left else first_right,
+                gate1=first_right if big_is_left else first_left,
+                gate2=gate2_node,
+                out=second_out,
+                plan=fused_plan,
+                packed_n2=packed_n2,
+                group=group,
+                tile=_GATE_PAIR_TILE,
+                warps=1,
+            )
+            skipped_steps.add(first_step)
+            step += 2
+
+    def assemble(
+        fusions: dict[int, _WaveFusedPair],
+        skipped: set[int],
+    ) -> tuple[
+        tuple[tuple[_WaveOp, ...], ...],
+        int,
+        int,
+        int,
+    ]:
+        stages: list[tuple[_WaveOp, ...]] = []
+        batch_count = 0
+        batched_ops = 0
+        for depth in sorted(by_depth):
+            grouped: dict[
+                tuple[object, ...],
+                list[
+                    tuple[
+                        int,
+                        int,
+                        int,
+                        int,
+                        int,
+                        tuple[object, ...],
+                        int,
+                    ]
+                ],
+            ] = {}
+            for record in by_depth[depth]:
+                grouped.setdefault(record[5], []).append(record)
+
+            stage: list[_WaveOp] = []
+            for members in grouped.values():
+                remaining_members = []
+                for record in members:
+                    step = record[0]
+                    fused = fusions.get(step)
+                    if fused is not None:
+                        stage.append(fused)
+                        continue
+                    if step in skipped:
+                        continue
+                    remaining_members.append(record)
+                members = remaining_members
+                if not members:
+                    continue
+                first_step = members[0][0]
+                layout = layouts[first_step]
+                lp, rp, (batch, rows, cols), shape, order, groups = layout
+                reduction = prod(groups[2])
+                local_size = max(rows * reduction, reduction * cols, rows * cols)
+                eligible = (
+                    len(members) >= _WAVEFRONT_BATCH_MIN
+                    and hints[first_step] is None
+                    and batch == 1
+                    and reduction in _WAVEFRONT_REDUCTIONS
+                    and local_size <= _WAVEFRONT_MAX_LOCAL_ELEMENTS
+                    and len(members) * local_size <= _WAVEFRONT_MAX_BATCH_ELEMENTS
+                    and all(hints[step] is None for step, *_ in members)
+                )
+                if eligible:
+                    stage.append(
+                        _WaveBatch(
+                            tuple(record[0] for record in members),
+                            tuple(record[1] for record in members),
+                            tuple(record[2] for record in members),
+                            tuple(record[3] for record in members),
+                            tuple(lp),
+                            tuple(rp),
+                            rows,
+                            cols,
+                            reduction,
+                            tuple(shape),
+                            tuple(order),
+                        )
+                    )
+                    batch_count += 1
+                    batched_ops += len(members)
+                else:
+                    stage.extend(
+                        _WaveSingle(step, left, right, out)
+                        for step, left, right, out, *_ in members
+                    )
+            stages.append(tuple(stage))
+
+        live_mid.clear()
+        live_total = 0
+        wave_peak = base_elements
+        for stage in stages:
+            for op in stage:
+                if isinstance(op, _WaveSingle):
+                    out_size = sizes[op.out]
+                    wave_peak = max(wave_peak, base_elements + live_total + out_size)
+                    if op.left >= offset:
+                        live_mid.remove(op.left)
+                        live_total -= sizes[op.left]
+                    if op.right >= offset:
+                        live_mid.remove(op.right)
+                        live_total -= sizes[op.right]
+                    live_mid.add(op.out)
+                    live_total += out_size
+                    continue
+                if isinstance(op, _WaveFusedPair):
+                    out_size = sizes[op.out]
+                    wave_peak = max(wave_peak, base_elements + live_total + out_size)
+                    for node in (op.big, op.gate1, op.gate2):
+                        if node >= offset:
+                            live_mid.remove(node)
+                            live_total -= sizes[node]
+                    live_mid.add(op.out)
+                    live_total += out_size
+                    continue
+                in_size = sum(sizes[node] for node in (*op.left, *op.right))
+                out_size = sum(sizes[node] for node in op.out)
+                wave_peak = max(
+                    wave_peak, base_elements + live_total + in_size + out_size
+                )
+                for node in (*op.left, *op.right):
+                    if node >= offset:
+                        live_mid.remove(node)
+                        live_total -= sizes[node]
+                for node in op.out:
+                    live_mid.add(node)
+                    live_total += sizes[node]
+        return tuple(stages), batch_count, batched_ops, wave_peak
+
+    stages, batch_count, batched_ops, wave_peak = assemble(
+        fused_by_second, skipped_steps
+    )
+    fused_pairs = len(fused_by_second)
+    if fused_pairs:
+        with_fusion_peak = wave_peak
+        pure_stages, pure_batches, pure_ops, pure_peak = assemble({}, set())
+        if with_fusion_peak > pure_peak:
+            stages = pure_stages
+            batch_count = pure_batches
+            batched_ops = pure_ops
+            wave_peak = pure_peak
+            fused_pairs = 0
+
+    if batch_count == 0 and fused_pairs == 0:
+        return None
+
+    peak_slack = max(_WAVEFRONT_MIN_PEAK_SLACK, original_peak // 2048)
+    if wave_peak > original_peak + peak_slack:
+        return None
+    return _WavefrontPlan(
+        stages,
+        original_peak,
+        wave_peak,
+        batch_count,
+        batched_ops,
+        fused_pairs,
+    )
+
+
+@dataclass(frozen=True)
 class Schedule:
     """Pair positions index the live operands before removal and append."""
 
@@ -442,6 +869,7 @@ class Schedule:
     unsliced_peak: int = 0
     work: SliceWork | None = None
     output_layouts: tuple[_OutputLayout | None, ...] = ()
+    wavefront: _WavefrontPlan | None = None
 
     @property
     def pair_calls(self) -> int:
@@ -476,6 +904,15 @@ class Schedule:
 
     def _replay(self, operands: tuple[torch.Tensor, ...]) -> torch.Tensor:
         if not self.cuts:
+            if (
+                self.wavefront is not None
+                and operands[0].is_cuda
+                and not any(
+                    tensor.requires_grad or tensor.is_conj() or tensor.is_neg()
+                    for tensor in operands
+                )
+            ):
+                return self._wavefront_replay(operands)
             return self._single(operands)
         w = self.work
         assert w is not None
@@ -529,6 +966,80 @@ class Schedule:
                 del part
         assert total is not None
         return total
+
+    def _wavefront_replay(self, operands: tuple[torch.Tensor, ...]) -> torch.Tensor:
+        plan = self.wavefront
+        assert plan is not None
+        from .gate_pair_kernel import launch_fused_disjoint_pair
+        from .wavefront_batch_kernel import launch_batched_narrow_product
+
+        values = dict(enumerate(operands))
+        for stage in plan.stages:
+            for op in stage:
+                if isinstance(op, _WaveSingle):
+                    values[op.out] = _pair(
+                        values.pop(op.left),
+                        values.pop(op.right),
+                        self.layouts[op.step],
+                        self.output_layouts[op.step] if self.output_layouts else None,
+                    )
+                    continue
+                if isinstance(op, _WaveFusedPair):
+                    big = values[op.big]
+                    gate1 = values[op.gate1]
+                    gate2 = values[op.gate2]
+                    out = canonical_output_view(
+                        self.layouts[op.second_step],
+                        big.dtype,
+                        big.device,
+                    )
+                    style = "n2packed" if op.packed_n2 else "fma"
+                    arithmetic = "f64" if big.dtype == torch.complex128 else "u64"
+                    launch_fused_disjoint_pair(
+                        big,
+                        gate1,
+                        gate2,
+                        out,
+                        op.plan,
+                        block=op.tile,
+                        num_warps=op.warps,
+                        variant=f"n1x{op.group}_{style}_{arithmetic}",
+                    )
+                    values.pop(op.big)
+                    values.pop(op.gate1)
+                    values.pop(op.gate2)
+                    values[op.out] = out
+                    continue
+                left_stack = torch.stack(
+                    [values[node].permute(op.left_permutation) for node in op.left]
+                ).contiguous()
+                right_stack = torch.stack(
+                    [values[node].permute(op.right_permutation) for node in op.right]
+                ).contiguous()
+                batch_out = torch.empty(
+                    (len(op.out), op.rows, op.cols),
+                    dtype=left_stack.dtype,
+                    device=left_stack.device,
+                )
+                launch_batched_narrow_product(
+                    torch.view_as_real(left_stack),
+                    torch.view_as_real(right_stack),
+                    torch.view_as_real(batch_out),
+                    len(op.out),
+                    op.rows,
+                    op.cols,
+                    op.reduction,
+                )
+                del left_stack, right_stack
+                for node in op.left:
+                    values.pop(node)
+                for node in op.right:
+                    values.pop(node)
+                for index, node in enumerate(op.out):
+                    values[node] = batch_out[index].reshape(op.shape).permute(op.order)
+                del batch_out
+        final = len(operands) + len(self.path) - 1
+        return values[final].permute(self.order)
 
     def _single(self, operands: tuple[torch.Tensor, ...]) -> torch.Tensor:
         live = list(operands)
@@ -737,27 +1248,14 @@ def _binary_path_scan(masks: list[int]) -> Path:
     return tuple(path)
 
 
-def prepare(
+def _lower_path(
     plan: TensorNetworkContractionPlan,
-    path: Path | None = None,
+    path: Path,
+    strategy: str,
     *,
     memory_limit: int | None = None,
 ) -> Schedule:
-    """Lower all pairs once, including output permutations, without launching kernels."""
-    if not plan.nodes:
-        raise CapabilityError("Triton TN requires at least one operand")
-    strategy = "explicit"
-    if path is None:
-        prewarmed = prewarm_binary_search_from_plan(plan)
-        path = _greedy_path(plan)
-        finish_binary_search_prewarm(plan, path, prewarmed)
-        path, strategy = select_tail(plan, path)
-        path, refined = refine_binary_path(plan, path)
-        if refined:
-            strategy += "_rotated"
-        path, searched = search_binary_path(plan, path)
-        if searched:
-            strategy += "_searched"
+    """Lower one fixed path, including output permutations, without launches."""
     steps = _pair_steps_from_dynamic_path(plan.nodes, plan.output_labels, path)
     shapes = tuple(tuple(node.tensor.shape) for node in plan.nodes)
     peak = max((step.intermediate_size for step in steps), default=prod(shapes[0]))
@@ -875,6 +1373,19 @@ def prepare(
         if cuts
         else _outer_output_layouts(tuple(layouts), path, len(shapes))
     )
+    step_meta = None if cuts else collect_step_meta(plan, tuple(layouts), path, steps)
+    wavefront = (
+        None
+        if cuts
+        else _build_wavefront_plan(
+            path,
+            tuple(layouts),
+            shapes,
+            output_layouts,
+            step_meta,
+            plan.nodes[0].tensor.dtype,
+        )
+    )
     return Schedule(
         path,
         tuple(layouts),
@@ -888,7 +1399,204 @@ def prepare(
         peak,
         work,
         output_layouts,
+        wavefront,
     )
+
+
+def _fusion_order_is_better(
+    plan: TensorNetworkContractionPlan,
+    baseline: Schedule,
+    candidate: Schedule,
+) -> bool:
+    """Accept a reorder only under exact execution and memory guardrails."""
+    if candidate.cuts or candidate.wavefront is None:
+        return False
+    baseline_wavefront = baseline.wavefront
+    baseline_fused = 0 if baseline_wavefront is None else baseline_wavefront.fused_pairs
+    baseline_batched = (
+        0 if baseline_wavefront is None else baseline_wavefront.batched_ops
+    )
+    candidate_wavefront = candidate.wavefront
+    if candidate_wavefront.fused_pairs <= baseline_fused:
+        return False
+    if candidate_wavefront.batched_ops < baseline_batched:
+        return False
+    if candidate.estimated_cost > baseline.estimated_cost:
+        return False
+    if candidate.peak_elements > baseline.peak_elements:
+        return False
+    masks = _binary_masks(plan)
+    if masks is not None:
+        original_cost = _path_cost(masks, baseline.path)
+        candidate_cost = _path_cost(masks, candidate.path)
+        if any(
+            after > before
+            for before, after in zip(original_cost, candidate_cost, strict=True)
+        ):
+            return False
+    baseline_live = _live_peak_elements(
+        baseline.path, baseline.layouts, baseline.shapes
+    )
+    candidate_live = _live_peak_elements(
+        candidate.path, candidate.layouts, candidate.shapes
+    )
+    # A reordered tree can keep every intermediate and the total below one
+    # extra 4 KiB cache line of temporary storage while enabling many more
+    # fusions. Larger live-memory growth is rejected outright.
+    return candidate_live <= baseline_live + _FUSION_ORDER_LIVE_PEAK_SLACK
+
+
+def _fusion_tree_is_admissible(
+    plan: TensorNetworkContractionPlan,
+    baseline: Schedule,
+    candidate: Schedule,
+) -> bool:
+    """Guard alternative contraction trees without requiring equal scalar cost."""
+    if candidate.cuts or candidate.wavefront is None:
+        return False
+    if candidate.peak_elements > baseline.peak_elements:
+        return False
+    masks = _binary_masks(plan)
+    if masks is not None and not fusion_tree_within_budget(
+        _path_cost(masks, candidate.path),
+        _path_cost(masks, baseline.path),
+    ):
+        return False
+    baseline_live = _live_peak_elements(
+        baseline.path, baseline.layouts, baseline.shapes
+    )
+    candidate_live = _live_peak_elements(
+        candidate.path, candidate.layouts, candidate.shapes
+    )
+    return candidate_live <= baseline_live + _FUSION_ORDER_LIVE_PEAK_SLACK
+
+
+def _fusion_schedule_gain(schedule: Schedule) -> int:
+    """Estimate kernel-launch savings from exact fused-pair configurations."""
+    wavefront = schedule.wavefront
+    if wavefront is None:
+        return 0
+    return sum(
+        fusion_configuration_gain(operation.group, operation.packed_n2)
+        for stage in wavefront.stages
+        for operation in stage
+        if isinstance(operation, _WaveFusedPair)
+    )
+
+
+def _fusion_schedule_key(schedule: Schedule) -> tuple[int, int, int, int, int]:
+    """Rank exact schedules by measured fusion gain, then lower overhead."""
+    wavefront = schedule.wavefront
+    fused = 0 if wavefront is None else wavefront.fused_pairs
+    batched = 0 if wavefront is None else wavefront.batched_ops
+    live = _live_peak_elements(schedule.path, schedule.layouts, schedule.shapes)
+    return (
+        _fusion_schedule_gain(schedule),
+        fused,
+        batched,
+        -live,
+        -schedule.estimated_cost,
+    )
+
+
+def prepare(
+    plan: TensorNetworkContractionPlan,
+    path: Path | None = None,
+    *,
+    memory_limit: int | None = None,
+) -> Schedule:
+    """Lower all pairs once, including output permutations, without launching kernels."""
+    if not plan.nodes:
+        raise CapabilityError("Triton TN requires at least one operand")
+    if path is not None:
+        return _lower_path(plan, path, "explicit", memory_limit=memory_limit)
+
+    prewarmed = prewarm_binary_search_from_plan(plan)
+    path = _greedy_path(plan)
+    finish_binary_search_prewarm(plan, path, prewarmed)
+    path, strategy = select_tail(plan, path)
+    path, refined = refine_binary_path(plan, path)
+    if refined:
+        strategy += "_rotated"
+    search_incumbent = path
+    path, searched = search_binary_path(plan, path)
+    if searched:
+        strategy += "_searched"
+    baseline = _lower_path(plan, path, strategy, memory_limit=memory_limit)
+    if (
+        baseline.cuts
+        or len(baseline.path) < 2
+        or baseline.peak_elements < _GATE_PAIR_MIN_ELEMENTS
+    ):
+        return baseline
+
+    best = baseline
+    best_key = _fusion_schedule_key(baseline)
+    tree_paths = [baseline.path]
+    tree_paths.extend(
+        candidate_path
+        for candidate_path in search_fusion_candidates(plan, search_incumbent)
+        if candidate_path != baseline.path
+    )
+    seen_trees = {baseline.path}
+    for tree_index, tree_path in enumerate(tree_paths):
+        if tree_path == baseline.path:
+            tree_schedule = baseline
+            tree_strategy = strategy
+        else:
+            if tree_path in seen_trees:
+                continue
+            seen_trees.add(tree_path)
+            tree_strategy = f"{strategy}_fusion_tree_{tree_index}"
+            try:
+                tree_schedule = _lower_path(
+                    plan,
+                    tree_path,
+                    tree_strategy,
+                    memory_limit=memory_limit,
+                )
+            except CapabilityError:
+                continue
+            if not _fusion_tree_is_admissible(plan, baseline, tree_schedule):
+                continue
+            tree_key = _fusion_schedule_key(tree_schedule)
+            if tree_key > best_key:
+                best = tree_schedule
+                best_key = tree_key
+
+        tree_steps = _pair_steps_from_dynamic_path(
+            plan.nodes,
+            plan.output_labels,
+            tree_schedule.path,
+        )
+        tree_metas = collect_step_meta(
+            plan,
+            tree_schedule.layouts,
+            tree_schedule.path,
+            tree_steps,
+        )
+        for candidate_path in fusion_order_candidates(
+            plan,
+            tree_schedule.path,
+            tree_schedule,
+            tree_metas,
+        ):
+            try:
+                candidate = _lower_path(
+                    plan,
+                    candidate_path,
+                    f"{tree_strategy}_fusion_ordered",
+                    memory_limit=memory_limit,
+                )
+            except CapabilityError:
+                continue
+            if not _fusion_order_is_better(plan, tree_schedule, candidate):
+                continue
+            candidate_key = _fusion_schedule_key(candidate)
+            if candidate_key > best_key:
+                best = candidate
+                best_key = candidate_key
+    return best
 
 
 def refresh_inputs(
