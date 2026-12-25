@@ -187,16 +187,15 @@ def test_explicit_dual_tensors_track_parameters_and_initial_states(
     state = torch.randn(2, 8, dtype=dtype, device=device)
     state = state / state.norm(dim=-1, keepdim=True)
     state_tangent = torch.randn_like(state)
-    state_tangent = state_tangent - (
-        state_tangent.conj() * state
-    ).real.sum(dim=-1, keepdim=True) * state
+    state_tangent = (
+        state_tangent
+        - (state_tangent.conj() * state).real.sum(dim=-1, keepdim=True) * state
+    )
     state_tangent = state_tangent / state_tangent.norm(dim=-1, keepdim=True)
     parameters = torch.tensor(PARAMETERS, dtype=parameter_dtype, device=device)
     parameter_tangent = torch.tensor(TANGENTS, dtype=parameter_dtype, device=device)
 
-    def program(
-        initial_state: torch.Tensor, values: torch.Tensor
-    ) -> torch.Tensor:
+    def program(initial_state: torch.Tensor, values: torch.Tensor) -> torch.Tensor:
         return _real_state(
             fq.Circuit(
                 3,
@@ -220,9 +219,7 @@ def test_explicit_dual_tensors_track_parameters_and_initial_states(
         (state_tangent, parameter_tangent),
     )
     with torch.autograd.forward_ad.dual_level():
-        dual_state = torch.autograd.forward_ad.make_dual(
-            state, state_tangent
-        )
+        dual_state = torch.autograd.forward_ad.make_dual(state, state_tangent)
         dual_parameters = torch.autograd.forward_ad.make_dual(
             parameters, parameter_tangent
         )
@@ -248,9 +245,7 @@ def test_explicit_dual_tensors_track_parameters_and_initial_states(
 
 
 @pytest.mark.gpu
-@pytest.mark.skipif(
-    not torch.cuda.is_available(), reason="requires a CUDA device"
-)
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires a CUDA device")
 def test_cuda_triton_forward_ad_selects_native_gate_paths(monkeypatch) -> None:
     from flagquantum.simulation.kernels.triton.statevector import gates
 
@@ -274,18 +269,12 @@ def test_cuda_triton_forward_ad_selects_native_gate_paths(monkeypatch) -> None:
         matrix_calls += 1
         return original_matrix_launch(*args, **kwargs)
 
-    monkeypatch.setattr(
-        gates, "_launch_single_qubit_matrix", count_matrix_launch
-    )
+    monkeypatch.setattr(gates, "_launch_single_qubit_matrix", count_matrix_launch)
 
     def matrix_program(value: torch.Tensor) -> torch.Tensor:
-        return gates.single_qubit_matrix(
-            value, matrix, qubit=2, n_qubits=5
-        )
+        return gates.single_qubit_matrix(value, matrix, qubit=2, n_qubits=5)
 
-    _, matrix_tangent = torch.func.jvp(
-        matrix_program, (state,), (tangent,)
-    )
+    _, matrix_tangent = torch.func.jvp(matrix_program, (state,), (tangent,))
     torch.testing.assert_close(
         matrix_tangent,
         original_matrix_launch(tangent, matrix, 2, 5),
@@ -312,20 +301,14 @@ def test_cuda_triton_forward_ad_selects_native_gate_paths(monkeypatch) -> None:
 
     with torch.autograd.forward_ad.dual_level():
         dual_state = torch.autograd.forward_ad.make_dual(state, tangent)
-        dual_matrix = torch.autograd.forward_ad.make_dual(
-            matrix, matrix_direction
-        )
+        dual_matrix = torch.autograd.forward_ad.make_dual(matrix, matrix_direction)
         _, explicit = torch.autograd.forward_ad.unpack_dual(
-            gates.single_qubit_matrix(
-                dual_state, dual_matrix, qubit=2, n_qubits=5
-            )
+            gates.single_qubit_matrix(dual_state, dual_matrix, qubit=2, n_qubits=5)
         )
     expected_explicit = original_matrix_launch(
         tangent, matrix, 2, 5
     ) + original_matrix_launch(state, matrix_direction, 2, 5)
-    torch.testing.assert_close(
-        explicit, expected_explicit, rtol=2e-5, atol=2e-6
-    )
+    torch.testing.assert_close(explicit, expected_explicit, rtol=2e-5, atol=2e-6)
     assert matrix_calls == 7
 
     batched_state = torch.cat((state, 0.5 * state))
@@ -395,18 +378,14 @@ def test_cuda_triton_forward_ad_selects_native_gate_paths(monkeypatch) -> None:
     assert cx_calls == 2
     torch.testing.assert_close(
         short_tangent,
-        gates._functional_cx_sequence(
-            tangent, short_controls, short_targets, 5
-        ),
+        gates._functional_cx_sequence(tangent, short_controls, short_targets, 5),
         rtol=2e-5,
         atol=2e-6,
     )
 
 
 @pytest.mark.gpu
-@pytest.mark.skipif(
-    not torch.cuda.is_available(), reason="requires a CUDA device"
-)
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires a CUDA device")
 def test_cuda_triton_forward_tangent_is_reverse_differentiable() -> None:
     from flagquantum.simulation.kernels.triton.statevector import gates
 
@@ -445,7 +424,5 @@ def test_cuda_triton_forward_tangent_is_reverse_differentiable() -> None:
         (reference_state, reference_matrix),
     )
 
-    for actual, reference in zip(
-        actual_gradients, reference_gradients, strict=True
-    ):
+    for actual, reference in zip(actual_gradients, reference_gradients, strict=True):
         torch.testing.assert_close(actual, reference, rtol=3e-5, atol=3e-6)

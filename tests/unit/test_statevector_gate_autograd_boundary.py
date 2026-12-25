@@ -120,9 +120,7 @@ def test_functorch_operand_unwrapping_rejects_nested_batch_transforms(
         return value
 
     torch.vmap(
-        lambda values, directions: torch.func.jvp(
-            capture, (values,), (directions,)
-        )
+        lambda values, directions: torch.func.jvp(capture, (values,), (directions,))
     )(state, tangent)
 
     assert operands[-1] is None
