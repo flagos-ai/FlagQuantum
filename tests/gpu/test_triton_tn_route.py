@@ -1292,7 +1292,9 @@ def test_large_outer_product_uses_physical_tile_plan(
     dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pytest.importorskip("triton")
-    from flagquantum.simulation.kernels.triton.numerics import complex_bmm
+    from flagquantum.simulation.kernels.triton.numerics import (
+        complex_bmm_outer_layout,
+    )
     from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
         _outer_layout_tile_plan,
         tn_matmul_outer_layout,
@@ -1329,7 +1331,7 @@ def test_large_outer_product_uses_physical_tile_plan(
     left = torch.randn(1, rows, 1, device="cuda", dtype=dtype)
     right = torch.randn(1, 1, cols, device="cuda", dtype=dtype)
     monkeypatch.setattr(
-        complex_bmm,
+        complex_bmm_outer_layout,
         "_narrow_outer_layout_product",
         lambda *args, **kwargs: pytest.fail("missed physical tile path"),
     )
