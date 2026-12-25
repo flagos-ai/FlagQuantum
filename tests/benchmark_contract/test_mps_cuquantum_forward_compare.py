@@ -17,6 +17,7 @@ import torch
 from benchmarks.mps_cuquantum_forward import (
     DRIVERS,
     FIDELITY_TOL,
+    MIN_CERTIFIED_ITERATIONS,
     NORM_TOL,
     REFERENCE_NORM_TOL,
     TARGET_SPEEDUP,
@@ -38,7 +39,7 @@ from benchmarks.mps_cuquantum_forward import (
 
 pytestmark = pytest.mark.benchmark_contract
 
-MANIFEST_SHA256 = "931b0a3b0029731003cdd9381253108764a1ee8538d969ea03802984ab2e46c4"
+MANIFEST_SHA256 = "252c930190060fda0325ff236f2056eb4f5ab33407f2467a38847b4e1e5d9ddf"
 
 
 def test_fixed_manifest_composition_and_thresholds() -> None:
@@ -55,7 +56,8 @@ def test_fixed_manifest_composition_and_thresholds() -> None:
     }
     assert all(case.cap == 1 << (case.wires // 2) for case in suite.cases)
     assert suite.drivers == DRIVERS == ("gesvd", "gesvdj", "gesvdp")
-    assert (suite.warmup, suite.iterations) == (2, 7)
+    assert (suite.warmup, suite.iterations) == (2, 31)
+    assert MIN_CERTIFIED_ITERATIONS == 31
     assert (FIDELITY_TOL, NORM_TOL, TARGET_SPEEDUP) == (1e-5, 1e-4, 1.5)
 
 
@@ -69,7 +71,7 @@ def test_suite_loader_rejects_protocol_tampering(tmp_path: Path) -> None:
     mutations = (
         ("looser fidelity", lambda p: p["tolerances"].update(fidelity_error=1e-4)),
         ("looser norm", lambda p: p["tolerances"].update(norm_squared_error=1e-3)),
-        ("short timing", lambda p: p["timing"].update(iterations=4)),
+        ("short timing", lambda p: p["timing"].update(iterations=30)),
         ("unrotated timing", lambda p: p["timing"].update(order="fixed")),
         (
             "different target",
@@ -245,7 +247,7 @@ def _summary_rows(speedups: list[float | None]) -> list[dict[str, Any]]:
 def test_summary_enforces_target_and_claim_boundaries() -> None:
     summary = build_summary(
         _summary_rows([2.0, 4.0]),
-        iterations=7,
+        iterations=31,
         regression=None,
     )
     assert summary["accuracy_passed"] is True
@@ -259,7 +261,7 @@ def test_summary_enforces_target_and_claim_boundaries() -> None:
 
     unfinished = build_summary(
         _summary_rows([2.0, None]),
-        iterations=7,
+        iterations=31,
         regression=None,
     )
     assert unfinished["accuracy_passed"] is False
@@ -268,7 +270,7 @@ def test_summary_enforces_target_and_claim_boundaries() -> None:
 
     target_miss = build_summary(
         _summary_rows([1.2, 1.4]),
-        iterations=7,
+        iterations=31,
         regression=None,
     )
     assert target_miss["certified_set_complete"] is True
@@ -276,7 +278,7 @@ def test_summary_enforces_target_and_claim_boundaries() -> None:
 
     short_history = build_summary(
         _summary_rows([2.0, 4.0]),
-        iterations=4,
+        iterations=30,
         regression=None,
     )
     assert short_history["certified_set_complete"] is False
@@ -322,15 +324,15 @@ def _baseline_report(flagquantum_ms: list[float]) -> dict[str, Any]:
 
 
 def test_baseline_regression_gate_accepts_within_five_percent() -> None:
-    baseline = _baseline_report([10.0] * 7)
+    baseline = _baseline_report([10.0] * 31)
     current = copy.deepcopy(baseline)
-    current["results"][0]["samples_ms"]["flagquantum"] = [10.5] * 7
+    current["results"][0]["samples_ms"]["flagquantum"] = [10.5] * 31
     regression = compare_baseline(current, baseline)
     assert regression["compatible"] is True
     assert regression["passed"] is True
     assert regression["failed_cases"] == []
 
-    current["results"][0]["samples_ms"]["flagquantum"] = [10.51] * 7
+    current["results"][0]["samples_ms"]["flagquantum"] = [10.51] * 31
     regression = compare_baseline(current, baseline)
     assert regression["passed"] is False
     assert regression["failed_cases"] == ["case-a"]
@@ -338,7 +340,7 @@ def test_baseline_regression_gate_accepts_within_five_percent() -> None:
 
 
 def test_baseline_regression_gate_rejects_incompatible_evidence() -> None:
-    baseline = _baseline_report([10.0] * 7)
+    baseline = _baseline_report([10.0] * 31)
     for key, value in (
         ("manifest_sha256", "different"),
         ("device_token", "different"),
@@ -372,7 +374,7 @@ def test_baseline_regression_gate_rejects_incompatible_evidence() -> None:
         compare_baseline(baseline, bad_accuracy)
 
     short_samples = copy.deepcopy(baseline)
-    short_samples["results"][0]["samples_ms"]["flagquantum"] = [10.0] * 4
+    short_samples["results"][0]["samples_ms"]["flagquantum"] = [10.0] * 30
     with pytest.raises(ValueError, match="Invalid certified timing"):
         compare_baseline(short_samples, baseline)
 

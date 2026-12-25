@@ -47,6 +47,7 @@ NORM_TOL = 1e-4
 REFERENCE_NORM_TOL = 1e-5
 REGRESSION_FRACTION = 0.05
 TARGET_SPEEDUP = 1.5
+MIN_CERTIFIED_ITERATIONS = 31
 DRIVERS = ("gesvd", "gesvdj", "gesvdp")
 FAMILIES = frozenset({"random", "brickwork", "qaoa", "tfim", "qft", "swap"})
 TUNED_FLAGS = {
@@ -152,7 +153,7 @@ def load_suite(path: Path = DEFAULT_MANIFEST) -> Suite:
         type(warmup) is not int
         or type(iterations) is not int
         or warmup < 1
-        or iterations < 5
+        or iterations < MIN_CERTIFIED_ITERATIONS
         or timing.get("order") != "cyclic_rotation"
         or timing.get("statistic") != "median"
     ):
@@ -634,7 +635,7 @@ def compare_baseline(
             if (
                 not row.get("timing_complete", False)
                 or not isinstance(samples, list)
-                or len(samples) < 5
+                or len(samples) < MIN_CERTIFIED_ITERATIONS
                 or not all(
                     type(value) in (int, float) and math.isfinite(value) and value > 0
                     for value in samples
@@ -771,7 +772,7 @@ def build_summary(
     ]
     complete = len(ratios) == len(results) and bool(results)
     geomean = statistics.geometric_mean(ratios) if complete else None
-    certified = complete and iterations >= 5
+    certified = complete and iterations >= MIN_CERTIFIED_ITERATIONS
     return {
         "cases_total": len(results),
         "cases_accuracy_passed": sum(
