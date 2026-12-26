@@ -155,21 +155,11 @@ def _batch_member_groups(
     """
 
     grouped: dict[tuple[tuple[int, int], tuple[int, int]], list[int]] = {}
-    for position, (left_node, right_node) in enumerate(
-        zip(left, right, strict=True)
-    ):
+    for position, (left_node, right_node) in enumerate(zip(left, right, strict=True)):
         left_producer = batch_sources.get(left_node)
         right_producer = batch_sources.get(right_node)
-        left_key = (
-            (1, id(left_producer[0]))
-            if left_producer is not None
-            else (0, 0)
-        )
-        right_key = (
-            (1, id(right_producer[0]))
-            if right_producer is not None
-            else (0, 0)
-        )
+        left_key = (1, id(left_producer[0])) if left_producer is not None else (0, 0)
+        right_key = (1, id(right_producer[0])) if right_producer is not None else (0, 0)
         grouped.setdefault((left_key, right_key), []).append(position)
     return tuple(tuple(positions) for positions in grouped.values())
 
@@ -772,9 +762,7 @@ def _build_wavefront_plan(
             selected = dict(initial)
             stages, batches, batched, peak = assemble_fusions(selected)
             rank = schedule_rank(stages)
-            remaining = [
-                step for step in fused_operations if step not in selected
-            ]
+            remaining = [step for step in fused_operations if step not in selected]
             while remaining:
                 choice = None
                 for step in remaining:
@@ -840,12 +828,9 @@ def _build_wavefront_plan(
     ) -> list[_WaveSingle | _WaveFusedPair | _WaveFusedNetwork]:
         """Replace each fusion's covered steps in exact path order."""
         fused_by_first = {
-            operation.first_step: operation
-            for operation in fusions.values()
+            operation.first_step: operation for operation in fusions.values()
         }
-        operations: list[
-            _WaveSingle | _WaveFusedPair | _WaveFusedNetwork
-        ] = []
+        operations: list[_WaveSingle | _WaveFusedPair | _WaveFusedNetwork] = []
         step = 0
         while step < len(records):
             fused = fused_by_first.get(step)
@@ -863,19 +848,19 @@ def _build_wavefront_plan(
 
     def original_order_stages() -> tuple[tuple[_WaveOp, ...], ...]:
         """Keep path order and emit each fusion before its covered steps."""
-        return tuple(
-            (operation,)
-            for operation in ordered_operations(fused_operations)
-        )
+        return tuple((operation,) for operation in ordered_operations(fused_operations))
 
     def topological_batch_stages(
         peak_budget: int,
-    ) -> tuple[
-        tuple[tuple[_WaveOp, ...], ...],
-        int,
-        int,
-        int,
-    ] | None:
+    ) -> (
+        tuple[
+            tuple[tuple[_WaveOp, ...], ...],
+            int,
+            int,
+            int,
+        ]
+        | None
+    ):
         """Batch ready contractions without reordering future dependencies.
 
         Depth barriers can move every shallow contraction ahead of deep
@@ -906,9 +891,7 @@ def _build_wavefront_plan(
             return records[operation.step][5]
 
         def operation_inputs(
-            operation: _WaveSingle
-            | _WaveFusedPair
-            | _WaveFusedNetwork,
+            operation: _WaveSingle | _WaveFusedPair | _WaveFusedNetwork,
         ) -> tuple[int, ...]:
             if isinstance(operation, _WaveSingle):
                 return operation.left, operation.right
@@ -940,9 +923,7 @@ def _build_wavefront_plan(
             first = pending[0]
             chosen: list[_WaveSingle] = []
             chosen_signature = (
-                signature(first)
-                if isinstance(first, _WaveSingle)
-                else None
+                signature(first) if isinstance(first, _WaveSingle) else None
             )
             if isinstance(first, _WaveSingle) and chosen_signature is not None:
                 chosen.append(first)
@@ -961,10 +942,7 @@ def _build_wavefront_plan(
                 for position, candidate in enumerate(pending[1:], 1):
                     if not isinstance(candidate, _WaveSingle):
                         continue
-                    if (
-                        signature(candidate) == chosen_signature
-                        and ready(candidate)
-                    ):
+                    if signature(candidate) == chosen_signature and ready(candidate):
                         cost = (
                             sizes[candidate.left]
                             + sizes[candidate.right]
@@ -973,21 +951,14 @@ def _build_wavefront_plan(
                         candidates.append((cost, position, candidate))
                 candidates.sort(key=lambda item: (item[0], item[1]))
                 for cost, _, selected in candidates:
-                    if (
-                        len(chosen) + 1
-                    ) * local_size > _WAVEFRONT_MAX_BATCH_ELEMENTS:
+                    if (len(chosen) + 1) * local_size > _WAVEFRONT_MAX_BATCH_ELEMENTS:
                         break
                     trial_input = (
-                        input_size
-                        + sizes[selected.left]
-                        + sizes[selected.right]
+                        input_size + sizes[selected.left] + sizes[selected.right]
                     )
                     trial_output = output_size + sizes[selected.out]
                     if (
-                        base_elements
-                        + live_total
-                        + trial_input
-                        + trial_output
+                        base_elements + live_total + trial_input + trial_output
                         > peak_budget
                     ):
                         continue
@@ -1027,10 +998,7 @@ def _build_wavefront_plan(
                 pending = [
                     step
                     for step in pending
-                    if not (
-                        isinstance(step, _WaveSingle)
-                        and step.step in finished
-                    )
+                    if not (isinstance(step, _WaveSingle) and step.step in finished)
                 ]
             else:
                 wave_operation = first
@@ -1042,17 +1010,10 @@ def _build_wavefront_plan(
 
             if isinstance(wave_operation, _WaveBatch):
                 input_size = sum(
-                    sizes[node]
-                    for step in chosen
-                    for node in (step.left, step.right)
+                    sizes[node] for step in chosen for node in (step.left, step.right)
                 )
                 output_size = sum(sizes[step.out] for step in chosen)
-                trial_peak = (
-                    base_elements
-                    + live_total
-                    + input_size
-                    + output_size
-                )
+                trial_peak = base_elements + live_total + input_size + output_size
             else:
                 output_size = sum(sizes[node] for node in produced)
                 trial_peak = base_elements + live_total + output_size
@@ -1073,9 +1034,7 @@ def _build_wavefront_plan(
         return result, batch_count, batched_ops, peak
 
     active_fusions = fused_operations
-    stages, batch_count, batched_ops, wave_peak = assemble_fusions(
-        active_fusions
-    )
+    stages, batch_count, batched_ops, wave_peak = assemble_fusions(active_fusions)
     if active_fusions:
         _, _, _, pure_peak = assemble_fusions({})
         if wave_peak > pure_peak:
@@ -1100,10 +1059,8 @@ def _build_wavefront_plan(
         if fallback_peak > peak_limit:
             return None
         topological = topological_batch_stages(peak_limit)
-        if (
-            topological is not None
-            and schedule_rank(topological[0])
-            < schedule_rank(fallback_stages)
+        if topological is not None and schedule_rank(topological[0]) < schedule_rank(
+            fallback_stages
         ):
             stages, batch_count, batched_ops, wave_peak = topological
             fused_pairs = fusion_pair_count(fused_operations)

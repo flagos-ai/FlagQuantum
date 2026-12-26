@@ -237,9 +237,7 @@ def build_fused_network_plan(
     input_outer: list[tuple[int, int]] = []
     output_outer: list[tuple[int, int]] = []
     for physical_stride in sorted(
-        1 << bit
-        for bit in range(state_bits)
-        if (1 << bit) not in initial_physical_set
+        1 << bit for bit in range(state_bits) if (1 << bit) not in initial_physical_set
     ):
         producer_outer_bit = _stride_coordinate(p_io, physical_stride)
         mid_stride = _coordinate_stride(p_oo, producer_outer_bit)
@@ -265,9 +263,7 @@ def build_fused_network_plan(
         input_state=tuple(
             (slot, stride) for slot, stride in enumerate(initial_physical)
         ),
-        output_state=tuple(
-            (slot, stride) for slot, (_, stride) in enumerate(active)
-        ),
+        output_state=tuple((slot, stride) for slot, (_, stride) in enumerate(active)),
         input_outer=tuple(input_outer),
         output_outer=tuple(output_outer),
         patches=1 << len(input_outer),

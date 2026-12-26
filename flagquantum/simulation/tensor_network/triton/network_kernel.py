@@ -43,18 +43,10 @@ def _gate_quad(
 ]:
     pair_axis = tl.arange(0, 2)
     base = _static_bit_offset(n, gate_n)
-    g0 = tl.load(
-        gate + 2 * (_static_bit_offset(0, gate_c) + base) + pair_axis
-    )
-    g1 = tl.load(
-        gate + 2 * (_static_bit_offset(1, gate_c) + base) + pair_axis
-    )
-    g2 = tl.load(
-        gate + 2 * (_static_bit_offset(2, gate_c) + base) + pair_axis
-    )
-    g3 = tl.load(
-        gate + 2 * (_static_bit_offset(3, gate_c) + base) + pair_axis
-    )
+    g0 = tl.load(gate + 2 * (_static_bit_offset(0, gate_c) + base) + pair_axis)
+    g1 = tl.load(gate + 2 * (_static_bit_offset(1, gate_c) + base) + pair_axis)
+    g2 = tl.load(gate + 2 * (_static_bit_offset(2, gate_c) + base) + pair_axis)
+    g3 = tl.load(gate + 2 * (_static_bit_offset(3, gate_c) + base) + pair_axis)
     g0r, g0i = tl.split(g0)
     g1r, g1i = tl.split(g1)
     g2r, g2i = tl.split(g2)
@@ -300,21 +292,13 @@ def _apply_tensor_gate(
     i2, i3 = tl.split(odd_p1)
 
     g = _gate_quad(gate, gate_c, gate_n, 0)
-    b0r, b0i = _reduce_selected(
-        r0, i0, r1, i1, r2, i2, r3, i3, g, accumulated
-    )
+    b0r, b0i = _reduce_selected(r0, i0, r1, i1, r2, i2, r3, i3, g, accumulated)
     g = _gate_quad(gate, gate_c, gate_n, 1)
-    b1r, b1i = _reduce_selected(
-        r0, i0, r1, i1, r2, i2, r3, i3, g, accumulated
-    )
+    b1r, b1i = _reduce_selected(r0, i0, r1, i1, r2, i2, r3, i3, g, accumulated)
     g = _gate_quad(gate, gate_c, gate_n, 2)
-    b2r, b2i = _reduce_selected(
-        r0, i0, r1, i1, r2, i2, r3, i3, g, accumulated
-    )
+    b2r, b2i = _reduce_selected(r0, i0, r1, i1, r2, i2, r3, i3, g, accumulated)
     g = _gate_quad(gate, gate_c, gate_n, 3)
-    b3r, b3i = _reduce_selected(
-        r0, i0, r1, i1, r2, i2, r3, i3, g, accumulated
-    )
+    b3r, b3i = _reduce_selected(r0, i0, r1, i1, r2, i2, r3, i3, g, accumulated)
 
     state_r = tl.join(tl.join(b0r, b1r), tl.join(b2r, b3r))
     state_i = tl.join(tl.join(b0i, b1i), tl.join(b2i, b3i))
@@ -373,9 +357,7 @@ def _fused_network_f64(
     input_state_offset = _mapped_offset(output_indices, input_state)
     input_offset = input_state_offset[:, None] + input_outer_offset[None, :]
     input_pair = tl.load(
-        big
-        + (2 * input_offset)[:, :, None]
-        + pair_axis[None, None, :],
+        big + (2 * input_offset)[:, :, None] + pair_axis[None, None, :],
         valid[None, :, None],
         0.0,
     )
@@ -446,9 +428,7 @@ def _fused_network_f64(
     output_state_offset = _mapped_offset(output_indices, output_state)
     output_offset = output_state_offset[:, None] + output_outer_offset[None, :]
     tl.store(
-        out
-        + (2 * output_offset)[:, :, None]
-        + pair_axis[None, None, :],
+        out + (2 * output_offset)[:, :, None] + pair_axis[None, None, :],
         tl.join(state_r, state_i),
         valid[None, :, None],
     )

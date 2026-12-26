@@ -398,25 +398,16 @@ class Schedule:
                             right_direct,
                         )
                     )
-                    if (
-                        len(member_groups) > 1
-                        and not _is_current_stream_capturing(
-                            left_direct.tensor.device
-                        )
+                    if len(member_groups) > 1 and not _is_current_stream_capturing(
+                        left_direct.tensor.device
                     ):
                         # Graph capture cannot create new row-index tables.
                         # Seed the allocation-local tables while the original
                         # whole-batch address-table path is still available.
                         for positions in member_groups:
-                            left_nodes = tuple(
-                                op.left[index] for index in positions
-                            )
-                            right_nodes = tuple(
-                                op.right[index] for index in positions
-                            )
-                            if all(
-                                node in batch_sources for node in left_nodes
-                            ):
+                            left_nodes = tuple(op.left[index] for index in positions)
+                            right_nodes = tuple(op.right[index] for index in positions)
+                            if all(node in batch_sources for node in left_nodes):
                                 _direct_batch_source(
                                     plan,
                                     values,
@@ -425,10 +416,7 @@ class Schedule:
                                     op.left_permutation,
                                     op.rows * op.reduction,
                                 )
-                            if all(
-                                node in batch_sources
-                                for node in right_nodes
-                            ):
+                            if all(node in batch_sources for node in right_nodes):
                                 _direct_batch_source(
                                     plan,
                                     values,
@@ -440,9 +428,7 @@ class Schedule:
                 else:
                     for positions in member_groups:
                         left_nodes = tuple(op.left[index] for index in positions)
-                        right_nodes = tuple(
-                            op.right[index] for index in positions
-                        )
+                        right_nodes = tuple(op.right[index] for index in positions)
                         runs.append(
                             (
                                 positions,
@@ -470,9 +456,7 @@ class Schedule:
                         if left_direct is not None
                         else torch.stack(
                             [
-                                values[op.left[index]].permute(
-                                    op.left_permutation
-                                )
+                                values[op.left[index]].permute(op.left_permutation)
                                 for index in positions
                             ]
                         ).contiguous()
@@ -482,9 +466,7 @@ class Schedule:
                         if right_direct is not None
                         else torch.stack(
                             [
-                                values[op.right[index]].permute(
-                                    op.right_permutation
-                                )
+                                values[op.right[index]].permute(op.right_permutation)
                                 for index in positions
                             ]
                         ).contiguous()
@@ -539,17 +521,13 @@ class Schedule:
                             right_layout,
                             left_direct is not None,
                             right_direct is not None,
-                            left_direct is not None
-                            and left_direct.address_table,
-                            right_direct is not None
-                            and right_direct.address_table,
+                            left_direct is not None and left_direct.address_table,
+                            right_direct is not None and right_direct.address_table,
                         )
                     for local_index, position in enumerate(positions):
                         node = op.out[position]
                         values[node] = (
-                            batch_out[local_index]
-                            .reshape(op.shape)
-                            .permute(op.order)
+                            batch_out[local_index].reshape(op.shape).permute(op.order)
                         )
                         batch_sources[node] = (batch_out, local_index)
                     del left, right, batch_out, left_direct, right_direct
@@ -1034,9 +1012,7 @@ def _estimated_schedule_work(schedule: Schedule) -> int:
 
     wavefront = schedule.wavefront
     if wavefront is None:
-        return sum(
-            _generic_contraction_work(layout) for layout in schedule.layouts
-        )
+        return sum(_generic_contraction_work(layout) for layout in schedule.layouts)
 
     work = 0
     for stage in wavefront.stages:
@@ -1047,13 +1023,8 @@ def _estimated_schedule_work(schedule: Schedule) -> int:
                 continue
             if isinstance(operation, _WaveBatch):
                 layout = schedule.layouts[operation.steps[0]]
-                traffic = len(operation.steps) * (
-                    _generic_contraction_traffic(layout)
-                )
-                work += (
-                    _FP64_SINGLE_TRAFFIC_WORK * traffic
-                    + _FP64_KERNEL_LAUNCH_WORK
-                )
+                traffic = len(operation.steps) * (_generic_contraction_traffic(layout))
+                work += _FP64_SINGLE_TRAFFIC_WORK * traffic + _FP64_KERNEL_LAUNCH_WORK
                 continue
             if isinstance(operation, _WaveFusedPair):
                 cost = (

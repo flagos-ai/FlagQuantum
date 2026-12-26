@@ -619,11 +619,7 @@ def test_wavefront_batches_ready_path_operations_within_peak() -> None:
     assert plan.peak_elements <= plan.original_peak_elements
     assert plan.batch_count == 2
     assert plan.batched_ops == 24
-    operations = [
-        operation
-        for stage in plan.stages
-        for operation in stage
-    ]
+    operations = [operation for stage in plan.stages for operation in stage]
     batch = next(
         operation
         for operation in operations
@@ -730,9 +726,7 @@ def test_wavefront_keeps_a_memory_safe_subset_of_fusions(
             if isinstance(operation, tn_wavefront._WaveSingle):
                 covered.append(operation.step)
             elif isinstance(operation, tn_wavefront._WaveFusedPair):
-                covered.extend(
-                    (operation.first_step, operation.second_step)
-                )
+                covered.extend((operation.first_step, operation.second_step))
             else:
                 pytest.fail(f"unexpected operation {operation!r}")
     assert sorted(covered) == list(range(len(path)))

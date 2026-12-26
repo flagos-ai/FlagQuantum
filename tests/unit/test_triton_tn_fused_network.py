@@ -87,12 +87,10 @@ def _synthetic_fused_network_inputs():
     gate3_labels = (30, 31, 40, 41)
     gate4_labels = (32, 33, 42, 43)
     middle2_labels = tuple(
-        40 if label == 30 else 41 if label == 31 else label
-        for label in pair_labels
+        40 if label == 30 else 41 if label == 31 else label for label in pair_labels
     )
     final_labels = tuple(
-        42 if label == 32 else 43 if label == 33 else label
-        for label in middle2_labels
+        42 if label == 32 else 43 if label == 33 else label for label in middle2_labels
     )
     gate3_shape = (2,) * len(gate3_labels)
     gate4_shape = (2,) * len(gate4_labels)
@@ -187,9 +185,7 @@ def test_wavefront_replaces_two_fp64_pairs_with_one_network() -> None:
     )
 
     assert fp64 is not None
-    fp64_operations = [
-        operation for stage in fp64.stages for operation in stage
-    ]
+    fp64_operations = [operation for stage in fp64.stages for operation in stage]
     assert fp64.fused_pairs == 2
     assert fp64.fused_networks == 1
     assert len(fp64_operations) == 1
@@ -197,14 +193,11 @@ def test_wavefront_replaces_two_fp64_pairs_with_one_network() -> None:
     assert fp64.peak_elements <= fp64.original_peak_elements
 
     assert fp32 is not None
-    fp32_operations = [
-        operation for stage in fp32.stages for operation in stage
-    ]
+    fp32_operations = [operation for stage in fp32.stages for operation in stage]
     assert fp32.fused_pairs == 2
     assert fp32.fused_networks == 0
     assert all(
-        isinstance(operation, tn._WaveFusedPair)
-        for operation in fp32_operations
+        isinstance(operation, tn._WaveFusedPair) for operation in fp32_operations
     )
     fp32_schedule = tn.Schedule(
         path,
@@ -306,6 +299,4 @@ def test_batch_member_groups_keep_shared_producers_together() -> None:
     groups = tn._batch_member_groups(batch_sources, left, right_nodes)
 
     assert groups == ((0, 2), (1, 4), (3,))
-    assert sorted(position for group in groups for position in group) == list(
-        range(5)
-    )
+    assert sorted(position for group in groups for position in group) == list(range(5))
