@@ -12,6 +12,7 @@ from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 from .local import run_local_mps
 from .models import MPSAdaptiveRunResult, MPSConfig, TruncatedGradient
 from .noisy import run_local_noisy_mps_trajectory
+from .qr_validation import _run_with_native_qr_retry
 from .state import MPSState
 from .training_policy import mps_svd_driver
 
@@ -62,53 +63,49 @@ def run_mps(
             f"got {truncated_gradient!r}"
         )
 
+    dense_state: torch.Tensor | None = None
+    zero_device: torch.device | str = device
+    zero_bsz = bsz
+    zero_dtype = dtype
     if hasattr(circuit_or_ir, "to_ir"):
         ir = ensure_circuit_ir(circuit_or_ir)
         if getattr(circuit_or_ir, "_inputs", None) is not None:
-            state = circuit_or_ir.initial_state()
-            mps = MPSState.from_statevector(
-                state,
-                ir.n_wires,
-                config=_config(
-                    device=state.device,
-                    max_bond=max_bond,
-                    cutoff=cutoff,
-                    dense_observable_qubits=dense_observable_qubits,
-                    truncated_gradient=truncated_gradient,
-                ),
-            )
+            dense_state = circuit_or_ir.initial_state()
         else:
-            circuit_device = getattr(circuit_or_ir, "device", device)
-            mps = MPSState.zero(
-                ir.n_wires,
-                bsz=getattr(circuit_or_ir, "bsz", bsz),
-                device=circuit_device,
-                dtype=getattr(circuit_or_ir, "dtype", dtype),
-                config=_config(
-                    device=circuit_device,
-                    max_bond=max_bond,
-                    cutoff=cutoff,
-                    dense_observable_qubits=dense_observable_qubits,
-                    truncated_gradient=truncated_gradient,
-                ),
-            )
+            zero_device = getattr(circuit_or_ir, "device", device)
+            zero_bsz = getattr(circuit_or_ir, "bsz", bsz)
+            zero_dtype = getattr(circuit_or_ir, "dtype", dtype)
     elif isinstance(circuit_or_ir, CircuitIR):
         ir = ensure_circuit_ir(circuit_or_ir)
-        mps = MPSState.zero(
+    else:
+        raise TypeError("run_mps expects a Circuit or CircuitIR.")
+
+    def initial_mps() -> MPSState:
+        if dense_state is not None:
+            return MPSState.from_statevector(
+                dense_state,
+                ir.n_wires,
+                config=_config(
+                    device=dense_state.device,
+                    max_bond=max_bond,
+                    cutoff=cutoff,
+                    dense_observable_qubits=dense_observable_qubits,
+                    truncated_gradient=truncated_gradient,
+                ),
+            )
+        return MPSState.zero(
             ir.n_wires,
-            bsz=bsz,
-            device=device,
-            dtype=dtype,
+            bsz=zero_bsz,
+            device=zero_device,
+            dtype=zero_dtype,
             config=_config(
-                device=device,
+                device=zero_device,
                 max_bond=max_bond,
                 cutoff=cutoff,
                 dense_observable_qubits=dense_observable_qubits,
                 truncated_gradient=truncated_gradient,
             ),
         )
-    else:
-        raise TypeError("run_mps expects a Circuit or CircuitIR.")
 
     binding_source = getattr(circuit_or_ir, "_parameter_bindings", None)
     parameter_bindings = None if binding_source is None else binding_source.values()
@@ -119,13 +116,24 @@ def run_mps(
         "off",
         "no",
     }
-    return run_local_mps(
-        ir,
-        mps,
-        parameter_bindings=parameter_bindings,
-        program_cache=program_cache,
-        fuse_single_qubit=fuse_single_qubit,
-        spatial_bucket=spatial_bucket,
+    def run_forward() -> MPSState:
+        return run_local_mps(
+            ir,
+            initial_mps(),
+            parameter_bindings=parameter_bindings,
+            program_cache=program_cache,
+            fuse_single_qubit=fuse_single_qubit,
+            spatial_bucket=spatial_bucket,
+        )
+
+    return _run_with_native_qr_retry(
+        run_forward,
+        run_forward,
+        defer=(
+            not torch.is_grad_enabled()
+            and not torch.compiler.is_compiling()
+            and not torch._C._are_functorch_transforms_active()
+        ),
     )
 
 

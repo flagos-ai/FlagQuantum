@@ -7,6 +7,11 @@ from typing import TYPE_CHECKING
 import torch
 import triton.language as tl
 
+from flagquantum.simulation.mps.qr_validation import (
+    _native_qr_only,
+    _record_qr_invalid,
+)
+
 if TYPE_CHECKING:
     from .._jit import jit
 else:
@@ -119,6 +124,8 @@ def reduced_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] |
         raise ValueError(
             "MPS QR requires a nonempty forward CUDA complex64 batch up to 64x64"
         )
+    if _native_qr_only():
+        return None
     rows, cols = matrix.shape[-2:]
     rank = min(rows, cols)
     size = 1 << (max(rows, cols) - 1).bit_length()
@@ -138,8 +145,7 @@ def reduced_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] |
             size,
             num_warps=1 if size <= 16 else 4,
         )
-    failed = any(invalid.tolist()) if count <= 64 else bool(invalid.any())
-    if failed:
+    if _record_qr_invalid(invalid):
         return None
     return q, r
 

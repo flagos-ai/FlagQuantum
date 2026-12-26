@@ -7,6 +7,11 @@ from typing import TYPE_CHECKING
 import torch
 import triton.language as tl
 
+from flagquantum.simulation.mps.qr_validation import (
+    _native_qr_only,
+    _record_qr_invalid,
+)
+
 from .qr import _factor_and_store
 from .two_site import _physical_channels
 
@@ -104,6 +109,8 @@ def fused_gate_qr(
         )
     ):
         raise ValueError("Unsupported exact MPS gate QR inputs")
+    if _native_qr_only():
+        return None
     size = outer * 2
     q = left.new_empty((batch, outer, 2, size))
     r = left.new_empty((batch, size, 2, outer))
@@ -123,8 +130,9 @@ def fused_gate_qr(
             gate.ndim == 3,
             num_warps=1 if size <= 16 else 4,
         )
-    failed = any(invalid.tolist()) if batch <= 64 else bool(invalid.any())
-    return None if failed else (q, r)
+    if _record_qr_invalid(invalid):
+        return None
+    return q, r
 
 
 __all__ = ["fused_gate_qr"]

@@ -16,6 +16,7 @@ from ..kernels.dispatch import (
 )
 from ._profiling import record_function
 from .models import MPSConfig
+from .qr_validation import _native_qr_only
 from .training_policy import cuda_stream_is_capturing
 
 _QR = Callable[[torch.Tensor], tuple[torch.Tensor, torch.Tensor] | None]
@@ -58,7 +59,8 @@ def _qr_launcher() -> _QR:
 
 def _try_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] | None:
     if (
-        not matrix.is_cuda
+        _native_qr_only()
+        or not matrix.is_cuda
         or matrix.dtype != torch.complex64
         or matrix.requires_grad
         or matrix.ndim not in (3, 4)
@@ -109,7 +111,8 @@ def _try_gate_qr(
 ) -> tuple[torch.Tensor, torch.Tensor] | None:
     """Limit the fused path to small, untruncated forward contractions."""
     if (
-        not left.is_cuda
+        _native_qr_only()
+        or not left.is_cuda
         or not _opt_in_environment_flag("FQ_TRITON_MPS_GATE_QR")
         or not _opt_in_environment_flag("FQ_TRITON_MPS_TWO_SITE")
         or not _allow_pair_qr(config, n_qubits)
