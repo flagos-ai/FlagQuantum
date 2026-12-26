@@ -568,6 +568,71 @@ def test_wavefront_preserves_path_order_when_depth_schedule_exceeds_peak(
     assert operation.big == initial_count + 3
 
 
+def test_wavefront_batches_ready_path_operations_within_peak() -> None:
+    large = 1 << 20
+    initial_count = 3 + 12 * 3
+    live = list(range(initial_count))
+    path: list[tuple[int, int]] = []
+    layouts: list[tuple[object, ...]] = []
+    shapes = [(1,)] * initial_count
+
+    def layout(size: int) -> tuple[object, ...]:
+        return (
+            (0,),
+            (0,),
+            (1, size, 1),
+            (size,),
+            (0,),
+            ((), (1,), (1,), (size,)),
+        )
+
+    def append_pair(left: int, right: int, size: int) -> int:
+        left_index = live.index(left)
+        right_index = live.index(right)
+        path.append(tuple(sorted((left_index, right_index))))
+        layouts.append(layout(size))
+        for index in sorted((left_index, right_index), reverse=True):
+            live.pop(index)
+        output = initial_count + len(path) - 1
+        live.append(output)
+        return output
+
+    # Depth barriers would start all twelve shallow branches beside the large
+    # chain value. Keeping path order lets the chain release that value
+    # before each ready level of branches is collected into a batch.
+    chain = append_pair(0, 1, large)
+    append_pair(chain, 2, 1)
+    leaf = 3
+    for _ in range(12):
+        branch = append_pair(leaf, leaf + 1, 64)
+        append_pair(branch, leaf + 2, 1)
+        leaf += 3
+
+    plan = tn_wavefront._build_wavefront_plan(
+        tuple(path),
+        tuple(layouts),
+        tuple(shapes),
+        (None,) * len(path),
+    )
+
+    assert plan is not None
+    assert plan.peak_elements <= plan.original_peak_elements
+    assert plan.batch_count == 2
+    assert plan.batched_ops == 24
+    operations = [
+        operation
+        for stage in plan.stages
+        for operation in stage
+    ]
+    batch = next(
+        operation
+        for operation in operations
+        if isinstance(operation, tn_wavefront._WaveBatch)
+    )
+    assert len(batch.steps) == 12
+    assert len(operations) == len(path) - 22
+
+
 def test_wavefront_keeps_a_memory_safe_subset_of_fusions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

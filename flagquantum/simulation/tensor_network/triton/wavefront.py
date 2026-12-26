@@ -800,13 +800,17 @@ def _build_wavefront_plan(
             return from_all
         return from_empty
 
-    def original_order_stages() -> tuple[tuple[_WaveOp, ...], ...]:
-        """Keep path order and emit each fusion before its covered steps."""
+    def ordered_operations(
+        fusions: dict[int, _WaveFusedPair | _WaveFusedNetwork],
+    ) -> list[_WaveSingle | _WaveFusedPair | _WaveFusedNetwork]:
+        """Replace each fusion's covered steps in exact path order."""
         fused_by_first = {
             operation.first_step: operation
-            for operation in fused_operations.values()
+            for operation in fusions.values()
         }
-        operations: list[_WaveOp] = []
+        operations: list[
+            _WaveSingle | _WaveFusedPair | _WaveFusedNetwork
+        ] = []
         step = 0
         while step < len(records):
             fused = fused_by_first.get(step)
@@ -820,7 +824,218 @@ def _build_wavefront_plan(
                 step = fused.fourth_step + 1
             else:
                 step = fused.second_step + 1
-        return tuple((operation,) for operation in operations)
+        return operations
+
+    def original_order_stages() -> tuple[tuple[_WaveOp, ...], ...]:
+        """Keep path order and emit each fusion before its covered steps."""
+        return tuple(
+            (operation,)
+            for operation in ordered_operations(fused_operations)
+        )
+
+    def topological_batch_stages(
+        peak_budget: int,
+    ) -> tuple[
+        tuple[tuple[_WaveOp, ...], ...],
+        int,
+        int,
+        int,
+    ] | None:
+        """Batch ready contractions without reordering future dependencies.
+
+        Depth barriers can move every shallow contraction ahead of deep
+        chains, increasing live memory even though each batch is small.  Keep
+        the exact path order as the priority and only pull forward later
+        single-step contractions whose inputs are already live.
+        """
+
+        def signature(
+            operation: _WaveSingle,
+        ) -> tuple[object, ...] | None:
+            if hints[operation.step] is not None:
+                return None
+            layout = layouts[operation.step]
+            batch, rows, columns = layout[2]
+            reduction = prod(layout[5][2])
+            local_size = max(
+                rows * reduction,
+                reduction * columns,
+                rows * columns,
+            )
+            if (
+                batch != 1
+                or reduction not in _WAVEFRONT_REDUCTIONS
+                or local_size > _WAVEFRONT_MAX_LOCAL_ELEMENTS
+            ):
+                return None
+            return records[operation.step][5]
+
+        def operation_inputs(
+            operation: _WaveSingle
+            | _WaveFusedPair
+            | _WaveFusedNetwork,
+        ) -> tuple[int, ...]:
+            if isinstance(operation, _WaveSingle):
+                return operation.left, operation.right
+            if isinstance(operation, _WaveFusedPair):
+                return operation.big, operation.gate1, operation.gate2
+            return (
+                operation.big,
+                operation.gate0,
+                operation.gate1,
+                operation.gate2,
+                operation.gate3,
+            )
+
+        pending = ordered_operations(fused_operations)
+        pending_live: set[int] = set()
+        live_total = 0
+        peak = base_elements
+        stages: list[tuple[_WaveOp, ...]] = []
+        batch_count = 0
+        batched_ops = 0
+
+        def ready(operation: _WaveSingle) -> bool:
+            return all(
+                node < offset or node in pending_live
+                for node in (operation.left, operation.right)
+            )
+
+        while pending:
+            first = pending[0]
+            chosen: list[_WaveSingle] = []
+            chosen_signature = (
+                signature(first)
+                if isinstance(first, _WaveSingle)
+                else None
+            )
+            if chosen_signature is not None:
+                chosen.append(first)
+                input_size = sizes[first.left] + sizes[first.right]
+                output_size = sizes[first.out]
+                layout = layouts[first.step]
+                rows = layout[2][1]
+                columns = layout[2][2]
+                reduction = prod(layout[5][2])
+                local_size = max(
+                    rows * reduction,
+                    reduction * columns,
+                    rows * columns,
+                )
+                candidates = []
+                for position, operation in enumerate(pending[1:], 1):
+                    if not isinstance(operation, _WaveSingle):
+                        continue
+                    if (
+                        signature(operation) == chosen_signature
+                        and ready(operation)
+                    ):
+                        cost = (
+                            sizes[operation.left]
+                            + sizes[operation.right]
+                            + sizes[operation.out]
+                        )
+                        candidates.append((cost, position, operation))
+                candidates.sort(key=lambda item: (item[0], item[1]))
+                for cost, _, operation in candidates:
+                    if (
+                        len(chosen) + 1
+                    ) * local_size > _WAVEFRONT_MAX_BATCH_ELEMENTS:
+                        break
+                    trial_input = (
+                        input_size
+                        + sizes[operation.left]
+                        + sizes[operation.right]
+                    )
+                    trial_output = output_size + sizes[operation.out]
+                    if (
+                        base_elements
+                        + live_total
+                        + trial_input
+                        + trial_output
+                        > peak_budget
+                    ):
+                        continue
+                    chosen.append(operation)
+                    input_size = trial_input
+                    output_size = trial_output
+                if len(chosen) < _WAVEFRONT_BATCH_MIN:
+                    chosen.clear()
+            if chosen:
+                chosen.sort(key=lambda operation: operation.step)
+                first_single = chosen[0]
+                layout = layouts[first_single.step]
+                lp, rp, (_, rows, columns), shape, order, groups = layout
+                operation: _WaveOp = _WaveBatch(
+                    tuple(step.step for step in chosen),
+                    tuple(step.left for step in chosen),
+                    tuple(step.right for step in chosen),
+                    tuple(step.out for step in chosen),
+                    tuple(lp),
+                    tuple(rp),
+                    rows,
+                    columns,
+                    prod(groups[2]),
+                    tuple(shape),
+                    tuple(order),
+                )
+                consumed = tuple(
+                    node
+                    for step in chosen
+                    for node in (step.left, step.right)
+                    if node >= offset
+                )
+                produced = tuple(step.out for step in chosen)
+                batch_count += 1
+                batched_ops += len(chosen)
+                finished = {step.step for step in chosen}
+                pending = [
+                    step
+                    for step in pending
+                    if not (
+                        isinstance(step, _WaveSingle)
+                        and step.step in finished
+                    )
+                ]
+            else:
+                operation = first
+                consumed = tuple(
+                    node for node in operation_inputs(first) if node >= offset
+                )
+                produced = (first.out,)
+                pending = pending[1:]
+
+            if isinstance(operation, _WaveBatch):
+                input_size = sum(
+                    sizes[node]
+                    for step in chosen
+                    for node in (step.left, step.right)
+                )
+                output_size = sum(sizes[step.out] for step in chosen)
+                trial_peak = (
+                    base_elements
+                    + live_total
+                    + input_size
+                    + output_size
+                )
+            else:
+                output_size = sum(sizes[node] for node in produced)
+                trial_peak = base_elements + live_total + output_size
+            if trial_peak > peak_budget:
+                return None
+            peak = max(peak, trial_peak)
+            for node in consumed:
+                pending_live.remove(node)
+                live_total -= sizes[node]
+            for node in produced:
+                pending_live.add(node)
+                live_total += sizes[node]
+            stages.append((operation,))
+
+        result = tuple(stages)
+        if stage_peak(result) > peak_budget:
+            return None
+        return result, batch_count, batched_ops, peak
 
     active_fusions = fused_operations
     stages, batch_count, batched_ops, wave_peak = assemble_fusions(
@@ -845,21 +1060,34 @@ def _build_wavefront_plan(
     peak_slack = max(_WAVEFRONT_MIN_PEAK_SLACK, original_peak // 2048)
     peak_limit = original_peak + peak_slack
     if (batch_count == 0 and fused_pairs == 0) or wave_peak > peak_limit:
-        if not fused_operations:
-            return None
         fallback_stages = original_order_stages()
         fallback_peak = stage_peak(fallback_stages)
         if fallback_peak > peak_limit:
             return None
-        stages = fallback_stages
-        wave_peak = fallback_peak
-        batch_count = 0
-        batched_ops = 0
-        fused_pairs = fusion_pair_count(fused_operations)
-        fused_networks = sum(
-            isinstance(operation, _WaveFusedNetwork)
-            for operation in fused_operations.values()
-        )
+        topological = topological_batch_stages(peak_limit)
+        if (
+            topological is not None
+            and schedule_rank(topological[0])
+            < schedule_rank(fallback_stages)
+        ):
+            stages, batch_count, batched_ops, wave_peak = topological
+            fused_pairs = fusion_pair_count(fused_operations)
+            fused_networks = sum(
+                isinstance(operation, _WaveFusedNetwork)
+                for operation in fused_operations.values()
+            )
+        elif fused_operations:
+            stages = fallback_stages
+            wave_peak = fallback_peak
+            batch_count = 0
+            batched_ops = 0
+            fused_pairs = fusion_pair_count(fused_operations)
+            fused_networks = sum(
+                isinstance(operation, _WaveFusedNetwork)
+                for operation in fused_operations.values()
+            )
+        else:
+            return None
     return _WavefrontPlan(
         stages,
         original_peak,
