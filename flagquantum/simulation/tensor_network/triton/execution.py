@@ -57,6 +57,7 @@ from .stride_layout import (
 from .tail import select_tail
 from .tree_refine import _binary_masks, _path_cost, refine_binary_path
 from .wavefront import (
+    _DirectBatchSource,
     _FUSION_ORDER_LIVE_PEAK_SLACK,
     _build_wavefront_plan,
     _direct_batch_source,
@@ -147,6 +148,40 @@ def _batched_pair(
     b = _group_axes(right, (0, *(i + 1 for i in rp)), (lanes * batch, k, n))
     result = _multiply(a.resolve_conj().resolve_neg(), b.resolve_conj().resolve_neg())
     return result.reshape(lanes, *shape).permute(0, *(i + 1 for i in order))
+
+
+def _batch_member_groups(
+    batch_sources: dict[int, tuple[torch.Tensor, int]],
+    left: tuple[int, ...],
+    right: tuple[int, ...],
+) -> tuple[tuple[int, ...], ...]:
+    """Partition batched contractions by their producer allocations.
+
+    A batch assembled from several earlier batch outputs needs an address
+    table when represented by one direct launch.  CUDA-graph capture cannot
+    create that table because the producer addresses are dynamic.  Keeping
+    each shared producer allocation in its own subgroup instead turns the
+    addresses into compile-time row indices, which are cached before capture.
+    """
+
+    grouped: dict[tuple[tuple[int, int], tuple[int, int]], list[int]] = {}
+    for position, (left_node, right_node) in enumerate(
+        zip(left, right, strict=True)
+    ):
+        left_producer = batch_sources.get(left_node)
+        right_producer = batch_sources.get(right_node)
+        left_key = (
+            (1, id(left_producer[0]))
+            if left_producer is not None
+            else (0, 0)
+        )
+        right_key = (
+            (1, id(right_producer[0]))
+            if right_producer is not None
+            else (0, 0)
+        )
+        grouped.setdefault((left_key, right_key), []).append(position)
+    return tuple(tuple(positions) for positions in grouped.values())
 
 
 @dataclass(frozen=True)
@@ -364,87 +399,185 @@ class Schedule:
                     op.right_permutation,
                     op.reduction * op.cols,
                 )
-                left = (
-                    left_direct.tensor
-                    if left_direct is not None
-                    else torch.stack(
-                        [values[node].permute(op.left_permutation) for node in op.left]
-                    ).contiguous()
+                runs: list[
+                    tuple[
+                        tuple[int, ...],
+                        _DirectBatchSource | None,
+                        _DirectBatchSource | None,
+                    ]
+                ] = []
+                member_groups = _batch_member_groups(
+                    batch_sources,
+                    op.left,
+                    op.right,
                 )
-                right = (
-                    right_direct.tensor
-                    if right_direct is not None
-                    else torch.stack(
-                        [
-                            values[node].permute(op.right_permutation)
-                            for node in op.right
-                        ]
-                    ).contiguous()
-                )
-                batch_out = torch.empty(
-                    (len(op.out), op.rows, op.cols),
-                    dtype=left.dtype,
-                    device=left.device,
-                )
-                if left_direct is None and right_direct is None:
-                    launch_batched_narrow_product(
-                        torch.view_as_real(left),
-                        torch.view_as_real(right),
-                        torch.view_as_real(batch_out),
-                        len(op.out),
-                        op.rows,
-                        op.cols,
-                        op.reduction,
+                if left_direct is not None and right_direct is not None:
+                    runs.append(
+                        (
+                            tuple(range(len(op.out))),
+                            left_direct,
+                            right_direct,
+                        )
                     )
+                    if (
+                        len(member_groups) > 1
+                        and not torch.cuda.is_current_stream_capturing()
+                    ):
+                        # Graph capture cannot create new row-index tables.
+                        # Seed the allocation-local tables while the original
+                        # whole-batch address-table path is still available.
+                        for positions in member_groups:
+                            left_nodes = tuple(
+                                op.left[index] for index in positions
+                            )
+                            right_nodes = tuple(
+                                op.right[index] for index in positions
+                            )
+                            if all(
+                                node in batch_sources for node in left_nodes
+                            ):
+                                _direct_batch_source(
+                                    plan,
+                                    values,
+                                    batch_sources,
+                                    left_nodes,
+                                    op.left_permutation,
+                                    op.rows * op.reduction,
+                                )
+                            if all(
+                                node in batch_sources
+                                for node in right_nodes
+                            ):
+                                _direct_batch_source(
+                                    plan,
+                                    values,
+                                    batch_sources,
+                                    right_nodes,
+                                    op.right_permutation,
+                                    op.reduction * op.cols,
+                                )
                 else:
-                    if left_direct is None:
-                        assert right_direct is not None
-                        left_indices = right_direct.indices
-                        left_batch_stride = 0
-                        left_layout = right_direct.layout
-                    else:
-                        left_indices = left_direct.indices
-                        left_batch_stride = left_direct.batch_stride
-                        left_layout = left_direct.layout
-                    if right_direct is None:
-                        assert left_direct is not None
-                        right_indices = left_direct.indices
-                        right_batch_stride = 0
-                        right_layout = left_direct.layout
-                    else:
-                        right_indices = right_direct.indices
-                        right_batch_stride = right_direct.batch_stride
-                        right_layout = right_direct.layout
-                    launch_batched_narrow_direct_product(
-                        left,
-                        right,
-                        batch_out,
-                        left_indices,
-                        right_indices,
-                        len(op.out),
-                        op.rows,
-                        op.cols,
-                        op.reduction,
-                        left_batch_stride,
-                        right_batch_stride,
-                        left_layout,
-                        right_layout,
-                        left_direct is not None,
-                        right_direct is not None,
-                        left_direct is not None and left_direct.address_table,
-                        right_direct is not None and right_direct.address_table,
+                    for positions in member_groups:
+                        left_nodes = tuple(op.left[index] for index in positions)
+                        right_nodes = tuple(
+                            op.right[index] for index in positions
+                        )
+                        runs.append(
+                            (
+                                positions,
+                                _direct_batch_source(
+                                    plan,
+                                    values,
+                                    batch_sources,
+                                    left_nodes,
+                                    op.left_permutation,
+                                    op.rows * op.reduction,
+                                ),
+                                _direct_batch_source(
+                                    plan,
+                                    values,
+                                    batch_sources,
+                                    right_nodes,
+                                    op.right_permutation,
+                                    op.reduction * op.cols,
+                                ),
+                            )
+                        )
+                for positions, left_direct, right_direct in runs:
+                    left = (
+                        left_direct.tensor
+                        if left_direct is not None
+                        else torch.stack(
+                            [
+                                values[op.left[index]].permute(
+                                    op.left_permutation
+                                )
+                                for index in positions
+                            ]
+                        ).contiguous()
                     )
-                del left, right, left_direct, right_direct
+                    right = (
+                        right_direct.tensor
+                        if right_direct is not None
+                        else torch.stack(
+                            [
+                                values[op.right[index]].permute(
+                                    op.right_permutation
+                                )
+                                for index in positions
+                            ]
+                        ).contiguous()
+                    )
+                    batch_out = torch.empty(
+                        (len(positions), op.rows, op.cols),
+                        dtype=left.dtype,
+                        device=left.device,
+                    )
+                    if left_direct is None and right_direct is None:
+                        launch_batched_narrow_product(
+                            torch.view_as_real(left),
+                            torch.view_as_real(right),
+                            torch.view_as_real(batch_out),
+                            len(positions),
+                            op.rows,
+                            op.cols,
+                            op.reduction,
+                        )
+                    else:
+                        if left_direct is None:
+                            assert right_direct is not None
+                            left_indices = right_direct.indices
+                            left_batch_stride = 0
+                            left_layout = right_direct.layout
+                        else:
+                            left_indices = left_direct.indices
+                            left_batch_stride = left_direct.batch_stride
+                            left_layout = left_direct.layout
+                        if right_direct is None:
+                            assert left_direct is not None
+                            right_indices = left_direct.indices
+                            right_batch_stride = 0
+                            right_layout = left_direct.layout
+                        else:
+                            right_indices = right_direct.indices
+                            right_batch_stride = right_direct.batch_stride
+                            right_layout = right_direct.layout
+                        launch_batched_narrow_direct_product(
+                            left,
+                            right,
+                            batch_out,
+                            left_indices,
+                            right_indices,
+                            len(positions),
+                            op.rows,
+                            op.cols,
+                            op.reduction,
+                            left_batch_stride,
+                            right_batch_stride,
+                            left_layout,
+                            right_layout,
+                            left_direct is not None,
+                            right_direct is not None,
+                            left_direct is not None
+                            and left_direct.address_table,
+                            right_direct is not None
+                            and right_direct.address_table,
+                        )
+                    for local_index, position in enumerate(positions):
+                        node = op.out[position]
+                        values[node] = (
+                            batch_out[local_index]
+                            .reshape(op.shape)
+                            .permute(op.order)
+                        )
+                        batch_sources[node] = (batch_out, local_index)
+                    del left, right, batch_out, left_direct, right_direct
                 for node in op.left:
                     values.pop(node)
                     batch_sources.pop(node, None)
                 for node in op.right:
                     values.pop(node)
                     batch_sources.pop(node, None)
-                for index, node in enumerate(op.out):
-                    values[node] = batch_out[index].reshape(op.shape).permute(op.order)
-                    batch_sources[node] = (batch_out, index)
-                del batch_out
         final = len(operands) + len(self.path) - 1
         return values[final].permute(self.order)
 

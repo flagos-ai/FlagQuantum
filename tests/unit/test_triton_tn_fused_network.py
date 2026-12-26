@@ -243,3 +243,28 @@ def test_wavefront_replaces_two_fp64_pairs_with_one_network() -> None:
     assert tn._fusion_schedule_key(fp64_schedule) > tn._fusion_schedule_key(
         fp64_pairs_schedule
     )
+
+
+def test_batch_member_groups_keep_shared_producers_together() -> None:
+    left_a = torch.empty((4, 2))
+    left_b = torch.empty((4, 2))
+    right = torch.empty((4, 2))
+    left = (10, 11, 12, 13, 14)
+    right_nodes = (20, 21, 22, 23, 24)
+    batch_sources = {
+        10: (left_a, 3),
+        11: (left_b, 0),
+        12: (left_a, 1),
+        14: (left_b, 2),
+        20: (right, 2),
+        21: (right, 0),
+        22: (right, 1),
+        24: (right, 0),
+    }
+
+    groups = tn._batch_member_groups(batch_sources, left, right_nodes)
+
+    assert groups == ((0, 2), (1, 4), (3,))
+    assert sorted(position for group in groups for position in group) == list(
+        range(5)
+    )
