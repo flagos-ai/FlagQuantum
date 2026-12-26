@@ -84,7 +84,7 @@ else:
 
 def _load_fp64_gluon_layout_product() -> Kernel | None:
     """Load the measured Gluon epilogue only on its verified Triton release."""
-    if triton.__version__ != "3.7.1":
+    if getattr(triton, "__version__", None) != "3.7.1":
         return None
     try:
         from .complex_bmm_gluon import _fp64_8x64_k8_layout_product

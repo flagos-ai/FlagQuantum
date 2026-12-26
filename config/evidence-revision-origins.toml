@@ -1280,3 +1280,40 @@ path = "artifacts/validation/native-compiler-20261209/summary.json"
 [[artifact.revision]]
 value = "7fc158bbf02a7d1fb8fe4815bf1a45d95316abeb"
 origin = "unreferenced_object"
+
+# PR #1579 was squash merged into main as `56b6c3f1` and its branch
+# `perf/mps-forward-strong-scaling` was removed, so main does not contain the
+# measured branch commits. Verified on 2026-12-26: GitHub still serves both
+# objects by commit ID while no surviving ref reaches either.
+
+[[artifact]]
+path = "artifacts/validation/mps_forward_deferred_nccl_a800_48aff6fe_20261225/REPORT.md"
+
+[[artifact.revision]]
+value = "48aff6fe0b28856498887eae7637a9821bb6233a"
+origin = "unreferenced_object"
+
+[[artifact.revision]]
+value = "1a892503bc99ad54a23288232cfd89a0df9066a0"
+origin = "unreferenced_object"
+
+[[artifact]]
+path = "artifacts/validation/mps_forward_deferred_nccl_a800_48aff6fe_20261225/SUMMARY.json"
+
+[[artifact.revision]]
+value = "48aff6fe0b28856498887eae7637a9821bb6233a"
+origin = "unreferenced_object"
+
+[[artifact]]
+path = "artifacts/validation/mps_forward_strong_scaling_a800_1a892503_20261225/REPORT.md"
+
+[[artifact.revision]]
+value = "1a892503bc99ad54a23288232cfd89a0df9066a0"
+origin = "unreferenced_object"
+
+[[artifact]]
+path = "artifacts/validation/mps_forward_strong_scaling_a800_1a892503_20261225/SUMMARY.json"
+
+[[artifact.revision]]
+value = "1a892503bc99ad54a23288232cfd89a0df9066a0"
+origin = "unreferenced_object"
