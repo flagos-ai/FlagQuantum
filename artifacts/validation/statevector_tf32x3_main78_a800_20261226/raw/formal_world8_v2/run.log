@@ -1,0 +1,99 @@
+START runner=formal_world8_v2 date=2026-12-26T16:54:28+08:00 host=bm-baai-dx-zone1-lc-a800-80g-15-172
+INVALIDATED formal_world8_v1 reason=master_port_EADDRINUSE port=35410 arm=hea-28-8_baseline_A3 date=2026-12-26T16:54:28+08:00
+ARM_START case=hea-24-8 variant=baseline tag=A1 port=25000 date=2026-12-26T16:54:28+08:00
+ARM_DONE case=hea-24-8 variant=baseline tag=A1 port=25000 seconds=15 date=2026-12-26T16:54:43+08:00
+ARM_START case=hea-24-8 variant=candidate tag=B1 port=25000 date=2026-12-26T16:54:43+08:00
+ARM_DONE case=hea-24-8 variant=candidate tag=B1 port=25000 seconds=15 date=2026-12-26T16:54:58+08:00
+ARM_START case=hea-24-8 variant=candidate tag=B2 port=25000 date=2026-12-26T16:54:58+08:00
+ARM_DONE case=hea-24-8 variant=candidate tag=B2 port=25000 seconds=15 date=2026-12-26T16:55:13+08:00
+ARM_START case=hea-24-8 variant=baseline tag=A2 port=25000 date=2026-12-26T16:55:13+08:00
+ARM_DONE case=hea-24-8 variant=baseline tag=A2 port=25000 seconds=15 date=2026-12-26T16:55:28+08:00
+ARM_START case=hea-24-8 variant=baseline tag=A3 port=25000 date=2026-12-26T16:55:28+08:00
+ARM_DONE case=hea-24-8 variant=baseline tag=A3 port=25000 seconds=15 date=2026-12-26T16:55:43+08:00
+ARM_START case=hea-24-8 variant=candidate tag=B3 port=25000 date=2026-12-26T16:55:43+08:00
+ARM_DONE case=hea-24-8 variant=candidate tag=B3 port=25000 seconds=15 date=2026-12-26T16:55:58+08:00
+ARM_START case=hea-28-8 variant=baseline tag=A1 port=25000 date=2026-12-26T16:55:58+08:00
+ARM_DONE case=hea-28-8 variant=baseline tag=A1 port=25000 seconds=17 date=2026-12-26T16:56:15+08:00
+ARM_START case=hea-28-8 variant=candidate tag=B1 port=25000 date=2026-12-26T16:56:15+08:00
+ARM_DONE case=hea-28-8 variant=candidate tag=B1 port=25000 seconds=17 date=2026-12-26T16:56:32+08:00
+ARM_START case=hea-28-8 variant=candidate tag=B2 port=25000 date=2026-12-26T16:56:32+08:00
+ARM_DONE case=hea-28-8 variant=candidate tag=B2 port=25000 seconds=18 date=2026-12-26T16:56:50+08:00
+ARM_START case=hea-28-8 variant=baseline tag=A2 port=25000 date=2026-12-26T16:56:50+08:00
+ARM_DONE case=hea-28-8 variant=baseline tag=A2 port=25000 seconds=18 date=2026-12-26T16:57:08+08:00
+ARM_START case=hea-28-8 variant=baseline tag=A3 port=25000 date=2026-12-26T16:57:08+08:00
+ARM_DONE case=hea-28-8 variant=baseline tag=A3 port=25000 seconds=17 date=2026-12-26T16:57:25+08:00
+ARM_START case=hea-28-8 variant=candidate tag=B3 port=25000 date=2026-12-26T16:57:25+08:00
+ARM_DONE case=hea-28-8 variant=candidate tag=B3 port=25000 seconds=18 date=2026-12-26T16:57:43+08:00
+ARM_START case=islands-24-8 variant=baseline tag=A1 port=25000 date=2026-12-26T16:57:43+08:00
+ARM_DONE case=islands-24-8 variant=baseline tag=A1 port=25000 seconds=14 date=2026-12-26T16:57:57+08:00
+ARM_START case=islands-24-8 variant=candidate tag=B1 port=25000 date=2026-12-26T16:57:57+08:00
+ARM_DONE case=islands-24-8 variant=candidate tag=B1 port=25000 seconds=13 date=2026-12-26T16:58:10+08:00
+ARM_START case=islands-24-8 variant=candidate tag=B2 port=25000 date=2026-12-26T16:58:10+08:00
+ARM_DONE case=islands-24-8 variant=candidate tag=B2 port=25000 seconds=14 date=2026-12-26T16:58:24+08:00
+ARM_START case=islands-24-8 variant=baseline tag=A2 port=25000 date=2026-12-26T16:58:24+08:00
+ARM_DONE case=islands-24-8 variant=baseline tag=A2 port=25000 seconds=14 date=2026-12-26T16:58:38+08:00
+ARM_START case=islands-24-8 variant=baseline tag=A3 port=25000 date=2026-12-26T16:58:38+08:00
+ARM_DONE case=islands-24-8 variant=baseline tag=A3 port=25000 seconds=14 date=2026-12-26T16:58:52+08:00
+ARM_START case=islands-24-8 variant=candidate tag=B3 port=25000 date=2026-12-26T16:58:52+08:00
+ARM_DONE case=islands-24-8 variant=candidate tag=B3 port=25000 seconds=14 date=2026-12-26T16:59:06+08:00
+ARM_START case=islands-28-8 variant=baseline tag=A1 port=25000 date=2026-12-26T16:59:07+08:00
+ARM_DONE case=islands-28-8 variant=baseline tag=A1 port=25000 seconds=16 date=2026-12-26T16:59:23+08:00
+ARM_START case=islands-28-8 variant=candidate tag=B1 port=25000 date=2026-12-26T16:59:24+08:00
+ARM_DONE case=islands-28-8 variant=candidate tag=B1 port=25000 seconds=16 date=2026-12-26T16:59:40+08:00
+ARM_START case=islands-28-8 variant=candidate tag=B2 port=25000 date=2026-12-26T16:59:40+08:00
+ARM_DONE case=islands-28-8 variant=candidate tag=B2 port=25000 seconds=18 date=2026-12-26T16:59:58+08:00
+ARM_START case=islands-28-8 variant=baseline tag=A2 port=25000 date=2026-12-26T16:59:58+08:00
+ARM_DONE case=islands-28-8 variant=baseline tag=A2 port=25000 seconds=17 date=2026-12-26T17:00:15+08:00
+ARM_START case=islands-28-8 variant=baseline tag=A3 port=25000 date=2026-12-26T17:00:15+08:00
+ARM_DONE case=islands-28-8 variant=baseline tag=A3 port=25000 seconds=16 date=2026-12-26T17:00:31+08:00
+ARM_START case=islands-28-8 variant=candidate tag=B3 port=25000 date=2026-12-26T17:00:31+08:00
+ARM_DONE case=islands-28-8 variant=candidate tag=B3 port=25000 seconds=17 date=2026-12-26T17:00:48+08:00
+ARM_START case=dense-24-8 variant=baseline tag=A1 port=25000 date=2026-12-26T17:00:48+08:00
+ARM_DONE case=dense-24-8 variant=baseline tag=A1 port=25000 seconds=14 date=2026-12-26T17:01:02+08:00
+ARM_START case=dense-24-8 variant=candidate tag=B1 port=25000 date=2026-12-26T17:01:02+08:00
+ARM_DONE case=dense-24-8 variant=candidate tag=B1 port=25000 seconds=13 date=2026-12-26T17:01:15+08:00
+ARM_START case=dense-24-8 variant=candidate tag=B2 port=25000 date=2026-12-26T17:01:16+08:00
+ARM_DONE case=dense-24-8 variant=candidate tag=B2 port=25000 seconds=13 date=2026-12-26T17:01:29+08:00
+ARM_START case=dense-24-8 variant=baseline tag=A2 port=25000 date=2026-12-26T17:01:29+08:00
+ARM_DONE case=dense-24-8 variant=baseline tag=A2 port=25000 seconds=14 date=2026-12-26T17:01:43+08:00
+ARM_START case=dense-24-8 variant=baseline tag=A3 port=25000 date=2026-12-26T17:01:43+08:00
+ARM_DONE case=dense-24-8 variant=baseline tag=A3 port=25000 seconds=13 date=2026-12-26T17:01:56+08:00
+ARM_START case=dense-24-8 variant=candidate tag=B3 port=25000 date=2026-12-26T17:01:57+08:00
+ARM_DONE case=dense-24-8 variant=candidate tag=B3 port=25000 seconds=13 date=2026-12-26T17:02:10+08:00
+ARM_START case=dense-28-8 variant=baseline tag=A1 port=25000 date=2026-12-26T17:02:10+08:00
+ARM_DONE case=dense-28-8 variant=baseline tag=A1 port=25000 seconds=17 date=2026-12-26T17:02:27+08:00
+ARM_START case=dense-28-8 variant=candidate tag=B1 port=25000 date=2026-12-26T17:02:27+08:00
+ARM_DONE case=dense-28-8 variant=candidate tag=B1 port=25000 seconds=16 date=2026-12-26T17:02:43+08:00
+ARM_START case=dense-28-8 variant=candidate tag=B2 port=25000 date=2026-12-26T17:02:43+08:00
+ARM_DONE case=dense-28-8 variant=candidate tag=B2 port=25000 seconds=16 date=2026-12-26T17:02:59+08:00
+ARM_START case=dense-28-8 variant=baseline tag=A2 port=25000 date=2026-12-26T17:02:59+08:00
+ARM_DONE case=dense-28-8 variant=baseline tag=A2 port=25000 seconds=17 date=2026-12-26T17:03:16+08:00
+ARM_START case=dense-28-8 variant=baseline tag=A3 port=25000 date=2026-12-26T17:03:16+08:00
+ARM_DONE case=dense-28-8 variant=baseline tag=A3 port=25000 seconds=16 date=2026-12-26T17:03:32+08:00
+ARM_START case=dense-28-8 variant=candidate tag=B3 port=25000 date=2026-12-26T17:03:33+08:00
+ARM_DONE case=dense-28-8 variant=candidate tag=B3 port=25000 seconds=15 date=2026-12-26T17:03:48+08:00
+ARM_START case=fanout-24-8 variant=baseline tag=A1 port=25000 date=2026-12-26T17:03:49+08:00
+ARM_DONE case=fanout-24-8 variant=baseline tag=A1 port=25000 seconds=12 date=2026-12-26T17:04:01+08:00
+ARM_START case=fanout-24-8 variant=candidate tag=B1 port=25000 date=2026-12-26T17:04:01+08:00
+ARM_DONE case=fanout-24-8 variant=candidate tag=B1 port=25000 seconds=12 date=2026-12-26T17:04:13+08:00
+ARM_START case=fanout-24-8 variant=candidate tag=B2 port=25000 date=2026-12-26T17:04:14+08:00
+ARM_DONE case=fanout-24-8 variant=candidate tag=B2 port=25000 seconds=12 date=2026-12-26T17:04:26+08:00
+ARM_START case=fanout-24-8 variant=baseline tag=A2 port=25000 date=2026-12-26T17:04:26+08:00
+ARM_DONE case=fanout-24-8 variant=baseline tag=A2 port=25000 seconds=13 date=2026-12-26T17:04:39+08:00
+ARM_START case=fanout-24-8 variant=baseline tag=A3 port=25000 date=2026-12-26T17:04:39+08:00
+ARM_DONE case=fanout-24-8 variant=baseline tag=A3 port=25000 seconds=12 date=2026-12-26T17:04:51+08:00
+ARM_START case=fanout-24-8 variant=candidate tag=B3 port=25000 date=2026-12-26T17:04:51+08:00
+ARM_DONE case=fanout-24-8 variant=candidate tag=B3 port=25000 seconds=13 date=2026-12-26T17:05:04+08:00
+ARM_START case=fanout-28-8 variant=baseline tag=A1 port=25000 date=2026-12-26T17:05:04+08:00
+ARM_DONE case=fanout-28-8 variant=baseline tag=A1 port=25000 seconds=15 date=2026-12-26T17:05:19+08:00
+ARM_START case=fanout-28-8 variant=candidate tag=B1 port=25000 date=2026-12-26T17:05:19+08:00
+ARM_DONE case=fanout-28-8 variant=candidate tag=B1 port=25000 seconds=16 date=2026-12-26T17:05:35+08:00
+ARM_START case=fanout-28-8 variant=candidate tag=B2 port=25000 date=2026-12-26T17:05:35+08:00
+ARM_DONE case=fanout-28-8 variant=candidate tag=B2 port=25000 seconds=15 date=2026-12-26T17:05:50+08:00
+ARM_START case=fanout-28-8 variant=baseline tag=A2 port=25000 date=2026-12-26T17:05:50+08:00
+ARM_DONE case=fanout-28-8 variant=baseline tag=A2 port=25000 seconds=16 date=2026-12-26T17:06:06+08:00
+ARM_START case=fanout-28-8 variant=baseline tag=A3 port=25000 date=2026-12-26T17:06:06+08:00
+ARM_DONE case=fanout-28-8 variant=baseline tag=A3 port=25000 seconds=15 date=2026-12-26T17:06:21+08:00
+ARM_START case=fanout-28-8 variant=candidate tag=B3 port=25000 date=2026-12-26T17:06:21+08:00
+ARM_DONE case=fanout-28-8 variant=candidate tag=B3 port=25000 seconds=16 date=2026-12-26T17:06:37+08:00
+DONE runner=formal_world8_v2 date=2026-12-26T17:06:37+08:00
