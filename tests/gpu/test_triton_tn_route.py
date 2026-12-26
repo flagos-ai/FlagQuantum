@@ -803,6 +803,62 @@ def test_three_m_complex128_product_routes_by_tile(dim, expected_tile, monkeypat
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("shape", "expected_tile"),
+    [
+        ((64, 4096, 4096), (16, 32, 16, 4, 3)),
+        ((64, 16384, 1024), (32, 64, 16, 4, 3)),
+        ((128, 4096, 1024), (64, 16, 16, 4, 3)),
+    ],
+)
+def test_three_m_complex128_tall_skinny_products_route_by_tile(
+    shape, expected_tile, monkeypatch
+):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
+
+    rows, cols, reduction = shape
+    rng = torch.Generator(device="cuda").manual_seed(1013)
+    left = torch.randn(
+        1,
+        rows,
+        reduction,
+        dtype=torch.complex128,
+        device="cuda",
+        generator=rng,
+    )
+    right = torch.randn(
+        1,
+        reduction,
+        cols,
+        dtype=torch.complex128,
+        device="cuda",
+        generator=rng,
+    )
+    reference = torch.bmm(left, right)
+    selected = []
+    original = kernel._three_m_complex128_tile
+
+    def record(rows, cols, reduction, dtype):
+        result = original(rows, cols, reduction, dtype)
+        selected.append(result)
+        return result
+
+    monkeypatch.setattr(kernel, "_three_m_complex128_tile", record)
+    monkeypatch.setattr(
+        kernel,
+        "_apply_fused_bmm",
+        lambda *args: pytest.fail("missed tall-skinny three-m product"),
+    )
+    actual = kernel.tn_matmul(left, right)
+
+    assert selected == [expected_tile]
+    assert actual.dtype == torch.complex128
+    assert float((actual - reference).norm() / reference.norm()) < 1e-12
+    torch.testing.assert_close(actual, reference, rtol=2e-12, atol=2e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_three_m_complex128_keeps_imag_dominant_precision(monkeypatch):
     pytest.importorskip("triton")
     from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
@@ -1776,7 +1832,14 @@ def test_wavefront_fused_pair_replay_matches_torch_and_graph(dtype) -> None:
     fused = [
         op for stage in plan.stages for op in stage if isinstance(op, tn._WaveFusedPair)
     ]
-    assert len(fused) == plan.fused_pairs
+    fused_networks = [
+        op
+        for stage in plan.stages
+        for op in stage
+        if isinstance(op, tn._WaveFusedNetwork)
+    ]
+    assert len(fused) + 2 * len(fused_networks) == plan.fused_pairs
+    assert len(fused_networks) == plan.fused_networks
     for op in fused:
         launch = gate_pair_launch_configuration(op.plan, dtype)
         assert (op.packed_n2, op.group, op.tile, op.warps) == (

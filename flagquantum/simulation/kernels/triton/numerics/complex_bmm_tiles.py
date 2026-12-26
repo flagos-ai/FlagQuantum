@@ -476,20 +476,32 @@ def _three_m_complex128_tile(
     reduction: int,
     dtype: torch.dtype,
 ) -> tuple[int, int, int, int, int] | None:
-    """Select Karatsuba 3M tiles for large FP64 products.
+    """Select Karatsuba 3M tiles for packed FP64 products.
 
     cuTensorNet's FP64 contractions switch to a three-product kernel from
     reduction 768 upward on the measured shapes, while its 512 reduction uses
     an exact four-product kernel.  Restricting three-product dispatch to this
     regime keeps precision behaviour aligned with the vendor baseline.
+
+    Short-row products need smaller tiles than square products.  Paired A800
+    measurements keep roughly 512 CTAs in flight: 16x32 for smaller outputs,
+    32x64 once there are at least 2**19 outputs, and 64x16 for wider row
+    counts with at most 4096 columns.
     """
     if (
         dtype != torch.complex128
         or reduction < 768
         or reduction % 16 != 0
-        or rows < 256
         or cols < 256
     ):
+        return None
+    if rows < 256:
+        if rows >= 128 and cols <= 4096 and rows % 64 == 0 and cols % 16 == 0:
+            return 64, 16, 16, 4, 3
+        if rows >= 32 and rows * cols >= 2**19 and rows % 32 == 0 and cols % 64 == 0:
+            return 32, 64, 16, 4, 3
+        if rows % 16 == 0 and cols % 32 == 0:
+            return 16, 32, 16, 4, 3
         return None
     if (
         rows * cols >= 2**24

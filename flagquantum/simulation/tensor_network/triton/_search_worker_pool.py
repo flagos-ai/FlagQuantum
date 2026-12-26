@@ -7,6 +7,7 @@ import pickle
 import select
 import subprocess
 import sys
+from typing import IO
 
 _Path = tuple[tuple[int, int], ...]
 _HeapEntry = tuple[int, int, int, int]
@@ -38,6 +39,31 @@ _TrialRow = tuple[
 
 class _WorkerPoolError(RuntimeError):
     pass
+
+
+class _ExactReader:
+    """Adapt an unbuffered pipe to pickle's exact-read contract."""
+
+    def __init__(self, stream: IO[bytes]) -> None:
+        self._stream = stream
+
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            return self._stream.read()
+        chunks = bytearray()
+        while len(chunks) < size:
+            chunk = self._stream.read(size - len(chunks))
+            if not chunk:
+                break
+            chunks.extend(chunk)
+        return bytes(chunks)
+
+    def readline(self, size: int = -1) -> bytes:
+        return self._stream.readline(size)
+
+
+def _read_message(stream: IO[bytes]) -> object:
+    return pickle.load(_ExactReader(stream))
 
 
 class _WorkerPoolBase:
@@ -187,12 +213,7 @@ class _WorkerPoolBase:
             process = self.processes[index]
             assert process.stdin is not None and process.stdout is not None
             seed, refine, pool_size, threshold = jobs[job_index]
-            if self._worker_generations[index] != generation:
-                self._write_message(process, state_blob)
-                phases[index] = 1
-            else:
-                phases[index] = 2
-            pickle.dump(
+            run_blob = pickle.dumps(
                 (
                     "run_one",
                     generation,
@@ -201,10 +222,14 @@ class _WorkerPoolBase:
                     pool_size,
                     threshold,
                 ),
-                process.stdin,
                 protocol=5,
             )
-            process.stdin.flush()
+            if self._worker_generations[index] != generation:
+                self._write_message(process, state_blob)
+                phases[index] = 1
+            else:
+                phases[index] = 2
+            self._write_message(process, run_blob)
             self._worker_generations[index] = generation
             job_index += 1
 
@@ -237,14 +262,14 @@ class _WorkerPoolBase:
                         self._worker_ready[index] = True
                         dispatch(index)
                     elif phase == 1:
-                        ack = pickle.load(process.stdout)
+                        ack = _read_message(process.stdout)
                         if ack != ("ack", generation):
                             raise _WorkerPoolError(
                                 f"search worker rejected state: {ack!r}"
                             )
                         phases[index] = 2
                     else:
-                        result = pickle.load(process.stdout)
+                        result = _read_message(process.stdout)
                         if (
                             isinstance(result, tuple)
                             and result

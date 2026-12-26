@@ -8,6 +8,7 @@ import pytest
 import torch
 
 from flagquantum.simulation.tensor_network.triton import execution as tn
+from flagquantum.simulation.tensor_network.triton import wavefront
 from flagquantum.simulation.tensor_network.triton.network_plan_builder import (
     build_fused_network_plan,
     fused_network_launch_configuration,
@@ -255,6 +256,191 @@ def test_wavefront_replaces_two_fp64_pairs_with_one_network() -> None:
     )
     assert tn._fusion_schedule_key(fp64_schedule) > tn._fusion_schedule_key(
         fp64_pairs_schedule
+    )
+
+
+def test_wavefront_fuses_dependent_pairs_across_unrelated_step() -> None:
+    _, _, layouts, shapes, metas = _synthetic_fused_network_inputs()
+    independent_layout = (
+        (0,),
+        (0,),
+        (1, 1, 1),
+        (1,),
+        (0,),
+        ((), (1,), (1,), (1,)),
+    )
+    path = ((0, 1), (5, 0), (2, 3), (2, 0), (2, 0))
+
+    plan = tn._build_wavefront_plan(
+        path,
+        (
+            layouts[0],
+            layouts[1],
+            independent_layout,
+            layouts[2],
+            layouts[3],
+        ),
+        (*shapes, (1,)),
+        (None,) * len(path),
+        {
+            0: metas[0],
+            1: metas[1],
+            3: replace(metas[2], step=3),
+            4: replace(metas[3], step=4),
+        },
+        torch.complex128,
+    )
+
+    assert plan is not None
+    operations = [operation for stage in plan.stages for operation in stage]
+    networks = [
+        operation
+        for operation in operations
+        if isinstance(operation, tn._WaveFusedNetwork)
+    ]
+    assert plan.fused_pairs == 2
+    assert plan.fused_networks == 1
+    assert len(networks) == 1
+    network = networks[0]
+    assert (
+        network.first_step,
+        network.second_step,
+        network.third_step,
+        network.fourth_step,
+    ) == (0, 1, 3, 4)
+    assert [
+        operation.step
+        for operation in operations
+        if isinstance(operation, tn._WaveSingle)
+    ] == [2]
+    assert plan.peak_elements <= plan.original_peak_elements
+
+
+def test_wavefront_keeps_cross_step_pairs_below_network_size_threshold(
+    monkeypatch,
+) -> None:
+    _, _, layouts, shapes, metas = _synthetic_fused_network_inputs()
+    independent_layout = (
+        (0,),
+        (0,),
+        (1, 1, 1),
+        (1,),
+        (0,),
+        ((), (1,), (1,), (1,)),
+    )
+    path = ((0, 1), (5, 0), (2, 3), (2, 0), (2, 0))
+    monkeypatch.setattr(wavefront, "_CROSS_STEP_FUSION_MIN_ELEMENTS", 1 << 21)
+
+    plan = tn._build_wavefront_plan(
+        path,
+        (
+            layouts[0],
+            layouts[1],
+            independent_layout,
+            layouts[2],
+            layouts[3],
+        ),
+        (*shapes, (1,)),
+        (None,) * len(path),
+        {
+            0: metas[0],
+            1: metas[1],
+            3: replace(metas[2], step=3),
+            4: replace(metas[3], step=4),
+        },
+        torch.complex128,
+    )
+
+    assert plan is not None
+    operations = [operation for stage in plan.stages for operation in stage]
+    assert plan.fused_pairs == 2
+    assert plan.fused_networks == 0
+    assert (
+        sum(isinstance(operation, tn._WaveFusedPair) for operation in operations) == 2
+    )
+    assert [
+        operation.step
+        for operation in operations
+        if isinstance(operation, tn._WaveSingle)
+    ] == [2]
+
+
+def test_fp64_path_selection_keeps_cross_step_network_execution_only() -> None:
+    _, _, layouts, shapes, metas = _synthetic_fused_network_inputs()
+    independent_layout = (
+        (0,),
+        (0,),
+        (1, 1, 1),
+        (1,),
+        (0,),
+        ((), (1,), (1,), (1,)),
+    )
+    path = ((0, 1), (5, 0), (2, 3), (2, 0), (2, 0))
+    cross_step_plan = tn._build_wavefront_plan(
+        path,
+        (
+            layouts[0],
+            layouts[1],
+            independent_layout,
+            layouts[2],
+            layouts[3],
+        ),
+        (*shapes, (1,)),
+        (None,) * len(path),
+        {
+            0: metas[0],
+            1: metas[1],
+            3: replace(metas[2], step=3),
+            4: replace(metas[3], step=4),
+        },
+        torch.complex128,
+    )
+    assert cross_step_plan is not None
+    operation = next(
+        operation
+        for stage in cross_step_plan.stages
+        for operation in stage
+        if isinstance(operation, tn._WaveFusedNetwork)
+    )
+    assert operation.third_step != operation.second_step + 1
+    step_costs = (11, 13, 17, 19, 23)
+    cross_step_schedule = tn.Schedule(
+        path,
+        (*layouts[:2], independent_layout, layouts[2], layouts[3]),
+        (),
+        (*shapes, (1,)),
+        cross_step_plan.peak_elements,
+        0,
+        "synthetic",
+        step_costs=step_costs,
+        dtype=torch.complex128,
+        wavefront=cross_step_plan,
+    )
+    reference_pairs = replace(
+        cross_step_plan,
+        stages=(
+            (
+                tn._WaveFusedPair(0, 1, 0, 0, 0, 0, None, False, 1, 1, 1),
+                tn._WaveSingle(2, 0, 0, 0),
+                tn._WaveFusedPair(3, 4, 0, 0, 0, 0, None, False, 1, 1, 1),
+            ),
+        ),
+        fused_networks=0,
+    )
+    reference_schedule = replace(
+        cross_step_schedule,
+        wavefront=reference_pairs,
+    )
+
+    assert tn._path_selection_schedule_work(
+        cross_step_schedule
+    ) == tn._estimated_schedule_work(reference_schedule)
+    assert tn._path_selection_schedule_work(
+        cross_step_schedule
+    ) > tn._estimated_schedule_work(cross_step_schedule)
+    assert tn._fusion_schedule_key(cross_step_schedule) == (
+        -tn._estimated_schedule_work(reference_schedule),
+        *tn._fusion_schedule_key(cross_step_schedule)[1:],
     )
 
 

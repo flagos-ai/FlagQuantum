@@ -1055,6 +1055,47 @@ def _estimated_schedule_work(schedule: Schedule) -> int:
     return work
 
 
+def _path_selection_schedule_work(schedule: Schedule) -> int:
+    """Keep path selection on the reference FP64 fusion model.
+
+    Cross-step networks are an execution-only refinement of two eligible
+    fused pairs.  Pricing them as a single network made the planner substitute
+    different contraction trees that were slower end to end.  Charging each
+    cross-step network as its two reference fused pairs keeps candidate-tree
+    selection stable while the selected path still uses the faster network.
+    """
+
+    work = _estimated_schedule_work(schedule)
+    wavefront = schedule.wavefront
+    if (
+        schedule.dtype != torch.complex128
+        or wavefront is None
+        or not schedule.step_costs
+        or schedule.cuts
+    ):
+        return work
+    for stage in wavefront.stages:
+        for operation in stage:
+            if (
+                not isinstance(operation, _WaveFusedNetwork)
+                or operation.third_step == operation.second_step + 1
+            ):
+                continue
+            cost = sum(
+                schedule.step_costs[step]
+                for step in (
+                    operation.first_step,
+                    operation.second_step,
+                    operation.third_step,
+                    operation.fourth_step,
+                )
+            )
+            work += (
+                _FP64_FUSED_PAIR_COMPUTE_WORK - _FP64_FUSED_NETWORK_COMPUTE_WORK
+            ) * (2 * cost) + _FP64_KERNEL_LAUNCH_WORK
+    return work
+
+
 def _fusion_schedule_key(
     schedule: Schedule,
 ) -> tuple[int, ...]:
@@ -1066,7 +1107,7 @@ def _fusion_schedule_key(
     live = _live_peak_elements(schedule.path, schedule.layouts, schedule.shapes)
     if schedule.dtype == torch.complex128:
         return (
-            -_estimated_schedule_work(schedule),
+            -_path_selection_schedule_work(schedule),
             _fusion_schedule_gain(schedule),
             fused,
             batched,

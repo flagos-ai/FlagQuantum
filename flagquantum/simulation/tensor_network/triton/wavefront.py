@@ -94,6 +94,11 @@ _WAVEFRONT_MAX_BATCH_ELEMENTS = 2**28
 _WAVEFRONT_MIN_PEAK_SLACK = 512
 _FUSION_ORDER_LIVE_PEAK_SLACK = 512
 _MAX_BATCH_ADDRESS_TABLES = 64
+# Fixed-path A800 FP64 measurements put the crossover between 2**18 and
+# 2**20 elements: the cross-step network was 4.0% slower at 2**18 and 0.56%
+# faster at 2**20.  Keep contiguous networks enabled at both sizes and gate
+# only the non-adjacent variant at the measured crossover.
+_CROSS_STEP_FUSION_MIN_ELEMENTS = 1 << 20
 
 
 def _gate_pair_configuration(
@@ -482,20 +487,19 @@ def _build_wavefront_plan(
         fused_by_second.items(),
         key=lambda item: item[1].first_step,
     )
-    pair_index = 0
-    while pair_index + 1 < len(ordered_pairs):
-        _, producer = ordered_pairs[pair_index]
-        _, consumer = ordered_pairs[pair_index + 1]
-        if (
-            consumer.first_step != producer.second_step + 1
-            or consumer.big != producer.out
-        ):
-            pair_index += 1
-            continue
+
+    def fuse_network(
+        producer: _WaveFusedPair,
+        consumer: _WaveFusedPair,
+        *,
+        min_tile: int = 0,
+        min_big_elements: int = 0,
+    ) -> _WaveFusedNetwork | None:
         big_elements = sizes[producer.big]
-        if big_elements < 16 or big_elements & (big_elements - 1):
-            pair_index += 1
-            continue
+        if big_elements < max(16, min_big_elements) or big_elements & (
+            big_elements - 1
+        ):
+            return None
         try:
             network_plan = build_fused_network_plan(
                 producer.plan,
@@ -503,14 +507,11 @@ def _build_wavefront_plan(
                 state_bits=big_elements.bit_length() - 1,
             )
         except ValueError:
-            pair_index += 1
-            continue
+            return None
         network_launch = fused_network_launch_configuration(network_plan, dtype)
-        if network_launch is None:
-            pair_index += 1
-            continue
-        fused_operations.pop(producer.second_step)
-        fused_operations[consumer.second_step] = _WaveFusedNetwork(
+        if network_launch is None or network_launch[0] < min_tile:
+            return None
+        return _WaveFusedNetwork(
             first_step=producer.first_step,
             second_step=producer.second_step,
             third_step=consumer.first_step,
@@ -535,8 +536,56 @@ def _build_wavefront_plan(
                 )
             ),
         )
+
+    merged_pairs: set[int] = set()
+    pair_index = 0
+    while pair_index + 1 < len(ordered_pairs):
+        _, producer = ordered_pairs[pair_index]
+        _, consumer = ordered_pairs[pair_index + 1]
+        if (
+            consumer.first_step != producer.second_step + 1
+            or consumer.big != producer.out
+        ):
+            pair_index += 1
+            continue
+        fused_network = fuse_network(producer, consumer)
+        if fused_network is None:
+            pair_index += 1
+            continue
+        fused_operations.pop(producer.second_step)
+        fused_operations[consumer.second_step] = fused_network
         fused_networks += 1
+        merged_pairs.update((producer.second_step, consumer.second_step))
         pair_index += 2
+
+    pairs_by_first = {pair.first_step: pair for _, pair in ordered_pairs}
+    for _, producer in ordered_pairs:
+        if producer.second_step in merged_pairs:
+            continue
+        producer_consumers = consumers.get(producer.out, ())
+        if len(producer_consumers) != 1:
+            continue
+        cross_consumer = pairs_by_first.get(producer_consumers[0])
+        if (
+            cross_consumer is None
+            or cross_consumer is producer
+            or cross_consumer.second_step in merged_pairs
+            or cross_consumer.big != producer.out
+            or cross_consumer.first_step == producer.second_step + 1
+        ):
+            continue
+        fused_network = fuse_network(
+            producer,
+            cross_consumer,
+            min_tile=4,
+            min_big_elements=_CROSS_STEP_FUSION_MIN_ELEMENTS,
+        )
+        if fused_network is None:
+            continue
+        fused_operations.pop(producer.second_step)
+        fused_operations[cross_consumer.second_step] = fused_network
+        fused_networks += 1
+        merged_pairs.update((producer.second_step, cross_consumer.second_step))
 
     def fusion_steps(
         operation: _WaveFusedPair | _WaveFusedNetwork,
@@ -826,24 +875,21 @@ def _build_wavefront_plan(
     def ordered_operations(
         fusions: dict[int, _WaveFusedPair | _WaveFusedNetwork],
     ) -> list[_WaveSingle | _WaveFusedPair | _WaveFusedNetwork]:
-        """Replace each fusion's covered steps in exact path order."""
-        fused_by_first = {
-            operation.first_step: operation for operation in fusions.values()
+        """Emit each fusion after all unrelated intervening path steps."""
+        fused_by_last = {
+            fusion_steps(operation)[-1]: operation for operation in fusions.values()
+        }
+        covered = {
+            step for operation in fusions.values() for step in fusion_steps(operation)
         }
         operations: list[_WaveSingle | _WaveFusedPair | _WaveFusedNetwork] = []
-        step = 0
-        while step < len(records):
-            fused = fused_by_first.get(step)
-            if fused is None:
+        for step in range(len(records)):
+            fused = fused_by_last.get(step)
+            if fused is not None:
+                operations.append(fused)
+            elif step not in covered:
                 _, left, right, out, *_ = records[step]
                 operations.append(_WaveSingle(step, left, right, out))
-                step += 1
-                continue
-            operations.append(fused)
-            if isinstance(fused, _WaveFusedNetwork):
-                step = fused.fourth_step + 1
-            else:
-                step = fused.second_step + 1
         return operations
 
     def original_order_stages() -> tuple[tuple[_WaveOp, ...], ...]:
