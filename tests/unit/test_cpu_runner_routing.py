@@ -700,24 +700,30 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
     else:
         assert job["timeout-minutes"] <= 15
     steps = job["steps"]
+    if name == "plan":
+        assert not any("uses" in step for step in steps)
+        bootstrap = steps[0]
+        assert bootstrap["id"] == "archive-source"
+        assert bootstrap["timeout-minutes"] == 14
+        assert bootstrap["env"]["GH_TOKEN"] == "${{ github.token }}"
+        assert not bootstrap.get("continue-on-error", False)
+        assert job["timeout-minutes"] - bootstrap["timeout-minutes"] == 1
+        commands = bootstrap["run"]
+        assert 'digest.hexdigest() != metadata["oid"]' in commands
+        assert 'len(code) != metadata["byteSize"]' in commands
+        assert "GITHUB_GRAPHQL_URL" in commands
+        assert 'metadata["isBinary"] or metadata["isTruncated"]' in commands
+        assert 'sys.argv = [str(helper), "--source-archive"]' in commands
+        assert commands.index("digest.hexdigest()") < commands.index("runpy.run_path")
+        assert steps[1]["id"] == "select"
+        assert "working-directory" not in steps[1]
+        return
     checkout = next(
         index
         for index, step in enumerate(steps)
         if str(step.get("uses", "")).startswith("actions/checkout@")
     )
     assert steps[checkout]["with"]["persist-credentials"] is False
-    if name == "plan":
-        plan_checkout = "fq-ci-plan-${{ github.run_id }}-${{ github.run_attempt }}"
-        assert steps[checkout]["with"]["path"] == plan_checkout
-        assert steps[checkout]["with"]["fetch-depth"] == 1
-        expected_paths = (
-            {".github/workflows", "contracts", "tests", "tools/ci"}
-            if workflow == "ci.yml"
-            else {"tools/ci"}
-        )
-        assert set(steps[checkout]["with"]["sparse-checkout"].split()) == expected_paths
-        assert steps[checkout + 1]["working-directory"] == plan_checkout
-        return
     if workflow == "ci.yml":
         assert steps[checkout]["with"]["fetch-depth"] == 16
     clearing = "\n".join(step.get("run", "") for step in steps[:checkout])

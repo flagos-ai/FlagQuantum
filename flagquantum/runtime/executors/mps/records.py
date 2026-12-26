@@ -13,6 +13,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 from .canonicalization import MPSCanonicalizationMetrics
 from .errors import MPSReverseContractError
@@ -54,7 +55,11 @@ class ReverseCheckpointBudget:
 
     def _collective_max(self, candidate: int) -> int:
         maximum = torch.tensor([candidate], dtype=torch.int64, device=self.device)
-        dist.all_reduce(maximum, op=dist.ReduceOp.MAX)
+        dist.all_reduce(
+            maximum,
+            op=dist.ReduceOp.MAX,
+            group=_resolve_process_group(),
+        )
         return int(maximum.item())
 
     def reserve(self, byte_count: int) -> None:
@@ -162,11 +167,14 @@ class MPSReverseTape:
         if sequences != tuple(range(len(self.records))):
             raise MPSReverseContractError("MPS reverse sequence is not contiguous")
         if dist.is_initialized():
+            group = _resolve_process_group()
             digest = hashlib.sha256(str(local).encode()).digest()
-            device = _collective_device()
+            device = _collective_device(group)
             encoded = torch.tensor(tuple(digest), dtype=torch.uint8, device=device)
-            gathered = [torch.empty_like(encoded) for _ in range(dist.get_world_size())]
-            dist.all_gather(gathered, encoded)
+            gathered = [
+                torch.empty_like(encoded) for _ in range(dist.get_world_size(group))
+            ]
+            dist.all_gather(gathered, encoded, group=group)
             identities = tuple(bytes(value.cpu().tolist()).hex() for value in gathered)
             if len(set(identities)) != 1:
                 raise MPSReverseContractError(

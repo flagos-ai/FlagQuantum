@@ -220,7 +220,7 @@ def global_mps_tensor_bytes(state: RankOwnedMPSState) -> tuple[int, ...]:
     one = torch.ones((), dtype=torch.int64, device=reference.device)
     for qubit, tensor in state.local_tensors.items():
         sizes[qubit] = one * _tensor_nbytes(tensor)
-    dist.all_reduce(sizes)
+    dist.all_reduce(sizes, group=state.process_group)
     return tuple(int(value) for value in sizes.tolist())
 
 
@@ -234,7 +234,7 @@ def global_mps_bond_dimensions(state: RankOwnedMPSState) -> tuple[int, ...]:
     for qubit, tensor in state.local_tensors.items():
         if qubit < state.n_qubits - 1:
             dimensions[qubit] = one * int(tensor.shape[3])
-    dist.all_reduce(dimensions)
+    dist.all_reduce(dimensions, group=state.process_group)
     return tuple(int(value) for value in dimensions.tolist())
 
 

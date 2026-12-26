@@ -9,6 +9,8 @@ from typing import Any, Literal
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
+
 from ....simulation.tensor_network.stages import einsum_pair_by_labels
 from .distributed_dag import (
     DistributedTNContractionDAG,
@@ -130,6 +132,7 @@ def execute_pre_sharded_pair_contraction(
 ) -> DistributedTNShardedPairResult:
     """Execute one pair using inputs already localized to this rank's shard."""
 
+    process_group = _resolve_process_group(process_group)
     actual_world_size = (
         int(dist.get_world_size(group=process_group))
         if dist.is_initialized()

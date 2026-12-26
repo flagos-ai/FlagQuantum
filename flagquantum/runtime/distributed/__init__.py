@@ -19,6 +19,7 @@ __all__ = (
     "LocalTensorShard",
     "TorchDistributedContext",
     "destroy_torch_distributed",
+    "distributed",
     "distributed_backend_env_help",
     "init_torch_distributed",
     "resolve_distributed_backend_policy",
@@ -53,6 +54,7 @@ _WORKLOAD_CAPABILITY_EXPORTS = {
 _CONTEXT_EXPORTS = {
     "TorchDistributedContext",
     "destroy_torch_distributed",
+    "distributed",
     "init_torch_distributed",
     "torch_distributed_is_available",
 }

@@ -12,6 +12,8 @@ from typing import Any
 
 import torch
 
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
+
 from .distributed_dag import DistributedTNContractionDAG
 from .partial_mesh import (
     DistributedTNMeshGroupCache,
@@ -276,8 +278,9 @@ def execute_dynamic_tn_reverse_segment(
         device = next(iter(resume_from.cotangents.values())).device
     else:
         device = source_output_cotangent.device
-    _validate_segment_rank_consensus(segment, device)
-    _validate_resume_rank_consensus(resume_from, device)
+    process_group = group_cache.process_group
+    _validate_segment_rank_consensus(segment, device, process_group=process_group)
+    _validate_resume_rank_consensus(resume_from, device, process_group=process_group)
     start_index = 0 if resume_from is None else resume_from.next_record_index
     stop_index = len(segment.records)
     if max_records is not None:
@@ -296,6 +299,7 @@ def execute_dynamic_tn_reverse_segment(
         resume_from,
         device=device,
         allow_missing=source_forward_provider is not None,
+        process_group=process_group,
     )
     redistribution_count = (
         0 if resume_from is None else resume_from.redistribution_count
@@ -334,7 +338,11 @@ def execute_dynamic_tn_reverse_segment(
             return destination, tensor
         plan = plan_partial_mesh_tn_redistribution(source, destination)
         result = execute_partial_mesh_tn_redistribution(
-            tensor, source, destination, plan
+            tensor,
+            source,
+            destination,
+            plan,
+            process_group=process_group,
         )
         redistribution_count += 1
         sent += result.sent_bytes
@@ -403,6 +411,7 @@ def execute_dynamic_tn_reverse_segment(
                         segment,
                         source_forward_provider,
                         device,
+                        process_group=process_group,
                     )
                     rematerialized_count += 1
                     rematerialized_bytes += values[value_id].nbytes
@@ -425,6 +434,7 @@ def execute_dynamic_tn_reverse_segment(
             operand_layouts[0],
             operand_tensors[1],
             operand_layouts[1],
+            process_group=process_group,
             group_cache=group_cache,
         )
         collective_count += pair.subgroup_collective_count
@@ -489,11 +499,13 @@ def execute_dynamic_tn_parameter_pullback(
     parameters: Sequence[torch.Tensor],
     *,
     retain_graph: bool = False,
+    process_group: Any | None = None,
 ) -> DistributedTNParameterPullbackResult:
     """Pull a destination-mesh input frontier back to replicated parameters."""
 
     if not torch.distributed.is_initialized():
         raise RuntimeError("dynamic TN parameter pullback requires torch.distributed")
+    process_group = _resolve_process_group(process_group)
     if result.segment_identity != segment.identity:
         raise ValueError("dynamic TN parameter pullback segment identity mismatch")
     if not result.completed:
@@ -542,6 +554,7 @@ def execute_dynamic_tn_parameter_pullback(
             destination,
             source,
             plan,
+            process_group=process_group,
         )
         redistribution_count += 1
         sent += remeshed.sent_bytes
@@ -567,7 +580,11 @@ def execute_dynamic_tn_parameter_pullback(
         for parameter, gradient in zip(parameter_tuple, gradients, strict=True)
     )
     for gradient in materialized:
-        torch.distributed.all_reduce(gradient, op=torch.distributed.ReduceOp.SUM)
+        torch.distributed.all_reduce(
+            gradient,
+            op=torch.distributed.ReduceOp.SUM,
+            group=process_group,
+        )
     return DistributedTNParameterPullbackResult(
         gradients=materialized,
         input_cotangent_count=len(nodes),
@@ -616,19 +633,23 @@ def _reachable_contribution_counts(
 def _validate_segment_rank_consensus(
     segment: DistributedTNDynamicReverseSegment,
     device: torch.device,
+    *,
+    process_group: Any | None = None,
 ) -> None:
     """Fail collectively before data movement when ranks planned differently."""
 
     if not torch.distributed.is_initialized():
         raise RuntimeError("dynamic TN reverse requires torch.distributed")
-    if torch.distributed.get_world_size() != prod(segment.mesh_shape):
+    process_group = _resolve_process_group(process_group)
+    if torch.distributed.get_world_size(process_group) != prod(segment.mesh_shape):
         raise RuntimeError("dynamic TN reverse mesh does not match world size")
     identity = bytes.fromhex(segment.identity)
     local = torch.tensor(tuple(identity), dtype=torch.uint8, device=device)
     gathered = [
-        torch.empty_like(local) for _ in range(torch.distributed.get_world_size())
+        torch.empty_like(local)
+        for _ in range(torch.distributed.get_world_size(process_group))
     ]
-    torch.distributed.all_gather(gathered, local)
+    torch.distributed.all_gather(gathered, local, group=process_group)
     if any(not torch.equal(candidate, local) for candidate in gathered):
         raise RuntimeError("dynamic TN reverse segment differs across ranks")
 
@@ -643,9 +664,11 @@ def _validate_rank_tensor_preflight(
     *,
     device: torch.device,
     allow_missing: bool,
+    process_group: Any | None = None,
 ) -> None:
     """Collectively reject missing or incompatible local tensors."""
 
+    process_group = _resolve_process_group(process_group)
     invalid = False
     for value_id in required_forward_ids:
         tensor = source_forward_tape.get(value_id)
@@ -687,7 +710,11 @@ def _validate_rank_tensor_preflight(
         dtype=torch.uint8,
         device=device,
     )
-    torch.distributed.all_reduce(status, op=torch.distributed.ReduceOp.MAX)
+    torch.distributed.all_reduce(
+        status,
+        op=torch.distributed.ReduceOp.MAX,
+        group=process_group,
+    )
     if int(status.item()) != 0:
         raise RuntimeError(
             "dynamic TN reverse tensor preflight failed on at least one rank"
@@ -697,9 +724,12 @@ def _validate_rank_tensor_preflight(
 def _validate_resume_rank_consensus(
     resume_from: DistributedTNDynamicReverseSegmentResult | None,
     device: torch.device,
+    *,
+    process_group: Any | None = None,
 ) -> None:
     """Require every rank to resume from the same logical frontier."""
 
+    process_group = _resolve_process_group(process_group)
     payload = (
         {"initial": True}
         if resume_from is None
@@ -719,9 +749,10 @@ def _validate_resume_rank_consensus(
     ).digest()
     local = torch.tensor(tuple(digest), dtype=torch.uint8, device=device)
     gathered = [
-        torch.empty_like(local) for _ in range(torch.distributed.get_world_size())
+        torch.empty_like(local)
+        for _ in range(torch.distributed.get_world_size(process_group))
     ]
-    torch.distributed.all_gather(gathered, local)
+    torch.distributed.all_gather(gathered, local, group=process_group)
     if any(not torch.equal(candidate, local) for candidate in gathered):
         raise RuntimeError("dynamic TN reverse checkpoint differs across ranks")
 
@@ -732,9 +763,12 @@ def _collectively_provide_forward_value(
     segment: DistributedTNDynamicReverseSegment,
     provider: Callable[[str], torch.Tensor],
     device: torch.device,
+    *,
+    process_group: Any | None = None,
 ) -> torch.Tensor:
     """Materialize one missing source value and fail consistently on all ranks."""
 
+    process_group = _resolve_process_group(process_group)
     tensor = None
     invalid = False
     try:
@@ -755,7 +789,11 @@ def _collectively_provide_forward_value(
             or tensor.device != device
         )
     status = torch.tensor(int(invalid), dtype=torch.uint8, device=device)
-    torch.distributed.all_reduce(status, op=torch.distributed.ReduceOp.MAX)
+    torch.distributed.all_reduce(
+        status,
+        op=torch.distributed.ReduceOp.MAX,
+        group=process_group,
+    )
     if bool(status.item()):
         raise RuntimeError(f"dynamic TN forward provider failed for value {value_id!r}")
     assert tensor is not None

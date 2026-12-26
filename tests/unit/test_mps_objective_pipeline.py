@@ -18,8 +18,11 @@ pytestmark = pytest.mark.unit
 def test_pauli_adjoint_matches_direct_tensor_calculation(
     monkeypatch: pytest.MonkeyPatch, axis: str, target: float | None
 ) -> None:
-    def broadcast(tensor: torch.Tensor, *, src: int) -> None:
+    def broadcast(
+        tensor: torch.Tensor, *, src: int, group: object | None = None
+    ) -> None:
         assert src == 0
+        assert group is None
 
     monkeypatch.setattr(objectives.dist, "broadcast", broadcast)
     tensor = torch.tensor([[1.0, 0.5j], [0.3j, 0.7]], dtype=torch.complex128).reshape(
@@ -60,8 +63,11 @@ def test_two_site_observable_scan_walks_a_chain_whose_bonds_differ(
     the scan's contraction order.
     """
 
-    def broadcast(tensor: torch.Tensor, *, src: int) -> None:
+    def broadcast(
+        tensor: torch.Tensor, *, src: int, group: object | None = None
+    ) -> None:
         assert src == 0
+        assert group is None
 
     monkeypatch.setattr(objectives.dist, "broadcast", broadcast)
     generator = torch.Generator().manual_seed(29)
@@ -95,11 +101,17 @@ def test_parameterized_observable_is_rejected_before_scan() -> None:
 def test_pipeline_preserves_slot_values_and_gradients(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def broadcast(tensor: torch.Tensor, *, src: int) -> None:
+    def broadcast(
+        tensor: torch.Tensor, *, src: int, group: object | None = None
+    ) -> None:
         assert src == 0
+        assert group is None
 
-    def all_reduce(tensor: torch.Tensor, *, op: object) -> None:
+    def all_reduce(
+        tensor: torch.Tensor, *, op: object, group: object | None = None
+    ) -> None:
         assert tensor.numel() == 1
+        assert group is None
 
     monkeypatch.setattr(objectives.dist, "broadcast", broadcast)
     monkeypatch.setattr(objectives.dist, "all_reduce", all_reduce)

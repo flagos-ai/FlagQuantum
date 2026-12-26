@@ -22,6 +22,7 @@ from ....simulation.mps.canonicalization import (
     mps_center_norms,
 )
 from ....simulation.mps.rank_local import tensor_nbytes
+from ...distributed.scope_state import _group_global_rank
 from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
 
 if TYPE_CHECKING:
@@ -167,7 +168,7 @@ def _local_steps(
 
 def _local_mixed_residual(state: RankOwnedMPSState, center: int) -> float:
     residual = local_mixed_canonical_residual(state.local_tensors, center)
-    dist.all_reduce(residual, op=dist.ReduceOp.MAX)
+    dist.all_reduce(residual, op=dist.ReduceOp.MAX, group=state.process_group)
     return float(residual.cpu())
 
 
@@ -234,7 +235,7 @@ def canonicalize_rank_owned_mps(
         ]
     )
     gathered = [torch.zeros_like(counters) for _ in range(state.world_size)]
-    dist.all_gather(gathered, counters)
+    dist.all_gather(gathered, counters, group=state.process_group)
     table = torch.stack(gathered).tolist()
     center_owner = _owner(state, target)
     if state.rank == center_owner:
@@ -242,7 +243,11 @@ def canonicalize_rank_owned_mps(
     else:
         norms = torch.empty(state.bsz, dtype=torch.float64, device=device)
     norms = norms.to(dtype=torch.float64)
-    dist.broadcast(norms, src=center_owner)
+    dist.broadcast(
+        norms,
+        src=_group_global_rank(state.process_group, center_owner),
+        group=state.process_group,
+    )
     return MPSCanonicalizationMetrics(
         center=target,
         residual=_local_mixed_residual(state, target),

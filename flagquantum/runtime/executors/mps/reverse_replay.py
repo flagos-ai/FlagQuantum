@@ -10,6 +10,8 @@ import torch
 import torch.distributed as dist
 from torch.profiler import record_function
 
+from flagquantum.runtime.distributed.scope_state import _group_global_rank
+
 from ....simulation.mps.compiled_layers import (
     apply_mps_one_site_bucket,
     contract_mps_two_site_bucket,
@@ -291,9 +293,16 @@ def build_mps_reverse_backward(
             )
             with record_function("flagquantum::mps::gradient_collective"):
                 if owner is None:
-                    dist.all_reduce(flat, op=dist.ReduceOp.SUM)
+                    dist.all_reduce(
+                        flat, op=dist.ReduceOp.SUM, group=state.process_group
+                    )
                 else:
-                    dist.reduce(flat, dst=owner, op=dist.ReduceOp.SUM)
+                    dist.reduce(
+                        flat,
+                        dst=_group_global_rank(state.process_group, owner),
+                        op=dist.ReduceOp.SUM,
+                        group=state.process_group,
+                    )
             if owner is None or rank == owner:
                 offset = 0
                 for index, start, end in pieces:

@@ -409,14 +409,12 @@ def test_a_world_size_the_executor_cannot_shard_is_refused_not_silently_run(
     amplitudes reported as a successful distributed run, and `indexed_all_to_all`
     has no transport here. Refusing is the only honest outcome.
     """
-    import flagquantum.runtime.executors.statevector.forward_sweep as sweep_module
-
-    monkeypatch.setattr(sweep_module.dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
     monkeypatch.setattr(
-        sweep_module.dist, "get_world_size", lambda group=None: world_size
+        torch.distributed, "get_world_size", lambda group=None: world_size
     )
-    monkeypatch.setattr(sweep_module.dist, "get_rank", lambda group=None: 0)
-    monkeypatch.setattr(sweep_module.dist, "get_backend", lambda group=None: "gloo")
+    monkeypatch.setattr(torch.distributed, "get_rank", lambda group=None: 0)
+    monkeypatch.setattr(torch.distributed, "get_backend", lambda group=None: "gloo")
     circuit = fq.Circuit(4).h(0).cx(0, 3).ry(2, 0.3)
 
     with pytest.raises(NotImplementedError) as error:

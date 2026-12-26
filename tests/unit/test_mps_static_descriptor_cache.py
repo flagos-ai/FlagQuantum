@@ -39,7 +39,7 @@ def test_static_receiver_receives_cold_descriptor_before_payload(monkeypatch):
         lambda _operation, tensor, *_args, **_kwargs: tensor,
     )
 
-    def run_batched(operations, _device, *, diagnostic):
+    def run_batched(operations, _device, *, diagnostic, process_group=None):
         dispatches.append((operations, diagnostic))
         if "descriptor" in diagnostic:
             operations[0].copy_(torch.tensor([7, 2, 3]))
@@ -73,7 +73,7 @@ def test_static_receiver_drains_payload_before_descriptor_failure(monkeypatch):
         lambda _operation, tensor, *_args, **_kwargs: tensor,
     )
 
-    def run_batched(operations, _device, *, diagnostic):
+    def run_batched(operations, _device, *, diagnostic, process_group=None):
         dispatches.append((operations, diagnostic))
         if "descriptor" in diagnostic:
             operations[0].copy_(torch.tensor([8, 2, 3]))
@@ -105,7 +105,7 @@ def test_static_receiver_drains_actual_payload_size_before_shape_failure(monkeyp
         lambda _operation, tensor, *_args, **_kwargs: tensor,
     )
 
-    def run_batched(operations, _device, *, diagnostic):
+    def run_batched(operations, _device, *, diagnostic, process_group=None):
         if "descriptor" in diagnostic:
             operations[0].copy_(torch.tensor([7, 5]))
         else:

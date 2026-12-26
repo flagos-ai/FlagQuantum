@@ -9,6 +9,8 @@ import torch
 import torch.distributed as dist
 from torch.profiler import record_function
 
+from flagquantum.runtime.distributed.scope_state import _group_global_rank
+
 from ....simulation.matrices import gate_entry
 from ....simulation.mps.observables import (
     mps_heisenberg_local_scan,
@@ -106,7 +108,11 @@ def mps_expectation_and_adjoints(
         expectation = torch.zeros(
             state.bsz, dtype=reference.real.dtype, device=reference.device
         )
-    dist.broadcast(expectation, src=state.world_size - 1)
+    dist.broadcast(
+        expectation,
+        src=_group_global_rank(state.process_group, state.world_size - 1),
+        group=state.process_group,
+    )
     if target is None:
         value = expectation.mean()
         weights = torch.full_like(expectation, 1.0 / state.bsz)
@@ -296,7 +302,11 @@ def mps_heisenberg_energy_and_adjoints(
 
     if state.rank != state.world_size - 1:
         value = torch.zeros((), dtype=reference.real.dtype, device=reference.device)
-    dist.broadcast(value, src=state.world_size - 1)
+    dist.broadcast(
+        value,
+        src=_group_global_rank(state.process_group, state.world_size - 1),
+        group=state.process_group,
+    )
     adjoints = {
         qubit: torch.zeros_like(tensor) if gradient is None else gradient.detach()
         for qubit, tensor, gradient in zip(

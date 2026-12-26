@@ -215,13 +215,32 @@ def _restore_rng(payload: Mapping[str, Any]) -> SeedContract:
 def _topology(module: torch.nn.Module) -> dict[str, Any]:
     import torch.distributed as dist
 
+    from .distributed.scope_state import (
+        active_distributed_context,
+        active_process_group,
+    )
+
     owner = _quantum_owner(module)
     plan = getattr(owner, "_parallel_plan", None)
-    initialized = dist.is_initialized()
-    actual_world_size = dist.get_world_size() if initialized else 1
-    actual_rank = dist.get_rank() if initialized else 0
-    backend = str(dist.get_backend()) if initialized else "single_process"
+    scope = active_distributed_context()
+    if scope is not None and not scope.initialized:
+        initialized = False
+        actual_world_size = 1
+        actual_rank = 0
+        backend = "single_process"
+    elif scope is not None:
+        initialized = True
+        actual_world_size = int(scope.world_size)
+        actual_rank = int(scope.rank)
+        backend = str(scope.backend)
+    else:
+        initialized = dist.is_initialized()
+        actual_world_size = dist.get_world_size() if initialized else 1
+        actual_rank = dist.get_rank() if initialized else 0
+        backend = str(dist.get_backend()) if initialized else "single_process"
     state_group = getattr(owner, "_state_process_group", None)
+    if state_group is None and scope is not None:
+        state_group = active_process_group()
     distributed_state = (
         getattr(getattr(owner, "policy", None), "method", None) == "statevector"
         and actual_world_size > 1

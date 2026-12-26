@@ -11,6 +11,11 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import (
+    _group_global_rank,
+    _resolve_process_group,
+)
+
 from .distributed_dag import DistributedTNValueLayout
 from .multi_axis_sharding import DistributedTNMultiAxisLayout
 
@@ -225,6 +230,7 @@ def execute_multi_axis_tn_redistribution(
         raise RuntimeError(
             "multi-axis TN redistribution requires initialized torch.distributed"
         )
+    process_group = _resolve_process_group(process_group)
     actual_rank = int(dist.get_rank(group=process_group) if rank is None else rank)
     world_size = int(dist.get_world_size(group=process_group))
     if source.world_size != world_size or destination.world_size != world_size:
@@ -261,7 +267,7 @@ def execute_multi_axis_tn_redistribution(
                     dist.P2POp(
                         dist.isend,
                         packed,
-                        block.destination_rank,
+                        _group_global_rank(process_group, block.destination_rank),
                         process_group,
                         _multi_axis_redistribution_tag(block_index),
                     )
@@ -280,7 +286,7 @@ def execute_multi_axis_tn_redistribution(
                 dist.P2POp(
                     dist.irecv,
                     buffer,
-                    block.source_rank,
+                    _group_global_rank(process_group, block.source_rank),
                     process_group,
                     _multi_axis_redistribution_tag(block_index),
                 )
@@ -509,6 +515,7 @@ def execute_distributed_tn_redistribution(
 
     if not dist.is_initialized():
         raise RuntimeError("TN redistribution requires initialized torch.distributed")
+    process_group = _resolve_process_group(process_group)
     actual_rank = int(dist.get_rank(group=process_group)) if rank is None else int(rank)
     world_size = int(dist.get_world_size(group=process_group))
     expected_ranks = tuple(range(world_size))
@@ -544,7 +551,7 @@ def execute_distributed_tn_redistribution(
                     dist.P2POp(
                         dist.isend,
                         packed,
-                        block.destination_rank,
+                        _group_global_rank(process_group, block.destination_rank),
                         process_group,
                         _redistribution_tag(block_index),
                     )
@@ -563,7 +570,7 @@ def execute_distributed_tn_redistribution(
                 dist.P2POp(
                     dist.irecv,
                     buffer,
-                    block.source_rank,
+                    _group_global_rank(process_group, block.source_rank),
                     process_group,
                     _redistribution_tag(block_index),
                 )

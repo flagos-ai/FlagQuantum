@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Any
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import has_active_distributed_context
+
 from ...environment import get_bool
 from ...forward import _ket_checkpoint_mode
 from ...layout import StatevectorLayoutSwap
@@ -1125,6 +1127,7 @@ def bind_hierarchical(
     """Bind the 2x8 exchange only when every rank can follow the same path."""
     if (
         not get_bool("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", True)
+        or has_active_distributed_context()
         or (sweep.world_size, sweep.local_world_size) != (16, 8)
         or sweep.process_group is not None
         or sweep.backend != "nccl"

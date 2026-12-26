@@ -25,6 +25,13 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import (
+    _collective_enabled,
+    _collective_rank,
+    _collective_world_size,
+    has_active_distributed_context,
+)
+
 #: Gradient ownership left every rank holding the entire reduced vector.
 REPLICATED_ALL_REDUCE = "replicated_all_reduce"
 #: Gradient ownership left each rank holding only the parameters it owns.
@@ -119,6 +126,11 @@ class AsyncGradientReducer:
         if not indices:
             return
         packed = torch.cat([self.gradients[index].reshape(-1) for index in indices])
+        if has_active_distributed_context() and not _collective_enabled(
+            self.process_group
+        ):
+            self._scatter(indices, packed)
+            return
         work = dist.all_reduce(
             packed,
             op=dist.ReduceOp.SUM,
@@ -171,8 +183,21 @@ class AsyncGradientReducer:
 
         owners = self.owners
         assert owners is not None
-        world_size = dist.get_world_size(self.process_group)
-        rank = dist.get_rank(self.process_group)
+        if has_active_distributed_context():
+            world_size = _collective_world_size(self.process_group)
+            rank = _collective_rank(self.process_group)
+            collective = _collective_enabled(self.process_group)
+        else:
+            world_size = dist.get_world_size(self.process_group)
+            rank = dist.get_rank(self.process_group)
+            collective = True
+        if not collective or world_size == 1:
+            for index in self._marked:
+                if owners[index] == rank:
+                    continue
+                self.gradients[index].zero_()
+            self.evidence.gradient_reduction_scheme = OWNER_SHARDED_REDUCE_SCATTER
+            return
         for dtype, device, indices in self._marked_groups():
             # Every rank's block has to occupy the same number of elements, so
             # the widest owner block sets the segment and the others pad. A

@@ -26,6 +26,7 @@ from flagquantum.twin.model import QPUDigitalTwin
 
 from ._workflow_training import _agree
 from .distributed.context import TorchDistributedContext
+from .distributed.scope_state import _group_global_rank
 
 
 def surface_study(
@@ -43,6 +44,7 @@ def surface_study(
 ) -> dict[str, Any]:
     """Use disjoint training, validation and per-rank test streams."""
     rank, world, device = context.rank, context.world_size, context.device
+    process_group = context.process_group
     if (
         world < 1
         or not 0 <= rank < world
@@ -50,8 +52,9 @@ def surface_study(
             world > 1
             and (
                 not dist.is_initialized()
-                or dist.get_world_size() != world
-                or dist.get_rank() != rank
+                or not context.initialized
+                or dist.get_world_size(process_group) != world
+                or dist.get_rank(process_group) != rank
             )
         )
     ):
@@ -113,7 +116,11 @@ def surface_study(
     weights = fit_pair(reference, bits, shifts, flips, seed + 1)
     if world > 1:
         _agree(matches, context)
-        dist.broadcast(weights, src=0)
+        dist.broadcast(
+            weights,
+            src=_group_global_rank(process_group, 0),
+            group=process_group,
+        )
 
     def run(count: int, stream: int) -> dict[str, int | float]:
         totals = torch.zeros(9, dtype=torch.int64, device=device)
@@ -131,7 +138,7 @@ def surface_study(
                     weights,
                 )
         if world > 1 and stream >= seed + 3:
-            dist.all_reduce(totals)
+            dist.all_reduce(totals, group=process_group)
         values = totals.tolist()
         return dict(
             baseline_failures=values[0],

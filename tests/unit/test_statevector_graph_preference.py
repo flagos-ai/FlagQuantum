@@ -38,6 +38,13 @@ def _clear_cut_flags(monkeypatch) -> None:
         monkeypatch.delenv("FQ_STATEVECTOR_" + name, raising=False)
 
 
+def _patch_distributed(monkeypatch, *, world: int) -> None:
+    monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(torch.distributed, "get_world_size", lambda group=None: world)
+    monkeypatch.setattr(torch.distributed, "get_rank", lambda group=None: 0)
+    monkeypatch.setattr(torch.distributed, "get_backend", lambda group=None: "nccl")
+
+
 def _configure_product(
     monkeypatch,
     circuit: fq.Circuit,
@@ -175,16 +182,7 @@ def test_default_full_graph_reuses_cached_ir(monkeypatch) -> None:
     assert snapshot is not None and snapshot.matches(ir)
     entry = ((), SimpleNamespace(layers=SimpleNamespace(cut_snapshot=snapshot)))
     monkeypatch.setattr(cache.recent, "entry", entry)
-    monkeypatch.setattr(
-        sweep,
-        "dist",
-        SimpleNamespace(
-            is_initialized=lambda: True,
-            get_world_size=lambda group: 16,
-            get_rank=lambda group: 0,
-            get_backend=lambda group: "nccl",
-        ),
-    )
+    _patch_distributed(monkeypatch, world=16)
     observed = {}
 
     def stop(self, full_requested, require_product_graph):
@@ -252,16 +250,7 @@ def test_public_graph_preference(
         monkeypatch.setattr(auto_cut, "select", lambda *args, **kwargs: None)
     monkeypatch.setattr(sweep.product, "_ket_checkpoint_mode", lambda: "none")
     monkeypatch.setattr(sweep.product, "recent", SimpleNamespace(entry=entry))
-    monkeypatch.setattr(
-        sweep,
-        "dist",
-        SimpleNamespace(
-            is_initialized=lambda: True,
-            get_world_size=lambda group: world,
-            get_rank=lambda group: 0,
-            get_backend=lambda group: "nccl",
-        ),
-    )
+    _patch_distributed(monkeypatch, world=world)
 
     def stop(*args, **kwargs):
         raise ReachedCacheError
@@ -290,16 +279,7 @@ def test_auto_layout_accepts_complex128(monkeypatch) -> None:
         "CUT_FUSION",
     ):
         monkeypatch.setenv("FQ_STATEVECTOR_" + key, "1")
-    monkeypatch.setattr(
-        sweep,
-        "dist",
-        SimpleNamespace(
-            is_initialized=lambda: True,
-            get_world_size=lambda group: 16,
-            get_rank=lambda group: 0,
-            get_backend=lambda group: "nccl",
-        ),
-    )
+    _patch_distributed(monkeypatch, world=16)
     observed = {}
 
     def stop(self, *args, **kwargs):
