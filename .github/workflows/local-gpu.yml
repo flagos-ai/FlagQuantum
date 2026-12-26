@@ -284,26 +284,74 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - &restore_gpu_dispatcher
+        name: Restore the GPU dispatcher through the GitHub API
+        id: restore-dispatcher
         timeout-minutes: 3
-        with:
-          persist-credentials: false
-          path: fq-gpu-dispatch
-          sparse-checkout: tools/ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          owner, name = repo.split("/", 1)
+          query = """query($owner:String!,$name:String!,$expression:String!){
+            repository(owner:$owner,name:$name){object(expression:$expression){
+              ... on Blob{oid byteSize isBinary isTruncated text}
+            }}
+          }"""
+          request = Request(
+              os.environ["GITHUB_GRAPHQL_URL"],
+              data=json.dumps({"query": query, "variables": {
+                  "owner": owner, "name": name,
+                  "expression": f"{sha}:tools/ci/runner_dispatch.py",
+              }}).encode(),
+              headers={
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                  "Content-Type": "application/json",
+              },
+          )
+          with urlopen(request, timeout=30) as response:
+              result = json.load(response)
+          if result.get("errors"):
+              raise ValueError("GitHub rejected the GPU dispatcher query")
+          metadata = result["data"]["repository"]["object"]
+          if metadata["isBinary"] or metadata["isTruncated"]:
+              raise ValueError("The GPU dispatcher text is incomplete")
+          code = metadata["text"].encode()
+          digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code)
+          if len(code) != metadata["byteSize"] or digest.hexdigest() != metadata["oid"]:
+              raise ValueError("The GPU dispatcher does not match its Git blob SHA")
+          dispatcher = Path(os.environ["RUNNER_TEMP"]) / "runner_dispatch.py"
+          dispatcher.write_bytes(code)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write(f"path={dispatcher}\n")
+          PYTHON
       - name: Run complete GPU gate with bounded hardware failover
-        working-directory: fq-gpu-dispatch
+        working-directory: ${{ runner.temp }}
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_DISPATCH_REF: ${{ github.head_ref || github.ref_name }}
           FQ_DISPATCH_SOURCE_ARTIFACT_KEY: ${{ needs.prepare-source.outputs.artifact-key }}
           FQ_DISPATCH_SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python tools/ci/runner_dispatch.py --gpu-gate cuda
-      - uses: actions/upload-artifact@v7
-        timeout-minutes: 6
+        run: python "${{ steps.restore-dispatcher.outputs.path }}" --gpu-gate cuda
+      - name: Publish bounded GPU gate attempt receipts
         if: always()
-        with:
-          name: gpu-attempts-cuda
-          path: fq-gpu-dispatch/runner-attempts-*.json
+        working-directory: ${{ runner.temp }}
+        run: |
+          for receipt in runner-attempts-*.json; do
+            if [ -f "$receipt" ]; then
+              echo "::group::$receipt"
+              cat "$receipt"
+              echo "::endgroup::"
+            fi
+          done
 
   dispatch-pair:
     name: two-gpu-distributed-required
@@ -316,26 +364,26 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@v7
-        timeout-minutes: 3
-        with:
-          persist-credentials: false
-          path: fq-gpu-dispatch
-          sparse-checkout: tools/ci
+      - *restore_gpu_dispatcher
       - name: Run complete GPU gate with bounded hardware failover
-        working-directory: fq-gpu-dispatch
+        working-directory: ${{ runner.temp }}
         env:
           GH_TOKEN: ${{ github.token }}
           FQ_DISPATCH_REF: ${{ github.head_ref || github.ref_name }}
           FQ_DISPATCH_SOURCE_ARTIFACT_KEY: ${{ needs.prepare-source.outputs.artifact-key }}
           FQ_DISPATCH_SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python tools/ci/runner_dispatch.py --gpu-gate cuda-pair
-      - uses: actions/upload-artifact@v7
-        timeout-minutes: 6
+        run: python "${{ steps.restore-dispatcher.outputs.path }}" --gpu-gate cuda-pair
+      - name: Publish bounded GPU gate attempt receipts
         if: always()
-        with:
-          name: gpu-attempts-cuda-pair
-          path: fq-gpu-dispatch/runner-attempts-*.json
+        working-directory: ${{ runner.temp }}
+        run: |
+          for receipt in runner-attempts-*.json; do
+            if [ -f "$receipt" ]; then
+              echo "::group::$receipt"
+              cat "$receipt"
+              echo "::endgroup::"
+            fi
+          done
 
   one-gpu-local:
     name: Single-GPU execution attempt
