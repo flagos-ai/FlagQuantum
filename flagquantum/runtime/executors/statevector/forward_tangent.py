@@ -60,7 +60,7 @@ def _plain_forward_tangent_dispatch() -> Iterator[None]:
 
     from torch._functorch.pyfunctorch import retrieve_current_functorch_interpreter
 
-    interpreter = retrieve_current_functorch_interpreter()
+    interpreter: Any = retrieve_current_functorch_interpreter()
     if getattr(interpreter.key(), "name", "") != "Jvp":
         raise NotImplementedError(
             "native statevector forward AD supports torch.func.jvp as its "
