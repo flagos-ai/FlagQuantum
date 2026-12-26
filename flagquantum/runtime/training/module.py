@@ -551,96 +551,12 @@ class Module(torch.nn.Module):
     ) -> None:
         """Attach runtime-only process groups; they are not checkpoint state."""
 
-        import torch.distributed as dist
+        from .parallel_context import _resolve_parallel_context_process_group
 
-        from ..distributed.scope_state import (
-            active_distributed_context,
-            active_process_group,
+        self._state_process_group = _resolve_parallel_context_process_group(
+            state_process_group=state_process_group,
+            plan=plan,
         )
-
-        scope = active_distributed_context()
-        effective_state_group = state_process_group
-        if scope is not None and not scope.initialized:
-            if plan.world_size != 1:
-                raise ExecutionError(
-                    "multi-rank parallel plan conflicts with a single-rank "
-                    "fq.distributed scope"
-                )
-            if plan.state_parallel_size != 1:
-                raise ValidationError(
-                    "state process-group size does not match "
-                    f"plan.state_parallel_size: 1 != {plan.state_parallel_size}"
-                )
-            self._state_process_group = None
-            self._parallel_plan = plan
-            return
-        if scope is not None:
-            if effective_state_group is None:
-                effective_state_group = active_process_group()
-
-        if not dist.is_initialized():
-            if plan.world_size != 1:
-                raise ExecutionError(
-                    "multi-rank parallel plan requires an initialized process group"
-                )
-            actual_world_size = 1
-            actual_rank = 0
-        else:
-            actual_world_size = (
-                int(scope.world_size)
-                if scope is not None
-                else int(dist.get_world_size())
-            )
-            if actual_world_size != plan.world_size:
-                raise ValidationError(
-                    "global process-group size does not match plan.world_size: "
-                    f"{actual_world_size} != {plan.world_size}"
-                )
-            group_size = dist.get_world_size(effective_state_group)
-            if group_size != plan.state_parallel_size:
-                raise ValidationError(
-                    "state process-group size does not match "
-                    f"plan.state_parallel_size: {group_size} != "
-                    f"{plan.state_parallel_size}"
-                )
-            actual_rank = int(scope.rank) if scope is not None else int(dist.get_rank())
-            if scope is not None and scope.process_group is not None:
-                scope_members = tuple(
-                    int(rank)
-                    for rank in dist.get_process_group_ranks(scope.process_group)
-                )
-                scope_rank_of = {
-                    global_rank: local_rank
-                    for local_rank, global_rank in enumerate(scope_members)
-                }
-            else:
-                scope_rank_of = {rank: rank for rank in range(actual_world_size)}
-            if effective_state_group is None:
-                group_ranks = tuple(range(actual_world_size))
-            else:
-                get_ranks = getattr(dist, "get_process_group_ranks", None)
-                if get_ranks is None:
-                    raise ExecutionError(
-                        "PyTorch must expose get_process_group_ranks to validate "
-                        "hybrid parallel topology"
-                    )
-                members = tuple(int(rank) for rank in get_ranks(effective_state_group))
-                try:
-                    group_ranks = tuple(scope_rank_of[rank] for rank in members)
-                except KeyError as error:
-                    raise ValidationError(
-                        "state process group is not contained in the active "
-                        "fq.distributed process group"
-                    ) from error
-            expected = next(
-                (group for group in plan.state_groups if actual_rank in group), None
-            )
-            if expected is None or tuple(group_ranks) != tuple(expected):
-                raise ValidationError(
-                    "state process-group ranks do not match the plan topology: "
-                    f"actual={group_ranks}, expected={expected}"
-                )
-        self._state_process_group = effective_state_group
         self._parallel_plan = plan
 
     def plan_production_mps(

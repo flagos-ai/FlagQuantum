@@ -15,6 +15,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.compute.local import get_platform_runtime
+from flagquantum.compute.local.pytorch import cuda_set_device
 from flagquantum.errors import CapabilityError, ValidationError
 from flagquantum.runtime.distributed import placement as _placement
 
@@ -319,12 +320,12 @@ def _activate_scope_device(
         return resolved, identity
     _validate_backend_device_pair(backend, device, logical_type=logical_type)
     if device.type == "cuda":
-        if not torch.cuda.is_available():
+        if not get_platform_runtime("cuda").is_available():
             raise CapabilityError(
                 f"device={device!s} is unavailable because torch.cuda is not available"
             )
         index = device.index if device.index is not None else local_rank
-        torch.cuda.set_device(index)
+        cuda_set_device(index)
         return torch.device("cuda", index), {}
     return device, {}
 
@@ -822,7 +823,7 @@ def init_torch_distributed(
     else:
         resolved_device = torch.device(device or _default_device_type())
     if resolved_device.type == "cuda":
-        torch.cuda.set_device(local_rank)
+        cuda_set_device(local_rank)
         resolved_device = torch.device("cuda", local_rank)
     resolved_backend = _infer_backend(
         resolved_device,

@@ -21,8 +21,7 @@ from ..core.runtime_config import (
     get_runtime_config,
     runtime_config,
 )
-from ..errors import CapabilityError, ExecutionError, ValidationError
-from ._env import env_int
+from ..errors import CapabilityError, ExecutionError
 from ._run import run
 from .backend_registry import resolve_device, resolve_dtype
 from .distributed.backend_policy import (
@@ -32,11 +31,12 @@ from .distributed.backend_policy import (
 from .distributed.backend_policy import (
     _resolve_backend_policy as _resolve_policy_from_options,
 )
-from .distributed.scope_state import (
-    _resolve_process_group,
-    active_distributed_context,
-    active_world_size,
+from .distributed.execution_options import (
+    _distributed_local_world_size,
+    _distributed_world_size_from_options,
+    _production_statevector_options,
 )
+from .distributed.scope_state import _resolve_process_group
 from .execution_plan import ExecutionPlan
 from .planner import build_noisy_execution_plan, select_execution_mode
 from .planner import plan_advanced as build_plan
@@ -138,113 +138,6 @@ def _validate_flagos_statevector(
     )
     numerical_report.require_accepted()
     return report, accuracy, precision, numerical_report
-
-
-def _distributed_world_size_from_options(
-    options: dict[str, Any],
-    *,
-    backend_policy: DistributedBackendPolicy,
-    default: int = 1,
-) -> int:
-    """Resolve world size from explicit options, torchrun, or local policy."""
-
-    explicit_world_size: int | None = None
-    if "world_size" in options and "world_sz" in options:
-        world_size = max(1, int(options["world_size"]))
-        world_sz = max(1, int(options["world_sz"]))
-        if world_size != world_sz:
-            raise ValidationError(
-                f"world_size={world_size} conflicts with world_sz={world_sz}"
-            )
-        explicit_world_size = world_size
-    elif "world_size" in options:
-        explicit_world_size = max(1, int(options["world_size"]))
-    elif "world_sz" in options:
-        explicit_world_size = max(1, int(options["world_sz"]))
-
-    scoped_world_size = active_world_size()
-    if explicit_world_size is not None:
-        if scoped_world_size is not None and explicit_world_size != scoped_world_size:
-            raise ValidationError(
-                f"world_size={explicit_world_size} conflicts with active "
-                f"fq.distributed world_size={scoped_world_size}"
-            )
-        return explicit_world_size
-    if scoped_world_size is not None:
-        return max(1, scoped_world_size)
-    env_world_size = env_int("WORLD_SIZE", 0)
-    if backend_policy.profile == "production" and env_world_size > 0:
-        return max(1, env_world_size)
-    if backend_policy.profile == "development" and backend_policy.local_world_size > 1:
-        return max(1, int(backend_policy.local_world_size))
-    return max(1, int(default))
-
-
-def _distributed_local_world_size(
-    *,
-    world_size: int,
-    backend_policy: DistributedBackendPolicy,
-) -> int:
-    if backend_policy.local_world_size > 1:
-        return max(1, min(int(world_size), int(backend_policy.local_world_size)))
-    return max(1, int(world_size))
-
-
-def _production_statevector_options(
-    device_options: dict[str, Any],
-    *,
-    world_size: int,
-    measure: bool,
-) -> dict[str, Any]:
-    process_group = _resolve_process_group(device_options.get("process_group"))
-    scope = active_distributed_context()
-    if process_group is not None and not torch.distributed.is_initialized():
-        raise ExecutionError(
-            "process_group requires an initialized torch.distributed runtime"
-        )
-    if (
-        world_size > 1
-        and process_group is None
-        and not torch.distributed.is_initialized()
-    ):
-        raise ExecutionError(
-            "production distributed statevector execution requires an initialized "
-            "torch.distributed process group"
-        )
-    if process_group is not None:
-        actual_world_size = int(torch.distributed.get_world_size(process_group))
-    elif scope is not None and not scope.initialized:
-        actual_world_size = 1
-    elif torch.distributed.is_initialized():
-        actual_world_size = int(torch.distributed.get_world_size())
-    else:
-        actual_world_size = 1
-    if actual_world_size != world_size:
-        raise ExecutionError(
-            "planned distributed world size does not match the active process group: "
-            f"{world_size} != {actual_world_size}"
-        )
-    if measure:
-        raise ExecutionError(
-            "measure=True is not supported by the rank-local production result; "
-            "use a supported distributed observable execution path"
-        )
-    option_names = {
-        "exchange_buffer_bytes",
-        "compact_index_threshold",
-        "process_group",
-        "fuse_cross_shard_gates",
-        "pipeline_pair_exchange",
-        "wire_layout",
-        "preferred_local_wires",
-        "persistent_wire_layout",
-    }
-    resolved = {
-        name: device_options[name] for name in option_names if name in device_options
-    }
-    if process_group is not None:
-        resolved["process_group"] = process_group
-    return resolved
 
 
 def run_distributed(
