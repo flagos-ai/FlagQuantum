@@ -179,6 +179,7 @@ jobs:
         run: >-
           python -m pytest
           tests/unit/test_density_matrix_output.py::test_noisy_density_keeps_accelerator_and_gradient
+          tests/unit/test_module_density_matrix.py::test_module_density_matrix_cuda_complex64_matches_cpu
           tests/unit/test_mps_batch_truncation.py::test_exact_cuda_brickwork_qr_preserves_state
           tests/unit/test_mps_gate_qr.py::test_packed_rotations_read_live_inputs
           tests/unit/test_mps_site_kernels.py::test_eager_two_site_contraction_preserves_precision_with_tf32_enabled

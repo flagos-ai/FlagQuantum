@@ -6,7 +6,8 @@
     "approved_by": "API owner via explicit user directive",
     "approval_record": "docs/api-changes/FQ-GRADIENT-API-20261002.md",
     "amendment_records": [
-      "docs/api-changes/FQ-VECTOR-DERIVATIVES-20261026.md"
+      "docs/api-changes/FQ-VECTOR-DERIVATIVES-20261026.md",
+      "docs/api-changes/FQ-JVP-RETURN-PAIR-20261226.md"
     ]
   },
   "implementation_authorized": true,
@@ -20,7 +21,7 @@
   "signatures": {
     "gradient": "(program: 'Callable[[Tensor], Any]', parameters: 'Tensor', loss: 'Callable[[Any], Tensor] | None' = None, *, method: 'str' = 'auto', step: 'float | None' = None, directions: 'int' = 1, generator: 'Generator | None' = None) -> 'GradientResult'",
     "jacobian": "(program: 'Callable[[Tensor], Tensor]', parameters: 'Tensor') -> 'Tensor'",
-    "jvp": "(program: 'Callable[[Tensor], Tensor]', parameters: 'Tensor', tangents: 'Tensor') -> 'Tensor'",
+    "jvp": "(program: 'Callable[[Tensor], Tensor]', parameters: 'Tensor', tangents: 'Tensor') -> 'tuple[Tensor, Tensor]'",
     "vjp": "(program: 'Callable[[Tensor], Tensor]', parameters: 'Tensor', cotangents: 'Tensor') -> 'Tensor'"
   },
   "vector_derivatives": {
@@ -31,14 +32,15 @@
     ],
     "program_output_contract": "a real, non-empty torch.Tensor; a complex output is refused because no FlagQuantum entry point defines a Wirtinger convention",
     "jacobian_result_shape": "(*program_output.shape, *parameters.shape)",
-    "jvp_result_shape": "program_output.shape",
+    "jvp_result": "(value, product): the primal program output followed by Jv, both shaped program_output.shape",
     "vjp_result_shape": "parameters.shape",
-    "dtype_rule": "every result is in the dtype of parameters, never of the program output",
+    "dtype_rule": "every derivative result is in the dtype of parameters, never of the program output; the jvp value keeps the program output dtype and device",
     "direction_shape_rule": "tangents must be shaped like parameters and cotangents like the program output; a direction that only broadcasts is refused",
     "method_argument": "absent, because the family has one exact route and no approximation to report",
     "no_dependence_is_refused": true,
-    "second_order_failure_is_refused": true,
-    "primal_is_not_returned_by_jvp_or_vjp": true,
+    "forward_mode_failure_is_refused": true,
+    "primal_is_returned_by_jvp": true,
+    "primal_is_not_returned_by_vjp": true,
     "replaces_a_second_implementation": false
   },
   "declared_methods": [

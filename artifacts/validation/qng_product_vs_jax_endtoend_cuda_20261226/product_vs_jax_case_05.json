@@ -1,0 +1,24 @@
+{
+  "rows": [
+    {
+      "name": "random_n4_l3_c64",
+      "seed": 11,
+      "parameters": 24,
+      "precision": "complex64",
+      "construction_seconds": 0.14910206198692322,
+      "first_metric_seconds": 3.546492028981447,
+      "capture_seconds": 0.011945243924856186,
+      "captured": true,
+      "steady_replay_seconds": 0.0003069629892706871,
+      "eager_steady_seconds": 0.0014749513939023018,
+      "break_even_calls": 11,
+      "cuda_peak_allocated_bytes": 8545280,
+      "jax_construction_seconds": 0.4361478127539158,
+      "jax_first_metric_seconds": 2.6245719268918037,
+      "jax_steady_seconds": 0.000712432898581028,
+      "jax_cuda_peak_allocated_bytes": 8522240,
+      "break_even_calls_vs_jax": 1596
+    }
+  ],
+  "seed": 11
+}

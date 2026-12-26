@@ -1,0 +1,41 @@
+{
+  "schema": "flagquantum.qng_jax_fulljit_fair_protocol.v1",
+  "protocol_id": "qaoa_ring_n4_p2_percase_damping5e3_cuda_20261226",
+  "device": "cuda",
+  "steps": 10,
+  "seeds": [
+    11,
+    29,
+    47
+  ],
+  "initial_std": 0.02,
+  "learning_rate": 0.03,
+  "damping": 0.001,
+  "warmup_calls": 1,
+  "target_relative_energy_error": 0.01,
+  "case_timeout_seconds": 600,
+  "parity_tolerance": 0.005,
+  "methods": [
+    "triton_batched",
+    "triton_batched_nograph",
+    "jax_jacfwd"
+  ],
+  "method_labels": {
+    "triton_batched": "Triton (fused + CUDA graph)",
+    "triton_batched_nograph": "Triton (fused, no graph)",
+    "jax_jacfwd": "JAX (full jitted metric)"
+  },
+  "cases": [
+    {
+      "name": "qaoa_ring_n4_p2_c64",
+      "family": "qaoa",
+      "qubits": 4,
+      "depth": 2,
+      "precision": "complex64",
+      "device": "cuda",
+      "variant": "ring",
+      "n_electrons": null,
+      "damping": 0.005
+    }
+  ]
+}

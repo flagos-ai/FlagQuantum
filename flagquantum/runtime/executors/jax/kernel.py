@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import prod
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import torch
 from torch.autograd.function import once_differentiable
@@ -216,6 +216,7 @@ class JAXQuantumKernel:
             update_config("jax_enable_x64", True)
         self._value_and_grad = self._build_value_and_grad()
         self._value = self._compile(self._jax_loss)
+        self._jvp = self._build_jvp()
         self._declared_batch_size: int | None = None
         self._batch_input_shape: tuple[Any, ...] | None = None
         self._vector_output = False
@@ -247,6 +248,21 @@ class JAXQuantumKernel:
         if not self.accepts_inputs and inputs is not None:
             raise ValueError(
                 "JAX quantum kernel circuit builder does not accept inputs"
+            )
+
+        parameter_tangent = torch.autograd.forward_ad.unpack_dual(  # type: ignore[no-untyped-call]
+            parameters
+        ).tangent
+        input_tangent = (
+            torch.autograd.forward_ad.unpack_dual(  # type: ignore[no-untyped-call]
+                inputs
+            ).tangent
+            if inputs is not None
+            else None
+        )
+        if parameter_tangent is not None or input_tangent is not None:
+            return self._forward_mode(
+                parameters, inputs, parameter_tangent, input_tangent
             )
 
         input_tensor = inputs if inputs is not None else parameters.new_empty(0)
@@ -349,6 +365,83 @@ class JAXQuantumKernel:
             jax.value_and_grad(
                 self._jax_loss, argnums=(0, 1) if self.accepts_inputs else 0
             )
+        )
+
+    def _build_jvp(self) -> Any:
+        """Compile the backend's own forward-mode implementation."""
+        import jax
+
+        forward: Callable[..., tuple[Any, Any]]
+        if self.accepts_inputs:
+
+            def forward_with_inputs(
+                parameters: Any,
+                inputs: Any,
+                tangent_parameters: Any,
+                tangent_inputs: Any,
+            ) -> tuple[Any, Any]:
+                return cast(
+                    tuple[Any, Any],
+                    jax.jvp(
+                        self._jax_loss,
+                        (parameters, inputs),
+                        (tangent_parameters, tangent_inputs),
+                    ),
+                )
+
+            forward = forward_with_inputs
+        else:
+
+            def forward_parameters_only(
+                parameters: Any, tangent_parameters: Any
+            ) -> tuple[Any, Any]:
+                return cast(
+                    tuple[Any, Any],
+                    jax.jvp(self._jax_loss, (parameters,), (tangent_parameters,)),
+                )
+
+            forward = forward_parameters_only
+        return jax.jit(forward) if self.jit else forward
+
+    def _forward_mode(
+        self,
+        parameters: torch.Tensor,
+        inputs: torch.Tensor | None,
+        parameter_tangent: torch.Tensor | None,
+        input_tangent: torch.Tensor | None,
+    ) -> torch.Tensor:
+        """Dispatch dual-tensor calls to JAX forward-mode instead of autograd."""
+        import jax.numpy as jnp
+
+        jax_parameters = _torch_to_jax(parameters)
+        jax_parameter_tangent = (
+            _torch_to_jax(parameter_tangent)
+            if parameter_tangent is not None
+            else jnp.zeros_like(jax_parameters)
+        )
+        if self.accepts_inputs:
+            if inputs is None:
+                raise ValueError("JAX quantum kernel circuit builder requires inputs")
+            jax_inputs = _torch_to_jax(inputs)
+            jax_input_tangent = (
+                _torch_to_jax(input_tangent)
+                if input_tangent is not None
+                else jnp.zeros_like(jax_inputs)
+            )
+            value, tangent = self._jvp(
+                jax_parameters,
+                jax_inputs,
+                jax_parameter_tangent,
+                jax_input_tangent,
+            )
+        else:
+            value, tangent = self._jvp(jax_parameters, jax_parameter_tangent)
+        return cast(
+            torch.Tensor,
+            torch.autograd.forward_ad.make_dual(  # type: ignore[no-untyped-call]
+                _jax_to_torch(value, like=parameters),
+                _jax_to_torch(tangent, like=parameters),
+            ),
         )
 
     def _build_cotangent_vjp(self, argnums: int | tuple[int, int]) -> Any:

@@ -1,0 +1,138 @@
+{
+  "schema": "flagquantum.qng_triton_batched_vs_jax_protocol.v1",
+  "protocol_id": "qng_triton_batched_vs_jax_cuda_20261226",
+  "device": "cuda",
+  "steps": 10,
+  "seeds": [
+    11,
+    29,
+    47
+  ],
+  "initial_std": 0.02,
+  "learning_rate": 0.03,
+  "damping": 0.001,
+  "warmup_calls": 1,
+  "target_relative_energy_error": 0.01,
+  "case_timeout_seconds": 600,
+  "parity_tolerance": 0.005,
+  "methods": [
+    "triton_batched",
+    "jax_jacfwd"
+  ],
+  "method_labels": {
+    "triton_batched": "Triton (batched forward tangent lanes)",
+    "jax_jacfwd": "JAX (jacfwd)"
+  },
+  "cases": [
+    {
+      "name": "hva_bond_resolved_phase_n4_d2_c64",
+      "family": "hva",
+      "qubits": 4,
+      "depth": 2,
+      "precision": "complex64",
+      "device": "cuda",
+      "variant": "bond_resolved_phase",
+      "n_electrons": null
+    },
+    {
+      "name": "hva_shared_parity_n4_d2_c64",
+      "family": "hva",
+      "qubits": 4,
+      "depth": 2,
+      "precision": "complex64",
+      "device": "cuda",
+      "variant": "shared_parity",
+      "n_electrons": null
+    },
+    {
+      "name": "hea_linear_n4_l2_c64",
+      "family": "hea",
+      "qubits": 4,
+      "depth": 2,
+      "precision": "complex64",
+      "device": "cuda",
+      "variant": "linear",
+      "n_electrons": null
+    },
+    {
+      "name": "qaoa_ring_n4_p2_c64",
+      "family": "qaoa",
+      "qubits": 4,
+      "depth": 2,
+      "precision": "complex64",
+      "device": "cuda",
+      "variant": "ring",
+      "n_electrons": null
+    },
+    {
+      "name": "uccsd_h2_n4_e2_c64",
+      "family": "uccsd",
+      "qubits": 4,
+      "depth": 1,
+      "precision": "complex64",
+      "device": "cuda",
+      "variant": "",
+      "n_electrons": 2
+    },
+    {
+      "name": "random_n4_l3_c64",
+      "family": "random",
+      "qubits": 4,
+      "depth": 3,
+      "precision": "complex64",
+      "device": "cuda",
+      "variant": "",
+      "n_electrons": null
+    },
+    {
+      "name": "hea_circular_n6_l3_c64",
+      "family": "hea",
+      "qubits": 6,
+      "depth": 3,
+      "precision": "complex64",
+      "device": "cuda",
+      "variant": "circular",
+      "n_electrons": null
+    },
+    {
+      "name": "hea_linear_n6_l4_c64",
+      "family": "hea",
+      "qubits": 6,
+      "depth": 4,
+      "precision": "complex64",
+      "device": "cuda",
+      "variant": "linear",
+      "n_electrons": null
+    },
+    {
+      "name": "hea_linear_n8_l2_c64",
+      "family": "hea",
+      "qubits": 8,
+      "depth": 2,
+      "precision": "complex64",
+      "device": "cuda",
+      "variant": "linear",
+      "n_electrons": null
+    },
+    {
+      "name": "hva_bond_resolved_phase_n4_d2_c128",
+      "family": "hva",
+      "qubits": 4,
+      "depth": 2,
+      "precision": "complex128",
+      "device": "cuda",
+      "variant": "bond_resolved_phase",
+      "n_electrons": null
+    },
+    {
+      "name": "hea_linear_n4_l2_c128",
+      "family": "hea",
+      "qubits": 4,
+      "depth": 2,
+      "precision": "complex128",
+      "device": "cuda",
+      "variant": "linear",
+      "n_electrons": null
+    }
+  ]
+}

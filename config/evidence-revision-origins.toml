@@ -1295,6 +1295,17 @@ origin = "unreferenced_object"
 value = "1a892503bc99ad54a23288232cfd89a0df9066a0"
 origin = "unreferenced_object"
 
+# Verified on 2026-12-26: the repository commit API serves this producer
+# revision by full name, while no branch or tag reaches it after its pull
+# request (#1590) was squash merged and the original branch was deleted. The
+# recorded A800 validation report remains unchanged.
+[[artifact]]
+path = "artifacts/validation/mps_cuda_ipc_event_wait_a800_20261226/REPORT.md"
+
+[[artifact.revision]]
+value = "0b09bf574143d4c09927a5dc8f5a957f44216a36"
+origin = "unreferenced_object"
+
 # Verified on 2026-12-26: the repository commit API serves both producer
 # revisions by full name, while neither is reachable from a branch or tag after
 # their pull requests (#1584 and #1585) were squash merged. The recorded A800

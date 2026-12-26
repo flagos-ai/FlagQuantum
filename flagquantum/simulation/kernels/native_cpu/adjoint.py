@@ -10,7 +10,7 @@ import torch
 
 _GATE_KINDS = {"rx": 0, "ry": 1, "rz": 2, "rzz": 3}
 _EXTENSION_LOADED = False
-_EXTENSION_ERROR: Exception | None = None
+_EXTENSION_ERROR: str | None = None
 
 
 def _enabled() -> bool:
@@ -162,7 +162,9 @@ def _load_extension() -> bool:
     try:
         import_module("flagquantum.simulation.kernels.native_cpu._C")
     except (ImportError, OSError) as error:
-        _EXTENSION_ERROR = error
+        # Keep only the diagnostic text: a cached exception retains its
+        # traceback and therefore the caller's stack, including runtime inputs.
+        _EXTENSION_ERROR = f"{type(error).__name__}: {error}"
         return False
     _EXTENSION_LOADED = True
     return True

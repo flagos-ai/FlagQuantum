@@ -1,0 +1,3249 @@
+{
+  "schema": "flagquantum.module_execution_matrix.development.v1",
+  "revision": "eebc3a608bb9517ac370517e2881830a1eebfc2a",
+  "source_dirty": true,
+  "producer_sha256": "c24265fa69e3fc3c54ef359a9e5d466ed12977343d15c368fb8f737d7528dda1",
+  "versions": {
+    "torch": "2.10.0",
+    "jax": "0.12.2",
+    "jaxlib": "0.12.2",
+    "flagquantum": "0.4.0"
+  },
+  "distribution_semantics": "single_device_fast_path",
+  "scalability_claim_allowed": false,
+  "device": "cpu",
+  "precision": "complex128",
+  "batching": "one_example",
+  "repeats": 5,
+  "iterations": 20,
+  "case_timeout_seconds": 300,
+  "budget_status": "proposed_development_targets_not_release_thresholds",
+  "limitations": [
+    "one fresh process per shape, within-process timing blocks",
+    "context-first calls reuse earlier context caches; not cold-process startup",
+    "kernel route is diagnostic; no external-framework ranking",
+    "Torch/BLAS configured to one thread; XLA thread count is not constrained"
+  ],
+  "cases": [
+    {
+      "case": {
+        "width": 2,
+        "depth": 1,
+        "ring": false
+      },
+      "status": "completed",
+      "measurements": [
+        {
+          "route": "default_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.8794282919843681,
+          "seconds_per_call": [
+            0.0004512187500949949,
+            0.00043747079907916484,
+            0.0006204770499607549,
+            0.00047826249792706224,
+            0.0004036166501464322
+          ],
+          "median_seconds": 0.0004512187500949949,
+          "mad_seconds": 2.7043747832067354e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.35870491596870124,
+          "seconds_per_call": [
+            0.00010941250075120479,
+            0.00011836460034828634,
+            0.0001548750005895272,
+            0.0001620249997358769,
+            0.00015249584976118058
+          ],
+          "median_seconds": 0.00015249584976118058,
+          "mad_seconds": 9.529149974696327e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.135303458024282,
+          "seconds_per_call": [
+            0.00012251249863766135,
+            0.00012659164785873146,
+            0.0002771979518001899,
+            0.00015058960125315934,
+            0.0001251625013537705
+          ],
+          "median_seconds": 0.00012659164785873146,
+          "mad_seconds": 4.079149221070111e-06
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.10485170898027718,
+          "seconds_per_call": [
+            0.00012038545100949705,
+            4.172500048298389e-05,
+            9.039999858941882e-05,
+            8.052705088630318e-05,
+            9.345835132990032e-05
+          ],
+          "median_seconds": 9.039999858941882e-05,
+          "mad_seconds": 9.87294770311564e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0004873329889960587,
+          "seconds_per_call": [
+            0.0007029021013295278,
+            0.00031406665220856667,
+            0.00035892500018235295,
+            0.0003461479500401765,
+            0.00032201875001192093
+          ],
+          "median_seconds": 0.0003461479500401765,
+          "mad_seconds": 2.4129200028255582e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.09441370802232996,
+          "seconds_per_call": [
+            0.0001689687487669289,
+            0.00015858960105106235,
+            0.00010301665170118213,
+            8.23125010356307e-05,
+            9.67771018622443e-05
+          ],
+          "median_seconds": 0.00010301665170118213,
+          "mad_seconds": 2.070415066555143e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0016680830158293247,
+          "seconds_per_call": [
+            0.00048552080115769056,
+            0.00044488125131465496,
+            0.0003410458011785522,
+            0.00030087080085650086,
+            0.0003541229001712054
+          ],
+          "median_seconds": 0.0003541229001712054,
+          "mad_seconds": 5.3252099314704516e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.12044745800085366,
+          "seconds_per_call": [
+            0.0001768416987033561,
+            9.685414843261242e-05,
+            6.750834872946144e-05,
+            7.203335117083043e-05,
+            6.201039941515774e-05
+          ],
+          "median_seconds": 7.203335117083043e-05,
+          "mad_seconds": 1.0022951755672693e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.00046012504026293755,
+          "seconds_per_call": [
+            0.0004072270996402949,
+            0.0003871833498124033,
+            0.0003967229014961049,
+            0.0004140000004554167,
+            0.0003673333005281165
+          ],
+          "median_seconds": 0.0003967229014961049,
+          "mad_seconds": 1.0504198144190013e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.12976949999574572,
+          "seconds_per_call": [
+            0.00014716874866280705,
+            0.00011849580041598529,
+            0.00022349790087901057,
+            0.00020318749884609132,
+            0.00018581250042188914
+          ],
+          "median_seconds": 0.00018581250042188914,
+          "mad_seconds": 3.768540045712143e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0005912919878028333,
+          "seconds_per_call": [
+            0.0003900770505424589,
+            0.00033378335065208374,
+            0.0003877417009789497,
+            0.000523833351326175,
+            0.0004171833512373269
+          ],
+          "median_seconds": 0.0003900770505424589,
+          "mad_seconds": 2.710630069486798e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.11728491599205881,
+          "seconds_per_call": [
+            8.446875144727529e-05,
+            7.133545004762709e-05,
+            8.284790092147887e-05,
+            9.234585158992558e-05,
+            8.454585040453821e-05
+          ],
+          "median_seconds": 8.446875144727529e-05,
+          "mad_seconds": 1.6208505257964134e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.000417000032030046,
+          "seconds_per_call": [
+            0.00031608539866283535,
+            0.0004014000005554408,
+            0.00018376875086687506,
+            0.00023775624867994338,
+            0.00015654999879188836
+          ],
+          "median_seconds": 0.00023775624867994338,
+          "mad_seconds": 7.832914998289197e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.07916920800926164,
+          "seconds_per_call": [
+            4.950625007040799e-05,
+            6.509170052595436e-05,
+            8.648330112919212e-05,
+            9.898125135805458e-05,
+            7.037294853944332e-05
+          ],
+          "median_seconds": 7.037294853944332e-05,
+          "mad_seconds": 1.61103525897488e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0004512079758569598,
+          "seconds_per_call": [
+            0.00021270205033943057,
+            0.00013600204838439822,
+            0.00018648749974090607,
+            0.00018977914878632874,
+            0.00026738960004877297
+          ],
+          "median_seconds": 0.00018977914878632874,
+          "mad_seconds": 2.292290155310182e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.05939299997407943,
+          "seconds_per_call": [
+            2.219165035057813e-05,
+            1.7385449609719217e-05,
+            2.6847899425774814e-05,
+            4.858750035054982e-05,
+            2.1162501070648432e-05
+          ],
+          "median_seconds": 2.219165035057813e-05,
+          "mad_seconds": 4.656249075196683e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00018625002121552825,
+          "seconds_per_call": [
+            0.00018226669926661997,
+            0.00015797294909134508,
+            0.00014890829916112125,
+            0.0002506249991711229,
+            0.0002038083504885435
+          ],
+          "median_seconds": 0.00018226669926661997,
+          "mad_seconds": 2.4293750175274892e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00013637501979246736,
+          "seconds_per_call": [
+            0.00011440415109973401,
+            4.855415027122944e-05,
+            6.184169906191528e-05,
+            5.395624903030694e-05,
+            4.879999905824661e-05
+          ],
+          "median_seconds": 5.395624903030694e-05,
+          "mad_seconds": 5.402098759077495e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.07057262497255579,
+          "seconds_per_call": [
+            7.929170096758753e-05,
+            6.333749915938824e-05,
+            6.677710043732077e-05,
+            7.028749969322235e-05,
+            7.933750166557729e-05
+          ],
+          "median_seconds": 7.028749969322235e-05,
+          "mad_seconds": 6.950000533834105e-06
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00010508298873901367,
+          "seconds_per_call": [
+            1.5808350872248413e-05,
+            1.4714550343342125e-05,
+            1.560209784656763e-05,
+            2.7200000477023423e-05,
+            1.5616649761795998e-05
+          ],
+          "median_seconds": 1.5616649761795998e-05,
+          "mad_seconds": 1.9170111045241491e-07
+        }
+      ],
+      "proposed_budgets": [
+        {
+          "demand": "parameters",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": true
+        },
+        {
+          "demand": "inputs",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "both",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "no_grad",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inference",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": true
+        }
+      ]
+    },
+    {
+      "case": {
+        "width": 2,
+        "depth": 3,
+        "ring": false
+      },
+      "status": "completed",
+      "measurements": [
+        {
+          "route": "default_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.7359526249929331,
+          "seconds_per_call": [
+            0.0014469333516899496,
+            0.0008593396021751686,
+            0.0007468021009117365,
+            0.0007506395981181413,
+            0.0007643854507477954
+          ],
+          "median_seconds": 0.0007643854507477954,
+          "mad_seconds": 1.7583349836058936e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.3151880420045927,
+          "seconds_per_call": [
+            0.00019907499954570086,
+            0.00028915625007357447,
+            0.0001818291493691504,
+            0.00021490000071935355,
+            0.00028135000029578806
+          ],
+          "median_seconds": 0.00021490000071935355,
+          "mad_seconds": 3.307085135020315e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.41481870802817866,
+          "seconds_per_call": [
+            0.00030271249997895213,
+            0.0002686895983060822,
+            0.00029651040094904604,
+            0.0002150729007553309,
+            0.0003818500001216307
+          ],
+          "median_seconds": 0.00029651040094904604,
+          "mad_seconds": 2.7820802642963827e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.5252038339967839,
+          "seconds_per_call": [
+            6.711249880027026e-05,
+            6.999170000199229e-05,
+            0.00018584999779704958,
+            0.00011667079816106707,
+            0.0001295354013564065
+          ],
+          "median_seconds": 0.00011667079816106707,
+          "mad_seconds": 4.6679098159074786e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0007008329848758876,
+          "seconds_per_call": [
+            0.0014894770982209593,
+            0.0011060749995522201,
+            0.0006317895982647315,
+            0.0005776750011136755,
+            0.0006433541479054838
+          ],
+          "median_seconds": 0.0006433541479054838,
+          "mad_seconds": 6.567914679180833e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.26136108400532976,
+          "seconds_per_call": [
+            0.000253789551788941,
+            0.00018619789916556327,
+            0.00018108125077560545,
+            0.0001446979003958404,
+            0.0002029604511335492
+          ],
+          "median_seconds": 0.00018619789916556327,
+          "mad_seconds": 1.676255196798594e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0018705420079641044,
+          "seconds_per_call": [
+            0.0006931708485353738,
+            0.0007340749987633898,
+            0.001248393749119714,
+            0.0006657124991761521,
+            0.0006574853992788121
+          ],
+          "median_seconds": 0.0006931708485353738,
+          "mad_seconds": 3.5685449256561675e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.45659458404406905,
+          "seconds_per_call": [
+            0.0001141312503023073,
+            0.0001744854002026841,
+            0.00017049999732989817,
+            0.00011300625046715141,
+            7.504999812226742e-05
+          ],
+          "median_seconds": 0.0001141312503023073,
+          "mad_seconds": 3.9081252180039885e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0007415839936584234,
+          "seconds_per_call": [
+            0.0007414583000354469,
+            0.0006474082998465747,
+            0.0007042270997771993,
+            0.0006375271012075245,
+            0.0013760041998466476
+          ],
+          "median_seconds": 0.0007042270997771993,
+          "mad_seconds": 5.68187999306246e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.30488012498244643,
+          "seconds_per_call": [
+            0.0002649895497597754,
+            0.00020760000043082983,
+            0.00016307919868268072,
+            0.00023783329816069455,
+            0.0003119395987596363
+          ],
+          "median_seconds": 0.00023783329816069455,
+          "mad_seconds": 3.0233297729864722e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.001480707956943661,
+          "seconds_per_call": [
+            0.0007322666991967708,
+            0.0007384145515970886,
+            0.000581791700096801,
+            0.0009832312498474494,
+            0.0012669083516811952
+          ],
+          "median_seconds": 0.0007384145515970886,
+          "mad_seconds": 0.00015662285150028763
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.30205800000112504,
+          "seconds_per_call": [
+            0.00012968124938197433,
+            0.00011827499838545918,
+            0.00011198959837201982,
+            8.647290233056992e-05,
+            0.0003837333497358486
+          ],
+          "median_seconds": 0.00011827499838545918,
+          "mad_seconds": 1.140625099651515e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0009802919812500477,
+          "seconds_per_call": [
+            0.00047022705257404596,
+            0.0004142520483583212,
+            0.00048484375001862646,
+            0.0004492792009841651,
+            0.0006247833487577736
+          ],
+          "median_seconds": 0.00047022705257404596,
+          "mad_seconds": 2.0947851589880862e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.13372208399232477,
+          "seconds_per_call": [
+            9.633750014472752e-05,
+            0.0001264270511455834,
+            0.00019424164784140885,
+            9.046040067914874e-05,
+            0.00013740415161009878
+          ],
+          "median_seconds": 0.0001264270511455834,
+          "mad_seconds": 3.008955100085588e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0007176249637268484,
+          "seconds_per_call": [
+            0.0005325103993527591,
+            0.00042208539962302894,
+            0.0003736582992132753,
+            0.00033007499878294765,
+            0.0003645374992629513
+          ],
+          "median_seconds": 0.0003736582992132753,
+          "mad_seconds": 4.3583300430327676e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.11859708302654326,
+          "seconds_per_call": [
+            6.370000191964209e-05,
+            2.331669966224581e-05,
+            7.961459923535585e-05,
+            3.166249953210354e-05,
+            2.2293749498203397e-05
+          ],
+          "median_seconds": 3.166249953210354e-05,
+          "mad_seconds": 9.36875003390014e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.0002542089787311852,
+          "seconds_per_call": [
+            0.00030271874857135117,
+            0.0003271229012170807,
+            0.0002472416992532089,
+            0.00041330834792461244,
+            0.0002845874987542629
+          ],
+          "median_seconds": 0.00030271874857135117,
+          "mad_seconds": 2.4404152645729504e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00012158299796283245,
+          "seconds_per_call": [
+            9.932710090652109e-05,
+            0.000119162502232939,
+            7.990210142452269e-05,
+            8.577500120736659e-05,
+            0.00013311459915712475
+          ],
+          "median_seconds": 9.932710090652109e-05,
+          "mad_seconds": 1.9424999481998395e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.12373441702220589,
+          "seconds_per_call": [
+            0.00012039165012538433,
+            0.0001608479011338204,
+            0.0001304000004893169,
+            0.0001677332998951897,
+            0.00016241875127889215
+          ],
+          "median_seconds": 0.0001608479011338204,
+          "mad_seconds": 6.885398761369288e-06
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inference",
+          "first_call_in_context_seconds": 6.166601087898016e-05,
+          "seconds_per_call": [
+            2.4020852288231252e-05,
+            1.7529152682982384e-05,
+            2.48103984631598e-05,
+            2.2316648392006754e-05,
+            1.8170848488807678e-05
+          ],
+          "median_seconds": 2.2316648392006754e-05,
+          "mad_seconds": 2.4937500711530474e-06
+        }
+      ],
+      "proposed_budgets": [
+        {
+          "demand": "parameters",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inputs",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "both",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "no_grad",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inference",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        }
+      ]
+    },
+    {
+      "case": {
+        "width": 4,
+        "depth": 1,
+        "ring": false
+      },
+      "status": "completed",
+      "measurements": [
+        {
+          "route": "default_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.7939992919564247,
+          "seconds_per_call": [
+            0.0007610062486492098,
+            0.00046791039931122215,
+            0.00044985625136177986,
+            0.00042503545118961484,
+            0.0004604624991770834
+          ],
+          "median_seconds": 0.0004604624991770834,
+          "mad_seconds": 1.0606247815303515e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.3097642090287991,
+          "seconds_per_call": [
+            0.00024080625153146684,
+            0.0001088395481929183,
+            0.00012067920179106295,
+            0.00016550210129935295,
+            0.0001609124999959022
+          ],
+          "median_seconds": 0.0001609124999959022,
+          "mad_seconds": 4.0233298204839246e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.253736459009815,
+          "seconds_per_call": [
+            0.00016912915161810816,
+            0.00018421454878989608,
+            0.000251462499727495,
+            0.00016679164837114514,
+            0.00015613955038134008
+          ],
+          "median_seconds": 0.00016912915161810816,
+          "mad_seconds": 1.2989601236768089e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.26606608397560194,
+          "seconds_per_call": [
+            5.885204882360995e-05,
+            5.963124858681113e-05,
+            7.348330109380186e-05,
+            6.148750253487378e-05,
+            5.1008298760280014e-05
+          ],
+          "median_seconds": 5.963124858681113e-05,
+          "mad_seconds": 1.8562539480626556e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.000555249978788197,
+          "seconds_per_call": [
+            0.0005161666515050456,
+            0.0005741104483604431,
+            0.0005042687495006249,
+            0.0005056583002442494,
+            0.00046567919780500234
+          ],
+          "median_seconds": 0.0005056583002442494,
+          "mad_seconds": 1.0508351260796276e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.2235209999489598,
+          "seconds_per_call": [
+            0.00014712084957864137,
+            0.0001359874993795529,
+            0.0001675728999543935,
+            0.00019283750152681022,
+            0.00013828749943058937
+          ],
+          "median_seconds": 0.00014712084957864137,
+          "mad_seconds": 1.1133350199088454e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0022795830154791474,
+          "seconds_per_call": [
+            0.0005664437514496968,
+            0.0005884416517801583,
+            0.0005944228993030265,
+            0.0004604166490025818,
+            0.0005399749992648139
+          ],
+          "median_seconds": 0.0005664437514496968,
+          "mad_seconds": 2.6468752184882825e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.2235497499932535,
+          "seconds_per_call": [
+            5.935209919698537e-05,
+            9.078959992621094e-05,
+            0.00012995625147596,
+            8.967919857241213e-05,
+            0.00012458960118237882
+          ],
+          "median_seconds": 9.078959992621094e-05,
+          "mad_seconds": 3.143750072922557e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.000612833013292402,
+          "seconds_per_call": [
+            0.0007023666490567848,
+            0.0005247249995591119,
+            0.000504050002200529,
+            0.0008990687492769212,
+            0.0006451853987528011
+          ],
+          "median_seconds": 0.0006451853987528011,
+          "mad_seconds": 0.00012046039919368925
+        },
+        {
+          "route": "jax_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.2668691669823602,
+          "seconds_per_call": [
+            0.00018907290068455042,
+            0.0001363750023301691,
+            0.00026099375099875033,
+            0.00025300414999946953,
+            0.00017059580131899564
+          ],
+          "median_seconds": 0.00018907290068455042,
+          "mad_seconds": 5.269789835438132e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0008994590025395155,
+          "seconds_per_call": [
+            0.00059093544841744,
+            0.0006649082992225885,
+            0.0006133750022854656,
+            0.0006200291478307918,
+            0.0006213708518771454
+          ],
+          "median_seconds": 0.0006200291478307918,
+          "mad_seconds": 6.654145545326152e-06
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.3280762920039706,
+          "seconds_per_call": [
+            0.00016213329799938948,
+            0.00012683335226029157,
+            0.00010855209839064628,
+            9.013749950099736e-05,
+            0.0001231854490470141
+          ],
+          "median_seconds": 0.0001231854490470141,
+          "mad_seconds": 1.4633350656367828e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0005547500331886113,
+          "seconds_per_call": [
+            0.00029095420031808315,
+            0.00023330835101660342,
+            0.00020216875127516688,
+            0.0002096437499858439,
+            0.00021397290111053736
+          ],
+          "median_seconds": 0.00021397290111053736,
+          "mad_seconds": 1.1804149835370481e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.09979100001510233,
+          "seconds_per_call": [
+            0.0001776791497832164,
+            0.0001228417007951066,
+            9.198749903589487e-05,
+            0.00010952499869745224,
+            0.00011763960064854473
+          ],
+          "median_seconds": 0.00011763960064854473,
+          "mad_seconds": 8.114601951092484e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0008393750176765025,
+          "seconds_per_call": [
+            0.00023451875022146852,
+            0.00023940624960232525,
+            0.0002257291489513591,
+            0.00023905415146145969,
+            0.00019217499939259142
+          ],
+          "median_seconds": 0.00023451875022146852,
+          "mad_seconds": 4.887499380856731e-06
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.08999545901315287,
+          "seconds_per_call": [
+            4.56437497632578e-05,
+            3.897915012203157e-05,
+            9.087295038625597e-05,
+            6.982914928812533e-05,
+            5.1670800894498824e-05
+          ],
+          "median_seconds": 5.1670800894498824e-05,
+          "mad_seconds": 1.2691650772467257e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00030391605105251074,
+          "seconds_per_call": [
+            0.00028491250122897327,
+            0.00028404375188983977,
+            0.0002275478997034952,
+            0.00021824580035172402,
+            0.00022769375063944609
+          ],
+          "median_seconds": 0.00022769375063944609,
+          "mad_seconds": 9.447950287722067e-06
+        },
+        {
+          "route": "jax_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 9.054201655089855e-05,
+          "seconds_per_call": [
+            9.495624981354922e-05,
+            0.00014186664775479586,
+            0.00011701040202751755,
+            7.835419964976608e-05,
+            8.878749795258046e-05
+          ],
+          "median_seconds": 9.495624981354922e-05,
+          "mad_seconds": 1.6602050163783136e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.0948544999700971,
+          "seconds_per_call": [
+            0.00017676040006335824,
+            0.00011386459809727966,
+            0.00017110625049099326,
+            0.00018341045069973915,
+            0.00015344584826380015
+          ],
+          "median_seconds": 0.00017110625049099326,
+          "mad_seconds": 1.2304200208745886e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inference",
+          "first_call_in_context_seconds": 5.9375015553086996e-05,
+          "seconds_per_call": [
+            5.179165164008737e-05,
+            2.7662501088343562e-05,
+            4.132704925723374e-05,
+            3.294374910183251e-05,
+            7.457920000888407e-05
+          ],
+          "median_seconds": 4.132704925723374e-05,
+          "mad_seconds": 1.0464602382853627e-05
+        }
+      ],
+      "proposed_budgets": [
+        {
+          "demand": "parameters",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": true
+        },
+        {
+          "demand": "inputs",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "both",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "no_grad",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inference",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        }
+      ]
+    },
+    {
+      "case": {
+        "width": 4,
+        "depth": 1,
+        "ring": true
+      },
+      "status": "completed",
+      "measurements": [
+        {
+          "route": "default_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.8219287500251085,
+          "seconds_per_call": [
+            0.0007518541999161244,
+            0.001186218750081025,
+            0.0006526708515593782,
+            0.0005450021009892226,
+            0.0005318791983881966
+          ],
+          "median_seconds": 0.0006526708515593782,
+          "mad_seconds": 0.00010766875057015562
+        },
+        {
+          "route": "jax_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.3439023749670014,
+          "seconds_per_call": [
+            0.00015901250008028002,
+            0.00024841875128913673,
+            0.000169806249323301,
+            0.0001774312520865351,
+            0.0001668125012656674
+          ],
+          "median_seconds": 0.000169806249323301,
+          "mad_seconds": 7.625002763234095e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.31164937501307577,
+          "seconds_per_call": [
+            0.00034243330010212957,
+            0.00044366040092427286,
+            0.00040095625154208393,
+            0.000233789550838992,
+            0.0002049333503236994
+          ],
+          "median_seconds": 0.00034243330010212957,
+          "mad_seconds": 0.00010122710082214329
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.2765597499674186,
+          "seconds_per_call": [
+            0.00012985210050828755,
+            0.00019580414809752255,
+            0.00018299585208296775,
+            6.230415019672363e-05,
+            0.0001550292014144361
+          ],
+          "median_seconds": 0.0001550292014144361,
+          "mad_seconds": 2.796665066853165e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0006407089531421661,
+          "seconds_per_call": [
+            0.0010266562516335399,
+            0.0007004958519246429,
+            0.0006072020478313789,
+            0.0005767937487689778,
+            0.0005477583501487971
+          ],
+          "median_seconds": 0.0006072020478313789,
+          "mad_seconds": 5.94436976825818e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.46285091602476314,
+          "seconds_per_call": [
+            0.00019026249938178808,
+            0.00014284170174505562,
+            0.00017281250038649886,
+            0.00016037499881349504,
+            0.00021003544970881193
+          ],
+          "median_seconds": 0.00017281250038649886,
+          "mad_seconds": 1.7449998995289217e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0018814579816535115,
+          "seconds_per_call": [
+            0.0005634520523017273,
+            0.000827281249803491,
+            0.0007760582986520604,
+            0.0005302770499838516,
+            0.0006433541479054838
+          ],
+          "median_seconds": 0.0006433541479054838,
+          "mad_seconds": 0.00011307709792163223
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.27998654200928286,
+          "seconds_per_call": [
+            0.00015514789847657085,
+            0.00012326250143814831,
+            0.00012471250083763153,
+            9.172499994747341e-05,
+            0.00010199374810326844
+          ],
+          "median_seconds": 0.00012326250143814831,
+          "mad_seconds": 2.126875333487987e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0007136250496841967,
+          "seconds_per_call": [
+            0.0007269666501088067,
+            0.001156787501531653,
+            0.0011518020997755229,
+            0.0010726958484156058,
+            0.0007947708014398813
+          ],
+          "median_seconds": 0.0010726958484156058,
+          "mad_seconds": 8.409165311604725e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.4216308330069296,
+          "seconds_per_call": [
+            0.0002828875003615394,
+            0.00033888125035446136,
+            0.0003943791991332546,
+            0.0003365333512192592,
+            0.00024924164754338565
+          ],
+          "median_seconds": 0.0003365333512192592,
+          "mad_seconds": 5.364585085771979e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0020384580129757524,
+          "seconds_per_call": [
+            0.0008695895521668717,
+            0.0010742708516772836,
+            0.001191060451674275,
+            0.0009294749994296581,
+            0.0007332354492973536
+          ],
+          "median_seconds": 0.0009294749994296581,
+          "mad_seconds": 0.00014479585224762552
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.3139308749814518,
+          "seconds_per_call": [
+            0.0001931687496835366,
+            0.00017964165017474442,
+            0.00017985000158660114,
+            0.00016114584868773819,
+            9.920209995470942e-05
+          ],
+          "median_seconds": 0.00017964165017474442,
+          "mad_seconds": 1.3527099508792178e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.00032066600397229195,
+          "seconds_per_call": [
+            0.0004190624982584268,
+            0.0002678333490621299,
+            0.00020139585249125957,
+            0.000338775001000613,
+            0.00023890204902272673
+          ],
+          "median_seconds": 0.0002678333490621299,
+          "mad_seconds": 6.643749657087031e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.11058129201410338,
+          "seconds_per_call": [
+            9.994170104619116e-05,
+            0.00013276874960865825,
+            0.00014239790034480392,
+            0.00014946250012144447,
+            0.0001393041486153379
+          ],
+          "median_seconds": 0.0001393041486153379,
+          "mad_seconds": 6.535399006679643e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0004977090284228325,
+          "seconds_per_call": [
+            0.0003365854499861598,
+            0.0002341645478736609,
+            0.0003151083510601893,
+            0.0002620853978442028,
+            0.0002923833497334272
+          ],
+          "median_seconds": 0.0002923833497334272,
+          "mad_seconds": 3.0297951889224383e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.11745633301325142,
+          "seconds_per_call": [
+            7.182499975897372e-05,
+            3.447085036896169e-05,
+            7.096040062606334e-05,
+            3.11270501697436e-05,
+            4.986455023754388e-05
+          ],
+          "median_seconds": 4.986455023754388e-05,
+          "mad_seconds": 1.873750006780028e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00046566600212827325,
+          "seconds_per_call": [
+            0.00027306874981150033,
+            0.00026623960002325475,
+            0.00022375420085154473,
+            0.00031337079999502746,
+            0.00034727499878499656
+          ],
+          "median_seconds": 0.00027306874981150033,
+          "mad_seconds": 4.030205018352713e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00018112501129508018,
+          "seconds_per_call": [
+            0.00016836044960655272,
+            0.0001343416515737772,
+            9.914789989124983e-05,
+            0.00015792704944033175,
+            0.00013154789921827615
+          ],
+          "median_seconds": 0.0001343416515737772,
+          "mad_seconds": 2.3585397866554547e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.11762404203182086,
+          "seconds_per_call": [
+            0.00013882915081921964,
+            0.00016916040040086954,
+            0.00012551455001812427,
+            0.0002008374984143302,
+            0.0001898375019663945
+          ],
+          "median_seconds": 0.00016916040040086954,
+          "mad_seconds": 3.0331249581649894e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inference",
+          "first_call_in_context_seconds": 3.612501313909888e-05,
+          "seconds_per_call": [
+            2.5543750962242483e-05,
+            3.129375108983368e-05,
+            3.344585129525512e-05,
+            8.467499865218996e-05,
+            3.758125239983201e-05
+          ],
+          "median_seconds": 3.344585129525512e-05,
+          "mad_seconds": 4.135401104576887e-06
+        }
+      ],
+      "proposed_budgets": [
+        {
+          "demand": "parameters",
+          "public_overhead_passed": true,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inputs",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "both",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "no_grad",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inference",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": true
+        }
+      ]
+    },
+    {
+      "case": {
+        "width": 4,
+        "depth": 3,
+        "ring": false
+      },
+      "status": "completed",
+      "measurements": [
+        {
+          "route": "default_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.731574334029574,
+          "seconds_per_call": [
+            0.0008727958018425852,
+            0.000821341699338518,
+            0.0008212062501115724,
+            0.0009165916504571215,
+            0.0009177479019854218
+          ],
+          "median_seconds": 0.0008727958018425852,
+          "mad_seconds": 4.4952100142836636e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.7783843749784864,
+          "seconds_per_call": [
+            0.00021409794862847775,
+            0.00017466665012761952,
+            0.00016618334921076895,
+            0.0001734603982185945,
+            0.00021268124983180313
+          ],
+          "median_seconds": 0.00017466665012761952,
+          "mad_seconds": 8.483300916850567e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.6430771659943275,
+          "seconds_per_call": [
+            0.00032632499933242797,
+            0.0002887166483560577,
+            0.0003164145484333858,
+            0.0003450478980084881,
+            0.0002811125013977289
+          ],
+          "median_seconds": 0.0003164145484333858,
+          "mad_seconds": 2.7697900077328075e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.4823447089875117,
+          "seconds_per_call": [
+            6.64416525978595e-05,
+            6.180415221024305e-05,
+            5.916039808653295e-05,
+            7.946249970700592e-05,
+            9.159999899566174e-05
+          ],
+          "median_seconds": 6.64416525978595e-05,
+          "mad_seconds": 7.281254511326545e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0009702499955892563,
+          "seconds_per_call": [
+            0.001045389598584734,
+            0.0009711791994050145,
+            0.0009384728997247294,
+            0.0009548520989483223,
+            0.0008915499987779185
+          ],
+          "median_seconds": 0.0009548520989483223,
+          "mad_seconds": 1.6379199223592877e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.39830208296189085,
+          "seconds_per_call": [
+            0.00022447709925472737,
+            0.000254856250830926,
+            0.0002653291507158428,
+            0.00024211665149778127,
+            0.00025223125121556225
+          ],
+          "median_seconds": 0.00025223125121556225,
+          "mad_seconds": 1.0114599717780975e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.001375499996356666,
+          "seconds_per_call": [
+            0.0011160833499161526,
+            0.0010032208025222643,
+            0.0009597937518265098,
+            0.0009735146013554186,
+            0.0009242229483788833
+          ],
+          "median_seconds": 0.0009735146013554186,
+          "mad_seconds": 2.970620116684577e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.4905611249851063,
+          "seconds_per_call": [
+            0.00010598539956845343,
+            0.00013590205053333194,
+            0.00014632084930781274,
+            6.88083004206419e-05,
+            8.511040068697185e-05
+          ],
+          "median_seconds": 0.00010598539956845343,
+          "mad_seconds": 2.9916650964878508e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0010572089813649654,
+          "seconds_per_call": [
+            0.000964406252023764,
+            0.0009503228997346014,
+            0.0009365395992062986,
+            0.001069768751040101,
+            0.0011211395991267636
+          ],
+          "median_seconds": 0.000964406252023764,
+          "mad_seconds": 2.786665281746532e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.5850965830031782,
+          "seconds_per_call": [
+            0.0002468458522344008,
+            0.0002481312490999699,
+            0.0003137729479931295,
+            0.00026610204949975016,
+            0.0002635208482388407
+          ],
+          "median_seconds": 0.0002635208482388407,
+          "mad_seconds": 1.5389599138870824e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.003124166978523135,
+          "seconds_per_call": [
+            0.0009308707987656817,
+            0.0009477583516854793,
+            0.0009833374992012978,
+            0.0010872624989133328,
+            0.0009368895989609882
+          ],
+          "median_seconds": 0.0009477583516854793,
+          "mad_seconds": 1.6887552919797556e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.6900737499818206,
+          "seconds_per_call": [
+            0.00012581664777826517,
+            0.00012543545162770897,
+            0.00011560624989215285,
+            0.0001276521012187004,
+            0.00011057085066568106
+          ],
+          "median_seconds": 0.00012543545162770897,
+          "mad_seconds": 2.2166495909914374e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0006021659937687218,
+          "seconds_per_call": [
+            0.00043139999906998127,
+            0.0003689353994559497,
+            0.0003803229017648846,
+            0.00040856249979697167,
+            0.00036788749857805667
+          ],
+          "median_seconds": 0.0003803229017648846,
+          "mad_seconds": 1.243540318682793e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.30494737497065216,
+          "seconds_per_call": [
+            0.00016823125188238918,
+            0.00015162295021582396,
+            0.00014314584841486068,
+            0.00013509374985005708,
+            0.00016168539877980947
+          ],
+          "median_seconds": 0.00015162295021582396,
+          "mad_seconds": 1.0062448563985516e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.001640708011109382,
+          "seconds_per_call": [
+            0.00039011460030451416,
+            0.00044298959837760774,
+            0.00036742915108334273,
+            0.00039676669985055923,
+            0.00041732290119398383
+          ],
+          "median_seconds": 0.00039676669985055923,
+          "mad_seconds": 2.0556201343424597e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.30995012499624863,
+          "seconds_per_call": [
+            5.9866698575206104e-05,
+            4.66187484562397e-05,
+            3.2710452796891334e-05,
+            2.6070798048749567e-05,
+            4.588125157169998e-05
+          ],
+          "median_seconds": 4.588125157169998e-05,
+          "mad_seconds": 1.3170798774808644e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00047637498937547207,
+          "seconds_per_call": [
+            0.00041018954943865537,
+            0.0003607250022469088,
+            0.0003518812503898516,
+            0.00036509165074676274,
+            0.0003611396008636802
+          ],
+          "median_seconds": 0.0003611396008636802,
+          "mad_seconds": 3.95204988308252e-06
+        },
+        {
+          "route": "jax_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.0002062079729512334,
+          "seconds_per_call": [
+            0.00020031250023748725,
+            0.00013108334969729184,
+            0.00015295624907594175,
+            0.00014093124773353338,
+            0.0001632166502531618
+          ],
+          "median_seconds": 0.00015295624907594175,
+          "mad_seconds": 1.202500134240837e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.18417299998691306,
+          "seconds_per_call": [
+            0.0002696541487239301,
+            0.00023511250037699938,
+            0.00022053749999031424,
+            0.00021903750021010638,
+            0.00023724165221210568
+          ],
+          "median_seconds": 0.00023511250037699938,
+          "mad_seconds": 1.4575000386685138e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inference",
+          "first_call_in_context_seconds": 6.3000014051795e-05,
+          "seconds_per_call": [
+            4.1487501584924756e-05,
+            3.5485401167534294e-05,
+            2.726039965637028e-05,
+            3.0497950501739978e-05,
+            3.0479149427264928e-05
+          ],
+          "median_seconds": 3.0497950501739978e-05,
+          "mad_seconds": 3.2375508453696973e-06
+        }
+      ],
+      "proposed_budgets": [
+        {
+          "demand": "parameters",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inputs",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "both",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "no_grad",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inference",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        }
+      ]
+    },
+    {
+      "case": {
+        "width": 4,
+        "depth": 3,
+        "ring": true
+      },
+      "status": "completed",
+      "measurements": [
+        {
+          "route": "default_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.5428476249799132,
+          "seconds_per_call": [
+            0.0009889124979963527,
+            0.0008609604497905821,
+            0.0009461042005568743,
+            0.0008642750006401911,
+            0.0008582062495406717
+          ],
+          "median_seconds": 0.0008642750006401911,
+          "mad_seconds": 6.06875109951941e-06
+        },
+        {
+          "route": "jax_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.6062144580064341,
+          "seconds_per_call": [
+            0.00020186454930808394,
+            0.00021641454950440674,
+            0.00018137290026061238,
+            0.00022376249835360796,
+            0.00018870835192501544
+          ],
+          "median_seconds": 0.00020186454930808394,
+          "mad_seconds": 1.4550000196322804e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.04425220796838403,
+          "seconds_per_call": [
+            0.0009496687503997237,
+            0.0008698833495145664,
+            0.0008884083479642868,
+            0.0008969958522357047,
+            0.0008696416480233893
+          ],
+          "median_seconds": 0.0008884083479642868,
+          "mad_seconds": 1.8524998449720377e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.5823642500326969,
+          "seconds_per_call": [
+            7.988125144038349e-05,
+            7.755834958516062e-05,
+            8.379164792131633e-05,
+            6.867290067020803e-05,
+            7.266669999808073e-05
+          ],
+          "median_seconds": 7.755834958516062e-05,
+          "mad_seconds": 4.891649587079891e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0009780839900486171,
+          "seconds_per_call": [
+            0.0010695062519516796,
+            0.0008950187504524366,
+            0.0008973062504082918,
+            0.0008779833005974069,
+            0.0008999646001029759
+          ],
+          "median_seconds": 0.0008973062504082918,
+          "mad_seconds": 2.658349694684126e-06
+        },
+        {
+          "route": "jax_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.45494583301478997,
+          "seconds_per_call": [
+            0.00022119999921415,
+            0.00019016455044038594,
+            0.00019432709959801286,
+            0.00017183955060318112,
+            0.0001878083508927375
+          ],
+          "median_seconds": 0.00019016455044038594,
+          "mad_seconds": 4.162549157626916e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0019760829745791852,
+          "seconds_per_call": [
+            0.0008754562499234453,
+            0.0008939583494793624,
+            0.0008775479014730081,
+            0.0009102312498725951,
+            0.0008933833480114118
+          ],
+          "median_seconds": 0.0008933833480114118,
+          "mad_seconds": 1.5835446538403652e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.4095655420096591,
+          "seconds_per_call": [
+            0.00010353124816901982,
+            7.693124935030937e-05,
+            7.378749724011869e-05,
+            8.184374892152845e-05,
+            7.63520976761356e-05
+          ],
+          "median_seconds": 7.693124935030937e-05,
+          "mad_seconds": 3.1437521101906896e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.000983125006314367,
+          "seconds_per_call": [
+            0.0010623187525197863,
+            0.0009459937486099079,
+            0.0009083041513804346,
+            0.0009478729509282858,
+            0.0010419124999316409
+          ],
+          "median_seconds": 0.0009478729509282858,
+          "mad_seconds": 3.956879954785113e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.5499495420372114,
+          "seconds_per_call": [
+            0.00022605415142606944,
+            0.00023869794968049972,
+            0.00024690210120752453,
+            0.00023675830161664634,
+            0.00020421459921635688
+          ],
+          "median_seconds": 0.00023675830161664634,
+          "mad_seconds": 1.0143799590878183e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0012419159756973386,
+          "seconds_per_call": [
+            0.0009747187490575015,
+            0.001006441650679335,
+            0.0010745041508926079,
+            0.001052329150843434,
+            0.0010101249994477258
+          ],
+          "median_seconds": 0.0010101249994477258,
+          "mad_seconds": 3.540625039022427e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.5119549579685554,
+          "seconds_per_call": [
+            0.00014836454938631504,
+            7.986045093275607e-05,
+            9.684164833743126e-05,
+            6.617289909627289e-05,
+            8.347919792868197e-05
+          ],
+          "median_seconds": 8.347919792868197e-05,
+          "mad_seconds": 1.336245040874929e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.00045470905024558306,
+          "seconds_per_call": [
+            0.00042709374974947423,
+            0.000392445849138312,
+            0.00038315624988172203,
+            0.0003932749998057261,
+            0.00038901454827282577
+          ],
+          "median_seconds": 0.000392445849138312,
+          "mad_seconds": 3.4313008654862534e-06
+        },
+        {
+          "route": "jax_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.1690903750131838,
+          "seconds_per_call": [
+            0.00013994165055919439,
+            0.0001862791512394324,
+            0.00011746249801944942,
+            0.00017508125165477395,
+            0.0001256874995306134
+          ],
+          "median_seconds": 0.00013994165055919439,
+          "mad_seconds": 2.2479152539744968e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0011935409856960177,
+          "seconds_per_call": [
+            0.0004238583496771753,
+            0.00044923954992555083,
+            0.0004201625008136034,
+            0.00039989164797589184,
+            0.0003753583499928936
+          ],
+          "median_seconds": 0.0004201625008136034,
+          "mad_seconds": 2.027085283771155e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.16797720803879201,
+          "seconds_per_call": [
+            3.626249963417649e-05,
+            3.643750096671283e-05,
+            2.8745850431732834e-05,
+            3.3587499638088046e-05,
+            4.066459950990975e-05
+          ],
+          "median_seconds": 3.626249963417649e-05,
+          "mad_seconds": 2.6749999960884465e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00044604099821299314,
+          "seconds_per_call": [
+            0.000415364551008679,
+            0.00034512915008235725,
+            0.00035716459969989953,
+            0.0004030542011605576,
+            0.0003622041520429775
+          ],
+          "median_seconds": 0.0003622041520429775,
+          "mad_seconds": 1.7075001960620273e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00016658299136906862,
+          "seconds_per_call": [
+            0.00014682289911434055,
+            0.00010943539964500815,
+            0.00011043749982491136,
+            0.00014954795187804848,
+            0.00011802499939221889
+          ],
+          "median_seconds": 0.00011802499939221889,
+          "mad_seconds": 8.589599747210738e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.187836957979016,
+          "seconds_per_call": [
+            0.00023209374921862036,
+            0.0002223583491286263,
+            0.0002098937489790842,
+            0.00020868545107077807,
+            0.0002570875018136576
+          ],
+          "median_seconds": 0.0002223583491286263,
+          "mad_seconds": 1.2464600149542104e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inference",
+          "first_call_in_context_seconds": 8.349999552592635e-05,
+          "seconds_per_call": [
+            2.9508350417017935e-05,
+            3.698125074151904e-05,
+            2.534374943934381e-05,
+            2.568335039541125e-05,
+            3.4637498902156946e-05
+          ],
+          "median_seconds": 2.9508350417017935e-05,
+          "mad_seconds": 4.164600977674126e-06
+        }
+      ],
+      "proposed_budgets": [
+        {
+          "demand": "parameters",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inputs",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "both",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "no_grad",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inference",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        }
+      ]
+    },
+    {
+      "case": {
+        "width": 6,
+        "depth": 1,
+        "ring": false
+      },
+      "status": "completed",
+      "measurements": [
+        {
+          "route": "default_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.5224769579945132,
+          "seconds_per_call": [
+            0.0006743333506165072,
+            0.0005926958488998935,
+            0.0005816978984512389,
+            0.0006418770499294624,
+            0.0006067958020139486
+          ],
+          "median_seconds": 0.0006067958020139486,
+          "mad_seconds": 2.5097903562709646e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.2296355830039829,
+          "seconds_per_call": [
+            0.00019623545231297612,
+            0.0001416624989360571,
+            0.00014076039951760322,
+            0.00020844579848926513,
+            0.00013609790185000747
+          ],
+          "median_seconds": 0.0001416624989360571,
+          "mad_seconds": 5.564597086049633e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.22726116701960564,
+          "seconds_per_call": [
+            0.00021411874913610519,
+            0.00023302500194404273,
+            0.0002720416494412348,
+            0.00021041455038357527,
+            0.00020396454783622175
+          ],
+          "median_seconds": 0.00021411874913610519,
+          "mad_seconds": 1.015420129988343e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.19186770799569786,
+          "seconds_per_call": [
+            6.821044953539968e-05,
+            8.023124828469009e-05,
+            0.00011172290251124651,
+            0.00012850625207647682,
+            0.00011851040180772543
+          ],
+          "median_seconds": 0.00011172290251124651,
+          "mad_seconds": 1.678334956523031e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0007848329842090607,
+          "seconds_per_call": [
+            0.0006521853996673599,
+            0.0005694312480045482,
+            0.0005878583498997614,
+            0.000574237501132302,
+            0.0005841708509251476
+          ],
+          "median_seconds": 0.0005841708509251476,
+          "mad_seconds": 9.933349792845569e-06
+        },
+        {
+          "route": "jax_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.18588379200082272,
+          "seconds_per_call": [
+            0.00016674580110702663,
+            0.00016422499902546406,
+            0.0001704271009657532,
+            0.0001766978995874524,
+            0.0001529895991552621
+          ],
+          "median_seconds": 0.00016674580110702663,
+          "mad_seconds": 3.681299858726561e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0012084160116501153,
+          "seconds_per_call": [
+            0.0006410541507648304,
+            0.0006262291979510337,
+            0.0005929478997131809,
+            0.0005917395494179801,
+            0.0005416750005679205
+          ],
+          "median_seconds": 0.0005929478997131809,
+          "mad_seconds": 3.328129823785273e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.16052149998722598,
+          "seconds_per_call": [
+            9.815210069064051e-05,
+            8.186670020222664e-05,
+            7.734585087746382e-05,
+            8.507290040142834e-05,
+            0.00013138955109752714
+          ],
+          "median_seconds": 8.507290040142834e-05,
+          "mad_seconds": 7.727049523964522e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0007340830052271485,
+          "seconds_per_call": [
+            0.0006997312506427988,
+            0.0006221978983376175,
+            0.0005919583491049707,
+            0.0006266374984988943,
+            0.0006246479490073398
+          ],
+          "median_seconds": 0.0006246479490073398,
+          "mad_seconds": 2.4500506697223024e-06
+        },
+        {
+          "route": "jax_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.2262488339911215,
+          "seconds_per_call": [
+            0.00016288124897982924,
+            0.0002053167001577094,
+            0.00020496874931268393,
+            0.0001815770985558629,
+            0.0001718250015983358
+          ],
+          "median_seconds": 0.0001815770985558629,
+          "mad_seconds": 1.8695849576033652e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.001100958965253085,
+          "seconds_per_call": [
+            0.0005912770517170429,
+            0.000620108301518485,
+            0.0006493395514553413,
+            0.0005902562494156882,
+            0.0005798583501018584
+          ],
+          "median_seconds": 0.0005912770517170429,
+          "mad_seconds": 1.1418701615184589e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.2621297499863431,
+          "seconds_per_call": [
+            9.786669979803265e-05,
+            0.0001035187509842217,
+            0.00014074375212658197,
+            8.555834938306361e-05,
+            0.000147310399916023
+          ],
+          "median_seconds": 0.0001035187509842217,
+          "mad_seconds": 1.7960401601158088e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0004425420193001628,
+          "seconds_per_call": [
+            0.0003106771007878706,
+            0.0003453000012086704,
+            0.00028630625165533275,
+            0.00029462290112860503,
+            0.00024787290021777153
+          ],
+          "median_seconds": 0.00029462290112860503,
+          "mad_seconds": 1.6054199659265567e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.10040891700191423,
+          "seconds_per_call": [
+            0.00010533540043979883,
+            0.0001511416514404118,
+            0.0001000978983938694,
+            0.0001251770998351276,
+            0.00014584790042135865
+          ],
+          "median_seconds": 0.0001251770998351276,
+          "mad_seconds": 2.0670800586231047e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0005243750056251884,
+          "seconds_per_call": [
+            0.0003938833018764853,
+            0.0002871812495868653,
+            0.00026508544979151336,
+            0.0003089249978074804,
+            0.0002490375016350299
+          ],
+          "median_seconds": 0.0002871812495868653,
+          "mad_seconds": 2.2095799795351933e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.08949883398599923,
+          "seconds_per_call": [
+            6.81041507050395e-05,
+            6.862915179226548e-05,
+            5.5377051467075944e-05,
+            4.2820849921554326e-05,
+            5.4406252456828955e-05
+          ],
+          "median_seconds": 5.5377051467075944e-05,
+          "mad_seconds": 1.2556201545521618e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.000369541987311095,
+          "seconds_per_call": [
+            0.0003000437485752627,
+            0.00026072710170410573,
+            0.000258937498438172,
+            0.0002585770998848602,
+            0.00028376664849929514
+          ],
+          "median_seconds": 0.00026072710170410573,
+          "mad_seconds": 2.1500018192455173e-06
+        },
+        {
+          "route": "jax_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.0001787500223144889,
+          "seconds_per_call": [
+            0.00010780835000332445,
+            0.00011596874974202364,
+            9.780830005183816e-05,
+            0.00011945209989789873,
+            0.00011426249984651804
+          ],
+          "median_seconds": 0.00011426249984651804,
+          "mad_seconds": 5.1896000513806885e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.10069091699551791,
+          "seconds_per_call": [
+            0.00014860414958093316,
+            0.00015624375082552434,
+            0.0001371042017126456,
+            0.0001697021012660116,
+            0.00017315204895567148
+          ],
+          "median_seconds": 0.00015624375082552434,
+          "mad_seconds": 1.345835044048725e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inference",
+          "first_call_in_context_seconds": 6.325001595541835e-05,
+          "seconds_per_call": [
+            3.8774998392909767e-05,
+            6.01937499595806e-05,
+            3.7177049671299754e-05,
+            3.8670850335620345e-05,
+            5.402709939517081e-05
+          ],
+          "median_seconds": 3.8774998392909767e-05,
+          "mad_seconds": 1.5979487216100124e-06
+        }
+      ],
+      "proposed_budgets": [
+        {
+          "demand": "parameters",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inputs",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "both",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "no_grad",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inference",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        }
+      ]
+    },
+    {
+      "case": {
+        "width": 6,
+        "depth": 1,
+        "ring": true
+      },
+      "status": "completed",
+      "measurements": [
+        {
+          "route": "default_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.5146915829973295,
+          "seconds_per_call": [
+            0.0005690500023774802,
+            0.0005457208491861821,
+            0.0005364916520193219,
+            0.000517708298866637,
+            0.0005275208473904059
+          ],
+          "median_seconds": 0.0005364916520193219,
+          "mad_seconds": 9.229197166860125e-06
+        },
+        {
+          "route": "jax_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.34118424996268004,
+          "seconds_per_call": [
+            0.000180208298843354,
+            0.0001278583484236151,
+            0.00013606669963337482,
+            0.00014321875059977173,
+            0.00014466455031652002
+          ],
+          "median_seconds": 0.00014321875059977173,
+          "mad_seconds": 7.152050966396917e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.22838954196777195,
+          "seconds_per_call": [
+            0.00018778750090859831,
+            0.00017602290026843547,
+            0.00018298334907740355,
+            0.00017353750008624046,
+            0.00018398124957457184
+          ],
+          "median_seconds": 0.00018298334907740355,
+          "mad_seconds": 4.804151831194769e-06
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.20174545800546184,
+          "seconds_per_call": [
+            7.269375200849026e-05,
+            6.103955092839897e-05,
+            5.5599998449906704e-05,
+            5.702085036318749e-05,
+            5.910420150030404e-05
+          ],
+          "median_seconds": 5.910420150030404e-05,
+          "mad_seconds": 2.0833511371165487e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0006580420304089785,
+          "seconds_per_call": [
+            0.0005927729012910277,
+            0.0005609020998235791,
+            0.0005197833001147955,
+            0.0005595187511062249,
+            0.0005135125014930963
+          ],
+          "median_seconds": 0.0005595187511062249,
+          "mad_seconds": 3.3254150184802776e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.15166929201222956,
+          "seconds_per_call": [
+            0.00017247919749934225,
+            0.00013215414946898818,
+            0.00016818125150166451,
+            0.00013130829902365803,
+            0.0001397125015500933
+          ],
+          "median_seconds": 0.0001397125015500933,
+          "mad_seconds": 8.404202526435261e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0010519999777898192,
+          "seconds_per_call": [
+            0.0005924103985307738,
+            0.000540206249570474,
+            0.0005647687503369525,
+            0.0005737270519603043,
+            0.0005634604021906853
+          ],
+          "median_seconds": 0.0005647687503369525,
+          "mad_seconds": 8.958301623351829e-06
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.14676341699669138,
+          "seconds_per_call": [
+            7.195830112323165e-05,
+            6.747914885636419e-05,
+            7.733959937468171e-05,
+            6.433750095311553e-05,
+            7.689164776820689e-05
+          ],
+          "median_seconds": 7.195830112323165e-05,
+          "mad_seconds": 4.933346644975245e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0006292919861152768,
+          "seconds_per_call": [
+            0.0006630021001910791,
+            0.0006246000004466624,
+            0.0005807103996630758,
+            0.0005610978987533599,
+            0.0005806687491713092
+          ],
+          "median_seconds": 0.0005807103996630758,
+          "mad_seconds": 1.9612500909715848e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.19147379201604053,
+          "seconds_per_call": [
+            0.00016998335195239633,
+            0.00017943750135600566,
+            0.00016993540048133583,
+            0.000146097902324982,
+            0.00013790625089313835
+          ],
+          "median_seconds": 0.00016993540048133583,
+          "mad_seconds": 9.502100874669828e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0010472079738974571,
+          "seconds_per_call": [
+            0.000666006249957718,
+            0.0006115104013588279,
+            0.0005737291503464803,
+            0.0005610249994788319,
+            0.0005833145522046834
+          ],
+          "median_seconds": 0.0005833145522046834,
+          "mad_seconds": 2.2289552725851514e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.2306027080048807,
+          "seconds_per_call": [
+            8.15187522675842e-05,
+            9.111460240092128e-05,
+            7.637710077688098e-05,
+            7.785414927639068e-05,
+            0.00011269169917795807
+          ],
+          "median_seconds": 8.15187522675842e-05,
+          "mad_seconds": 5.14165149070322e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.00043995800660923123,
+          "seconds_per_call": [
+            0.0002861791494069621,
+            0.00027261874929536135,
+            0.00024747705028858034,
+            0.0002405208011623472,
+            0.0002616042009321973
+          ],
+          "median_seconds": 0.0002616042009321973,
+          "mad_seconds": 1.4127150643616947e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.09166929201455787,
+          "seconds_per_call": [
+            0.00010961045045405626,
+            0.00013053750153630973,
+            0.0001329374994384125,
+            0.00013364795013330876,
+            9.000205027405172e-05
+          ],
+          "median_seconds": 0.00013053750153630973,
+          "mad_seconds": 3.1104485969990275e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.000670666981022805,
+          "seconds_per_call": [
+            0.00028231040050741285,
+            0.00027138750010635704,
+            0.0003034645487787202,
+            0.0002563646005000919,
+            0.0002713521011173725
+          ],
+          "median_seconds": 0.00027138750010635704,
+          "mad_seconds": 1.0922900401055813e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.09393995901336893,
+          "seconds_per_call": [
+            3.6995799746364355e-05,
+            3.5993751953355965e-05,
+            5.55957987671718e-05,
+            3.511039831209928e-05,
+            5.362915107980371e-05
+          ],
+          "median_seconds": 3.6995799746364355e-05,
+          "mad_seconds": 1.8854014342650744e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.0003673330065794289,
+          "seconds_per_call": [
+            0.0002629603986861184,
+            0.00023190834908746183,
+            0.00022444999776780606,
+            0.00022594170004595072,
+            0.00022605624981224536
+          ],
+          "median_seconds": 0.00022605624981224536,
+          "mad_seconds": 1.6062520444392995e-06
+        },
+        {
+          "route": "jax_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.0001682909787632525,
+          "seconds_per_call": [
+            0.00010392085241619497,
+            7.709164929110557e-05,
+            0.00012886040203738958,
+            9.002499864436686e-05,
+            0.00014174790121614932
+          ],
+          "median_seconds": 0.00010392085241619497,
+          "mad_seconds": 2.4939549621194612e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.1017011670046486,
+          "seconds_per_call": [
+            0.00017350204871036112,
+            0.0001701458008028567,
+            0.0001789125002687797,
+            0.00016611039754934608,
+            0.00013450414990074934
+          ],
+          "median_seconds": 0.0001701458008028567,
+          "mad_seconds": 4.035403253510605e-06
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inference",
+          "first_call_in_context_seconds": 9.9874974694103e-05,
+          "seconds_per_call": [
+            3.050834930036217e-05,
+            5.332915170583874e-05,
+            3.367085009813309e-05,
+            3.4010398667305705e-05,
+            3.913335094694048e-05
+          ],
+          "median_seconds": 3.4010398667305705e-05,
+          "mad_seconds": 3.502049366943535e-06
+        }
+      ],
+      "proposed_budgets": [
+        {
+          "demand": "parameters",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": true
+        },
+        {
+          "demand": "inputs",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "both",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "no_grad",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inference",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        }
+      ]
+    },
+    {
+      "case": {
+        "width": 6,
+        "depth": 3,
+        "ring": false
+      },
+      "status": "completed",
+      "measurements": [
+        {
+          "route": "default_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.4860373340197839,
+          "seconds_per_call": [
+            0.001457510399632156,
+            0.0015269270981661976,
+            0.0016593625012319535,
+            0.0015462916519027204,
+            0.0014686729002278299
+          ],
+          "median_seconds": 0.0015269270981661976,
+          "mad_seconds": 5.8254197938367724e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.49381749995518476,
+          "seconds_per_call": [
+            0.0003968458477174863,
+            0.00028022084734402597,
+            0.0003362250019563362,
+            0.0003374396008439362,
+            0.00030060414865147324
+          ],
+          "median_seconds": 0.0003362250019563362,
+          "mad_seconds": 3.5620853304862954e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.04530633398098871,
+          "seconds_per_call": [
+            0.0014386166498297826,
+            0.025868577050277963,
+            0.000832570850616321,
+            0.00047873125004116446,
+            0.0005609583517070859
+          ],
+          "median_seconds": 0.000832570850616321,
+          "mad_seconds": 0.00035383960057515655
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.5604616660275497,
+          "seconds_per_call": [
+            0.00011007709836121648,
+            0.00015557084989268333,
+            0.0001809291512472555,
+            0.00018609169928822665,
+            0.00018954999977722765
+          ],
+          "median_seconds": 0.0001809291512472555,
+          "mad_seconds": 8.620848529972152e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.002058125042822212,
+          "seconds_per_call": [
+            0.0013293833006173372,
+            0.0012181916506960988,
+            0.0012186062522232533,
+            0.0012063207977917045,
+            0.0013384562509600074
+          ],
+          "median_seconds": 0.0012186062522232533,
+          "mad_seconds": 1.2285454431548715e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.44995416700839996,
+          "seconds_per_call": [
+            0.0002941103972261772,
+            0.0002615500008687377,
+            0.00027829374885186554,
+            0.00027126040076836945,
+            0.00028613749891519545
+          ],
+          "median_seconds": 0.00027829374885186554,
+          "mad_seconds": 7.843750063329913e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0015605840017087758,
+          "seconds_per_call": [
+            0.001236177099053748,
+            0.001254289550706744,
+            0.0011747479002224281,
+            0.001238893749541603,
+            0.001293966651428491
+          ],
+          "median_seconds": 0.001238893749541603,
+          "mad_seconds": 1.5395801165141035e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.3965628339792602,
+          "seconds_per_call": [
+            0.00012671249860431998,
+            0.00013033750001341106,
+            0.00014500210236292332,
+            0.00014203750179149212,
+            0.00014351250138133764
+          ],
+          "median_seconds": 0.00014203750179149212,
+          "mad_seconds": 2.9646005714312033e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.001374458021018654,
+          "seconds_per_call": [
+            0.0013789437507512048,
+            0.0014663833484519274,
+            0.0013414437504252418,
+            0.0013673750014277174,
+            0.0012832395994337275
+          ],
+          "median_seconds": 0.0013673750014277174,
+          "mad_seconds": 2.593125100247562e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.6100301249534823,
+          "seconds_per_call": [
+            0.0003693812497658655,
+            0.0003240916499635205,
+            0.00032228125201072544,
+            0.00036973750102333727,
+            0.0002941917016869411
+          ],
+          "median_seconds": 0.0003240916499635205,
+          "mad_seconds": 2.989994827657939e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.001609291008207947,
+          "seconds_per_call": [
+            0.0014642083522630855,
+            0.0013992104009957983,
+            0.0014739957987330854,
+            0.0013785000017378479,
+            0.0014212562498869374
+          ],
+          "median_seconds": 0.0014212562498869374,
+          "mad_seconds": 4.2756248149089515e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.5535944169969298,
+          "seconds_per_call": [
+            0.00012746874999720604,
+            0.00012200000055599958,
+            0.00015142500051297248,
+            0.00012926875206176192,
+            0.00012774374918080866
+          ],
+          "median_seconds": 0.00012774374918080866,
+          "mad_seconds": 1.5250028809532577e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0005982909933663905,
+          "seconds_per_call": [
+            0.0005730541510274634,
+            0.0005936083500273526,
+            0.0005630458006635308,
+            0.0005895833484828473,
+            0.0004971021000528709
+          ],
+          "median_seconds": 0.0005730541510274634,
+          "mad_seconds": 1.6529197455383902e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.2432779999799095,
+          "seconds_per_call": [
+            0.00025273750070482494,
+            0.00023872085148468614,
+            0.00026424374955240636,
+            0.00019736454996746033,
+            0.00018395420047454537
+          ],
+          "median_seconds": 0.00023872085148468614,
+          "mad_seconds": 2.5522898067720224e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.000982291006948799,
+          "seconds_per_call": [
+            0.0005511312512680889,
+            0.0005313207977451385,
+            0.0005376646004151553,
+            0.0005900562508031725,
+            0.0005708292010240257
+          ],
+          "median_seconds": 0.0005511312512680889,
+          "mad_seconds": 1.9697949755936818e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.22280891600530595,
+          "seconds_per_call": [
+            6.372710049618036e-05,
+            8.203749894164503e-05,
+            7.605415012221784e-05,
+            7.189165044110268e-05,
+            6.0110402409918605e-05
+          ],
+          "median_seconds": 7.189165044110268e-05,
+          "mad_seconds": 8.164549944922323e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.0005664170021191239,
+          "seconds_per_call": [
+            0.0005406249983934686,
+            0.00048072295030578973,
+            0.0004684437502874061,
+            0.0005307332990923897,
+            0.0004982687503797933
+          ],
+          "median_seconds": 0.0004982687503797933,
+          "mad_seconds": 2.9825000092387178e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00036170799285173416,
+          "seconds_per_call": [
+            0.00020358124747872354,
+            0.0002119375014444813,
+            0.00017095414805226027,
+            0.00017183125019073486,
+            0.00018801039841491728
+          ],
+          "median_seconds": 0.00018801039841491728,
+          "mad_seconds": 1.617914822418242e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.23533724999288097,
+          "seconds_per_call": [
+            0.0003059437498450279,
+            0.0002869208488846198,
+            0.00030324374965857715,
+            0.0003241687489207834,
+            0.00030003334977664055
+          ],
+          "median_seconds": 0.00030324374965857715,
+          "mad_seconds": 3.2103998819366097e-06
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.0002964590094052255,
+          "seconds_per_call": [
+            5.3097950876690446e-05,
+            5.932920030318201e-05,
+            8.773749868851155e-05,
+            5.491249903570861e-05,
+            5.2729150047525765e-05
+          ],
+          "median_seconds": 5.491249903570861e-05,
+          "mad_seconds": 2.183348988182844e-06
+        }
+      ],
+      "proposed_budgets": [
+        {
+          "demand": "parameters",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inputs",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "both",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "no_grad",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inference",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        }
+      ]
+    },
+    {
+      "case": {
+        "width": 6,
+        "depth": 3,
+        "ring": true
+      },
+      "status": "completed",
+      "measurements": [
+        {
+          "route": "default_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.5820502919959836,
+          "seconds_per_call": [
+            0.0014638979511801154,
+            0.001392466650577262,
+            0.001277522899908945,
+            0.0013650729495566338,
+            0.0012960687483428047
+          ],
+          "median_seconds": 0.0013650729495566338,
+          "mad_seconds": 6.900420121382913e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.8855790829984471,
+          "seconds_per_call": [
+            0.00030322709935717287,
+            0.00026782499917317183,
+            0.0003167749993735924,
+            0.000283154149656184,
+            0.000279612498707138
+          ],
+          "median_seconds": 0.000283154149656184,
+          "mad_seconds": 1.532915048301219e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.059278208995237947,
+          "seconds_per_call": [
+            0.0013988041522679851,
+            0.001441600001999177,
+            0.0012879416521172971,
+            0.0013267562491819263,
+            0.0012800103984773159
+          ],
+          "median_seconds": 0.0013267562491819263,
+          "mad_seconds": 4.6745850704610434e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "parameters",
+          "first_call_in_context_seconds": 0.8902300420450047,
+          "seconds_per_call": [
+            0.00010898124892264605,
+            0.00014468329900410026,
+            0.00014343124930746854,
+            0.00011228544753976167,
+            0.00012972710246685892
+          ],
+          "median_seconds": 0.00012972710246685892,
+          "mad_seconds": 1.495619653724134e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0013661670382134616,
+          "seconds_per_call": [
+            0.001411337498575449,
+            0.0012344146001851187,
+            0.0013232875004177912,
+            0.001296006250777282,
+            0.0012759667006321251
+          ],
+          "median_seconds": 0.001296006250777282,
+          "mad_seconds": 2.7281249640509313e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.6580691250273958,
+          "seconds_per_call": [
+            0.00027952704986091705,
+            0.00025711250200401994,
+            0.00026649585051927713,
+            0.0002689833490876481,
+            0.0002555312472395599
+          ],
+          "median_seconds": 0.00026649585051927713,
+          "mad_seconds": 9.383348515257196e-06
+        },
+        {
+          "route": "auto_module",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.0027502079610712826,
+          "seconds_per_call": [
+            0.0013051958492724224,
+            0.001276170849450864,
+            0.0013175250001950189,
+            0.0013651125016622245,
+            0.0012950771022588014
+          ],
+          "median_seconds": 0.0013051958492724224,
+          "mad_seconds": 1.2329150922596411e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inputs",
+          "first_call_in_context_seconds": 0.7106522090034559,
+          "seconds_per_call": [
+            0.00011506665032356977,
+            9.282499959226698e-05,
+            0.00011339789780322463,
+            9.597290190868079e-05,
+            0.00011843539832625538
+          ],
+          "median_seconds": 0.00011339789780322463,
+          "mad_seconds": 5.03750052303075e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0014556669630110264,
+          "seconds_per_call": [
+            0.0016699104016879573,
+            0.0014442729501752184,
+            0.0013943875004770235,
+            0.0014590353996027261,
+            0.0014356187515659259
+          ],
+          "median_seconds": 0.0014442729501752184,
+          "mad_seconds": 1.4762449427507774e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.8272607079707086,
+          "seconds_per_call": [
+            0.0003473437507636845,
+            0.0003019583527930081,
+            0.0003320000017993152,
+            0.00029407705005723983,
+            0.0003430458513321355
+          ],
+          "median_seconds": 0.0003320000017993152,
+          "mad_seconds": 1.534374896436933e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.0020371669670566916,
+          "seconds_per_call": [
+            0.0014884458505548537,
+            0.0014928437507478521,
+            0.0014280874980613588,
+            0.001477512501878664,
+            0.0014602624985855072
+          ],
+          "median_seconds": 0.001477512501878664,
+          "mad_seconds": 1.5331248869188217e-05
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "both",
+          "first_call_in_context_seconds": 0.9100763750029728,
+          "seconds_per_call": [
+            0.00017769164987839757,
+            0.00014152499788906426,
+            0.00019759789865929632,
+            0.0001076978980563581,
+            0.00015518539876211435
+          ],
+          "median_seconds": 0.00015518539876211435,
+          "mad_seconds": 2.250625111628322e-05
+        },
+        {
+          "route": "default_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0008616669801995158,
+          "seconds_per_call": [
+            0.0005858937511220574,
+            0.0005544937477679924,
+            0.0005744833004428073,
+            0.0005684603995177895,
+            0.000543058299808763
+          ],
+          "median_seconds": 0.0005684603995177895,
+          "mad_seconds": 1.3966651749797165e-05
+        },
+        {
+          "route": "jax_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.3167703750077635,
+          "seconds_per_call": [
+            0.00020878335053566843,
+            0.00019456669979263098,
+            0.0001896979520097375,
+            0.000176674997783266,
+            0.00020515625074040144
+          ],
+          "median_seconds": 0.00019456669979263098,
+          "mad_seconds": 1.0589550947770455e-05
+        },
+        {
+          "route": "auto_module",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.0012079589650966227,
+          "seconds_per_call": [
+            0.0006112207978731021,
+            0.0006261833506869153,
+            0.0005778645485406741,
+            0.0006281000009039417,
+            0.0006180291500641033
+          ],
+          "median_seconds": 0.0006180291500641033,
+          "mad_seconds": 8.154200622812e-06
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "no_grad",
+          "first_call_in_context_seconds": 0.27403958298964426,
+          "seconds_per_call": [
+            8.523750002495945e-05,
+            6.0485448921099304e-05,
+            6.428124906960875e-05,
+            5.806874833069742e-05,
+            6.724170234519988e-05
+          ],
+          "median_seconds": 6.428124906960875e-05,
+          "mad_seconds": 3.7958001485094415e-06
+        },
+        {
+          "route": "default_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.0006785420118831098,
+          "seconds_per_call": [
+            0.0005718187516322359,
+            0.0005221895495196805,
+            0.000521108350949362,
+            0.0005298812495311723,
+            0.0004676978976931423
+          ],
+          "median_seconds": 0.0005221895495196805,
+          "mad_seconds": 7.691700011491797e-06
+        },
+        {
+          "route": "jax_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.00035033299354836345,
+          "seconds_per_call": [
+            0.00019816455023828893,
+            0.00017884789849631488,
+            0.0001797062490368262,
+            0.00017880204832181333,
+            0.00018170834810007363
+          ],
+          "median_seconds": 0.0001797062490368262,
+          "mad_seconds": 9.042007150128646e-07
+        },
+        {
+          "route": "auto_module",
+          "demand": "inference",
+          "first_call_in_context_seconds": 0.27187433297513053,
+          "seconds_per_call": [
+            0.000313266649027355,
+            0.0002988333493703976,
+            0.0003059729002416134,
+            0.00030981460004113613,
+            0.0003664645482786
+          ],
+          "median_seconds": 0.00030981460004113613,
+          "mad_seconds": 3.841699799522725e-06
+        },
+        {
+          "route": "jax_kernel_diagnostic",
+          "demand": "inference",
+          "first_call_in_context_seconds": 9.720894740894437e-05,
+          "seconds_per_call": [
+            4.737084964290261e-05,
+            4.9524998757988214e-05,
+            5.659165035467595e-05,
+            4.547499993350357e-05,
+            4.5243752538226545e-05
+          ],
+          "median_seconds": 4.737084964290261e-05,
+          "mad_seconds": 2.127097104676068e-06
+        }
+      ],
+      "proposed_budgets": [
+        {
+          "demand": "parameters",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inputs",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "both",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "no_grad",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        },
+        {
+          "demand": "inference",
+          "public_overhead_passed": false,
+          "default_route_passed": false,
+          "auto_route_passed": false
+        }
+      ]
+    }
+  ]
+}

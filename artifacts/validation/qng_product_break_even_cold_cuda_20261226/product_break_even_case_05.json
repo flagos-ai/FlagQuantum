@@ -1,0 +1,20 @@
+{
+  "rows": [
+    {
+      "name": "random_n4_l3_c64",
+      "seed": 11,
+      "parameters": 24,
+      "precision": "complex64",
+      "construction_seconds": 0.1411917880177498,
+      "first_metric_seconds": 3.4122461397200823,
+      "capture_seconds": 0.011370493099093437,
+      "captured": true,
+      "steady_replay_seconds": 0.00032119639217853546,
+      "eager_steady_seconds": 0.0014983732253313065,
+      "break_even_calls": 11,
+      "cuda_peak_allocated_bytes": 8545280,
+      "jax_fulljit_metric_seconds": null
+    }
+  ],
+  "seed": 11
+}

@@ -1,0 +1,544 @@
+{
+  "benchmark_evidence_class": "comparison_non_release",
+  "cases": [
+    {
+      "case": "q4-d1-reverse_jacobian-11",
+      "depth": 1,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 6.075564045459032,
+      "qubits": 4,
+      "result": "q4-d1-reverse_jacobian-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d1-reverse_jacobian-29",
+      "depth": 1,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 6.076820904389024,
+      "qubits": 4,
+      "result": "q4-d1-reverse_jacobian-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d1-reverse_jacobian-47",
+      "depth": 1,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 6.227318473160267,
+      "qubits": 4,
+      "result": "q4-d1-reverse_jacobian-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d1-fused_forward-11",
+      "depth": 1,
+      "method": "fused_forward",
+      "process_wall_seconds": 7.234091587364674,
+      "qubits": 4,
+      "result": "q4-d1-fused_forward-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d1-fused_forward-29",
+      "depth": 1,
+      "method": "fused_forward",
+      "process_wall_seconds": 7.236301254481077,
+      "qubits": 4,
+      "result": "q4-d1-fused_forward-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d1-fused_forward-47",
+      "depth": 1,
+      "method": "fused_forward",
+      "process_wall_seconds": 6.883127883076668,
+      "qubits": 4,
+      "result": "q4-d1-fused_forward-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d1-jax_forward-11",
+      "depth": 1,
+      "method": "jax_forward",
+      "process_wall_seconds": 7.9269256461411715,
+      "qubits": 4,
+      "result": "q4-d1-jax_forward-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d1-jax_forward-29",
+      "depth": 1,
+      "method": "jax_forward",
+      "process_wall_seconds": 7.427861278876662,
+      "qubits": 4,
+      "result": "q4-d1-jax_forward-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d1-jax_forward-47",
+      "depth": 1,
+      "method": "jax_forward",
+      "process_wall_seconds": 7.629271168261766,
+      "qubits": 4,
+      "result": "q4-d1-jax_forward-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d2-reverse_jacobian-11",
+      "depth": 2,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 9.386850841343403,
+      "qubits": 4,
+      "result": "q4-d2-reverse_jacobian-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d2-reverse_jacobian-29",
+      "depth": 2,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 9.282304629683495,
+      "qubits": 4,
+      "result": "q4-d2-reverse_jacobian-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d2-reverse_jacobian-47",
+      "depth": 2,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 9.131113480776548,
+      "qubits": 4,
+      "result": "q4-d2-reverse_jacobian-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d2-fused_forward-11",
+      "depth": 2,
+      "method": "fused_forward",
+      "process_wall_seconds": 10.3421744517982,
+      "qubits": 4,
+      "result": "q4-d2-fused_forward-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d2-fused_forward-29",
+      "depth": 2,
+      "method": "fused_forward",
+      "process_wall_seconds": 10.24218201637268,
+      "qubits": 4,
+      "result": "q4-d2-fused_forward-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d2-fused_forward-47",
+      "depth": 2,
+      "method": "fused_forward",
+      "process_wall_seconds": 10.294214060530066,
+      "qubits": 4,
+      "result": "q4-d2-fused_forward-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d2-jax_forward-11",
+      "depth": 2,
+      "method": "jax_forward",
+      "process_wall_seconds": 9.281827427446842,
+      "qubits": 4,
+      "result": "q4-d2-jax_forward-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d2-jax_forward-29",
+      "depth": 2,
+      "method": "jax_forward",
+      "process_wall_seconds": 9.583437528461218,
+      "qubits": 4,
+      "result": "q4-d2-jax_forward-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q4-d2-jax_forward-47",
+      "depth": 2,
+      "method": "jax_forward",
+      "process_wall_seconds": 9.433669520542026,
+      "qubits": 4,
+      "result": "q4-d2-jax_forward-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d1-reverse_jacobian-11",
+      "depth": 1,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 15.191092094406486,
+      "qubits": 6,
+      "result": "q6-d1-reverse_jacobian-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d1-reverse_jacobian-29",
+      "depth": 1,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 16.042862065136433,
+      "qubits": 6,
+      "result": "q6-d1-reverse_jacobian-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d1-reverse_jacobian-47",
+      "depth": 1,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 14.790664153173566,
+      "qubits": 6,
+      "result": "q6-d1-reverse_jacobian-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d1-fused_forward-11",
+      "depth": 1,
+      "method": "fused_forward",
+      "process_wall_seconds": 9.040437450632453,
+      "qubits": 6,
+      "result": "q6-d1-fused_forward-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d1-fused_forward-29",
+      "depth": 1,
+      "method": "fused_forward",
+      "process_wall_seconds": 9.089690448716283,
+      "qubits": 6,
+      "result": "q6-d1-fused_forward-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d1-fused_forward-47",
+      "depth": 1,
+      "method": "fused_forward",
+      "process_wall_seconds": 9.141502439975739,
+      "qubits": 6,
+      "result": "q6-d1-fused_forward-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d1-jax_forward-11",
+      "depth": 1,
+      "method": "jax_forward",
+      "process_wall_seconds": 8.030365761369467,
+      "qubits": 6,
+      "result": "q6-d1-jax_forward-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d1-jax_forward-29",
+      "depth": 1,
+      "method": "jax_forward",
+      "process_wall_seconds": 7.979840110987425,
+      "qubits": 6,
+      "result": "q6-d1-jax_forward-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d1-jax_forward-47",
+      "depth": 1,
+      "method": "jax_forward",
+      "process_wall_seconds": 8.13034121133387,
+      "qubits": 6,
+      "result": "q6-d1-jax_forward-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d2-reverse_jacobian-11",
+      "depth": 2,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 28.91203031130135,
+      "qubits": 6,
+      "result": "q6-d2-reverse_jacobian-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d2-reverse_jacobian-29",
+      "depth": 2,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 27.165209751576185,
+      "qubits": 6,
+      "result": "q6-d2-reverse_jacobian-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d2-reverse_jacobian-47",
+      "depth": 2,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 27.41139871813357,
+      "qubits": 6,
+      "result": "q6-d2-reverse_jacobian-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d2-fused_forward-11",
+      "depth": 2,
+      "method": "fused_forward",
+      "process_wall_seconds": 14.345592802390456,
+      "qubits": 6,
+      "result": "q6-d2-fused_forward-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d2-fused_forward-29",
+      "depth": 2,
+      "method": "fused_forward",
+      "process_wall_seconds": 14.205037536099553,
+      "qubits": 6,
+      "result": "q6-d2-fused_forward-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d2-fused_forward-47",
+      "depth": 2,
+      "method": "fused_forward",
+      "process_wall_seconds": 14.64525648392737,
+      "qubits": 6,
+      "result": "q6-d2-fused_forward-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d2-jax_forward-11",
+      "depth": 2,
+      "method": "jax_forward",
+      "process_wall_seconds": 12.288789875805378,
+      "qubits": 6,
+      "result": "q6-d2-jax_forward-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d2-jax_forward-29",
+      "depth": 2,
+      "method": "jax_forward",
+      "process_wall_seconds": 11.938340781256557,
+      "qubits": 6,
+      "result": "q6-d2-jax_forward-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q6-d2-jax_forward-47",
+      "depth": 2,
+      "method": "jax_forward",
+      "process_wall_seconds": 11.586537521332502,
+      "qubits": 6,
+      "result": "q6-d2-jax_forward-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q8-d1-reverse_jacobian-11",
+      "depth": 1,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 63.96160256676376,
+      "qubits": 8,
+      "result": "q8-d1-reverse_jacobian-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q8-d1-reverse_jacobian-29",
+      "depth": 1,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 57.95559214241803,
+      "qubits": 8,
+      "result": "q8-d1-reverse_jacobian-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q8-d1-reverse_jacobian-47",
+      "depth": 1,
+      "method": "reverse_jacobian",
+      "process_wall_seconds": 59.109188571572304,
+      "qubits": 8,
+      "result": "q8-d1-reverse_jacobian-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q8-d1-fused_forward-11",
+      "depth": 1,
+      "method": "fused_forward",
+      "process_wall_seconds": 12.841758841648698,
+      "qubits": 8,
+      "result": "q8-d1-fused_forward-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q8-d1-fused_forward-29",
+      "depth": 1,
+      "method": "fused_forward",
+      "process_wall_seconds": 14.944645922631025,
+      "qubits": 8,
+      "result": "q8-d1-fused_forward-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q8-d1-fused_forward-47",
+      "depth": 1,
+      "method": "fused_forward",
+      "process_wall_seconds": 11.646945003420115,
+      "qubits": 8,
+      "result": "q8-d1-fused_forward-47.json",
+      "seed": 47,
+      "status": "completed"
+    },
+    {
+      "case": "q8-d1-jax_forward-11",
+      "depth": 1,
+      "method": "jax_forward",
+      "process_wall_seconds": 10.483482167124748,
+      "qubits": 8,
+      "result": "q8-d1-jax_forward-11.json",
+      "seed": 11,
+      "status": "completed"
+    },
+    {
+      "case": "q8-d1-jax_forward-29",
+      "depth": 1,
+      "method": "jax_forward",
+      "process_wall_seconds": 10.33516070432961,
+      "qubits": 8,
+      "result": "q8-d1-jax_forward-29.json",
+      "seed": 29,
+      "status": "completed"
+    },
+    {
+      "case": "q8-d1-jax_forward-47",
+      "depth": 1,
+      "method": "jax_forward",
+      "process_wall_seconds": 10.23536434955895,
+      "qubits": 8,
+      "result": "q8-d1-jax_forward-47.json",
+      "seed": 47,
+      "status": "completed"
+    }
+  ],
+  "execution_semantics": "single_device_fast_path",
+  "hostname": "redacted",
+  "platform": "Linux-5.15.0-181-generic-x86_64-with-glibc2.35",
+  "protocol": {
+    "case_timeout_seconds": 300,
+    "compile_policy": "first_call_included_no_torch_compile_private_triton_cache",
+    "damping": 0.001,
+    "device": "cuda",
+    "failure_policy": "retain_unsupported_timeout_failure_no_infinite_speedup",
+    "initial_std": 0.02,
+    "learning_rate": 0.03,
+    "method_labels": {
+      "fused_forward": "Triton (fused forward tangent)",
+      "jax_forward": "JAX (jacfwd)",
+      "reverse_jacobian": "Torch (autograd Jacobian)"
+    },
+    "methods": [
+      "reverse_jacobian",
+      "fused_forward",
+      "jax_forward"
+    ],
+    "metric": "Fubini_Study_layer_block_diagonal_no_factor_four",
+    "optimizer": "theta_minus_lr_solve_metric_plus_damping_identity_gradient",
+    "parity_tolerance": 0.005,
+    "precision": "complex64",
+    "protocol_id": "qng_backend_comparison_cuda_20261226",
+    "schema": "flagquantum.qng_backend_comparison_protocol.v1",
+    "seeds": [
+      11,
+      29,
+      47
+    ],
+    "steps": 30,
+    "stop_rule": "exactly_30_updates_even_after_target_or_case_wall_timeout",
+    "target_relative_energy_error": 0.01,
+    "target_rule": "absolute_relative_energy_error_to_ground_energy",
+    "threads": 1,
+    "timing_scope": "setup_first_call_warmup_initial_assessment_updates_validation_in_total",
+    "triton_cache_policy": "fresh_private_triton_cache_per_case_deleted_after_worker_exit",
+    "warmup_calls": 1,
+    "workload": "canonical_bond_resolved_phase_HVA_open_XX_YY_ZZ_dimer_singlet",
+    "workloads": [
+      {
+        "depth": 1,
+        "qubits": 4
+      },
+      {
+        "depth": 2,
+        "qubits": 4
+      },
+      {
+        "depth": 1,
+        "qubits": 6
+      },
+      {
+        "depth": 2,
+        "qubits": 6
+      },
+      {
+        "depth": 1,
+        "qubits": 8
+      }
+    ]
+  },
+  "python": "3.12.13",
+  "runner": "qng_backend_comparison",
+  "scalability_claim_allowed": false,
+  "schema": "flagquantum.qng_backend_comparison.v1",
+  "smoke": false,
+  "source": {
+    "code_version": "eebc3a608bb9517ac370517e2881830a1eebfc2a",
+    "dirty": true,
+    "producer_sha256": {
+      "benchmarks/qng_backend_comparison.py": "ea9976a178de5f36dd8a19909bba4e3f2d5912816dcbed021a4bbb3df730b2a3",
+      "benchmarks/qng_hva_ablation.py": "3cd24ae783562167dfde888fce1701b993a536925eade28c121a467ce7e2ca73",
+      "benchmarks/qng_hva_geometry.py": "ff250ca85f010a345cc6eec544b447f54a59ea98be8ddb96098428522f233cc7",
+      "benchmarks/qng_hva_jax.py": "e23618105ea88d890be5f30b84362809685f9d9bf494cccc45139645398ed49d",
+      "benchmarks/qng_hva_time_to_accuracy.py": "0319c57efea074083fd8c336f7be956b3e5438e36cf67d0e686098a2cbee318b"
+    },
+    "protocol_sha256": "caf782d246e9732aa1c3585ea881720529ec16dde609cc5b01e225ddb5ccc079",
+    "versions": {
+      "jax": "0.10.2",
+      "jaxlib": "0.10.2",
+      "numpy": "2.5.1",
+      "torch": "2.13.0",
+      "triton": "3.7.1"
+    }
+  },
+  "world_size": 1
+}

@@ -34,12 +34,13 @@ def validate_simulation_route(
             "unified JAX execution currently requires one device and batch_size=1"
         )
     if (
-        options.method not in {"auto", "statevector"}
+        options.method not in {"auto", "statevector", "density_matrix"}
         or has_noise
         or options.shots is not None
     ):
         raise CapabilityError(
-            "unified JAX execution supports noiseless statevector without shots"
+            "unified JAX execution supports noiseless statevector or "
+            "density_matrix without shots"
         )
     if any(item.metadata.get("is_channel") for item in program.instructions):
         raise CapabilityError("unified JAX execution does not support noise channels")
@@ -79,8 +80,9 @@ def _validate_triton(
         )
     if options.precision != "complex64" and not (
         cuda
-        and options.method == "tensor_network"
         and options.precision == "complex128"
+        and options.method
+        in {"statevector", "auto", "tensor_network", "mps", "density_matrix"}
     ):
         raise CapabilityError(
             f"unified {route} execution currently supports complex64 only"
@@ -88,6 +90,8 @@ def _validate_triton(
     methods = {"auto", "statevector"}
     if cuda:
         methods.add("tensor_network")
+        methods.add("mps")
+        methods.add("density_matrix")
     if options.method not in methods or has_noise or options.shots is not None:
         if cuda and options.method == "tensor_network":
             raise CapabilityError(

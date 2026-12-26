@@ -1,0 +1,92 @@
+{
+  "benchmark_evidence_class": "comparison_non_release",
+  "execution_semantics": "single_device_fast_path",
+  "hostname": "redacted",
+  "platform": "Linux-5.15.0-181-generic-x86_64-with-glibc2.35",
+  "protocol": {
+    "case_timeout_seconds": 300,
+    "compile_policy": "first_call_included_no_torch_compile_private_triton_cache",
+    "damping": 0.001,
+    "device": "cuda",
+    "failure_policy": "retain_unsupported_timeout_failure_no_infinite_speedup",
+    "initial_std": 0.02,
+    "learning_rate": 0.03,
+    "method_labels": {
+      "fused_forward": "Triton (fused forward tangent)",
+      "jax_forward": "JAX (jacfwd)",
+      "reverse_jacobian": "Torch (autograd Jacobian)"
+    },
+    "methods": [
+      "reverse_jacobian",
+      "fused_forward",
+      "jax_forward"
+    ],
+    "metric": "Fubini_Study_layer_block_diagonal_no_factor_four",
+    "optimizer": "theta_minus_lr_solve_metric_plus_damping_identity_gradient",
+    "parity_tolerance": 0.005,
+    "precision": "complex64",
+    "protocol_id": "qng_backend_comparison_cuda_20261226",
+    "schema": "flagquantum.qng_backend_comparison_protocol.v1",
+    "seeds": [
+      11,
+      29,
+      47
+    ],
+    "steps": 30,
+    "stop_rule": "exactly_30_updates_even_after_target_or_case_wall_timeout",
+    "target_relative_energy_error": 0.01,
+    "target_rule": "absolute_relative_energy_error_to_ground_energy",
+    "threads": 1,
+    "timing_scope": "setup_first_call_warmup_initial_assessment_updates_validation_in_total",
+    "triton_cache_policy": "fresh_private_triton_cache_per_case_deleted_after_worker_exit",
+    "warmup_calls": 1,
+    "workload": "canonical_bond_resolved_phase_HVA_open_XX_YY_ZZ_dimer_singlet",
+    "workloads": [
+      {
+        "depth": 1,
+        "qubits": 4
+      },
+      {
+        "depth": 2,
+        "qubits": 4
+      },
+      {
+        "depth": 1,
+        "qubits": 6
+      },
+      {
+        "depth": 2,
+        "qubits": 6
+      },
+      {
+        "depth": 1,
+        "qubits": 8
+      }
+    ]
+  },
+  "python": "3.12.13",
+  "runner": "qng_backend_comparison",
+  "scalability_claim_allowed": false,
+  "schema": "flagquantum.qng_backend_comparison.v1",
+  "smoke": false,
+  "source": {
+    "code_version": "eebc3a608bb9517ac370517e2881830a1eebfc2a",
+    "dirty": true,
+    "producer_sha256": {
+      "benchmarks/qng_backend_comparison.py": "ea9976a178de5f36dd8a19909bba4e3f2d5912816dcbed021a4bbb3df730b2a3",
+      "benchmarks/qng_hva_ablation.py": "3cd24ae783562167dfde888fce1701b993a536925eade28c121a467ce7e2ca73",
+      "benchmarks/qng_hva_geometry.py": "ff250ca85f010a345cc6eec544b447f54a59ea98be8ddb96098428522f233cc7",
+      "benchmarks/qng_hva_jax.py": "e23618105ea88d890be5f30b84362809685f9d9bf494cccc45139645398ed49d",
+      "benchmarks/qng_hva_time_to_accuracy.py": "0319c57efea074083fd8c336f7be956b3e5438e36cf67d0e686098a2cbee318b"
+    },
+    "protocol_sha256": "caf782d246e9732aa1c3585ea881720529ec16dde609cc5b01e225ddb5ccc079",
+    "versions": {
+      "jax": "0.10.2",
+      "jaxlib": "0.10.2",
+      "numpy": "2.5.1",
+      "torch": "2.13.0",
+      "triton": "3.7.1"
+    }
+  },
+  "world_size": 1
+}

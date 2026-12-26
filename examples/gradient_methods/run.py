@@ -106,10 +106,11 @@ def main() -> None:
     jacobian = fq.jacobian(two_expectations, PARAMETERS)
     tangent = torch.tensor([1.0, -2.0, 0.5], dtype=torch.float64)
     cotangent = torch.tensor([0.25, -1.5], dtype=torch.float64).reshape(2, 1)
-    forward = fq.jvp(two_expectations, PARAMETERS, tangent)
+    value, forward = fq.jvp(two_expectations, PARAMETERS, tangent)
     reverse = fq.vjp(two_expectations, PARAMETERS, cotangent)
     print(
         f"{'jacobian':<18} shape={tuple(jacobian.shape)} "
+        f"value_error={relative_error(value, two_expectations(PARAMETERS)):.3e} "
         f"matvec_error="
         f"{relative_error(forward.reshape(-1), jacobian.reshape(-1, 3) @ tangent):.3e}"
     )

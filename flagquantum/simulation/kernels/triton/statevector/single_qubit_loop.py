@@ -21,6 +21,8 @@ class _LoopContext(Protocol):
 
     def save_for_backward(self, *tensors: torch.Tensor) -> None: ...
 
+    def save_for_forward(self, *tensors: torch.Tensor) -> None: ...
+
 
 class _TensorJacobian(Protocol):
     def __call__(
@@ -279,7 +281,36 @@ class _RepeatedRXRZ(torch.autograd.Function):
     ) -> torch.Tensor:
         output = _launch(state, rx_angles, rz_angles)
         ctx.save_for_backward(output, rx_angles, rz_angles)
+        ctx.save_for_forward(state, rx_angles, rz_angles)
         return output
+
+    @staticmethod
+    def jvp(
+        ctx: _LoopContext,
+        state_t: torch.Tensor | None,
+        rx_angles_t: torch.Tensor | None,
+        rz_angles_t: torch.Tensor | None,
+    ) -> torch.Tensor | None:
+        state, rx_angles, rz_angles = ctx.saved_tensors
+        state_tangent = (
+            None if state_t is None else _launch(state_t, rx_angles, rz_angles)
+        )
+        if rx_angles_t is None and rz_angles_t is None:
+            return state_tangent
+        tangents = repeated_rx_rz_tangents(state, rx_angles, rz_angles)
+        angle_tangent = torch.zeros_like(tangents[0])
+        for layer in range(int(rx_angles.shape[1])):
+            if rx_angles_t is not None:
+                angle_tangent = angle_tangent + tangents[2 * layer] * (
+                    rx_angles_t[:, layer].reshape(-1, 1, 1)
+                )
+            if rz_angles_t is not None:
+                angle_tangent = angle_tangent + tangents[2 * layer + 1] * (
+                    rz_angles_t[:, layer].reshape(-1, 1, 1)
+                )
+        if state_tangent is None:
+            return angle_tangent
+        return state_tangent + angle_tangent
 
     @staticmethod
     def backward(

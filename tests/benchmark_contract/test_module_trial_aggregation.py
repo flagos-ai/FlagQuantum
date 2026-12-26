@@ -34,6 +34,22 @@ def test_existing_frozen_trials_regenerate_without_changing_budgets_or_samples()
     )
 
 
+def test_aggregation_accepts_the_opt_in_auto_route():
+    payload = summaries()
+    for phase in ("before", "after"):
+        for trial in payload[phase]:
+            for case in trial["cases"]:
+                for measurement in list(case["measurements"]):
+                    if measurement["route"] != "jax_module":
+                        continue
+                    case["measurements"].append(
+                        {**copy.deepcopy(measurement), "route": "auto_module"}
+                    )
+    aggregate = aggregate_process_trials(payload)
+    assert any(point["route"] == "auto_module" for point in aggregate["points"])
+    assert any("auto_module" in context for context in aggregate["contexts"])
+
+
 @pytest.mark.parametrize("damage", ("case", "demand", "sample", "failure"))
 def test_incomplete_or_corrupted_trial_cannot_disappear_from_the_report(damage):
     payload = copy.deepcopy(summaries())

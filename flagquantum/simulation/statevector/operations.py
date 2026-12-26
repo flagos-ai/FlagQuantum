@@ -844,6 +844,12 @@ def _apply_cx_permutation(
         return apply_cx_sequence(state, (wires[0],), (wires[1],), n_wires)
 
     control, target = (int(wire) for wire in wires)
+    if (
+        state.device.type == "cpu"
+        and n_wires <= 10
+        and _cpu_cx_sequence_gather_enabled()
+    ):
+        return _apply_cx_sequence_gather(state, (control,), (target,), n_wires)
     tensor = state.reshape((state.shape[0],) + (2,) * n_wires)
     control_axis = control + 1
     target_axis = target + 1

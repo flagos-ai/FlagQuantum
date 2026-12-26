@@ -1,0 +1,20 @@
+{
+  "rows": [
+    {
+      "name": "hea_linear_n4_l2_c64",
+      "seed": 11,
+      "parameters": 16,
+      "precision": "complex64",
+      "construction_seconds": 0.1448741964995861,
+      "first_metric_seconds": 2.9407546557486057,
+      "capture_seconds": 0.011926423758268356,
+      "captured": true,
+      "steady_replay_seconds": 0.0003279121592640877,
+      "eager_steady_seconds": 0.0012239878997206688,
+      "break_even_calls": 14,
+      "cuda_peak_allocated_bytes": 8535552,
+      "jax_fulljit_metric_seconds": null
+    }
+  ],
+  "seed": 11
+}

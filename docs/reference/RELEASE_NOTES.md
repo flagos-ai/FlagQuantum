@@ -58,6 +58,96 @@ Benchmark claims require audited artifacts and are not inferred from this file.
   primal operands or tangent directions require a reverse graph. CPU coverage
   checks both cases with `complex64` and `complex128`; A800 CUDA coverage also
   checks tangent directions that require a reverse graph.
+- Added `flagquantum.algorithms.optimization.QNG`: an opt-in,
+  stateful CUDA-graph cached, fused Triton pure-state QNG plan with automatic
+  gate-plan derivation. Its `direction(parameters, gradient)` returns the
+  metric and damped natural-gradient direction. See
+  `docs/api-changes/FQ-QNG-TRITON-PLAN-20261226.md`.
+- Added `flagquantum.algorithms.optimization.QNGOptimizer` and
+  `QNGOptimizerResult`: an objective-driven optimizer wrapper around `QNG`
+  with `step`, `step_and_cost`, and `minimize`. It differentiates the
+  objective, calls `qng.direction`, and returns `parameters - lr * direction`.
+  Both are re-exported from `flagquantum.algorithms` and are not root `fq.*`
+  exports.
+- `optimize_hybrid` and `run_hybrid_vqe` accept an optional `qng_plan=QNG`
+  (single parameter group, matching stage `block_size`) so `OptimizationStage(method="qng")`
+  reuses `QNG.metric`; the existing `state_function` fallback is unchanged.
+- Added `flagquantum.algorithms.optimization.quantum_natural_gradient` and
+  `QuantumNaturalGradientResult`: a pure-state, statevector-only QNG step that
+  builds the Fubini-Study metric from one `fq.jvp` per parameter, supports
+  damping and block-diagonal metrics, and returns the solved natural-gradient
+  direction. The API is re-exported from `flagquantum.algorithms` and is not
+  a root `fq.*` export.
+- `fq.jvp` now uses forward-mode automatic differentiation: PyTorch dual
+  tensors on the PyTorch statevector, MPS and tensor-network routes, and
+  `jax.jvp` when the program selects the JAX backend, so it no longer requires
+  a graph of a graph. PyTorch routes were verified on CPU and CUDA through both
+  `fq.Module` and direct Circuit calls. The input arguments, detached results
+  and derivative-dtype rule are unchanged.
+- Breaking: `fq.jvp` now returns `(value, Jv)` like `torch.func.jvp` and
+  `jax.jvp`, instead of the product alone. `value` is the detached program
+  output in its own dtype/device; the product is the detached JVP in the
+  parameter dtype/device. Callers that used the old product-only return must
+  unpack the pair. See the
+  [API change](../api-changes/FQ-JVP-RETURN-PAIR-20261226.md).
+- `fq.jvp` now also serves the Triton CUDA backend for statevector and
+  tensor-network routes (complex64; tensor-network also accepts complex128).
+  The Triton statevector `_ApplyMatrix`, the fused complex BMM kernels used by
+  tensor-network contraction, and the shared Triton CX-sequence and
+  single-qubit-matrix kernels gained forward-mode `jvp` methods. `fq.Module`
+  now accepts `backend="triton"` for the same statevector and tensor-network
+  routes; it is selected by `backend="auto"` only through matching CUDA
+  complex64 development evidence.
+- `fq.Module` accepts `backend="torch"` as an alias of `"pytorch"` and serves
+  `method="density_matrix"` for PyTorch, `auto` and (for noiseless unitary
+  circuits) JAX backend policies on `z`, `z_sum` and `hamiltonian` observables.
+  The JAX density route builds the pure-state density matrix from the
+  JAX-evolved state; noise, shots and external states remain refusal boundaries.
+- Fixed CUDA complex64 density-matrix evolution: conjugate and negative views
+  are resolved before the fused complex batched matrix product, so unitary
+  density-matrix execution no longer raises "fused complex BMM expects
+  physical, non-conjugate inputs". CPU and CUDA complex128 paths were already
+  unaffected.
+- `torch.func.jvp` now works for PyTorch CUDA statevector circuits that would
+  otherwise dispatch to Triton single-qubit/CX-sequence kernels: when a
+  functorch transform is active, those fast paths use the generic Torch
+  operation instead of a wrapped tensor's unavailable storage. Verified for
+  PyTorch statevector, MPS and tensor-network Modules.
+- `fq.jvp` now propagates forward tangents through the CUDA Triton fused
+  repeated-RX/RZ loop kernel. CUDA PyTorch statevector forward-mode now also
+  covers alternating `rx`/`rz` regions; under `torch.func.jvp` those regions
+  bypass the Triton loop and use the generic torch path.
+- Triton CUDA statevector now accepts complex128 in addition to complex64.
+  The generic Triton matrix kernel uses float64 accumulators for complex128,
+  the state is initialized at the requested precision, and complex128 selects
+  the generic matrix path rather than the complex64-only fused fast paths.
+  Module value, backward, `fq.jvp`, observable expectations, plan replay and
+  empty circuits were checked against the PyTorch complex128 reference.
+- Triton CUDA now serves MPS and density_matrix in addition to statevector and
+  tensor_network, in both complex64 and complex128. MPS reuses the native MPS
+  executor (with Triton MPS kernels where its catalog dispatch admits them);
+  density_matrix reuses the native density executor with Triton BMM kernels
+  where cataloged. Module value, backward, `fq.jvp`, probabilities and
+  expectations were checked against the PyTorch routes.
+- `backend="auto"` now uses recorded CUDA A800 development evidence for
+  statevector, MPS, density_matrix and tensor_network Modules in complex64 and
+  complex128, in addition to the CPU table. CUDA complex64 evidence includes
+  Triton Module costs; the new method artifacts include Triton costs in both
+  precisions. JAX was the steady-state fastest module route in all 50 measured
+  statevector c64 and c128 rows, while the smallest density_matrix evidence
+  case reaches the Triton break-even; the selector selects each candidate only
+  where the recorded first-call plus steady-state model beats PyTorch.
+  `benchmarks/module_execution_matrix.py` gained
+  `--device {cpu,cuda}`, `--precision {complex128,complex64}` and
+  `--include-triton` (CUDA only).
+- `fq.Module` with `backend="triton"` now honors the explicit
+  `allow_backend_fallback=True` policy in the same way as the JAX branch: a
+  Triton failure records `fallback_used=True`, `requested_backend="triton"`,
+  `selected_backend="pytorch"` and a `triton_module_unavailable:` reason. The
+  default remains fail closed.
+- `copy.deepcopy` of an `fq.Module` now works (including after execution and
+  JAX use): the state protocol resets transient compiler caches while copying
+  parameters, policy and builder state independently.
 
 - `fq.Circuit` supports `measure()`, `reset()`, and `conditional()` for local
   dynamic circuits executed through `fq.run`. The existing

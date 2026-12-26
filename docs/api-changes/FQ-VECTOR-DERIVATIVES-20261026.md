@@ -376,3 +376,50 @@ declarations the shift rule reads. It does not rewrite the statevector kernels t
 support forward-mode autograd; that is a separate change to the statevector core
 with its own performance question, and the double-backward route chosen here
 serves the requirement without it.
+
+## Update 2026-12-26: `fq.jvp` now runs forward-mode AD
+
+The forward-mode boundary recorded above has been removed:
+
+- the statevector CPU preallocated `out=` path checks for forward tangents and
+  selects the out-of-place branch when a dual tensor is present;
+- IR snapshots under functorch transforms skip the `requires_grad_()` call;
+- a builder first captured inside a functorch transform is not compiled into
+  the reusable program until the next ordinary call, so later plain dual calls
+  keep their tangents.
+
+`fq.jvp` now enters `torch.autograd.forward_ad.dual_level`, calls
+`make_dual(parameters, tangents)`, and returns the unpacked tangent (detached,
+with the parameter dtype and device). It no longer requires a graph of a graph.
+The API signature, validation errors, detached result and dtype contract are
+unchanged. Verified on the PyTorch statevector, MPS and tensor-network Module
+and direct Circuit routes on CPU and A800 CUDA.
+
+
+The JAX backend dispatches to its own forward-mode implementation:
+`JAXQuantumKernel` calls `jax.jvp` when it receives dual tangents, and the
+`fq.run` JAX statevector `_MatrixProgram` implements `torch.autograd.Function.jvp`
+with `jax.jvp`. `fq.jvp` therefore also serves JAX-backed statevector, MPS, and
+tensor-network Module routes and the JAX statevector `fq.run` route.
+`torch.func.jvp` on the JAX backend remains unsupported because functorch
+wrapped tensors do not expose the storage that the JAX conversion needs.
+
+
+## Update 2026-12-26: `fq.jvp` returns `(value, product)`
+
+The return-shape and "primal is not returned" statements above are superseded by
+[FQ-JVP-RETURN-PAIR-20261226.md](FQ-JVP-RETURN-PAIR-20261226.md): `fq.jvp` now
+returns `(value, product)` like `torch.func.jvp` and `jax.jvp`. The forward-mode
+implementation notes remain current. `fq.jacobian` and `fq.vjp` keep their
+return types.
+
+
+## Update 2026-12-26: Triton backend forward mode
+
+`fq.jvp` now also reaches Triton-backed programs through `fq.run`. The
+statevector `_ApplyMatrix` Triton program, the fused complex BMM kernels used
+by tensor-network contraction, and the shared Triton CX-sequence and
+single-qubit-matrix kernels implement `torch.autograd.Function.jvp` by applying
+the same Triton launch to the state and matrix tangents. The supported routes
+are the unified Triton CUDA statevector and tensor-network routes; `fq.Module`
+also accepts `backend="triton"` through the explicit Module adapter.

@@ -1,0 +1,24 @@
+{
+  "rows": [
+    {
+      "name": "hea_linear_n4_l2_c128",
+      "seed": 11,
+      "parameters": 16,
+      "precision": "complex128",
+      "construction_seconds": 0.15318819135427475,
+      "first_metric_seconds": 2.555209055542946,
+      "capture_seconds": 0.019273467361927032,
+      "captured": true,
+      "steady_replay_seconds": 0.0005969833582639694,
+      "eager_steady_seconds": 0.004631548188626766,
+      "break_even_calls": 6,
+      "cuda_peak_allocated_bytes": 8553984,
+      "jax_construction_seconds": 0.4335539434105158,
+      "jax_first_metric_seconds": 2.4525809697806835,
+      "jax_steady_seconds": 0.0005699479952454567,
+      "jax_cuda_peak_allocated_bytes": 8522240,
+      "break_even_calls_vs_jax": 1
+    }
+  ],
+  "seed": 11
+}

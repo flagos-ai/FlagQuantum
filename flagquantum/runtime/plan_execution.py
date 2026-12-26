@@ -482,6 +482,16 @@ def execute_plan(
                     else None
                 ),
             )
+        elif decision["backend"] == "triton" and mode in {"mps", "density_matrix"}:
+            from .execution import run_native
+
+            state = run_native(
+                execution_ir,
+                mode=mode,
+                device=str(decision["device"]),
+                dtype=getattr(torch, precision),
+                bsz=batch_size,
+            )
         elif decision["backend"] == "jax":
             from .executors.jax.statevector.local import (
                 execute_local_jax,
@@ -490,6 +500,8 @@ def execute_plan(
             state = execute_local_jax(
                 execution_ir, device=str(decision["device"]), precision=precision
             )
+            if mode == "density_matrix":
+                state = state.unsqueeze(-1) * state.conj().unsqueeze(-2)
         else:
             from .executors.statevector.triton_local import execute_local_triton
 
@@ -562,6 +574,10 @@ def execute_plan(
                 if mode == "tensor_network":
                     engine = "triton_cuda_tensor_network"
                     provider_metadata.update(tn_metadata)
+                elif mode == "mps":
+                    engine = "triton_cuda_mps"
+                elif mode == "density_matrix":
+                    engine = "triton_cuda_density_matrix"
                 else:
                     engine = "triton_cuda_statevector"
             else:
@@ -573,7 +589,9 @@ def execute_plan(
                 )
                 engine = "triton_tle_statevector"
         else:
-            engine = "jax_statevector"
+            engine = (
+                "jax_density_matrix" if mode == "density_matrix" else "jax_statevector"
+            )
             from .executors.jax.statevector.local import require_jax_device
 
             selected = require_jax_device(str(decision["device"]))

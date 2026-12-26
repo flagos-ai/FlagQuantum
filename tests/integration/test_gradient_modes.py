@@ -202,9 +202,10 @@ def test_every_differentiable_mode_returns_the_same_directional_products(
     cotangent = torch.tensor([-0.6, 2.0], dtype=torch.float64).reshape(output.shape)
     reference = _reference_jacobian().reshape(output.numel(), 3)
 
-    forward = fq.jvp(_vector_output_in(mode), PARAMETERS, tangent)
+    value, forward = fq.jvp(_vector_output_in(mode), PARAMETERS, tangent)
     reverse = fq.vjp(_vector_output_in(mode), PARAMETERS, cotangent)
 
+    assert torch.allclose(value, output)
     assert torch.allclose(
         forward.reshape(-1), reference @ tangent, rtol=1e-10, atol=1e-13
     )

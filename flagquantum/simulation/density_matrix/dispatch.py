@@ -126,6 +126,10 @@ def _density_bmm(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     installed. Every product is counted, so which route ran is observable.
     """
 
+    if left.is_conj() or left.is_neg():
+        left = left.resolve_conj().resolve_neg()
+    if right.is_conj() or right.is_neg():
+        right = right.resolve_conj().resolve_neg()
     implementation = _density_matmul_implementation(left, right)
     if implementation is not None:
         result = _apply_cataloged_density_matmul(

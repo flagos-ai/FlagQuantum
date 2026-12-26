@@ -213,14 +213,26 @@ def test_a_long_cx_sequence_is_applied_by_one_gather(
 def test_a_sequence_below_the_threshold_stays_on_the_per_gate_loop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """One gate below the threshold, and the table is not built at all."""
+    """A short sequence at a width outside the narrow fast path uses the loop."""
 
-    controls, targets = cx_chain(5, 7)
+    controls, targets = cx_chain(16, 7)
+    calls = recorded_gathers(monkeypatch)
+    _, circuit = circuit_state(n_wires=16, controls=controls, targets=targets)
+
+    assert dict(circuit._last_statevector_runtime)["triton_cx_sequence_regions"] == 1
+    assert calls == []
+
+
+def test_short_narrow_sequence_uses_one_gather(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    controls, targets = cx_chain(5, 3)
     calls = recorded_gathers(monkeypatch)
     _, circuit = circuit_state(n_wires=5, controls=controls, targets=targets)
 
     assert dict(circuit._last_statevector_runtime)["triton_cx_sequence_regions"] == 1
-    assert calls == []
+    assert len(calls) == 1
+    assert len(calls[0][0]) == 3
 
 
 def test_wide_cpu_cx_sequence_reuses_a_buffer_without_changing_input(
@@ -289,8 +301,8 @@ def test_the_table_is_not_built_for_a_sequence_that_will_not_use_it(
 ) -> None:
     """A cached table costs memory even when no program reads it."""
 
-    controls, targets = cx_chain(5, 7)
-    _, circuit = circuit_state(n_wires=5, controls=controls, targets=targets)
+    controls, targets = cx_chain(16, 7)
+    _, circuit = circuit_state(n_wires=16, controls=controls, targets=targets)
     assert dict(circuit._last_statevector_runtime)["triton_cx_sequence_regions"] == 1
     assert statevector_operations._cx_sequence_index_cache_bytes() == 0
 

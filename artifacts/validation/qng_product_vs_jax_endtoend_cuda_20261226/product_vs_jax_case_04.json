@@ -1,0 +1,24 @@
+{
+  "rows": [
+    {
+      "name": "uccsd_h2_n4_e2_c64",
+      "seed": 11,
+      "parameters": 3,
+      "precision": "complex64",
+      "construction_seconds": 0.13579866848886013,
+      "first_metric_seconds": 2.4728563521057367,
+      "capture_seconds": 0.016830245032906532,
+      "captured": true,
+      "steady_replay_seconds": 0.00046539027243852615,
+      "eager_steady_seconds": 0.004185426980257034,
+      "break_even_calls": 6,
+      "cuda_peak_allocated_bytes": 8531456,
+      "jax_construction_seconds": 0.39244947768747807,
+      "jax_first_metric_seconds": 3.809506045654416,
+      "jax_steady_seconds": 0.000508149154484272,
+      "jax_cuda_peak_allocated_bytes": 8524288,
+      "break_even_calls_vs_jax": 1
+    }
+  ],
+  "seed": 11
+}

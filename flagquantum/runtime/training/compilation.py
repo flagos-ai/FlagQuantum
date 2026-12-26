@@ -206,6 +206,8 @@ def _training_value(module: Module, inputs: torch.Tensor | None) -> torch.Tensor
     # Reuse the existing value-only Module implementation for unobserved steps.
     # Its consumed-IR snapshot remains readable before the next data delivery.
     try:
+        if module.policy.backend == "auto" or module.policy.method == "auto":
+            return module._forward_auto_tensor(inputs, None)
         return module._forward_local_tensor(inputs, None)
     except FlagQuantumError:
         raise

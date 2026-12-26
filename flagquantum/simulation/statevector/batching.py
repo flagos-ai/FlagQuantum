@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from numbers import Number
-from typing import TYPE_CHECKING
+from threading import Lock
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -22,6 +24,7 @@ from .program import (
     _direct_batch_assembly_beneficial,
     _has_constant_fused_operands,
     _preallocated_batch_assembly_beneficial,
+    _statevector_program_has_constant_operands,
     _StatevectorControlledPhaseGraphStep,
     _StatevectorCrossWireDiagonalStep,
     _StatevectorCXSequenceStep,
@@ -405,20 +408,28 @@ def _bound_scalar_rotation_angles(
     )
 
 
-def _prepare_batched_rotation_matrices(
-    circuit: Circuit | _StatevectorWorkspace,
-    program: Sequence[_StatevectorProgramStep],
-    state: torch.Tensor,
-    parameter_bindings: tuple[torch.Tensor, ...] | None,
-) -> tuple[dict[int, torch.Tensor], dict[int, torch.Tensor]]:
-    """Build the per-step rotation matrices the local program loop reuses."""
+_ROTATION_PREP_PLAN_CACHE: OrderedDict[
+    tuple[int, bool],
+    tuple[object, tuple[Any, ...], tuple[tuple[tuple[str, ...], tuple[Any, ...]], ...]],
+] = OrderedDict()
+_ROTATION_PREP_PLAN_CACHE_LOCK = Lock()
+_ROTATION_PREP_PLAN_CACHE_CAPACITY = 32
 
-    uses_triton_constant_matrices = (
-        parameter_bindings is None
-        and state.is_cuda
-        and state.dtype == torch.complex64
-        and _triton_single_qubit_matrix_enabled()
-    )
+
+def _rotation_preparation_plan(
+    program: Sequence[_StatevectorProgramStep],
+    uses_triton_constant_matrices: bool,
+) -> tuple[tuple[Any, ...], tuple[tuple[tuple[str, ...], tuple[Any, ...]], ...]]:
+    """Cache the program structure that rotation preparation classifies."""
+
+    key = (id(program), bool(uses_triton_constant_matrices))
+    cacheable = _statevector_program_has_constant_operands(program)
+    if cacheable:
+        with _ROTATION_PREP_PLAN_CACHE_LOCK:
+            entry = _ROTATION_PREP_PLAN_CACHE.get(key)
+            if entry is not None and entry[0] is program:
+                _ROTATION_PREP_PLAN_CACHE.move_to_end(key)
+                return entry[1], entry[2]
     matrix_steps = tuple(
         region
         for step in program
@@ -439,12 +450,59 @@ def _prepare_batched_rotation_matrices(
             else (step,)
         )
     )
-    rx_ry_rz_steps = tuple(
-        step
+    fused_matrix_steps = tuple(
+        (step, tuple(item.name for item in step.instructions))
         for step in matrix_steps
         if isinstance(step, _StatevectorFusedGateStep)
-        and tuple(item.name for item in step.instructions) == ("rx", "ry", "rz")
-        and len(step.wires) == 1
+    )
+    rx_ry_rz_steps = tuple(
+        step
+        for step, names in fused_matrix_steps
+        if names == ("rx", "ry", "rz") and len(step.wires) == 1
+    )
+    rotation_patterns = {
+        names
+        for _, names in fused_matrix_steps
+        if len(names) >= 2 and all(name in {"rx", "ry", "rz"} for name in names)
+    }
+    rotation_groups = tuple(
+        (
+            names,
+            tuple(
+                step for step, step_names in fused_matrix_steps if step_names == names
+            ),
+        )
+        for names in rotation_patterns
+    )
+    if cacheable:
+        with _ROTATION_PREP_PLAN_CACHE_LOCK:
+            _ROTATION_PREP_PLAN_CACHE[key] = (
+                program,
+                rx_ry_rz_steps,
+                rotation_groups,
+            )
+            _ROTATION_PREP_PLAN_CACHE.move_to_end(key)
+            while len(_ROTATION_PREP_PLAN_CACHE) > _ROTATION_PREP_PLAN_CACHE_CAPACITY:
+                _ROTATION_PREP_PLAN_CACHE.popitem(last=False)
+    return rx_ry_rz_steps, rotation_groups
+
+
+def _prepare_batched_rotation_matrices(
+    circuit: Circuit | _StatevectorWorkspace,
+    program: Sequence[_StatevectorProgramStep],
+    state: torch.Tensor,
+    parameter_bindings: tuple[torch.Tensor, ...] | None,
+) -> tuple[dict[int, torch.Tensor], dict[int, torch.Tensor]]:
+    """Build the per-step rotation matrices the local program loop reuses."""
+
+    uses_triton_constant_matrices = (
+        parameter_bindings is None
+        and state.is_cuda
+        and state.dtype == torch.complex64
+        and _triton_single_qubit_matrix_enabled()
+    )
+    rx_ry_rz_steps, rotation_groups = _rotation_preparation_plan(
+        program, uses_triton_constant_matrices
     )
     rx_ry_rz_matrices: dict[int, torch.Tensor] = {}
     if rx_ry_rz_steps:
@@ -458,20 +516,7 @@ def _prepare_batched_rotation_matrices(
             }
 
     rotation_matrices: dict[int, torch.Tensor] = {}
-    rotation_patterns = {
-        tuple(item.name for item in step.instructions)
-        for step in matrix_steps
-        if isinstance(step, _StatevectorFusedGateStep)
-        and len(step.instructions) >= 2
-        and all(item.name in {"rx", "ry", "rz"} for item in step.instructions)
-    }
-    for names in rotation_patterns:
-        rotation_steps = tuple(
-            step
-            for step in matrix_steps
-            if isinstance(step, _StatevectorFusedGateStep)
-            and tuple(item.name for item in step.instructions) == names
-        )
+    for names, rotation_steps in rotation_groups:
         region_angles = _rotation_region_angles(
             circuit, rotation_steps, state, parameter_bindings
         )

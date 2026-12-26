@@ -1,0 +1,24 @@
+{
+  "rows": [
+    {
+      "name": "hea_linear_n8_l2_c64",
+      "seed": 11,
+      "parameters": 32,
+      "precision": "complex64",
+      "construction_seconds": 0.15668370947241783,
+      "first_metric_seconds": 4.542852064594626,
+      "capture_seconds": 0.013477679342031479,
+      "captured": true,
+      "steady_replay_seconds": 0.00032573193311691284,
+      "eager_steady_seconds": 0.002066483721137047,
+      "break_even_calls": 9,
+      "cuda_peak_allocated_bytes": 8733184,
+      "jax_construction_seconds": 0.46177978441119194,
+      "jax_first_metric_seconds": 2.9002680014818907,
+      "jax_steady_seconds": 0.0010823654010891914,
+      "jax_cuda_peak_allocated_bytes": 8522240,
+      "break_even_calls_vs_jax": 1787
+    }
+  ],
+  "seed": 11
+}
