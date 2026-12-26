@@ -63,6 +63,7 @@ from .wavefront import (
     _direct_batch_source,
     _live_peak_elements,
     _WavefrontPlan,
+    _WaveBatch,
     _WaveFusedNetwork,
     _WaveFusedPair,
     _WaveSingle,
@@ -78,6 +79,14 @@ from .wavefront import (
 )
 
 Path = tuple[tuple[int, int], ...]
+
+# FP64 schedule costs use integer weights in units of 1e-12 ms.  The weights
+# come from a relative-error fit to A800 complex128 CUDA-graph timings, with a
+# 2 us floor for each lowered kernel.
+_FP64_SINGLE_TRAFFIC_WORK = 9_562
+_FP64_FUSED_PAIR_COMPUTE_WORK = 1_179
+_FP64_FUSED_NETWORK_COMPUTE_WORK = 731
+_FP64_KERNEL_LAUNCH_WORK = 2_000_000_000
 
 
 def _multiply(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -201,6 +210,8 @@ class Schedule:
     work: SliceWork | None = None
     output_layouts: tuple[_OutputLayout | None, ...] = ()
     wavefront: _WavefrontPlan | None = None
+    step_costs: tuple[int, ...] = ()
+    dtype: torch.dtype | None = None
 
     @property
     def pair_calls(self) -> int:
@@ -940,6 +951,8 @@ def _lower_path(
         work,
         output_layouts,
         wavefront,
+        tuple(step.estimated_cost for step in steps),
+        plan.nodes[0].tensor.dtype,
     )
 
 
@@ -1029,16 +1042,97 @@ def _fusion_schedule_gain(schedule: Schedule) -> int:
     return gain
 
 
+def _generic_contraction_traffic(layout: _CanonicalBMMLayout) -> int:
+    """Return complex elements read and written by a generic contraction."""
+    batch, rows, cols = layout[2]
+    reduction = prod(layout[5][2])
+    return batch * (rows * reduction + reduction * cols + rows * cols)
+
+
+def _generic_contraction_work(layout: _CanonicalBMMLayout) -> int:
+    """Estimate the calibrated cost of one un-fused FP64 contraction."""
+    return (
+        _FP64_SINGLE_TRAFFIC_WORK * _generic_contraction_traffic(layout)
+        + _FP64_KERNEL_LAUNCH_WORK
+    )
+
+
+def _estimated_schedule_work(schedule: Schedule) -> int:
+    """Estimate relative kernel time from exact schedule-lowering metadata."""
+    if not schedule.step_costs or schedule.cuts:
+        return schedule.estimated_cost
+
+    wavefront = schedule.wavefront
+    if wavefront is None:
+        return sum(
+            _generic_contraction_work(layout) for layout in schedule.layouts
+        )
+
+    work = 0
+    for stage in wavefront.stages:
+        for operation in stage:
+            if isinstance(operation, _WaveSingle):
+                layout = schedule.layouts[operation.step]
+                work += _generic_contraction_work(layout)
+                continue
+            if isinstance(operation, _WaveBatch):
+                layout = schedule.layouts[operation.steps[0]]
+                traffic = len(operation.steps) * (
+                    _generic_contraction_traffic(layout)
+                )
+                work += (
+                    _FP64_SINGLE_TRAFFIC_WORK * traffic
+                    + _FP64_KERNEL_LAUNCH_WORK
+                )
+                continue
+            if isinstance(operation, _WaveFusedPair):
+                cost = (
+                    schedule.step_costs[operation.first_step]
+                    + schedule.step_costs[operation.second_step]
+                )
+                work += (
+                    _FP64_FUSED_PAIR_COMPUTE_WORK * (2 * cost)
+                    + _FP64_KERNEL_LAUNCH_WORK
+                )
+                continue
+            if isinstance(operation, _WaveFusedNetwork):
+                cost = sum(
+                    schedule.step_costs[step]
+                    for step in (
+                        operation.first_step,
+                        operation.second_step,
+                        operation.third_step,
+                        operation.fourth_step,
+                    )
+                )
+                work += (
+                    _FP64_FUSED_NETWORK_COMPUTE_WORK * (2 * cost)
+                    + _FP64_KERNEL_LAUNCH_WORK
+                )
+                continue
+            raise TypeError(f"unexpected wavefront operation {operation!r}")
+    return work
+
+
 def _fusion_schedule_key(
     schedule: Schedule,
-) -> tuple[int, int, int, int, int, int, int]:
-    """Rank exact schedules by launch savings, then lower execution overhead."""
+) -> tuple[int, ...]:
+    """Rank exact schedules, using calibrated costs for FP64 only."""
     wavefront = schedule.wavefront
     fused = 0 if wavefront is None else wavefront.fused_pairs
     fused_networks = 0 if wavefront is None else wavefront.fused_networks
-    saved_launches = fused + fused_networks
     batched = 0 if wavefront is None else wavefront.batched_ops
     live = _live_peak_elements(schedule.path, schedule.layouts, schedule.shapes)
+    if schedule.dtype == torch.complex128:
+        return (
+            -_estimated_schedule_work(schedule),
+            _fusion_schedule_gain(schedule),
+            fused,
+            batched,
+            -live,
+            -schedule.estimated_cost,
+        )
+    saved_launches = fused + fused_networks
     return (
         saved_launches,
         fused_networks,

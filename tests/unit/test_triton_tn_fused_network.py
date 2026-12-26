@@ -206,6 +206,22 @@ def test_wavefront_replaces_two_fp64_pairs_with_one_network() -> None:
         isinstance(operation, tn._WaveFusedPair)
         for operation in fp32_operations
     )
+    fp32_schedule = tn.Schedule(
+        path,
+        layouts,
+        (),
+        shapes,
+        fp32.peak_elements,
+        0,
+        "synthetic",
+        dtype=torch.complex64,
+        wavefront=fp32,
+    )
+    assert tn._fusion_schedule_key(fp32_schedule)[:3] == (
+        2,
+        0,
+        tn._fusion_schedule_gain(fp32_schedule),
+    )
 
     fp64_schedule = tn.Schedule(
         path,
@@ -213,8 +229,10 @@ def test_wavefront_replaces_two_fp64_pairs_with_one_network() -> None:
         (),
         shapes,
         fp64.peak_elements,
-        0,
+        4,
         "synthetic",
+        step_costs=(1, 1, 1, 1),
+        dtype=torch.complex128,
         wavefront=fp64,
     )
     fp64_pairs = replace(
@@ -233,8 +251,10 @@ def test_wavefront_replaces_two_fp64_pairs_with_one_network() -> None:
         (),
         shapes,
         fp64.peak_elements,
-        0,
+        4,
         "synthetic",
+        step_costs=(1, 1, 1, 1),
+        dtype=torch.complex128,
         wavefront=fp64_pairs,
     )
     assert tn._fusion_schedule_gain(fp64_schedule) == tn._fusion_schedule_gain(
@@ -242,6 +262,27 @@ def test_wavefront_replaces_two_fp64_pairs_with_one_network() -> None:
     )
     assert tn._fusion_schedule_key(fp64_schedule) > tn._fusion_schedule_key(
         fp64_pairs_schedule
+    )
+
+
+def test_fp64_schedule_work_prices_generic_traffic_and_launch() -> None:
+    layouts = (_layout((2, 2)),)
+    shapes = ((2, 2), (2, 2))
+    cost = 100
+    schedule = tn.Schedule(
+        ((0, 1),),
+        layouts,
+        (),
+        shapes,
+        8,
+        cost,
+        "synthetic",
+        step_costs=(cost,),
+        dtype=torch.complex128,
+    )
+
+    assert tn._estimated_schedule_work(schedule) == (
+        tn._FP64_SINGLE_TRAFFIC_WORK * 104 + tn._FP64_KERNEL_LAUNCH_WORK
     )
 
 
