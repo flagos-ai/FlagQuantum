@@ -135,7 +135,7 @@ def _reduce_accumulated(
 
 
 @jit
-def _reduce_selected(
+def _reduce_selected(  # type: ignore[no-untyped-def]
     r0: tl.tensor,
     i0: tl.tensor,
     r1: tl.tensor,
@@ -144,7 +144,7 @@ def _reduce_selected(
     i2: tl.tensor,
     r3: tl.tensor,
     i3: tl.tensor,
-    gate: tuple[tl.tensor, ...],
+    gate,
     accumulated: tl.constexpr,
 ) -> tuple[tl.tensor, tl.tensor]:
     if accumulated:
