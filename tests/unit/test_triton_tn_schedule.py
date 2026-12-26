@@ -10,6 +10,7 @@ from flagquantum.errors import CapabilityError
 from flagquantum.simulation.kernels import real_imag
 from flagquantum.simulation.tensor_network.local import build_local_tensor_network
 from flagquantum.simulation.tensor_network.triton import execution as tn
+from flagquantum.simulation.tensor_network.triton import wavefront as tn_wavefront
 
 pytestmark = pytest.mark.unit
 
@@ -459,6 +460,112 @@ def test_wavefront_skips_gate_pairs_with_c2_eight() -> None:
         torch.complex64,
     )
     assert plan is None
+
+
+def test_wavefront_preserves_path_order_when_depth_schedule_exceeds_peak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    large = 1 << 20
+    initial_count = 19
+    live = list(range(initial_count))
+    path: list[tuple[int, int]] = []
+    layouts: list[tuple[object, ...]] = []
+    shapes = [(1,)] * initial_count
+
+    def layout(size: int) -> tuple[object, ...]:
+        return (
+            (0,),
+            (0,),
+            (1, size, 1),
+            (size,),
+            (0,),
+            ((), (1,), (1,)),
+        )
+
+    def append_pair(left: int, right: int, size: int) -> int:
+        left_index = live.index(left)
+        right_index = live.index(right)
+        path.append(tuple(sorted((left_index, right_index))))
+        layouts.append(layout(size))
+        for index in sorted((left_index, right_index), reverse=True):
+            live.pop(index)
+        output = 10_000 + len(path) - 1
+        live.append(output)
+        return output
+
+    # A depth-six chain ends in a fuse-eligible pair. Four unrelated
+    # depth-two branches create large depth-one intermediates. Scheduling by
+    # depth keeps those intermediates live with the chain and exceeds the
+    # original path's peak, while original path order stays within it.
+    produced = append_pair(0, 1, large)
+    produced = append_pair(produced, 2, large + 1)
+    produced = append_pair(produced, 3, large + 1)
+    produced = append_pair(produced, 4, large + 1)
+    produced = append_pair(produced, 5, 1)
+    append_pair(produced, 6, 1)
+    next_leaf = 7
+    for _ in range(4):
+        intermediate = append_pair(next_leaf, next_leaf + 1, large)
+        append_pair(intermediate, next_leaf + 2, 1)
+        next_leaf += 3
+
+    # Metadata describes the fused step's right input as the large produced
+    # tensor. Other candidates are rejected below so this test isolates the
+    # memory fallback rather than lowering a real gate pair.
+    metas = {
+        step: SimpleNamespace(step=step, left_shape=(1,), right_shape=(1,))
+        for step in range(len(path))
+    }
+    metas[4] = SimpleNamespace(
+        step=4,
+        left_shape=(1,),
+        right_shape=(1 << 16,),
+    )
+
+    def build_pair(
+        first: SimpleNamespace,
+        second: SimpleNamespace,
+        *,
+        min_big_elements: int = 0,
+    ) -> SimpleNamespace:
+        del min_big_elements
+        if (first.step, second.step) != (4, 5):
+            raise ValueError("not an eligible pair")
+        return SimpleNamespace(c2=2)
+
+    monkeypatch.setattr(tn_wavefront, "build_fused_pair_plan", build_pair)
+    monkeypatch.setattr(
+        tn_wavefront,
+        "gate_pair_launch_configuration",
+        lambda plan, dtype: SimpleNamespace(
+            group=1,
+            packed_n2=False,
+            tile=1,
+            warps=1,
+        ),
+    )
+
+    plan = tn_wavefront._build_wavefront_plan(
+        tuple(path),
+        tuple(layouts),
+        tuple(shapes),
+        (None,) * len(path),
+        metas,
+    )
+
+    assert plan is not None
+    assert plan.fused_pairs == 1
+    assert plan.batch_count == 0
+    assert plan.batched_ops == 0
+    assert plan.peak_elements == plan.original_peak_elements
+    assert len(plan.stages) == len(path) - 1
+    assert all(len(stage) == 1 for stage in plan.stages)
+    operation = plan.stages[4][0]
+    assert isinstance(operation, tn_wavefront._WaveFusedPair)
+    assert (operation.first_step, operation.second_step) == (4, 5)
+    assert operation.big == initial_count + 3
 
 
 def test_packed_stride_layout_matches_grouped_row_major_offsets() -> None:

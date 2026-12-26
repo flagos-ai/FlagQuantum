@@ -516,6 +516,65 @@ def _build_wavefront_plan(
         fused_networks += 1
         pair_index += 2
 
+    def stage_peak(stages: tuple[tuple[_WaveOp, ...], ...]) -> int:
+        """Measure live elements for one operation order."""
+        live_mid.clear()
+        live_total = 0
+        wave_peak = base_elements
+        for stage in stages:
+            for op in stage:
+                if isinstance(op, _WaveSingle):
+                    out_size = sizes[op.out]
+                    wave_peak = max(wave_peak, base_elements + live_total + out_size)
+                    if op.left >= offset:
+                        live_mid.remove(op.left)
+                        live_total -= sizes[op.left]
+                    if op.right >= offset:
+                        live_mid.remove(op.right)
+                        live_total -= sizes[op.right]
+                    live_mid.add(op.out)
+                    live_total += out_size
+                    continue
+                if isinstance(op, _WaveFusedPair):
+                    out_size = sizes[op.out]
+                    wave_peak = max(wave_peak, base_elements + live_total + out_size)
+                    for node in (op.big, op.gate1, op.gate2):
+                        if node >= offset:
+                            live_mid.remove(node)
+                            live_total -= sizes[node]
+                    live_mid.add(op.out)
+                    live_total += out_size
+                    continue
+                if isinstance(op, _WaveFusedNetwork):
+                    out_size = sizes[op.out]
+                    wave_peak = max(wave_peak, base_elements + live_total + out_size)
+                    for node in (
+                        op.big,
+                        op.gate0,
+                        op.gate1,
+                        op.gate2,
+                        op.gate3,
+                    ):
+                        if node >= offset:
+                            live_mid.remove(node)
+                            live_total -= sizes[node]
+                    live_mid.add(op.out)
+                    live_total += out_size
+                    continue
+                in_size = sum(sizes[node] for node in (*op.left, *op.right))
+                out_size = sum(sizes[node] for node in op.out)
+                wave_peak = max(
+                    wave_peak, base_elements + live_total + in_size + out_size
+                )
+                for node in (*op.left, *op.right):
+                    if node >= offset:
+                        live_mid.remove(node)
+                        live_total -= sizes[node]
+                for node in op.out:
+                    live_mid.add(node)
+                    live_total += sizes[node]
+        return wave_peak
+
     def assemble(
         fusions: dict[int, _WaveFusedPair | _WaveFusedNetwork],
         skipped: set[int],
@@ -599,63 +658,30 @@ def _build_wavefront_plan(
                         for step, left, right, out, *_ in members
                     )
             stages.append(tuple(stage))
+        result = tuple(stages)
+        return result, batch_count, batched_ops, stage_peak(result)
 
-        live_mid.clear()
-        live_total = 0
-        wave_peak = base_elements
-        for wave in stages:
-            for op in wave:
-                if isinstance(op, _WaveSingle):
-                    out_size = sizes[op.out]
-                    wave_peak = max(wave_peak, base_elements + live_total + out_size)
-                    if op.left >= offset:
-                        live_mid.remove(op.left)
-                        live_total -= sizes[op.left]
-                    if op.right >= offset:
-                        live_mid.remove(op.right)
-                        live_total -= sizes[op.right]
-                    live_mid.add(op.out)
-                    live_total += out_size
-                    continue
-                if isinstance(op, _WaveFusedPair):
-                    out_size = sizes[op.out]
-                    wave_peak = max(wave_peak, base_elements + live_total + out_size)
-                    for node in (op.big, op.gate1, op.gate2):
-                        if node >= offset:
-                            live_mid.remove(node)
-                            live_total -= sizes[node]
-                    live_mid.add(op.out)
-                    live_total += out_size
-                    continue
-                if isinstance(op, _WaveFusedNetwork):
-                    out_size = sizes[op.out]
-                    wave_peak = max(wave_peak, base_elements + live_total + out_size)
-                    for node in (
-                        op.big,
-                        op.gate0,
-                        op.gate1,
-                        op.gate2,
-                        op.gate3,
-                    ):
-                        if node >= offset:
-                            live_mid.remove(node)
-                            live_total -= sizes[node]
-                    live_mid.add(op.out)
-                    live_total += out_size
-                    continue
-                in_size = sum(sizes[node] for node in (*op.left, *op.right))
-                out_size = sum(sizes[node] for node in op.out)
-                wave_peak = max(
-                    wave_peak, base_elements + live_total + in_size + out_size
-                )
-                for node in (*op.left, *op.right):
-                    if node >= offset:
-                        live_mid.remove(node)
-                        live_total -= sizes[node]
-                for node in op.out:
-                    live_mid.add(node)
-                    live_total += sizes[node]
-        return tuple(stages), batch_count, batched_ops, wave_peak
+    def original_order_stages() -> tuple[tuple[_WaveOp, ...], ...]:
+        """Keep path order and emit each fusion before its covered steps."""
+        fused_by_first = {
+            operation.first_step: operation
+            for operation in fused_operations.values()
+        }
+        operations: list[_WaveOp] = []
+        step = 0
+        while step < len(records):
+            fused = fused_by_first.get(step)
+            if fused is None:
+                _, left, right, out, *_ = records[step]
+                operations.append(_WaveSingle(step, left, right, out))
+                step += 1
+                continue
+            operations.append(fused)
+            if isinstance(fused, _WaveFusedNetwork):
+                step = fused.fourth_step + 1
+            else:
+                step = fused.second_step + 1
+        return tuple((operation,) for operation in operations)
 
     stages, batch_count, batched_ops, wave_peak = assemble(
         fused_operations, skipped_steps
@@ -672,12 +698,24 @@ def _build_wavefront_plan(
             fused_pairs = 0
             fused_networks = 0
 
-    if batch_count == 0 and fused_pairs == 0:
-        return None
-
     peak_slack = max(_WAVEFRONT_MIN_PEAK_SLACK, original_peak // 2048)
-    if wave_peak > original_peak + peak_slack:
-        return None
+    peak_limit = original_peak + peak_slack
+    if (batch_count == 0 and fused_pairs == 0) or wave_peak > peak_limit:
+        if not fused_operations:
+            return None
+        fallback_stages = original_order_stages()
+        fallback_peak = stage_peak(fallback_stages)
+        if fallback_peak > peak_limit:
+            return None
+        stages = fallback_stages
+        wave_peak = fallback_peak
+        batch_count = 0
+        batched_ops = 0
+        fused_pairs = len(fused_by_second)
+        fused_networks = sum(
+            isinstance(operation, _WaveFusedNetwork)
+            for operation in fused_operations.values()
+        )
     return _WavefrontPlan(
         stages,
         original_peak,
