@@ -509,7 +509,24 @@ def _owner_and_local(
 def _independent_tensor_bytes(tensor: torch.Tensor, owner: torch.Tensor) -> int:
     """Return tensor bytes only when it does not alias the owner's storage."""
 
-    if tensor.untyped_storage().data_ptr() == owner.untyped_storage().data_ptr():
+    def storage_pointer(value: torch.Tensor) -> int:
+        functorch = getattr(torch._C, "_functorch", None)
+        is_wrapped = getattr(functorch, "is_functorch_wrapped_tensor", None)
+        get_unwrapped = getattr(functorch, "get_unwrapped", None)
+        current = value
+        if not callable(is_wrapped) or not callable(get_unwrapped):
+            return current.untyped_storage().data_ptr()
+        while is_wrapped(current):
+            previous = current
+            current = get_unwrapped(current)
+            if not isinstance(current, torch.Tensor) or current is previous:
+                raise RuntimeError(
+                    "functorch wrapper did not unwrap to a tensor while "
+                    "accounting for exchange scratch"
+                )
+        return current.untyped_storage().data_ptr()
+
+    if storage_pointer(tensor) == storage_pointer(owner):
         return 0
     return int(tensor.numel() * tensor.element_size())
 

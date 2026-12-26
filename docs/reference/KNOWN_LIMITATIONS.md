@@ -1893,16 +1893,19 @@ compatibility must be checked when the supported PyTorch window changes.
 The distributed sharded statevector expectation executor accepts first-order
 forward AD through explicit dual tensors and `torch.func.jvp` for real
 parameter tangents and weighted `Z`/`ZZ` observables. It contracts the exact
-local adjoint factors with the incoming parameter tangents, including the
-owner-sharded reduction when configured. This is a correctness route that runs
-the reverse engine during the primal call; it is not a forward-only tangent
-sweep and establishes no performance claim. Local CPU tests cover two-rank Gloo
-at `complex128` with both default and owner-sharded reductions. The recorded
-two-node, eight-rank A800/NCCL validation at `complex128` covers the same
-reduction modes in
+local adjoint factors with the incoming parameter tangents when
+`FQ_STATEVECTOR_FORWARD_TANGENT_ENGINE=adjoint` is selected. The default native
+route instead lifts only gates with active tangents onto an auxiliary qubit
+whose amplitudes encode the directional derivative, then evaluates the
+resulting diagonal expectation through the existing distributed forward
+executor. Local CPU tests cover two-rank Gloo at `complex128` with both default
+and owner-sharded reductions for the native route, and unit coverage checks
+agreement with the adjoint fallback. The recorded two-node, eight-rank
+A800/NCCL validation at `complex128` covers the adjoint-factor route with the
+same reduction modes in
 `artifacts/validation/statevector_forward_ad_multinode_a800_jp171_jp172_20261226.json`.
-That record establishes numerical correctness only for its differential. It
-does not establish forward-only distributed execution, wider topologies or
-scaling. Complex parameter tangents and distributed full-state tangents are
-unsupported. None of these paths establishes a performance lead over external
-statevector implementations.
+Neither the local Gloo coverage nor the two-node record establishes native
+forward-sweep performance, wider topologies or scaling. Complex parameter
+tangents and distributed full-state tangents are unsupported. None of these
+paths establishes a performance lead over external statevector
+implementations.
