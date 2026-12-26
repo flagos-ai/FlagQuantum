@@ -90,6 +90,39 @@ def test_exact_circuit_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.gpu
 @pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize(
+    ("shape", "dispatches"),
+    [
+        ((1, 16, 64), True),
+        ((1, 64, 16), True),
+        ((1, 32, 64), False),
+        ((1, 64, 32), False),
+        ((1, 64, 64), False),
+        ((1, 128, 16), False),
+    ],
+)
+def test_single_matrix_qr_dispatch_boundary(
+    monkeypatch: pytest.MonkeyPatch,
+    shape: tuple[int, int, int],
+    dispatches: bool,
+) -> None:
+    monkeypatch.setenv("FQ_TRITON_MPS_QR", "1")
+    matrix = torch.empty(shape, device="cuda", dtype=torch.complex64)
+    calls = 0
+
+    def launch(operand: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        nonlocal calls
+        calls += 1
+        return operand, operand
+
+    monkeypatch.setattr(qr_dispatch, "_qr_launcher", lambda: launch)
+    assert (qr_dispatch._try_pair_qr(matrix) is not None) is dispatches
+    assert calls == int(dispatches)
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 def test_qr_rejects_nonfinite_and_unsupported_inputs() -> None:
     matrix = torch.eye(8, device="cuda", dtype=torch.complex64).repeat(2, 1, 1)
     matrix[1, 2, 3] = complex(float("nan"))

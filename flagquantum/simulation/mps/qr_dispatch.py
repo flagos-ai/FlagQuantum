@@ -64,14 +64,20 @@ def _try_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] | No
         or matrix.dtype != torch.complex64
         or matrix.requires_grad
         or matrix.ndim not in (3, 4)
-        or not 0 < matrix.numel() < 2**30
-        or max(matrix.shape[-2:]) > 64
-        # On A800 a single 64x64 solve is faster in the native solver.
-        or (
-            max(matrix.shape[-2:]) > 32
-            and matrix.numel() == matrix.shape[-2] * matrix.shape[-1]
-        )
         or cuda_stream_is_capturing(matrix.device)
+    ):
+        return None
+    rows, cols = matrix.shape[-2:]
+    if (
+        not 0 < matrix.numel() < 2**30
+        or max(rows, cols) > 64
+        # On A800 only tall/skinny single matrices up to 16x64 benefit from
+        # the square-tile Triton kernel. Wider single tiles stay native.
+        or (
+            matrix.numel() == rows * cols
+            and max(rows, cols) > 32
+            and min(rows, cols) > 16
+        )
     ):
         return None
     with record_function("flagquantum::mps::triton_qr"):
