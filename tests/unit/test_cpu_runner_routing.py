@@ -562,7 +562,7 @@ def test_core_routes_verify_their_actual_qualified_recipient_before_image_attach
     assert {row["runner"]: row["job"] for row in other_slots} == pilots
     assert all(
         row["run"] == 48724473156
-        and row["selector"] == f'{row["runner"]}-cache-validation'
+        and row["selector"] == f"{row['runner']}-cache-validation"
         for row in other_slots
     )
 
@@ -713,7 +713,7 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
         assert 'len(code) != metadata["byteSize"]' in commands
         assert "GITHUB_GRAPHQL_URL" in commands
         assert 'metadata["isBinary"] or metadata["isTruncated"]' in commands
-        assert 'sys.argv = [str(helper), "--source-archive"]' in commands
+        assert 'sys.argv = [str(helper), "--plan-source"]' in commands
         assert commands.index("digest.hexdigest()") < commands.index("runpy.run_path")
         assert steps[1]["id"] == "select"
         assert "working-directory" not in steps[1]

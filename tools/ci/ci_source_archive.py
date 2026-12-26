@@ -88,7 +88,7 @@ def _unsigned_commit(metadata: dict[str, object], sha: str, tree: str) -> _Commi
     # Modern civil offsets use quarter hours. Unsupported historical spellings
     # fail closed rather than silently substituting a different source commit.
     offsets = ["+0000", "-0000"] + [
-        f"{'+' if minutes >= 0 else '-'}{abs(minutes)//60:02d}{abs(minutes)%60:02d}"
+        f"{'+' if minutes >= 0 else '-'}{abs(minutes) // 60:02d}{abs(minutes) % 60:02d}"
         for minutes in range(-12 * 60, 14 * 60 + 1, 15)
         if minutes
     ]
@@ -407,6 +407,113 @@ def _materialize_api(
                     raise ValueError("GitHub object data does not match its SHA")
                 cached.add(sha)
     return True
+
+
+_PLAN_SOURCE_FILES = frozenset(
+    {
+        ".github/workflows/ci.yml",
+        "contracts/pytest-duration-hints.json",
+        "tools/ci/pr_ci_plan.py",
+    }
+)
+
+
+def _plan_blob_bytes(payload: object, sha: str) -> bytes:
+    if not isinstance(payload, dict) or payload.get("sha") != sha:
+        raise ValueError("GitHub returned a different Git blob")
+    content = payload.get("content")
+    if payload.get("encoding") != "base64" or not isinstance(content, str):
+        raise ValueError("GitHub returned an invalid blob encoding")
+    raw = base64.b64decode("".join(content.split()), validate=True)
+    actual = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+    if actual != sha:
+        raise ValueError("GitHub blob data does not match its SHA")
+    return raw
+
+
+def _materialize_plan(
+    workspace: Path,
+    commit: _Commit,
+    get_json: Callable[[str], object],
+    *,
+    get_objects: Callable[[list[tuple[str, str]]], list[object]] | None = None,
+) -> None:
+    """Restore the small plan input set and record every committed blob path."""
+    payload = get_json(f"/git/trees/{commit.tree}?recursive=1")
+    if (
+        not isinstance(payload, dict)
+        or payload.get("sha") != commit.tree
+        or payload.get("truncated") is not False
+        or not isinstance(payload.get("tree"), list)
+    ):
+        raise ValueError("GitHub returned an incomplete recursive source tree")
+    seen: set[str] = set()
+    paths: set[str] = set()
+    blobs: dict[str, tuple[str, str]] = {}
+    for row in payload["tree"]:
+        if not isinstance(row, dict) or any(
+            not isinstance(row.get(key), str) for key in ("mode", "type", "sha", "path")
+        ):
+            raise ValueError("GitHub returned an invalid recursive tree entry")
+        mode, kind, sha, path = (
+            row["mode"],
+            row["type"],
+            row["sha"],
+            row["path"],
+        )
+        location = PurePosixPath(path)
+        if (
+            not re.fullmatch(r"[0-7]{6}", mode)
+            or not re.fullmatch(r"[0-9a-f]{40}", sha)
+            or kind not in {"blob", "tree", "commit"}
+            or not path
+            or location.is_absolute()
+            or str(location) != path
+            or any(part in {"", ".", "..", ".git"} for part in location.parts)
+            or path in seen
+        ):
+            raise ValueError("GitHub returned an invalid recursive tree path")
+        seen.add(path)
+        if kind == "blob":
+            paths.add(path)
+        if kind == "blob" and path in _PLAN_SOURCE_FILES:
+            blobs[path] = (sha, mode)
+    selected = [
+        (path, *blobs[path]) for path in sorted(_PLAN_SOURCE_FILES) if path in blobs
+    ]
+    if {path for path, _, _ in selected} != _PLAN_SOURCE_FILES:
+        raise ValueError("The commit is missing a required CI plan input")
+    if any(mode not in {"100644", "100755"} for _, _, mode in selected):
+        raise ValueError("A CI plan input has an unsupported Git file mode")
+    fetched: dict[str, bytes] = {}
+    for start in range(0, len(selected), 8):
+        batch = selected[start : start + 8]
+        missing = [(sha, "blob") for _, sha, _ in batch]
+        if get_objects is not None:
+            rows = get_objects(missing)
+        else:
+            with ThreadPoolExecutor(max_workers=8) as executor:
+                rows = list(
+                    executor.map(get_json, (f"/git/blobs/{sha}" for sha, _ in missing))
+                )
+        for (path, sha, _), row in zip(batch, rows, strict=True):
+            fetched[path] = _plan_blob_bytes(row, sha)
+
+    _clear_worktree(workspace)
+    for path, sha, mode in selected:
+        destination = workspace.joinpath(*PurePosixPath(path).parts)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(fetched[path])
+        destination.chmod(0o755 if mode == "100755" else 0o644)
+
+    manifest = Path(os.environ["RUNNER_TEMP"]) / "ci-plan-tree.json"
+    manifest.write_text(
+        json.dumps({"commit": commit.sha, "tree": commit.tree, "paths": sorted(paths)})
+    )
+    environment = os.environ.get("GITHUB_ENV")
+    if environment:
+        with Path(environment).open("a") as output:
+            output.write(f"FQ_CI_PLAN_TREE_MANIFEST={manifest}\n")
 
 
 class _Redirect(HTTPRedirectHandler):
@@ -1305,7 +1412,7 @@ def cleanup_runner_index_lock() -> None:
     print("Removed abandoned index lock from the exclusive runner checkout", flush=True)
 
 
-def _main(*, prefer_archive: bool = False) -> None:
+def _main(*, plan_source: bool = False) -> None:
     cleanup_runner_containers()
     cleanup_runner_index_lock()
     sha = os.environ["GITHUB_SHA"]
@@ -1334,7 +1441,16 @@ def _main(*, prefer_archive: bool = False) -> None:
         return graphql.objects(missing, get_json)
 
     workspace = Path(os.environ["GITHUB_WORKSPACE"])
-    if not prefer_archive and _materialize_api(
+    if plan_source:
+        _materialize_plan(
+            workspace,
+            commit,
+            get_json,
+            get_objects=get_objects if graphql else None,
+        )
+        print(f"Restored verified CI plan source commit {sha}")
+        return
+    if _materialize_api(
         workspace, commit, get_json, get_objects=get_objects if graphql else None
     ):
         try:
@@ -1374,8 +1490,8 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--cleanup-containers", action="store_true")
     modes.add_argument("--download-artifact", metavar="NAME")
+    modes.add_argument("--plan-source", action="store_true")
     parser.add_argument("--artifact-output", type=Path)
-    parser.add_argument("--source-archive", action="store_true")
     args = parser.parse_args()
     if args.download_artifact:
         if args.artifact_output is None:
@@ -1387,4 +1503,4 @@ if __name__ == "__main__":
         cleanup_runner_containers()
         cleanup_runner_index_lock()
     else:
-        _main(prefer_archive=args.source_archive)
+        _main(plan_source=args.plan_source)

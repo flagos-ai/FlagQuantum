@@ -306,9 +306,9 @@ def test_api_objects_restore_exact_source_and_reuse_cache(
         def source_query(self: _GraphQLSource, fields: str) -> dict[str, object]:
             if batch_mode == "truncated":
                 raise IncompleteRead(b"partial batch")
-            assert (
-                " text" not in fields
-            ), "Unclassified blobs must use verified REST bytes"
+            assert " text" not in fields, (
+                "Unclassified blobs must use verified REST bytes"
+            )
             result: dict[str, object] = {}
             for alias, sha in re.findall(r'o(\d+):object\(oid:"([0-9a-f]+)"\)', fields):
                 kind = _git(directory, "cat-file", "-t", sha).decode().strip()
@@ -374,6 +374,154 @@ def test_api_truncated_tree_requires_archive(tmp_path: Path, source: _Source) ->
         source.commit,
         lambda _: {"sha": source.commit.tree, "truncated": True},
     )
+
+
+def test_plan_source_restores_verified_inputs_and_records_tree_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+    import hashlib
+    import json
+
+    from tools.ci.ci_source_archive import _materialize_plan
+
+    commit_sha = "c" * 40
+    tree_sha = "d" * 40
+    contents = {
+        ".github/workflows/ci.yml": b"name: CI\n",
+        "contracts/pytest-duration-hints.json": b'{"durations": {}}\n',
+        "tools/ci/pr_ci_plan.py": b"print('plan')\n",
+        "tests/unit/test_manifest_only.py": b"def test_placeholder(): pass\n",
+    }
+    shas = {
+        path: hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+        for path, raw in contents.items()
+    }
+    modes = {
+        ".github/workflows/ci.yml": "100755",
+        "contracts/pytest-duration-hints.json": "100644",
+        "tools/ci/pr_ci_plan.py": "100644",
+        "tests/unit/test_manifest_only.py": "100644",
+    }
+    rows = [
+        {"mode": "040000", "type": "tree", "sha": "e" * 40, "path": ".github"},
+        *[
+            {"mode": modes[path], "type": "blob", "sha": shas[path], "path": path}
+            for path in contents
+        ],
+    ]
+    requested: list[str] = []
+
+    def get_json(path: str) -> object:
+        assert path == f"/git/trees/{tree_sha}?recursive=1"
+        return {"sha": tree_sha, "truncated": False, "tree": rows}
+
+    def get_objects(missing: list[tuple[str, str]]) -> list[object]:
+        assert all(kind == "blob" for _, kind in missing)
+        requested.extend(sha for sha, _ in missing)
+        by_sha = {shas[path]: raw for path, raw in contents.items()}
+        return [
+            {
+                "sha": sha,
+                "encoding": "base64",
+                "content": base64.b64encode(by_sha[sha]).decode(),
+            }
+            for sha, _ in missing
+        ]
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "stale.txt").write_text("stale")
+    temporary = tmp_path / "temp"
+    temporary.mkdir()
+    environment = tmp_path / "github-env"
+    monkeypatch.setenv("RUNNER_TEMP", str(temporary))
+    monkeypatch.setenv("GITHUB_ENV", str(environment))
+    _materialize_plan(
+        workspace,
+        _Commit(commit_sha, tree_sha, b""),
+        get_json,
+        get_objects=get_objects,
+    )
+
+    assert not (workspace / "stale.txt").exists()
+    for path, expected in contents.items():
+        destination = workspace / path
+        if path in {
+            ".github/workflows/ci.yml",
+            "contracts/pytest-duration-hints.json",
+            "tools/ci/pr_ci_plan.py",
+        }:
+            assert destination.read_bytes() == expected
+        else:
+            assert not destination.exists()
+    assert (workspace / ".github/workflows/ci.yml").stat().st_mode & 0o111
+    assert set(requested) == {
+        shas[".github/workflows/ci.yml"],
+        shas["contracts/pytest-duration-hints.json"],
+        shas["tools/ci/pr_ci_plan.py"],
+    }
+    manifest = temporary / "ci-plan-tree.json"
+    assert json.loads(manifest.read_text()) == {
+        "commit": commit_sha,
+        "tree": tree_sha,
+        "paths": sorted(contents),
+    }
+    assert environment.read_text() == f"FQ_CI_PLAN_TREE_MANIFEST={manifest}\n"
+
+
+def test_plan_source_refuses_truncated_tree_and_corrupt_blob(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+
+    from tools.ci.ci_source_archive import _materialize_plan
+
+    commit = _Commit("c" * 40, "d" * 40, b"")
+    with pytest.raises(ValueError, match="incomplete recursive source tree"):
+        _materialize_plan(
+            tmp_path,
+            commit,
+            lambda _: {"sha": commit.tree, "truncated": True, "tree": []},
+        )
+
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.delenv("GITHUB_ENV", raising=False)
+    path = ".github/workflows/ci.yml"
+    sha = "a" * 40
+    rows = [
+        {"mode": "100644", "type": "blob", "sha": sha, "path": path},
+        *[
+            {
+                "mode": "100644",
+                "type": "blob",
+                "sha": "b" * 40,
+                "path": required,
+            }
+            for required in (
+                "contracts/pytest-duration-hints.json",
+                "tools/ci/pr_ci_plan.py",
+            )
+        ],
+    ]
+
+    def get_objects(missing: list[tuple[str, str]]) -> list[object]:
+        return [
+            {
+                "sha": requested_sha,
+                "encoding": "base64",
+                "content": base64.b64encode(b"tampered").decode(),
+            }
+            for requested_sha, _ in missing
+        ]
+
+    with pytest.raises(ValueError, match="does not match its SHA"):
+        _materialize_plan(
+            tmp_path,
+            commit,
+            lambda _: {"sha": commit.tree, "truncated": False, "tree": rows},
+            get_objects=get_objects,
+        )
 
 
 @pytest.mark.parametrize(
