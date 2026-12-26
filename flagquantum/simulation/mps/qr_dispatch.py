@@ -14,6 +14,8 @@ from ..kernels.dispatch import (
     _opt_in_environment_flag,
     _require_cataloged_kernel,
 )
+from ..kernels.triton.mps.qr_validation import _native_qr_only
+from ._profiling import record_function
 from .models import MPSConfig
 from .training_policy import cuda_stream_is_capturing
 
@@ -57,21 +59,24 @@ def _qr_launcher() -> _QR:
 
 def _try_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] | None:
     if (
-        not matrix.is_cuda
+        _native_qr_only()
+        or not matrix.is_cuda
         or matrix.dtype != torch.complex64
         or matrix.requires_grad
         or matrix.ndim not in (3, 4)
-        or not 0 < matrix.numel() < 2**30
-        or max(matrix.shape[-2:]) > 64
-        # On A800 a single 64x64 solve is faster in the native solver.
-        or (
-            max(matrix.shape[-2:]) > 32
-            and matrix.numel() == matrix.shape[-2] * matrix.shape[-1]
-        )
         or cuda_stream_is_capturing(matrix.device)
     ):
         return None
-    with torch.profiler.record_function("flagquantum::mps::triton_qr"):
+    rows, cols = matrix.shape[-2:]
+    if (
+        not 0 < matrix.numel() < 2**30
+        or max(rows, cols) > 64
+        # On A800 the rectangular Triton tile stays faster through 32x64.
+        # Shapes that round up to a full 64x64 register tile remain native.
+        or (matrix.numel() == rows * cols and min(rows, cols) > 32)
+    ):
+        return None
+    with record_function("flagquantum::mps::triton_qr"):
         return _qr_launcher()(matrix)
 
 
@@ -108,7 +113,8 @@ def _try_gate_qr(
 ) -> tuple[torch.Tensor, torch.Tensor] | None:
     """Limit the fused path to small, untruncated forward contractions."""
     if (
-        not left.is_cuda
+        _native_qr_only()
+        or not left.is_cuda
         or not _opt_in_environment_flag("FQ_TRITON_MPS_GATE_QR")
         or not _opt_in_environment_flag("FQ_TRITON_MPS_TWO_SITE")
         or not _allow_pair_qr(config, n_qubits)
@@ -131,5 +137,5 @@ def _try_gate_qr(
         or cuda_stream_is_capturing(left.device)
     ):
         return None
-    with torch.profiler.record_function("flagquantum::mps::gate_qr"):
+    with record_function("flagquantum::mps::gate_qr"):
         return _gate_qr_launcher()(left, gate, right)

@@ -31,14 +31,41 @@ assert sys.modules['triton'] is None
 assert not any(name.startswith('tritonq.extensions') for name in sys.modules)
 
 # Stub the compiler so this checks module wiring on every CPU runner.
-triton = types.ModuleType('triton')
-triton.language = types.ModuleType('triton.language')
+def package(name):
+    module = types.ModuleType(name)
+    module.__path__ = []
+    return module
+
+triton = package('triton')
+triton.language = package('triton.language')
+experimental = package('triton.experimental')
+gluon = package('triton.experimental.gluon')
+gluon_language = package('triton.experimental.gluon.language')
+nvidia = package('triton.experimental.gluon.language.nvidia')
+ampere = package('triton.experimental.gluon.language.nvidia.ampere')
+triton.experimental = experimental
+experimental.gluon = gluon
+gluon.language = gluon_language
+gluon_language.nvidia = nvidia
+nvidia.ampere = ampere
+identity_decorator = lambda fn=None, **kwargs: fn if fn is not None else lambda f: f
 triton.language.constexpr = lambda value: value
-triton.jit = lambda fn=None, **kwargs: fn if fn is not None else lambda f: f
+triton.jit = identity_decorator
 triton.autotune = lambda **kwargs: lambda f: f
 triton.Config = lambda *args, **kwargs: None
-sys.modules['triton'] = triton
-sys.modules['triton.language'] = triton.language
+gluon.jit = identity_decorator
+ampere.async_copy = types.SimpleNamespace()
+ampere.mma_v2 = lambda *args, **kwargs: None
+for module in (
+    triton,
+    triton.language,
+    experimental,
+    gluon,
+    gluon_language,
+    nvidia,
+    ampere,
+):
+    sys.modules[module.__name__] = module
 
 for family in ('statevector', 'mps', 'numerics'):
     for path in sorted((Path('tritonq') / family).rglob('*.py')):

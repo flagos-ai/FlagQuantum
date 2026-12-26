@@ -1,0 +1,209 @@
+{
+  "cases": {
+    "dense-24-8": {
+      "baseline_median_us": 114.6095,
+      "baseline_phase_medians_us": [
+        128.4675,
+        113.82300000000001,
+        113.2495
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 91.4495,
+      "candidate_phase_medians_us": [
+        91.4085,
+        91.1865,
+        91.64150000000001
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.2532545284555956,
+      "max_abs": 6.05359673500061e-09,
+      "relative_l2": 4.100108606547463e-07
+    },
+    "dense-28-8": {
+      "baseline_median_us": 1008.566,
+      "baseline_phase_medians_us": [
+        1008.566,
+        1011.0045,
+        1006.8015
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 677.5745,
+      "candidate_phase_medians_us": [
+        677.685,
+        677.3720000000001,
+        677.7115
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.4884946231004859,
+      "max_abs": 5.122274160385132e-09,
+      "relative_l2": 5.13005572261441e-07
+    },
+    "fanout-24-8": {
+      "baseline_median_us": 95.0445,
+      "baseline_phase_medians_us": [
+        95.15549999999999,
+        94.405,
+        95.1845
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 95.3965,
+      "candidate_phase_medians_us": [
+        95.906,
+        94.656,
+        94.188
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 0.9963101371643613,
+      "max_abs": 1.884864389012364e-07,
+      "relative_l2": 4.027857301025506e-07
+    },
+    "fanout-28-8": {
+      "baseline_median_us": 940.812,
+      "baseline_phase_medians_us": [
+        940.9675,
+        941.8679999999999,
+        939.7235000000001
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 940.0435,
+      "candidate_phase_medians_us": [
+        940.7165,
+        939.5065,
+        939.519
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.0008175153596615,
+      "max_abs": 2.563692760304548e-07,
+      "relative_l2": 5.129545131257345e-07
+    },
+    "hea-24-8": {
+      "baseline_median_us": 77.9625,
+      "baseline_phase_medians_us": [
+        76.969,
+        78.5015,
+        78.1395
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 77.745,
+      "candidate_phase_medians_us": [
+        77.624,
+        77.6985,
+        78.18700000000001
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.0027976075631873,
+      "max_abs": 5.960464477539063e-08,
+      "relative_l2": 4.1157771845016404e-07
+    },
+    "hea-28-8": {
+      "baseline_median_us": 183.0345,
+      "baseline_phase_medians_us": [
+        183.0195,
+        183.894,
+        182.62349999999998
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 183.0855,
+      "candidate_phase_medians_us": [
+        183.3685,
+        182.476,
+        183.127
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 0.9997214416215375,
+      "max_abs": 3.725290298461914e-08,
+      "relative_l2": 3.624309249558302e-07
+    },
+    "islands-24-8": {
+      "baseline_median_us": 76.7385,
+      "baseline_phase_medians_us": [
+        76.07849999999999,
+        77.759,
+        76.761
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 77.08250000000001,
+      "candidate_phase_medians_us": [
+        76.13900000000001,
+        77.5965,
+        77.367
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 0.995537249051341,
+      "max_abs": 8.381903171539307e-09,
+      "relative_l2": 3.9081718241401324e-07
+    },
+    "islands-28-8": {
+      "baseline_median_us": 175.8075,
+      "baseline_phase_medians_us": [
+        175.46050000000002,
+        175.133,
+        176.27800000000002
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 175.50549999999998,
+      "candidate_phase_medians_us": [
+        176.683,
+        174.65050000000002,
+        175.428
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.001720743794354,
+      "max_abs": 2.7939677238464355e-09,
+      "relative_l2": 4.1910143110977567e-07
+    }
+  },
+  "correctness": {
+    "maximum_absolute": 2.563692760304548e-07,
+    "maximum_relative_l2": 5.13005572261441e-07
+  },
+  "geomean_candidate_speedup": 1.0806350748328188,
+  "minimum_case": "islands-24-8",
+  "minimum_speedup": 0.995537249051341,
+  "phase_metadata": [
+    {
+      "arm": "baseline",
+      "tag": "A1"
+    },
+    {
+      "arm": "candidate",
+      "tag": "B1"
+    },
+    {
+      "arm": "candidate",
+      "tag": "B2"
+    },
+    {
+      "arm": "baseline",
+      "tag": "A2"
+    },
+    {
+      "arm": "baseline",
+      "tag": "A3"
+    },
+    {
+      "arm": "candidate",
+      "tag": "B3"
+    }
+  ],
+  "protocol": {
+    "aggregation": "pooled iteration maximum-rank median",
+    "phase_arms": [
+      "baseline",
+      "candidate",
+      "candidate",
+      "baseline",
+      "baseline",
+      "candidate"
+    ],
+    "repetitions_per_phase": 30,
+    "samples_per_arm": 90,
+    "warmups_per_phase": 8
+  },
+  "sources": {
+    "baseline": "78d3b76ec489f71717093be1b92f433bbcb23c19",
+    "candidate": "be576e411957193340ceb3e4edd43ffc38f07e28"
+  },
+  "valid": true,
+  "world": 8
+}

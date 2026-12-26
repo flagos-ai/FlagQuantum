@@ -6,10 +6,10 @@ import cmath
 from collections.abc import Callable
 
 import torch
-from torch.profiler import record_function
 
 from ...errors import CapabilityError
 from ..kernels.dispatch import _opt_in_environment_flag
+from ._profiling import record_function
 from .models import MPSConfig, MpsSplitInfo
 from .qr_dispatch import _allow_pair_qr_recovery, _try_pair_qr
 from .svd_dispatch import _bucket_projection, _svd_validator

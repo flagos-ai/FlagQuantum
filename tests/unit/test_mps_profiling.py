@@ -9,6 +9,7 @@ from flagquantum.runtime.observability.mps import (
     build_mps_critical_path_report,
     workload_fingerprint,
 )
+from flagquantum.simulation.mps import _profiling
 from flagquantum.simulation.mps.factorization import _split_pair_matrix
 from flagquantum.simulation.mps.models import MPSConfig
 
@@ -104,6 +105,40 @@ def test_factorization_trace_labels_qr_and_svd():
     names = {event.key for event in profiler.key_averages()}
     assert "flagquantum::mps::qr" in names
     assert "flagquantum::mps::svd" in names
+
+
+def test_inactive_profiler_scope_avoids_record_function(monkeypatch):
+    monkeypatch.setattr(_profiling, "_profiler_enabled", lambda: False)
+    monkeypatch.setattr(
+        torch.profiler,
+        "record_function",
+        lambda name: pytest.fail(f"unexpected profiler scope: {name}"),
+    )
+
+    with _profiling.record_function("flagquantum::mps::inactive"):
+        pass
+
+
+def test_active_profiler_scope_is_forwarded_to_torch(monkeypatch):
+    scope_names = []
+
+    class RecordingScope:
+        def __enter__(self):
+            return "entered"
+
+        def __exit__(self, exc_type, exc_value, traceback):
+            return False
+
+    def make_scope(name):
+        scope_names.append(name)
+        return RecordingScope()
+
+    monkeypatch.setattr(_profiling, "_profiler_enabled", lambda: True)
+    monkeypatch.setattr(torch.profiler, "record_function", make_scope)
+
+    with _profiling.record_function("flagquantum::mps::active") as entered:
+        assert entered == "entered"
+    assert scope_names == ["flagquantum::mps::active"]
 
 
 def _write_trace(path, labels):

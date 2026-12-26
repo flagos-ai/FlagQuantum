@@ -874,14 +874,25 @@
         "_FusedComplexBMM",
         "_FusedComplexLayoutBMM",
         "_LayoutBMMContext",
-        "_complex_bmm_kernel",
-        "_complex_layout_bmm_kernel",
-        "_flattened_offset",
         "_launch",
         "_launch_layout",
         "fused_complex_bmm",
         "fused_complex_layout_bmm"
       ],
+      "same_import_path": false,
+      "compatibility": "none",
+      "retirement": "internal path removed; consumers use authoritative owner"
+    },
+    {
+      "group": "kernels",
+      "old": "flagquantum/kernels/triton/complex_bmm.py",
+      "new": "flagquantum/simulation/kernels/triton/numerics/complex_bmm_kernels.py",
+      "symbols": [
+        "_complex_bmm_kernel",
+        "_complex_layout_bmm_kernel",
+        "_flattened_offset"
+      ],
+      "partial": true,
       "same_import_path": false,
       "compatibility": "none",
       "retirement": "internal path removed; consumers use authoritative owner"
@@ -39712,6 +39723,14 @@
       "old": "flagquantum/simulation/kernels/triton/complex_bmm.py",
       "new": "flagquantum/simulation/kernels/triton/numerics/complex_bmm.py",
       "symbols": [],
+      "compatibility": "none"
+    },
+    {
+      "group": "tritonq-source-layout",
+      "old": "flagquantum/simulation/kernels/triton/complex_bmm.py",
+      "new": "flagquantum/simulation/kernels/triton/numerics/complex_bmm_kernels.py",
+      "symbols": [],
+      "partial": true,
       "compatibility": "none"
     },
     {

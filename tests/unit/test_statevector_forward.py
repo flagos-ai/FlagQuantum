@@ -597,6 +597,28 @@ def test_scratch_accounting_does_not_count_aliasing_chunk_storage():
     assert _independent_tensor_bytes(copy, owner) == copy.numel() * copy.element_size()
 
 
+def test_scratch_accounting_reads_storage_through_forward_ad_wrappers():
+    owner = torch.empty((1, 8), dtype=torch.complex64)
+    view = owner[:, :4].contiguous()
+
+    accounting, _ = torch.func.jvp(
+        lambda value: (
+            torch.tensor(
+                [
+                    _independent_tensor_bytes(value, value),
+                    _independent_tensor_bytes(value.clone(), value),
+                ],
+                dtype=torch.long,
+            )
+        ),
+        (view,),
+        (torch.zeros_like(view),),
+    )
+
+    assert accounting[0].item() == 0
+    assert accounting[1].item() == view.numel() * view.element_size()
+
+
 def test_unsupported_gate_fails_before_state_initialization(monkeypatch):
     ir = CircuitIR(
         n_wires=1,

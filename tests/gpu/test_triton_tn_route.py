@@ -242,6 +242,88 @@ def test_direct_narrow_layout_product_does_not_materialize(dtype, monkeypatch) -
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_direct_wide_narrow_layout_product_is_targeted(monkeypatch) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.real_imag import (
+        _canonical_bmm_layout,
+        _canonical_layout_requires_materialization,
+        _group_axes,
+    )
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm
+    from flagquantum.simulation.tensor_network.triton import execution
+
+    def make_operands(dtype, reduction):
+        generator = torch.Generator(device="cuda").manual_seed(917)
+        left = torch.randn(
+            2, reduction, 2, dtype=dtype, device="cuda", generator=generator
+        ).permute(0, 2, 1)
+        right = torch.randn(
+            reduction, 128, dtype=dtype, device="cuda", generator=generator
+        )
+        layout = _canonical_bmm_layout("abc,cd->abd", left, right)
+        assert layout is not None
+        assert _canonical_layout_requires_materialization(left, right, layout)
+        return left, right, layout
+
+    left, right, layout = make_operands(torch.complex128, 2)
+    left_permutation, right_permutation, _, shape, order, _ = layout
+    expected = (
+        torch.bmm(
+            _group_axes(left, left_permutation, (1, 4, 2)),
+            _group_axes(right, right_permutation, (1, 2, 128)),
+        )
+        .reshape(shape)
+        .permute(order)
+    )
+    calls = []
+    original = complex_bmm._narrow_layout_product
+
+    class KernelSpy:
+        def __getitem__(self, grid):
+            def launch(*args, **kwargs):
+                calls.append((grid[0], args[10], kwargs["num_warps"]))
+                return original[grid](*args, **kwargs)
+
+            return launch
+
+    monkeypatch.setattr(complex_bmm, "_narrow_layout_product", KernelSpy())
+    monkeypatch.setattr(
+        execution,
+        "_group_axes",
+        lambda *args: pytest.fail("wide narrow product materialized an operand"),
+    )
+
+    actual = execution._pair(left, right, layout)
+
+    assert calls == [(2, 256, 4)]
+    assert actual.stride() == expected.stride()
+    torch.testing.assert_close(actual, expected, atol=2e-12, rtol=2e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("dtype", "reduction"),
+    [(torch.complex64, 2), (torch.complex128, 4)],
+)
+def test_wide_narrow_layout_product_leaves_unmeasured_shapes_to_existing_route(
+    dtype, reduction
+) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.real_imag import _canonical_bmm_layout
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm
+    from flagquantum.simulation.tensor_network.triton import execution
+
+    left = torch.randn(2, reduction, 2, dtype=dtype, device="cuda").permute(0, 2, 1)
+    right = torch.randn(reduction, 128, dtype=dtype, device="cuda")
+    layout = _canonical_bmm_layout("abc,cd->abd", left, right)
+    assert layout is not None
+    descriptors = execution._pair_layout_descriptors(left, right, layout)
+    assert descriptors is not None
+
+    assert complex_bmm.tn_matmul_layout(left, right, layout, descriptors) is None
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 def test_direct_tall_narrow_layout_product_handles_long_reduction(
     dtype, monkeypatch
@@ -721,6 +803,62 @@ def test_three_m_complex128_product_routes_by_tile(dim, expected_tile, monkeypat
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("shape", "expected_tile"),
+    [
+        ((64, 4096, 4096), (16, 32, 16, 4, 3)),
+        ((64, 16384, 1024), (32, 64, 16, 4, 3)),
+        ((128, 4096, 1024), (64, 16, 16, 4, 3)),
+    ],
+)
+def test_three_m_complex128_tall_skinny_products_route_by_tile(
+    shape, expected_tile, monkeypatch
+):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
+
+    rows, cols, reduction = shape
+    rng = torch.Generator(device="cuda").manual_seed(1013)
+    left = torch.randn(
+        1,
+        rows,
+        reduction,
+        dtype=torch.complex128,
+        device="cuda",
+        generator=rng,
+    )
+    right = torch.randn(
+        1,
+        reduction,
+        cols,
+        dtype=torch.complex128,
+        device="cuda",
+        generator=rng,
+    )
+    reference = torch.bmm(left, right)
+    selected = []
+    original = kernel._three_m_complex128_tile
+
+    def record(rows, cols, reduction, dtype):
+        result = original(rows, cols, reduction, dtype)
+        selected.append(result)
+        return result
+
+    monkeypatch.setattr(kernel, "_three_m_complex128_tile", record)
+    monkeypatch.setattr(
+        kernel,
+        "_apply_fused_bmm",
+        lambda *args: pytest.fail("missed tall-skinny three-m product"),
+    )
+    actual = kernel.tn_matmul(left, right)
+
+    assert selected == [expected_tile]
+    assert actual.dtype == torch.complex128
+    assert float((actual - reference).norm() / reference.norm()) < 1e-12
+    torch.testing.assert_close(actual, reference, rtol=2e-12, atol=2e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 def test_three_m_complex128_keeps_imag_dominant_precision(monkeypatch):
     pytest.importorskip("triton")
     from flagquantum.simulation.kernels.triton.numerics import complex_bmm as kernel
@@ -1055,9 +1193,10 @@ def test_direct_layout_fp32_pair_fma_used_for_measured_tile(dtype, monkeypatch):
     b = _group_axes(right, right_permutation, (1, 8, columns))
     expected = torch.bmm(a, b).reshape(shape).permute(order)
 
-    kernel_calls = {"pair_fma": 0, "legacy": 0}
+    kernel_calls = {"pair_fma": 0, "legacy": 0, "fp64_gluon": 0}
     original_pair_fma = complex_bmm._interleaved_layout_product_pair_fma
     original_legacy = complex_bmm._interleaved_layout_product
+    original_fp64_gluon = complex_bmm._FP64_GLUON_LAYOUT_PRODUCT
 
     class KernelSpy:
         def __init__(self, kernel, name):
@@ -1078,12 +1217,20 @@ def test_direct_layout_fp32_pair_fma_used_for_measured_tile(dtype, monkeypatch):
         "_interleaved_layout_product",
         KernelSpy(original_legacy, "legacy"),
     )
+    if original_fp64_gluon is not None:
+        monkeypatch.setattr(
+            complex_bmm,
+            "_FP64_GLUON_LAYOUT_PRODUCT",
+            KernelSpy(original_fp64_gluon, "fp64_gluon"),
+        )
     actual = execution._pair(left, right, layout)
-    assert kernel_calls == (
-        {"pair_fma": 1, "legacy": 0}
-        if dtype == torch.complex64
-        else {"pair_fma": 0, "legacy": 1}
-    )
+    if dtype == torch.complex64:
+        expected_kernel_calls = {"pair_fma": 1, "legacy": 0, "fp64_gluon": 0}
+    elif original_fp64_gluon is not None:
+        expected_kernel_calls = {"pair_fma": 0, "legacy": 0, "fp64_gluon": 1}
+    else:
+        expected_kernel_calls = {"pair_fma": 0, "legacy": 1, "fp64_gluon": 0}
+    assert kernel_calls == expected_kernel_calls
     assert actual.stride() == expected.stride()
     tol = 2e-4 if dtype == torch.complex64 else 2e-10
     torch.testing.assert_close(actual, expected, rtol=tol, atol=tol / 10)
@@ -1100,6 +1247,79 @@ def test_wide_complex128_tile_is_limited_to_large_short_products() -> None:
     assert _wide_complex128_tile(2**19, 512, 16, torch.complex128) is None
     assert _wide_complex128_tile(2**18 - 1, 512, 8, torch.complex128) is None
     assert _wide_complex128_tile(2**19, 255, 8, torch.complex128) is None
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("rows", "expected_kernel", "expected_grid", "expected_tile_m", "expected_warps"),
+    [
+        (2**19, "_interleaved_layout_product_pair_load_k8", 2**14, 32, 1),
+        (2**17, "_interleaved_layout_product_two_dot_k8", 2**13, 16, 1),
+        (2**18, "_interleaved_layout_product", 2**13, 32, 2),
+    ],
+)
+def test_fp64_k8_direct_layout_launches_measured_plan(
+    rows,
+    expected_kernel,
+    expected_grid,
+    expected_tile_m,
+    expected_warps,
+    monkeypatch,
+):
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm
+
+    calls = []
+
+    class KernelSpy:
+        def __init__(self, name):
+            self.name = name
+
+        def __getitem__(self, grid):
+            def launch(*args, **kwargs):
+                calls.append(
+                    (
+                        self.name,
+                        grid[0],
+                        args[10],
+                        args[11],
+                        kwargs["num_warps"],
+                    )
+                )
+
+            return launch
+
+    for name in (
+        "_interleaved_layout_product",
+        "_interleaved_layout_product_pair_load_k8",
+        "_interleaved_layout_product_two_dot_k8",
+    ):
+        monkeypatch.setattr(complex_bmm, name, KernelSpy(name))
+
+    row = torch.empty((1, 1, 8), dtype=torch.complex128, device="cuda")
+    left = row.expand(1, rows, 8)
+    right = torch.empty((1, 8, 32), dtype=torch.complex128, device="cuda")
+    layout = (
+        (0, 1, 2),
+        (0, 1, 2),
+        (1, rows, 32),
+        (1, rows, 32),
+        (0, 1, 2),
+        ((1,), (1,), (8,), (8,)),
+    )
+    descriptors = ((1,), (1,), (1,), (1,))
+
+    actual = complex_bmm.tn_matmul_layout(left, right, layout, descriptors)
+
+    assert actual.shape == (1, rows, 32)
+    assert calls == [
+        (
+            expected_kernel,
+            expected_grid,
+            expected_tile_m,
+            32,
+            expected_warps,
+        )
+    ]
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
@@ -1599,7 +1819,7 @@ def test_wavefront_fused_pair_replay_matches_torch_and_graph(dtype) -> None:
 
     from flagquantum.simulation.tensor_network.triton import execution as tn
     from flagquantum.simulation.tensor_network.triton.plan_builder import (
-        gate_pair_configuration,
+        gate_pair_launch_configuration,
     )
 
     network = _random_matching_network(16, 4, dtype)
@@ -1612,9 +1832,22 @@ def test_wavefront_fused_pair_replay_matches_torch_and_graph(dtype) -> None:
     fused = [
         op for stage in plan.stages for op in stage if isinstance(op, tn._WaveFusedPair)
     ]
-    assert len(fused) == plan.fused_pairs
+    fused_networks = [
+        op
+        for stage in plan.stages
+        for op in stage
+        if isinstance(op, tn._WaveFusedNetwork)
+    ]
+    assert len(fused) + 2 * len(fused_networks) == plan.fused_pairs
+    assert len(fused_networks) == plan.fused_networks
     for op in fused:
-        assert (op.packed_n2, op.group) == gate_pair_configuration(op.plan, dtype)
+        launch = gate_pair_launch_configuration(op.plan, dtype)
+        assert (op.packed_n2, op.group, op.tile, op.warps) == (
+            launch.packed_n2,
+            launch.group,
+            launch.tile,
+            launch.warps,
+        )
         assert op.group > 0
     peak_slack = max(512, plan.original_peak_elements // 2048)
     assert plan.peak_elements <= plan.original_peak_elements + peak_slack
@@ -1684,12 +1917,14 @@ def test_wavefront_batch_reuses_shared_rows_without_stacking(
         baseline = schedule.contract(operands)
     monkeypatch.setattr(tn, "_direct_batch_source", original)
 
-    hits = [0, 0]
+    hits = {"producer": 0, "address_table": 0}
 
     def counted(*args, **kwargs):
         source = original(*args, **kwargs)
-        if source is not None:
-            hits[int(source.batch_stride != 0)] += 1
+        if source is not None and source.address_table:
+            hits["address_table"] += 1
+        elif source is not None and source.batch_stride != 0:
+            hits["producer"] += 1
         return source
 
     monkeypatch.setattr(tn, "_direct_batch_source", counted)
@@ -1697,8 +1932,8 @@ def test_wavefront_batch_reuses_shared_rows_without_stacking(
     with torch.cuda.graph(candidate_graph):
         candidate = schedule.contract(operands)
     monkeypatch.setattr(tn, "_direct_batch_source", original)
-    assert hits[0] > 0
-    assert hits[1] > 0
+    assert hits["address_table"] > 0
+    assert hits["producer"] > 0
 
     for graph in (baseline_graph, candidate_graph):
         graph.replay()
@@ -1710,6 +1945,7 @@ def test_wavefront_batch_reuses_shared_rows_without_stacking(
 
     # A first-ever capture cannot allocate tables and must use the old path.
     schedule.wavefront._indices_cache.clear()
+    schedule.wavefront._address_cache.clear()
     fallback_graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(fallback_graph):
         fallback = schedule.contract(operands)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import prod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import triton
@@ -522,5 +522,115 @@ def _interleaved_layout_product_pair_fma(
         real = tl.fma(-ai[:, None], bi[None, :], real)
         imag = tl.fma(ar[:, None], bi[None, :], imag)
         imag = tl.fma(ai[:, None], br[None, :], imag)
+    idx = m[:, None] * (2 * cols) + (start * 2 + tl.arange(0, 2 * tn))[None, :]
+    tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))
+
+
+@jit
+def _load_interleaved_complex_pair(
+    pointer: tl.tensor,
+    offsets: tl.tensor,
+) -> tuple[tl.tensor, tl.tensor]:
+    """Load real and imaginary components with one vector memory operation."""
+    pair = tl.arange(0, 2)
+    values = tl.load(pointer + 2 * offsets[:, None] + pair[None, :])
+    return cast(tuple[tl.tensor, tl.tensor], tl.split(values))
+
+
+@jit
+def _accumulate_complex_product(
+    real: tl.tensor,
+    imag: tl.tensor,
+    ar: tl.tensor,
+    ai: tl.tensor,
+    br: tl.tensor,
+    bi: tl.tensor,
+) -> tuple[tl.tensor, tl.tensor]:
+    return (
+        real + ar[:, None] * br[None, :] - ai[:, None] * bi[None, :],
+        imag + ar[:, None] * bi[None, :] + ai[:, None] * br[None, :],
+    )
+
+
+@jit
+def _interleaved_layout_product_pair_load_k8(
+    a: tl.tensor,
+    b: tl.tensor,
+    out: tl.tensor,
+    cols: tl.tensor,
+    reduction: tl.tensor,
+    left_row_layout: tl.constexpr,
+    left_reduction_layout: tl.constexpr,
+    right_reduction_layout: tl.constexpr,
+    right_column_layout: tl.constexpr,
+    fixed: tl.constexpr,
+    tm: tl.constexpr,
+    tn: tl.constexpr,
+) -> None:
+    """Contract K=8 with paired loads and exact FP64 complex arithmetic."""
+    pid = tl.program_id(0)
+    tile_columns = cols // tn
+    m = pid // tile_columns * tm + tl.arange(0, tm)
+    start = pid % tile_columns * tn
+    n = start + tl.arange(0, tn)
+    m_offsets = _layout_offset(m, left_row_layout)
+    n_offsets = _layout_offset(n, right_column_layout)
+    real = tl.zeros((tm, tn), a.dtype.element_ty)
+    imag = tl.zeros((tm, tn), a.dtype.element_ty)
+    for k in tl.static_range(8):
+        left_k = _layout_offset(k, left_reduction_layout)
+        right_k = _layout_offset(k, right_reduction_layout)
+        ar, ai = _load_interleaved_complex_pair(a, m_offsets + left_k)
+        br, bi = _load_interleaved_complex_pair(b, right_k + n_offsets)
+        real, imag = _accumulate_complex_product(
+            real,
+            imag,
+            ar,
+            ai,
+            br,
+            bi,
+        )
+    idx = m[:, None] * (2 * cols) + (start * 2 + tl.arange(0, 2 * tn))[None, :]
+    tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))
+
+
+@jit
+def _interleaved_layout_product_two_dot_k8(
+    a: tl.tensor,
+    b: tl.tensor,
+    out: tl.tensor,
+    cols: tl.tensor,
+    reduction: tl.tensor,
+    left_row_layout: tl.constexpr,
+    left_reduction_layout: tl.constexpr,
+    right_reduction_layout: tl.constexpr,
+    right_column_layout: tl.constexpr,
+    fixed: tl.constexpr,
+    tm: tl.constexpr,
+    tn: tl.constexpr,
+) -> None:
+    """Compute K=8 complexity with two interleaved K=16 IEEE FP64 dots."""
+    pid = tl.program_id(0)
+    tile_columns = cols // tn
+    m = pid // tile_columns * tm + tl.arange(0, tm)
+    start = pid % tile_columns * tn
+    n = start + tl.arange(0, tn)
+    k = tl.arange(0, 8)
+    m_offsets = _layout_offset(m, left_row_layout)
+    n_offsets = _layout_offset(n, right_column_layout)
+    left_k = _layout_offset(k, left_reduction_layout)
+    right_k = _layout_offset(k, right_reduction_layout)
+    left_offsets = m_offsets[:, None] + left_k[None, :]
+    right_offsets = right_k[:, None] + n_offsets[None, :]
+    ar = tl.load(a + 2 * left_offsets)
+    ai = tl.load(a + 2 * left_offsets + 1)
+    br = tl.load(b + 2 * right_offsets)
+    bi = tl.load(b + 2 * right_offsets + 1)
+    a_real = tl.interleave(ar, -ai)
+    a_imag = tl.interleave(ar, ai)
+    b_real = tl.trans(tl.interleave(tl.trans(br), tl.trans(bi)))
+    b_imag = tl.trans(tl.interleave(tl.trans(bi), tl.trans(br)))
+    real = tl.dot(a_real, b_real, input_precision="ieee", out_dtype=tl.float64)
+    imag = tl.dot(a_imag, b_imag, input_precision="ieee", out_dtype=tl.float64)
     idx = m[:, None] * (2 * cols) + (start * 2 + tl.arange(0, 2 * tn))[None, :]
     tl.store(out + idx, tl.reshape(tl.join(real, imag), (tm, tn * 2)))

@@ -9,9 +9,8 @@ import torch
 from flagquantum.compute.local.pytorch import (
     CUDAGraphReplay,
     CUDAPlatformRuntime,
-    cuda_current_device,
     cuda_current_stream,
-    cuda_current_stream_handle,
+    cuda_replay_stream_state,
     cuda_stream_context,
     cuda_stream_handle,
     cuda_stream_is_capturing,
@@ -52,6 +51,204 @@ def _replay_to(
     caller.wait_stream(runner.stream)
 
 
+class _CutOrigin:
+    """Private replay bindings reused only after all per-call guards pass."""
+
+    __slots__ = (
+        "runner",
+        "slot",
+        "stream",
+        "caller",
+        "event",
+        "pointer",
+        "record",
+        "wait",
+    )
+
+    def __init__(
+        self,
+        runner: CUDAGraphReplay,
+        slot: torch.Tensor,
+        stream: int,
+        caller: Any,
+        event: Any,
+        pointer: int,
+    ) -> None:
+        self.runner = runner
+        self.slot = slot
+        self.stream = stream
+        self.caller = caller
+        self.event = event
+        self.pointer = pointer
+        self.record = event.record
+        self.wait = runner.stream.wait_event
+
+
+class _FastCutReplay:
+    """Already-bound steady-state cut replay with per-call ownership guards."""
+
+    __slots__ = (
+        "layers",
+        "origin",
+        "runner",
+        "graph",
+        "launch",
+        "slot",
+        "state",
+        "shape",
+        "plan",
+        "accounting",
+        "cut_runs",
+        "launches",
+        "scratch",
+        "device_index",
+        "stream",
+        "get_device",
+        "is_capturing",
+        "get_stream",
+        "record",
+        "wait",
+    )
+
+    def __init__(
+        self,
+        sweep: Any,
+        layers: Any,
+        accounting: tuple[Any, Any, int, int],
+        runner: CUDAGraphReplay,
+        slot: torch.Tensor,
+        origin: _CutOrigin,
+        get_device: Any,
+        is_capturing: Any,
+        get_stream: Any,
+    ) -> None:
+        state = sweep.shard_state.amplitudes
+        self.layers = layers
+        self.origin = origin
+        self.runner = runner
+        self.graph = runner.graph
+        self.launch = self.graph.replay
+        self.slot = slot
+        self.state = state
+        self.shape = state.shape
+        self.plan = sweep.product_plan
+        self.accounting = accounting
+        self.cut_runs = layers.cut_runs
+        self.launches = accounting[2]
+        self.scratch = accounting[3]
+        self.device_index = state.device.index
+        self.stream = origin.stream
+        self.get_device = get_device
+        self.is_capturing = is_capturing
+        self.get_stream = get_stream
+        self.record = origin.record
+        self.wait = origin.wait
+
+    def run(self, sweep: Any) -> tuple[int, int] | None:
+        """Launch only while every semantic ownership condition still holds."""
+        layers = self.layers
+        origin = self.origin
+        state = self.state
+        if (
+            sweep.layers is not layers
+            or sweep.shard_state.amplitudes is not state
+            or sweep.product_plan is not self.plan
+            or not sweep.full_cut
+            or not sweep.cut_graph
+            or not sweep.factor_cache_enabled
+            or layers.product_policy is None
+            or layers.factor_output is None
+            or layers.cut_fast_accounting is not self.accounting
+            or layers.cut_origin is not origin
+            or layers.cut_runs is not self.cut_runs
+            or self.runner.graph is not self.graph
+            or not state.is_cuda
+            or not state.is_contiguous()
+            or state.shape != self.shape
+        ):
+            return None
+        device = self.device_index
+        try:
+            if self.get_device() != device or self.is_capturing():
+                return None
+            stream = self.get_stream(device)
+        except (AttributeError, RuntimeError, TypeError):
+            return None
+        if stream != self.stream:
+            return None
+        pointer = state.data_ptr()
+        if pointer != origin.pointer:
+            try:
+                if not cuda_write_pointer_async(self.slot, pointer, self.stream):
+                    self.slot.fill_(pointer)
+            except BaseException:
+                layers.cut_origin = None
+                raise
+            origin.pointer = pointer
+        sweep.cut_runs = self.cut_runs
+        try:
+            self.launch()
+        finally:
+            self.record(origin.caller)
+            self.wait(origin.event)
+        layers.cut_replays += 1
+        return self.launches, self.scratch
+
+
+def bind_cut_replay(sweep: Any) -> None:
+    """Bind a warmed cut writer to this sweep without caching per-call work."""
+    sweep._fast_cut_replay = None
+    layers = getattr(sweep, "layers", None)
+    accounting = getattr(layers, "cut_fast_accounting", None)
+    origin = getattr(layers, "cut_origin", None)
+    if (
+        layers is None
+        or accounting is None
+        or origin is None
+        or not sweep.full_cut
+        or not sweep.cut_graph
+        or not sweep.factor_cache_enabled
+        or layers.product_policy is None
+        or layers.factor_output is None
+        or getattr(layers, "cut_runs", None) is None
+    ):
+        return
+    runner, slot, _launches, _scratch = accounting
+    state = sweep.shard_state.amplitudes
+    if (
+        origin.runner is not runner
+        or origin.slot is not slot
+        or runner.graph is None
+        or not state.is_cuda
+        or state.device != slot.device
+        or state.shape != (1, (1 << sweep.ir.n_wires) // sweep.world_size)
+        or not state.is_contiguous()
+    ):
+        return
+    from flagquantum.compute.local import pytorch as platform
+
+    core = getattr(getattr(platform, "torch", None), "_C", None)
+    if core is None:
+        return
+    get_device = getattr(core, "_cuda_getDevice", None)
+    is_capturing = getattr(core, "_cuda_isCurrentStreamCapturing", None)
+    get_stream = getattr(core, "_cuda_getCurrentRawStream", None)
+    if get_device is None or is_capturing is None or get_stream is None:
+        return
+    sweep.cut_runs = layers.cut_runs
+    sweep._fast_cut_replay = _FastCutReplay(
+        sweep,
+        layers,
+        accounting,
+        runner,
+        slot,
+        origin,
+        get_device,
+        is_capturing,
+        get_stream,
+    )
+
+
 def _replay_full(
     layers: Any,
     runner: CUDAGraphReplay,
@@ -63,9 +260,13 @@ def _replay_full(
         getattr(layers, "product_policy", None) is None
         or not state.is_cuda
         or state.device != slot.device
-        or cuda_current_device() != state.device.index
-        or cuda_stream_is_capturing(state.device)
     ):
+        layers.cut_origin = None
+        _replay_to(runner, slot, state)
+        return
+
+    current_device, capturing, stream = cuda_replay_stream_state(state.device)
+    if current_device != state.device.index or capturing:
         layers.cut_origin = None
         _replay_to(runner, slot, state)
         return
@@ -73,20 +274,24 @@ def _replay_full(
     saved = layers.cut_origin
     if (
         saved is not None
-        and saved[0] is runner
-        and saved[1] is slot
-        and saved[2] == cuda_current_stream_handle(state.device)
+        and saved.runner is runner
+        and saved.slot is slot
+        and saved.stream == stream
     ):
-        completion = saved[4]
-        caller = saved[3]
         pointer = state.data_ptr()
-        if not cuda_write_pointer_async(slot, pointer, saved[2]):
-            slot.fill_(pointer)
+        if pointer != saved.pointer:
+            try:
+                if not cuda_write_pointer_async(slot, pointer, stream):
+                    slot.fill_(pointer)
+            except BaseException:
+                layers.cut_origin = None
+                raise
+            saved.pointer = pointer
         try:
             runner.graph.replay()
         finally:
-            completion.record(caller)
-            runner.stream.wait_event(completion)
+            saved.record(saved.caller)
+            saved.wait(saved.event)
         return
 
     layers.cut_origin = None
@@ -94,7 +299,14 @@ def _replay_full(
     # The caller now waits for all preceding use of the graph workspace.
     caller = cuda_current_stream(state.device)
     event = CUDAPlatformRuntime().event(state.device)
-    layers.cut_origin = (runner, slot, cuda_stream_handle(caller), caller, event)
+    layers.cut_origin = _CutOrigin(
+        runner,
+        slot,
+        cuda_stream_handle(caller),
+        caller,
+        event,
+        state.data_ptr(),
+    )
 
 
 def _rank_local_end(sweep: Any, paired: bool) -> bool:

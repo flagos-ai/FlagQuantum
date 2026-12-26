@@ -4,6 +4,7 @@ import torch
 pytest.importorskip("triton")
 
 from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
+    _FP64_GLUON_LAYOUT_PRODUCT,
     _complex64_layout_tile,
     _complex128_layout_tile,
     _four_dot_complex128_tile,
@@ -11,8 +12,12 @@ from flagquantum.simulation.kernels.triton.numerics.complex_bmm import (
     _guarded_fp16x3_scratch_bytes,
     _interleaved_layout_product,
     _interleaved_layout_product_for_dispatch,
+    _interleaved_layout_product_launch_plan,
     _interleaved_layout_product_pair_fma,
+    _interleaved_layout_product_pair_load_k8,
+    _interleaved_layout_product_two_dot_k8,
     _launch_guarded_fp16x3_complex64,
+    _layout_product_num_warps,
     _outer_layout_tile_plan,
     _packed_complex_tile,
     _split_dot_blocks,
@@ -41,17 +46,83 @@ def test_interleaved_layout_product_dispatch_is_tile_specific() -> None:
         (torch.complex64, 64, 4, 4),
         (torch.complex64, 8, 32, 16),
         (torch.complex128, 8, 32, 8),
+        (torch.complex128, 8, 64, 4),
     ):
         assert (
             _interleaved_layout_product_for_dispatch(dtype, tile_m, tile_n, reduction)
             is _interleaved_layout_product
         )
+    expected_fp64_kernel = (
+        _FP64_GLUON_LAYOUT_PRODUCT
+        if _FP64_GLUON_LAYOUT_PRODUCT is not None
+        else _interleaved_layout_product
+    )
     assert (
         _interleaved_layout_product_for_dispatch(torch.complex128, 8, 64, 8)
-        is _interleaved_layout_product
+        is expected_fp64_kernel
     )
     with pytest.raises(ValueError, match="unsupported interleaved layout dtype"):
         _interleaved_layout_product_for_dispatch(torch.float32, 8, 32, 8)
+
+
+def test_fp64_gluon_layout_product_uses_four_warps() -> None:
+    if _FP64_GLUON_LAYOUT_PRODUCT is None:
+        assert _layout_product_num_warps(_interleaved_layout_product, 1) == 1
+        return
+    assert _layout_product_num_warps(_FP64_GLUON_LAYOUT_PRODUCT, 1) == 4
+    assert _layout_product_num_warps(_interleaved_layout_product, 1) == 1
+
+
+def test_fp64_k8_layout_launch_plan_routes_measured_shapes() -> None:
+    pair_load = _interleaved_layout_product_launch_plan(
+        torch.complex128,
+        2**19,
+        32,
+        8,
+        32,
+        32,
+        2,
+    )
+    assert pair_load.product is _interleaved_layout_product_pair_load_k8
+    assert (pair_load.tile_m, pair_load.tile_n) == (32, 32)
+    assert (pair_load.grid, pair_load.num_warps) == (2**14, 1)
+
+    two_dot = _interleaved_layout_product_launch_plan(
+        torch.complex128,
+        2**17,
+        32,
+        8,
+        32,
+        32,
+        2,
+    )
+    assert two_dot.product is _interleaved_layout_product_two_dot_k8
+    assert (two_dot.tile_m, two_dot.tile_n) == (16, 32)
+    assert (two_dot.grid, two_dot.num_warps) == (2**13, 1)
+
+    fallback = _interleaved_layout_product_launch_plan(
+        torch.complex128,
+        2**18,
+        32,
+        8,
+        32,
+        32,
+        2,
+    )
+    assert fallback.product is _interleaved_layout_product
+    assert (fallback.tile_m, fallback.tile_n) == (32, 32)
+    assert (fallback.grid, fallback.num_warps) == (2**13, 2)
+
+
+def test_fp64_k8_layout_launch_plan_requires_exact_dtype_and_tile() -> None:
+    for arguments in (
+        (torch.complex64, 2**19, 32, 8, 32, 32, 2),
+        (torch.complex128, 2**19, 32, 16, 32, 32, 2),
+        (torch.complex128, 2**19, 32, 8, 8, 64, 4),
+    ):
+        plan = _interleaved_layout_product_launch_plan(*arguments)
+        assert plan.product is not _interleaved_layout_product_pair_load_k8
+        assert plan.product is not _interleaved_layout_product_two_dot_k8
 
 
 def test_complex128_layout_tile_uses_measured_fp64_dispatch() -> None:
@@ -291,11 +362,18 @@ def test_three_m_complex128_tile_follows_vendor_three_product_regime() -> None:
         4,
         3,
     )
+    assert _three_m_complex128_tile(128, 1024, 1024, torch.complex128) == (
+        64,
+        16,
+        16,
+        4,
+        3,
+    )
 
     assert _three_m_complex128_tile(512, 512, 512, torch.complex128) is None
     assert _three_m_complex128_tile(1024, 1024, 767, torch.complex128) is None
     assert _three_m_complex128_tile(1024, 1024, 776, torch.complex128) is None
-    assert _three_m_complex128_tile(128, 1024, 1024, torch.complex128) is None
+    assert _three_m_complex128_tile(120, 1024, 1024, torch.complex128) is None
     assert _three_m_complex128_tile(1024, 128, 1024, torch.complex128) is None
     assert _three_m_complex128_tile(513, 512, 1024, torch.complex128) is None
     assert _three_m_complex128_tile(1024, 545, 1024, torch.complex128) is None
