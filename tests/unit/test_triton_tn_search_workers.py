@@ -14,6 +14,7 @@ from flagquantum.simulation.tensor_network.models import (
 )
 from flagquantum.simulation.tensor_network.triton import (
     _binary_search,
+    _search_worker_pool,
     path_search,
 )
 
@@ -22,6 +23,19 @@ pytestmark = pytest.mark.unit
 MASKS = (10, 5, 19, 0, 28)
 INCUMBENT = ((0, 1), (0, 1), (0, 1), (0, 1))
 CANDIDATE = ((0, 2), (2, 3), (0, 2), (0, 1))
+
+
+class _OneByteReader:
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            size = len(self._payload)
+        take = min(size, 1)
+        chunk = self._payload[:take]
+        self._payload = self._payload[take:]
+        return chunk
 
 
 @pytest.fixture(autouse=True)
@@ -87,6 +101,13 @@ def _trial_rows(
     ]
 
 
+def test_worker_messages_reassemble_short_pipe_reads() -> None:
+    message = ("ack", tuple(range(257)))
+    reader = _OneByteReader(pickle.dumps(message, protocol=5))
+
+    assert _search_worker_pool._read_message(reader) == message  # type: ignore[arg-type]
+
+
 def test_parallel_search_matches_exact_serial_rows_and_reuses_pool() -> None:
     masks = _chain_masks(10)
     state = path_search._prepare_binary_search(masks)
@@ -145,15 +166,15 @@ def test_worker_accepts_queued_followup_jobs_before_state_ack() -> None:
         pickle.dumps(("state", 7, masks, state_tuple), protocol=5),
     )
     for seed in (3, 5):
-        pickle.dump(
-            ("run_one", 7, seed, True, 4, 1),
-            process.stdin,
-            protocol=5,
+        _binary_search._WorkerPool._write_message(
+            process,
+            pickle.dumps(("run_one", 7, seed, True, 4, 1), protocol=5),
         )
-    process.stdin.flush()
 
-    assert pickle.load(process.stdout) == ("ack", 7)
-    assert pickle.load(process.stdout) == _binary_search._trial_result(
+    assert _search_worker_pool._read_message(process.stdout) == ("ack", 7)
+    assert _search_worker_pool._read_message(
+        process.stdout
+    ) == _binary_search._trial_result(
         masks,
         state,
         3,
@@ -161,7 +182,9 @@ def test_worker_accepts_queued_followup_jobs_before_state_ack() -> None:
         pool_size=4,
         min_rotation_peak_elements=1,
     )
-    assert pickle.load(process.stdout) == _binary_search._trial_result(
+    assert _search_worker_pool._read_message(
+        process.stdout
+    ) == _binary_search._trial_result(
         masks,
         state,
         5,
@@ -405,13 +428,11 @@ def test_worker_generation_mismatch_falls_back_to_serial() -> None:
         state.below,
         state.powers,
     )
-    pickle.dump(
-        ("state", 99, masks, state_tuple),
-        process.stdin,
-        protocol=5,
+    _binary_search._WorkerPool._write_message(
+        process,
+        pickle.dumps(("state", 99, masks, state_tuple), protocol=5),
     )
-    process.stdin.flush()
-    assert pickle.load(process.stdout) == ("ack", 99)
+    assert _search_worker_pool._read_message(process.stdout) == ("ack", 99)
 
     failed = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
     assert failed is None

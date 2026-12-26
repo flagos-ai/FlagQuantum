@@ -28,16 +28,17 @@ def launch(monkeypatch):
     monkeypatch.setattr(graph, "_replay_to", lambda *args: trace.append("private"))
     monkeypatch.setattr(graph, "cuda_current_stream", lambda _: caller)
     monkeypatch.setattr(
-        graph, "cuda_current_stream_handle", lambda _: caller.cuda_stream
+        graph, "cuda_replay_stream_state", lambda _: (0, False, caller.cuda_stream)
     )
-    monkeypatch.setattr(graph, "cuda_current_device", lambda: 0)
-    monkeypatch.setattr(graph, "cuda_stream_is_capturing", lambda _: False)
     monkeypatch.setattr(
         graph, "cuda_write_pointer_async", lambda slot, pointer, handle: False
     )
     monkeypatch.setattr(graph.CUDAPlatformRuntime, "event", lambda self, _: event)
     graph._replay_full(layers, runner, slot, state)
     assert trace == ["private"]
+    assert isinstance(layers.cut_origin, graph._CutOrigin)
+    assert layers.cut_origin.pointer == 23
+    assert layers.cut_origin.stream == caller.cuda_stream
     trace.clear()
     return layers, runner, slot, state, trace, caller, event
 
@@ -53,10 +54,24 @@ def test_replay_binds_fresh_output(launch):
             ("record", caller),
             ("wait", event),
         ]
+        assert layers.cut_origin.pointer == ptr
         trace.clear()
 
 
 def test_replay_fences_failed_launch(launch):
+    layers, runner, slot, state, trace, caller, event = launch
+    state.data_ptr = lambda: 47
+
+    def fail():
+        raise RuntimeError("launch failed")
+
+    runner.graph.replay = fail
+    with pytest.raises(RuntimeError, match="launch failed"):
+        graph._replay_full(layers, runner, slot, state)
+    assert trace == [("pointer", 47), ("record", caller), ("wait", event)]
+
+
+def test_replay_fences_failed_launch_without_pointer_write(launch):
     layers, runner, slot, state, trace, caller, event = launch
 
     def fail():
@@ -65,7 +80,7 @@ def test_replay_fences_failed_launch(launch):
     runner.graph.replay = fail
     with pytest.raises(RuntimeError, match="launch failed"):
         graph._replay_full(layers, runner, slot, state)
-    assert trace == [("pointer", 23), ("record", caller), ("wait", event)]
+    assert trace == [("record", caller), ("wait", event)]
 
 
 @pytest.mark.parametrize(
@@ -74,23 +89,48 @@ def test_replay_fences_failed_launch(launch):
 )
 def test_replay_rechecks_ownership(launch, monkeypatch, case):
     layers, runner, slot, state, trace, _, _ = launch
+    stream_state = (0, False, 0x55)
     if case == "slot":
         slot = SimpleNamespace(**vars(slot))
     elif case == "runner":
         runner = SimpleNamespace(**vars(runner))
     elif case == "stream":
-        monkeypatch.setattr(graph, "cuda_current_stream_handle", lambda _: 0x66)
+        stream_state = (0, False, 0x66)
     elif case == "device":
-        monkeypatch.setattr(graph, "cuda_current_device", lambda: 1)
+        stream_state = (1, False, 0x55)
     elif case == "capture":
-        monkeypatch.setattr(graph, "cuda_stream_is_capturing", lambda _: True)
+        stream_state = (0, True, 0)
     elif case == "policy":
         layers.product_policy = None
     elif case == "cpu":
         state.is_cuda = False
     else:
         slot.device = torch.device("cuda", 1)
+    monkeypatch.setattr(graph, "cuda_replay_stream_state", lambda _: stream_state)
     graph._replay_full(layers, runner, slot, state)
     assert trace == ["private"]
-    if case not in ("slot", "runner", "stream"):
+    if case in ("slot", "runner", "stream"):
+        assert isinstance(layers.cut_origin, graph._CutOrigin)
+    else:
         assert layers.cut_origin is None
+
+
+@pytest.mark.parametrize("case", ["policy", "cpu", "slot_device"])
+def test_replay_skips_cuda_state_for_static_or_device_rejects(
+    launch, monkeypatch, case
+):
+    layers, runner, slot, state, trace, _, _ = launch
+    if case == "policy":
+        del layers.product_policy
+    elif case == "cpu":
+        state.is_cuda = False
+    else:
+        slot.device = torch.device("cuda", 1)
+    monkeypatch.setattr(
+        graph,
+        "cuda_replay_stream_state",
+        lambda _: pytest.fail("rejected inputs must not query CUDA stream state"),
+    )
+    graph._replay_full(layers, runner, slot, state)
+    assert trace == ["private"]
+    assert layers.cut_origin is None

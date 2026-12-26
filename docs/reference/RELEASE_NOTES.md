@@ -43,12 +43,16 @@ Benchmark claims require audited artifacts and are not inferred from this file.
   remains available through an internal validation switch and is not the
   default. Distributed sharded statevector expectations additionally accept
   first-order forward AD for real parameter tangents and weighted `Z`/`ZZ`
-  observables by contracting exact local adjoint factors. Local two-rank
-  CPU/Gloo coverage includes default and owner-sharded reductions. A two-node,
-  eight-rank A800/NCCL validation at `complex128` also covers default and
-  owner-sharded reductions. Complex parameter tangents and distributed
-  full-state tangents are unsupported. These routes are unreleased and make no
-  performance claim against an external statevector implementation.
+  observables. The default native forward sweep lifts only gates with active
+  tangents onto an auxiliary dual-number qubit and runs the existing
+  distributed forward executor. Exact local adjoint-factor contraction remains
+  available through `FQ_STATEVECTOR_FORWARD_TANGENT_ENGINE=adjoint`. Local
+  two-rank CPU/Gloo coverage exercises the native default with both default and
+  owner-sharded reductions. A two-node, eight-rank A800/NCCL validation at
+  `complex128` covers the adjoint-factor route with the same reduction modes.
+  Complex parameter tangents and distributed full-state tangents are
+  unsupported. These routes are unreleased and make no performance claim
+  against an external statevector implementation.
 
 - Forward-mode statevector tangents retain reverse differentiation when either
   primal operands or tangent directions require a reverse graph. CPU coverage

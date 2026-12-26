@@ -87,7 +87,7 @@ jobs:
               raise ValueError("The source helper does not match its Git blob SHA")
           helper = Path(os.environ["RUNNER_TEMP"]) / "ci_source_archive.py"
           helper.write_bytes(code)
-          sys.argv = [str(helper), "--source-archive"]
+          sys.argv = [str(helper), "--plan-source"]
           runpy.run_path(str(helper), run_name="__main__")
           PYTHON
       - name: Select checks from the complete base-to-head change list

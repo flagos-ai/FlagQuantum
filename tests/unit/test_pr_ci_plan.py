@@ -361,6 +361,27 @@ def test_focused_qiskit_file_uses_a_shard_with_online_sdk_installation() -> None
     assert any(row["locked"] for row in rows)
 
 
+def test_focused_matrix_reads_committed_paths_from_plan_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit = "a" * 40
+    manifest = tmp_path / "tree.json"
+    changed = "tests/unit/test_only_in_commit_manifest.py"
+    manifest.write_text(
+        json.dumps({"commit": commit, "tree": "b" * 40, "paths": [changed]})
+    )
+    monkeypatch.setenv("GITHUB_SHA", commit)
+    monkeypatch.setenv("FQ_CI_PLAN_TREE_MANIFEST", str(manifest))
+    rows = pr_ci_plan.focused_matrix([changed])["include"]
+    assert sum(changed in row["files"] for row in rows) == 1
+
+    manifest.write_text(
+        json.dumps({"commit": "c" * 40, "tree": "b" * 40, "paths": [changed]})
+    )
+    with pytest.raises(ValueError, match="does not match this commit"):
+        pr_ci_plan.focused_matrix([changed])
+
+
 def test_algorithm_examples_use_hosted_capacity_without_moving_locked_tests() -> None:
     rows = pr_ci_plan.focused_matrix(
         ["flagquantum/algorithms/chemistry/sparse/controlled_select.py"]

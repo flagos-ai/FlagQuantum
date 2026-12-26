@@ -10,6 +10,7 @@ from flagquantum.errors import CapabilityError
 from flagquantum.simulation.kernels import real_imag
 from flagquantum.simulation.tensor_network.local import build_local_tensor_network
 from flagquantum.simulation.tensor_network.triton import execution as tn
+from flagquantum.simulation.tensor_network.triton import wavefront as tn_wavefront
 
 pytestmark = pytest.mark.unit
 
@@ -157,6 +158,59 @@ def test_gate_pair_configuration_tracks_output_stride_layout() -> None:
         output_outer=((0, 4),),
     )
     assert tn._gate_pair_configuration(n1_four, torch.complex128) == (True, 1)
+
+
+def test_fp64_k8_launch_configuration_tracks_output_stride_order() -> None:
+    from types import SimpleNamespace
+
+    from flagquantum.simulation.tensor_network.triton.plan_builder import (
+        GatePairLaunchConfiguration,
+        gate_pair_launch_configuration,
+    )
+
+    common = {
+        "c1": 4,
+        "c2": 4,
+        "n1": 4,
+        "n2": 4,
+    }
+    n1_fast = SimpleNamespace(
+        **common,
+        output_n1=((0, 1), (1, 2)),
+        output_n2=((0, 8), (1, 16)),
+        output_outer=((0, 4),),
+    )
+    outer_fast = SimpleNamespace(
+        **common,
+        output_n1=((0, 4), (1, 8)),
+        output_n2=((0, 16), (1, 32)),
+        output_outer=((0, 1),),
+    )
+    packed = SimpleNamespace(
+        **common,
+        output_n1=((0, 8), (1, 16)),
+        output_n2=((0, 1), (1, 2)),
+        output_outer=((0, 4),),
+    )
+    other_shape = SimpleNamespace(
+        **{**common, "c1": 2},
+        output_n1=((0, 1), (1, 2)),
+        output_n2=((0, 8), (1, 16)),
+        output_outer=((0, 4),),
+    )
+
+    assert gate_pair_launch_configuration(
+        n1_fast, torch.complex128
+    ) == GatePairLaunchConfiguration(False, 2, 32, 1)
+    assert gate_pair_launch_configuration(
+        outer_fast, torch.complex128
+    ) == GatePairLaunchConfiguration(False, 4, 128, 4)
+    assert gate_pair_launch_configuration(
+        packed, torch.complex128
+    ) == GatePairLaunchConfiguration(True, 1, 32, 1)
+    assert gate_pair_launch_configuration(
+        other_shape, torch.complex128
+    ) == GatePairLaunchConfiguration(False, 1, 32, 1)
 
 
 def test_fusion_order_maximizes_matching_and_keeps_pairs_consecutive() -> None:
@@ -408,6 +462,276 @@ def test_wavefront_skips_gate_pairs_with_c2_eight() -> None:
     assert plan is None
 
 
+def test_wavefront_preserves_path_order_when_depth_schedule_exceeds_peak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    large = 1 << 20
+    initial_count = 19
+    live = list(range(initial_count))
+    path: list[tuple[int, int]] = []
+    layouts: list[tuple[object, ...]] = []
+    shapes = [(1,)] * initial_count
+
+    def layout(size: int) -> tuple[object, ...]:
+        return (
+            (0,),
+            (0,),
+            (1, size, 1),
+            (size,),
+            (0,),
+            ((), (1,), (1,)),
+        )
+
+    def append_pair(left: int, right: int, size: int) -> int:
+        left_index = live.index(left)
+        right_index = live.index(right)
+        path.append(tuple(sorted((left_index, right_index))))
+        layouts.append(layout(size))
+        for index in sorted((left_index, right_index), reverse=True):
+            live.pop(index)
+        output = 10_000 + len(path) - 1
+        live.append(output)
+        return output
+
+    # A depth-six chain ends in a fuse-eligible pair. Four unrelated
+    # depth-two branches create large depth-one intermediates. Scheduling by
+    # depth keeps those intermediates live with the chain and exceeds the
+    # original path's peak, while original path order stays within it.
+    produced = append_pair(0, 1, large)
+    produced = append_pair(produced, 2, large + 1)
+    produced = append_pair(produced, 3, large + 1)
+    produced = append_pair(produced, 4, large + 1)
+    produced = append_pair(produced, 5, 1)
+    append_pair(produced, 6, 1)
+    next_leaf = 7
+    for _ in range(4):
+        intermediate = append_pair(next_leaf, next_leaf + 1, large)
+        append_pair(intermediate, next_leaf + 2, 1)
+        next_leaf += 3
+
+    # Metadata describes the fused step's right input as the large produced
+    # tensor. Other candidates are rejected below so this test isolates the
+    # memory fallback rather than lowering a real gate pair.
+    metas = {
+        step: SimpleNamespace(step=step, left_shape=(1,), right_shape=(1,))
+        for step in range(len(path))
+    }
+    metas[4] = SimpleNamespace(
+        step=4,
+        left_shape=(1,),
+        right_shape=(1 << 16,),
+    )
+
+    def build_pair(
+        first: SimpleNamespace,
+        second: SimpleNamespace,
+        *,
+        min_big_elements: int = 0,
+    ) -> SimpleNamespace:
+        del min_big_elements
+        if (first.step, second.step) != (4, 5):
+            raise ValueError("not an eligible pair")
+        return SimpleNamespace(c2=2)
+
+    monkeypatch.setattr(tn_wavefront, "build_fused_pair_plan", build_pair)
+    monkeypatch.setattr(
+        tn_wavefront,
+        "gate_pair_launch_configuration",
+        lambda plan, dtype: SimpleNamespace(
+            group=1,
+            packed_n2=False,
+            tile=1,
+            warps=1,
+        ),
+    )
+
+    plan = tn_wavefront._build_wavefront_plan(
+        tuple(path),
+        tuple(layouts),
+        tuple(shapes),
+        (None,) * len(path),
+        metas,
+    )
+
+    assert plan is not None
+    assert plan.fused_pairs == 1
+    assert plan.batch_count == 0
+    assert plan.batched_ops == 0
+    assert plan.peak_elements == plan.original_peak_elements
+    assert len(plan.stages) == len(path) - 1
+    assert all(len(stage) == 1 for stage in plan.stages)
+    operation = plan.stages[4][0]
+    assert isinstance(operation, tn_wavefront._WaveFusedPair)
+    assert (operation.first_step, operation.second_step) == (4, 5)
+    assert operation.big == initial_count + 3
+
+
+def test_wavefront_batches_ready_path_operations_within_peak() -> None:
+    large = 1 << 20
+    initial_count = 3 + 12 * 3
+    live = list(range(initial_count))
+    path: list[tuple[int, int]] = []
+    layouts: list[tuple[object, ...]] = []
+    shapes = [(1,)] * initial_count
+
+    def layout(size: int) -> tuple[object, ...]:
+        return (
+            (0,),
+            (0,),
+            (1, size, 1),
+            (size,),
+            (0,),
+            ((), (1,), (1,), (size,)),
+        )
+
+    def append_pair(left: int, right: int, size: int) -> int:
+        left_index = live.index(left)
+        right_index = live.index(right)
+        path.append(tuple(sorted((left_index, right_index))))
+        layouts.append(layout(size))
+        for index in sorted((left_index, right_index), reverse=True):
+            live.pop(index)
+        output = initial_count + len(path) - 1
+        live.append(output)
+        return output
+
+    # Depth barriers would start all twelve shallow branches beside the large
+    # chain value. Keeping path order lets the chain release that value
+    # before each ready level of branches is collected into a batch.
+    chain = append_pair(0, 1, large)
+    append_pair(chain, 2, 1)
+    leaf = 3
+    for _ in range(12):
+        branch = append_pair(leaf, leaf + 1, 64)
+        append_pair(branch, leaf + 2, 1)
+        leaf += 3
+
+    plan = tn_wavefront._build_wavefront_plan(
+        tuple(path),
+        tuple(layouts),
+        tuple(shapes),
+        (None,) * len(path),
+    )
+
+    assert plan is not None
+    assert plan.peak_elements <= plan.original_peak_elements
+    assert plan.batch_count == 2
+    assert plan.batched_ops == 24
+    operations = [operation for stage in plan.stages for operation in stage]
+    batch = next(
+        operation
+        for operation in operations
+        if isinstance(operation, tn_wavefront._WaveBatch)
+    )
+    assert len(batch.steps) == 12
+    assert len(operations) == len(path) - 22
+
+
+def test_wavefront_keeps_a_memory_safe_subset_of_fusions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    path = (
+        (1, 7),
+        (1, 10),
+        (3, 9),
+        (2, 3),
+        (1, 7),
+        (3, 4),
+        (1, 6),
+        (3, 4),
+        (4, 5),
+        (3, 5),
+        (1, 3),
+        (0, 2),
+        (0, 2),
+    )
+    output_sizes = (
+        2,
+        16,
+        64,
+        16,
+        2,
+        4,
+        256,
+        2,
+        16,
+        1024,
+        4,
+        64,
+        8,
+    )
+    layouts = tuple(
+        (
+            (0,),
+            (0,),
+            (1, size, 1),
+            (size,),
+            (0,),
+            ((), (1,), (1,), (size,)),
+        )
+        for size in output_sizes
+    )
+    shapes = ((1 << 16,),) * 15
+    metas = {
+        step: SimpleNamespace(
+            step=step,
+            left_shape=(1 << 16,),
+            right_shape=(1 << 16,),
+        )
+        for step in range(len(path))
+    }
+
+    monkeypatch.setattr(
+        tn_wavefront,
+        "build_fused_pair_plan",
+        lambda first, second, *, min_big_elements=0: SimpleNamespace(c2=2),
+    )
+    monkeypatch.setattr(
+        tn_wavefront,
+        "build_fused_network_plan",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("reject")),
+    )
+    monkeypatch.setattr(
+        tn_wavefront,
+        "gate_pair_launch_configuration",
+        lambda plan, dtype: SimpleNamespace(
+            group=2,
+            packed_n2=False,
+            tile=1,
+            warps=1,
+        ),
+    )
+
+    plan = tn_wavefront._build_wavefront_plan(
+        path,
+        layouts,
+        shapes,
+        (None,) * len(path),
+        metas,
+    )
+
+    assert plan is not None
+    assert plan.fused_pairs == 1
+    assert plan.fused_networks == 0
+    assert plan.batch_count == 0
+    assert plan.peak_elements <= plan.original_peak_elements
+    assert sum(len(stage) for stage in plan.stages) == len(path) - 1
+    covered = []
+    for stage in plan.stages:
+        for operation in stage:
+            if isinstance(operation, tn_wavefront._WaveSingle):
+                covered.append(operation.step)
+            elif isinstance(operation, tn_wavefront._WaveFusedPair):
+                covered.extend((operation.first_step, operation.second_step))
+            else:
+                pytest.fail(f"unexpected operation {operation!r}")
+    assert sorted(covered) == list(range(len(path)))
+
+
 def test_packed_stride_layout_matches_grouped_row_major_offsets() -> None:
     def offsets(
         shape: tuple[int, ...],
@@ -442,6 +766,78 @@ def test_packed_stride_layout_matches_grouped_row_major_offsets() -> None:
     assert contiguous == ((1 << 32) | 128,)
     assert tn._pack_stride_layout((3,) * 32, (1000,) * 32) is not None
     assert tn._pack_stride_layout((3,) * 33, (1000,) * 33) is None
+
+
+def test_direct_batch_source_uses_address_table_for_separate_views(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tensors = tuple(
+        torch.complex(
+            torch.full((6,), float(index), dtype=torch.float64),
+            torch.zeros(6, dtype=torch.float64),
+        )
+        .reshape(2, 3)
+        .transpose(0, 1)
+        for index in range(4)
+    )
+    plan = tn._WavefrontPlan((), 0, 0, 0, 0, 0)
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
+
+    source = tn._direct_batch_source(
+        plan,
+        dict(enumerate(tensors)),
+        {},
+        (0, 1, 2, 3),
+        (1, 0),
+        6,
+    )
+
+    assert source is not None
+    assert source.address_table
+    assert source.tensor is tensors[0]
+    assert source.indices.dtype == torch.int64
+    assert source.indices.tolist() == [tensor.data_ptr() for tensor in tensors]
+    assert source.layout == tn._pack_stride_layout((2, 3), (3, 1))
+
+
+def test_direct_batch_source_rejects_mixed_strides_for_address_table() -> None:
+    tensors = (
+        torch.zeros((2, 3), dtype=torch.complex128),
+        torch.zeros((2, 3), dtype=torch.complex128).transpose(0, 1),
+    )
+    plan = tn._WavefrontPlan((), 0, 0, 0, 0, 0)
+
+    assert (
+        tn._direct_batch_source(
+            plan,
+            dict(enumerate(tensors)),
+            {},
+            (0, 1),
+            (0, 1),
+            6,
+        )
+        is None
+    )
+
+
+def test_batch_address_cache_is_bounded_and_reuses_entries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = tn._WavefrontPlan((), 0, 0, 0, 0, 0)
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: False)
+    device = torch.device("cpu")
+
+    tables = [
+        tn._cached_batch_addresses(plan, device, (index,))
+        for index in range(tn._MAX_BATCH_ADDRESS_TABLES)
+    ]
+    assert all(table is not None for table in tables)
+    assert tn._cached_batch_addresses(plan, device, (0,)) is tables[0]
+    assert (
+        tn._cached_batch_addresses(plan, device, (tn._MAX_BATCH_ADDRESS_TABLES,))
+        is None
+    )
+    assert len(plan._address_cache) == tn._MAX_BATCH_ADDRESS_TABLES
 
 
 def test_pair_layout_orders_free_axes_by_physical_stride(

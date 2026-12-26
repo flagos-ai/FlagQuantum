@@ -13,6 +13,47 @@ if TYPE_CHECKING:
     from .forward_sweep import _ShardedForwardSweep
 
 
+class _ResultTemplate:
+    """Immutable fields reused by one warmed product-replay cache."""
+
+    __slots__ = (
+        "plan",
+        "backend",
+        "device",
+        "rank",
+        "world_size",
+        "initialized",
+        "qubit_layout",
+        "cross_shard_fusion",
+        "exchange_pipeline",
+        "fields",
+    )
+
+    def __init__(
+        self,
+        plan: object,
+        backend: str,
+        device: str,
+        rank: int,
+        world_size: int,
+        initialized: bool,
+        qubit_layout: str,
+        cross_shard_fusion: bool,
+        exchange_pipeline: bool,
+        fields: dict[str, object],
+    ) -> None:
+        self.plan = plan
+        self.backend = backend
+        self.device = device
+        self.rank = rank
+        self.world_size = world_size
+        self.initialized = initialized
+        self.qubit_layout = qubit_layout
+        self.cross_shard_fusion = cross_shard_fusion
+        self.exchange_pipeline = exchange_pipeline
+        self.fields = fields
+
+
 def sweep_result(self: _ShardedForwardSweep) -> TorchDistributedStatevectorResult:
     """Build the execution result from the swept state."""
 
@@ -22,10 +63,47 @@ def sweep_result(self: _ShardedForwardSweep) -> TorchDistributedStatevectorResul
             for wire in range(self.ir.n_wires)
         )
         self.wire_layout = "persistent"
-    return TorchDistributedStatevectorResult(
+    initialized = dist.is_initialized()
+    backend = str(self.backend)
+    layers = getattr(self, "layers", None)
+    warm_product = (
+        layers is not None
+        and getattr(layers, "cut_fast_accounting", None) is not None
+        and self.product_plan is not None
+        and self.full_cut
+        and self.cut_graph
+        and self.exchange_workspace is None
+    )
+    template = getattr(layers, "result_template", None) if warm_product else None
+    if (
+        template is not None
+        and template.plan is self.plan
+        and template.backend == backend
+        and template.device == str(self.resolved_device)
+        and template.rank == self.rank
+        and template.world_size == self.world_size
+        and template.initialized == initialized
+        and template.qubit_layout == self.wire_layout
+        and template.cross_shard_fusion == bool(self.fuse_cross_shard_gates)
+        and template.exchange_pipeline == bool(self.pipeline_pair_exchange)
+    ):
+        result = object.__new__(TorchDistributedStatevectorResult)
+        fields = result.__dict__
+        fields.update(template.fields)
+        fields["shard_state"] = self.shard_state
+        fields["local_gate_count"] = self.local_count
+        fields["peak_scratch_bytes"] = self.peak_scratch
+        fields["logical_to_physical_qubits"] = self.logical_to_physical
+        fields["kernel_dispatch_evidence"] = self.kernel_dispatch_evidence
+        fields["persistent_inter_node_ket_checkpoints"] = tuple(
+            self.persistent_inter_node_ket_checkpoints
+        )
+        return result
+
+    result = TorchDistributedStatevectorResult(
         shard_state=self.shard_state,
         plan=self.plan,
-        backend=str(self.backend),
+        backend=backend,
         local_gate_count=self.local_count,
         distributed_gate_count=self.distributed_count,
         communication_count=self.communication_count,
@@ -94,10 +172,29 @@ def sweep_result(self: _ShardedForwardSweep) -> TorchDistributedStatevectorResul
             logical_device=str(self.resolved_device),
             rank=self.rank,
             world_size=self.world_size,
-            process_group_initialized=dist.is_initialized(),
+            process_group_initialized=initialized,
         ),
         kernel_dispatch_evidence=self.kernel_dispatch_evidence,
         persistent_inter_node_ket_checkpoints=tuple(
             self.persistent_inter_node_ket_checkpoints
         ),
     )
+    if layers is not None and warm_product:
+        fields = result.__dict__.copy()
+        # A replay cache must not retain an output shard or its evidence.
+        fields["shard_state"] = None
+        fields["kernel_dispatch_evidence"] = None
+        fields["persistent_inter_node_ket_checkpoints"] = ()
+        layers.result_template = _ResultTemplate(
+            self.plan,
+            backend,
+            str(self.resolved_device),
+            self.rank,
+            self.world_size,
+            initialized,
+            self.wire_layout,
+            bool(self.fuse_cross_shard_gates),
+            bool(self.pipeline_pair_exchange),
+            fields,
+        )
+    return result

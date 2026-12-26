@@ -157,13 +157,32 @@ WORKFLOW_PATHS = (
 def focused_matrix(paths: list[str]) -> dict[str, list[FocusedShard]]:
     """Balance affected CPU test files by the committed pytest duration hints."""
     files = {"tests/smoke/test_smoke_baseline.py"}
+    manifest_path = os.environ.get("FQ_CI_PLAN_TREE_MANIFEST")
+    manifest_paths: set[str] | None = None
+    if manifest_path:
+        manifest = json.loads(Path(manifest_path).read_text())
+        expected_commit = os.environ.get("GITHUB_SHA")
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("commit") != expected_commit
+            or not isinstance(manifest.get("paths"), list)
+            or any(not isinstance(path, str) for path in manifest["paths"])
+        ):
+            raise ValueError("CI plan tree manifest does not match this commit")
+        manifest_paths = set(manifest["paths"])
+
+    def committed_file(path: str) -> bool:
+        if manifest_paths is not None:
+            return path in manifest_paths
+        return (ROOT / path).is_file()
+
     if WORKFLOW_PATHS.intersection(paths):
         files.update(WORKFLOW_TESTS)
     for path in paths:
         if is_test_file(path) and not path.startswith(
             ("tests/gpu/", "tests/distributed/", "tests/reference/")
         ):
-            if (ROOT / path).is_file():
+            if committed_file(path):
                 files.add(path)
         if path.startswith(("benchmarks/", "tests/benchmark_contract/")):
             files.update(EXECUTION_TESTS)
@@ -179,7 +198,7 @@ def focused_matrix(paths: list[str]) -> dict[str, list[FocusedShard]]:
                     "tests/api_contract",
                 ):
                     candidate = f"{directory}/test_{source.stem}.py"
-                    if (ROOT / candidate).is_file():
+                    if committed_file(candidate):
                         files.add(candidate)
 
     timing = json.loads((ROOT / "contracts/pytest-duration-hints.json").read_text())

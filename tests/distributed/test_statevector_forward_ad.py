@@ -37,6 +37,7 @@ def test_two_rank_gloo_forward_ad_matches_dense(owners: bool, tmp_path: Path) ->
                 "LOCAL_RANK": str(rank),
                 "LOCAL_WORLD_SIZE": "2",
                 "GLOO_SOCKET_IFNAME": "lo0" if sys.platform == "darwin" else "lo",
+                "FQ_STATEVECTOR_FORWARD_TANGENT_ENGINE": "native",
                 "PYTHONPATH": (
                     str(ROOT)
                     if python_path is None

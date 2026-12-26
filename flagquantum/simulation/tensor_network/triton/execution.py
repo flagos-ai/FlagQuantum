@@ -58,18 +58,37 @@ from .tail import select_tail
 from .tree_refine import _binary_masks, _path_cost, refine_binary_path
 from .wavefront import (
     _FUSION_ORDER_LIVE_PEAK_SLACK,
+    _batch_member_groups,
     _build_wavefront_plan,
     _direct_batch_source,
+    _DirectBatchSource,
+    _is_current_stream_capturing,
     _live_peak_elements,
+    _WaveBatch,
     _WavefrontPlan,
+    _WaveFusedNetwork,
     _WaveFusedPair,
     _WaveSingle,
+)
+from .wavefront import (
+    _MAX_BATCH_ADDRESS_TABLES as _MAX_BATCH_ADDRESS_TABLES,
+)
+from .wavefront import (
+    _cached_batch_addresses as _cached_batch_addresses,
 )
 from .wavefront import (
     _gate_pair_configuration as _gate_pair_configuration,
 )
 
 Path = tuple[tuple[int, int], ...]
+
+# FP64 schedule costs use integer weights in units of 1e-12 ms.  The weights
+# come from a relative-error fit to A800 complex128 CUDA-graph timings, with a
+# 2 us floor for each lowered kernel.
+_FP64_SINGLE_TRAFFIC_WORK = 9_562
+_FP64_FUSED_PAIR_COMPUTE_WORK = 1_179
+_FP64_FUSED_NETWORK_COMPUTE_WORK = 731
+_FP64_KERNEL_LAUNCH_WORK = 2_000_000_000
 
 
 def _multiply(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -159,6 +178,8 @@ class Schedule:
     work: SliceWork | None = None
     output_layouts: tuple[_OutputLayout | None, ...] = ()
     wavefront: _WavefrontPlan | None = None
+    step_costs: tuple[int, ...] = ()
+    dtype: torch.dtype | None = None
 
     @property
     def pair_calls(self) -> int:
@@ -260,6 +281,7 @@ class Schedule:
         plan = self.wavefront
         assert plan is not None
         from .gate_pair_kernel import launch_fused_disjoint_pair
+        from .network_kernel import launch_fused_network_f64
         from .wavefront_batch_kernel import (
             launch_batched_narrow_direct_product,
             launch_batched_narrow_product,
@@ -308,6 +330,38 @@ class Schedule:
                     batch_sources.pop(op.gate2, None)
                     values[op.out] = out
                     continue
+                if isinstance(op, _WaveFusedNetwork):
+                    big = values[op.big]
+                    gates = (
+                        values[op.gate0],
+                        values[op.gate1],
+                        values[op.gate2],
+                        values[op.gate3],
+                    )
+                    out = canonical_output_view(
+                        self.layouts[op.fourth_step],
+                        big.dtype,
+                        big.device,
+                    )
+                    launch_fused_network_f64(
+                        big,
+                        gates,
+                        out,
+                        op.plan,
+                        tile=op.tile,
+                        num_warps=op.warps,
+                    )
+                    for node in (
+                        op.big,
+                        op.gate0,
+                        op.gate1,
+                        op.gate2,
+                        op.gate3,
+                    ):
+                        values.pop(node)
+                        batch_sources.pop(node, None)
+                    values[op.out] = out
+                    continue
                 left_direct = _direct_batch_source(
                     plan,
                     values,
@@ -324,85 +378,165 @@ class Schedule:
                     op.right_permutation,
                     op.reduction * op.cols,
                 )
-                left = (
-                    left_direct.tensor
-                    if left_direct is not None
-                    else torch.stack(
-                        [values[node].permute(op.left_permutation) for node in op.left]
-                    ).contiguous()
+                runs: list[
+                    tuple[
+                        tuple[int, ...],
+                        _DirectBatchSource | None,
+                        _DirectBatchSource | None,
+                    ]
+                ] = []
+                member_groups = _batch_member_groups(
+                    batch_sources,
+                    op.left,
+                    op.right,
                 )
-                right = (
-                    right_direct.tensor
-                    if right_direct is not None
-                    else torch.stack(
-                        [
-                            values[node].permute(op.right_permutation)
-                            for node in op.right
-                        ]
-                    ).contiguous()
-                )
-                batch_out = torch.empty(
-                    (len(op.out), op.rows, op.cols),
-                    dtype=left.dtype,
-                    device=left.device,
-                )
-                if left_direct is None and right_direct is None:
-                    launch_batched_narrow_product(
-                        torch.view_as_real(left),
-                        torch.view_as_real(right),
-                        torch.view_as_real(batch_out),
-                        len(op.out),
-                        op.rows,
-                        op.cols,
-                        op.reduction,
+                if left_direct is not None and right_direct is not None:
+                    runs.append(
+                        (
+                            tuple(range(len(op.out))),
+                            left_direct,
+                            right_direct,
+                        )
                     )
+                    if len(member_groups) > 1 and not _is_current_stream_capturing(
+                        left_direct.tensor.device
+                    ):
+                        # Graph capture cannot create new row-index tables.
+                        # Seed the allocation-local tables while the original
+                        # whole-batch address-table path is still available.
+                        for positions in member_groups:
+                            left_nodes = tuple(op.left[index] for index in positions)
+                            right_nodes = tuple(op.right[index] for index in positions)
+                            if all(node in batch_sources for node in left_nodes):
+                                _direct_batch_source(
+                                    plan,
+                                    values,
+                                    batch_sources,
+                                    left_nodes,
+                                    op.left_permutation,
+                                    op.rows * op.reduction,
+                                )
+                            if all(node in batch_sources for node in right_nodes):
+                                _direct_batch_source(
+                                    plan,
+                                    values,
+                                    batch_sources,
+                                    right_nodes,
+                                    op.right_permutation,
+                                    op.reduction * op.cols,
+                                )
                 else:
-                    if left_direct is None:
-                        assert right_direct is not None
-                        left_indices = right_direct.indices
-                        left_batch_stride = 0
-                        left_layout = right_direct.layout
-                    else:
-                        left_indices = left_direct.indices
-                        left_batch_stride = left_direct.batch_stride
-                        left_layout = left_direct.layout
-                    if right_direct is None:
-                        assert left_direct is not None
-                        right_indices = left_direct.indices
-                        right_batch_stride = 0
-                        right_layout = left_direct.layout
-                    else:
-                        right_indices = right_direct.indices
-                        right_batch_stride = right_direct.batch_stride
-                        right_layout = right_direct.layout
-                    launch_batched_narrow_direct_product(
-                        left,
-                        right,
-                        batch_out,
-                        left_indices,
-                        right_indices,
-                        len(op.out),
-                        op.rows,
-                        op.cols,
-                        op.reduction,
-                        left_batch_stride,
-                        right_batch_stride,
-                        left_layout,
-                        right_layout,
-                        left_direct is not None,
-                        right_direct is not None,
+                    for positions in member_groups:
+                        left_nodes = tuple(op.left[index] for index in positions)
+                        right_nodes = tuple(op.right[index] for index in positions)
+                        runs.append(
+                            (
+                                positions,
+                                _direct_batch_source(
+                                    plan,
+                                    values,
+                                    batch_sources,
+                                    left_nodes,
+                                    op.left_permutation,
+                                    op.rows * op.reduction,
+                                ),
+                                _direct_batch_source(
+                                    plan,
+                                    values,
+                                    batch_sources,
+                                    right_nodes,
+                                    op.right_permutation,
+                                    op.reduction * op.cols,
+                                ),
+                            )
+                        )
+                for positions, left_direct, right_direct in runs:
+                    left = (
+                        left_direct.tensor
+                        if left_direct is not None
+                        else torch.stack(
+                            [
+                                values[op.left[index]].permute(op.left_permutation)
+                                for index in positions
+                            ]
+                        ).contiguous()
                     )
-                del left, right, left_direct, right_direct
+                    right = (
+                        right_direct.tensor
+                        if right_direct is not None
+                        else torch.stack(
+                            [
+                                values[op.right[index]].permute(op.right_permutation)
+                                for index in positions
+                            ]
+                        ).contiguous()
+                    )
+                    batch_out = torch.empty(
+                        (len(positions), op.rows, op.cols),
+                        dtype=left.dtype,
+                        device=left.device,
+                    )
+                    if left_direct is None and right_direct is None:
+                        launch_batched_narrow_product(
+                            torch.view_as_real(left),
+                            torch.view_as_real(right),
+                            torch.view_as_real(batch_out),
+                            len(positions),
+                            op.rows,
+                            op.cols,
+                            op.reduction,
+                        )
+                    else:
+                        if left_direct is None:
+                            assert right_direct is not None
+                            left_indices = right_direct.indices
+                            left_batch_stride = 0
+                            left_layout = right_direct.layout
+                        else:
+                            left_indices = left_direct.indices
+                            left_batch_stride = left_direct.batch_stride
+                            left_layout = left_direct.layout
+                        if right_direct is None:
+                            assert left_direct is not None
+                            right_indices = left_direct.indices
+                            right_batch_stride = 0
+                            right_layout = left_direct.layout
+                        else:
+                            right_indices = right_direct.indices
+                            right_batch_stride = right_direct.batch_stride
+                            right_layout = right_direct.layout
+                        launch_batched_narrow_direct_product(
+                            left,
+                            right,
+                            batch_out,
+                            left_indices,
+                            right_indices,
+                            len(positions),
+                            op.rows,
+                            op.cols,
+                            op.reduction,
+                            left_batch_stride,
+                            right_batch_stride,
+                            left_layout,
+                            right_layout,
+                            left_direct is not None,
+                            right_direct is not None,
+                            left_direct is not None and left_direct.address_table,
+                            right_direct is not None and right_direct.address_table,
+                        )
+                    for local_index, position in enumerate(positions):
+                        node = op.out[position]
+                        values[node] = (
+                            batch_out[local_index].reshape(op.shape).permute(op.order)
+                        )
+                        batch_sources[node] = (batch_out, local_index)
+                    del left, right, batch_out, left_direct, right_direct
                 for node in op.left:
                     values.pop(node)
                     batch_sources.pop(node, None)
                 for node in op.right:
                     values.pop(node)
                     batch_sources.pop(node, None)
-                for index, node in enumerate(op.out):
-                    values[node] = batch_out[index].reshape(op.shape).permute(op.order)
-                    batch_sources[node] = (batch_out, index)
-                del batch_out
         final = len(operands) + len(self.path) - 1
         return values[final].permute(self.order)
 
@@ -765,6 +899,8 @@ def _lower_path(
         work,
         output_layouts,
         wavefront,
+        tuple(step.estimated_cost for step in steps),
+        plan.nodes[0].tensor.dtype,
     )
 
 
@@ -841,21 +977,147 @@ def _fusion_schedule_gain(schedule: Schedule) -> int:
     wavefront = schedule.wavefront
     if wavefront is None:
         return 0
-    return sum(
-        fusion_configuration_gain(operation.group, operation.packed_n2)
-        for stage in wavefront.stages
-        for operation in stage
-        if isinstance(operation, _WaveFusedPair)
+    gain = 0
+    for stage in wavefront.stages:
+        for operation in stage:
+            if isinstance(operation, _WaveFusedPair):
+                gain += fusion_configuration_gain(
+                    operation.group,
+                    operation.packed_n2,
+                )
+            elif isinstance(operation, _WaveFusedNetwork):
+                gain += operation.gain
+    return gain
+
+
+def _generic_contraction_traffic(layout: _CanonicalBMMLayout) -> int:
+    """Return complex elements read and written by a generic contraction."""
+    batch, rows, cols = layout[2]
+    reduction = prod(layout[5][2])
+    return batch * (rows * reduction + reduction * cols + rows * cols)
+
+
+def _generic_contraction_work(layout: _CanonicalBMMLayout) -> int:
+    """Estimate the calibrated cost of one un-fused FP64 contraction."""
+    return (
+        _FP64_SINGLE_TRAFFIC_WORK * _generic_contraction_traffic(layout)
+        + _FP64_KERNEL_LAUNCH_WORK
     )
 
 
-def _fusion_schedule_key(schedule: Schedule) -> tuple[int, int, int, int, int]:
-    """Rank exact schedules by measured fusion gain, then lower overhead."""
+def _estimated_schedule_work(schedule: Schedule) -> int:
+    """Estimate relative kernel time from exact schedule-lowering metadata."""
+    if not schedule.step_costs or schedule.cuts:
+        return schedule.estimated_cost
+
+    wavefront = schedule.wavefront
+    if wavefront is None:
+        return sum(_generic_contraction_work(layout) for layout in schedule.layouts)
+
+    work = 0
+    for stage in wavefront.stages:
+        for operation in stage:
+            if isinstance(operation, _WaveSingle):
+                layout = schedule.layouts[operation.step]
+                work += _generic_contraction_work(layout)
+                continue
+            if isinstance(operation, _WaveBatch):
+                layout = schedule.layouts[operation.steps[0]]
+                traffic = len(operation.steps) * (_generic_contraction_traffic(layout))
+                work += _FP64_SINGLE_TRAFFIC_WORK * traffic + _FP64_KERNEL_LAUNCH_WORK
+                continue
+            if isinstance(operation, _WaveFusedPair):
+                cost = (
+                    schedule.step_costs[operation.first_step]
+                    + schedule.step_costs[operation.second_step]
+                )
+                work += (
+                    _FP64_FUSED_PAIR_COMPUTE_WORK * (2 * cost)
+                    + _FP64_KERNEL_LAUNCH_WORK
+                )
+                continue
+            if isinstance(operation, _WaveFusedNetwork):
+                cost = sum(
+                    schedule.step_costs[step]
+                    for step in (
+                        operation.first_step,
+                        operation.second_step,
+                        operation.third_step,
+                        operation.fourth_step,
+                    )
+                )
+                work += (
+                    _FP64_FUSED_NETWORK_COMPUTE_WORK * (2 * cost)
+                    + _FP64_KERNEL_LAUNCH_WORK
+                )
+                continue
+            raise TypeError(f"unexpected wavefront operation {operation!r}")
+    return work
+
+
+def _path_selection_schedule_work(schedule: Schedule) -> int:
+    """Keep path selection on the reference FP64 fusion model.
+
+    Cross-step networks are an execution-only refinement of two eligible
+    fused pairs.  Pricing them as a single network made the planner substitute
+    different contraction trees that were slower end to end.  Charging each
+    cross-step network as its two reference fused pairs keeps candidate-tree
+    selection stable while the selected path still uses the faster network.
+    """
+
+    work = _estimated_schedule_work(schedule)
+    wavefront = schedule.wavefront
+    if (
+        schedule.dtype != torch.complex128
+        or wavefront is None
+        or not schedule.step_costs
+        or schedule.cuts
+    ):
+        return work
+    for stage in wavefront.stages:
+        for operation in stage:
+            if (
+                not isinstance(operation, _WaveFusedNetwork)
+                or operation.third_step == operation.second_step + 1
+            ):
+                continue
+            cost = sum(
+                schedule.step_costs[step]
+                for step in (
+                    operation.first_step,
+                    operation.second_step,
+                    operation.third_step,
+                    operation.fourth_step,
+                )
+            )
+            work += (
+                _FP64_FUSED_PAIR_COMPUTE_WORK - _FP64_FUSED_NETWORK_COMPUTE_WORK
+            ) * (2 * cost) + _FP64_KERNEL_LAUNCH_WORK
+    return work
+
+
+def _fusion_schedule_key(
+    schedule: Schedule,
+) -> tuple[int, ...]:
+    """Rank exact schedules, using calibrated costs for FP64 only."""
     wavefront = schedule.wavefront
     fused = 0 if wavefront is None else wavefront.fused_pairs
+    fused_networks = 0 if wavefront is None else wavefront.fused_networks
     batched = 0 if wavefront is None else wavefront.batched_ops
     live = _live_peak_elements(schedule.path, schedule.layouts, schedule.shapes)
+    if schedule.dtype == torch.complex128:
+        return (
+            -_path_selection_schedule_work(schedule),
+            _fusion_schedule_gain(schedule),
+            fused,
+            batched,
+            -live,
+            -schedule.estimated_cost,
+        )
+    saved_launches = fused + fused_networks
     return (
+        saved_launches,
+        fused_networks,
         _fusion_schedule_gain(schedule),
         fused,
         batched,
