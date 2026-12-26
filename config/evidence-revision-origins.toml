@@ -1295,6 +1295,24 @@ origin = "unreferenced_object"
 value = "1a892503bc99ad54a23288232cfd89a0df9066a0"
 origin = "unreferenced_object"
 
+# Verified on 2026-12-26: the repository commit API serves both producer
+# revisions by full name, while neither is reachable from a branch or tag after
+# their pull requests (#1584 and #1585) were squash merged. The recorded A800
+# validation reports remain unchanged.
+[[artifact]]
+path = "artifacts/validation/statevector_complete_forward_replay_a800_20261226/"
+
+[[artifact.revision]]
+value = "9dbba4a1620d8409a1056714ffc4ef566f0e8741"
+origin = "unreferenced_object"
+
+[[artifact]]
+path = "artifacts/validation/statevector_tf32x3_main78_a800_20261226/"
+
+[[artifact.revision]]
+value = "be576e411957193340ceb3e4edd43ffc38f07e28"
+origin = "unreferenced_object"
+
 [[artifact]]
 path = "artifacts/validation/mps_forward_strong_scaling_a800_1a892503_20261225/"
 
