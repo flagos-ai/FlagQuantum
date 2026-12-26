@@ -230,6 +230,7 @@ def _instruction_has_constant_operands(instruction: Instruction) -> bool:
 
 
 def _statevector_step_has_constant_operands(step: object) -> bool:
+    instructions: Sequence[Instruction]
     if isinstance(step, _StatevectorGateStep):
         instructions = (step.instruction,)
     elif isinstance(step, _StatevectorRXRZLoopStep):
