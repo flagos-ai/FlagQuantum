@@ -506,27 +506,35 @@ def _owner_and_local(
     return global_indices // local_count, global_indices.remainder(local_count)
 
 
+def _unwrapped_functorch_tensor(value: torch.Tensor) -> torch.Tensor:
+    """Return the concrete tensor behind a possible functorch wrapper."""
+
+    functorch = getattr(torch._C, "_functorch", None)
+    is_wrapped = getattr(functorch, "is_functorch_wrapped_tensor", None)
+    get_unwrapped = getattr(functorch, "get_unwrapped", None)
+    current = value
+    if not callable(is_wrapped) or not callable(get_unwrapped):
+        return current
+    while is_wrapped(current):
+        previous = current
+        current = get_unwrapped(current)
+        if not isinstance(current, torch.Tensor) or current is previous:
+            raise RuntimeError(
+                "functorch wrapper did not unwrap to a tensor while "
+                "accounting for exchange scratch"
+            )
+    return current
+
+
 def _independent_tensor_bytes(tensor: torch.Tensor, owner: torch.Tensor) -> int:
     """Return tensor bytes only when it does not alias the owner's storage."""
 
-    def storage_pointer(value: torch.Tensor) -> int:
-        functorch = getattr(torch._C, "_functorch", None)
-        is_wrapped = getattr(functorch, "is_functorch_wrapped_tensor", None)
-        get_unwrapped = getattr(functorch, "get_unwrapped", None)
-        current = value
-        if not callable(is_wrapped) or not callable(get_unwrapped):
-            return current.untyped_storage().data_ptr()
-        while is_wrapped(current):
-            previous = current
-            current = get_unwrapped(current)
-            if not isinstance(current, torch.Tensor) or current is previous:
-                raise RuntimeError(
-                    "functorch wrapper did not unwrap to a tensor while "
-                    "accounting for exchange scratch"
-                )
-        return current.untyped_storage().data_ptr()
-
-    if storage_pointer(tensor) == storage_pointer(owner):
+    unwrapped_tensor = _unwrapped_functorch_tensor(tensor)
+    unwrapped_owner = _unwrapped_functorch_tensor(owner)
+    if (
+        unwrapped_tensor.untyped_storage().data_ptr()
+        == unwrapped_owner.untyped_storage().data_ptr()
+    ):
         return 0
     return int(tensor.numel() * tensor.element_size())
 
@@ -553,7 +561,10 @@ def _seeded_output(
 
     if output is None:
         return amplitudes.clone()
-    if output.data_ptr() != amplitudes.data_ptr():
+    if (
+        _unwrapped_functorch_tensor(output).data_ptr()
+        != _unwrapped_functorch_tensor(amplitudes).data_ptr()
+    ):
         output.copy_(amplitudes)
     return output
 

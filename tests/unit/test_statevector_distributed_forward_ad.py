@@ -10,12 +10,39 @@ from flagquantum.core import CircuitIR, Instruction
 from flagquantum.runtime.executors.statevector import (
     execute_torch_distributed_statevector_reverse,
 )
-from flagquantum.runtime.executors.statevector import reverse_adjoint
+from flagquantum.runtime.executors.statevector import forward_tangent, reverse_adjoint
+from flagquantum.runtime.executors.statevector.forward import _seeded_output
 from flagquantum.runtime.executors.statevector.forward_tangent import (
     _lifted_parameter_circuit,
 )
 
 pytestmark = pytest.mark.unit
+
+
+def test_seeded_output_accepts_functorch_wrapped_tensors() -> None:
+    source = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64)
+    destination = torch.empty_like(source)
+
+    observed, observed_tangent = torch.func.jvp(
+        _seeded_output,
+        (source, destination),
+        (torch.ones_like(source), torch.zeros_like(destination)),
+    )
+
+    torch.testing.assert_close(observed, source)
+    torch.testing.assert_close(observed_tangent, torch.ones_like(source))
+    torch.testing.assert_close(destination, source)
+
+
+def test_seeded_output_distinguishes_overlapping_storage_views() -> None:
+    storage = torch.arange(6, dtype=torch.float64)
+    source = storage[:3]
+    destination = storage[3:]
+
+    output = _seeded_output(source, destination)
+
+    assert output is destination
+    torch.testing.assert_close(destination, source)
 
 
 @pytest.mark.parametrize(
@@ -302,6 +329,50 @@ def test_native_forward_tangent_does_not_compute_adjoint_factors(
 
     _, jvp = torch.func.jvp(expectation, (parameters,), (tangent,))
     assert torch.isfinite(jvp)
+
+
+def test_native_forward_tangent_lowers_functorch_jvp_dispatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FQ_STATEVECTOR_FORWARD_TANGENT_ENGINE", "native")
+    calls = 0
+
+    def observed_native(
+        _ir: object,
+        _slots: object,
+        parameters: tuple[torch.Tensor, ...],
+        tangents: tuple[torch.Tensor | None, ...],
+        **_kwargs: object,
+    ) -> torch.Tensor:
+        nonlocal calls
+        calls += 1
+        assert not torch._C._are_functorch_transforms_active()
+        assert not torch._C._functorch.is_functorch_wrapped_tensor(
+            parameters[0]
+        )
+        assert parameters[0].data_ptr() != 0
+        assert tangents[0] is not None
+        assert not torch._C._functorch.is_functorch_wrapped_tensor(tangents[0])
+        return 2.0 * tangents[0]
+
+    monkeypatch.setattr(
+        forward_tangent,
+        "_execute_torch_distributed_statevector_forward_tangent",
+        observed_native,
+    )
+    parameters = torch.tensor((0.37, -0.61), dtype=torch.float64)
+    tangent = torch.tensor((0.83, -0.29), dtype=torch.float64)
+
+    def expectation(values: torch.Tensor) -> torch.Tensor:
+        return execute_torch_distributed_statevector_reverse(
+            fq.Circuit(2, dtype=torch.complex128).ry(0, values[0]),
+            observable_qubit=0,
+        ).value
+
+    _, actual = torch.func.jvp(expectation, (parameters,), (tangent,))
+
+    assert calls == 1
+    torch.testing.assert_close(actual, 2.0 * tangent[0])
 
 
 def test_adjoint_fallback_matches_native_forward_tangent(

@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
 
@@ -36,9 +37,42 @@ from flagquantum.runtime.distributed.scope_state import (
 )
 from flagquantum.simulation.statevector.operations import _instruction_matrix
 
+from .forward import _unwrapped_functorch_tensor
 from .forward_executor import execute_torch_distributed_statevector
 from .reverse_adjoint import _local_expectation_z_hamiltonian_and_weights
 from .reverse_support import _bind_parameters
+
+
+@contextmanager
+def _plain_forward_tangent_dispatch() -> Iterator[None]:
+    """Run the native engine below a first-order functorch JVP transform.
+
+    ``autograd.Function.jvp`` executes with the JVP interpreter active, so
+    ordinary tensor allocation produces wrapper tensors without storage.
+    Triton launchers require real storages. Lowering the sole JVP interpreter
+    computes the already-linear tangent as an ordinary eager execution; the
+    custom Function wrapper restores the transform on return.
+    """
+
+    if not torch._C._are_functorch_transforms_active():
+        yield
+        return
+
+    from torch._functorch.pyfunctorch import retrieve_current_functorch_interpreter
+
+    interpreter = retrieve_current_functorch_interpreter()
+    if getattr(interpreter.key(), "name", "") != "Jvp":
+        raise NotImplementedError(
+            "native statevector forward AD supports torch.func.jvp as its "
+            "single active transform"
+        )
+    with interpreter.lower():
+        if torch._C._are_functorch_transforms_active():
+            raise NotImplementedError(
+                "native statevector forward AD does not support nested "
+                "functorch transforms"
+            )
+        yield
 
 
 def _native_distributed_forward_tangent_enabled() -> bool:
@@ -361,6 +395,41 @@ def execute_torch_distributed_statevector_forward_tangent(
     process_group: Any | None,
 ) -> torch.Tensor:
     """Return the exact first-order JVP of a sharded Z/ZZ expectation."""
+
+    with _plain_forward_tangent_dispatch():
+        parameters = tuple(
+            _unwrapped_functorch_tensor(parameter) for parameter in parameters
+        )
+        tangents = tuple(
+            None
+            if tangent is None
+            else _unwrapped_functorch_tensor(tangent)
+            for tangent in tangents
+        )
+        return _execute_torch_distributed_statevector_forward_tangent(
+            ir,
+            slots,
+            parameters,
+            tangents,
+            observable_terms=observable_terms,
+            device=device,
+            state_dtype=state_dtype,
+            process_group=process_group,
+        )
+
+
+def _execute_torch_distributed_statevector_forward_tangent(
+    ir: CircuitIR,
+    slots: Sequence[tuple[int, str, int]],
+    parameters: Sequence[torch.Tensor],
+    tangents: Sequence[torch.Tensor | None],
+    *,
+    observable_terms: Sequence[tuple[float, Sequence[int]]],
+    device: torch.device,
+    state_dtype: torch.dtype,
+    process_group: Any | None,
+) -> torch.Tensor:
+    """Run the native forward tangent after leaving functorch dispatch."""
 
     real_dtype = (
         torch.float64 if state_dtype == torch.complex128 else torch.float32
