@@ -18,7 +18,7 @@ _A800_FP64_TILE_BY_RANK = {
 
 @dataclass(frozen=True)
 class NetworkGatePlan:
-    """One 4x4 gate expressed over four active binary state wires."""
+    """One 4x4 gate expressed over four active binary state axes."""
 
     input_slots: tuple[int, int]
     gate_c: tuple[tuple[int, int], ...]
@@ -86,7 +86,7 @@ def build_fused_network_plan(
 
     The producer contributes its two atomic gates.  The consumer's two gates
     may read either producer outputs or producer pass-through axes.  All four
-    are expressed over one active-wire state whose slots are preserved through
+    are expressed over one active state whose slots are preserved through
     the complete four-gate sequence.
     """
 
@@ -110,8 +110,8 @@ def build_fused_network_plan(
     q_out_d = consumer.output_n2
     q_oo = consumer.output_outer
 
-    # Input-wire identities use their physical input stride. Intermediate and
-    # output wire identities remain distinct even when a stride is reused in a
+    # Input-axis identities use their physical input stride. Intermediate and
+    # output-axis identities remain distinct even when a stride is reused in a
     # different coordinate system.
     active: list[tuple[str, int]] = []
     initial_physical: list[int] = []
