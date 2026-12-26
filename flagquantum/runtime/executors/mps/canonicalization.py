@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
 import torch.distributed as dist
 
+from ....simulation.mps.canonical_chain import (
+    chain_enabled,
+    try_canonical_chain,
+)
 from ....simulation.mps.canonicalization import (
     absorb_left_canonical_transfer,
     absorb_right_canonical_transfer,
@@ -47,12 +52,15 @@ def _left_step(
     wire: int,
     *,
     transport: MPSTensorTransport,
+    ready: tuple[torch.Tensor, torch.Tensor] | None = None,
 ) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire), _owner(state, wire + 1)
     messages = communicated = temporary = 0
     if state.rank == left_owner:
         tensor = state.local_tensors[wire]
-        canonical, transfer = factor_left_canonical_site(tensor)
+        canonical, transfer = (
+            factor_left_canonical_site(tensor) if ready is None else ready
+        )
         state.local_tensors[wire] = canonical
         temporary = tensor_nbytes(canonical) + tensor_nbytes(transfer)
         if left_owner == right_owner:
@@ -80,12 +88,17 @@ def _right_step(
     wire: int,
     *,
     transport: MPSTensorTransport,
+    ready: tuple[torch.Tensor, torch.Tensor] | None = None,
 ) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire - 1), _owner(state, wire)
     messages = communicated = temporary = 0
     if state.rank == right_owner:
         tensor = state.local_tensors[wire]
-        transfer, canonical = factor_right_canonical_site(tensor)
+        transfer, canonical = (
+            factor_right_canonical_site(tensor)
+            if ready is None
+            else (ready[1], ready[0])
+        )
         state.local_tensors[wire] = canonical
         temporary = tensor_nbytes(canonical) + tensor_nbytes(transfer)
         if left_owner == right_owner:
@@ -108,6 +121,51 @@ def _right_step(
     return messages, communicated, temporary
 
 
+def _local_steps(
+    state: RankOwnedMPSState,
+    qubits: range,
+    *,
+    right: bool,
+    grouped: bool,
+) -> Iterator[tuple[int, tuple[torch.Tensor, torch.Tensor] | None, int]]:
+    """Yield sweep steps, replacing supported local runs with one chain."""
+
+    if not grouped:
+        for wire in qubits:
+            yield wire, None, 0
+        return
+    local = state.local_tensors
+    offset = 0
+    selected = tuple(qubits)
+    while offset < len(selected):
+        first = selected[offset]
+        if first not in local:
+            yield first, None, 0
+            offset += 1
+            continue
+        run = []
+        for wire in selected[offset : offset + 8]:
+            tensor = local.get(wire)
+            if tensor is None or tensor.shape != (1, 64, 2, 64):
+                break
+            run.append(wire)
+        result = (
+            try_canonical_chain([local[wire] for wire in run], right=right)
+            if len(run) >= 2
+            else None
+        )
+        if result is None:
+            for wire in run or [first]:
+                yield wire, None, 0
+            offset += max(1, len(run))
+            continue
+        for wire, site in zip(run[:-1], result.sites[:-1], strict=True):
+            local[wire] = site
+        extra = result.working_bytes
+        yield run[-1], (result.sites[-1], result.transfer), extra
+        offset += len(run)
+
+
 def _local_mixed_residual(state: RankOwnedMPSState, center: int) -> float:
     residual = local_mixed_canonical_residual(state.local_tensors, center)
     dist.all_reduce(residual, op=dist.ReduceOp.MAX, group=state.process_group)
@@ -126,16 +184,37 @@ def canonicalize_rank_owned_mps(
     if not 0 <= target < state.n_qubits:
         raise ValueError(f"canonical center must be in [0, {state.n_qubits - 1}]")
     local_messages = local_bytes = local_temporary = 0
-    for wire in range(state.n_qubits - 1):
-        messages, byte_count, temporary = _left_step(state, wire, transport=transport)
+    grouped = chain_enabled(_reference(state))
+    for wire, ready, extra in _local_steps(
+        state,
+        range(state.n_qubits - 1),
+        right=False,
+        grouped=grouped,
+    ):
+        messages, byte_count, temporary = _left_step(
+            state,
+            wire,
+            transport=transport,
+            ready=ready,
+        )
         local_messages += messages
         local_bytes += byte_count
-        local_temporary = max(local_temporary, temporary)
-    for wire in range(state.n_qubits - 1, target, -1):
-        messages, byte_count, temporary = _right_step(state, wire, transport=transport)
+        local_temporary = max(local_temporary, temporary + extra)
+    for wire, ready, extra in _local_steps(
+        state,
+        range(state.n_qubits - 1, target, -1),
+        right=True,
+        grouped=grouped,
+    ):
+        messages, byte_count, temporary = _right_step(
+            state,
+            wire,
+            transport=transport,
+            ready=ready,
+        )
         local_messages += messages
         local_bytes += byte_count
-        local_temporary = max(local_temporary, temporary)
+        local_temporary = max(local_temporary, temporary + extra)
 
     # Account for the metrics all-gather, norm broadcast and residual all-reduce.
     local_messages += 3

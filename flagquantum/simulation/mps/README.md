@@ -28,6 +28,8 @@ evidence.
 - Start in `dense_island.py` for experimental dense-island MPS numerics.
 - Start in `canonicalization.py` for canonical-site factorization, transfer
   absorption, residuals, and center norms.
+- Start in `canonical_chain.py` for checked batched prefix-Cholesky sweeps
+  over consecutive equal-width sites.
 - Start in `low_rank.py` for fixed-rank factorization primitives.
 - Start in `observables.py` for local observable and MPO environment scans.
 - Start in `reverse.py` for reverse factorization, projection, and local VJP
@@ -69,6 +71,35 @@ their original factors. The split raises an error for nonfinite inputs
 on the retry path or if the replacement factors are nonfinite after
 conversion back to complex64. A finite result alone does not certify
 orthogonality or reconstruction accuracy.
+
+## CUDA batched QR failure recovery
+
+Set `FQ_TRITON_MPS_QR_RECOVERY=1` to authorize the cataloged Triton reduced QR
+kernel only after a native batched CUDA complex64 QR returns nonfinite factors.
+It does not enable the direct Triton QR route, change its truncation window,
+or run on successful native batches. A finite Triton result keeps the reduced
+QR width and complex64 storage. A rejected or nonfinite Triton result continues
+to the existing complex128 retry. Graphs under capture, gradients, other
+dtypes, and single-matrix native paths retain their original behavior.
+
+## Checked local canonical chains
+
+A canonicalization sweep in `runtime/executors/mps/canonicalization.py` can
+group 2–8 consecutive local `complex64` sites of shape `[1, 64, 2, 64]` into
+one batched prefix-Cholesky factorization. The batch lives in
+`simulation/mps/canonical_chain.py`. With `FQ_MPS_AUTO=1` on an A800, the
+grouped route is selected automatically when gradients are disabled, inference
+mode is off, and no CUDA graph is capturing. Set `FQ_MPS_CHAIN_QR=1` or
+`FQ_MPS_CHAIN_QR=0` to force the grouped or per-site route explicitly.
+
+Each local run after an incoming rank boundary transfer is factored in
+`complex128`, then stored back in `complex64`. Before any input is replaced,
+the batch checks Cholesky status, input and output finiteness, an isometry
+defect below `1e-9`, and the complex64 rounding reconstruction error. A failed
+check returns control to the existing per-site QR steps without modifying the
+state. The final site of every run still uses the existing step and transfer
+path, so cross-rank message counts, communicated bytes, and canonicalization
+accounting stay unchanged.
 
 ## Planning depends on the numerical state
 
@@ -233,6 +264,29 @@ reduction relative to the same suffix on the ordinary path. Their sum equals
 the ordinary suffix swap count, so route evidence cannot hide restoration.
 Run `tests/unit/test_mps_exact_routing.py` for the dense-reference parity,
 restoration, policy, and fail-closed guards.
+
+## Projected Gram-eigh factorization
+
+For eligible CUDA forwards, `gram_eigh` forms the Gram matrix, computes its
+eigenbasis, and projects the original matrix onto the retained left subspace.
+The resulting factorization satisfies `left @ right = left @ left^H @ A`.
+It avoids the full SVD while preserving the requested bond rank and cutoff.
+
+Set `FQ_MPS_SVD_DRIVER` to `gram_eigh`, `gram_eigh_fp64`, or `auto` to
+select the route explicitly. With `FQ_MPS_AUTO=1` on an A800, the local
+`run_mps` entry point and distributed forward executor default to `auto`.
+`auto` selects fixed FP64 Gram-eigh only for eligible CUDA matrices with a
+minor dimension from 64 through 1024 and a bounded Gram element count. Other
+shapes remain on `gesvd`. An explicit driver always overrides this policy.
+The route also supplies the balanced split under `FQ_MPS_BALANCED_SVD=1`.
+
+The FP32 `gram_eigh` route retries the same Gram eigendecomposition in FP64
+when `torch.linalg.eigh` raises a convergence error or returns non-finite
+factors. FP64 still rejects non-finite factors. A failed Gram solve falls
+back to `gesvd`, and
+`mps_gram_eigh_stats` and `mps_svd_fallback_stats` record retries, selected
+precision, and fallbacks. Gradients, inference mode, graph capture, and
+ineligible shapes keep their existing paths.
 
 ### Double-precision SVD streams
 

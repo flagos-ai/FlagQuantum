@@ -80,10 +80,25 @@ def apply_mps_one_site_bucket(
     if all(instruction.name == "ry" for instruction in instructions):
         packed = torch.stack(tuple(tensors))
         return tuple(apply_ry_bucket(packed, matrices, compiled=compile_ry).unbind(0))
-    return tuple(
-        apply_one_mps_tensor(tensor, matrix)
-        for tensor, matrix in zip(tensors, matrices.unbind(0), strict=True)
-    )
+    first = tensors[0]
+    if not all(
+        tensor.shape == first.shape
+        and tensor.dtype == first.dtype
+        and tensor.device == first.device
+        for tensor in tensors[1:]
+    ):
+        # Preserve the helper's original per-site contract for callers that do
+        # not pre-group tensors by shape, dtype, and device.
+        return tuple(
+            apply_one_mps_tensor(tensor, matrix)
+            for tensor, matrix in zip(tensors, matrices.unbind(0), strict=True)
+        )
+    packed = torch.stack(tuple(tensors))
+    matrices = matrices.to(device=packed.device, dtype=packed.dtype)
+    # Each site tensor is [batch, left, physical, right]. Insert a singleton
+    # before the physical matrix and broadcast over the left bond so one
+    # matmul contracts every equal-shape site in the bucket.
+    return tuple(torch.matmul(matrices.unsqueeze(2), packed).unbind(0))
 
 
 def contract_mps_two_site_bucket(

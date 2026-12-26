@@ -14,6 +14,7 @@ from flagquantum.compute.local import get_platform_runtime
 from ....simulation.mps.factorization import (
     mps_qr_forward as _simulation_mps_qr_forward,
 )
+from ....simulation.mps.models import MPS_SVD_DRIVERS
 from .records import MPSReverseContractError
 
 
@@ -82,7 +83,7 @@ class FactorizationWorkspacePolicy:
             <= 0
         ):
             raise ValueError("factorization chunk and bond limits must be positive")
-        if self.svd_driver not in {None, "gesvd", "gesvdj", "gesvda"}:
+        if self.svd_driver not in MPS_SVD_DRIVERS:
             raise ValueError("unsupported CUDA SVD driver")
 
 

@@ -21,13 +21,17 @@ from .complex_bmm_guarded import (
 )
 from .complex_bmm_outer_layout import (
     _interleaved_layout_product,
+    _interleaved_layout_product_pair_fma,
     _interleaved_product,
     _layout_offset,
     _narrow_layout_product,
-    _narrow_outer_layout_product,
-    _narrow_outer_layout_tiled_product,
-    _outer_layout_tile_plan,
     _tall_narrow_layout_product,
+)
+from .complex_bmm_outer_layout import (
+    _outer_layout_tile_plan as _outer_layout_tile_plan,
+)
+from .complex_bmm_outer_layout import (
+    tn_matmul_outer_layout as tn_matmul_outer_layout,
 )
 from .complex_bmm_strassen import (
     _strassen_complex64_enabled,
@@ -62,7 +66,7 @@ from .complex_bmm_tiles import (
 )
 
 if TYPE_CHECKING:
-    from .._jit import jit
+    from .._jit import Kernel, jit
 else:
     from triton import jit
 
@@ -939,6 +943,22 @@ def tn_matmul(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     )
 
 
+def _interleaved_layout_product_for_dispatch(
+    dtype: torch.dtype,
+    tile_m: int,
+    tile_n: int,
+    reduction: int,
+) -> Kernel:
+    """Select the measured direct-layout product for an exact dispatch tile."""
+    if dtype == torch.complex64:
+        if tile_m == 8 and tile_n == 32 and reduction == 8:
+            return _interleaved_layout_product_pair_fma
+        return _interleaved_layout_product
+    if dtype == torch.complex128:
+        return _interleaved_layout_product
+    raise ValueError(f"unsupported interleaved layout dtype: {dtype}")
+
+
 def tn_matmul_layout(
     left: torch.Tensor,
     right: torch.Tensor,
@@ -1069,7 +1089,10 @@ def tn_matmul_layout(
     wide = _wide_complex128_tile(rows, columns, reduction, left.dtype)
     if layout_tile is not None:
         tile_m, tile_n, num_warps = layout_tile
-        _interleaved_layout_product[(rows * columns // (tile_m * tile_n),)](
+        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
+            left.dtype, tile_m, tile_n, reduction
+        )
+        interleaved_layout_product[(rows * columns // (tile_m * tile_n),)](
             torch.view_as_real(left),
             torch.view_as_real(right),
             torch.view_as_real(out),
@@ -1086,7 +1109,10 @@ def tn_matmul_layout(
         )
     elif wide is not None:
         wide_tm, wide_tn, num_warps, num_stages = wide
-        _interleaved_layout_product[(rows * columns // (wide_tm * wide_tn),)](
+        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
+            left.dtype, wide_tm, wide_tn, reduction
+        )
+        interleaved_layout_product[(rows * columns // (wide_tm * wide_tn),)](
             torch.view_as_real(left),
             torch.view_as_real(right),
             torch.view_as_real(out),
@@ -1108,7 +1134,10 @@ def tn_matmul_layout(
             tm, tn, strip_warps = strip_tile
         else:
             strip_warps = 2 if tm * tn >= 1024 else 1
-        _interleaved_layout_product[(rows * columns // (tm * tn),)](
+        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
+            left.dtype, tm, tn, reduction
+        )
+        interleaved_layout_product[(rows * columns // (tm * tn),)](
             torch.view_as_real(left),
             torch.view_as_real(right),
             torch.view_as_real(out),
@@ -1124,79 +1153,6 @@ def tn_matmul_layout(
             num_warps=strip_warps,
         )
     return out.reshape(output_shape).permute(output_order)
-
-
-def tn_matmul_outer_layout(
-    left: torch.Tensor,
-    right: torch.Tensor,
-    *,
-    shape: tuple[int, ...],
-    strides: tuple[int, ...],
-    order: tuple[int, ...],
-    packed_layout: tuple[int, ...],
-) -> torch.Tensor | None:
-    """Contract an outer product into a preselected physical layout."""
-    if (
-        left.dtype not in (torch.complex64, torch.complex128)
-        or left.dtype != right.dtype
-        or not left.is_cuda
-        or not right.is_cuda
-        or left.device != right.device
-        or len(shape) != len(strides)
-    ):
-        return None
-    batch, rows, reduction = left.shape
-    right_batch, right_reduction, cols = right.shape
-    if (
-        batch != 1
-        or right_batch != 1
-        or reduction != 1
-        or right_reduction != 1
-        or rows * cols != prod(shape)
-    ):
-        return None
-    storage = torch.empty(rows * cols, dtype=left.dtype, device=left.device)
-    out = torch.as_strided(storage, shape, strides).permute(order)
-    tile_plan = (
-        _outer_layout_tile_plan(packed_layout, rows * cols, cols)
-        if rows * cols >= 2**20
-        else None
-    )
-    if tile_plan is None:
-        _narrow_outer_layout_product[(triton.cdiv(rows * cols, 256),)](
-            torch.view_as_real(left),
-            torch.view_as_real(right),
-            torch.view_as_real(storage),
-            cols,
-            left.stride(1),
-            right.stride(2),
-            rows * cols,
-            packed_layout,
-            256,
-            num_warps=8,
-            num_stages=1,
-        )
-    else:
-        tile_outputs = tile_plan.tile_rows * tile_plan.tile_cols
-        _narrow_outer_layout_tiled_product[(rows * cols // tile_outputs,)](
-            torch.view_as_real(left),
-            torch.view_as_real(right),
-            torch.view_as_real(storage),
-            cols,
-            left.stride(1),
-            right.stride(2),
-            rows * cols,
-            tile_plan.inverse_layout,
-            tile_plan.row_logical_layout,
-            tile_plan.col_logical_layout,
-            tile_plan.row_physical_layout,
-            tile_plan.col_physical_layout,
-            tile_plan.tile_rows,
-            tile_plan.tile_cols,
-            num_warps=8,
-            num_stages=1,
-        )
-    return out
 
 
 def matmul_layout(

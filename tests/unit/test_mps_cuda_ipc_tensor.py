@@ -322,6 +322,16 @@ def test_tensor_roundtrip_preserves_dtype_shape_and_bits(
         )
 
 
+def test_pipelined_boundary_capacity_covers_all_exchange_slots() -> None:
+    with _open_tensor_link(
+        slot_count=2,
+        slot_bytes=16,
+        max_tensor_bytes=64,
+    ) as link:
+        assert link.left.pipelined_boundary_capacity_bytes == 32
+        assert link.right.pipelined_boundary_capacity_bytes == 32
+
+
 @pytest.mark.parametrize(
     ("dtype", "shape", "slot_bytes"),
     [

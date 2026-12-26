@@ -14,6 +14,400 @@ from flagquantum.simulation.tensor_network.triton import execution as tn
 pytestmark = pytest.mark.unit
 
 
+def _synthetic_fused_pair_inputs(c2: int):
+    from flagquantum.simulation.tensor_network.triton.plan_builder import (
+        PairStepMeta,
+        build_fused_pair_plan,
+        contiguous_strides,
+    )
+
+    if c2 not in (2, 4, 8):
+        raise ValueError(f"unsupported synthetic c2 {c2}")
+    outer = list(range(16))
+    c1 = [16]
+    c2_labels = list(range(17, 17 + c2.bit_length() - 1))
+    n1 = [30, 31]
+    n2 = [32, 33]
+    big_labels = tuple(outer + c1 + c2_labels)
+    gate1_labels = tuple(c1 + n1)
+    mid_labels = tuple(outer + n1 + c2_labels)
+    gate2_labels = tuple(c2_labels + n2)
+    out_labels = tuple(outer + n1 + n2)
+    big_shape = (2,) * len(big_labels)
+    gate1_shape = (2,) * len(gate1_labels)
+    mid_shape = (2,) * len(mid_labels)
+    gate2_shape = (2,) * len(gate2_labels)
+    out_shape = (2,) * len(out_labels)
+
+    def layout(shape: tuple[int, ...]) -> tuple[object, ...]:
+        axes = tuple(range(len(shape)))
+        return (
+            axes,
+            axes,
+            (1, 4, 2),
+            shape,
+            axes,
+            ((), (4,), (2, 8), (1,)),
+        )
+
+    first = PairStepMeta(
+        step=0,
+        left=0,
+        right=1,
+        out=4,
+        layout=layout(mid_shape),
+        left_labels=big_labels,
+        right_labels=gate1_labels,
+        output_labels=mid_labels,
+        left_shape=big_shape,
+        right_shape=gate1_shape,
+        output_shape=mid_shape,
+        left_strides=contiguous_strides(big_shape),
+        right_strides=contiguous_strides(gate1_shape),
+        output_strides=contiguous_strides(mid_shape),
+    )
+    second = PairStepMeta(
+        step=1,
+        left=4,
+        right=2,
+        out=5,
+        layout=layout(out_shape),
+        left_labels=mid_labels,
+        right_labels=gate2_labels,
+        output_labels=out_labels,
+        left_shape=mid_shape,
+        right_shape=gate2_shape,
+        output_shape=out_shape,
+        left_strides=contiguous_strides(mid_shape),
+        right_strides=contiguous_strides(gate2_shape),
+        output_strides=contiguous_strides(out_shape),
+    )
+    fused = build_fused_pair_plan(first, second)
+    initial_shapes = (big_shape, gate1_shape, gate2_shape, (1,))
+    return (
+        fused,
+        (first.layout, second.layout),
+        initial_shapes,
+        (None, None),
+        {0: first, 1: second},
+    )
+
+
+@pytest.mark.parametrize("c2,group", [(2, 2), (4, 2)])
+def test_wavefront_fuses_gate_pairs_up_to_c2_four(c2: int, group: int) -> None:
+    fused, layouts, shapes, hints, metas = _synthetic_fused_pair_inputs(c2)
+    plan = tn._build_wavefront_plan(
+        ((0, 1), (2, 0)),
+        layouts,
+        shapes,
+        hints,
+        metas,
+        torch.complex64,
+    )
+    assert plan is not None
+    assert plan.fused_pairs == 1
+    operations = [operation for stage in plan.stages for operation in stage]
+    assert len(operations) == 1
+    operation = operations[0]
+    assert isinstance(operation, tn._WaveFusedPair)
+    assert operation.plan == fused
+    assert operation.packed_n2
+    assert operation.group == 4
+
+    fp64 = tn._build_wavefront_plan(
+        ((0, 1), (2, 0)),
+        layouts,
+        shapes,
+        hints,
+        metas,
+        torch.complex128,
+    )
+    assert fp64 is not None
+    fp64_operation = fp64.stages[-1][0]
+    assert isinstance(fp64_operation, tn._WaveFusedPair)
+    assert fp64_operation.packed_n2
+    assert fp64_operation.group == 1
+
+
+def test_gate_pair_configuration_tracks_output_stride_layout() -> None:
+    from types import SimpleNamespace
+
+    standard = SimpleNamespace(
+        n1=8,
+        output_n1=((0, 1), (1, 2)),
+        output_n2=((0, 16), (1, 32)),
+        output_outer=((0, 4),),
+    )
+    packed = SimpleNamespace(
+        n1=8,
+        output_n1=((0, 8), (1, 16)),
+        output_n2=((0, 1), (1, 2)),
+        output_outer=((0, 4),),
+    )
+
+    assert tn._gate_pair_configuration(standard, torch.complex64) == (False, 2)
+    assert tn._gate_pair_configuration(packed, torch.complex64) == (True, 4)
+    assert tn._gate_pair_configuration(standard, torch.complex128) == (False, 1)
+    assert tn._gate_pair_configuration(packed, torch.complex128) == (True, 2)
+
+    n1_four = SimpleNamespace(
+        n1=4,
+        output_n1=((0, 8), (1, 16)),
+        output_n2=((0, 1), (1, 2)),
+        output_outer=((0, 4),),
+    )
+    assert tn._gate_pair_configuration(n1_four, torch.complex128) == (True, 1)
+
+
+def test_fusion_order_maximizes_matching_and_keeps_pairs_consecutive() -> None:
+    from flagquantum.simulation.tensor_network.triton.fusion_order import (
+        FusionEdge,
+        dynamic_path_from_tree_order,
+        maximum_matching,
+        order_matched_blocks,
+        tree_from_path,
+    )
+
+    path = ((0, 1),) * 5
+    children, parent = tree_from_path(6, path)
+    assert children == {
+        6: (0, 1),
+        7: (2, 3),
+        8: (4, 5),
+        9: (6, 7),
+        10: (8, 9),
+    }
+    assert parent[6] == 9
+    eligible = {
+        child: FusionEdge(
+            child=child,
+            parent=up,
+            c1=4,
+            c2=4,
+            n1=4,
+            n2=4,
+            group=2,
+            packed_n2=True,
+            mid_size=131072,
+            out_size=65536,
+        )
+        for child, up in ((6, 9), (7, 9), (8, 10), (9, 10))
+    }
+
+    matching = maximum_matching(children, eligible)
+    assert len(matching) == 2
+    ordered = order_matched_blocks(6, children, matching)
+    assert ordered[-1] == 10
+    assert len(set(ordered)) == len(children)
+    for child, up in matching:
+        assert ordered.index(up) == ordered.index(child) + 1
+        earlier = set()
+        for node in ordered[: ordered.index(child) + 2]:
+            earlier.add(node)
+            for dependency in children[node]:
+                assert dependency not in children or dependency in earlier
+
+    rebuilt = dynamic_path_from_tree_order(6, children, ordered)
+    rebuilt_children, _ = tree_from_path(6, rebuilt)
+
+    def canonical(tree: dict[int, tuple[int, int]], node: int) -> str:
+        if node not in tree:
+            return str(node)
+        left, right = tree[node]
+        first, second = sorted((canonical(tree, left), canonical(tree, right)))
+        return f"({first},{second})"
+
+    assert canonical(rebuilt_children, 10) == canonical(children, 10)
+
+
+def test_fusion_order_weighted_matching_prefers_ordinary_group2() -> None:
+    from flagquantum.simulation.tensor_network.triton.fusion_order import (
+        FusionEdge,
+        fusion_edge_gain,
+        maximum_matching,
+        tree_from_path,
+        weighted_matching,
+    )
+
+    children, _ = tree_from_path(6, ((0, 1),) * 5)
+
+    def edge(child: int, parent: int, group: int, packed_n2: bool) -> FusionEdge:
+        return FusionEdge(
+            child=child,
+            parent=parent,
+            c1=4,
+            c2=4,
+            n1=4,
+            n2=4,
+            group=group,
+            packed_n2=packed_n2,
+            mid_size=131072,
+            out_size=65536,
+        )
+
+    eligible = {
+        6: edge(6, 9, 4, True),
+        7: edge(7, 9, 2, False),
+        8: edge(8, 10, 4, True),
+        9: edge(9, 10, 2, False),
+    }
+    cardinality = maximum_matching(children, eligible)
+    weighted = weighted_matching(children, eligible)
+    assert len(cardinality) == len(weighted) == 2
+    assert (6, 9) in cardinality
+    assert weighted == {(7, 9), (8, 10)}
+    weighted_gain = sum(fusion_edge_gain(eligible[child]) for child, _ in weighted)
+    cardinality_gain = sum(
+        fusion_edge_gain(eligible[child]) for child, _ in cardinality
+    )
+    assert weighted_gain == 1920
+    assert weighted_gain > cardinality_gain
+    assert weighted_matching(children, eligible) == weighted
+
+
+def test_fusion_tree_budget_is_explicit_and_peak_is_hard() -> None:
+    from flagquantum.simulation.tensor_network.triton.fusion_order import (
+        fusion_tree_within_budget,
+    )
+
+    baseline = (1_000_000, 1_000_000, 1 << 16)
+    assert fusion_tree_within_budget((1_080_000, 1_300_000, 1 << 16), baseline)
+    assert not fusion_tree_within_budget((1_080_001, 1_000_000, 1 << 16), baseline)
+    assert not fusion_tree_within_budget((1_000_000, 1_300_001, 1 << 16), baseline)
+    assert not fusion_tree_within_budget(
+        (1_000_000, 1_000_000, (1 << 16) + 1),
+        baseline,
+    )
+
+
+def test_fusion_tree_shortlist_breaks_matching_ties_by_scalar_cost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation.tensor_network.triton import fusion_order
+
+    masks = (1, 2, 4, 8, 16, 32)
+    cheap = ((0, 1), (0, 1), (0, 1), (0, 1), (0, 1))
+    expensive = ((1, 0), (1, 0), (1, 0), (1, 0), (1, 0))
+    monkeypatch.setattr(
+        fusion_order,
+        "_fusion_tree_proxy",
+        lambda _masks, path: (99, 12) if path is expensive else (4, 12),
+    )
+    monkeypatch.setattr(
+        fusion_order,
+        "_binary_path_cost",
+        lambda _masks, path: (100, 50, 64) if path is expensive else (90, 40, 64),
+    )
+
+    ranked = fusion_order.rank_fusion_tree_paths(
+        masks,
+        [expensive, cheap],
+        limit=1,
+    )
+    assert ranked == (cheap,)
+
+
+def test_fusion_tree_proxy_rejects_overlapping_gates_and_large_c2() -> None:
+    from flagquantum.simulation.tensor_network.triton.fusion_order import (
+        _fusion_tree_proxy,
+    )
+
+    big = (1 << 20) - 1
+    gate1 = 1 | (1 << 20)
+    dummy = ((1 << 7) - 1) << 30
+    path = ((0, 1), (2, 0), (0, 1))
+
+    disjoint_gate2 = (1 << 1) | (1 << 21)
+    assert _fusion_tree_proxy(
+        (big, gate1, disjoint_gate2, dummy),
+        path,
+    ) == (1, 1)
+
+    overlapping_gate2 = disjoint_gate2 | (1 << 20)
+    assert _fusion_tree_proxy(
+        (big, gate1, overlapping_gate2, dummy),
+        path,
+    ) == (0, 0)
+
+    large_c2_gate2 = (1 << 1) | (1 << 2) | (1 << 3) | (1 << 21)
+    assert _fusion_tree_proxy(
+        (big, gate1, large_c2_gate2, dummy),
+        path,
+    ) == (0, 0)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_prepare_orders_path_for_wavefront_fusions(
+    dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.simulation.tensor_network.triton.tree_refine import (
+        _binary_masks,
+        _path_cost,
+    )
+
+    width = 16
+    state = torch.zeros((1, 1 << width), dtype=dtype)
+    state[:, 0] = 1
+    circuit = fq.Circuit(width, dtype=dtype, inputs=state)
+    for layer in range(8):
+        for qubit in range(width):
+            circuit.ry(qubit, 0.1 * (qubit + 1) + 0.03 * layer).rz(
+                qubit, 0.2 * (qubit + 1) + 0.02 * layer
+            )
+        for qubit in range(layer % 2, width - 1, 2):
+            circuit.cx(qubit, qubit + 1)
+    plan = build_local_tensor_network(circuit, device="cpu", dtype=dtype)
+
+    with monkeypatch.context() as context:
+        context.setattr(tn, "fusion_order_candidates", lambda *args: ())
+        baseline = tn.prepare(plan)
+    ordered = tn.prepare(plan)
+
+    assert ordered.strategy.endswith("_fusion_ordered")
+    assert ordered.path != baseline.path
+    baseline_fused = 0 if baseline.wavefront is None else baseline.wavefront.fused_pairs
+    ordered_fused = 0 if ordered.wavefront is None else ordered.wavefront.fused_pairs
+    assert ordered_fused > baseline_fused
+    baseline_batched = (
+        0 if baseline.wavefront is None else baseline.wavefront.batched_ops
+    )
+    ordered_batched = 0 if ordered.wavefront is None else ordered.wavefront.batched_ops
+    assert ordered_batched >= baseline_batched
+    masks = _binary_masks(plan)
+    assert masks is not None
+    assert _path_cost(masks, ordered.path) == _path_cost(masks, baseline.path)
+    baseline_live = tn._live_peak_elements(
+        baseline.path, baseline.layouts, baseline.shapes
+    )
+    ordered_live = tn._live_peak_elements(ordered.path, ordered.layouts, ordered.shapes)
+    assert ordered_live <= baseline_live + tn._FUSION_ORDER_LIVE_PEAK_SLACK
+
+    explicit = tn.prepare(plan, baseline.path)
+    assert explicit.path == baseline.path
+    assert explicit.strategy == "explicit"
+
+    monkeypatch.setattr(tn, "_multiply", torch.bmm)
+    operands = tuple(node.tensor for node in plan.nodes)
+    expected = baseline._replay(operands)
+    actual = ordered._replay(operands)
+    tolerance = 2e-5 if dtype == torch.complex64 else 2e-12
+    torch.testing.assert_close(actual, expected, atol=tolerance, rtol=tolerance)
+
+
+def test_wavefront_skips_gate_pairs_with_c2_eight() -> None:
+    fused, layouts, shapes, hints, metas = _synthetic_fused_pair_inputs(8)
+    assert fused.c2 == 8
+    plan = tn._build_wavefront_plan(
+        ((0, 1), (2, 0)),
+        layouts,
+        shapes,
+        hints,
+        metas,
+        torch.complex64,
+    )
+    assert plan is None
+
+
 def test_packed_stride_layout_matches_grouped_row_major_offsets() -> None:
     def offsets(
         shape: tuple[int, ...],
@@ -127,6 +521,260 @@ def test_prepare_preserves_permuted_intermediate_strides(
     sliced = tn.prepare(plan, path, memory_limit=6 * tensors[0].element_size())
     assert sliced.slices > 1
     torch.testing.assert_close(sliced._replay(tensors), expected)
+
+
+def test_step_metadata_uses_plan_output_order_on_final_pair() -> None:
+    from flagquantum.simulation.tensor_network.contraction import (
+        _pair_steps_from_dynamic_path,
+    )
+    from flagquantum.simulation.tensor_network.models import (
+        TensorNetworkContractionPlan,
+        TensorNetworkNode,
+    )
+    from flagquantum.simulation.tensor_network.triton.plan_builder import (
+        collect_step_meta,
+    )
+
+    tensors = (
+        torch.arange(24.0, dtype=torch.float64).reshape(2, 3, 4),
+        torch.arange(24.0, dtype=torch.float64).reshape(3, 4, 2),
+        torch.arange(2.0, dtype=torch.float64).reshape(2, 1),
+    )
+    labels = ((0, 4, 1), (4, 1, 2), (2, 3))
+    nodes = tuple(
+        TensorNetworkNode(tensor, axes, str(index))
+        for index, (tensor, axes) in enumerate(zip(tensors, labels, strict=True))
+    )
+    plan = TensorNetworkContractionPlan(
+        n_qubits=1,
+        bsz=1,
+        nodes=nodes,
+        output_labels=(3, 0, 4),
+        path=(),
+    )
+    path = ((0, 1), (0, 1))
+    schedule = tn.prepare(plan, path)
+    steps = _pair_steps_from_dynamic_path(plan.nodes, plan.output_labels, path)
+    metas = collect_step_meta(plan, schedule.layouts, path, steps)
+
+    assert metas[0].output_labels == tuple(steps[0].output_labels)
+    assert metas[1].output_labels == plan.output_labels
+
+
+@pytest.mark.parametrize(
+    "c2,big_left,reverse_output",
+    [(4, True, True), (4, False, True), (2, True, False)],
+)
+def test_fused_pair_plan_matches_bit_coordinate_kernel_semantics(
+    c2: int, big_left: bool, reverse_output: bool
+) -> None:
+    from flagquantum.simulation.tensor_network.triton.plan_builder import (
+        PairStepMeta,
+        build_fused_pair_plan,
+        contiguous_strides,
+    )
+
+    def rotated(rank: int, offset: int) -> tuple[int, ...]:
+        axes = tuple(range(rank))
+        return axes[offset:] + axes[:offset]
+
+    generator = torch.Generator().manual_seed(907 + c2)
+    outer = list(range(100, 104))
+    c1 = [200, 201]
+    c2_labels = [300] if c2 == 2 else [300, 301]
+    n1 = [400, 401]
+    n2 = [500, 501]
+    big_canonical = [*outer, *c1, *c2_labels]
+    gate1_canonical = [*c1, *n1]
+    gate2_canonical = [*c2_labels, *n2]
+    mid_canonical = (*outer, *n1, *c2_labels)
+    out_canonical = [*outer, *n1, *n2]
+
+    def operand(canonical_labels: list[int], permutation: tuple[int, ...]):
+        storage = torch.randn(
+            (2,) * len(canonical_labels),
+            dtype=torch.complex128,
+            generator=generator,
+        )
+        physical_labels = tuple(canonical_labels[index] for index in permutation)
+        return storage, storage.permute(permutation), physical_labels
+
+    big_base, big, big_labels = operand(big_canonical, rotated(len(big_canonical), 3))
+    gate1_base, gate1, gate1_labels = operand(
+        gate1_canonical, rotated(len(gate1_canonical), 1)
+    )
+    gate2_base, gate2, gate2_labels = operand(
+        gate2_canonical, rotated(len(gate2_canonical), 2)
+    )
+    out_rank = len(out_canonical)
+    out_order = (
+        tuple(reversed(range(out_rank))) if reverse_output else rotated(out_rank, 2)
+    )
+    out_shape = (2,) * out_rank
+    out_view = torch.empty(out_shape, dtype=torch.complex128).permute(out_order)
+    out_labels = tuple(out_canonical[index] for index in out_order)
+
+    mid_shape = (2,) * len(mid_canonical)
+    identity = tuple(range(len(mid_shape)))
+    first_layout = (
+        identity,
+        identity,
+        (1, 4, 2),
+        mid_shape,
+        identity,
+        ((), (4,), (2, 8), (1,)),
+    )
+    out_axes = tuple(range(out_rank))
+    second_layout = (
+        out_axes,
+        out_axes,
+        (1, 4, 2),
+        out_shape,
+        out_order,
+        ((), (4,), (2, 8), (1,)),
+    )
+    if big_left:
+        first = PairStepMeta(
+            step=0,
+            left=0,
+            right=1,
+            out=4,
+            layout=first_layout,
+            left_labels=big_labels,
+            right_labels=gate1_labels,
+            output_labels=mid_canonical,
+            left_shape=tuple(big.shape),
+            right_shape=tuple(gate1.shape),
+            output_shape=mid_shape,
+            left_strides=tuple(big.stride()),
+            right_strides=tuple(gate1.stride()),
+            output_strides=contiguous_strides(mid_shape),
+        )
+    else:
+        first = PairStepMeta(
+            step=0,
+            left=1,
+            right=0,
+            out=4,
+            layout=first_layout,
+            left_labels=gate1_labels,
+            right_labels=big_labels,
+            output_labels=mid_canonical,
+            left_shape=tuple(gate1.shape),
+            right_shape=tuple(big.shape),
+            output_shape=mid_shape,
+            left_strides=tuple(gate1.stride()),
+            right_strides=tuple(big.stride()),
+            output_strides=contiguous_strides(mid_shape),
+        )
+    second = PairStepMeta(
+        step=1,
+        left=4,
+        right=2,
+        out=5,
+        layout=second_layout,
+        left_labels=mid_canonical,
+        right_labels=gate2_labels,
+        output_labels=out_labels,
+        left_shape=mid_shape,
+        right_shape=tuple(gate2.shape),
+        output_shape=out_shape,
+        left_strides=contiguous_strides(mid_shape),
+        right_strides=tuple(gate2.stride()),
+        output_strides=tuple(out_view.stride()),
+    )
+    plan = build_fused_pair_plan(first, second, min_big_elements=32)
+
+    letters = {
+        label: chr(ord("a") + index)
+        for index, label in enumerate(
+            sorted({*big_labels, *gate1_labels, *gate2_labels})
+        )
+    }
+
+    def subscript(labels) -> str:
+        return "".join(letters[label] for label in labels)
+
+    logical_mid = torch.einsum(
+        f"{subscript(big_labels)},{subscript(gate1_labels)}"
+        f"->{subscript(mid_canonical)}",
+        big,
+        gate1,
+    )
+    expected = torch.einsum(
+        f"{subscript(mid_canonical)},{subscript(gate2_labels)}"
+        f"->{subscript(out_labels)}",
+        logical_mid,
+        gate2,
+    )
+
+    def mapped(coord: torch.Tensor, mapping) -> torch.Tensor:
+        offset = torch.zeros_like(coord)
+        for bit, stride in mapping:
+            offset += ((coord >> bit) & 1) * stride
+        return offset
+
+    outer_coord = torch.arange(plan.patches)
+    c1_coord = torch.arange(plan.c1)
+    c2_coord = torch.arange(plan.c2)
+    n1_coord = torch.arange(plan.n1)
+    n2_coord = torch.arange(plan.n2)
+    flat_big = big_base.reshape(-1)
+    flat_gate1 = gate1_base.reshape(-1)
+    flat_gate2 = gate2_base.reshape(-1)
+
+    selected_big = flat_big[
+        mapped(outer_coord, plan.input_outer)[:, None, None]
+        + mapped(c1_coord, plan.input_c1)[None, :, None]
+        + mapped(c2_coord, plan.input_c2)[None, None, :]
+    ]
+    selected_gate1 = flat_gate1[
+        mapped(n1_coord, plan.gate1_n1)[:, None]
+        + mapped(c1_coord, plan.gate1_c1)[None, :]
+    ]
+    first_result = torch.einsum("pab,na->pnb", selected_big, selected_gate1)
+    selected_gate2 = flat_gate2[
+        mapped(n2_coord, plan.gate2_n2)[:, None]
+        + mapped(c2_coord, plan.gate2_c2)[None, :]
+    ]
+    kernel_result = torch.einsum("pnb,mb->pnm", first_result, selected_gate2)
+
+    output_offsets = (
+        mapped(outer_coord, plan.output_outer)[:, None, None]
+        + mapped(n1_coord, plan.output_n1)[None, :, None]
+        + mapped(n2_coord, plan.output_n2)[None, None, :]
+    )
+    assert torch.equal(
+        torch.sort(output_offsets.reshape(-1)).values,
+        torch.arange(out_view.numel()),
+    )
+    actual = torch.empty(out_view.numel(), dtype=torch.complex128)
+    actual[output_offsets.reshape(-1)] = kernel_result.reshape(-1)
+
+    big_strides = dict(zip(big_labels, big.stride(), strict=True))
+    out_strides = dict(zip(out_labels, out_view.stride(), strict=True))
+
+    def labels_for(mapping, strides: dict[int, int]) -> list[int]:
+        return [
+            next(label for label, stride in strides.items() if stride == target)
+            for _, target in mapping
+        ]
+
+    outer_by_bit = labels_for(plan.input_outer, big_strides)
+    n1_by_bit = labels_for(plan.output_n1, out_strides)
+    n2_by_bit = labels_for(plan.output_n2, out_strides)
+    coordinate_axes = [
+        out_labels.index(label)
+        for label in (
+            *reversed(outer_by_bit),
+            *reversed(n1_by_bit),
+            *reversed(n2_by_bit),
+        )
+    ]
+    expected_in_storage_order = expected.permute(coordinate_axes).reshape(-1)
+    torch.testing.assert_close(
+        actual, expected_in_storage_order, atol=1e-12, rtol=1e-12
+    )
 
 
 def test_pair_layout_cache_key_canonicalizes_global_label_renaming() -> None:

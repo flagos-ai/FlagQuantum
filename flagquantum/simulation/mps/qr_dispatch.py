@@ -31,6 +31,11 @@ def _allow_pair_qr(config: MPSConfig, n_qubits: int) -> bool:
     )
 
 
+def _allow_pair_qr_recovery() -> bool:
+    """Allow Triton only to recover a failed native batched QR factorization."""
+    return _opt_in_environment_flag("FQ_TRITON_MPS_QR_RECOVERY")
+
+
 @lru_cache(maxsize=1)
 def _qr_launcher() -> _QR:
     request = KernelRequest(

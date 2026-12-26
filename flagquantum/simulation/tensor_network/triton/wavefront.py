@@ -1,0 +1,531 @@
+"""Wavefront planning for batched and fused Triton tensor-network pairs."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from math import prod
+
+import torch
+
+from flagquantum.simulation.kernels.real_imag import _CanonicalBMMLayout
+
+from .plan_builder import (
+    GATE_PAIR_MIN_ELEMENTS as _GATE_PAIR_MIN_ELEMENTS,
+)
+from .plan_builder import (
+    GATE_PAIR_TILE as _GATE_PAIR_TILE,
+)
+from .plan_builder import (
+    FusedPairPlan,
+    PairStepMeta,
+    build_fused_pair_plan,
+    gate_pair_configuration,
+)
+from .stride_layout import _OutputLayout, _pack_stride_layout
+
+Path = tuple[tuple[int, int], ...]
+
+
+@dataclass(frozen=True)
+class _WaveSingle:
+    step: int
+    left: int
+    right: int
+    out: int
+
+
+@dataclass(frozen=True)
+class _WaveFusedPair:
+    first_step: int
+    second_step: int
+    big: int
+    gate1: int
+    gate2: int
+    out: int
+    plan: FusedPairPlan
+    packed_n2: bool
+    group: int
+    tile: int
+    warps: int
+
+
+@dataclass(frozen=True)
+class _WaveBatch:
+    steps: tuple[int, ...]
+    left: tuple[int, ...]
+    right: tuple[int, ...]
+    out: tuple[int, ...]
+    left_permutation: tuple[int, ...]
+    right_permutation: tuple[int, ...]
+    rows: int
+    cols: int
+    reduction: int
+    shape: tuple[int, ...]
+    order: tuple[int, ...]
+
+
+_WaveOp = _WaveSingle | _WaveFusedPair | _WaveBatch
+_WAVEFRONT_BATCH_MIN = 4
+_WAVEFRONT_REDUCTIONS = frozenset((1, 2, 4, 8, 16))
+_WAVEFRONT_MAX_LOCAL_ELEMENTS = 64
+_WAVEFRONT_MAX_BATCH_ELEMENTS = 2**28
+_WAVEFRONT_MIN_PEAK_SLACK = 512
+_FUSION_ORDER_LIVE_PEAK_SLACK = 512
+
+
+def _gate_pair_configuration(
+    plan: FusedPairPlan, dtype: torch.dtype | None
+) -> tuple[bool, int]:
+    return gate_pair_configuration(plan, dtype)
+
+
+@dataclass(frozen=True)
+class _WavefrontPlan:
+    stages: tuple[tuple[_WaveOp, ...], ...]
+    original_peak_elements: int
+    peak_elements: int
+    batch_count: int
+    batched_ops: int
+    fused_pairs: int
+    _indices_cache: dict[tuple[torch.device, tuple[int, ...]], torch.Tensor] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+
+@dataclass(frozen=True)
+class _DirectBatchSource:
+    tensor: torch.Tensor
+    indices: torch.Tensor
+    batch_stride: int
+    layout: tuple[int, ...]
+
+
+def _cached_batch_indices(
+    plan: _WavefrontPlan,
+    device: torch.device,
+    indices: tuple[int, ...],
+) -> torch.Tensor | None:
+    """Return a persistent device table safe to capture in a CUDA graph."""
+    key = (device, indices)
+    cached = plan._indices_cache.get(key)
+    if cached is not None:
+        return cached
+    backend = torch.get_device_module(device)
+    with backend.device(device):
+        if bool(backend.is_current_stream_capturing()):
+            return None
+    table = torch.tensor(indices, dtype=torch.int32, device=device)
+    plan._indices_cache[key] = table
+    return table
+
+
+def _direct_batch_source(
+    plan: _WavefrontPlan,
+    values: dict[int, torch.Tensor],
+    batch_sources: dict[int, tuple[torch.Tensor, int]],
+    nodes: tuple[int, ...],
+    permutation: tuple[int, ...],
+    expected_elements: int,
+) -> _DirectBatchSource | None:
+    """Describe one uncontracted side without stacking its input views."""
+    tensors = [values[node] for node in nodes]
+    first = tensors[0]
+    if any(
+        tensor.is_conj()
+        or tensor.is_neg()
+        or tensor.requires_grad
+        or tensor.device != first.device
+        or tensor.dtype != first.dtype
+        for tensor in tensors
+    ):
+        return None
+
+    producers = [batch_sources.get(node) for node in nodes]
+    first_producer = producers[0]
+    if first_producer is not None:
+        root = first_producer[0]
+        concrete_producers: list[tuple[torch.Tensor, int]] = []
+        for producer in producers:
+            if producer is None or producer[0] is not root:
+                break
+            concrete_producers.append(producer)
+        else:
+            if root.is_contiguous() and root.dtype == first.dtype:
+                row_elements = prod(root.shape[1:])
+                source_indices = tuple(int(source[1]) for source in concrete_producers)
+                valid_offsets = all(
+                    tensor.shape == first.shape
+                    and tensor.stride() == first.stride()
+                    and tensor.storage_offset()
+                    == root.storage_offset() + index * row_elements
+                    for tensor, index in zip(tensors, source_indices, strict=True)
+                )
+                view = first.permute(permutation)
+                layout = _pack_stride_layout(tuple(view.shape), tuple(view.stride()))
+                if (
+                    valid_offsets
+                    and view.numel() == expected_elements
+                    and layout is not None
+                ):
+                    indices = _cached_batch_indices(plan, root.device, source_indices)
+                    if indices is not None:
+                        return _DirectBatchSource(root, indices, row_elements, layout)
+
+    if all(
+        tensor.data_ptr() == first.data_ptr()
+        and tensor.shape == first.shape
+        and tensor.stride() == first.stride()
+        for tensor in tensors
+    ):
+        view = first.permute(permutation)
+        layout = _pack_stride_layout(tuple(view.shape), tuple(view.stride()))
+        if (
+            first.is_contiguous()
+            and first.stride(-1) == 1
+            and view.numel() == expected_elements
+            and layout is not None
+        ):
+            indices = _cached_batch_indices(plan, first.device, (0,) * len(nodes))
+            if indices is not None:
+                return _DirectBatchSource(first, indices, 0, layout)
+    return None
+
+
+def _live_peak_elements(
+    path: Path,
+    layouts: tuple[_CanonicalBMMLayout, ...],
+    shapes: tuple[tuple[int, ...], ...],
+) -> int:
+    """Return total live elements for the exact execution order."""
+    offset = len(shapes)
+    sizes = {index: prod(shape) for index, shape in enumerate(shapes)}
+    live = list(range(offset))
+    base_elements = sum(sizes.values())
+    live_mid: set[int] = set()
+    live_total = 0
+    peak = base_elements
+    for step, ((left_index, right_index), layout) in enumerate(
+        zip(path, layouts, strict=True)
+    ):
+        left = live[left_index]
+        right = live[right_index]
+        out = offset + step
+        out_size = prod(layout[3])
+        sizes[out] = out_size
+        peak = max(peak, base_elements + live_total + out_size)
+        if left >= offset:
+            live_mid.remove(left)
+            live_total -= sizes[left]
+        if right >= offset:
+            live_mid.remove(right)
+            live_total -= sizes[right]
+        live_mid.add(out)
+        live_total += out_size
+        live.pop(max(left_index, right_index))
+        live.pop(min(left_index, right_index))
+        live.append(out)
+    return peak
+
+
+def _build_wavefront_plan(
+    path: Path,
+    layouts: tuple[_CanonicalBMMLayout, ...],
+    shapes: tuple[tuple[int, ...], ...],
+    hints: tuple[_OutputLayout | None, ...],
+    metas: dict[int, PairStepMeta] | None = None,
+    dtype: torch.dtype | None = None,
+) -> _WavefrontPlan | None:
+    """Group independent tiny contractions without increasing live memory."""
+    offset = len(shapes)
+    if len(path) < 2 or offset < 2:
+        return None
+
+    sizes = {index: prod(shape) for index, shape in enumerate(shapes)}
+    semantic_shapes = {index: shape for index, shape in enumerate(shapes)}
+    live_nodes = list(range(offset))
+    depths: list[int] = []
+    records: list[
+        tuple[
+            int,
+            int,
+            int,
+            int,
+            int,
+            tuple[object, ...],
+            int,
+        ]
+    ] = []
+
+    for step, ((i, j), layout) in enumerate(zip(path, layouts, strict=True)):
+        left, right = live_nodes[i], live_nodes[j]
+        out = offset + step
+        lp, rp, bmr, shape, order, groups = layout
+        out_shape = tuple(shape[axis] for axis in order)
+        out_size = prod(shape)
+        sizes[out] = out_size
+        semantic_shapes[out] = out_shape
+        depth = 1 + max(
+            -1 if left < offset else depths[left - offset],
+            -1 if right < offset else depths[right - offset],
+        )
+        depths.append(depth)
+        key = (
+            tuple(lp),
+            tuple(rp),
+            tuple(bmr),
+            tuple(shape),
+            tuple(order),
+            tuple(tuple(group) for group in groups),
+            semantic_shapes[left],
+            semantic_shapes[right],
+        )
+        records.append((step, left, right, out, depth, key, out_size))
+        live_nodes.pop(max(i, j))
+        live_nodes.pop(min(i, j))
+        live_nodes.append(out)
+
+    base_elements = sum(sizes[index] for index in range(offset))
+    original_peak = _live_peak_elements(path, layouts, shapes)
+    live_mid: set[int] = set()
+
+    by_depth: dict[
+        int,
+        list[
+            tuple[
+                int,
+                int,
+                int,
+                int,
+                int,
+                tuple[object, ...],
+                int,
+            ]
+        ],
+    ] = {}
+    for record in records:
+        by_depth.setdefault(record[4], []).append(record)
+
+    fused_by_second: dict[int, _WaveFusedPair] = {}
+    skipped_steps: set[int] = set()
+    if metas is not None:
+        consumers: dict[int, list[int]] = {}
+        for step, left, right, out, _, _, _ in records:
+            consumers.setdefault(left, []).append(step)
+            consumers.setdefault(right, []).append(step)
+
+        step = 0
+        while step + 1 < len(records):
+            first = records[step]
+            second = records[step + 1]
+            first_step, first_left, first_right, first_out, *_ = first
+            second_step, second_left, second_right, second_out, *_ = second
+            if consumers.get(first_out) != [second_step]:
+                step += 1
+                continue
+            if second_left == first_out:
+                gate2_node = second_right
+            elif second_right == first_out:
+                gate2_node = second_left
+            else:
+                step += 1
+                continue
+
+            first_meta = metas[first_step]
+            second_meta = metas[second_step]
+            big_is_left = prod(first_meta.left_shape) >= prod(first_meta.right_shape)
+            big_size = prod(
+                first_meta.left_shape if big_is_left else first_meta.right_shape
+            )
+            if big_size < _GATE_PAIR_MIN_ELEMENTS:
+                step += 1
+                continue
+            try:
+                fused_plan = build_fused_pair_plan(
+                    first_meta,
+                    second_meta,
+                    min_big_elements=_GATE_PAIR_MIN_ELEMENTS,
+                )
+            except ValueError:
+                step += 1
+                continue
+            if fused_plan.c2 > 4:
+                step += 1
+                continue
+            if hints[first_step] is not None or hints[second_step] is not None:
+                step += 1
+                continue
+
+            packed_n2, group = _gate_pair_configuration(fused_plan, dtype)
+            if group == 0:
+                step += 1
+                continue
+
+            fused_by_second[second_step] = _WaveFusedPair(
+                first_step=first_step,
+                second_step=second_step,
+                big=first_left if big_is_left else first_right,
+                gate1=first_right if big_is_left else first_left,
+                gate2=gate2_node,
+                out=second_out,
+                plan=fused_plan,
+                packed_n2=packed_n2,
+                group=group,
+                tile=_GATE_PAIR_TILE,
+                warps=1,
+            )
+            skipped_steps.add(first_step)
+            step += 2
+
+    def assemble(
+        fusions: dict[int, _WaveFusedPair],
+        skipped: set[int],
+    ) -> tuple[
+        tuple[tuple[_WaveOp, ...], ...],
+        int,
+        int,
+        int,
+    ]:
+        stages: list[tuple[_WaveOp, ...]] = []
+        batch_count = 0
+        batched_ops = 0
+        for depth in sorted(by_depth):
+            grouped: dict[
+                tuple[object, ...],
+                list[
+                    tuple[
+                        int,
+                        int,
+                        int,
+                        int,
+                        int,
+                        tuple[object, ...],
+                        int,
+                    ]
+                ],
+            ] = {}
+            for record in by_depth[depth]:
+                grouped.setdefault(record[5], []).append(record)
+
+            stage: list[_WaveOp] = []
+            for members in grouped.values():
+                remaining_members = []
+                for record in members:
+                    step = record[0]
+                    fused = fusions.get(step)
+                    if fused is not None:
+                        stage.append(fused)
+                        continue
+                    if step in skipped:
+                        continue
+                    remaining_members.append(record)
+                members = remaining_members
+                if not members:
+                    continue
+                first_step = members[0][0]
+                layout = layouts[first_step]
+                lp, rp, (batch, rows, cols), shape, order, groups = layout
+                reduction = prod(groups[2])
+                local_size = max(rows * reduction, reduction * cols, rows * cols)
+                eligible = (
+                    len(members) >= _WAVEFRONT_BATCH_MIN
+                    and hints[first_step] is None
+                    and batch == 1
+                    and reduction in _WAVEFRONT_REDUCTIONS
+                    and local_size <= _WAVEFRONT_MAX_LOCAL_ELEMENTS
+                    and len(members) * local_size <= _WAVEFRONT_MAX_BATCH_ELEMENTS
+                    and all(hints[step] is None for step, *_ in members)
+                )
+                if eligible:
+                    stage.append(
+                        _WaveBatch(
+                            tuple(record[0] for record in members),
+                            tuple(record[1] for record in members),
+                            tuple(record[2] for record in members),
+                            tuple(record[3] for record in members),
+                            tuple(lp),
+                            tuple(rp),
+                            rows,
+                            cols,
+                            reduction,
+                            tuple(shape),
+                            tuple(order),
+                        )
+                    )
+                    batch_count += 1
+                    batched_ops += len(members)
+                else:
+                    stage.extend(
+                        _WaveSingle(step, left, right, out)
+                        for step, left, right, out, *_ in members
+                    )
+            stages.append(tuple(stage))
+
+        live_mid.clear()
+        live_total = 0
+        wave_peak = base_elements
+        for wave in stages:
+            for op in wave:
+                if isinstance(op, _WaveSingle):
+                    out_size = sizes[op.out]
+                    wave_peak = max(wave_peak, base_elements + live_total + out_size)
+                    if op.left >= offset:
+                        live_mid.remove(op.left)
+                        live_total -= sizes[op.left]
+                    if op.right >= offset:
+                        live_mid.remove(op.right)
+                        live_total -= sizes[op.right]
+                    live_mid.add(op.out)
+                    live_total += out_size
+                    continue
+                if isinstance(op, _WaveFusedPair):
+                    out_size = sizes[op.out]
+                    wave_peak = max(wave_peak, base_elements + live_total + out_size)
+                    for node in (op.big, op.gate1, op.gate2):
+                        if node >= offset:
+                            live_mid.remove(node)
+                            live_total -= sizes[node]
+                    live_mid.add(op.out)
+                    live_total += out_size
+                    continue
+                in_size = sum(sizes[node] for node in (*op.left, *op.right))
+                out_size = sum(sizes[node] for node in op.out)
+                wave_peak = max(
+                    wave_peak, base_elements + live_total + in_size + out_size
+                )
+                for node in (*op.left, *op.right):
+                    if node >= offset:
+                        live_mid.remove(node)
+                        live_total -= sizes[node]
+                for node in op.out:
+                    live_mid.add(node)
+                    live_total += sizes[node]
+        return tuple(stages), batch_count, batched_ops, wave_peak
+
+    stages, batch_count, batched_ops, wave_peak = assemble(
+        fused_by_second, skipped_steps
+    )
+    fused_pairs = len(fused_by_second)
+    if fused_pairs:
+        with_fusion_peak = wave_peak
+        pure_stages, pure_batches, pure_ops, pure_peak = assemble({}, set())
+        if with_fusion_peak > pure_peak:
+            stages = pure_stages
+            batch_count = pure_batches
+            batched_ops = pure_ops
+            wave_peak = pure_peak
+            fused_pairs = 0
+
+    if batch_count == 0 and fused_pairs == 0:
+        return None
+
+    peak_slack = max(_WAVEFRONT_MIN_PEAK_SLACK, original_peak // 2048)
+    if wave_peak > original_peak + peak_slack:
+        return None
+    return _WavefrontPlan(
+        stages,
+        original_peak,
+        wave_peak,
+        batch_count,
+        batched_ops,
+        fused_pairs,
+    )

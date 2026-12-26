@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from heapq import heapify, heappop, heappush
 from math import prod
-from operator import ge
 
 import torch
 
@@ -21,194 +20,62 @@ from flagquantum.simulation.kernels.real_imag import (
 
 from ..contraction import _dynamic_path_from_pair_steps, _pair_steps_from_dynamic_path
 from ..models import PairContractionStep, TensorNetworkContractionPlan
+from .fusion_order import (
+    fusion_configuration_gain,
+    fusion_order_candidates,
+    fusion_tree_within_budget,
+)
 from .path_search import (
     finish_binary_search_prewarm,
     prewarm_binary_search_from_plan,
     search_binary_path,
+    search_fusion_candidates,
+)
+from .plan_builder import (
+    GATE_PAIR_MIN_ELEMENTS as _GATE_PAIR_MIN_ELEMENTS,
+)
+from .plan_builder import (
+    canonical_output_view,
+    collect_step_meta,
+)
+from .slicing import SliceWork, _slice_work
+from .stride_layout import (
+    _contiguous_strides,
+    _outer_output_layouts,
+    _OutputLayout,
+    _pair_layout_cache_key,
+    _pair_layout_descriptors,
+    _PairLayoutKey,
+    _reorder_free_axes_by_strides,
+)
+from .stride_layout import (
+    _pack_stride_layout as _pack_stride_layout,
+)
+from .stride_layout import (
+    _reorder_free_axes_by_stride as _reorder_free_axes_by_stride,
 )
 from .tail import select_tail
-from .tree_refine import refine_binary_path
+from .tree_refine import _binary_masks, _path_cost, refine_binary_path
+from .wavefront import (
+    _FUSION_ORDER_LIVE_PEAK_SLACK,
+    _build_wavefront_plan,
+    _direct_batch_source,
+    _live_peak_elements,
+    _WavefrontPlan,
+    _WaveFusedPair,
+    _WaveSingle,
+)
+from .wavefront import (
+    _gate_pair_configuration as _gate_pair_configuration,
+)
 
 Path = tuple[tuple[int, int], ...]
-_PairLayoutKey = tuple[
-    tuple[int, ...],
-    tuple[int, ...],
-    tuple[int, ...],
-    tuple[int, ...],
-    tuple[int, ...],
-]
-_MAX_DIRECT_LAYOUT_AXES = 32
-
-
-@dataclass(frozen=True)
-class _OutputLayout:
-    """Physical layout of a large outer product consumed by the next pair."""
-
-    shape: tuple[int, ...]
-    strides: tuple[int, ...]
-    order: tuple[int, ...]
-    packed: tuple[int, ...]
 
 
 def _multiply(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
     from flagquantum.simulation.kernels.triton.numerics.complex_bmm import tn_matmul
 
     return tn_matmul(left, right)
-
-
-def _pack_stride_layout(
-    shape: tuple[int, ...], strides: tuple[int, ...]
-) -> tuple[int, ...] | None:
-    """Pack a logical axis group for direct Triton address generation."""
-    merged: list[tuple[int, int]] = []
-    for dimension, stride in zip(shape, strides, strict=True):
-        dimension, stride = int(dimension), int(stride)
-        if dimension == 1:
-            continue
-        if merged and dimension * stride == merged[-1][1]:
-            merged[-1] = (merged[-1][0] * dimension, stride)
-        else:
-            merged.append((dimension, stride))
-    if len(merged) > _MAX_DIRECT_LAYOUT_AXES:
-        return None
-    # The kernel peels the least-significant logical axis first.
-    return tuple((stride << 32) | dimension for dimension, stride in reversed(merged))
-
-
-def _pair_layout_descriptors(
-    left: torch.Tensor,
-    right: torch.Tensor,
-    layout: _CanonicalBMMLayout,
-) -> tuple[tuple[int, ...], ...] | None:
-    """Describe grouped strides directly for an unsliced inference pair."""
-    left_permutation, right_permutation, _, _, _, groups = layout
-    batch_shape, left_shape, reduction_shape, right_shape = groups
-    if prod(batch_shape) != 1:
-        return None
-    batch_rank = len(batch_shape)
-    left_rank = len(left_shape)
-    reduction_rank = len(reduction_shape)
-    left_axes = left_permutation[batch_rank : batch_rank + left_rank]
-    left_reduction_axes = left_permutation[batch_rank + left_rank :]
-    right_reduction_axes = right_permutation[batch_rank : batch_rank + reduction_rank]
-    right_axes = right_permutation[batch_rank + reduction_rank :]
-    descriptors = (
-        _pack_stride_layout(left_shape, tuple(left.stride(axis) for axis in left_axes)),
-        _pack_stride_layout(
-            reduction_shape,
-            tuple(left.stride(axis) for axis in left_reduction_axes),
-        ),
-        _pack_stride_layout(
-            reduction_shape,
-            tuple(right.stride(axis) for axis in right_reduction_axes),
-        ),
-        _pack_stride_layout(
-            right_shape, tuple(right.stride(axis) for axis in right_axes)
-        ),
-    )
-    if any(descriptor is None for descriptor in descriptors):
-        return None
-    return descriptors  # type: ignore[return-value]
-
-
-def _reorder_free_axes_by_strides(
-    layout: _CanonicalBMMLayout,
-    left_strides: tuple[int, ...],
-    right_strides: tuple[int, ...],
-) -> _CanonicalBMMLayout:
-    (
-        left_permutation,
-        right_permutation,
-        (batch, rows, columns),
-        _,
-        output_order,
-        (batch_shape, left_shape, contracted_shape, right_shape),
-    ) = layout
-    batch_rank = len(batch_shape)
-    left_rank = len(left_shape)
-    contracted_rank = len(contracted_shape)
-    right_rank = len(right_shape)
-
-    left_axes = left_permutation[batch_rank : batch_rank + left_rank]
-    right_axes = right_permutation[batch_rank + contracted_rank :]
-    left_free_strides = tuple(map(left_strides.__getitem__, left_axes))
-    right_free_strides = tuple(map(right_strides.__getitem__, right_axes))
-    # Almost every pair already receives its free axes from major to minor
-    # strides. Checking monotonicity avoids two sorts on that common path.
-    if all(map(ge, left_free_strides, left_free_strides[1:])) and all(
-        map(ge, right_free_strides, right_free_strides[1:])
-    ):
-        return layout
-
-    left_order = sorted(
-        range(left_rank), key=left_free_strides.__getitem__, reverse=True
-    )
-    right_order = sorted(
-        range(right_rank), key=right_free_strides.__getitem__, reverse=True
-    )
-    identity_left = list(range(left_rank))
-    identity_right = list(range(right_rank))
-    left_reordered = left_order != identity_left
-    right_reordered = right_order != identity_right
-    if left_reordered:
-        inverse_left = [0] * left_rank
-        for new_index, old_index in enumerate(left_order):
-            inverse_left[old_index] = new_index
-        ordered_left_axes = tuple(left_axes[index] for index in left_order)
-        new_left_shape = tuple(left_shape[index] for index in left_order)
-    else:
-        inverse_left = identity_left
-        ordered_left_axes = left_axes
-        new_left_shape = left_shape
-    if right_reordered:
-        inverse_right = [0] * right_rank
-        for new_index, old_index in enumerate(right_order):
-            inverse_right[old_index] = new_index
-        ordered_right_axes = tuple(right_axes[index] for index in right_order)
-        new_right_shape = tuple(right_shape[index] for index in right_order)
-    else:
-        inverse_right = identity_right
-        ordered_right_axes = right_axes
-        new_right_shape = right_shape
-    old_to_new = (
-        tuple(range(batch_rank))
-        + tuple(batch_rank + inverse_left[index] for index in range(left_rank))
-        + tuple(
-            batch_rank + left_rank + inverse_right[index] for index in range(right_rank)
-        )
-    )
-    new_left_permutation = (
-        left_permutation[:batch_rank]
-        + ordered_left_axes
-        + left_permutation[batch_rank + left_rank :]
-    )
-    new_right_permutation = (
-        right_permutation[: batch_rank + contracted_rank] + ordered_right_axes
-    )
-    return (
-        new_left_permutation,
-        new_right_permutation,
-        (batch, rows, columns),
-        (*batch_shape, *new_left_shape, *new_right_shape),
-        tuple(old_to_new[index] for index in output_order),
-        (batch_shape, new_left_shape, contracted_shape, new_right_shape),
-    )
-
-
-def _reorder_free_axes_by_stride(
-    layout: _CanonicalBMMLayout,
-    left: torch.Tensor,
-    right: torch.Tensor,
-) -> _CanonicalBMMLayout:
-    """Order output groups from major to minor physical strides.
-
-    The canonical output order is private to a pair contraction: its final
-    permutation restores the logical tensor axes. Ordering free axes by
-    decreasing source stride makes adjacent rows and columns contiguous in
-    storage, which both increases transaction utilization and lets the direct
-    Triton address decoder merge adjacent axes.
-    """
-    return _reorder_free_axes_by_strides(layout, left.stride(), right.stride())
 
 
 def _pair(
@@ -264,157 +131,6 @@ def _pair(
     return out.reshape(shape).permute(order)
 
 
-def _contiguous_strides(shape: tuple[int, ...]) -> tuple[int, ...]:
-    strides = [1] * len(shape)
-    for axis in range(len(shape) - 2, -1, -1):
-        strides[axis] = strides[axis + 1] * shape[axis + 1]
-    return tuple(strides)
-
-
-def _pair_layout_cache_key(
-    left_labels: tuple[int, ...],
-    right_labels: tuple[int, ...],
-    output_labels: tuple[int, ...],
-    left_shape: tuple[int, ...],
-    right_shape: tuple[int, ...],
-) -> _PairLayoutKey:
-    """Map a pair's labels to first-occurrence ids so renamed steps share a layout."""
-    mapping: dict[int, int] = {}
-    normalized: list[tuple[int, ...]] = []
-    for labels in (left_labels, right_labels, output_labels):
-        pattern = []
-        for label in labels:
-            index = mapping.get(label)
-            if index is None:
-                index = len(mapping)
-                mapping[label] = index
-            pattern.append(index)
-        normalized.append(tuple(pattern))
-    return (
-        normalized[0],
-        normalized[1],
-        normalized[2],
-        left_shape,
-        right_shape,
-    )
-
-
-def _outer_output_layouts(
-    layouts: tuple[_CanonicalBMMLayout, ...],
-    path: Path,
-    input_count: int,
-) -> tuple[_OutputLayout | None, ...]:
-    """Aim large outer products at the physical layout of their next pair."""
-    hints: list[_OutputLayout | None] = [None] * len(layouts)
-    live = list(range(input_count))
-    uses: dict[int, tuple[int, int]] = {}
-    for step, (i, j) in enumerate(path):
-        for side, position in enumerate((i, j)):
-            producer = live[position]
-            if producer >= input_count:
-                uses[producer - input_count] = (step, side)
-        first, second = sorted((i, j))
-        live.pop(second)
-        live.pop(first)
-        live.append(input_count + step)
-
-    for producer, (consumer, side) in uses.items():
-        source = layouts[producer]
-        groups = source[5]
-        x_shape = source[3]
-        order = source[4]
-        if prod(groups[2]) != 1 or prod(x_shape) < 2**20:
-            continue
-        left_permutation, right_permutation, *_ = layouts[consumer]
-        permutation = left_permutation if side == 0 else right_permutation
-        semantic_shape = tuple(x_shape[axis] for axis in order)
-        normal_x_strides = _contiguous_strides(x_shape)
-        normal_semantic_strides = tuple(normal_x_strides[axis] for axis in order)
-        q_shape = tuple(semantic_shape[axis] for axis in permutation)
-        q_normal_strides = tuple(normal_semantic_strides[axis] for axis in permutation)
-        if q_normal_strides == _contiguous_strides(q_shape):
-            continue
-        q_strides = _contiguous_strides(q_shape)
-        x_strides = [0] * len(x_shape)
-        for q_axis, semantic_axis in enumerate(permutation):
-            x_strides[order[semantic_axis]] = q_strides[q_axis]
-        packed = _pack_stride_layout(x_shape, tuple(x_strides))
-        if packed is None:
-            continue
-        hints[producer] = _OutputLayout(x_shape, tuple(x_strides), order, packed)
-    return tuple(hints)
-
-
-# Stable tensor IDs let each disjoint subtree run at its own frequency.
-_Op = tuple[int, int, int]
-
-
-@dataclass(frozen=True)
-class SliceWork:
-    shared: tuple[_Op, ...]
-    packed: tuple[_Op, ...]
-    serial: tuple[_Op, ...]
-    lanes: int
-    packed_inputs: frozenset[int]
-    packed_outputs: frozenset[int]
-
-
-def _slice_work(
-    path: Path,
-    layouts: tuple[_CanonicalBMMLayout, ...],
-    axes: tuple[tuple[int, int, int], ...],
-    slices: int,
-    limit: int,
-    lanes: int,
-) -> SliceWork:
-    """Partition a binary tree into reusable, batchable and per-slice work."""
-    if lanes < 1 or slices % lanes:
-        raise ValueError("slice batch must divide the slice count")
-    live = list(range(len(path) + 1))
-    dependent = {node for node, _, _ in axes}
-    serial_nodes = set()
-    shared, packed, serial = [], [], []
-    packed_inputs: set[int] = set()
-    packed_outputs = set()
-    for step, ((i, j), layout) in enumerate(zip(path, layouts, strict=True)):
-        a, b = live[i], live[j]
-        result = len(path) + 1 + step
-        op = (a, b, result)
-        live.pop(max(i, j))
-        live.pop(min(i, j))
-        live.append(result)
-        if a not in dependent and b not in dependent:
-            shared.append(op)
-            continue
-        dependent.add(result)
-        batch, m, n = layout[2]
-        k = prod(layout[5][2])
-        # Keep packed inputs, copies and outputs inside the pair budget.
-        size = lanes * batch * max(m * k, k * n, m * n)
-        if (
-            step < len(path) - 1
-            and lanes > 1
-            and a not in serial_nodes
-            and b not in serial_nodes
-            and size <= min(limit, 2**16)
-            and lanes * batch <= 65535
-        ):
-            packed.append(op)
-            packed_inputs.update((a, b))
-            packed_outputs.add(result)
-        else:
-            serial.append(op)
-            serial_nodes.add(result)
-    return SliceWork(
-        tuple(shared),
-        tuple(packed),
-        tuple(serial),
-        lanes,
-        frozenset(packed_inputs - packed_outputs),
-        frozenset(packed_outputs - packed_inputs),
-    )
-
-
 def _batched_pair(
     left: torch.Tensor, right: torch.Tensor, layout: _CanonicalBMMLayout, lanes: int
 ) -> torch.Tensor:
@@ -442,6 +158,7 @@ class Schedule:
     unsliced_peak: int = 0
     work: SliceWork | None = None
     output_layouts: tuple[_OutputLayout | None, ...] = ()
+    wavefront: _WavefrontPlan | None = None
 
     @property
     def pair_calls(self) -> int:
@@ -476,6 +193,15 @@ class Schedule:
 
     def _replay(self, operands: tuple[torch.Tensor, ...]) -> torch.Tensor:
         if not self.cuts:
+            if (
+                self.wavefront is not None
+                and operands[0].is_cuda
+                and not any(
+                    tensor.requires_grad or tensor.is_conj() or tensor.is_neg()
+                    for tensor in operands
+                )
+            ):
+                return self._wavefront_replay(operands)
             return self._single(operands)
         w = self.work
         assert w is not None
@@ -529,6 +255,156 @@ class Schedule:
                 del part
         assert total is not None
         return total
+
+    def _wavefront_replay(self, operands: tuple[torch.Tensor, ...]) -> torch.Tensor:
+        plan = self.wavefront
+        assert plan is not None
+        from .gate_pair_kernel import launch_fused_disjoint_pair
+        from .wavefront_batch_kernel import (
+            launch_batched_narrow_direct_product,
+            launch_batched_narrow_product,
+        )
+
+        values = dict(enumerate(operands))
+        batch_sources: dict[int, tuple[torch.Tensor, int]] = {}
+        for stage in plan.stages:
+            for op in stage:
+                if isinstance(op, _WaveSingle):
+                    values[op.out] = _pair(
+                        values.pop(op.left),
+                        values.pop(op.right),
+                        self.layouts[op.step],
+                        self.output_layouts[op.step] if self.output_layouts else None,
+                    )
+                    batch_sources.pop(op.left, None)
+                    batch_sources.pop(op.right, None)
+                    continue
+                if isinstance(op, _WaveFusedPair):
+                    big = values[op.big]
+                    gate1 = values[op.gate1]
+                    gate2 = values[op.gate2]
+                    out = canonical_output_view(
+                        self.layouts[op.second_step],
+                        big.dtype,
+                        big.device,
+                    )
+                    style = "n2packed" if op.packed_n2 else "fma"
+                    arithmetic = "f64" if big.dtype == torch.complex128 else "u64"
+                    launch_fused_disjoint_pair(
+                        big,
+                        gate1,
+                        gate2,
+                        out,
+                        op.plan,
+                        block=op.tile,
+                        num_warps=op.warps,
+                        variant=f"n1x{op.group}_{style}_{arithmetic}",
+                    )
+                    values.pop(op.big)
+                    values.pop(op.gate1)
+                    values.pop(op.gate2)
+                    batch_sources.pop(op.big, None)
+                    batch_sources.pop(op.gate1, None)
+                    batch_sources.pop(op.gate2, None)
+                    values[op.out] = out
+                    continue
+                left_direct = _direct_batch_source(
+                    plan,
+                    values,
+                    batch_sources,
+                    op.left,
+                    op.left_permutation,
+                    op.rows * op.reduction,
+                )
+                right_direct = _direct_batch_source(
+                    plan,
+                    values,
+                    batch_sources,
+                    op.right,
+                    op.right_permutation,
+                    op.reduction * op.cols,
+                )
+                left = (
+                    left_direct.tensor
+                    if left_direct is not None
+                    else torch.stack(
+                        [values[node].permute(op.left_permutation) for node in op.left]
+                    ).contiguous()
+                )
+                right = (
+                    right_direct.tensor
+                    if right_direct is not None
+                    else torch.stack(
+                        [
+                            values[node].permute(op.right_permutation)
+                            for node in op.right
+                        ]
+                    ).contiguous()
+                )
+                batch_out = torch.empty(
+                    (len(op.out), op.rows, op.cols),
+                    dtype=left.dtype,
+                    device=left.device,
+                )
+                if left_direct is None and right_direct is None:
+                    launch_batched_narrow_product(
+                        torch.view_as_real(left),
+                        torch.view_as_real(right),
+                        torch.view_as_real(batch_out),
+                        len(op.out),
+                        op.rows,
+                        op.cols,
+                        op.reduction,
+                    )
+                else:
+                    if left_direct is None:
+                        assert right_direct is not None
+                        left_indices = right_direct.indices
+                        left_batch_stride = 0
+                        left_layout = right_direct.layout
+                    else:
+                        left_indices = left_direct.indices
+                        left_batch_stride = left_direct.batch_stride
+                        left_layout = left_direct.layout
+                    if right_direct is None:
+                        assert left_direct is not None
+                        right_indices = left_direct.indices
+                        right_batch_stride = 0
+                        right_layout = left_direct.layout
+                    else:
+                        right_indices = right_direct.indices
+                        right_batch_stride = right_direct.batch_stride
+                        right_layout = right_direct.layout
+                    launch_batched_narrow_direct_product(
+                        left,
+                        right,
+                        batch_out,
+                        left_indices,
+                        right_indices,
+                        len(op.out),
+                        op.rows,
+                        op.cols,
+                        op.reduction,
+                        left_batch_stride,
+                        right_batch_stride,
+                        left_layout,
+                        right_layout,
+                        left_direct is not None,
+                        right_direct is not None,
+                    )
+                del left, right, left_direct, right_direct
+                for node in op.left:
+                    values.pop(node)
+                    batch_sources.pop(node, None)
+                for node in op.right:
+                    values.pop(node)
+                    batch_sources.pop(node, None)
+                for index, node in enumerate(op.out):
+                    values[node] = batch_out[index].reshape(op.shape).permute(op.order)
+                    batch_sources[node] = (batch_out, index)
+                del batch_out
+        final = len(operands) + len(self.path) - 1
+        return values[final].permute(self.order)
 
     def _single(self, operands: tuple[torch.Tensor, ...]) -> torch.Tensor:
         live = list(operands)
@@ -737,27 +613,14 @@ def _binary_path_scan(masks: list[int]) -> Path:
     return tuple(path)
 
 
-def prepare(
+def _lower_path(
     plan: TensorNetworkContractionPlan,
-    path: Path | None = None,
+    path: Path,
+    strategy: str,
     *,
     memory_limit: int | None = None,
 ) -> Schedule:
-    """Lower all pairs once, including output permutations, without launching kernels."""
-    if not plan.nodes:
-        raise CapabilityError("Triton TN requires at least one operand")
-    strategy = "explicit"
-    if path is None:
-        prewarmed = prewarm_binary_search_from_plan(plan)
-        path = _greedy_path(plan)
-        finish_binary_search_prewarm(plan, path, prewarmed)
-        path, strategy = select_tail(plan, path)
-        path, refined = refine_binary_path(plan, path)
-        if refined:
-            strategy += "_rotated"
-        path, searched = search_binary_path(plan, path)
-        if searched:
-            strategy += "_searched"
+    """Lower one fixed path, including output permutations, without launches."""
     steps = _pair_steps_from_dynamic_path(plan.nodes, plan.output_labels, path)
     shapes = tuple(tuple(node.tensor.shape) for node in plan.nodes)
     peak = max((step.intermediate_size for step in steps), default=prod(shapes[0]))
@@ -875,6 +738,19 @@ def prepare(
         if cuts
         else _outer_output_layouts(tuple(layouts), path, len(shapes))
     )
+    step_meta = None if cuts else collect_step_meta(plan, tuple(layouts), path, steps)
+    wavefront = (
+        None
+        if cuts
+        else _build_wavefront_plan(
+            path,
+            tuple(layouts),
+            shapes,
+            output_layouts,
+            step_meta,
+            plan.nodes[0].tensor.dtype,
+        )
+    )
     return Schedule(
         path,
         tuple(layouts),
@@ -888,7 +764,204 @@ def prepare(
         peak,
         work,
         output_layouts,
+        wavefront,
     )
+
+
+def _fusion_order_is_better(
+    plan: TensorNetworkContractionPlan,
+    baseline: Schedule,
+    candidate: Schedule,
+) -> bool:
+    """Accept a reorder only under exact execution and memory guardrails."""
+    if candidate.cuts or candidate.wavefront is None:
+        return False
+    baseline_wavefront = baseline.wavefront
+    baseline_fused = 0 if baseline_wavefront is None else baseline_wavefront.fused_pairs
+    baseline_batched = (
+        0 if baseline_wavefront is None else baseline_wavefront.batched_ops
+    )
+    candidate_wavefront = candidate.wavefront
+    if candidate_wavefront.fused_pairs <= baseline_fused:
+        return False
+    if candidate_wavefront.batched_ops < baseline_batched:
+        return False
+    if candidate.estimated_cost > baseline.estimated_cost:
+        return False
+    if candidate.peak_elements > baseline.peak_elements:
+        return False
+    masks = _binary_masks(plan)
+    if masks is not None:
+        original_cost = _path_cost(masks, baseline.path)
+        candidate_cost = _path_cost(masks, candidate.path)
+        if any(
+            after > before
+            for before, after in zip(original_cost, candidate_cost, strict=True)
+        ):
+            return False
+    baseline_live = _live_peak_elements(
+        baseline.path, baseline.layouts, baseline.shapes
+    )
+    candidate_live = _live_peak_elements(
+        candidate.path, candidate.layouts, candidate.shapes
+    )
+    # A reordered tree can keep every intermediate and the total below one
+    # extra 4 KiB cache line of temporary storage while enabling many more
+    # fusions. Larger live-memory growth is rejected outright.
+    return candidate_live <= baseline_live + _FUSION_ORDER_LIVE_PEAK_SLACK
+
+
+def _fusion_tree_is_admissible(
+    plan: TensorNetworkContractionPlan,
+    baseline: Schedule,
+    candidate: Schedule,
+) -> bool:
+    """Guard alternative contraction trees without requiring equal scalar cost."""
+    if candidate.cuts or candidate.wavefront is None:
+        return False
+    if candidate.peak_elements > baseline.peak_elements:
+        return False
+    masks = _binary_masks(plan)
+    if masks is not None and not fusion_tree_within_budget(
+        _path_cost(masks, candidate.path),
+        _path_cost(masks, baseline.path),
+    ):
+        return False
+    baseline_live = _live_peak_elements(
+        baseline.path, baseline.layouts, baseline.shapes
+    )
+    candidate_live = _live_peak_elements(
+        candidate.path, candidate.layouts, candidate.shapes
+    )
+    return candidate_live <= baseline_live + _FUSION_ORDER_LIVE_PEAK_SLACK
+
+
+def _fusion_schedule_gain(schedule: Schedule) -> int:
+    """Estimate kernel-launch savings from exact fused-pair configurations."""
+    wavefront = schedule.wavefront
+    if wavefront is None:
+        return 0
+    return sum(
+        fusion_configuration_gain(operation.group, operation.packed_n2)
+        for stage in wavefront.stages
+        for operation in stage
+        if isinstance(operation, _WaveFusedPair)
+    )
+
+
+def _fusion_schedule_key(schedule: Schedule) -> tuple[int, int, int, int, int]:
+    """Rank exact schedules by measured fusion gain, then lower overhead."""
+    wavefront = schedule.wavefront
+    fused = 0 if wavefront is None else wavefront.fused_pairs
+    batched = 0 if wavefront is None else wavefront.batched_ops
+    live = _live_peak_elements(schedule.path, schedule.layouts, schedule.shapes)
+    return (
+        _fusion_schedule_gain(schedule),
+        fused,
+        batched,
+        -live,
+        -schedule.estimated_cost,
+    )
+
+
+def prepare(
+    plan: TensorNetworkContractionPlan,
+    path: Path | None = None,
+    *,
+    memory_limit: int | None = None,
+) -> Schedule:
+    """Lower all pairs once, including output permutations, without launching kernels."""
+    if not plan.nodes:
+        raise CapabilityError("Triton TN requires at least one operand")
+    if path is not None:
+        return _lower_path(plan, path, "explicit", memory_limit=memory_limit)
+
+    prewarmed = prewarm_binary_search_from_plan(plan)
+    path = _greedy_path(plan)
+    finish_binary_search_prewarm(plan, path, prewarmed)
+    path, strategy = select_tail(plan, path)
+    path, refined = refine_binary_path(plan, path)
+    if refined:
+        strategy += "_rotated"
+    search_incumbent = path
+    path, searched = search_binary_path(plan, path)
+    if searched:
+        strategy += "_searched"
+    baseline = _lower_path(plan, path, strategy, memory_limit=memory_limit)
+    if (
+        baseline.cuts
+        or len(baseline.path) < 2
+        or baseline.peak_elements < _GATE_PAIR_MIN_ELEMENTS
+    ):
+        return baseline
+
+    best = baseline
+    best_key = _fusion_schedule_key(baseline)
+    tree_paths = [baseline.path]
+    tree_paths.extend(
+        candidate_path
+        for candidate_path in search_fusion_candidates(plan, search_incumbent)
+        if candidate_path != baseline.path
+    )
+    seen_trees = {baseline.path}
+    for tree_index, tree_path in enumerate(tree_paths):
+        if tree_path == baseline.path:
+            tree_schedule = baseline
+            tree_strategy = strategy
+        else:
+            if tree_path in seen_trees:
+                continue
+            seen_trees.add(tree_path)
+            tree_strategy = f"{strategy}_fusion_tree_{tree_index}"
+            try:
+                tree_schedule = _lower_path(
+                    plan,
+                    tree_path,
+                    tree_strategy,
+                    memory_limit=memory_limit,
+                )
+            except CapabilityError:
+                continue
+            if not _fusion_tree_is_admissible(plan, baseline, tree_schedule):
+                continue
+            tree_key = _fusion_schedule_key(tree_schedule)
+            if tree_key > best_key:
+                best = tree_schedule
+                best_key = tree_key
+
+        tree_steps = _pair_steps_from_dynamic_path(
+            plan.nodes,
+            plan.output_labels,
+            tree_schedule.path,
+        )
+        tree_metas = collect_step_meta(
+            plan,
+            tree_schedule.layouts,
+            tree_schedule.path,
+            tree_steps,
+        )
+        for candidate_path in fusion_order_candidates(
+            plan,
+            tree_schedule.path,
+            tree_schedule,
+            tree_metas,
+        ):
+            try:
+                candidate = _lower_path(
+                    plan,
+                    candidate_path,
+                    f"{tree_strategy}_fusion_ordered",
+                    memory_limit=memory_limit,
+                )
+            except CapabilityError:
+                continue
+            if not _fusion_order_is_better(plan, tree_schedule, candidate):
+                continue
+            candidate_key = _fusion_schedule_key(candidate)
+            if candidate_key > best_key:
+                best = candidate
+                best_key = candidate_key
+    return best
 
 
 def refresh_inputs(

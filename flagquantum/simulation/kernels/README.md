@@ -1505,6 +1505,10 @@ Set `FQ_TRITON_MPS_QR=1` to opt into forward CUDA complex64 reduced QR
 on local, untruncated MPS circuits. The maximum matrix size is 64 by 64.
 A positive cutoff or a bond cap below the maximum possible Schmidt rank
 keeps the original solver, since a different basis can change later truncation.
+Set `FQ_TRITON_MPS_QR_RECOVERY=1` separately to try this kernel only when a
+native batched complex64 QR has already returned nonfinite factors. A finite
+replacement keeps complex64 storage; rejection or nonfinite factors continue
+to the complex128 retry.
 Run `python -m pytest tests/unit/test_mps_pair_qr.py` to check this route.
 
 ### Experimental local MPS forward execution

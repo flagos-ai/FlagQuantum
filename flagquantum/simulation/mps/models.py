@@ -27,6 +27,17 @@ MpsSplitMethod = Literal[
     "identity_left_gauge",
     "identity_right_gauge",
 ]
+MPS_SVD_DRIVERS = frozenset(
+    {
+        None,
+        "gesvd",
+        "gesvdj",
+        "gesvda",
+        "gram_eigh",
+        "gram_eigh_fp64",
+        "auto",
+    }
+)
 
 
 class _MpsSplitInfoCore(TypedDict):
@@ -38,6 +49,7 @@ class _MpsSplitInfoCore(TypedDict):
 
 class MpsSplitInfo(_MpsSplitInfoCore, total=False):
     gradient_method: Literal["projected_stop_subspace", "none"]
+    svd_driver: str
     singular_value_gap: float
 
 
@@ -58,6 +70,10 @@ class MPSConfig:
     #: returning a gradient that is not one, and
     #: ``"projected_stop_subspace"`` authorizes the approximation.
     truncated_gradient: TruncatedGradient = "refuse"
+
+    def __post_init__(self) -> None:
+        if self.svd_driver not in MPS_SVD_DRIVERS:
+            raise ValueError("unsupported CUDA SVD driver")
 
 
 if TYPE_CHECKING:

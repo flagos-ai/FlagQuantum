@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import torch
@@ -18,6 +19,17 @@ from ....simulation.mps.rank_local import (
 )
 from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
 from .state import RankOwnedMPSState, _owner, _weighted_ownership
+
+
+@dataclass(frozen=True, slots=True)
+class _BoundaryGateWork:
+    position: int
+    matrix: torch.Tensor | None
+    left_wire: int
+    right_wire: int
+    left_rank: int
+    right_rank: int
+    reverse: bool
 
 
 def apply_rank_boundary_gate(
@@ -63,6 +75,142 @@ def apply_rank_boundary_gate(
         sent_bytes += received_bytes + _tensor_nbytes(right)
     messages = 2 if state.rank in {left_rank, right_rank} else 0
     return messages, sent_bytes, record
+
+
+def apply_rank_boundary_gate_batch(
+    state: RankOwnedMPSState,
+    gates: Sequence[tuple[Instruction, torch.Tensor | None]],
+    *,
+    transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
+) -> tuple[int, int, tuple[dict[str, Any], ...]]:
+    """Run disjoint boundary gates through pipelined two-phase exchanges.
+
+    A rank may own sites on both sides of two gates in this batch. It first
+    enqueues every right-hand tensor it must send, then receives and factors
+    all gates for which it owns the left site, enqueues their updated right
+    tensors, and finally receives the updates for its right-owned sites.
+    Requiring pairwise-disjoint sites keeps every factorization on the same
+    original tensor pair. The transport must permit sends to return before a
+    matching receive is posted, which makes the rank-local ordering
+    deadlock-free and preserves FIFO traffic on each directed peer link.
+    """
+
+    normalized = tuple(gates)
+    if not normalized:
+        return 0, 0, ()
+    if not bool(getattr(transport, "supports_pipelined_boundary_batches", False)):
+        raise ValueError(
+            "pipelined boundary batches require nonblocking-send transport"
+        )
+
+    work: list[_BoundaryGateWork] = []
+    used_wires: set[int] = set()
+    used_pairs: set[tuple[int, int]] = set()
+    for position, (instruction, matrix) in enumerate(normalized):
+        wires = tuple(int(wire) for wire in instruction.wires)
+        if len(wires) != 2:
+            raise ValueError("rank boundary batches require two-site instructions")
+        first, second = wires
+        left_wire, right_wire = sorted((first, second))
+        if left_wire + 1 != right_wire:
+            raise ValueError("rank boundary batches require adjacent sites")
+        left_rank = state.owner(left_wire)
+        right_rank = state.owner(right_wire)
+        if left_rank == right_rank:
+            raise ValueError("rank boundary batches require different site owners")
+        wire_set = {left_wire, right_wire}
+        if not used_wires.isdisjoint(wire_set):
+            raise ValueError(
+                "a rank boundary batch cannot reuse a site across two gates"
+            )
+        pair = (left_rank, right_rank)
+        if pair in used_pairs:
+            raise ValueError(
+                "a rank boundary batch cannot send twice on one directed peer link"
+            )
+        if state.rank == left_rank and not isinstance(matrix, torch.Tensor):
+            raise ValueError(
+                "the left-owning rank must supply every boundary gate matrix"
+            )
+        used_wires.update(wire_set)
+        used_pairs.add(pair)
+        work.append(
+            _BoundaryGateWork(
+                position=position,
+                matrix=matrix,
+                left_wire=left_wire,
+                right_wire=right_wire,
+                left_rank=left_rank,
+                right_rank=right_rank,
+                reverse=first > second,
+            )
+        )
+
+    # Phase one: every right-owning rank enqueues its input before any rank
+    # waits for one. Interior ranks therefore send to their left while their
+    # right neighbour is also free to send, rather than blocking that neighbour.
+    byte_count = 0
+    for item in work:
+        if state.rank == item.right_rank:
+            right = state.local_tensors[item.right_wire]
+            byte_count += _tensor_nbytes(right)
+            transport.send(right, dst=item.left_rank)
+
+    # Phase two: receive and factor every left-owned gate. These gates act on
+    # pairwise-disjoint sites, so shared-rank work keeps its tensor pairing.
+    received: dict[int, torch.Tensor] = {}
+    for item in work:
+        if state.rank == item.left_rank:
+            received[item.position] = transport.receive(
+                src=item.right_rank,
+                reference=state.local_tensors[item.left_wire],
+            )
+
+    updated_right: dict[int, torch.Tensor] = {}
+    records: list[dict[str, Any]] = []
+    for item in work:
+        if state.rank != item.left_rank:
+            continue
+        assert isinstance(item.matrix, torch.Tensor)
+        right = received[item.position]
+        left, transferred_right, split_info = _apply_two_mps_tensors_with_info(
+            state.local_tensors[item.left_wire],
+            right,
+            item.matrix,
+            state.config,
+            reverse=item.reverse,
+        )
+        state.local_tensors[item.left_wire] = left
+        updated_right[item.position] = transferred_right
+        records.append(
+            {
+                **dict(split_info),
+                "bond": item.left_wire,
+                "source": "rank_boundary_gate",
+            }
+        )
+        byte_count += _tensor_nbytes(right) + _tensor_nbytes(transferred_right)
+
+    # Return every result before waiting for updates from this rank's left
+    # neighbour. With nonblocking sends this closes the two-phase exchange.
+    for item in work:
+        if state.rank == item.left_rank:
+            transport.send(updated_right[item.position], dst=item.right_rank)
+
+    for item in work:
+        if state.rank == item.right_rank:
+            original = state.local_tensors[item.right_wire]
+            updated = transport.receive(
+                src=item.left_rank,
+                reference=original,
+            )
+            state.local_tensors[item.right_wire] = updated
+            byte_count += _tensor_nbytes(updated)
+
+    messages = sum(
+        2 for item in work if state.rank in {item.left_rank, item.right_rank}
+    )
+    return messages, byte_count, tuple(records)
 
 
 def global_mps_tensor_bytes(state: RankOwnedMPSState) -> tuple[int, ...]:

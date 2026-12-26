@@ -1,0 +1,125 @@
+{
+  "ab16": {
+    "a_mean_device_median_seconds": 0.31000756835937504,
+    "a_mean_mean_seconds": 0.31165667445483536,
+    "a_mean_median_seconds": 0.3100344268605113,
+    "b_mean_device_median_seconds": 0.23057952117919922,
+    "b_mean_mean_seconds": 0.23583204248412087,
+    "b_mean_median_seconds": 0.2306088339537382,
+    "cuda_ipc_efficiency": 0.07789044246250501,
+    "cuda_ipc_target_met": false,
+    "deferred_nccl_efficiency": 0.104717231654789,
+    "deferred_nccl_target_met": false,
+    "overall_speedup": 1.344416957256314,
+    "paired": {
+      "1": {
+        "cuda_ipc_efficiency": 0.07701320584193948,
+        "deferred_nccl_efficiency": 0.10302240248588537,
+        "speedup": 1.3377238534560776
+      },
+      "2": {
+        "cuda_ipc_efficiency": 0.07878789407727975,
+        "deferred_nccl_efficiency": 0.10646875705785151,
+        "speedup": 1.3513339619589368
+      }
+    },
+    "target_efficiency": 0.6
+  },
+  "ab_order": [
+    "a1",
+    "b1",
+    "b2",
+    "a2"
+  ],
+  "communication": {
+    "a1": {
+      "communication_bytes": 33087808,
+      "cuda_ipc_bytes": 30574976,
+      "fallback_bytes": 2512192,
+      "fallback_messages": 50,
+      "maximum_rank_communication_bytes": 2512232
+    },
+    "a2": {
+      "communication_bytes": 33087808,
+      "cuda_ipc_bytes": 30574976,
+      "fallback_bytes": 2512192,
+      "fallback_messages": 50,
+      "maximum_rank_communication_bytes": 2512232
+    },
+    "b1": {
+      "communication_bytes": 33087808,
+      "cuda_ipc_bytes": 30574976,
+      "fallback_bytes": 2512192,
+      "fallback_messages": 50,
+      "maximum_rank_communication_bytes": 2512232
+    },
+    "b2": {
+      "communication_bytes": 33087808,
+      "cuda_ipc_bytes": 30574976,
+      "fallback_bytes": 2512192,
+      "fallback_messages": 50,
+      "maximum_rank_communication_bytes": 2512232
+    },
+    "w1": {
+      "communication_bytes": 40,
+      "cuda_ipc_bytes": 0,
+      "fallback_bytes": 0,
+      "fallback_messages": 0,
+      "maximum_rank_communication_bytes": 40
+    },
+    "w8": {
+      "communication_bytes": 17585664,
+      "cuda_ipc_bytes": 17585344,
+      "fallback_bytes": 0,
+      "fallback_messages": 0,
+      "maximum_rank_communication_bytes": 2512232
+    }
+  },
+  "dtype": "torch.complex64",
+  "legs": {
+    "a1": {
+      "device_median_seconds": 0.3135382690429688,
+      "mean_seconds": 0.31384061175313865,
+      "median_seconds": 0.31356594525277615
+    },
+    "a2": {
+      "device_median_seconds": 0.30647686767578125,
+      "mean_seconds": 0.309472737156532,
+      "median_seconds": 0.30650290846824646
+    },
+    "b1": {
+      "device_median_seconds": 0.23437184143066406,
+      "mean_seconds": 0.2398874774913896,
+      "median_seconds": 0.234402596950531
+    },
+    "b2": {
+      "device_median_seconds": 0.22678720092773438,
+      "mean_seconds": 0.23177660747685216,
+      "median_seconds": 0.22681507095694542
+    },
+    "w1": {
+      "device_median_seconds": 0.3863507080078125,
+      "mean_seconds": 0.3868235605345531,
+      "median_seconds": 0.38637949898838997
+    },
+    "w8": {
+      "device_median_seconds": 0.19968374633789063,
+      "mean_seconds": 0.19723449495028367,
+      "median_seconds": 0.19971325062215328
+    }
+  },
+  "release_gate_allowed": false,
+  "scalability_claim_allowed": false,
+  "schema_version": 1,
+  "source_revision": "48aff6fe0b28856498887eae7637a9821bb6233a",
+  "unmeasured": [
+    "weak_scaling_world_64"
+  ],
+  "w8": {
+    "efficiency": 0.24183391549179126,
+    "speedup_over_w1": 1.93467132393433,
+    "target": 0.7,
+    "target_met": false
+  },
+  "workload": "tfim-64-d12-c64-s302"
+}
