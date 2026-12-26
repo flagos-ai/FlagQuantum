@@ -11,6 +11,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import Instruction
+from flagquantum.runtime.distributed.scope_state import _group_global_rank
 from flagquantum.runtime.executors.statevector.forward import (
     StatevectorExchangeWorkspace,
     _vectorized_cross_shard_cx,
@@ -276,9 +277,7 @@ def _fused_sharded_1q_vjp_adjoint(
     position = plan.sharded_qubits.index(int(wire))
     rank_shift = len(plan.sharded_qubits) - position - 1
     peer = before.rank ^ (1 << rank_shift)
-    global_peer = (
-        dist.get_global_rank(process_group, peer) if process_group is not None else peer
-    )
+    global_peer = _group_global_rank(process_group, peer)
     rank_basis = (before.rank >> rank_shift) & 1
     next_adjoint = torch.empty_like(adjoint) if output is None else output
     local_count = before.shard.local_amplitudes

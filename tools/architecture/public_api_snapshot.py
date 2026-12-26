@@ -57,6 +57,7 @@ INITIAL_STATE_CONTRACT = (
     ROOT / "contracts" / "execution-initial-state-v1-candidate.json"
 )
 RUNTIME_INPUTS_CONTRACT = ROOT / "contracts/execution-runtime-inputs-v1-candidate.json"
+DISTRIBUTED_SCOPE_CONTRACT = ROOT / "contracts" / "distributed-scope-v1-candidate.json"
 ADDRESS = re.compile(r"0x[0-9a-fA-F]+")
 
 
@@ -226,6 +227,9 @@ def validate() -> tuple[str, ...]:
         OPENQASM_IMPORT_CONTRACT.read_text(encoding="utf-8")
     )
     experiment_contract = json.loads(EXPERIMENT_CONTRACT.read_text(encoding="utf-8"))
+    distributed_scope_contract = json.loads(
+        DISTRIBUTED_SCOPE_CONTRACT.read_text(encoding="utf-8")
+    )
     actual = generate()
     actual_exports = actual["exports"]
     assert isinstance(actual_exports, dict)
@@ -285,6 +289,9 @@ def validate() -> tuple[str, ...]:
         authorized_changes.update(openqasm_import_contract.get("root_removals", ()))
     if experiment_contract.get("implementation_authorized") is True:
         authorized_changes.update(experiment_contract["root_additions"])
+    if distributed_scope_contract.get("implementation_authorized") is True:
+        authorized_changes.update(distributed_scope_contract.get("root_additions", ()))
+        authorized_changes.update(distributed_scope_contract.get("root_removals", ()))
     missing = sorted(set(names) - set(historical_exports) - authorized_changes)
     if missing:
         return (
@@ -350,6 +357,8 @@ def validate() -> tuple[str, ...]:
         )
     if experiment_contract.get("implementation_authorized") is True:
         expected_signatures.update(experiment_contract["signatures"])
+    if distributed_scope_contract.get("implementation_authorized") is True:
+        expected_signatures.update(distributed_scope_contract.get("signatures", {}))
     expected_signatures.update(observable_outputs_contract.get("signatures", {}))
     if observable_outputs_contract["rules"].get(
         "tensor_request_equality_by_object_identity"
@@ -426,7 +435,50 @@ def validate() -> tuple[str, ...]:
             ].items():
                 if str(inspect.signature(getattr(value, symbol))) != expected_signature:
                     errors.append(f"authorized Twin API signature changed: {symbol}")
+    errors.extend(
+        _validate_authorized_distributed_scope(distributed_scope_contract, names)
+    )
     return tuple(errors)
+
+
+def _validate_authorized_distributed_scope(
+    contract: dict[str, Any], names: list[str]
+) -> list[str]:
+    """Protect the reviewed distributed scope export and its runtime identity."""
+
+    if contract.get("implementation_authorized") is not True:
+        return []
+    import flagquantum as fq
+    from flagquantum.runtime import distributed as runtime_distributed
+
+    errors: list[str] = []
+    if contract.get("root_additions") != ["distributed"]:
+        errors.append("distributed scope contract root additions differ from approval")
+    if contract.get("root_removals") != []:
+        errors.append("distributed scope contract root removals differ from approval")
+    if contract.get("release_authorized") is not False:
+        errors.append("distributed scope contract must not claim release authorization")
+    record = contract.get("authorization_record")
+    if not isinstance(record, str) or not (ROOT / record).is_file():
+        errors.append("distributed scope authorization record is missing")
+    if "distributed" not in names or "distributed" not in fq.__all__:
+        errors.append("authorized distributed root API is missing")
+    if fq.distributed is not runtime_distributed.distributed:
+        errors.append(
+            "fq.distributed must resolve to "
+            "flagquantum.runtime.distributed.distributed"
+        )
+    expected_invariants = {
+        "root_runtime_identity": True,
+        "single_rank_creates_no_transport": True,
+        "single_rank_masks_unrelated_default_group": True,
+        "caller_owned_groups_are_not_destroyed": True,
+        "owned_scope_groups_are_destroyed": True,
+        "nested_scopes_are_rejected": True,
+    }
+    if contract.get("invariants") != expected_invariants:
+        errors.append("distributed scope contract invariants differ from approval")
+    return errors
 
 
 def _initial_state_run_signature(signature: str) -> str:
@@ -605,6 +657,7 @@ def _validate_authorized_execution_options(
         "compile": fq.compile,
         "counts": fq.counts,
         "density_matrix": fq.density_matrix,
+        "distributed": fq.distributed,
         "expectation": fq.expectation,
         "from_openqasm": fq.from_openqasm,
         "gradient": fq.gradient,

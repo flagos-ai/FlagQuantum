@@ -147,11 +147,86 @@ def _git(workspace: Path, *arguments: str, data: bytes | None = None) -> str:
         cwd=workspace,
         input=data,
         capture_output=True,
-        check=True,
-        timeout=60,
+        check=False,
+        timeout=300,
         env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
     )
+    if result.returncode:
+        raise _GitCommandError(
+            result.returncode,
+            result.args,
+            output=result.stdout,
+            stderr=result.stderr,
+        )
     return result.stdout.decode().strip()
+
+
+class _GitCommandError(subprocess.CalledProcessError):
+    """Include Git's diagnostic instead of only its numeric exit status."""
+
+    def __str__(self) -> str:
+        command = " ".join(str(argument) for argument in self.cmd)
+        detail = self.stderr.decode(errors="replace").strip() if self.stderr else ""
+        suffix = f"\n{detail}" if detail else ""
+        return f"Command {command!r} exited {self.returncode}{suffix}"
+
+
+def _remove_directory(path: Path) -> None:
+    """Delete a tree after granting the owner access to read-only directories."""
+    pending = [path]
+    while pending:
+        directory = pending.pop()
+        mode = directory.lstat().st_mode
+        if not stat.S_ISDIR(mode):
+            raise NotADirectoryError(directory)
+        if mode & 0o700 != 0o700:
+            directory.chmod(mode | 0o700)
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(Path(entry.path))
+    shutil.rmtree(path)
+
+
+def _clear_worktree(workspace: Path) -> None:
+    """Remove every working-tree entry while preserving the Git metadata."""
+    try:
+        workspace.chmod(workspace.stat().st_mode | stat.S_IRWXU)
+    except OSError:
+        pass
+    quarantine: Path | None = None
+    for entry in sorted(workspace.iterdir(), key=lambda path: path.name):
+        if entry.name == ".git":
+            continue
+        try:
+            if entry.is_symlink() or not entry.is_dir():
+                entry.unlink()
+            else:
+                _remove_directory(entry)
+        except OSError as error:
+            # A foreign-owned or otherwise unremovable entry must not block the
+            # verified archive from replacing the rest of the workspace.
+            if quarantine is None:
+                quarantine = workspace.parent / f".{workspace.name}.ci-stale"
+                quarantine.mkdir(mode=0o700, exist_ok=True)
+            target = quarantine / f"{entry.name}.{time.time_ns()}"
+            entry.rename(target)
+            print(
+                f"Quarantined unremovable workspace entry {entry.name}: {error}",
+                flush=True,
+            )
+
+
+def _disable_sparse_checkout(workspace: Path) -> None:
+    """Drop sparse-checkout rules that would hide extracted files from Git."""
+    # actions/checkout records sparse rules in config.worktree, which overrides
+    # core.sparseCheckout in .git/config and makes `git add` reject paths
+    # outside the stale sparse definition.
+    _git(workspace, "sparse-checkout", "disable")
+    sparse = Path(_git(workspace, "rev-parse", "--git-path", "info/sparse-checkout"))
+    if not sparse.is_absolute():
+        sparse = workspace / sparse
+    sparse.unlink(missing_ok=True)
 
 
 def _tree_complete(workspace: Path, reference: str) -> bool:
@@ -201,8 +276,9 @@ def _restore(workspace: Path, archive_path: Path, commit: _Commit) -> str | None
             ("gc.auto", "0"),
         ):
             _git(workspace, "config", "--local", key, value)
+        _disable_sparse_checkout(workspace)
         _git(workspace, "read-tree", "--empty")
-        _git(workspace, "clean", "-ffdx")
+        _clear_worktree(workspace)
         archive.extractall(workspace, members=members, filter="data")
     _git(workspace, "add", "--force", "--all", ".")
     if _git(workspace, "write-tree") != commit.tree:
@@ -1229,7 +1305,7 @@ def cleanup_runner_index_lock() -> None:
     print("Removed abandoned index lock from the exclusive runner checkout", flush=True)
 
 
-def _main() -> None:
+def _main(*, prefer_archive: bool = False) -> None:
     cleanup_runner_containers()
     cleanup_runner_index_lock()
     sha = os.environ["GITHUB_SHA"]
@@ -1258,7 +1334,7 @@ def _main() -> None:
         return graphql.objects(missing, get_json)
 
     workspace = Path(os.environ["GITHUB_WORKSPACE"])
-    if _materialize_api(
+    if not prefer_archive and _materialize_api(
         workspace, commit, get_json, get_objects=get_objects if graphql else None
     ):
         try:
@@ -1267,8 +1343,9 @@ def _main() -> None:
             baseline = None
         _git(workspace, "config", "--local", "core.sparseCheckout", "false")
         _git(workspace, "config", "--local", "core.sparseCheckoutCone", "false")
+        _disable_sparse_checkout(workspace)
         _git(workspace, "read-tree", "--empty")
-        _git(workspace, "clean", "-ffdx")
+        _clear_worktree(workspace)
         _checkout(workspace, commit, baseline)
         if baseline:
             with Path(os.environ["GITHUB_ENV"]).open("a") as environment:
@@ -1298,6 +1375,7 @@ if __name__ == "__main__":
     modes.add_argument("--cleanup-containers", action="store_true")
     modes.add_argument("--download-artifact", metavar="NAME")
     parser.add_argument("--artifact-output", type=Path)
+    parser.add_argument("--source-archive", action="store_true")
     args = parser.parse_args()
     if args.download_artifact:
         if args.artifact_output is None:
@@ -1309,4 +1387,4 @@ if __name__ == "__main__":
         cleanup_runner_containers()
         cleanup_runner_index_lock()
     else:
-        _main()
+        _main(prefer_archive=args.source_archive)

@@ -55,6 +55,7 @@ from ...distributed.identity import (
     backend_uses_accelerator_tensors,
     require_verified_flagcx,
 )
+from ...distributed.scope_state import _group_global_rank
 from .distributed_state import (
     DistributedBoundaryProtocol,
     DistributedBoundarySync,
@@ -390,7 +391,7 @@ def _allreduce_adaptive_plan(
     value = torch.tensor(
         [plan.observed_error], dtype=torch.float64, device=context.device
     )
-    dist.all_reduce(value, op=dist.ReduceOp.MAX)
+    dist.all_reduce(value, op=dist.ReduceOp.MAX, group=context.process_group)
     observed = float(value.item())
     # `all_reduce` with MAX propagates NaN, so a single rank that never measured
     # its discarded weight makes `observed` NaN and the comparison below false.
@@ -407,7 +408,8 @@ def _allreduce_adaptive_plan(
             "per_bond_suggestions": [
                 [int(bond), int(bound)] for bond, bound in plan.per_bond_suggestions
             ],
-        }
+        },
+        process_group=context.process_group,
     )
     hot_bonds = tuple(sorted({bond for item in gathered for bond in item["hot_bonds"]}))
     unmeasured_bonds = tuple(
@@ -574,7 +576,11 @@ def _broadcast_mps_metadata(
         dtype=torch.int64,
         device=transport_device,
     )
-    dist.broadcast(length, src=src)
+    dist.broadcast(
+        length,
+        src=_group_global_rank(context.process_group, src),
+        group=context.process_group,
+    )
     byte_count = int(length.item())
     if context.rank == src:
         buffer = torch.tensor(
@@ -588,7 +594,11 @@ def _broadcast_mps_metadata(
             dtype=torch.uint8,
             device=transport_device,
         )
-    dist.broadcast(buffer, src=src)
+    dist.broadcast(
+        buffer,
+        src=_group_global_rank(context.process_group, src),
+        group=context.process_group,
+    )
     decoded = json.loads(bytes(buffer.cpu().tolist()).decode("utf-8"))
     if not isinstance(decoded, dict):
         raise RuntimeError("Distributed MPS metadata must decode to a mapping.")
@@ -679,10 +689,15 @@ def _sync_boundary_mps_tensors_p2p(
     if context.rank == record.right_rank:
         _send = _send_tensor_async_p2p if async_transfer else _send_tensor_p2p
         _recv = _recv_tensor_async_p2p if async_transfer else _recv_tensor_p2p
-        _send(mps.tensors[record.right_qubit], dst=record.owner_rank)
+        _send(
+            mps.tensors[record.right_qubit],
+            dst=record.owner_rank,
+            process_group=context.process_group,
+        )
         mps.tensors[record.right_qubit] = _recv(
             src=record.owner_rank,
             reference=mps.tensors[record.right_qubit],
+            process_group=context.process_group,
         )
         return
 
@@ -693,10 +708,15 @@ def _sync_boundary_mps_tensors_p2p(
             mps.tensors[record.right_qubit] = _recv(
                 src=record.right_rank,
                 reference=mps.tensors[record.right_qubit],
+                process_group=context.process_group,
             )
         mps.apply_instruction(instruction)
         if record.right_rank != record.owner_rank:
-            _send(mps.tensors[record.right_qubit], dst=record.right_rank)
+            _send(
+                mps.tensors[record.right_qubit],
+                dst=record.right_rank,
+                process_group=context.process_group,
+            )
 
 
 def _gather_boundary_mps_tensors(

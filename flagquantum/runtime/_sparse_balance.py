@@ -100,7 +100,7 @@ class Balance:
         sample = torch.tensor([ns_per_block], device=self.ctx.device, dtype=torch.int64)
         values = [torch.empty_like(sample) for _ in range(self.ctx.world_size)]
         self.pending = False
-        dist.all_gather(values, sample)
+        dist.all_gather(values, sample, group=self.ctx.process_group)
         self.costs = torch.cat(values).cpu().tolist()
         self.seconds += time.perf_counter() - started
 

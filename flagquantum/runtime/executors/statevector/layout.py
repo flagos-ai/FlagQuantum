@@ -10,6 +10,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
+from flagquantum.runtime.distributed.scope_state import _group_global_rank
 from flagquantum.simulation.kernels.catalog import KernelImplementation
 from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
 
@@ -109,9 +110,7 @@ def distributed_swap_rank_local_bits(
     rank_mask = 1 << rank_bit_position
     rank_value = (rank >> rank_bit_position) & 1
     peer = rank ^ rank_mask
-    global_peer = (
-        dist.get_global_rank(process_group, peer) if process_group is not None else peer
-    )
+    global_peer = _group_global_rank(process_group, peer)
     send_value = 1 - rank_value
     send_view = _local_bit_view(
         amplitudes, bit_position=local_bit_position, bit_value=send_value

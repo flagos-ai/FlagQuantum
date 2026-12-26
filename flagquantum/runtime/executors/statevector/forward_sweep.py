@@ -10,11 +10,17 @@ from functools import cached_property
 from typing import TYPE_CHECKING, Any
 
 import torch
-import torch.distributed as dist
 
 from flagquantum.compute.local import resolve_platform_device
 from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import (
+    _collective_backend,
+    _collective_rank,
+    _collective_world_size,
+    _group_global_rank,
+    _resolve_process_group,
+)
 from flagquantum.runtime.executors.statevector.forward import (
     StatevectorExchangeWorkspace,
     TorchDistributedStatevectorResult,
@@ -154,7 +160,7 @@ class _ShardedForwardSweep:
         self.dtype = dtype
         self.exchange_buffer_bytes = exchange_buffer_bytes
         self.compact_index_threshold = compact_index_threshold
-        self.process_group = process_group
+        self.process_group = _resolve_process_group(process_group)
         self.fuse_cross_shard_gates = fuse_cross_shard_gates
         self.pipeline_pair_exchange = pipeline_pair_exchange
         self.wire_layout = wire_layout
@@ -171,15 +177,9 @@ class _ShardedForwardSweep:
             if cached_structure is not None
             else ensure_circuit_ir(circuit_or_ir)
         )
-        self.world_size = (
-            dist.get_world_size(self.process_group) if dist.is_initialized() else 1
-        )
-        self.rank = dist.get_rank(self.process_group) if dist.is_initialized() else 0
-        self.backend = (
-            dist.get_backend(self.process_group)
-            if dist.is_initialized()
-            else "single_process"
-        )
+        self.world_size = _collective_world_size(self.process_group)
+        self.rank = _collective_rank(self.process_group)
+        self.backend = _collective_backend(self.process_group) or "single_process"
         if self.world_size > 1 and os.getenv(
             "FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", "1"
         ).strip().lower() in {"0", "false", "off", "no"}:
@@ -575,9 +575,9 @@ class _ShardedForwardSweep:
             self.communication_bytes += byte_count
             record = getattr(self.exchange_workspace, "record_peer_exchange", None)
             if callable(record) and count > 0:
-                peer = self.rank ^ (1 << rank_bit_position)
-                if self.process_group is not None:
-                    peer = dist.get_global_rank(self.process_group, peer)
+                peer = _group_global_rank(
+                    self.process_group, self.rank ^ (1 << rank_bit_position)
+                )
                 sent_per_message = byte_count // count
                 for _ in range(count):
                     record(peer, sent_per_message)

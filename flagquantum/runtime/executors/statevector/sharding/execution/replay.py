@@ -9,6 +9,10 @@ from typing import TYPE_CHECKING
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import (
+    _resolve_process_group,
+    has_active_distributed_context,
+)
 from flagquantum.simulation.gate_matrix import _PARAMETER_BATCH_WINDOW, gate_matrix
 from flagquantum.simulation.statevector.operations import _instruction_matrix
 
@@ -233,6 +237,11 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     identity = replay_identity(device)
     if identity is None:
         return None
+    group = _resolve_process_group(sweep.process_group)
+    if group is None and has_active_distributed_context():
+        return None
+    if group is None:
+        group = dist.group.WORLD
     directory, context = identity
     state_dtype = sweep.shard_state.amplitudes.dtype
     configured = configured_cross_dtype(state_dtype)
@@ -256,7 +265,7 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
         joint_mode(),
         get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True),
         get_bool("FQ_STATEVECTOR_SECTOR_COPY", True),
-        sweep.process_group if sweep.process_group is not None else dist.group.WORLD,
+        group,
         get_bool("FQ_STATEVECTOR_TRITON_TRANSPOSE_1Q", True),
         os.getenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS"),
         get_bool("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", True),

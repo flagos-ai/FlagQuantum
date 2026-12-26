@@ -539,7 +539,11 @@ def _run_sparse(
             status.fill_(1)
         phase = time.perf_counter()
         if ctx.world_size > 1:
-            dist.all_reduce(status, op=dist.ReduceOp.MAX)
+            dist.all_reduce(
+                status,
+                op=dist.ReduceOp.MAX,
+                group=ctx.process_group,
+            )
         if status.item():
             if failure is not None:
                 raise failure
@@ -547,10 +551,10 @@ def _run_sparse(
         stats = torch.tensor(local, dtype=torch.int64, device=ctx.device)
         if ctx.world_size > 1:
             combined = rows.to(ctx.device)
-            dist.all_reduce(combined)
+            dist.all_reduce(combined, group=ctx.process_group)
             rows = combined.cpu()
             gathered = [torch.empty_like(stats) for _ in range(ctx.world_size)]
-            dist.all_gather(gathered, stats)
+            dist.all_gather(gathered, stats, group=ctx.process_group)
             gathered = [tensor.cpu() for tensor in gathered]
         else:
             gathered = [stats]

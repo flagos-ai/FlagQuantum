@@ -61,6 +61,7 @@ from ...distributed.context import (
     _rank_placement_summary,
     init_torch_distributed,
 )
+from ...distributed.scope_state import _resolve_process_group
 from ...planner.tn_calibration import TNWorkingSetCalibration
 from .joint_planning import (
     DistributedTNWorkingSetPolicy,
@@ -98,23 +99,35 @@ def _execution_slice_tasks(
 
 class _DistributedAllReduceSum(torch.autograd.Function):
     @staticmethod
-    def forward(ctx: object, tensor: torch.Tensor) -> torch.Tensor:
+    def forward(
+        ctx: Any, tensor: torch.Tensor, process_group: Any | None = None
+    ) -> torch.Tensor:
+        ctx.process_group = _resolve_process_group(process_group)
         out = tensor.clone()
-        dist.all_reduce(out, op=dist.ReduceOp.SUM)
+        if ctx.process_group is None:
+            dist.all_reduce(out, op=dist.ReduceOp.SUM)
+        else:
+            dist.all_reduce(out, op=dist.ReduceOp.SUM, group=ctx.process_group)
         return out
 
     @staticmethod
-    def backward(ctx: object, grad_output: torch.Tensor) -> tuple[torch.Tensor]:
-        return (grad_output,)
+    def backward(ctx: Any, grad_output: torch.Tensor) -> tuple[torch.Tensor, None]:
+        return (grad_output, None)
 
 
-def _all_reduce_sum_autograd(tensor: torch.Tensor) -> torch.Tensor:
+def _all_reduce_sum_autograd(
+    tensor: torch.Tensor, process_group: Any | None = None
+) -> torch.Tensor:
+    group = _resolve_process_group(process_group)
     if not tensor.requires_grad:
         out = tensor.clone()
-        dist.all_reduce(out, op=dist.ReduceOp.SUM)
+        if group is None:
+            dist.all_reduce(out, op=dist.ReduceOp.SUM)
+        else:
+            dist.all_reduce(out, op=dist.ReduceOp.SUM, group=group)
         return out
-    apply: Callable[[torch.Tensor], object] = _DistributedAllReduceSum.apply
-    result = apply(tensor)
+    apply: Callable[..., object] = _DistributedAllReduceSum.apply
+    result = apply(tensor) if group is None else apply(tensor, group)
     if not isinstance(result, torch.Tensor):
         raise TypeError("TN slice reduction must return a tensor")
     return result
@@ -319,7 +332,10 @@ class GatheredRankBytes(Mapping[int, int]):
 
 
 def _gather_rank_partial_bytes(
-    local_bytes: int, *, local_tensor: torch.Tensor
+    local_bytes: int,
+    *,
+    local_tensor: torch.Tensor,
+    process_group: Any | None = None,
 ) -> GatheredRankBytes:
     """Collect every rank's reduction payload, not just this rank's.
 
@@ -335,11 +351,12 @@ def _gather_rank_partial_bytes(
     already knew. `fill_` takes the value as an argument and issues no transfer.
     """
 
-    world_size = dist.get_world_size()
+    group = _resolve_process_group(process_group)
+    world_size = dist.get_world_size(group)
     local = torch.zeros(1, dtype=torch.int64, device=local_tensor.device)
     local.fill_(int(local_bytes))
     gathered = [torch.empty_like(local) for _ in range(world_size)]
-    dist.all_gather(gathered, local)
+    dist.all_gather(gathered, local, group=group)
     return GatheredRankBytes(gathered)
 
 
@@ -477,7 +494,9 @@ def _distributed_sparse_contraction(
             steps=shared_steps,
         )
         partial_bytes = _gather_rank_partial_bytes(
-            _tensor_nbytes(value), local_tensor=value
+            _tensor_nbytes(value),
+            local_tensor=value,
+            process_group=context.process_group,
         )
         value = _all_reduce_sum_autograd(value)
         # Distinct disjoint slices were contracted on distinct ranks and their
@@ -908,15 +927,20 @@ class _ReplicatedTNInputs(torch.autograd.Function):
     """Sum disjoint slice contributions before backpropagating into gate parameters."""
 
     @staticmethod
-    def forward(ctx: object, *inputs: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    def forward(ctx: Any, *inputs: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        ctx.process_group = _resolve_process_group()
         return inputs
 
     @staticmethod
-    def backward(ctx: object, *partials: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    def backward(ctx: Any, *partials: torch.Tensor) -> tuple[torch.Tensor, ...]:
         gradients = []
         for partial in partials:
             gradient = partial.contiguous().clone()
-            dist.all_reduce(gradient, op=dist.ReduceOp.SUM)
+            dist.all_reduce(
+                gradient,
+                op=dist.ReduceOp.SUM,
+                group=ctx.process_group,
+            )
             gradients.append(gradient)
         return tuple(gradients)
 
@@ -941,8 +965,9 @@ def _bind_replicated_inputs(
         repr((metadata, output_labels, torch.is_grad_enabled(), slicing)).encode()
     ).digest()
     local = torch.tensor(list(digest), dtype=torch.uint8, device=nodes[0].tensor.device)
-    gathered = [torch.empty_like(local) for _ in range(dist.get_world_size())]
-    dist.all_gather(gathered, local)
+    group = _resolve_process_group()
+    gathered = [torch.empty_like(local) for _ in range(dist.get_world_size(group))]
+    dist.all_gather(gathered, local, group=group)
     if any(not torch.equal(item, local) for item in gathered):
         raise ValueError("ranks must use identical tensor metadata and slicing plans")
     inputs = tuple(n.tensor for n in nodes if n.tensor.requires_grad)
@@ -1051,7 +1076,9 @@ def run_distributed_tensor_network(
         local_tasks = tuple(task for task in tasks if task.owner_rank == context.rank)
         partial = contract_tasks(local_tasks)
         rank_partial_bytes = _gather_rank_partial_bytes(
-            _tensor_nbytes(partial), local_tensor=partial
+            _tensor_nbytes(partial),
+            local_tensor=partial,
+            process_group=context.process_group,
         )
         partial = _all_reduce_sum_autograd(partial)
         state_cache = partial.reshape(plan.bsz, 2**plan.n_qubits)

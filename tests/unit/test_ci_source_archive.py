@@ -143,6 +143,69 @@ def test_archive_restoration_handles_cold_and_dirty_cached_trees(
     assert not (workspace / "stale.txt").exists()
 
 
+def test_archive_restoration_removes_read_only_stale_directories(
+    tmp_path: Path, source: _Source
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    locked = workspace / "locked"
+    locked.mkdir()
+    (locked / "stale.txt").write_text("stale\n")
+    locked.chmod(0o500)
+    try:
+        assert _restore(workspace, source.archive, source.commit) is None
+    finally:
+        if locked.exists():
+            locked.chmod(0o700)
+    assert not locked.exists()
+    assert _git(workspace, "status", "--porcelain") == b""
+
+
+def test_archive_restoration_quarantines_unremovable_workspace_entries(
+    tmp_path: Path, source: _Source, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tools.ci import ci_source_archive as archive
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    blocked = workspace / "blocked"
+    blocked.mkdir()
+    (blocked / "foreign.txt").write_text("foreign\n")
+    original = archive._remove_directory
+
+    def refuse(path: Path) -> None:
+        if path == blocked:
+            raise PermissionError("foreign owner")
+        original(path)
+
+    monkeypatch.setattr(archive, "_remove_directory", refuse)
+    assert _restore(workspace, source.archive, source.commit) is None
+    assert not blocked.exists()
+    stale = tmp_path / ".workspace.ci-stale"
+    assert [path.name.rsplit(".", 1)[0] for path in stale.iterdir()] == ["blocked"]
+    assert (
+        stale / next(stale.iterdir()).name / "foreign.txt"
+    ).read_text() == "foreign\n"
+    assert _git(workspace, "status", "--porcelain") == b""
+
+
+def test_archive_restoration_clears_stale_sparse_checkout_rules(
+    tmp_path: Path, source: _Source
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    assert _restore(workspace, source.archive, source.commit) is None
+    _git(workspace, "sparse-checkout", "init", "--cone")
+    assert (
+        _git(workspace, "config", "--worktree", "--bool", "core.sparseCheckout")
+        == b"true\n"
+    )
+    assert _restore(workspace, source.archive, source.commit) == source.commit.sha
+    assert _git(workspace, "config", "--bool", "core.sparseCheckout") == b"false\n"
+    assert _git(workspace, "status", "--porcelain") == b""
+    assert (workspace / "nested/source.txt").read_text() == "nested source\n"
+
+
 def test_an_archive_with_a_different_tree_is_refused(
     tmp_path: Path, source: _Source
 ) -> None:

@@ -12,6 +12,10 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.compute.local.pytorch import capture_cuda_graph, cuda_current_stream
+from flagquantum.runtime.distributed.scope_state import (
+    _resolve_process_group,
+    has_active_distributed_context,
+)
 
 from ...environment import get_bool
 from ...forward import _ket_checkpoint_mode
@@ -192,6 +196,7 @@ def _needs_hierarchical_storage(sweep: _ShardedForwardSweep) -> bool:
     """Allocate persistent full-shard buffers only for a bindable 2x8 path."""
     if (
         not get_bool("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", True)
+        or has_active_distributed_context()
         or (sweep.world_size, sweep.local_world_size) != (16, 8)
         or sweep.process_group is not None
         or sweep.backend != "nccl"
@@ -239,7 +244,12 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
         from .regions import try_regions
 
         return try_regions(sweep, plan)
-    group = sweep.process_group if sweep.process_group is not None else dist.group.WORLD
+    group = _resolve_process_group(sweep.process_group)
+    if group is None and has_active_distributed_context():
+        scope.release()
+        return False
+    if group is None:
+        group = dist.group.WORLD
     if group is None:
         scope.release()
         return False

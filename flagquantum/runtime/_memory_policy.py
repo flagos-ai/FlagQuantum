@@ -143,7 +143,11 @@ def run_memory(
         )
         facts.update(plan=asdict(plan), modes=modes)
     if world > 1:
-        dist.all_reduce(medians, op=dist.ReduceOp.MAX)
+        dist.all_reduce(
+            medians,
+            op=dist.ReduceOp.MAX,
+            group=ctx.process_group,
+        )
     timings = dict(zip(modes, medians.tolist(), strict=True))
     with _local_stage(ctx, "surface memory audit"):
         chosen = min(modes, key=timings.__getitem__)
@@ -168,8 +172,12 @@ def run_memory(
                 counts[4] += refined
         clock = torch.tensor(elapsed, dtype=torch.float64, device=ctx.device)
     if world > 1:
-        dist.all_reduce(counts)
-        dist.all_reduce(clock, op=dist.ReduceOp.MAX)
+        dist.all_reduce(counts, group=ctx.process_group)
+        dist.all_reduce(
+            clock,
+            op=dist.ReduceOp.MAX,
+            group=ctx.process_group,
+        )
     shots, failures, reference, disagreements, refined = counts.tolist()
     approximate = chosen == "compressed" and decoder.small.truncated
     if shots != plan.shots or (not approximate and disagreements):

@@ -12,6 +12,7 @@ import torch.distributed as dist
 
 from flagquantum.compute.local import get_platform_runtime
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 #: How each sliced-reverse gradient reduction leaves the reduced gradient
 #: distributed. `owner_reduce` zeroes every non-owned gradient, so the reduced
@@ -195,6 +196,7 @@ def execute_rank_owned_tn_sgd_step(
         )
     if not dist.is_initialized():
         raise RuntimeError("rank-owned TN optimizer requires a process group")
+    process_group = _resolve_process_group(process_group)
     if len(parameters) != len(gradients):
         raise ValueError("parameters and gradients must have equal length")
     if not parameters:

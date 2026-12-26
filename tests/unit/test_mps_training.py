@@ -51,10 +51,10 @@ def test_initial_state_contract_hashes_reused_tensor_once(monkeypatch):
         return original_bytes(pointer, size)
 
     monkeypatch.setattr(ctypes, "string_at", counted_bytes)
-    monkeypatch.setattr(torch.distributed, "get_rank", lambda: 0)
+    monkeypatch.setattr(torch.distributed, "get_rank", lambda *args, **kwargs: 0)
     monkeypatch.setattr(
         "flagquantum.runtime.executors.mps.training_engine.all_gather_json",
-        lambda payload: (payload,),
+        lambda payload, **kwargs: (payload,),
     )
     fingerprint, shapes = _initial_state_contract(
         fq.Circuit(10).to_ir(), initial, 1, ownership
@@ -349,7 +349,7 @@ def test_gradient_diagnostics_reject_missing_owned_gradient() -> None:
 
 def test_requires_explicit_distributed_lifecycle():
     circuit, _ = _circuit()
-    with pytest.raises(MPSTrainingError, match="requires torch.distributed"):
+    with pytest.raises(MPSTrainingError, match="requires a live process group"):
         fqxd.train_distributed_mps(circuit, steps=1)
 
 

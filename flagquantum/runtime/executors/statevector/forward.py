@@ -14,6 +14,9 @@ import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.runtime._env import env_int
+from flagquantum.runtime.distributed.scope_state import (
+    _group_global_rank,
+)
 from flagquantum.simulation.kernels.dispatch import (
     _load_cataloged_kernel,
     _load_cataloged_tensor_kernel,
@@ -44,6 +47,7 @@ from .local_gate_dispatch import (
     _flat_local_address_supported,
     _triton_local_1q_decision,
 )
+from .measurement import _DistributedMeasurementMixin
 from .models import DistributedStatevectorPlan, StatevectorShardState
 from .program_cache import remapped_program
 
@@ -364,7 +368,7 @@ class StatevectorExchangeWorkspace:
 
 
 @dataclass(frozen=True)
-class TorchDistributedStatevectorResult:
+class TorchDistributedStatevectorResult(_DistributedMeasurementMixin):
     """Rank-local result from the PyTorch-native numerical executor."""
 
     shard_state: StatevectorShardState
@@ -732,9 +736,7 @@ def _vectorized_pair_exchange_gate(
     position = plan.sharded_qubits.index(int(qubit))
     rank_mask = 1 << (len(plan.sharded_qubits) - position - 1)
     peer = shard_state.rank ^ rank_mask
-    global_peer = (
-        dist.get_global_rank(process_group, peer) if process_group is not None else peer
-    )
+    global_peer = _group_global_rank(process_group, peer)
     rank_basis = (shard_state.rank >> (len(plan.sharded_qubits) - position - 1)) & 1
     matrix = matrix.to(shard_state.amplitudes)
     out = torch.empty_like(shard_state.amplitudes) if output is None else output
@@ -889,9 +891,7 @@ def _vectorized_cross_shard_cx(
     position = plan.sharded_qubits.index(target)
     rank_shift = len(plan.sharded_qubits) - position - 1
     peer = shard_state.rank ^ (1 << rank_shift)
-    global_peer = (
-        dist.get_global_rank(process_group, peer) if process_group is not None else peer
-    )
+    global_peer = _group_global_rank(process_group, peer)
     out = _seeded_output(shard_state.amplitudes, output)
     output_bytes = out.numel() * out.element_size()
     rank_bits = len(plan.sharded_qubits)
@@ -1071,11 +1071,7 @@ def _vectorized_subgroup_exchange_gate(
         }
         operations: list[dist.P2POp] = []
         for peer in peers:
-            global_peer = (
-                dist.get_global_rank(process_group, peer)
-                if process_group is not None
-                else peer
-            )
+            global_peer = _group_global_rank(process_group, peer)
             operations.extend(
                 (
                     dist.P2POp(
@@ -1151,11 +1147,7 @@ def _vectorized_subgroup_exchange_gate(
         communication_bytes += len(peers) * sent_bytes
         if workspace is not None:
             for peer in peers:
-                global_peer = (
-                    dist.get_global_rank(process_group, peer)
-                    if process_group is not None
-                    else peer
-                )
+                global_peer = _group_global_rank(process_group, peer)
                 workspace.record_peer_exchange(global_peer, sent_bytes)
         peak = max(
             peak,

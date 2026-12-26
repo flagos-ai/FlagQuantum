@@ -40,6 +40,7 @@ from ...distributed.context import (
     _rank_placement_summary,
 )
 from ...distributed.identity import backend_uses_accelerator_tensors
+from ...distributed.scope_state import _group_global_rank
 
 _PARAM_ALIASES = {
     "rx": ("theta",),
@@ -610,7 +611,8 @@ def _broadcast_mps_site_tensor(
     else:
         tensor = None
         metadata = torch.empty(6, dtype=torch.int64, device=transport_device)
-    dist.broadcast(metadata, src=src)
+    global_src = _group_global_rank(context.process_group, src)
+    dist.broadcast(metadata, src=global_src, group=context.process_group)
     ndim = int(metadata[0].item())
     if ndim != 4:
         raise RuntimeError(f"MPS qubit {qubit} must have rank 4, received rank {ndim}.")
@@ -629,7 +631,11 @@ def _broadcast_mps_site_tensor(
         )
     # Gloo in the minimum supported PyTorch version cannot broadcast complex
     # scalars. The real view shares storage and preserves the payload bytes.
-    dist.broadcast(torch.view_as_real(tensor), src=src)
+    dist.broadcast(
+        torch.view_as_real(tensor),
+        src=global_src,
+        group=context.process_group,
+    )
     return tensor
 
 

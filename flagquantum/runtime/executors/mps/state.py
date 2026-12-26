@@ -10,6 +10,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import CircuitIR
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 from ....simulation.mps.models import MPSConfig, TruncatedGradient
 from ....simulation.mps.rank_local import tensor_nbytes as _tensor_nbytes
@@ -32,6 +33,7 @@ class RankOwnedMPSState:
     config: MPSConfig
     local_tensors: dict[int, torch.Tensor]
     ownership: tuple[tuple[int, ...], ...]
+    process_group: Any | None = None
 
     def owner(self, qubit: int) -> int:
         for rank, qubits in enumerate(self.ownership):
@@ -129,11 +131,13 @@ def _reconcile_initial_mps_shapes(
     *,
     n_qubits: int,
     device: torch.device,
+    process_group: Any | None = None,
 ) -> dict[int, tuple[int, int, int, int]]:
+    group = _resolve_process_group(process_group)
     shape_table = torch.zeros((n_qubits, 4), dtype=torch.int64, device=device)
     for qubit, shape in shapes.items():
         shape_table[qubit] = torch.tensor(shape, dtype=torch.int64, device=device)
-    dist.all_reduce(shape_table, op=dist.ReduceOp.SUM)
+    dist.all_reduce(shape_table, op=dist.ReduceOp.SUM, group=group)
     return {
         qubit: (int(batch), int(left), int(physical), int(right))
         for qubit, (batch, left, physical, right) in enumerate(
@@ -176,6 +180,7 @@ def normalize_rank_owned_initial_tensors(
     n_qubits: int,
     device: torch.device,
     dtype: torch.dtype,
+    process_group: Any | None = None,
 ) -> tuple[dict[int, torch.Tensor], int, dict[int, tuple[int, int, int, int]]]:
     """Validate, clone, and globally reconcile a rank-owned initial MPS."""
     del world
@@ -187,7 +192,10 @@ def normalize_rank_owned_initial_tensors(
         dtype=dtype,
     )
     global_shapes = _reconcile_initial_mps_shapes(
-        shapes, n_qubits=n_qubits, device=device
+        shapes,
+        n_qubits=n_qubits,
+        device=device,
+        process_group=process_group,
     )
     batch_size = _validate_initial_mps_shapes(global_shapes, n_qubits)
     return local, batch_size, global_shapes
@@ -454,9 +462,11 @@ def initialize_reverse_mps_state(
     initial_mps_tensors: Mapping[int, torch.Tensor] | None,
     site_ownership: Sequence[Sequence[int]] | None,
     truncated_gradient: TruncatedGradient = "refuse",
+    process_group: Any | None = None,
 ) -> ReverseMPSInitialization:
     """Resolve ownership and construct the rank-local initial MPS."""
 
+    resolved_group = _resolve_process_group(process_group)
     ownership = (
         initial_mps_ownership(ir.n_wires, world_size)
         if site_ownership is None
@@ -473,6 +483,7 @@ def initialize_reverse_mps_state(
             n_qubits=ir.n_wires,
             device=resolved_device,
             dtype=resolved_dtype,
+            process_group=resolved_group,
         )
         declared_batch = int(ir.metadata.get("batch_size", batch_size))
         if declared_batch != batch_size:
@@ -514,6 +525,7 @@ def initialize_reverse_mps_state(
         ),
         local_tensors,
         ownership,
+        process_group=resolved_group,
     )
     return ReverseMPSInitialization(
         state,

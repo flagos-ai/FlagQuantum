@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "status": "implementation_authorized_pending_pr_review",
+  "implementation_authorized": true,
+  "release_authorized": false,
+  "authorization_record": "docs/api-changes/FQ-DISTRIBUTED-SCOPE-20261224.md",
+  "root_additions": [
+    "distributed"
+  ],
+  "root_removals": [],
+  "signatures": {
+    "distributed": "(*, backend: 'str | None' = None, process_group: 'Any | None' = None, world_size: 'int | None' = None, rank: 'int | None' = None, local_rank: 'int | None' = None, device: 'torch.device | str | None' = None) -> 'Iterator[TorchDistributedContext]'"
+  },
+  "invariants": {
+    "root_runtime_identity": true,
+    "single_rank_creates_no_transport": true,
+    "single_rank_masks_unrelated_default_group": true,
+    "caller_owned_groups_are_not_destroyed": true,
+    "owned_scope_groups_are_destroyed": true,
+    "nested_scopes_are_rejected": true
+  }
+}

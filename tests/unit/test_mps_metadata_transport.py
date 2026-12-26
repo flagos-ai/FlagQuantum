@@ -16,10 +16,11 @@ def test_all_gather_json_uses_variable_length_tensor_payloads(monkeypatch):
     local_bytes = json.dumps(local, separators=(",", ":"), sort_keys=True).encode()
     remote_bytes = json.dumps(remote, separators=(",", ":"), sort_keys=True).encode()
 
-    monkeypatch.setattr(metadata_transport.dist, "get_backend", lambda: "gloo")
-    monkeypatch.setattr(metadata_transport.dist, "get_world_size", lambda: 2)
+    monkeypatch.setattr(metadata_transport.dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(metadata_transport.dist, "get_backend", lambda *a, **k: "gloo")
+    monkeypatch.setattr(metadata_transport.dist, "get_world_size", lambda *a, **k: 2)
 
-    def fake_all_gather(outputs, value):
+    def fake_all_gather(outputs, value, **kwargs):
         if value.dtype == torch.int64:
             outputs[0].fill_(len(local_bytes))
             outputs[1].fill_(len(remote_bytes))
@@ -36,7 +37,8 @@ def test_all_gather_json_uses_variable_length_tensor_payloads(monkeypatch):
 
 
 def test_collective_device_resolves_nccl_device_through_platform(monkeypatch):
-    monkeypatch.setattr(metadata_transport.dist, "get_backend", lambda: "nccl")
+    monkeypatch.setattr(metadata_transport.dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(metadata_transport.dist, "get_backend", lambda *a, **k: "nccl")
     monkeypatch.setattr(
         metadata_transport,
         "resolve_platform_device",

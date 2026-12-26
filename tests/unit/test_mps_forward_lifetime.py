@@ -28,12 +28,12 @@ class _DrainOnlyTransport:
 
 def _configure_single_rank_forward(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(forward.dist, "is_initialized", lambda: True)
-    monkeypatch.setattr(forward.dist, "get_world_size", lambda: 1)
-    monkeypatch.setattr(forward.dist, "get_rank", lambda: 0)
-    monkeypatch.setattr(forward.dist, "get_backend", lambda: "gloo")
+    monkeypatch.setattr(forward.dist, "get_world_size", lambda *args, **kwargs: 1)
+    monkeypatch.setattr(forward.dist, "get_rank", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(forward.dist, "get_backend", lambda *args, **kwargs: "gloo")
     monkeypatch.setattr(forward._placement, "resolve_local_world_size", lambda _: 1)
     monkeypatch.setattr(forward.dist, "all_gather", lambda *args, **kwargs: None)
-    monkeypatch.setattr(forward, "all_gather_json", lambda _: [[]])
+    monkeypatch.setattr(forward, "all_gather_json", lambda *args, **kwargs: [[]])
     monkeypatch.setattr(
         forward,
         "canonicalize_rank_owned_mps",
@@ -136,9 +136,9 @@ def test_forward_rejects_cache_entry_for_wrong_gate_width(
     ir = circuit.to_ir()
     layer = ((0, ir.instructions[0], ir.instructions[0].wires),)
     monkeypatch.setattr(forward.dist, "is_initialized", lambda: True)
-    monkeypatch.setattr(forward.dist, "get_world_size", lambda: 1)
-    monkeypatch.setattr(forward.dist, "get_rank", lambda: 0)
-    monkeypatch.setattr(forward.dist, "get_backend", lambda: "gloo")
+    monkeypatch.setattr(forward.dist, "get_world_size", lambda *args, **kwargs: 1)
+    monkeypatch.setattr(forward.dist, "get_rank", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(forward.dist, "get_backend", lambda *args, **kwargs: "gloo")
     monkeypatch.setattr(
         forward,
         "_prepare_compiled_layer",
