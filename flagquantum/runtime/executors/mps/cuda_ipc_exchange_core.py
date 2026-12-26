@@ -125,6 +125,16 @@ class _ExchangeCoreMixin(
                 f"{operation} failed: {type(exc).__name__}: {exc}"
             ) from exc
 
+    def _wait_for_control_progress(self, timeout_seconds: float) -> None:
+        wait_readable = getattr(self._control_plane, "wait_readable", None)
+        if not callable(wait_readable):
+            self._sleep(timeout_seconds)
+            return
+        self._control_call(
+            "wait for CUDA IPC control-plane readiness",
+            partial(wait_readable, self._peer.participant, timeout_seconds),
+        )
+
     def _runtime_timed_call(
         self,
         operation: str,
