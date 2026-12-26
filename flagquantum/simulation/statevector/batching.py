@@ -24,6 +24,7 @@ from .program import (
     _direct_batch_assembly_beneficial,
     _has_constant_fused_operands,
     _preallocated_batch_assembly_beneficial,
+    _statevector_program_has_constant_operands,
     _StatevectorControlledPhaseGraphStep,
     _StatevectorCrossWireDiagonalStep,
     _StatevectorCXSequenceStep,
@@ -422,11 +423,13 @@ def _rotation_preparation_plan(
     """Cache the program structure that rotation preparation classifies."""
 
     key = (id(program), bool(uses_triton_constant_matrices))
-    with _ROTATION_PREP_PLAN_CACHE_LOCK:
-        entry = _ROTATION_PREP_PLAN_CACHE.get(key)
-        if entry is not None and entry[0] is program:
-            _ROTATION_PREP_PLAN_CACHE.move_to_end(key)
-            return entry[1], entry[2]
+    cacheable = _statevector_program_has_constant_operands(program)
+    if cacheable:
+        with _ROTATION_PREP_PLAN_CACHE_LOCK:
+            entry = _ROTATION_PREP_PLAN_CACHE.get(key)
+            if entry is not None and entry[0] is program:
+                _ROTATION_PREP_PLAN_CACHE.move_to_end(key)
+                return entry[1], entry[2]
     matrix_steps = tuple(
         region
         for step in program
@@ -471,11 +474,16 @@ def _rotation_preparation_plan(
         )
         for names in rotation_patterns
     )
-    with _ROTATION_PREP_PLAN_CACHE_LOCK:
-        _ROTATION_PREP_PLAN_CACHE[key] = (program, rx_ry_rz_steps, rotation_groups)
-        _ROTATION_PREP_PLAN_CACHE.move_to_end(key)
-        while len(_ROTATION_PREP_PLAN_CACHE) > _ROTATION_PREP_PLAN_CACHE_CAPACITY:
-            _ROTATION_PREP_PLAN_CACHE.popitem(last=False)
+    if cacheable:
+        with _ROTATION_PREP_PLAN_CACHE_LOCK:
+            _ROTATION_PREP_PLAN_CACHE[key] = (
+                program,
+                rx_ry_rz_steps,
+                rotation_groups,
+            )
+            _ROTATION_PREP_PLAN_CACHE.move_to_end(key)
+            while len(_ROTATION_PREP_PLAN_CACHE) > _ROTATION_PREP_PLAN_CACHE_CAPACITY:
+                _ROTATION_PREP_PLAN_CACHE.popitem(last=False)
     return rx_ry_rz_steps, rotation_groups
 
 

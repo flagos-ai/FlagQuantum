@@ -218,7 +218,40 @@ def _direct_batch_assembly_beneficial(
 
 def _has_constant_fused_operands(step: _StatevectorFusedGateStep) -> bool:
     return all(
-        instruction.matrix is None
-        and all(isinstance(value, Number) for value in instruction.params.values())
+        _instruction_has_constant_operands(instruction)
         for instruction in step.instructions
     )
+
+
+def _instruction_has_constant_operands(instruction: Instruction) -> bool:
+    return instruction.matrix is None and all(
+        isinstance(value, Number) for value in instruction.params.values()
+    )
+
+
+def _statevector_step_has_constant_operands(step: object) -> bool:
+    if isinstance(step, _StatevectorGateStep):
+        instructions = (step.instruction,)
+    elif isinstance(step, _StatevectorRXRZLoopStep):
+        instructions = tuple(instruction for pair in step.pairs for instruction in pair)
+    elif isinstance(step, _StatevectorFusedGateStep):
+        instructions = step.instructions
+    elif isinstance(
+        step, (_StatevectorCrossWireDiagonalStep, _StatevectorDisjointDenseStep)
+    ):
+        return all(
+            _statevector_step_has_constant_operands(region) for region in step.regions
+        )
+    else:
+        return True
+    return all(
+        _instruction_has_constant_operands(instruction) for instruction in instructions
+    )
+
+
+def _statevector_program_has_constant_operands(
+    program: Sequence[_StatevectorProgramStep],
+) -> bool:
+    """Whether compiled steps can be cached without retaining runtime tensors."""
+
+    return all(_statevector_step_has_constant_operands(step) for step in program)

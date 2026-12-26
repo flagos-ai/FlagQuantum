@@ -12,6 +12,7 @@ from flagquantum.core.operators.schema import canonical_opcode
 from . import operations as _statevector_operations
 from .operations import _diagonal_region
 from .program import (
+    _statevector_program_has_constant_operands,
     _StatevectorCliffordMatchingStep,
     _StatevectorControlledPhaseDecompositionStep,
     _StatevectorControlledPhaseGraphStep,
@@ -208,17 +209,20 @@ def initial_runtime_metrics(
         bool(enable_triton_loop),
         _statevector_operations._DIAGONAL_STATEVECTOR_GATES,
     )
-    with _METRICS_CACHE_LOCK:
-        entry = _METRICS_CACHE.get(key)
-        if entry is not None and entry[0] is program:
-            _METRICS_CACHE.move_to_end(key)
-            return cast("_StatevectorExecutionStatistics", dict(entry[1]))
+    cacheable = _statevector_program_has_constant_operands(program)
+    if cacheable:
+        with _METRICS_CACHE_LOCK:
+            entry = _METRICS_CACHE.get(key)
+            if entry is not None and entry[0] is program:
+                _METRICS_CACHE.move_to_end(key)
+                return cast("_StatevectorExecutionStatistics", dict(entry[1]))
     metrics = _compute_initial_runtime_metrics(
         program, enable_triton_loop=enable_triton_loop
     )
-    with _METRICS_CACHE_LOCK:
-        _METRICS_CACHE[key] = (program, tuple(metrics.items()))
-        _METRICS_CACHE.move_to_end(key)
-        while len(_METRICS_CACHE) > _METRICS_CACHE_CAPACITY:
-            _METRICS_CACHE.popitem(last=False)
+    if cacheable:
+        with _METRICS_CACHE_LOCK:
+            _METRICS_CACHE[key] = (program, tuple(metrics.items()))
+            _METRICS_CACHE.move_to_end(key)
+            while len(_METRICS_CACHE) > _METRICS_CACHE_CAPACITY:
+                _METRICS_CACHE.popitem(last=False)
     return metrics

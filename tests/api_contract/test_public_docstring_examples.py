@@ -60,6 +60,7 @@ from flagquantum.algorithms.optimization.qaoa import (
     maxcut_hamiltonian,
     run_qaoa,
 )
+from flagquantum.algorithms.optimization.qng import quantum_natural_gradient
 from flagquantum.algorithms.optimization.solvers import Ansatz, VQESolver, vqe_objective
 from flagquantum.algorithms.primitives.arithmetic import (
     adder_circuit,
@@ -356,6 +357,7 @@ ENTRIES = (
     plan_lindblad_evolution,
     planner.plan,
     qldpc_code,
+    quantum_natural_gradient,
     reed_muller_code,
     recommend_simulator,
     register_operator,
@@ -456,6 +458,14 @@ def test_every_module_with_examples_is_covered() -> None:
         == Path(link_owner.__file__).resolve()
     )
     covered.add(link_owner.__name__)
+    qng_owner = importlib.import_module("flagquantum.algorithms.optimization.qng")
+    assert qng_owner.__file__ is not None
+    assert qng_owner.quantum_natural_gradient is quantum_natural_gradient
+    assert (
+        Path(quantum_natural_gradient.__code__.co_filename).resolve()
+        == Path(qng_owner.__file__).resolve()
+    )
+    covered.add(qng_owner.__name__)
     # Historical pickle modules differ from physical owners after relocation.
     # Map only existing executable entries, checking their actual source files.
     for entry, owner_name in (
