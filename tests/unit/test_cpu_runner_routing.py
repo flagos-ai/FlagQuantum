@@ -714,9 +714,7 @@ def test_linux_prerequisites_keep_forks_off_private_cpu_runners(
         assert "GITHUB_GRAPHQL_URL" in commands
         assert 'metadata["isBinary"] or metadata["isTruncated"]' in commands
         assert 'sys.argv = [str(helper), "--source-archive"]' in commands
-        assert commands.index("digest.hexdigest()") < commands.index(
-            "runpy.run_path"
-        )
+        assert commands.index("digest.hexdigest()") < commands.index("runpy.run_path")
         assert steps[1]["id"] == "select"
         assert "working-directory" not in steps[1]
         return

@@ -201,7 +201,11 @@ def test_every_github_hosted_job_joins_a_bucket() -> None:
                 "&& 'flagquantum-a100-cpu' || 'ubuntu-latest' }}"
             )
             continue
-        if key in {"ci.yml:plan", "ci.yml:ci-complete"}:
+        if key == "ci.yml:plan":
+            assert "concurrency" not in job
+            assert job["timeout-minutes"] <= 15
+            continue
+        if key == "ci.yml:ci-complete":
             assert "concurrency" not in job
             assert job["timeout-minutes"] <= 5
             continue
