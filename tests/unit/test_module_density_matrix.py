@@ -100,6 +100,7 @@ def test_module_jax_density_matrix_matches_pytorch() -> None:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.gpu
 @pytest.mark.parametrize("observable", ["z", "z_sum"])
 def test_module_density_matrix_cuda_complex64_matches_cpu(observable: str) -> None:
     def build(theta: torch.Tensor) -> fq.Circuit:

@@ -52,6 +52,8 @@ def test_gate_plan_rejects_a_nonlinear_angle() -> None:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_triton_qng_plan_metric_and_graph_replay_match_metric_tensor() -> None:
     triton = pytest.importorskip("triton")
     del triton
@@ -98,6 +100,8 @@ def test_triton_qng_plan_metric_and_graph_replay_match_metric_tensor() -> None:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_qng_optimizer_steps_from_an_objective() -> None:
     pytest.importorskip("triton")
 
@@ -132,6 +136,8 @@ def test_qng_optimizer_steps_from_an_objective() -> None:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_optimize_hybrid_reuses_a_prepared_qng_plan() -> None:
     pytest.importorskip("triton")
     from flagquantum.algorithms.optimization import OptimizationStage
@@ -171,6 +177,8 @@ def test_optimize_hybrid_reuses_a_prepared_qng_plan() -> None:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_run_hybrid_vqe_passes_a_qng_plan_through() -> None:
     pytest.importorskip("triton")
     from flagquantum.algorithms.optimization import OptimizationStage
