@@ -57,15 +57,15 @@ from .stride_layout import (
 from .tail import select_tail
 from .tree_refine import _binary_masks, _path_cost, refine_binary_path
 from .wavefront import (
-    _batch_member_groups,
-    _DirectBatchSource,
     _FUSION_ORDER_LIVE_PEAK_SLACK,
+    _batch_member_groups,
     _build_wavefront_plan,
     _direct_batch_source,
+    _DirectBatchSource,
     _is_current_stream_capturing,
     _live_peak_elements,
-    _WavefrontPlan,
     _WaveBatch,
+    _WavefrontPlan,
     _WaveFusedNetwork,
     _WaveFusedPair,
     _WaveSingle,
