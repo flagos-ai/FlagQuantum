@@ -568,6 +568,111 @@ def test_wavefront_preserves_path_order_when_depth_schedule_exceeds_peak(
     assert operation.big == initial_count + 3
 
 
+def test_wavefront_keeps_a_memory_safe_subset_of_fusions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    path = (
+        (1, 7),
+        (1, 10),
+        (3, 9),
+        (2, 3),
+        (1, 7),
+        (3, 4),
+        (1, 6),
+        (3, 4),
+        (4, 5),
+        (3, 5),
+        (1, 3),
+        (0, 2),
+        (0, 2),
+    )
+    output_sizes = (
+        2,
+        16,
+        64,
+        16,
+        2,
+        4,
+        256,
+        2,
+        16,
+        1024,
+        4,
+        64,
+        8,
+    )
+    layouts = tuple(
+        (
+            (0,),
+            (0,),
+            (1, size, 1),
+            (size,),
+            (0,),
+            ((), (1,), (1,), (size,)),
+        )
+        for size in output_sizes
+    )
+    shapes = ((1 << 16,),) * 15
+    metas = {
+        step: SimpleNamespace(
+            step=step,
+            left_shape=(1 << 16,),
+            right_shape=(1 << 16,),
+        )
+        for step in range(len(path))
+    }
+
+    monkeypatch.setattr(
+        tn_wavefront,
+        "build_fused_pair_plan",
+        lambda first, second, *, min_big_elements=0: SimpleNamespace(c2=2),
+    )
+    monkeypatch.setattr(
+        tn_wavefront,
+        "build_fused_network_plan",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("reject")),
+    )
+    monkeypatch.setattr(
+        tn_wavefront,
+        "gate_pair_launch_configuration",
+        lambda plan, dtype: SimpleNamespace(
+            group=2,
+            packed_n2=False,
+            tile=1,
+            warps=1,
+        ),
+    )
+
+    plan = tn_wavefront._build_wavefront_plan(
+        path,
+        layouts,
+        shapes,
+        (None,) * len(path),
+        metas,
+    )
+
+    assert plan is not None
+    assert plan.fused_pairs == 1
+    assert plan.fused_networks == 0
+    assert plan.batch_count == 0
+    assert plan.peak_elements <= plan.original_peak_elements
+    assert sum(len(stage) for stage in plan.stages) == len(path) - 1
+    covered = []
+    for stage in plan.stages:
+        for operation in stage:
+            if isinstance(operation, tn_wavefront._WaveSingle):
+                covered.append(operation.step)
+            elif isinstance(operation, tn_wavefront._WaveFusedPair):
+                covered.extend(
+                    (operation.first_step, operation.second_step)
+                )
+            else:
+                pytest.fail(f"unexpected operation {operation!r}")
+    assert sorted(covered) == list(range(len(path)))
+
+
 def test_packed_stride_layout_matches_grouped_row_major_offsets() -> None:
     def offsets(
         shape: tuple[int, ...],

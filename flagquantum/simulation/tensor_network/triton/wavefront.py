@@ -381,7 +381,6 @@ def _build_wavefront_plan(
         by_depth.setdefault(record[4], []).append(record)
 
     fused_by_second: dict[int, _WaveFusedPair] = {}
-    skipped_steps: set[int] = set()
     if metas is not None:
         consumers: dict[int, list[int]] = {}
         for step, left, right, out, _, _, _ in records:
@@ -448,7 +447,6 @@ def _build_wavefront_plan(
                 tile=launch.tile,
                 warps=launch.warps,
             )
-            skipped_steps.add(first_step)
             step += 2
 
     fused_operations: dict[int, _WaveFusedPair | _WaveFusedNetwork] = dict(
@@ -512,9 +510,20 @@ def _build_wavefront_plan(
                 )
             ),
         )
-        skipped_steps.add(producer.second_step)
         fused_networks += 1
         pair_index += 2
+
+    def fusion_steps(
+        operation: _WaveFusedPair | _WaveFusedNetwork,
+    ) -> tuple[int, ...]:
+        if isinstance(operation, _WaveFusedNetwork):
+            return (
+                operation.first_step,
+                operation.second_step,
+                operation.third_step,
+                operation.fourth_step,
+            )
+        return operation.first_step, operation.second_step
 
     def stage_peak(stages: tuple[tuple[_WaveOp, ...], ...]) -> int:
         """Measure live elements for one operation order."""
@@ -661,6 +670,136 @@ def _build_wavefront_plan(
         result = tuple(stages)
         return result, batch_count, batched_ops, stage_peak(result)
 
+    def skipped_steps_for(
+        fusions: dict[int, _WaveFusedPair | _WaveFusedNetwork],
+    ) -> set[int]:
+        return {
+            step
+            for operation in fusions.values()
+            for step in fusion_steps(operation)
+            if step not in fusions
+        }
+
+    def assemble_fusions(
+        fusions: dict[int, _WaveFusedPair | _WaveFusedNetwork],
+    ) -> tuple[
+        tuple[tuple[_WaveOp, ...], ...],
+        int,
+        int,
+        int,
+    ]:
+        return assemble(fusions, skipped_steps_for(fusions))
+
+    def fusion_pair_count(
+        fusions: dict[int, _WaveFusedPair | _WaveFusedNetwork],
+    ) -> int:
+        return sum(
+            2 if isinstance(operation, _WaveFusedNetwork) else 1
+            for operation in fusions.values()
+        )
+
+    def schedule_rank(
+        stages: tuple[tuple[_WaveOp, ...], ...],
+    ) -> tuple[int, int, int]:
+        kernels = 0
+        fusion_gain = 0
+        batched_ops = 0
+        for stage in stages:
+            kernels += len(stage)
+            for operation in stage:
+                if isinstance(operation, _WaveFusedPair):
+                    fusion_gain += fusion_configuration_gain(
+                        operation.group,
+                        operation.packed_n2,
+                    )
+                elif isinstance(operation, _WaveFusedNetwork):
+                    fusion_gain += operation.gain
+                elif isinstance(operation, _WaveBatch):
+                    batched_ops += len(operation.steps)
+        return kernels, -fusion_gain, -batched_ops
+
+    def select_fusions(peak_budget: int) -> tuple[
+        dict[int, _WaveFusedPair | _WaveFusedNetwork],
+        tuple[tuple[_WaveOp, ...], ...],
+        int,
+        int,
+        int,
+    ]:
+        def improve(
+            initial: dict[int, _WaveFusedPair | _WaveFusedNetwork],
+        ) -> tuple[
+            dict[int, _WaveFusedPair | _WaveFusedNetwork],
+            tuple[tuple[_WaveOp, ...], ...],
+            int,
+            int,
+            int,
+        ]:
+            selected = dict(initial)
+            stages, batches, batched, peak = assemble_fusions(selected)
+            rank = schedule_rank(stages)
+            remaining = [
+                step for step in fused_operations if step not in selected
+            ]
+            while remaining:
+                choice = None
+                for step in remaining:
+                    trial = dict(selected)
+                    trial[step] = fused_operations[step]
+                    trial_result = assemble_fusions(trial)
+                    trial_stages, _, _, trial_peak = trial_result
+                    if trial_peak > peak_budget:
+                        continue
+                    trial_rank = schedule_rank(trial_stages)
+                    if trial_rank >= rank:
+                        continue
+                    candidate = (trial_rank, step, trial, trial_result)
+                    if choice is None or candidate[:2] < choice[:2]:
+                        choice = candidate
+                if choice is None:
+                    break
+                rank, step, selected, trial_result = choice
+                stages, batches, batched, peak = trial_result
+                remaining.remove(step)
+            return selected, stages, batches, batched, peak
+
+        # Try both directions because a fusion can change the live range of
+        # its neighbours. Keep every intermediate schedule within the same
+        # peak as the batching-only schedule.
+        feasible = dict(fused_operations)
+        while feasible:
+            stages, _, _, peak = assemble_fusions(feasible)
+            if peak <= peak_budget:
+                break
+            choice = None
+            for step in feasible:
+                trial = dict(feasible)
+                del trial[step]
+                trial_result = assemble_fusions(trial)
+                trial_stages, _, _, trial_peak = trial_result
+                candidate = (
+                    trial_peak,
+                    schedule_rank(trial_stages),
+                    step,
+                    trial,
+                    trial_result,
+                )
+                if choice is None or candidate[:3] < choice[:3]:
+                    choice = candidate
+            assert choice is not None
+            _, _, _, feasible, trial_result = choice
+
+        from_all = improve(feasible)
+        from_empty = improve({})
+        if (
+            schedule_rank(from_all[1]),
+            from_all[4],
+        ) <= (
+            schedule_rank(from_empty[1]),
+            from_empty[4],
+        ):
+            return from_all
+        return from_empty
+
     def original_order_stages() -> tuple[tuple[_WaveOp, ...], ...]:
         """Keep path order and emit each fusion before its covered steps."""
         fused_by_first = {
@@ -683,20 +822,25 @@ def _build_wavefront_plan(
                 step = fused.second_step + 1
         return tuple((operation,) for operation in operations)
 
-    stages, batch_count, batched_ops, wave_peak = assemble(
-        fused_operations, skipped_steps
+    active_fusions = fused_operations
+    stages, batch_count, batched_ops, wave_peak = assemble_fusions(
+        active_fusions
     )
-    fused_pairs = len(fused_by_second)
-    if fused_pairs:
-        with_fusion_peak = wave_peak
-        pure_stages, pure_batches, pure_ops, pure_peak = assemble({}, set())
-        if with_fusion_peak > pure_peak:
-            stages = pure_stages
-            batch_count = pure_batches
-            batched_ops = pure_ops
-            wave_peak = pure_peak
-            fused_pairs = 0
-            fused_networks = 0
+    if active_fusions:
+        _, _, _, pure_peak = assemble_fusions({})
+        if wave_peak > pure_peak:
+            (
+                active_fusions,
+                stages,
+                batch_count,
+                batched_ops,
+                wave_peak,
+            ) = select_fusions(pure_peak)
+    fused_pairs = fusion_pair_count(active_fusions)
+    fused_networks = sum(
+        isinstance(operation, _WaveFusedNetwork)
+        for operation in active_fusions.values()
+    )
 
     peak_slack = max(_WAVEFRONT_MIN_PEAK_SLACK, original_peak // 2048)
     peak_limit = original_peak + peak_slack
@@ -711,7 +855,7 @@ def _build_wavefront_plan(
         wave_peak = fallback_peak
         batch_count = 0
         batched_ops = 0
-        fused_pairs = len(fused_by_second)
+        fused_pairs = fusion_pair_count(fused_operations)
         fused_networks = sum(
             isinstance(operation, _WaveFusedNetwork)
             for operation in fused_operations.values()
