@@ -10,7 +10,10 @@ import torch
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
 
 from ..gate_matrix import gate_matrix
-from ..kernels.dispatch import _opt_in_environment_flag
+from ..kernels.dispatch import (
+    _opt_in_environment_flag,
+    _scope_environment_flags_for_call,
+)
 from ..matrices import ry_mat, rz_mat
 from .exact_routing import exact_route, run_exact_route
 from .models import CompiledMPSProgram
@@ -435,6 +438,7 @@ def _apply_spatial_one_sites(
     return cursor
 
 
+@_scope_environment_flags_for_call
 def run_local_mps(
     ir: CircuitIR,
     mps: MPSState,

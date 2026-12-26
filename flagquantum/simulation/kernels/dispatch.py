@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import wraps
 from importlib import import_module
-from typing import cast
+from typing import ParamSpec, TypeVar, cast
 
 import torch
 
@@ -18,6 +21,39 @@ from flagquantum.simulation.kernels.catalog import (
 )
 
 _DISABLED_FLAG_VALUES = frozenset({"0", "false", "off", "no"})
+_ENVIRONMENT_FLAG_CACHE: ContextVar[dict[tuple[str, str], bool] | None] = ContextVar(
+    "simulation_environment_flag_cache",
+    default=None,
+)
+_CallResult = TypeVar("_CallResult")
+_CallParameters = ParamSpec("_CallParameters")
+
+
+@contextmanager
+def _scope_environment_flags() -> Iterator[None]:
+    """Keep opt-in environment reads stable during one execution call."""
+
+    if _ENVIRONMENT_FLAG_CACHE.get() is not None:
+        yield
+        return
+    token = _ENVIRONMENT_FLAG_CACHE.set({})
+    try:
+        yield
+    finally:
+        _ENVIRONMENT_FLAG_CACHE.reset(token)
+
+
+def _scope_environment_flags_for_call(
+    operation: Callable[_CallParameters, _CallResult],
+) -> Callable[_CallParameters, _CallResult]:
+    @wraps(operation)
+    def scoped(
+        *args: _CallParameters.args, **kwargs: _CallParameters.kwargs
+    ) -> _CallResult:
+        with _scope_environment_flags():
+            return operation(*args, **kwargs)
+
+    return scoped
 
 
 def _opt_in_environment_flag(name: str, default: str = "0") -> bool:
@@ -28,7 +64,14 @@ def _opt_in_environment_flag(name: str, default: str = "0") -> bool:
     means while both reporting the same metadata field.
     """
 
-    return os.getenv(name, default).strip().lower() not in _DISABLED_FLAG_VALUES
+    cache = _ENVIRONMENT_FLAG_CACHE.get()
+    key = (name, default)
+    if cache is not None and key in cache:
+        return cache[key]
+    enabled = os.getenv(name, default).strip().lower() not in _DISABLED_FLAG_VALUES
+    if cache is not None:
+        cache[key] = enabled
+    return enabled
 
 
 def _find_cataloged_kernel(
