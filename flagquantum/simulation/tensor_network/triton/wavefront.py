@@ -107,7 +107,7 @@ def _is_current_stream_capturing(device: torch.device) -> bool:
     backend = torch.get_device_module(device)
     check = getattr(backend, "is_current_stream_capturing", None)
     if check is None:
-        return bool(torch.cuda.is_current_stream_capturing())
+        return False
     context = getattr(backend, "device", None)
     if context is None:
         return bool(check())
