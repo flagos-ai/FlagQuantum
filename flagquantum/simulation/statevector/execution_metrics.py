@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Sequence
 from threading import Lock
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from flagquantum.core.operators.schema import canonical_opcode
 
@@ -212,7 +212,7 @@ def initial_runtime_metrics(
         entry = _METRICS_CACHE.get(key)
         if entry is not None and entry[0] is program:
             _METRICS_CACHE.move_to_end(key)
-            return dict(entry[1])
+            return cast("_StatevectorExecutionStatistics", dict(entry[1]))
     metrics = _compute_initial_runtime_metrics(
         program, enable_triton_loop=enable_triton_loop
     )

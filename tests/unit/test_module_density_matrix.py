@@ -8,6 +8,8 @@ import torch
 import flagquantum as fq
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
 
+pytestmark = pytest.mark.unit
+
 PARAMETERS = torch.tensor([0.3, 0.4], dtype=torch.float64)
 TANGENT = torch.ones(2, dtype=torch.float64)
 

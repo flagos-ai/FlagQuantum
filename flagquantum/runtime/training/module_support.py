@@ -14,7 +14,7 @@ import inspect
 from collections.abc import Callable, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import torch
 
@@ -39,21 +39,11 @@ CircuitBuilder = Callable[..., Circuit | CircuitIR]
 
 
 def _jax_backend_available(device_type: str) -> bool:
-    try:
-        if importlib.util.find_spec("jax") is None:
-            return False
-        if device_type == "cpu":
-            return True
-        if device_type != "cuda":
-            return False
-        import jax
+    from flagquantum.runtime.executors.jax.runtime_environment import (
+        jax_backend_available,
+    )
 
-        return any(
-            getattr(device, "platform", "") in {"gpu", "cuda"}
-            for device in jax.devices()
-        )
-    except Exception:
-        return False
+    return jax_backend_available(device_type)
 
 
 def _triton_backend_available(device_type: str) -> bool:
@@ -99,7 +89,7 @@ class _ModuleRuntimeSupport:
             )
 
     def __getstate__(self: Any) -> dict[str, Any]:
-        state = super().__getstate__()
+        state = cast(dict[str, Any], super().__getstate__())
         state.update(
             {
                 "_last_ir_snapshot": None,
@@ -369,7 +359,7 @@ class _ModuleRuntimeSupport:
             selection = select_auto_backend(request)
             self._auto_route_selection = selection
         self._auto_call_count += 1
-        return selection
+        return cast(AutoBackendSelection, selection)
 
     @contextmanager
     def _auto_resolved_method(self: Any, method: str) -> Any:
@@ -508,16 +498,22 @@ class _ModuleRuntimeSupport:
                 if selected_backend == "jax" and not (
                     self.policy.allow_backend_fallback or self.policy.correctness_debug
                 ):
-                    return self._forward_jax_tensor(
-                        inputs, selected_parameters, _circuit=circuit
+                    return cast(
+                        torch.Tensor,
+                        self._forward_jax_tensor(
+                            inputs, selected_parameters, _circuit=circuit
+                        ),
                     )
                 if selected_backend == "pytorch" and self.policy.method in {
                     "statevector",
                     "mps",
                     "tensor_network",
                 }:
-                    return self._forward_local_tensor(
-                        inputs, selected_parameters, _circuit=circuit
+                    return cast(
+                        torch.Tensor,
+                        self._forward_local_tensor(
+                            inputs, selected_parameters, _circuit=circuit
+                        ),
                     )
                 result = self._execute_impl(
                     inputs,
@@ -525,13 +521,11 @@ class _ModuleRuntimeSupport:
                     _program=circuit,
                     _auto_selection=selection,
                 )
-                return result.require_value()
+                return cast(torch.Tensor, result.require_value())
         finally:
             self._builder_bindings.clear()
 
-    def _runtime_options(
-        self: Any, parameters: torch.Tensor | Mapping[str, torch.Tensor]
-    ) -> Any:
+    def _runtime_options(self: Any, parameters: torch.Tensor) -> Any:
         options = replace(
             self.policy.options,
             precision=self.precision.complex_dtype,
@@ -542,7 +536,7 @@ class _ModuleRuntimeSupport:
 
     def _runtime_value(
         self: Any,
-        circuit: Circuit,
+        circuit: Circuit | CircuitIR,
         options: Any,
     ) -> tuple[torch.Tensor, Any]:
         """Evaluate one Module observable through the unified Runtime."""
@@ -560,7 +554,9 @@ class _ModuleRuntimeSupport:
         result = run_program(circuit, options=options, outputs=requests)
         expectations = list(result.expectations)
         if self.policy.observable == "z_sum":
-            value = sum(expectations)
+            value: torch.Tensor = expectations[0]
+            for expectation_value in expectations[1:]:
+                value = value + expectation_value
         elif len(qubits) > 1:
             value = torch.stack(expectations, dim=-1)
         else:
@@ -569,7 +565,7 @@ class _ModuleRuntimeSupport:
 
     def _triton_value(
         self: Any,
-        circuit: Circuit,
+        circuit: Circuit | CircuitIR,
         parameters: torch.Tensor | Mapping[str, torch.Tensor],
         inputs: torch.Tensor | None,
     ) -> tuple[torch.Tensor, Any]:
@@ -581,11 +577,11 @@ class _ModuleRuntimeSupport:
                 "explicit flattening policy"
             )
         options = replace(self._runtime_options(parameters), backend="triton")
-        return self._runtime_value(circuit, options)
+        return cast(tuple[torch.Tensor, Any], self._runtime_value(circuit, options))
 
     def _density_matrix_value(
         self: Any,
-        circuit: Circuit,
+        circuit: Circuit | CircuitIR,
         parameters: torch.Tensor | Mapping[str, torch.Tensor],
     ) -> tuple[torch.Tensor, Any]:
         if self.policy.backend == "jax":
@@ -595,7 +591,10 @@ class _ModuleRuntimeSupport:
                 "Density-matrix Module execution of named parameter groups "
                 "requires an explicit flattening policy"
             )
-        return self._runtime_value(circuit, self._runtime_options(parameters))
+        return cast(
+            tuple[torch.Tensor, Any],
+            self._runtime_value(circuit, self._runtime_options(parameters)),
+        )
 
     def _runtime_module_result(
         self: Any,
@@ -652,7 +651,7 @@ class _ModuleRuntimeSupport:
     def _execute_triton(
         self: Any,
         inputs: torch.Tensor | None,
-        circuit: Circuit,
+        circuit: Circuit | CircuitIR,
         ir: CircuitIR,
         selected_parameters: torch.Tensor | Mapping[str, torch.Tensor],
         program_runtime: Mapping[str, Any],
@@ -686,7 +685,7 @@ class _ModuleRuntimeSupport:
     def _fallback_triton_module(
         self: Any,
         inputs: torch.Tensor | None,
-        circuit: Circuit,
+        circuit: Circuit | CircuitIR,
         selected_parameters: torch.Tensor | Mapping[str, torch.Tensor],
         error: Exception,
     ) -> Any:
@@ -713,7 +712,7 @@ class _ModuleRuntimeSupport:
     def _execute_density_matrix(
         self: Any,
         inputs: torch.Tensor | None,
-        circuit: Circuit,
+        circuit: Circuit | CircuitIR,
         ir: CircuitIR,
         selected_parameters: torch.Tensor | Mapping[str, torch.Tensor],
         program_runtime: Mapping[str, Any],

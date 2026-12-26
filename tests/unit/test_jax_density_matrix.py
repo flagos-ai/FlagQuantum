@@ -13,6 +13,8 @@ from flagquantum.errors import CapabilityError
 
 pytest.importorskip("jax")
 
+pytestmark = [pytest.mark.unit, pytest.mark.jax]
+
 PARAMETERS = torch.tensor([0.3, 0.2], dtype=torch.float64)
 TANGENT = torch.tensor([1.0, 0.0], dtype=torch.float64)
 

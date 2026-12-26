@@ -479,9 +479,13 @@ def jvp(
     tracked = base.clone().requires_grad_(True)
     try:
         with torch.autograd.forward_ad.dual_level():
-            dual_parameters = torch.autograd.forward_ad.make_dual(tracked, tangent)
+            dual_parameters = torch.autograd.forward_ad.make_dual(  # type: ignore[no-untyped-call]
+                tracked, tangent
+            )
             value = _vector_value(program(dual_parameters), source="program")
-            primal, product = torch.autograd.forward_ad.unpack_dual(value)
+            primal, product = torch.autograd.forward_ad.unpack_dual(  # type: ignore[no-untyped-call]
+                value
+            )
     except NotImplementedError as error:
         raise CapabilityError(
             "the program cannot be differentiated in forward mode by its "

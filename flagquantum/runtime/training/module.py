@@ -6,7 +6,7 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 from torch.utils.hooks import RemovableHandle
@@ -631,7 +631,10 @@ class Module(_ModuleRuntimeSupport, torch.nn.Module):
         try:
             try:
                 if self.policy.method == "auto":
-                    return self._execute_auto_method(inputs, parameters)
+                    return cast(
+                        ExecutionResult,
+                        self._execute_auto_method(inputs, parameters),
+                    )
                 return self._execute_impl(inputs, parameters)
             except FlagQuantumError:
                 raise
@@ -849,12 +852,18 @@ class Module(_ModuleRuntimeSupport, torch.nn.Module):
                     "reason": f"jax_kernel_unavailable:{type(error).__name__}",
                 }
         if self.policy.method == "density_matrix":
-            return self._execute_density_matrix(
-                inputs, circuit, ir, selected_parameters, program_runtime
+            return cast(
+                ExecutionResult,
+                self._execute_density_matrix(
+                    inputs, circuit, ir, selected_parameters, program_runtime
+                ),
             )
         if selected_backend == "triton":
-            return self._execute_triton(
-                inputs, circuit, ir, selected_parameters, program_runtime
+            return cast(
+                ExecutionResult,
+                self._execute_triton(
+                    inputs, circuit, ir, selected_parameters, program_runtime
+                ),
             )
         from ..distributed.backend_policy import resolve_distributed_backend_policy
 
@@ -940,7 +949,9 @@ class Module(_ModuleRuntimeSupport, torch.nn.Module):
                 value = (
                     values.sum(dim=-1)
                     if self.policy.observable == "z_sum"
-                    else values if len(qubits) > 1 else values[..., 0]
+                    else values
+                    if len(qubits) > 1
+                    else values[..., 0]
                 )
             if self.policy.method == "tensor_network":
                 # Snapshot after the observable runs, so the recorded execution

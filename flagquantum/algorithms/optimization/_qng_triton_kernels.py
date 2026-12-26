@@ -11,8 +11,8 @@ from flagquantum.simulation.kernels.triton.statevector._indexing import (
 )
 
 
-@triton.jit
-def _forward_1q_kernel(
+@triton.jit  # type: ignore[untyped-decorator]
+def _forward_1q_kernel(  # type: ignore[no-untyped-def]
     state_ptr,
     out_ptr,
     cos_ptr,
@@ -82,8 +82,8 @@ def _forward_1q_kernel(
     tl.store(out_ptr + 2 * (offset + index1) + 1, y1i, mask=mask)
 
 
-@triton.jit
-def _forward_2q_kernel(
+@triton.jit  # type: ignore[untyped-decorator]
+def _forward_2q_kernel(  # type: ignore[no-untyped-def]
     state_ptr,
     out_ptr,
     cos_ptr,
@@ -227,8 +227,8 @@ def fused_2q(
     return out
 
 
-@triton.jit
-def _static_1q_kernel(
+@triton.jit  # type: ignore[untyped-decorator]
+def _static_1q_kernel(  # type: ignore[no-untyped-def]
     state_ptr,
     out_ptr,
     matrix_ptr,
@@ -264,8 +264,8 @@ def _static_1q_kernel(
     tl.store(out_ptr + 2 * (offset + index1) + 1, y1i, mask=mask)
 
 
-@triton.jit
-def _static_2q_kernel(
+@triton.jit  # type: ignore[untyped-decorator]
+def _static_2q_kernel(  # type: ignore[no-untyped-def]
     state_ptr,
     out_ptr,
     matrix_ptr,

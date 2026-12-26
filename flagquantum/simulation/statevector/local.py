@@ -373,11 +373,6 @@ def _batched_kronecker_product(
         expanded.append(matrix)
     if not expanded:
         raise ValueError("at least one dense matrix is required")
-    if batch_size == 1:
-        product = expanded[0]
-        for matrix in expanded[1:]:
-            product = torch.kron(product, matrix)
-        return product
     product = expanded[0]
     for matrix in expanded[1:]:
         rows, columns = product.shape[-2:]

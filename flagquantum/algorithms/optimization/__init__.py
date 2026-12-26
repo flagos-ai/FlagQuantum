@@ -338,6 +338,7 @@ def optimize_hybrid(
                     _synchronize(parameter)
                     quantum_metric_seconds = time.perf_counter() - metric_started
                 else:
+                    assert state_function is not None
                     metric = _quantum_metric(
                         state_function,
                         groups,

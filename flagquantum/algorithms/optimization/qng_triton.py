@@ -5,16 +5,17 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import Any, cast
 
 import torch
 
 from flagquantum.errors import CapabilityError, ValidationError
+from flagquantum.gradients import _validated_parameter_tensor
 
 from .qng import (
     CircuitBuilder,
     QuantumNaturalGradientResult,
     _validated_gradient,
-    _validated_parameter_tensor,
 )
 
 _ROTATIONS = ("rx", "ry", "rz", "rxx", "ryy", "rzz")
@@ -42,10 +43,10 @@ def _rotation_pauli(name: str) -> torch.Tensor:
         return gate_matrix(instruction, bsz=1, device="cpu", dtype=torch.complex128)[0]
 
     base = unit(theta)
-    real = torch.autograd.functional.jacobian(
+    real = torch.autograd.functional.jacobian(  # type: ignore[no-untyped-call]
         lambda value: unit(value).real.reshape(-1), theta, vectorize=True
     )
-    imag = torch.autograd.functional.jacobian(
+    imag = torch.autograd.functional.jacobian(  # type: ignore[no-untyped-call]
         lambda value: unit(value).imag.reshape(-1), theta, vectorize=True
     )
     derivative = torch.complex(real, imag).reshape(base.shape)
@@ -181,18 +182,31 @@ def _derive_gate_plan(
                 )
             theta_after = after.params.get("theta") if after.params else None
             if spec.parameter is not None:
+                if theta_after is None:
+                    raise CapabilityError(
+                        "QNG requires gate angles to remain present when shifted"
+                    )
                 after_value = float(
                     theta_after.detach()
                     if isinstance(theta_after, torch.Tensor)
                     else theta_after
                 )
-                actual = after_value - float(theta0[index])
+                base_angle = theta0[index]
+                if base_angle is None:
+                    raise CapabilityError(
+                        "QNG lost the base angle for a parameterized gate"
+                    )
+                actual = after_value - base_angle
                 expected = spec.scale * delta
                 if not math.isclose(actual, expected, rel_tol=1e-4, abs_tol=1e-5):
                     raise CapabilityError(
                         "QNG requires affine gate angles; nonlinear angle dependence is unsupported"
                     )
             elif spec.angle is not None:
+                if theta_after is None:
+                    raise CapabilityError(
+                        "QNG requires gate angles to remain present when shifted"
+                    )
                 actual = float(
                     theta_after.detach()
                     if isinstance(theta_after, torch.Tensor)
@@ -272,7 +286,7 @@ class QNG:
             circuit_builder, validated
         )
         self._use_cuda_graph = bool(use_cuda_graph)
-        self._graph: object | None = None
+        self._graph: Any | None = None
         self._graph_parameters: torch.Tensor | None = None
         self._graph_warmed = False
 
@@ -321,7 +335,10 @@ class QNG:
                     matrices = (
                         matrix.unsqueeze(0).expand(count + 1, width, width).contiguous()
                     )
-                    state = batched_apply(state, matrices, bit_positions=bits)
+                    state = cast(
+                        torch.Tensor,
+                        batched_apply(state, matrices, bit_positions=bits),
+                    )
                 continue
             identity = _identity_matrix(width, dtype, device)
             combo = _rotation_combo(entry.name, dtype, device)
@@ -356,9 +373,13 @@ class QNG:
                 derivative = derivative * entry.scale
             matrices = unitary.unsqueeze(0).expand(count + 1, width, width).contiguous()
             primal = state[0:1]
-            updated = batched_apply(state, matrices, bit_positions=bits)
-            differential = batched_apply(
-                primal, derivative.unsqueeze(0), bit_positions=bits
+            updated = cast(
+                torch.Tensor,
+                batched_apply(state, matrices, bit_positions=bits),
+            )
+            differential = cast(
+                torch.Tensor,
+                batched_apply(primal, derivative.unsqueeze(0), bit_positions=bits),
             )[0]
             updated[entry.parameter + 1] = updated[entry.parameter + 1] + differential
             state = updated

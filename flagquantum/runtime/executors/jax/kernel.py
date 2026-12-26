@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import prod
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import torch
 from torch.autograd.function import once_differentiable
@@ -250,9 +250,13 @@ class JAXQuantumKernel:
                 "JAX quantum kernel circuit builder does not accept inputs"
             )
 
-        parameter_tangent = torch.autograd.forward_ad.unpack_dual(parameters).tangent
+        parameter_tangent = torch.autograd.forward_ad.unpack_dual(  # type: ignore[no-untyped-call]
+            parameters
+        ).tangent
         input_tangent = (
-            torch.autograd.forward_ad.unpack_dual(inputs).tangent
+            torch.autograd.forward_ad.unpack_dual(  # type: ignore[no-untyped-call]
+                inputs
+            ).tangent
             if inputs is not None
             else None
         )
@@ -367,25 +371,36 @@ class JAXQuantumKernel:
         """Compile the backend's own forward-mode implementation."""
         import jax
 
+        forward: Callable[..., tuple[Any, Any]]
         if self.accepts_inputs:
 
-            def forward(
+            def forward_with_inputs(
                 parameters: Any,
                 inputs: Any,
                 tangent_parameters: Any,
                 tangent_inputs: Any,
             ) -> tuple[Any, Any]:
-                return jax.jvp(
-                    self._jax_loss,
-                    (parameters, inputs),
-                    (tangent_parameters, tangent_inputs),
+                return cast(
+                    tuple[Any, Any],
+                    jax.jvp(
+                        self._jax_loss,
+                        (parameters, inputs),
+                        (tangent_parameters, tangent_inputs),
+                    ),
                 )
 
+            forward = forward_with_inputs
         else:
 
-            def forward(parameters: Any, tangent_parameters: Any) -> tuple[Any, Any]:
-                return jax.jvp(self._jax_loss, (parameters,), (tangent_parameters,))
+            def forward_parameters_only(
+                parameters: Any, tangent_parameters: Any
+            ) -> tuple[Any, Any]:
+                return cast(
+                    tuple[Any, Any],
+                    jax.jvp(self._jax_loss, (parameters,), (tangent_parameters,)),
+                )
 
+            forward = forward_parameters_only
         return jax.jit(forward) if self.jit else forward
 
     def _forward_mode(
@@ -421,9 +436,12 @@ class JAXQuantumKernel:
             )
         else:
             value, tangent = self._jvp(jax_parameters, jax_parameter_tangent)
-        return torch.autograd.forward_ad.make_dual(
-            _jax_to_torch(value, like=parameters),
-            _jax_to_torch(tangent, like=parameters),
+        return cast(
+            torch.Tensor,
+            torch.autograd.forward_ad.make_dual(  # type: ignore[no-untyped-call]
+                _jax_to_torch(value, like=parameters),
+                _jax_to_torch(tangent, like=parameters),
+            ),
         )
 
     def _build_cotangent_vjp(self, argnums: int | tuple[int, int]) -> Any:

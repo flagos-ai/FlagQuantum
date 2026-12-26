@@ -111,6 +111,8 @@ class _BMMContext(Protocol):
 
     def save_for_backward(self, *tensors: torch.Tensor) -> None: ...
 
+    def save_for_forward(self, *tensors: torch.Tensor) -> None: ...
+
 
 class _LayoutBMMContext(_BMMContext, Protocol):
     left_permutation: tuple[int, ...]

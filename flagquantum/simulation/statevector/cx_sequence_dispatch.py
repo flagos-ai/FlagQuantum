@@ -77,7 +77,7 @@ def _cx_sequence_masks(
     device: torch.device,
 ) -> _CXSequenceMasks:
     key = (step.controls, step.targets, str(device))
-    cached = circuit._statevector_cx_masks.get(key)
+    cached: _CXSequenceMasks | None = circuit._statevector_cx_masks.get(key)
     if cached is None:
         cached = _build_cx_sequence_masks(
             step.controls, step.targets, n_qubits=circuit.n_qubits, device=device

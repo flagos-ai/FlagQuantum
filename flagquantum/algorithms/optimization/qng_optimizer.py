@@ -9,8 +9,8 @@ from dataclasses import dataclass
 import torch
 
 from flagquantum.errors import ValidationError
+from flagquantum.gradients import _validated_parameter_tensor
 
-from .qng import _validated_parameter_tensor
 from .qng_triton import QNG
 
 Objective = Callable[[torch.Tensor], torch.Tensor]

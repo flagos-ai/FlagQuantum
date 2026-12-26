@@ -8,6 +8,8 @@ import torch
 import flagquantum as fq
 from flagquantum.errors import ValidationError
 
+pytestmark = pytest.mark.unit
+
 PARAMETERS = torch.tensor([0.3, 0.4], dtype=torch.float64)
 
 

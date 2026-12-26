@@ -74,7 +74,7 @@ def test_torch_func_jvp_matches_reverse_over_reverse(
         return _real_state(_parameterized_circuit(values, state_dtype, device))
 
     _, forward = torch.func.jvp(program, (parameters,), (tangents,))
-    reference = fq.jvp(program, parameters, tangents)
+    _, reference = fq.jvp(program, parameters, tangents)
 
     assert float(forward.abs().max()) > 0.1
     assert torch.allclose(forward, reference, rtol=rtol, atol=atol)
@@ -93,7 +93,7 @@ def test_torch_func_jvp_remains_active_under_no_grad(
     def program(values: torch.Tensor) -> torch.Tensor:
         return _real_state(_parameterized_circuit(values, state_dtype))
 
-    reference = fq.jvp(program, parameters, tangents)
+    _, reference = fq.jvp(program, parameters, tangents)
     with torch.no_grad():
         _, forward = torch.func.jvp(program, (parameters,), (tangents,))
 

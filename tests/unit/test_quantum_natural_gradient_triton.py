@@ -11,6 +11,8 @@ from flagquantum.algorithms.optimization.qng_triton import _derive_gate_plan
 from flagquantum.errors import CapabilityError
 from flagquantum.gradients import metric_tensor
 
+pytestmark = pytest.mark.unit
+
 
 def test_gate_plan_is_derived_from_circuit_angle_dependencies() -> None:
     def builder(theta: torch.Tensor) -> fq.Circuit:
