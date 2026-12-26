@@ -1,0 +1,48 @@
+{
+  "schema_version": "flagquantum.mps_forward_strong_scaling.suite.v1",
+  "description": "Fixed-workload pure-forward MPS strong-scaling suite with independent complex128 references",
+  "dtype": "torch.complex64",
+  "cutoff": 0.0,
+  "rebalance_threshold": null,
+  "precision_cases": [
+    {"name": "ghz-8-d1-c2-s802", "family": "ghz", "wires": 8, "depth": 1, "cap": 2, "seed": 802},
+    {"name": "brickwork-8-d8-c16-s808", "family": "brickwork", "wires": 8, "depth": 8, "cap": 16, "seed": 808},
+    {"name": "brickwork-12-d8-c64-s1212", "family": "brickwork", "wires": 12, "depth": 8, "cap": 64, "seed": 1212},
+    {"name": "ghz-16-d1-c2-s1602", "family": "ghz", "wires": 16, "depth": 1, "cap": 2, "seed": 1602},
+    {"name": "brickwork-16-d6-c256-s1616", "family": "brickwork", "wires": 16, "depth": 6, "cap": 256, "seed": 1616}
+  ],
+  "workload": {
+    "name": "tfim-64-d12-c64-s302",
+    "family": "tfim",
+    "role": "primary",
+    "wires": 64,
+    "depth": 12,
+    "cap": 64,
+    "seed": 302
+  },
+  "tolerances": {
+    "fidelity_error": 1e-05,
+    "norm_squared_error": 0.0001,
+    "large_workload_fidelity_error": 0.0001,
+    "large_workload_norm_squared_error": 0.0001
+  },
+  "timing": {
+    "warmup": 2,
+    "iterations": 11,
+    "min_iterations": 5,
+    "order": "sequential",
+    "statistic": "median"
+  },
+  "world_sizes": [1, 2, 4, 8, 16],
+  "targets": {
+    "single_card_cuquantum_geomean_speedup": 1.5,
+    "certified_regression_fraction": 0.05,
+    "strong_scaling_efficiency": {
+      "8": 0.7,
+      "16": 0.6
+    },
+    "weak_scaling_efficiency": {
+      "64": 0.7
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "distribution_semantics": "sharded_across_ranks",
+  "dtype": "torch.complex64",
+  "release_gate_allowed": false,
+  "scalability_claim_allowed": false,
+  "schema_version": 1,
+  "workload": "tfim-64-d12-c64-s302",
+  "world_size_results": [
+    {
+      "communication_bytes_sum": 40,
+      "cuda_ipc_bytes_sum": 0,
+      "fallback_bytes_sum": 0,
+      "local_world_size": 1,
+      "maximum_rank_communication_bytes": 40,
+      "median_seconds": 0.474202673882246,
+      "node_count": 1,
+      "passed_precision_case_count": 6,
+      "skipped_precision_case_count": 0,
+      "speedup_over_world_1": 1.0,
+      "strong_scaling_efficiency": 1.0,
+      "target_efficiency": null,
+      "target_met": null,
+      "world_size": 1
+    },
+    {
+      "communication_bytes_sum": 17585664,
+      "cuda_ipc_bytes_sum": 17585344,
+      "fallback_bytes_sum": 0,
+      "local_world_size": 8,
+      "maximum_rank_communication_bytes": 2512232,
+      "median_seconds": 0.2083603497594595,
+      "node_count": 1,
+      "passed_precision_case_count": 6,
+      "skipped_precision_case_count": 0,
+      "speedup_over_world_1": 2.2758777014421736,
+      "strong_scaling_efficiency": 0.2844847126802717,
+      "target_efficiency": 0.7,
+      "target_met": false,
+      "world_size": 8
+    },
+    {
+      "communication_bytes_sum": 33087808,
+      "cuda_ipc_bytes_sum": 30574976,
+      "fallback_bytes_sum": 2512192,
+      "local_world_size": 8,
+      "maximum_rank_communication_bytes": 2512232,
+      "median_seconds": 0.32866930589079857,
+      "node_count": 2,
+      "passed_precision_case_count": 3,
+      "skipped_precision_case_count": 3,
+      "speedup_over_world_1": 1.4427957384003525,
+      "strong_scaling_efficiency": 0.09017473365002203,
+      "target_efficiency": 0.6,
+      "target_met": false,
+      "world_size": 16
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "distribution_semantics": "sharded_across_ranks",
+  "dtype": "torch.complex64",
+  "release_gate_allowed": false,
+  "scalability_claim_allowed": false,
+  "schema_version": 1,
+  "single_device_cuquantum": {
+    "accuracy_passed": true,
+    "arbitrary_circuit_claim_allowed": false,
+    "cases_accuracy_passed": 18,
+    "cases_total": 18,
+    "certified_set_complete": true,
+    "claim_scope": "Single-device, fixed exact-state suite only. This does not certify approximate trajectories, arbitrary circuits, multi-GPU or multi-node scaling, or a release-wide performance claim.",
+    "cuquantum_geomean_speedup": 2.7172085143273277,
+    "cuquantum_minimum_speedup": 1.7514665493165271,
+    "cuquantum_version": "26.12.0",
+    "fastest_driver_case_counts": {
+      "gesvd": 18
+    },
+    "qualified_driver_case_counts": {
+      "gesvd": 18,
+      "gesvdj": 17,
+      "gesvdp": 0
+    },
+    "release_gate_allowed": false,
+    "scalability_claim_allowed": false,
+    "source_revision": "1a892503bc99ad54a23288232cfd89a0df9066a0",
+    "target_geomean_speedup": 1.5,
+    "target_met": true,
+    "timing_complete": true
+  },
+  "source_revision": "1a892503bc99ad54a23288232cfd89a0df9066a0",
+  "workload": "tfim-64-d12-c64-s302",
+  "world_size_results": [
+    {
+      "communication_bytes_sum": 40,
+      "cuda_ipc_bytes_sum": 0,
+      "fallback_bytes_sum": 0,
+      "local_world_size": 1,
+      "maximum_rank_communication_bytes": 40,
+      "median_seconds": 0.38677347265183926,
+      "node_count": 1,
+      "passed_precision_case_count": 6,
+      "skipped_precision_case_count": 0,
+      "speedup_over_world_1": 1.0,
+      "strong_scaling_efficiency": 1.0,
+      "target_efficiency": null,
+      "target_met": null,
+      "world_size": 1
+    },
+    {
+      "communication_bytes_sum": 17585664,
+      "cuda_ipc_bytes_sum": 17585344,
+      "fallback_bytes_sum": 0,
+      "local_world_size": 8,
+      "maximum_rank_communication_bytes": 2512232,
+      "median_seconds": 0.18409058265388012,
+      "node_count": 1,
+      "passed_precision_case_count": 6,
+      "skipped_precision_case_count": 0,
+      "speedup_over_world_1": 2.1009954288592563,
+      "strong_scaling_efficiency": 0.26262442860740703,
+      "target_efficiency": 0.7,
+      "target_met": false,
+      "world_size": 8
+    },
+    {
+      "communication_bytes_sum": 33087808,
+      "cuda_ipc_bytes_sum": 30574976,
+      "fallback_bytes_sum": 2512192,
+      "local_world_size": 8,
+      "maximum_rank_communication_bytes": 2512232,
+      "median_seconds": 0.310950830578804,
+      "node_count": 2,
+      "passed_precision_case_count": 3,
+      "skipped_precision_case_count": 3,
+      "speedup_over_world_1": 1.243841259185251,
+      "strong_scaling_efficiency": 0.07774007869907819,
+      "target_efficiency": 0.6,
+      "target_met": false,
+      "world_size": 16
+    }
+  ]
+}

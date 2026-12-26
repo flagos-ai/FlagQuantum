@@ -365,6 +365,8 @@ def _expected_transport_accounting(
 
 def _expected_candidate_primitive(
     cumulative: dict[str, int],
+    *,
+    fallback_primitive: str = TORCH_DISTRIBUTED_P2P_PRIMITIVE,
 ) -> str:
     used_ipc = (
         int(cumulative["cuda_ipc_messages_sent"])
@@ -380,7 +382,7 @@ def _expected_candidate_primitive(
     if used_ipc:
         primitives.append(CUDA_IPC_TENSOR_PRIMITIVE)
     if used_fallback:
-        primitives.append(TORCH_DISTRIBUTED_P2P_PRIMITIVE)
+        primitives.append(fallback_primitive)
     return "+".join(primitives) if primitives else "no_point_to_point_transfer"
 
 
@@ -396,6 +398,7 @@ def _assert_transport_accounting(
     single_host: bool,
     expected_ipc_peers: tuple[int, ...],
     cross_host_neighbors: tuple[int, ...],
+    fallback_primitive: str = TORCH_DISTRIBUTED_P2P_PRIMITIVE,
 ) -> None:
     expected_messages, expected_bytes = _expected_transport_accounting(
         result_accounting, rank
@@ -439,7 +442,7 @@ def _assert_transport_accounting(
             raise RuntimeError(
                 f"rank {rank} without same-host peers touched CUDA IPC links"
             )
-        if primitive != TORCH_DISTRIBUTED_P2P_PRIMITIVE:
+        if primitive != fallback_primitive:
             raise RuntimeError(
                 f"rank {rank} fallback-only route reported primitive {primitive!r}"
             )
@@ -502,7 +505,10 @@ def _assert_transport_accounting(
             f"rank {rank} interior rank used fallback without cross-host "
             f"neighbors: fallback_messages={fallback_messages}"
         )
-    expected_primitive = _expected_candidate_primitive(transport_cumulative)
+    expected_primitive = _expected_candidate_primitive(
+        transport_cumulative,
+        fallback_primitive=fallback_primitive,
+    )
     if primitive != expected_primitive:
         raise RuntimeError(
             f"rank {rank} reported primitive {primitive!r}, "
