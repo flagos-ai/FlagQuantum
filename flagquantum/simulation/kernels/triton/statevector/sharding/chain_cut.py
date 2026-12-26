@@ -329,8 +329,6 @@ def _write_short(
     row_major: tl.constexpr = False,
     streaming: tl.constexpr = False,
     fp64: tl.constexpr = False,
-    tile_rows: tl.constexpr = 8,
-    tile_cols: tl.constexpr = 64,
 ) -> None:
     if indirect:
         if fp64:
@@ -339,26 +337,26 @@ def _write_short(
             out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.int64))
     # Avoid a padded 16-wide contraction for short expansions. Each lane
     # writes a complete real factor element with a zero imaginary component.
-    rows: tl.constexpr = tile_rows if row_major else 32
+    rows: tl.constexpr = 8 if row_major else 32
     if row_major:
         # Walk contiguous columns before moving to the next row tile.
         pid = tl.program_id(0)
-        row = pid // (n // tile_cols) * rows + tl.arange(0, rows)
-        col = pid % (n // tile_cols) * tile_cols + tl.arange(0, tile_cols)
+        row = pid // (n // 64) * rows + tl.arange(0, rows)
+        col = pid % (n // 64) * 64 + tl.arange(0, 64)
     else:
         row = tl.program_id(0) * rows + tl.arange(0, rows)
-        col = tl.program_id(1) * tile_cols + tl.arange(0, tile_cols)
+        col = tl.program_id(1) * 64 + tl.arange(0, 64)
     if fp64:
-        value = tl.full((rows, tile_cols), 0.0, tl.float64)
+        value = tl.full((rows, 64), 0.0, tl.float64)
     else:
-        value = tl.full((rows, tile_cols), 0.0, tl.float32)
+        value = tl.full((rows, 64), 0.0, tl.float32)
     for k in tl.static_range(paths):
         a = tl.load(x_ptr + k * m + row)
         b = tl.load(y_ptr + k * n + col * world + rank)
         value = tl.fma(a[:, None], b[None, :], value)
     offset = row[:, None] * (n // world) + col[None, :]
     if fp64:
-        pair = tl.join(value, tl.zeros((rows, tile_cols), tl.float64))
+        pair = tl.join(value, tl.zeros((rows, 64), tl.float64))
         pointers = out_ptr + offset[:, :, None] * 2 + tl.arange(0, 2)[None, None, :]
         if streaming:
             tl.store(pointers, pair, cache_modifier=".cs")
@@ -522,43 +520,24 @@ def write_product(
             and n >= 64
             and n % 64 == m % 8 == 0
         ):
-            if not fp64 and n % 256 == 0:
-                _write_short[(m * n // 256,)](
-                    storage,
-                    y,
-                    out,
-                    rank,
-                    m,
-                    n,
-                    world,
-                    paths,
-                    True,
-                    True,
-                    True,
-                    fp64=False,
-                    tile_rows=1,
-                    tile_cols=256,
-                    num_warps=1,
-                )
-            else:
-                _write_short[(m * n // 512,)](
-                    storage,
-                    y,
-                    out,
-                    rank,
-                    m,
-                    n,
-                    world,
-                    paths,
-                    True,
-                    True,
-                    streaming,
-                    fp64=fp64,
-                    # complex128 stores twice as many bytes per output element
-                    # as complex64. A full CTA keeps the rank-local write
-                    # saturated; packed complex64 uses one warp.
-                    num_warps=16 if fp64 else 1,
-                )
+            _write_short[(m * n // 512,)](
+                storage,
+                y,
+                out,
+                rank,
+                m,
+                n,
+                world,
+                paths,
+                True,
+                True,
+                streaming,
+                fp64=fp64,
+                # complex128 stores twice as many bytes per output element as
+                # complex64. A full CTA keeps the rank-local write saturated;
+                # complex64 needs enough warps to cover the packed stores.
+                num_warps=16 if fp64 else 4,
+            )
             return
         _write_short[grid](
             storage,
