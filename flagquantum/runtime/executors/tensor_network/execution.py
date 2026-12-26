@@ -100,11 +100,14 @@ def _execution_slice_tasks(
 class _DistributedAllReduceSum(torch.autograd.Function):
     @staticmethod
     def forward(
-        ctx: Any, tensor: torch.Tensor, process_group: Any | None
+        ctx: Any, tensor: torch.Tensor, process_group: Any | None = None
     ) -> torch.Tensor:
         ctx.process_group = _resolve_process_group(process_group)
         out = tensor.clone()
-        dist.all_reduce(out, op=dist.ReduceOp.SUM, group=ctx.process_group)
+        if ctx.process_group is None:
+            dist.all_reduce(out, op=dist.ReduceOp.SUM)
+        else:
+            dist.all_reduce(out, op=dist.ReduceOp.SUM, group=ctx.process_group)
         return out
 
     @staticmethod
@@ -118,10 +121,13 @@ def _all_reduce_sum_autograd(
     group = _resolve_process_group(process_group)
     if not tensor.requires_grad:
         out = tensor.clone()
-        dist.all_reduce(out, op=dist.ReduceOp.SUM, group=group)
+        if group is None:
+            dist.all_reduce(out, op=dist.ReduceOp.SUM)
+        else:
+            dist.all_reduce(out, op=dist.ReduceOp.SUM, group=group)
         return out
-    apply: Callable[[torch.Tensor, Any | None], object] = _DistributedAllReduceSum.apply
-    result = apply(tensor, group)
+    apply: Callable[..., object] = _DistributedAllReduceSum.apply
+    result = apply(tensor) if group is None else apply(tensor, group)
     if not isinstance(result, torch.Tensor):
         raise TypeError("TN slice reduction must return a tensor")
     return result

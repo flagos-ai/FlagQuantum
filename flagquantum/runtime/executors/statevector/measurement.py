@@ -53,7 +53,7 @@ class _DistributedMeasurementMixin:
     def _logical_wire_bits(
         self,
         global_indices: torch.Tensor,
-        wires: Sequence[int],
+        qubits: Sequence[int],
         mapping: tuple[int, ...],
     ) -> torch.Tensor:
         bits = torch.zeros(
@@ -61,7 +61,7 @@ class _DistributedMeasurementMixin:
             dtype=torch.long,
             device=global_indices.device,
         )
-        for wire in wires:
+        for wire in qubits:
             physical_qubit = mapping[int(wire)]
             bit = (global_indices >> (self.n_qubits - physical_qubit - 1)) & 1
             bits = (bits << 1) | bit

@@ -417,9 +417,11 @@ def execute_torch_distributed_mps_forward(
         if compile_site_kernels and rebalance_threshold != float("inf"):
             raise ValueError("compiled site buckets require rebalance_threshold=inf")
         group = _resolve_process_group(process_group)
-        world_size = dist.get_world_size(group)
-        rank = dist.get_rank(group)
-        backend = str(dist.get_backend(group))
+        world_size = (
+            dist.get_world_size() if group is None else dist.get_world_size(group)
+        )
+        rank = dist.get_rank() if group is None else dist.get_rank(group)
+        backend = str(dist.get_backend() if group is None else dist.get_backend(group))
         if (
             group is not None
             and isinstance(p2p_transport, TorchDistributedMPSTensorTransport)
@@ -963,8 +965,10 @@ def execute_torch_distributed_mps_forward(
             state, center=canonical_center, transport=p2p_transport
         )
         bond_dimensions = global_mps_bond_dimensions(state)
-        gathered_records = all_gather_json(
-            local_truncation_records, process_group=group
+        gathered_records = (
+            all_gather_json(local_truncation_records)
+            if group is None
+            else all_gather_json(local_truncation_records, process_group=group)
         )
         truncation_records = tuple(
             record for rank_records in gathered_records for record in rank_records
@@ -1016,7 +1020,10 @@ def execute_torch_distributed_mps_forward(
             torch.ones((), dtype=torch.int64, device=resolved_device) * footprint
         )
         gathered_bytes = [torch.zeros_like(local_bytes) for _ in range(world_size)]
-        dist.all_gather(gathered_bytes, local_bytes, group=group)
+        if group is None:
+            dist.all_gather(gathered_bytes, local_bytes)
+        else:
+            dist.all_gather(gathered_bytes, local_bytes, group=group)
         rank_tensor_bytes = tuple(
             int(value) for value in torch.stack(gathered_bytes).tolist()
         )
@@ -1100,12 +1107,14 @@ def gather_mps_for_validation(
     if not owned:
         raise RuntimeError(f"rank {state.rank} owns no MPS site to gather")
     group = state.process_group
-    tables = all_gather_json(
-        [
-            (wire, tuple(int(dim) for dim in state.local_tensors[wire].shape))
-            for wire in owned
-        ],
-        process_group=group,
+    table_records = [
+        (wire, tuple(int(dim) for dim in state.local_tensors[wire].shape))
+        for wire in owned
+    ]
+    tables = (
+        all_gather_json(table_records)
+        if group is None
+        else all_gather_json(table_records, process_group=group)
     )
     width = max(
         (sum(int(math.prod(shape)) for _, shape in table) for table in tables),
@@ -1120,8 +1129,12 @@ def gather_mps_for_validation(
         )
     padded = flat.new_zeros(width)
     padded[: flat.numel()] = flat
-    buffers = [torch.empty_like(padded) for _ in range(dist.get_world_size(group))]
-    dist.all_gather(buffers, padded, group=group)
+    world_size = dist.get_world_size() if group is None else dist.get_world_size(group)
+    buffers = [torch.empty_like(padded) for _ in range(world_size)]
+    if group is None:
+        dist.all_gather(buffers, padded)
+    else:
+        dist.all_gather(buffers, padded, group=group)
     if state.rank != destination_rank:
         return None
     tensors: dict[int, torch.Tensor] = {}

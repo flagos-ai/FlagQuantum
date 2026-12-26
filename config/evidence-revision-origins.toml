@@ -1280,3 +1280,24 @@ path = "artifacts/validation/native-compiler-20261209/summary.json"
 [[artifact.revision]]
 value = "7fc158bbf02a7d1fb8fe4815bf1a45d95316abeb"
 origin = "unreferenced_object"
+
+# Verified on 2026-12-25: the repository commit API serves both producer
+# revisions, while no branch or tag reaches either after their pull requests
+# were squash merged. The measured A800 reports remain unchanged.
+[[artifact]]
+path = "artifacts/validation/mps_forward_deferred_nccl_a800_48aff6fe_20261225/"
+
+[[artifact.revision]]
+value = "48aff6fe0b28856498887eae7637a9821bb6233a"
+origin = "unreferenced_object"
+
+[[artifact.revision]]
+value = "1a892503bc99ad54a23288232cfd89a0df9066a0"
+origin = "unreferenced_object"
+
+[[artifact]]
+path = "artifacts/validation/mps_forward_strong_scaling_a800_1a892503_20261225/"
+
+[[artifact.revision]]
+value = "1a892503bc99ad54a23288232cfd89a0df9066a0"
+origin = "unreferenced_object"

@@ -28,9 +28,12 @@ def _p2p_state(process_group: object | None = None) -> str:
     if not dist.is_initialized():
         return "process_group=uninitialized"
     group = _resolve_process_group(process_group)
+    backend = dist.get_backend() if group is None else dist.get_backend(group)
+    rank = dist.get_rank() if group is None else dist.get_rank(group)
+    world_size = dist.get_world_size() if group is None else dist.get_world_size(group)
     return (
-        f"process_group=initialized,backend={dist.get_backend(group)},"
-        f"rank={dist.get_rank(group)},world_size={dist.get_world_size(group)}"
+        f"process_group=initialized,backend={backend},"
+        f"rank={rank},world_size={world_size}"
     )
 
 
@@ -38,6 +41,10 @@ def _peer_global_rank(process_group: Any | None, peer: int) -> int:
     if process_group is None:
         return int(peer)
     return int(dist.get_global_rank(process_group, int(peer)))
+
+
+def _p2p_group_kwargs(group: object | None) -> dict[str, object]:
+    return {} if group is None else {"process_group": group}
 
 
 def _wait_batched_p2p(
@@ -246,7 +253,7 @@ def warmup_mps_neighbor_communicators(
         operations,
         device,
         diagnostic=f"phase=communicator_warmup,peers={tuple((rank - 1, rank + 1))}",
-        process_group=group,
+        **_p2p_group_kwargs(group),
     )
     if device.type == "cuda":
         get_platform_runtime(device.type).synchronize(device)
@@ -282,7 +289,7 @@ def _send_tensor_p2p(
             f"direction=send,peer={dst},sequence={sequence},"
             f"tensor_shape={tuple(tensor.shape)}"
         ),
-        process_group=group,
+        **_p2p_group_kwargs(group),
     )
 
 
@@ -305,7 +312,7 @@ def _recv_tensor_p2p(
             f"direction=receive_descriptor,peer={src},sequence={sequence},"
             f"tensor_shape={tuple(reference.shape)}"
         ),
-        process_group=group,
+        **_p2p_group_kwargs(group),
     )
     values = descriptor.detach().cpu().tolist()
     actual_sequence = int(values[0])
@@ -323,7 +330,7 @@ def _recv_tensor_p2p(
             f"direction=receive_payload,peer={src},sequence={sequence},"
             f"actual_sequence={actual_sequence},tensor_shape={shape_tuple}"
         ),
-        process_group=group,
+        **_p2p_group_kwargs(group),
     )
     if sequence_mismatch:
         raise RuntimeError(
@@ -379,7 +386,7 @@ def _send_tensor_static_p2p(
         [dist.P2POp(dist.isend, tensor.contiguous().reshape(-1), global_dst, group)],
         tensor.device,
         diagnostic=f"direction=static_send,peer={dst},sequence={sequence},generation={shape_generation}",
-        process_group=group,
+        **_p2p_group_kwargs(group),
     )
 
 
@@ -413,7 +420,7 @@ def _recv_tensor_static_p2p(
                 f"sequence={sequence},"
                 f"generation={shape_generation},expected_shape={shape}"
             ),
-            process_group=group,
+            **_p2p_group_kwargs(group),
         )
         values = tuple(int(value) for value in descriptor.detach().cpu().tolist())
         actual_sequence = values[0]
@@ -436,7 +443,7 @@ def _recv_tensor_static_p2p(
                 f"sequence={sequence},actual_sequence={actual_sequence},"
                 f"actual_shape={actual_shape}"
             ),
-            process_group=group,
+            **_p2p_group_kwargs(group),
         )
         if actual_sequence != int(sequence) or actual_shape != shape:
             raise RuntimeError(
@@ -453,7 +460,7 @@ def _recv_tensor_static_p2p(
         [dist.P2POp(dist.irecv, flat, global_src, group)],
         reference.device,
         diagnostic=f"direction=static_receive,peer={src},sequence={sequence},generation={shape_generation}",
-        process_group=group,
+        **_p2p_group_kwargs(group),
     )
     return flat.reshape(shape)
 
@@ -497,7 +504,7 @@ def _send_tensor_batch_p2p(
         ],
         device,
         diagnostic=f"direction=batch_send,peer={dst},sequences={tuple(sequences)}",
-        process_group=group,
+        **_p2p_group_kwargs(group),
     )
 
 
@@ -526,7 +533,7 @@ def _recv_tensor_batch_p2p(
         [dist.P2POp(dist.irecv, descriptor, global_src, group)],
         device,
         diagnostic=f"direction=batch_receive_descriptor,peer={src}",
-        process_group=group,
+        **_p2p_group_kwargs(group),
     )
     data = tuple(int(value) for value in descriptor.detach().cpu().tolist())
     count, actual_max_ndim = data[:2]
@@ -552,7 +559,7 @@ def _recv_tensor_batch_p2p(
         [dist.P2POp(dist.irecv, pooled, global_src, group)],
         device,
         diagnostic=f"direction=batch_receive_payload,peer={src},sequences={tuple(sequences)}",
-        process_group=group,
+        **_p2p_group_kwargs(group),
     )
     outputs = []
     offset = 0
