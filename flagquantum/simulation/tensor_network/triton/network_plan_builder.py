@@ -260,7 +260,7 @@ def build_fused_network_plan(
         raise ValueError("active and outer outputs do not partition the state")
 
     return FusedNetworkPlan(
-        gates=tuple(gates),
+        gates=(gates[0], gates[1], gates[2], gates[3]),
         rank=rank,
         input_state=tuple(
             (slot, stride) for slot, stride in enumerate(initial_physical)

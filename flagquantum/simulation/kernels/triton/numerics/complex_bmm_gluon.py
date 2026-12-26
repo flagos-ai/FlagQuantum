@@ -19,7 +19,7 @@ else:
 
 
 @jit
-def _layout_offset(index, packed_layout):
+def _layout_offset(index, packed_layout):  # type: ignore[no-untyped-def]
     offset = 0
     remaining = index
     for axis_index in gl.static_range(len(packed_layout)):
@@ -31,7 +31,7 @@ def _layout_offset(index, packed_layout):
 
 
 @jit
-def _fp64_8x64_k8_layout_product(
+def _fp64_8x64_k8_layout_product(  # type: ignore[no-untyped-def]
     a,
     b,
     out,

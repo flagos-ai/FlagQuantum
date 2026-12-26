@@ -144,7 +144,7 @@ def _reduce_loaded_gate2(
     tile: tl.constexpr,
 ) -> tuple[tl.tensor, tl.tensor]:
     if c2 == 4:
-        return _reduce_c2_fma_c4(
+        return _reduce_c2_fma_c4(  # type: ignore[no-any-return]
             first_real,
             first_imag,
             gate2_real,
@@ -153,7 +153,7 @@ def _reduce_loaded_gate2(
             tile,
         )
     if c2 == 2:
-        return _reduce_c2_fma_c2(
+        return _reduce_c2_fma_c2(  # type: ignore[no-any-return]
             first_real,
             first_imag,
             gate2_real,

@@ -11,6 +11,7 @@ from flagquantum.simulation.kernels.real_imag import _CanonicalBMMLayout
 
 from .fusion_order import fusion_configuration_gain
 from .network_plan_builder import (
+    FusedNetworkPlan,
     build_fused_network_plan,
     fused_network_launch_configuration,
 )
@@ -64,7 +65,7 @@ class _WaveFusedNetwork:
     gate2: int
     gate3: int
     out: int
-    plan: object
+    plan: FusedNetworkPlan
     tile: int
     warps: int
     gain: int
@@ -514,8 +515,8 @@ def _build_wavefront_plan(
         except ValueError:
             pair_index += 1
             continue
-        launch = fused_network_launch_configuration(network_plan, dtype)
-        if launch is None:
+        network_launch = fused_network_launch_configuration(network_plan, dtype)
+        if network_launch is None:
             pair_index += 1
             continue
         fused_operations.pop(producer.second_step)
@@ -531,8 +532,8 @@ def _build_wavefront_plan(
             gate3=consumer.gate2,
             out=consumer.out,
             plan=network_plan,
-            tile=launch[0],
-            warps=launch[1],
+            tile=network_launch[0],
+            warps=network_launch[1],
             gain=(
                 fusion_configuration_gain(
                     producer.group,
@@ -943,7 +944,7 @@ def _build_wavefront_plan(
                 if isinstance(first, _WaveSingle)
                 else None
             )
-            if chosen_signature is not None:
+            if isinstance(first, _WaveSingle) and chosen_signature is not None:
                 chosen.append(first)
                 input_size = sizes[first.left] + sizes[first.right]
                 output_size = sizes[first.out]
@@ -957,31 +958,31 @@ def _build_wavefront_plan(
                     rows * columns,
                 )
                 candidates = []
-                for position, operation in enumerate(pending[1:], 1):
-                    if not isinstance(operation, _WaveSingle):
+                for position, candidate in enumerate(pending[1:], 1):
+                    if not isinstance(candidate, _WaveSingle):
                         continue
                     if (
-                        signature(operation) == chosen_signature
-                        and ready(operation)
+                        signature(candidate) == chosen_signature
+                        and ready(candidate)
                     ):
                         cost = (
-                            sizes[operation.left]
-                            + sizes[operation.right]
-                            + sizes[operation.out]
+                            sizes[candidate.left]
+                            + sizes[candidate.right]
+                            + sizes[candidate.out]
                         )
-                        candidates.append((cost, position, operation))
+                        candidates.append((cost, position, candidate))
                 candidates.sort(key=lambda item: (item[0], item[1]))
-                for cost, _, operation in candidates:
+                for cost, _, selected in candidates:
                     if (
                         len(chosen) + 1
                     ) * local_size > _WAVEFRONT_MAX_BATCH_ELEMENTS:
                         break
                     trial_input = (
                         input_size
-                        + sizes[operation.left]
-                        + sizes[operation.right]
+                        + sizes[selected.left]
+                        + sizes[selected.right]
                     )
-                    trial_output = output_size + sizes[operation.out]
+                    trial_output = output_size + sizes[selected.out]
                     if (
                         base_elements
                         + live_total
@@ -990,7 +991,7 @@ def _build_wavefront_plan(
                         > peak_budget
                     ):
                         continue
-                    chosen.append(operation)
+                    chosen.append(selected)
                     input_size = trial_input
                     output_size = trial_output
                 if len(chosen) < _WAVEFRONT_BATCH_MIN:
@@ -1000,7 +1001,7 @@ def _build_wavefront_plan(
                 first_single = chosen[0]
                 layout = layouts[first_single.step]
                 lp, rp, (_, rows, columns), shape, order, groups = layout
-                operation: _WaveOp = _WaveBatch(
+                wave_operation: _WaveOp = _WaveBatch(
                     tuple(step.step for step in chosen),
                     tuple(step.left for step in chosen),
                     tuple(step.right for step in chosen),
@@ -1032,14 +1033,14 @@ def _build_wavefront_plan(
                     )
                 ]
             else:
-                operation = first
+                wave_operation = first
                 consumed = tuple(
                     node for node in operation_inputs(first) if node >= offset
                 )
                 produced = (first.out,)
                 pending = pending[1:]
 
-            if isinstance(operation, _WaveBatch):
+            if isinstance(wave_operation, _WaveBatch):
                 input_size = sum(
                     sizes[node]
                     for step in chosen
@@ -1064,7 +1065,7 @@ def _build_wavefront_plan(
             for node in produced:
                 pending_live.add(node)
                 live_total += sizes[node]
-            stages.append((operation,))
+            stages.append((wave_operation,))
 
         result = tuple(stages)
         if stage_peak(result) > peak_budget:

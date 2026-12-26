@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import torch
 import triton
 import triton.language as tl
@@ -12,19 +14,33 @@ from .gate_pair_kernel import (
 )
 from .network_plan_builder import FusedNetworkPlan
 
+if TYPE_CHECKING:
+    from ...kernels.triton._jit import jit
+else:
+    from triton import jit
 
-@triton.jit
-def _fma_sub(acc, left, right):
+
+@jit
+def _fma_sub(acc: tl.tensor, left: tl.tensor, right: tl.tensor) -> tl.tensor:
     return acc - left * right
 
 
-@triton.jit
+@jit
 def _gate_quad(
-    gate,
+    gate: tl.tensor,
     gate_c: tl.constexpr,
     gate_n: tl.constexpr,
     n: tl.constexpr,
-):
+) -> tuple[
+    tl.tensor,
+    tl.tensor,
+    tl.tensor,
+    tl.tensor,
+    tl.tensor,
+    tl.tensor,
+    tl.tensor,
+    tl.tensor,
+]:
     pair_axis = tl.arange(0, 2)
     base = _static_bit_offset(n, gate_n)
     g0 = tl.load(
@@ -46,25 +62,25 @@ def _gate_quad(
     return g0r, g0i, g1r, g1i, g2r, g2i, g3r, g3i
 
 
-@triton.jit
+@jit
 def _reduce_quad(
-    r0,
-    i0,
-    r1,
-    i1,
-    r2,
-    i2,
-    r3,
-    i3,
-    g0r,
-    g0i,
-    g1r,
-    g1i,
-    g2r,
-    g2i,
-    g3r,
-    g3i,
-):
+    r0: tl.tensor,
+    i0: tl.tensor,
+    r1: tl.tensor,
+    i1: tl.tensor,
+    r2: tl.tensor,
+    i2: tl.tensor,
+    r3: tl.tensor,
+    i3: tl.tensor,
+    g0r: tl.tensor,
+    g0i: tl.tensor,
+    g1r: tl.tensor,
+    g1i: tl.tensor,
+    g2r: tl.tensor,
+    g2i: tl.tensor,
+    g3r: tl.tensor,
+    g3i: tl.tensor,
+) -> tuple[tl.tensor, tl.tensor]:
     out_r = g0r * r0
     out_r = _fma_sub(out_r, g0i, i0)
     out_r = tl.fma(g1r, r1, out_r)
@@ -85,25 +101,25 @@ def _reduce_quad(
     return out_r, out_i
 
 
-@triton.jit
+@jit
 def _reduce_accumulated(
-    r0,
-    i0,
-    r1,
-    i1,
-    r2,
-    i2,
-    r3,
-    i3,
-    g0r,
-    g0i,
-    g1r,
-    g1i,
-    g2r,
-    g2i,
-    g3r,
-    g3i,
-):
+    r0: tl.tensor,
+    i0: tl.tensor,
+    r1: tl.tensor,
+    i1: tl.tensor,
+    r2: tl.tensor,
+    i2: tl.tensor,
+    r3: tl.tensor,
+    i3: tl.tensor,
+    g0r: tl.tensor,
+    g0i: tl.tensor,
+    g1r: tl.tensor,
+    g1i: tl.tensor,
+    g2r: tl.tensor,
+    g2i: tl.tensor,
+    g3r: tl.tensor,
+    g3i: tl.tensor,
+) -> tuple[tl.tensor, tl.tensor]:
     """Match the first gate of each production fused-pair launch."""
     zero = tl.zeros(r0.shape, tl.float64)
     out_r = tl.fma(g0r, r0, zero)
@@ -126,21 +142,21 @@ def _reduce_accumulated(
     return out_r, out_i
 
 
-@triton.jit
+@jit
 def _reduce_selected(
-    r0,
-    i0,
-    r1,
-    i1,
-    r2,
-    i2,
-    r3,
-    i3,
-    gate,
+    r0: tl.tensor,
+    i0: tl.tensor,
+    r1: tl.tensor,
+    i1: tl.tensor,
+    r2: tl.tensor,
+    i2: tl.tensor,
+    r3: tl.tensor,
+    i3: tl.tensor,
+    gate: tuple[tl.tensor, ...],
     accumulated: tl.constexpr,
-):
+) -> tuple[tl.tensor, tl.tensor]:
     if accumulated:
-        return _reduce_accumulated(
+        return _reduce_accumulated(  # type: ignore[no-any-return]
             r0,
             i0,
             r1,
@@ -158,7 +174,7 @@ def _reduce_selected(
             gate[6],
             gate[7],
         )
-    return _reduce_quad(
+    return _reduce_quad(  # type: ignore[no-any-return]
         r0,
         i0,
         r1,
@@ -178,13 +194,15 @@ def _reduce_selected(
     )
 
 
-@triton.jit
-def _reshape_state(state, shape: tl.constexpr):
+@jit
+def _reshape_state(state: tl.tensor, shape: tl.constexpr) -> tl.tensor:
     return tl.reshape(state, shape)
 
 
-@triton.jit
-def _permute_state(state, rank: tl.constexpr, perm: tl.constexpr):
+@jit
+def _permute_state(
+    state: tl.tensor, rank: tl.constexpr, perm: tl.constexpr
+) -> tl.tensor:
     if rank == 4:
         result = tl.permute(
             state,
@@ -243,16 +261,16 @@ def _permute_state(state, rank: tl.constexpr, perm: tl.constexpr):
     return result
 
 
-@triton.jit
-def _restore_permuted(state, shape: tl.constexpr):
+@jit
+def _restore_permuted(state: tl.tensor, shape: tl.constexpr) -> tl.tensor:
     return tl.reshape(state, shape)
 
 
-@triton.jit
+@jit
 def _apply_tensor_gate(
-    state_r,
-    state_i,
-    gate,
+    state_r: tl.tensor,
+    state_i: tl.tensor,
+    gate: tl.tensor,
     rank: tl.constexpr,
     size: tl.constexpr,
     tile: tl.constexpr,
@@ -263,7 +281,7 @@ def _apply_tensor_gate(
     gate_c: tl.constexpr,
     gate_n: tl.constexpr,
     accumulated: tl.constexpr,
-):
+) -> tuple[tl.tensor, tl.tensor]:
     state_r = _reshape_state(state_r, state_shape)
     state_i = _reshape_state(state_i, state_shape)
     state_r = _permute_state(state_r, rank, forward)
@@ -310,15 +328,15 @@ def _apply_tensor_gate(
     )
 
 
-@triton.jit(do_not_specialize=["patches"])
+@jit(do_not_specialize=["patches"])
 def _fused_network_f64(
-    big,
-    gate0,
-    gate1,
-    gate2,
-    gate3,
-    out,
-    patches,
+    big: tl.tensor,
+    gate0: tl.tensor,
+    gate1: tl.tensor,
+    gate2: tl.tensor,
+    gate3: tl.tensor,
+    out: tl.tensor,
+    patches: tl.tensor,
     rank: tl.constexpr,
     input_state: tl.constexpr,
     output_state: tl.constexpr,
@@ -343,7 +361,7 @@ def _fused_network_f64(
     gate3_forward: tl.constexpr,
     gate3_inverse: tl.constexpr,
     tile: tl.constexpr,
-):
+) -> None:
     size: tl.constexpr = 1 << rank
     output_indices = tl.arange(0, size)
     lanes = tl.arange(0, tile)
