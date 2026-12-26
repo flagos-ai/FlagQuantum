@@ -53,6 +53,9 @@ class MPSState(MPSPlanningMixin):
         self.saved_routing_swaps = 0
         self.truncation_errors: list[float] = []
         self.truncation_records: list[MPSTruncationRecord] = []
+        self._fixed_gate_cache: dict[
+            tuple[str, torch.device, torch.dtype], torch.Tensor
+        ] = {}
         self.orthogonality_center: int | None = None
         self._canonical_center_valid = False
         self.spatial_one_site_bucket_count = 0
@@ -397,10 +400,16 @@ class MPSState(MPSPlanningMixin):
         return residual
 
     def _fixed_gate_matrix(self, name: str) -> torch.Tensor:
+        key = (name, self.device, self.dtype)
+        cached = self._fixed_gate_cache.get(key)
+        if cached is not None:
+            return cached
         matrix = gate_entry(name)
         if not isinstance(matrix, torch.Tensor):
             raise ValueError(f"MPS gate {name!r} requires a fixed matrix.")
-        return matrix.to(device=self.device, dtype=self.dtype)
+        converted = matrix.to(device=self.device, dtype=self.dtype)
+        self._fixed_gate_cache[key] = converted
+        return converted
 
     def expectation_z(self, qubits: Iterable[int] | int | None = None) -> torch.Tensor:
         if qubits is None:
