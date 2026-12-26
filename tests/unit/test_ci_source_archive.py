@@ -189,6 +189,23 @@ def test_archive_restoration_quarantines_unremovable_workspace_entries(
     assert _git(workspace, "status", "--porcelain") == b""
 
 
+def test_archive_restoration_clears_stale_sparse_checkout_rules(
+    tmp_path: Path, source: _Source
+) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    assert _restore(workspace, source.archive, source.commit) is None
+    _git(workspace, "sparse-checkout", "init", "--cone")
+    assert (
+        _git(workspace, "config", "--worktree", "--bool", "core.sparseCheckout")
+        == b"true\n"
+    )
+    assert _restore(workspace, source.archive, source.commit) == source.commit.sha
+    assert _git(workspace, "config", "--bool", "core.sparseCheckout") == b"false\n"
+    assert _git(workspace, "status", "--porcelain") == b""
+    assert (workspace / "nested/source.txt").read_text() == "nested source\n"
+
+
 def test_an_archive_with_a_different_tree_is_refused(
     tmp_path: Path, source: _Source
 ) -> None:

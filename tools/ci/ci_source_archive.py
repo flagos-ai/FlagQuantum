@@ -217,6 +217,18 @@ def _clear_worktree(workspace: Path) -> None:
             )
 
 
+def _disable_sparse_checkout(workspace: Path) -> None:
+    """Drop sparse-checkout rules that would hide extracted files from Git."""
+    # actions/checkout records sparse rules in config.worktree, which overrides
+    # core.sparseCheckout in .git/config and makes `git add` reject paths
+    # outside the stale sparse definition.
+    _git(workspace, "sparse-checkout", "disable")
+    sparse = Path(_git(workspace, "rev-parse", "--git-path", "info/sparse-checkout"))
+    if not sparse.is_absolute():
+        sparse = workspace / sparse
+    sparse.unlink(missing_ok=True)
+
+
 def _tree_complete(workspace: Path, reference: str) -> bool:
     """Inspect local objects without asking a promisor remote to fill gaps."""
     records = _git(
@@ -264,6 +276,7 @@ def _restore(workspace: Path, archive_path: Path, commit: _Commit) -> str | None
             ("gc.auto", "0"),
         ):
             _git(workspace, "config", "--local", key, value)
+        _disable_sparse_checkout(workspace)
         _git(workspace, "read-tree", "--empty")
         _clear_worktree(workspace)
         archive.extractall(workspace, members=members, filter="data")
@@ -1330,6 +1343,7 @@ def _main() -> None:
             baseline = None
         _git(workspace, "config", "--local", "core.sparseCheckout", "false")
         _git(workspace, "config", "--local", "core.sparseCheckoutCone", "false")
+        _disable_sparse_checkout(workspace)
         _git(workspace, "read-tree", "--empty")
         _clear_worktree(workspace)
         _checkout(workspace, commit, baseline)
