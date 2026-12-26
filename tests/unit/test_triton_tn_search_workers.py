@@ -413,10 +413,15 @@ def test_worker_generation_mismatch_falls_back_to_serial() -> None:
         "min_rotation_peak_elements": 1,
         "workers": 2,
     }
-    first = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
-    assert first is not None
+    assert _binary_search.prewarm_worker_pool(2)
     pool = _binary_search._WORKER_POOL
     assert pool is not None
+    # Finish both handshakes up front so the first batch reaches worker 0 even
+    # when its sibling would otherwise finish every small trial on its own.
+    pool.ready()
+    first = _binary_search.run_parallel_trials(masks, state, seeds, **kwargs)
+    assert first is not None
+    assert _binary_search._WORKER_POOL is pool
     process = pool.processes[0]
     assert process.stdin is not None and process.stdout is not None
     state_tuple = (
