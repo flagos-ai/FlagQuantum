@@ -78,9 +78,7 @@ def _plain_forward_tangent_dispatch() -> Iterator[None]:
 def _native_distributed_forward_tangent_enabled() -> bool:
     """Select the native forward sweep, retaining an explicit fallback."""
 
-    value = os.getenv(
-        "FQ_STATEVECTOR_FORWARD_TANGENT_ENGINE", "native"
-    ).strip().lower()
+    value = os.getenv("FQ_STATEVECTOR_FORWARD_TANGENT_ENGINE", "native").strip().lower()
     if value in {"adjoint", "adjoint_contraction", "reverse", "legacy"}:
         return False
     if value in {"native", "forward", "forward_sweep", ""}:
@@ -313,9 +311,7 @@ def _lifted_parameter_circuit(
             ]
             shifted_wires = tuple(int(wire) + 1 for wire in instruction.wires)
             if not active_slots:
-                instructions.append(
-                    replace(instruction, wires=shifted_wires)
-                )
+                instructions.append(replace(instruction, wires=shifted_wires))
                 continue
             primal = _instruction_matrix(
                 instruction,
@@ -401,9 +397,7 @@ def execute_torch_distributed_statevector_forward_tangent(
             _unwrapped_functorch_tensor(parameter) for parameter in parameters
         )
         tangents = tuple(
-            None
-            if tangent is None
-            else _unwrapped_functorch_tensor(tangent)
+            None if tangent is None else _unwrapped_functorch_tensor(tangent)
             for tangent in tangents
         )
         return _execute_torch_distributed_statevector_forward_tangent(
@@ -431,9 +425,7 @@ def _execute_torch_distributed_statevector_forward_tangent(
 ) -> torch.Tensor:
     """Run the native forward tangent after leaving functorch dispatch."""
 
-    real_dtype = (
-        torch.float64 if state_dtype == torch.complex128 else torch.float32
-    )
+    real_dtype = torch.float64 if state_dtype == torch.complex128 else torch.float32
     present_tangents = [tangent for tangent in tangents if tangent is not None]
     if not present_tangents or not any(
         bool(torch.count_nonzero(tangent).item()) for tangent in present_tangents
@@ -471,10 +463,7 @@ def _execute_torch_distributed_statevector_forward_tangent(
         n_wires=lifted.n_wires,
         terms=lifted_terms,
     )
-    if (
-        _collective_enabled(process_group)
-        and _collective_world_size(process_group) > 1
-    ):
+    if _collective_enabled(process_group) and _collective_world_size(process_group) > 1:
         dist.all_reduce(value, op=dist.ReduceOp.SUM, group=process_group)
     return value
 
