@@ -443,7 +443,7 @@ def _window_sum(
                 k[:, None] < first + count,
                 other=0.0,
             )
-            total = tl.dot(a, b, total, input_precision="ieee")
+            total = tl.dot(a, b, total, input_precision="tf32x3")
     # Undo [middle, prefix, suffix] while omitting the low rank bits.
     base = (cols // tail) * (m * tail) + (cols % tail)
     index = rows[:, None] * tail + base[None, :]
