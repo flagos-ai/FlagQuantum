@@ -19,7 +19,7 @@ else:
 
 
 @jit
-def _layout_offset(index: Any, packed_layout: Any) -> Any:
+def _layout_offset(index, packed_layout):
     offset = 0
     remaining = index
     for axis_index in gl.static_range(len(packed_layout)):
@@ -32,19 +32,19 @@ def _layout_offset(index: Any, packed_layout: Any) -> Any:
 
 @jit
 def _fp64_8x64_k8_layout_product(
-    a: Any,
-    b: Any,
-    out: Any,
-    cols: Any,
-    reduction: Any,
-    left_row_layout: Any,
-    left_reduction_layout: Any,
-    right_reduction_layout: Any,
-    right_column_layout: Any,
-    fixed: Any,
-    tm: Any,
-    tn: Any,
-) -> None:
+    a,
+    b,
+    out,
+    cols,
+    reduction,
+    left_row_layout,
+    left_reduction_layout,
+    right_reduction_layout,
+    right_column_layout,
+    fixed: gl.constexpr,
+    tm: gl.constexpr,
+    tn: gl.constexpr,
+):
     """Contract an 8x64 FP64 tile from eight complex reductions."""
     pid = gl.program_id(0)
     tile_cols = cols // tn
