@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from math import prod
 from typing import TYPE_CHECKING, Protocol
 
@@ -19,11 +20,21 @@ from .complex_bmm_guarded import (
 from .complex_bmm_guarded import (
     _guarded_fp16x3_scratch_bytes as _guarded_fp16x3_scratch_bytes,
 )
+from .complex_bmm_kernels import (
+    _complex_bmm_kernel as _complex_bmm_kernel,
+)
+from .complex_bmm_kernels import (
+    _complex_layout_bmm_kernel as _complex_layout_bmm_kernel,
+)
+from .complex_bmm_kernels import (
+    _flattened_offset as _flattened_offset,
+)
 from .complex_bmm_outer_layout import (
     _interleaved_layout_product,
     _interleaved_layout_product_pair_fma,
+    _interleaved_layout_product_pair_load_k8,
+    _interleaved_layout_product_two_dot_k8,
     _interleaved_product,
-    _layout_offset,
     _narrow_layout_product,
     _tall_narrow_layout_product,
 )
@@ -71,6 +82,28 @@ else:
     from triton import jit
 
 
+def _load_fp64_gluon_layout_product() -> Kernel | None:
+    """Load the measured Gluon epilogue only on its verified Triton release."""
+    if getattr(triton, "__version__", None) != "3.7.1":
+        return None
+    try:
+        from .complex_bmm_gluon import _fp64_8x64_k8_layout_product
+    except ModuleNotFoundError as exc:
+        if exc.name not in {
+            "triton.experimental",
+            "triton.experimental.gluon",
+            "triton.experimental.gluon.language",
+            "triton.experimental.gluon.language.nvidia",
+            "triton.experimental.gluon.language.nvidia.ampere",
+        }:
+            raise
+        return None
+    return _fp64_8x64_k8_layout_product
+
+
+_FP64_GLUON_LAYOUT_PRODUCT = _load_fp64_gluon_layout_product()
+
+
 class _BMMContext(Protocol):
     @property
     def saved_tensors(self) -> tuple[torch.Tensor, ...]: ...
@@ -82,176 +115,6 @@ class _LayoutBMMContext(_BMMContext, Protocol):
     left_permutation: tuple[int, ...]
     right_permutation: tuple[int, ...]
     shapes: tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]]
-
-
-@jit
-def _flattened_offset(
-    index: tl.tensor,
-    packed_layout: tl.constexpr,
-) -> int | tl.tensor:
-    offset = 0
-    remaining = index
-    if len(packed_layout) > 0:
-        packed_axis: tl.constexpr = packed_layout[0]
-        offset += (remaining % (packed_axis & 0xFFFFFFFF)) * (packed_axis >> 32)
-        remaining = remaining // (packed_axis & 0xFFFFFFFF)
-    if len(packed_layout) > 1:
-        packed_axis_1: tl.constexpr = packed_layout[1]
-        offset += (remaining % (packed_axis_1 & 0xFFFFFFFF)) * (packed_axis_1 >> 32)
-        remaining = remaining // (packed_axis_1 & 0xFFFFFFFF)
-    if len(packed_layout) > 2:
-        packed_axis_2: tl.constexpr = packed_layout[2]
-        offset += (remaining % (packed_axis_2 & 0xFFFFFFFF)) * (packed_axis_2 >> 32)
-        remaining = remaining // (packed_axis_2 & 0xFFFFFFFF)
-    if len(packed_layout) > 3:
-        packed_axis_3: tl.constexpr = packed_layout[3]
-        offset += (remaining % (packed_axis_3 & 0xFFFFFFFF)) * (packed_axis_3 >> 32)
-        remaining = remaining // (packed_axis_3 & 0xFFFFFFFF)
-    if len(packed_layout) > 4:
-        packed_axis_4: tl.constexpr = packed_layout[4]
-        offset += (remaining % (packed_axis_4 & 0xFFFFFFFF)) * (packed_axis_4 >> 32)
-        remaining = remaining // (packed_axis_4 & 0xFFFFFFFF)
-    if len(packed_layout) > 5:
-        packed_axis_5: tl.constexpr = packed_layout[5]
-        offset += (remaining % (packed_axis_5 & 0xFFFFFFFF)) * (packed_axis_5 >> 32)
-        remaining = remaining // (packed_axis_5 & 0xFFFFFFFF)
-    if len(packed_layout) > 6:
-        packed_axis_6: tl.constexpr = packed_layout[6]
-        offset += (remaining % (packed_axis_6 & 0xFFFFFFFF)) * (packed_axis_6 >> 32)
-        remaining = remaining // (packed_axis_6 & 0xFFFFFFFF)
-    if len(packed_layout) > 7:
-        packed_axis_7: tl.constexpr = packed_layout[7]
-        offset += (remaining % (packed_axis_7 & 0xFFFFFFFF)) * (packed_axis_7 >> 32)
-    return offset
-
-
-@jit
-def _complex_layout_bmm_kernel(
-    left_parts: tl.tensor,
-    right_parts: tl.tensor,
-    output_parts: tl.tensor,
-    m_size: tl.constexpr,
-    n_size: tl.constexpr,
-    k_size: tl.constexpr,
-    left_batch_strides: tl.constexpr,
-    left_row_strides: tl.constexpr,
-    left_reduction_strides: tl.constexpr,
-    right_batch_strides: tl.constexpr,
-    right_reduction_strides: tl.constexpr,
-    right_column_strides: tl.constexpr,
-    conjugate_left: tl.constexpr,
-    conjugate_right: tl.constexpr,
-    block_m: tl.constexpr,
-    block_n: tl.constexpr,
-    block_k: tl.constexpr,
-) -> None:
-    batch = tl.program_id(2)
-    rows = tl.program_id(0) * block_m + tl.arange(0, block_m)
-    columns = tl.program_id(1) * block_n + tl.arange(0, block_n)
-    reduction = tl.arange(0, block_k)
-    left_batch = _layout_offset(batch, left_batch_strides)
-    right_batch = _layout_offset(batch, right_batch_strides)
-    left_rows = _layout_offset(rows, left_row_strides)
-    right_columns = _layout_offset(columns, right_column_strides)
-    acc_dtype: tl.constexpr = left_parts.dtype.element_ty
-    real = tl.zeros((block_m, block_n), dtype=acc_dtype)
-    imag = tl.zeros((block_m, block_n), dtype=acc_dtype)
-    for block_offset in range(tl.cdiv(k_size, block_k)):
-        indices = block_offset * block_k + reduction
-        left_reduction = _layout_offset(indices, left_reduction_strides)
-        right_reduction = _layout_offset(indices, right_reduction_strides)
-        left_offsets = left_batch + left_rows[:, None] + left_reduction[None, :]
-        right_offsets = right_batch + right_reduction[:, None] + right_columns[None, :]
-        left_mask = (rows[:, None] < m_size) & (indices[None, :] < k_size)
-        right_mask = (indices[:, None] < k_size) & (columns[None, :] < n_size)
-        ar = tl.load(left_parts + 2 * left_offsets, mask=left_mask, other=0.0)
-        ai = tl.load(left_parts + 2 * left_offsets + 1, mask=left_mask, other=0.0)
-        br = tl.load(right_parts + 2 * right_offsets, mask=right_mask, other=0.0)
-        bi = tl.load(right_parts + 2 * right_offsets + 1, mask=right_mask, other=0.0)
-        if conjugate_left:
-            ai = -ai
-        if conjugate_right:
-            bi = -bi
-        real += tl.dot(ar, br, allow_tf32=False, out_dtype=acc_dtype) - tl.dot(
-            ai, bi, allow_tf32=False, out_dtype=acc_dtype
-        )
-        imag += tl.dot(ar, bi, allow_tf32=False, out_dtype=acc_dtype) + tl.dot(
-            ai, br, allow_tf32=False, out_dtype=acc_dtype
-        )
-    output_offsets = batch * m_size * n_size + rows[:, None] * n_size + columns[None, :]
-    output_mask = (rows[:, None] < m_size) & (columns[None, :] < n_size)
-    tl.store(output_parts + 2 * output_offsets, real, mask=output_mask)
-    tl.store(output_parts + 2 * output_offsets + 1, imag, mask=output_mask)
-
-
-@jit
-def _complex_bmm_kernel(
-    left_parts: tl.tensor,
-    right_parts: tl.tensor,
-    output_parts: tl.tensor,
-    m_size: tl.constexpr,
-    n_size: tl.constexpr,
-    k_size: tl.constexpr,
-    left_batch_stride: tl.constexpr,
-    left_row_stride: tl.constexpr,
-    left_reduction_stride: tl.constexpr,
-    right_batch_stride: tl.constexpr,
-    right_reduction_stride: tl.constexpr,
-    right_column_stride: tl.constexpr,
-    conjugate_left: tl.constexpr,
-    conjugate_right: tl.constexpr,
-    block_m: tl.constexpr,
-    block_n: tl.constexpr,
-    block_k: tl.constexpr,
-) -> None:
-    batch = tl.program_id(2)
-    # Wide outer products can exceed the CUDA grid Y limit.
-    if n_size > 65535 * block_n:
-        row_tile = tl.program_id(0) // tl.cdiv(n_size, block_n)
-        column_tile = tl.program_id(0) % tl.cdiv(n_size, block_n)
-    else:
-        row_tile = tl.program_id(0)
-        column_tile = tl.program_id(1)
-    rows = row_tile * block_m + tl.arange(0, block_m)
-    columns = column_tile * block_n + tl.arange(0, block_n)
-    reduction = tl.arange(0, block_k)
-    left_base = batch * left_batch_stride
-    right_base = batch * right_batch_stride
-    acc_dtype: tl.constexpr = left_parts.dtype.element_ty
-    real = tl.zeros((block_m, block_n), dtype=acc_dtype)
-    imag = tl.zeros((block_m, block_n), dtype=acc_dtype)
-    for offset in range(tl.cdiv(k_size, block_k)):
-        indices = offset * block_k + reduction
-        left_offsets = (
-            left_base
-            + rows[:, None] * left_row_stride
-            + indices[None, :] * left_reduction_stride
-        )
-        right_offsets = (
-            right_base
-            + indices[:, None] * right_reduction_stride
-            + columns[None, :] * right_column_stride
-        )
-        left_mask = (rows[:, None] < m_size) & (indices[None, :] < k_size)
-        right_mask = (indices[:, None] < k_size) & (columns[None, :] < n_size)
-        ar = tl.load(left_parts + 2 * left_offsets, mask=left_mask, other=0.0)
-        ai = tl.load(left_parts + 2 * left_offsets + 1, mask=left_mask, other=0.0)
-        br = tl.load(right_parts + 2 * right_offsets, mask=right_mask, other=0.0)
-        bi = tl.load(right_parts + 2 * right_offsets + 1, mask=right_mask, other=0.0)
-        if conjugate_left:
-            ai = -ai
-        if conjugate_right:
-            bi = -bi
-        real += tl.dot(ar, br, allow_tf32=False, out_dtype=acc_dtype) - tl.dot(
-            ai, bi, allow_tf32=False, out_dtype=acc_dtype
-        )
-        imag += tl.dot(ar, bi, allow_tf32=False, out_dtype=acc_dtype) + tl.dot(
-            ai, br, allow_tf32=False, out_dtype=acc_dtype
-        )
-    output_offsets = batch * m_size * n_size + rows[:, None] * n_size + columns[None, :]
-    output_mask = (rows[:, None] < m_size) & (columns[None, :] < n_size)
-    tl.store(output_parts + 2 * output_offsets, real, mask=output_mask)
-    tl.store(output_parts + 2 * output_offsets + 1, imag, mask=output_mask)
 
 
 def _launch(
@@ -955,8 +818,80 @@ def _interleaved_layout_product_for_dispatch(
             return _interleaved_layout_product_pair_fma
         return _interleaved_layout_product
     if dtype == torch.complex128:
+        if (
+            tile_m == 8
+            and tile_n == 64
+            and reduction == 8
+            and _FP64_GLUON_LAYOUT_PRODUCT is not None
+        ):
+            return _FP64_GLUON_LAYOUT_PRODUCT
         return _interleaved_layout_product
     raise ValueError(f"unsupported interleaved layout dtype: {dtype}")
+
+
+def _layout_product_num_warps(product: Kernel, measured: int) -> int:
+    """Return the launch warp count required by the selected layout product."""
+    if product is _FP64_GLUON_LAYOUT_PRODUCT and _FP64_GLUON_LAYOUT_PRODUCT is not None:
+        return 4
+    return measured
+
+
+@dataclass(frozen=True)
+class _InterleavedLayoutProductLaunchPlan:
+    product: Kernel
+    tile_m: int
+    tile_n: int
+    grid: int
+    num_warps: int
+
+
+def _interleaved_layout_product_launch_plan(
+    dtype: torch.dtype,
+    rows: int,
+    columns: int,
+    reduction: int,
+    tile_m: int,
+    tile_n: int,
+    measured_warps: int,
+) -> _InterleavedLayoutProductLaunchPlan:
+    """Select a measured FP64 K=8 kernel and its matching physical tile."""
+    measured_square_tile = (
+        dtype == torch.complex128
+        and columns == 32
+        and reduction == 8
+        and tile_m == 32
+        and tile_n == 32
+    )
+    if measured_square_tile and rows == 2**19:
+        return _InterleavedLayoutProductLaunchPlan(
+            product=_interleaved_layout_product_pair_load_k8,
+            tile_m=32,
+            tile_n=32,
+            grid=rows * columns // (32 * 32),
+            num_warps=1,
+        )
+    if measured_square_tile and rows == 2**17:
+        tile_m, tile_n = 16, 32
+        return _InterleavedLayoutProductLaunchPlan(
+            product=_interleaved_layout_product_two_dot_k8,
+            tile_m=tile_m,
+            tile_n=tile_n,
+            grid=rows * columns // (tile_m * tile_n),
+            num_warps=1,
+        )
+    product = _interleaved_layout_product_for_dispatch(
+        dtype,
+        tile_m,
+        tile_n,
+        reduction,
+    )
+    return _InterleavedLayoutProductLaunchPlan(
+        product=product,
+        tile_m=tile_m,
+        tile_n=tile_n,
+        grid=rows * columns // (tile_m * tile_n),
+        num_warps=_layout_product_num_warps(product, measured_warps),
+    )
 
 
 def tn_matmul_layout(
@@ -991,10 +926,26 @@ def tn_matmul_layout(
         and reduction in (4, 8, 16, 32)
     )
     narrow = outputs <= 256 or max(rows, columns) <= 8
+    # A reduction-two gate contraction can have a short output row and
+    # millions of outputs. Materializing a transposed operand adds a
+    # full-tensor copy and a second pass over memory. Longer reductions need
+    # more address work per output and regress on the direct scalar path.
+    wide_narrow = (
+        rows <= 8
+        and columns > 8
+        and reduction == 2
+        and outputs <= 2**30
+        and left.dtype == torch.complex128
+    )
     tall_narrow = columns <= 8 and rows >= 128 and reduction >= 256 and outputs <= 2**18
     eligible = (
         batch == 1
-        and (narrow or tall_narrow or (tiled and 2**18 <= outputs <= 2**30))
+        and (
+            narrow
+            or wide_narrow
+            or tall_narrow
+            or (tiled and 2**18 <= outputs <= 2**30)
+        )
         and not (left.requires_grad or right.requires_grad)
         and left.is_cuda
         and left.device == right.device
@@ -1029,8 +980,13 @@ def tn_matmul_layout(
             num_warps=4,
         )
         return out.reshape(output_shape).permute(output_order)
-    if narrow:
-        block = max(32, triton.next_power_of_2(outputs))
+    if narrow or wide_narrow:
+        if wide_narrow and not narrow:
+            block = 256
+            num_warps = 4
+        else:
+            block = max(32, triton.next_power_of_2(outputs))
+            num_warps = block // 32
         _narrow_layout_product[(triton.cdiv(outputs, block),)](
             torch.view_as_real(left),
             torch.view_as_real(right),
@@ -1044,7 +1000,7 @@ def tn_matmul_layout(
             right_column_layout,
             block,
             2 if reduction == 2 else 0,
-            num_warps=block // 32,
+            num_warps=num_warps,
         )
         return out.reshape(output_shape).permute(output_order)
     if not tiled:
@@ -1089,30 +1045,16 @@ def tn_matmul_layout(
     wide = _wide_complex128_tile(rows, columns, reduction, left.dtype)
     if layout_tile is not None:
         tile_m, tile_n, num_warps = layout_tile
-        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
-            left.dtype, tile_m, tile_n, reduction
-        )
-        interleaved_layout_product[(rows * columns // (tile_m * tile_n),)](
-            torch.view_as_real(left),
-            torch.view_as_real(right),
-            torch.view_as_real(out),
+        launch_plan = _interleaved_layout_product_launch_plan(
+            left.dtype,
+            rows,
             columns,
-            reduction,
-            left_row_layout,
-            left_reduction_layout,
-            right_reduction_layout,
-            right_column_layout,
             reduction,
             tile_m,
             tile_n,
-            num_warps=num_warps,
+            num_warps,
         )
-    elif wide is not None:
-        wide_tm, wide_tn, num_warps, num_stages = wide
-        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
-            left.dtype, wide_tm, wide_tn, reduction
-        )
-        interleaved_layout_product[(rows * columns // (wide_tm * wide_tn),)](
+        launch_plan.product[(launch_plan.grid,)](
             torch.view_as_real(left),
             torch.view_as_real(right),
             torch.view_as_real(out),
@@ -1123,9 +1065,35 @@ def tn_matmul_layout(
             right_reduction_layout,
             right_column_layout,
             reduction,
+            launch_plan.tile_m,
+            launch_plan.tile_n,
+            num_warps=launch_plan.num_warps,
+        )
+    elif wide is not None:
+        wide_tm, wide_tn, num_warps, num_stages = wide
+        launch_plan = _interleaved_layout_product_launch_plan(
+            left.dtype,
+            rows,
+            columns,
+            reduction,
             wide_tm,
             wide_tn,
-            num_warps=num_warps,
+            num_warps,
+        )
+        launch_plan.product[(launch_plan.grid,)](
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            torch.view_as_real(out),
+            columns,
+            reduction,
+            left_row_layout,
+            left_reduction_layout,
+            right_reduction_layout,
+            right_column_layout,
+            reduction,
+            launch_plan.tile_m,
+            launch_plan.tile_n,
+            num_warps=launch_plan.num_warps,
             num_stages=num_stages,
         )
     else:
@@ -1134,10 +1102,16 @@ def tn_matmul_layout(
             tm, tn, strip_warps = strip_tile
         else:
             strip_warps = 2 if tm * tn >= 1024 else 1
-        interleaved_layout_product = _interleaved_layout_product_for_dispatch(
-            left.dtype, tm, tn, reduction
+        launch_plan = _interleaved_layout_product_launch_plan(
+            left.dtype,
+            rows,
+            columns,
+            reduction,
+            tm,
+            tn,
+            strip_warps,
         )
-        interleaved_layout_product[(rows * columns // (tm * tn),)](
+        launch_plan.product[(launch_plan.grid,)](
             torch.view_as_real(left),
             torch.view_as_real(right),
             torch.view_as_real(out),
@@ -1148,9 +1122,9 @@ def tn_matmul_layout(
             right_reduction_layout,
             right_column_layout,
             reduction if reduction <= 8 else 0,
-            tm,
-            tn,
-            num_warps=strip_warps,
+            launch_plan.tile_m,
+            launch_plan.tile_n,
+            num_warps=launch_plan.num_warps,
         )
     return out.reshape(output_shape).permute(output_order)
 

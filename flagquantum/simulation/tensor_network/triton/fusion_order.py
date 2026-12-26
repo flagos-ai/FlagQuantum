@@ -13,7 +13,7 @@ from .plan_builder import (
     GATE_PAIR_MIN_ELEMENTS,
     PairStepMeta,
     build_fused_pair_plan,
-    gate_pair_configuration,
+    gate_pair_launch_configuration,
 )
 
 Path = tuple[tuple[int, int], ...]
@@ -150,8 +150,8 @@ def eligible_fusion_edges(
             continue
         if hints[child - offset] is not None or hints[up - offset] is not None:
             continue
-        packed_n2, group = gate_pair_configuration(fused, dtype)
-        if group == 0:
+        launch = gate_pair_launch_configuration(fused, dtype)
+        if launch.group == 0:
             continue
         eligible[child] = FusionEdge(
             child=child,
@@ -160,8 +160,8 @@ def eligible_fusion_edges(
             c2=fused.c2,
             n1=fused.n1,
             n2=fused.n2,
-            group=group,
-            packed_n2=packed_n2,
+            group=launch.group,
+            packed_n2=launch.packed_n2,
             mid_size=prod(first.output_shape),
             out_size=prod(second.output_shape),
         )

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import torch
 import triton
@@ -144,26 +144,20 @@ def _reduce_loaded_gate2(
     tile: tl.constexpr,
 ) -> tuple[tl.tensor, tl.tensor]:
     if c2 == 4:
-        return cast(
-            "tuple[tl.tensor, tl.tensor]",
-            _reduce_c2_fma_c4(
-                first_real,
-                first_imag,
-                gate2_real,
-                gate2_imag,
-                group,
-                tile,
-            ),
+        return _reduce_c2_fma_c4(  # type: ignore[no-any-return]
+            first_real,
+            first_imag,
+            gate2_real,
+            gate2_imag,
+            group,
+            tile,
         )
     if c2 == 2:
-        return cast(
-            "tuple[tl.tensor, tl.tensor]",
-            _reduce_c2_fma_c2(
-                first_real,
-                first_imag,
-                gate2_real,
-                gate2_imag,
-            ),
+        return _reduce_c2_fma_c2(  # type: ignore[no-any-return]
+            first_real,
+            first_imag,
+            gate2_real,
+            gate2_imag,
         )
     g2r = gate2_real[None, None, :]
     g2i = gate2_imag[None, None, :]
