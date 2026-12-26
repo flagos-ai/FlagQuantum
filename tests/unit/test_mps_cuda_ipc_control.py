@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import socket
 import struct
+import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
@@ -312,6 +314,95 @@ def test_partial_header_and_body_are_buffered_without_blocking(
     control_pair.left_socket.sendall(frame[7:])
     assert control_pair.right.poll("left") == message
     assert control_pair.right.poll("left") is None
+
+
+def test_wait_readable_wakes_immediately_when_peer_publishes(
+    control_pair: _ControlPair,
+) -> None:
+    message = CudaIpcDataSubmitted(sequence=7, slot=0, byte_length=32)
+    entered = threading.Event()
+    result: list[bool] = []
+
+    def wait_for_peer() -> None:
+        entered.set()
+        result.append(control_pair.right.wait_readable("left", 2.0))
+
+    waiter = threading.Thread(target=wait_for_peer, daemon=True)
+    waiter.start()
+    assert entered.wait(1.0)
+    time.sleep(0.02)
+    published = time.monotonic()
+    control_pair.left.publish("right", message)
+    waiter.join(1.0)
+
+    assert not waiter.is_alive()
+    assert result == [True]
+    assert time.monotonic() - published < 0.5
+    assert control_pair.right.poll("left") == message
+
+
+def test_wait_readable_honors_timeout_without_consuming_messages(
+    control_pair: _ControlPair,
+) -> None:
+    started = time.monotonic()
+
+    assert control_pair.right.wait_readable("left", 0.03) is False
+
+    elapsed = time.monotonic() - started
+    assert elapsed >= 0.02
+    assert elapsed < 1.0
+    assert control_pair.right.poll("left") is None
+
+
+def test_wait_readable_tracks_partial_frames(control_pair: _ControlPair) -> None:
+    message = CudaIpcDataSubmitted(
+        sequence=5,
+        slot=1,
+        byte_length=48,
+        metadata=b"partial-frame",
+    )
+    frame = _encode_control_frame(message)
+    control_pair.left_socket.sendall(frame[:5])
+
+    assert control_pair.right.wait_readable("left", 1.0) is True
+    assert control_pair.right.poll("left") is None
+    control_pair.left_socket.sendall(frame[5:])
+
+    assert control_pair.right.wait_readable("left", 1.0) is True
+    assert control_pair.right.poll("left") == message
+
+
+def test_wait_readable_preserves_incomplete_frame_failure(
+    control_pair: _ControlPair,
+) -> None:
+    control_pair.left_socket.sendall(b"\0\0")
+    assert control_pair.right.wait_readable("left", 1.0) is True
+    assert control_pair.right.poll("left") is None
+    control_pair.left_socket.close()
+
+    assert control_pair.right.wait_readable("left", 1.0) is True
+    with pytest.raises(CudaIpcProtocolError, match="incomplete frame"):
+        control_pair.right.poll("left")
+
+
+def test_wait_readable_rejects_a_fail_closed_channel(
+    control_pair: _ControlPair,
+) -> None:
+    control_pair.left_socket.sendall(_frame(b"\xff"))
+    with pytest.raises(CudaIpcProtocolError, match="fail-closed"):
+        control_pair.right.poll("left")
+
+    with pytest.raises(CudaIpcProtocolError, match="fail-closed"):
+        control_pair.right.wait_readable("left", 0.01)
+
+
+@pytest.mark.parametrize("timeout", [-1.0, float("inf"), float("nan"), True, "1"])
+def test_wait_readable_rejects_invalid_timeout(
+    control_pair: _ControlPair,
+    timeout: object,
+) -> None:
+    with pytest.raises(ValueError, match="finite and nonnegative"):
+        control_pair.right.wait_readable("left", timeout)  # type: ignore[arg-type]
 
 
 def test_poll_returns_at_most_one_complete_message(

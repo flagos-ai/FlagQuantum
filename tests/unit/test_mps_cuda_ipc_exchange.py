@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import socket
 import threading
+import time
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import pytest
 
+from flagquantum.runtime.executors.mps.cuda_ipc_control import (
+    CudaIpcSocketControlPlane,
+)
 from flagquantum.runtime.executors.mps.cuda_ipc_exchange import (
     MAX_TRANSFER_METADATA_BYTES,
     CudaIpcAcknowledgementSubmitted,
@@ -768,6 +773,80 @@ def test_incoming_metadata_is_available_before_receive_registration() -> None:
     finally:
         left.close()
         right.close()
+
+
+def test_socket_control_plane_wakes_metadata_wait_without_sleeping() -> None:
+    runtime = _MemoryRuntime()
+    left_socket, right_socket = socket.socketpair()
+    left_control = CudaIpcSocketControlPlane({"worker-1": left_socket})
+    right_control = CudaIpcSocketControlPlane({"worker-0": right_socket})
+    left_device = CudaIpcDevice("worker-0", "node-0", 0)
+    right_device = CudaIpcDevice("worker-1", "node-0", 0)
+
+    def build(
+        control: CudaIpcSocketControlPlane,
+        local: CudaIpcDevice,
+        peer: CudaIpcDevice,
+    ) -> CudaIpcExchange[
+        _Tensor,
+        _Allocation,
+        _ImportedAllocation,
+        _Event,
+        _OpenedEvent,
+        _Stream,
+    ]:
+        return CudaIpcExchange(
+            runtime,
+            control,
+            local,
+            peer,
+            _Stream(local, "send"),
+            _Stream(local, "receive"),
+            slot_count=1,
+            slot_bytes=64,
+            timeout_seconds=1.0,
+            poll_interval_seconds=1.0,
+        )
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            left_future = executor.submit(build, left_control, left_device, right_device)
+            right_future = executor.submit(
+                build,
+                right_control,
+                right_device,
+                left_device,
+            )
+            left = left_future.result(timeout=3)
+            right = right_future.result(timeout=3)
+        try:
+            metadata = b"event-driven-metadata"
+
+            def publish_after_wait() -> None:
+                time.sleep(0.02)
+                left.send(
+                    _Tensor(left_device, bytearray(b"payload")),
+                    metadata=metadata,
+                )
+
+            publisher = threading.Thread(target=publish_after_wait, daemon=True)
+            publisher.start()
+            right._sleep = lambda _seconds: (_ for _ in ()).throw(
+                AssertionError("metadata wait used the polling sleep fallback")
+            )
+            started = time.monotonic()
+
+            assert right.incoming_metadata(timeout_seconds=0.5) == metadata
+
+            assert time.monotonic() - started < 0.5
+            publisher.join(1.0)
+            assert not publisher.is_alive()
+        finally:
+            right.close()
+            left.close()
+    finally:
+        left_socket.close()
+        right_socket.close()
 
 
 def test_receive_metadata_mismatch_fails_closed() -> None:
