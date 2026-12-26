@@ -8,8 +8,10 @@ import sys
 import time
 from pathlib import Path
 
+import numpy as np
 import torch
 
+import flagquantum as fq
 import flagquantum.algorithms as fqa
 
 
@@ -41,6 +43,87 @@ def reference_geometry(n_wires, depth, parameters, block_size):
         lambda value: state(value).imag, parameters, vectorize=True
     )
     return block_metric(output, torch.complex(real, imag).T, block_size)
+
+
+def _make_jax_hva_geometry(n_wires, depth, block, damping):
+    """Build a jitted JAX jacfwd geometry function for the HVA ansatz."""
+
+    import jax
+    import jax.numpy as jnp
+
+    from flagquantum.runtime.executors.jax.kernel import _JAXParameterProxy
+    from flagquantum.simulation.numerics.jax import (
+        _jax_real_dtype,
+        _set_active_jax_compute_dtype,
+    )
+    from flagquantum.simulation.statevector.jax.kernels import (
+        jax_statevector_from_circuit,
+    )
+
+    def builder(values):
+        circuit = fq.Circuit(n_wires)
+        for left in range(0, n_wires - 1, 2):
+            circuit.gate("x", left + 1)
+            circuit.gate("h", left)
+            circuit.gate("cx", (left, left + 1))
+            circuit.gate("z", left)
+        per_layer = 3 * (n_wires - 1) + n_wires
+        for layer in range(depth):
+            offset = layer * per_layer
+            for axis, name in enumerate(("rxx", "ryy", "rzz")):
+                for left in range(n_wires - 1):
+                    circuit.gate(
+                        name,
+                        (left, left + 1),
+                        theta=values[offset + axis * (n_wires - 1) + left],
+                    )
+            phase_offset = offset + 3 * (n_wires - 1)
+            for qubit in range(n_wires):
+                circuit.gate("rz", qubit, theta=values[phase_offset + qubit])
+        return circuit
+
+    def state(theta):
+        previous = _set_active_jax_compute_dtype("complex64")
+        try:
+            params = jnp.asarray(theta, dtype=_jax_real_dtype())
+            circuit = builder(_JAXParameterProxy(params))
+            return jax_statevector_from_circuit(circuit, n_wires, params)
+        finally:
+            _set_active_jax_compute_dtype(previous)
+
+    state_jit = jax.jit(state)
+    jacobian_jit = jax.jit(jax.jacfwd(state))
+
+    def geometry(parameters, gradient):
+        theta = jnp.asarray(parameters.detach().cpu().numpy())
+        value = state_jit(theta)
+        jac = jacobian_jit(theta)
+        # jax.jacfwd(state)(theta) has shape (state_dim, n_params); transpose to
+        # the row-oriented (n_params, state_dim) Jacobian used by the Torch path.
+        rows = jac.T
+        connection = jnp.conj(value) @ rows.T
+        metric = jnp.real(
+            jnp.conj(rows) @ rows.T - jnp.outer(jnp.conj(connection), connection)
+        )
+        metric = 0.5 * (metric + metric.T)
+        if block is not None and block < metric.shape[0]:
+            masked = jnp.zeros_like(metric)
+            for start in range(0, metric.shape[0], block):
+                stop = min(metric.shape[0], start + block)
+                masked = masked.at[start:stop, start:stop].set(
+                    metric[start:stop, start:stop]
+                )
+            metric = masked
+        identity = jnp.eye(metric.shape[0], dtype=metric.dtype)
+        direction = jnp.linalg.solve(
+            metric + damping * identity,
+            jnp.asarray(gradient.detach().cpu().numpy()),
+        )
+        jax.block_until_ready(direction)
+        direction_host = np.array(np.asarray(direction), copy=True)
+        return torch.from_numpy(direction_host).to(device=parameters.device)
+
+    return geometry
 
 
 def run(
@@ -81,6 +164,12 @@ def run(
             .real
         )
 
+    jax_geometry = (
+        _make_jax_hva_geometry(n_wires, depth, block, damping)
+        if backend == "jax_qng"
+        else None
+    )
+
     for step in range(1, steps + 1):
         if optimizer is not None:
             optimizer.zero_grad(set_to_none=True)
@@ -93,19 +182,23 @@ def run(
         else:
             torch.cuda.synchronize()
             geometry_started = time.perf_counter()
-            if backend == "reference_qng":
-                metric = reference_geometry(n_wires, depth, parameters, block)
+            if backend == "jax_qng":
+                assert jax_geometry is not None
+                direction = jax_geometry(parameters, gradient)
             else:
-                from flagquantum.simulation.kernels.triton import (
-                    heisenberg_hva_forward_tangents,
-                )
+                if backend == "reference_qng":
+                    metric = reference_geometry(n_wires, depth, parameters, block)
+                else:
+                    from flagquantum.simulation.kernels.triton import (
+                        heisenberg_hva_forward_tangents,
+                    )
 
-                state, tangents = heisenberg_hva_forward_tangents(
-                    initial, parameters.detach(), n_qubits=n_wires, depth=depth
-                )
-                metric = block_metric(state, tangents, block)
-            identity = torch.eye(count, device="cuda")
-            direction = torch.linalg.solve(metric + damping * identity, gradient)
+                    state, tangents = heisenberg_hva_forward_tangents(
+                        initial, parameters.detach(), n_qubits=n_wires, depth=depth
+                    )
+                    metric = block_metric(state, tangents, block)
+                identity = torch.eye(count, device="cuda")
+                direction = torch.linalg.solve(metric + damping * identity, gradient)
             with torch.no_grad():
                 parameters.add_(-lr * direction)
             torch.cuda.synchronize()
@@ -158,7 +251,7 @@ def main():
     parser.add_argument(
         "--backends",
         nargs="+",
-        choices=("adam", "reference_qng", "triton_qng"),
+        choices=("adam", "reference_qng", "triton_qng", "jax_qng"),
         default=("adam", "reference_qng", "triton_qng"),
     )
     parser.add_argument("--skip-exact-energy", action="store_true")

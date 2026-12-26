@@ -1,0 +1,24 @@
+{
+  "rows": [
+    {
+      "name": "hva_bond_resolved_phase_n4_d2_c64",
+      "seed": 11,
+      "parameters": 26,
+      "precision": "complex64",
+      "construction_seconds": 0.13708335906267166,
+      "first_metric_seconds": 5.6270594615489244,
+      "capture_seconds": 0.012035077437758446,
+      "captured": true,
+      "steady_replay_seconds": 0.0003134915605187416,
+      "eager_steady_seconds": 0.0016236472874879837,
+      "break_even_calls": 10,
+      "cuda_peak_allocated_bytes": 8551424,
+      "jax_construction_seconds": 0.41963326185941696,
+      "jax_first_metric_seconds": 3.295529952272773,
+      "jax_steady_seconds": 0.0009225727990269661,
+      "jax_cuda_peak_allocated_bytes": 8525312,
+      "break_even_calls_vs_jax": 3385
+    }
+  ],
+  "seed": 11
+}

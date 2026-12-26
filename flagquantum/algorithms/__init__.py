@@ -198,10 +198,15 @@ from .logical_resources import (
     surface_code_qubits_per_logical,
 )
 from .optimization import (
+    QNG,
     HybridOptimizationResult,
     OptimizationRecord,
     OptimizationStage,
+    QNGOptimizer,
+    QNGOptimizerResult,
+    QuantumNaturalGradientResult,
     optimize_hybrid,
+    quantum_natural_gradient,
 )
 
 __all__ = [
@@ -253,6 +258,10 @@ __all__ = [
     "NORMALIZATION_TOLERANCE",
     "OptimizationRecord",
     "OptimizationStage",
+    "QuantumNaturalGradientResult",
+    "QNG",
+    "QNGOptimizer",
+    "QNGOptimizerResult",
     "OptimizerFactory",
     "PauliTwirlDecomposition",
     "PecLocation",
@@ -321,6 +330,7 @@ __all__ = [
     "molecular_orbital_integrals",
     "nelder_mead",
     "optimize_hybrid",
+    "quantum_natural_gradient",
     "pauli_exponential_circuit",
     "pauli_term",
     "pauli_twirl_decomposition",

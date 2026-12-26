@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 from collections.abc import Sequence
 from dataclasses import replace
@@ -91,6 +92,25 @@ def _jax_available_local_devices() -> tuple[Any, ...]:
 
     jax, _ = _require_jax()
     return tuple(jax.local_devices())
+
+
+def jax_backend_available(device_type: str) -> bool:
+    """Return whether JAX can execute on *device_type* in this process."""
+
+    try:
+        if importlib.util.find_spec("jax") is None:
+            return False
+        if device_type == "cpu":
+            return True
+        if device_type != "cuda":
+            return False
+        jax, _ = _require_jax()
+        return any(
+            getattr(device, "platform", "") in {"gpu", "cuda"}
+            for device in jax.devices()
+        )
+    except Exception:
+        return False
 
 
 def _parse_device_ids(value: Any) -> int | tuple[int, ...] | None:

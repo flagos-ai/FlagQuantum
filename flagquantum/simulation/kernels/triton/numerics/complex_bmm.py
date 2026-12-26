@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from math import prod
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import torch
 import triton
@@ -13,6 +13,7 @@ import triton.language as tl
 
 from .._precision import require_complex_operands, require_fp32_kernel
 from . import LayoutBMMRankError
+from .complex_bmm_forward import bmm_jvp, layout_bmm_jvp
 from .complex_bmm_guarded import (
     _guarded_fp16x3_eligible,
     _launch_guarded_fp16x3_complex64,
@@ -109,6 +110,8 @@ class _BMMContext(Protocol):
     def saved_tensors(self) -> tuple[torch.Tensor, ...]: ...
 
     def save_for_backward(self, *tensors: torch.Tensor) -> None: ...
+
+    def save_for_forward(self, *tensors: torch.Tensor) -> None: ...
 
 
 class _LayoutBMMContext(_BMMContext, Protocol):
@@ -258,10 +261,15 @@ class _FusedComplexLayoutBMM(torch.autograd.Function):
         ],
     ) -> torch.Tensor:
         ctx.save_for_backward(left, right)
+        ctx.save_for_forward(left, right)
         ctx.left_permutation = left_permutation
         ctx.right_permutation = right_permutation
         ctx.shapes = shapes
         return _launch_layout(left, right, left_permutation, right_permutation, *shapes)
+
+    @staticmethod
+    def jvp(ctx: Any, *tangents: Any) -> torch.Tensor | None:
+        return layout_bmm_jvp(ctx, tangents, _launch_layout)
 
     @staticmethod
     def backward(
@@ -355,7 +363,12 @@ class _FusedComplexBMM(torch.autograd.Function):
         ctx: _BMMContext, left: torch.Tensor, right: torch.Tensor
     ) -> torch.Tensor:
         ctx.save_for_backward(left, right)
+        ctx.save_for_forward(left, right)
         return _launch(left, right)
+
+    @staticmethod
+    def jvp(ctx: Any, *tangents: Any) -> torch.Tensor | None:
+        return bmm_jvp(ctx, tangents, _launch)
 
     @staticmethod
     def backward(

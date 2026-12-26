@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import hashlib
-import inspect
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import torch
 from torch.utils.hooks import RemovableHandle
@@ -38,6 +36,8 @@ from ..checkpointing import _validate_seed
 from ..policy import RuntimePolicy
 from ..results import ExecutionResult, normalize_execution_result
 from ..results.adapters import LiveRuntimeSummary, _module_execution_result
+from .module_support import _ModuleRuntimeSupport
+from .selection import AutoBackendSelection
 
 if TYPE_CHECKING:
     from ...algorithms.primitives.hamiltonian import Hamiltonian
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
 CircuitBuilder = Callable[..., Circuit | CircuitIR]
 
 
-class Module(torch.nn.Module):
+class Module(_ModuleRuntimeSupport, torch.nn.Module):
     """A normal ``torch.nn.Module`` whose quantum execution is policy-driven.
 
     ``circuit`` receives the owned parameter tensor, and optionally the input
@@ -188,6 +188,7 @@ class Module(torch.nn.Module):
         self._builder_bindings = BuilderBindings()
         self._builder_slots: tuple[tuple[int, str], ...] = ()
         self._builder_compile_count = 0
+        self._builder_validation_generation = -1
         self._builder_cache_hits = 0
         self._training_program: _TrainingProgram | None = None
         self._local_snapshot_eligibility: tuple[int, bool, int] = (-1, False, 0)
@@ -200,6 +201,12 @@ class Module(torch.nn.Module):
         self._jax_constant_snapshots: dict[int, tuple[torch.Tensor, int]] = {}
         self._jax_snapshot_replay_safe = False
         self._jax_snapshot_budget = 512
+        self._auto_route_signature: tuple[Any, ...] | None = None
+        self._auto_route_selection: AutoBackendSelection | None = None
+        self._auto_call_count = 0
+        self._auto_expected_calls: int | None = None
+        self._auto_method_signature: tuple[Any, ...] | None = None
+        self._auto_method_selection: Any | None = None
         self._correctness_debug_hook_handle: tuple[RemovableHandle, ...] | None = None
         if precision is None:
             from ..checkpointing import PrecisionPolicy
@@ -233,17 +240,6 @@ class Module(torch.nn.Module):
             if type(self.circuit_builder) is Circuit
             else self._captured_builder
         )
-
-    @staticmethod
-    def _require_policy_precision(policy: RuntimePolicy, complex_dtype: str) -> None:
-        requested = policy.options.precision
-        if requested is not None and requested != complex_dtype:
-            from ..checkpointing import PrecisionPolicyError
-
-            raise PrecisionPolicyError(
-                "runtime policy precision conflicts with Module precision: "
-                f"{requested!r} != {complex_dtype!r}"
-            )
 
     def _require_program_precision(self, program: Circuit | CircuitIR) -> None:
         actual = str(program.dtype).removeprefix("torch.")
@@ -302,6 +298,7 @@ class Module(torch.nn.Module):
         self._builder_lowering = "torch_fx_bindings"
         self._builder_lowering_reason = ""
         self._jax_constant_snapshots.clear()
+        self._reset_auto_selection()
         self._sync_correctness_debug_hook()
 
     def _apply(
@@ -338,6 +335,7 @@ class Module(torch.nn.Module):
         self._jax_kernel = None
         self._jax_kernel_signature = None
         self._jax_ir_template = None
+        self._reset_auto_selection()
         _reset_builder_capture(self)
         return self
 
@@ -354,6 +352,7 @@ class Module(torch.nn.Module):
     ) -> Circuit | CircuitIR:
         from ...core.runtime_config import runtime_config
 
+        self._require_policy_device(parameters, inputs)
         program: Circuit | CircuitIR
         with runtime_config(complex_dtype=self.precision.complex_dtype):
             if isinstance(self.circuit_builder, Circuit):
@@ -388,6 +387,9 @@ class Module(torch.nn.Module):
             self._builder_program is None
             or self._builder_program_signature != signature
         ):
+            if torch._C._are_functorch_transforms_active():
+                # Do not bake a functorch transform into the reusable program.
+                return self._invoke_circuit_builder(parameters, inputs)
             self._compile_builder_program(
                 tensor_inputs, names=names, has_inputs=has_inputs, signature=signature
             )
@@ -464,20 +466,6 @@ class Module(torch.nn.Module):
             return None
         return self._captured_builder.template, self._captured_builder.binding_names
 
-    @staticmethod
-    def _builder_accepts_inputs(builder: CircuitBuilder) -> bool:
-        return (
-            sum(
-                parameter.kind
-                in (
-                    inspect.Parameter.POSITIONAL_ONLY,
-                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                )
-                for parameter in inspect.signature(builder).parameters.values()
-            )
-            >= 2
-        )
-
     def _invoke_circuit_builder(
         self, parameters: Any, inputs: torch.Tensor | None
     ) -> Circuit | CircuitIR:
@@ -496,46 +484,6 @@ class Module(torch.nn.Module):
 
     def _owned_parameters(self) -> Any:
         return self.named_parameter_groups or self.parameters_tensor
-
-    def _observe_topology(self, ir: CircuitIR) -> dict[str, Any]:
-        """Track a value-independent circuit topology for backend program caches."""
-
-        structure = (
-            ir.n_wires,
-            tuple(
-                (
-                    instruction.name,
-                    instruction.wires,
-                    tuple(sorted(instruction.params)),
-                    instruction.matrix is not None,
-                    tuple(getattr(instruction.matrix, "shape", ())),
-                    bool(instruction.metadata.get("is_channel")),
-                )
-                for instruction in ir.instructions
-            ),
-            self.policy.method,
-            self.policy.observable,
-            self.policy.observable_qubits,
-        )
-        signature = hashlib.sha256(repr(structure).encode("utf-8")).hexdigest()
-        if signature == self._compiled_topology_signature:
-            self._program_cache_hits += 1
-        else:
-            self._compiled_topology_signature = signature
-            self._compile_count += 1
-        return {
-            "compiled": True,
-            "topology_hash": signature,
-            "compile_count": self._compile_count,
-            "program_cache_hits": self._program_cache_hits,
-            "builder_compiled": self._builder_program is not None,
-            "builder_compile_count": self._builder_compile_count,
-            "builder_cache_hits": self._builder_cache_hits,
-            "builder_lowering": self._builder_lowering,
-            "builder_lowering_reason": self._builder_lowering_reason,
-            "jax_kernel_build_count": self._jax_kernel_build_count,
-            "static_program_reused": self._builder_bound_circuit is not None,
-        }
 
     @property
     def parameter_groups(self) -> Mapping[str, torch.Tensor] | torch.nn.ParameterDict:
@@ -682,6 +630,11 @@ class Module(torch.nn.Module):
         _validate_module_call_arguments(inputs, parameters)
         try:
             try:
+                if self.policy.method == "auto":
+                    return cast(
+                        ExecutionResult,
+                        self._execute_auto_method(inputs, parameters),
+                    )
                 return self._execute_impl(inputs, parameters)
             except FlagQuantumError:
                 raise
@@ -748,6 +701,7 @@ class Module(torch.nn.Module):
         inputs: torch.Tensor | None,
     ) -> torch.Tensor:
         """Reuse the same validated JAX execution for tensor and result callers."""
+        self._reject_functorch_backend("JAX")
         qubits = self.policy.observable_qubits or (0,)
         if self.policy.observable == "z" and len(qubits) > 1:
             raise CapabilityError(
@@ -825,6 +779,7 @@ class Module(torch.nn.Module):
         parameters: torch.Tensor | Mapping[str, torch.Tensor] | None = None,
         *,
         _program: Circuit | CircuitIR | None = None,
+        _auto_selection: AutoBackendSelection | None = None,
     ) -> ExecutionResult:
         selected_parameters = (
             self._owned_parameters() if parameters is None else parameters
@@ -836,21 +791,36 @@ class Module(torch.nn.Module):
         self._last_ir = detached_ir_snapshot(ir)
         program_runtime = self._observe_topology(ir)
         requested_backend = self.policy.backend
-        if requested_backend not in {"pytorch", "jax"}:
+        selection: AutoBackendSelection | None = None
+        if requested_backend == "auto":
+            selection = _auto_selection
+            if selection is None:
+                selection = self._select_auto_backend(
+                    circuit, ir, inputs, selected_parameters
+                )
+            selected_backend = selection.selected_backend
+        else:
+            selected_backend = requested_backend
+        if selected_backend == "torch":
+            selected_backend = "pytorch"
+        if selected_backend not in {"pytorch", "jax", "triton"}:
             raise ValidationError(
                 f"unsupported fq.Module backend {requested_backend!r}"
             )
-        selected_backend = requested_backend
         compatibility: dict[str, Any] = {"fallback_used": False}
         qubits = self.policy.observable_qubits or (0,)
         runtime: Mapping[str, Any]
-        if requested_backend == "jax":
+        selection_fields = (
+            {} if selection is None else {"execution_selection": selection.summary()}
+        )
+        if selected_backend == "jax" and self.policy.method != "density_matrix":
             try:
                 value = self._jax_value(circuit, selected_parameters, inputs)
                 assert self._jax_kernel is not None
                 runtime = {
                     **self._jax_kernel.summary(),
                     **program_runtime,
+                    **selection_fields,
                     "builder_lowering": self._builder_lowering,
                     "builder_lowering_reason": self._builder_lowering_reason,
                     "jax_kernel_build_count": self._jax_kernel_build_count,
@@ -865,7 +835,7 @@ class Module(torch.nn.Module):
                     runtime=runtime,
                     compatibility={
                         "fallback_used": False,
-                        "requested_backend": "jax",
+                        "requested_backend": requested_backend,
                         "selected_backend": "jax",
                     },
                 )
@@ -881,6 +851,20 @@ class Module(torch.nn.Module):
                     "selected_backend": selected_backend,
                     "reason": f"jax_kernel_unavailable:{type(error).__name__}",
                 }
+        if self.policy.method == "density_matrix":
+            return cast(
+                ExecutionResult,
+                self._execute_density_matrix(
+                    inputs, circuit, ir, selected_parameters, program_runtime
+                ),
+            )
+        if selected_backend == "triton":
+            return cast(
+                ExecutionResult,
+                self._execute_triton(
+                    inputs, circuit, ir, selected_parameters, program_runtime
+                ),
+            )
         from ..distributed.backend_policy import resolve_distributed_backend_policy
 
         distributed = (
@@ -986,7 +970,16 @@ class Module(torch.nn.Module):
                 **program_runtime,
                 "builder_lowering": "torch_fx_bindings",
                 "builder_lowering_reason": "",
+                **selection_fields,
             }
+        if selection is not None and "requested_backend" not in compatibility:
+            compatibility = {
+                **compatibility,
+                "requested_backend": requested_backend,
+                "selected_backend": selected_backend,
+            }
+        if selection is not None and "execution_selection" not in runtime:
+            runtime = {**runtime, **selection_fields}
         result = _module_execution_result(
             self,
             ir,
@@ -1012,7 +1005,9 @@ class Module(torch.nn.Module):
     ) -> torch.Tensor:
         _validate_module_call_arguments(inputs, parameters)
         try:
-            if self.policy.backend == "pytorch" and self.policy.method in {
+            if self.policy.backend == "auto" or self.policy.method == "auto":
+                return self._forward_auto_tensor(inputs, parameters)
+            if self.policy.backend in {"pytorch", "torch"} and self.policy.method in {
                 "statevector",
                 "mps",
                 "tensor_network",
@@ -1020,6 +1015,7 @@ class Module(torch.nn.Module):
                 return self._forward_local_tensor(inputs, parameters)
             if (
                 self.policy.backend == "jax"
+                and self.policy.method != "density_matrix"
                 and not self.policy.allow_backend_fallback
                 and not self.policy.correctness_debug
             ):
@@ -1035,8 +1031,11 @@ class Module(torch.nn.Module):
         self,
         inputs: torch.Tensor | None,
         parameters: torch.Tensor | Mapping[str, torch.Tensor] | None,
+        *,
+        _circuit: Circuit | None = None,
     ) -> torch.Tensor:
         """Preserve training state without assembling an unused ExecutionResult."""
+        self._reject_functorch_backend("JAX")
         selected = self._owned_parameters() if parameters is None else parameters
         try:
             if (
@@ -1060,7 +1059,8 @@ class Module(torch.nn.Module):
                     self._builder_cache_hits += 1
                     _bind_current_builder(self, tensors)
                 else:
-                    self._build(inputs, selected)
+                    if _circuit is None:
+                        self._build(inputs, selected)
                 self._checkpoint_source = self._captured_builder
                 self._last_ir_snapshot = None
                 self._last_ir_factory = deferred_ir_snapshot(
@@ -1078,7 +1078,9 @@ class Module(torch.nn.Module):
                 except Exception as error:
                     raise ExecutionError("JAX module execution failed") from error
             try:
-                circuit = self._build(inputs, selected)
+                circuit = (
+                    _circuit if _circuit is not None else self._build(inputs, selected)
+                )
                 ir = ensure_circuit_ir(circuit)
                 self._last_ir = detached_ir_snapshot(ir)
                 self._observe_topology(ir)
@@ -1104,6 +1106,8 @@ class Module(torch.nn.Module):
         self,
         inputs: torch.Tensor | None,
         parameters: torch.Tensor | Mapping[str, torch.Tensor] | None,
+        *,
+        _circuit: Circuit | None = None,
     ) -> torch.Tensor:
         """Execute the local training fast path without result metadata."""
 
@@ -1111,7 +1115,11 @@ class Module(torch.nn.Module):
             self._owned_parameters() if parameters is None else parameters
         )
         try:
-            circuit = self._build(inputs, selected_parameters)
+            circuit = (
+                _circuit
+                if _circuit is not None
+                else self._build(inputs, selected_parameters)
+            )
             if not isinstance(circuit, Circuit):
                 raise ValidationError(
                     "local fq.Module execution requires a Circuit builder result"

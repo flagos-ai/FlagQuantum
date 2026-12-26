@@ -184,10 +184,33 @@ def test_the_jacobian_vector_product_is_the_jacobian_applied_to_the_direction() 
         fq.jacobian(_two_expectations, PARAMETERS), PARAMETERS, output
     )
 
-    product = fq.jvp(_two_expectations, PARAMETERS, tangent)
+    value, product = fq.jvp(_two_expectations, PARAMETERS, tangent)
 
+    torch.testing.assert_close(value, output)
     assert product.shape == output.shape
     assert torch.allclose(product.reshape(-1), matrix @ tangent, rtol=1e-10, atol=1e-13)
+
+
+def test_jvp_passes_forward_mode_dual_parameters_to_the_program() -> None:
+    """The program must see the requested tangent, not a reverse-mode graph."""
+
+    from torch.autograd import forward_ad
+
+    seen = []
+
+    def program(parameters: torch.Tensor) -> torch.Tensor:
+        _, tangent = forward_ad.unpack_dual(parameters)
+        seen.append(tangent)
+        return parameters.square().sum() * 2
+
+    parameters = torch.tensor([0.3, -0.4], dtype=torch.float64)
+    tangent = torch.tensor([1.0, 2.0], dtype=torch.float64)
+    value, product = fq.jvp(program, parameters, tangent)
+
+    assert seen and seen[0] is not None
+    torch.testing.assert_close(seen[0], tangent)
+    torch.testing.assert_close(value, program(parameters))
+    torch.testing.assert_close(product, 4 * (parameters * tangent).sum())
 
 
 def test_the_vector_jacobian_product_is_the_cotangent_applied_to_the_jacobian() -> None:
@@ -213,7 +236,8 @@ def test_the_two_products_are_adjoint() -> None:
     tangent = torch.tensor([0.4, 1.1, -0.9], dtype=torch.float64)
     cotangent = torch.tensor([-0.6, 2.0], dtype=torch.float64).reshape(output.shape)
 
-    forward = float((fq.jvp(_two_expectations, PARAMETERS, tangent) * cotangent).sum())
+    _, product = fq.jvp(_two_expectations, PARAMETERS, tangent)
+    forward = float((product * cotangent).sum())
     reverse = float((fq.vjp(_two_expectations, PARAMETERS, cotangent) * tangent).sum())
 
     assert forward == pytest.approx(reverse, rel=1e-10, abs=1e-13)
@@ -275,8 +299,9 @@ def test_every_result_is_detached(entry_point: str) -> None:
     else:
         result = fq.vjp(_two_expectations, PARAMETERS, torch.ones_like(output))
 
-    assert result.requires_grad is False
-    assert result.grad_fn is None
+    for tensor in result if isinstance(result, tuple) else (result,):
+        assert tensor.requires_grad is False
+        assert tensor.grad_fn is None
     assert PARAMETERS.requires_grad is False
 
 
@@ -330,9 +355,10 @@ def test_the_result_dtype_follows_the_parameters_not_the_circuit(
 
     output = program(parameters)
     jacobian = fq.jacobian(program, parameters)
-    forward = fq.jvp(program, parameters, torch.ones(3, dtype=parameter_dtype))
+    value, forward = fq.jvp(program, parameters, torch.ones(3, dtype=parameter_dtype))
     reverse = fq.vjp(program, parameters, torch.ones_like(output))
 
+    torch.testing.assert_close(value, output)
     assert jacobian.dtype == parameter_dtype
     assert forward.dtype == parameter_dtype
     assert reverse.dtype == parameter_dtype

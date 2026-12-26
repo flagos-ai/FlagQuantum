@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import Any, TypeAlias
 
@@ -416,44 +417,50 @@ def train(
     deferred_losses: list[torch.Tensor] = []
     last_execution: ExecutionResult | None = None
     compilation_disabled = ""
-    for step_index in range(steps):
-        step_inputs = inputs(step_index) if callable(inputs) else inputs
-        _validate_module_inputs(step_inputs)
-        execution, loss, compilation_disabled = _training_update(
-            module,
-            optimizer,
-            objective,
-            step_inputs,
-            steps - step_index,
-            compilation_disabled,
-            step_index == 0,
-            callback is not None or step_index == steps - 1,
-        )
-        detached_loss = loss.detach()
-        if defer_loss_history:
-            shares_mutable_storage = loss.is_leaf or loss._base is not None
-            deferred_losses.append(
-                detached_loss.clone() if shares_mutable_storage else detached_loss
+    horizon = (
+        module._auto_selection_horizon(steps)
+        if module.policy.backend == "auto"
+        else nullcontext()
+    )
+    with horizon:
+        for step_index in range(steps):
+            step_inputs = inputs(step_index) if callable(inputs) else inputs
+            _validate_module_inputs(step_inputs)
+            execution, loss, compilation_disabled = _training_update(
+                module,
+                optimizer,
+                objective,
+                step_inputs,
+                steps - step_index,
+                compilation_disabled,
+                step_index == 0,
+                callback is not None or step_index == steps - 1,
             )
-            loss_value = None
-        else:
-            loss_value = _loss_as_float(detached_loss)
-            loss_values.append(loss_value)
-        step = step_index + 1
-        should_log = log_interval is not None and (
-            step == 1 or step == steps or step % log_interval == 0
-        )
-        if callback is not None:
-            assert loss_value is not None
-            callback_execution = execution.detach()
-            callback(step, loss_value, callback_execution)
-            if step == steps:
-                last_execution = callback_execution
-        elif step == steps:
-            last_execution = execution.detach()
-        if should_log:
-            assert loss_value is not None
-            print(f"step {step}/{steps} loss={loss_value:.8g}")
+            detached_loss = loss.detach()
+            if defer_loss_history:
+                shares_mutable_storage = loss.is_leaf or loss._base is not None
+                deferred_losses.append(
+                    detached_loss.clone() if shares_mutable_storage else detached_loss
+                )
+                loss_value = None
+            else:
+                loss_value = _loss_as_float(detached_loss)
+                loss_values.append(loss_value)
+            step = step_index + 1
+            should_log = log_interval is not None and (
+                step == 1 or step == steps or step % log_interval == 0
+            )
+            if callback is not None:
+                assert loss_value is not None
+                callback_execution = execution.detach()
+                callback(step, loss_value, callback_execution)
+                if step == steps:
+                    last_execution = callback_execution
+            elif step == steps:
+                last_execution = execution.detach()
+            if should_log:
+                assert loss_value is not None
+                print(f"step {step}/{steps} loss={loss_value:.8g}")
 
     assert last_execution is not None
     losses = (

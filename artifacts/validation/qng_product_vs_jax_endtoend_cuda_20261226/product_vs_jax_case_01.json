@@ -1,0 +1,24 @@
+{
+  "rows": [
+    {
+      "name": "hva_shared_parity_n4_d2_c64",
+      "seed": 11,
+      "parameters": 12,
+      "precision": "complex64",
+      "construction_seconds": 0.13151971623301506,
+      "first_metric_seconds": 4.562940692529082,
+      "capture_seconds": 0.011377967894077301,
+      "captured": true,
+      "steady_replay_seconds": 0.000324043445289135,
+      "eager_steady_seconds": 0.0013526510447263718,
+      "break_even_calls": 12,
+      "cuda_peak_allocated_bytes": 8535040,
+      "jax_construction_seconds": 0.4166491311043501,
+      "jax_first_metric_seconds": 1.940215140581131,
+      "jax_steady_seconds": 0.0007119541987776756,
+      "jax_cuda_peak_allocated_bytes": 8524288,
+      "break_even_calls_vs_jax": 6056
+    }
+  ],
+  "seed": 11
+}

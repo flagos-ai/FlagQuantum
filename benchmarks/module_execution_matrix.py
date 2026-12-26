@@ -45,7 +45,16 @@ def within_budget(public: float, kernel: float, ratio: float, allowance: float) 
     return public <= ratio * kernel + allowance
 
 
-def measure(case: Case, repeats: int, iterations: int) -> list[Measurement]:
+def measure(
+    case: Case,
+    repeats: int,
+    iterations: int,
+    *,
+    device: str = "cpu",
+    precision: str = "complex128",
+    include_triton: bool = False,
+    method: str = "statevector",
+) -> list[Measurement]:
     import torch
 
     import flagquantum as fq
@@ -53,10 +62,14 @@ def measure(case: Case, repeats: int, iterations: int) -> list[Measurement]:
 
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
+    parameter_dtype = torch.float64 if precision == "complex128" else torch.float32
+    circuit_dtype = torch.complex128 if precision == "complex128" else torch.complex64
+    tolerance = 1e-10 if precision == "complex128" else 1e-5
+    target_device = torch.device(device)
     count = 2 * case.width * case.depth
 
     def build(parameters: Any, features: Any) -> fq.Circuit:
-        circuit = fq.Circuit(case.width, dtype=torch.complex128)
+        circuit = fq.Circuit(case.width, dtype=circuit_dtype, device=target_device)
         for layer in range(case.depth):
             for wire in range(case.width):
                 index = 2 * (layer * case.width + wire)
@@ -68,23 +81,31 @@ def measure(case: Case, repeats: int, iterations: int) -> list[Measurement]:
                 circuit.cx(case.width - 1, 0)
         return circuit
 
-    parameters = torch.linspace(-0.3, 0.4, count, dtype=torch.float64)
-    features = torch.linspace(-0.2, 0.5, case.width, dtype=torch.float64)
+    parameters = torch.linspace(
+        -0.3, 0.4, count, dtype=parameter_dtype, device=target_device
+    )
+    features = torch.linspace(
+        -0.2, 0.5, case.width, dtype=parameter_dtype, device=target_device
+    )
     routes: dict[str, Callable[..., torch.Tensor]] = {}
-    for name, backend in (("default_module", "pytorch"), ("jax_module", "jax")):
+    route_specs = [
+        ("default_module", "pytorch"),
+        ("jax_module", "jax"),
+        ("auto_module", "auto"),
+    ]
+    if include_triton:
+        route_specs.append(("triton_module", "triton"))
+    for name, backend in route_specs:
         policy = fq.RuntimePolicy(
-            observable="z_sum", observable_qubits=tuple(range(case.width))
+            options=fq.ExecutionOptions(backend=backend, method=method),
+            observable="z_sum",
+            observable_qubits=tuple(range(case.width)),
         )
-        if backend == "jax":
-            policy = fq.RuntimePolicy(
-                options=fq.ExecutionOptions(backend="jax"),
-                observable="z_sum",
-                observable_qubits=tuple(range(case.width)),
-            )
         module = fq.Module(
             build,
             count,
-            dtype=torch.float64,
+            dtype=parameter_dtype,
+            device=target_device,
             policy=policy,
         )
 
@@ -97,15 +118,16 @@ def measure(case: Case, repeats: int, iterations: int) -> list[Measurement]:
             return result.reshape(())
 
         routes[name] = invoke
-    routes["jax_kernel_diagnostic"] = compile_quantum_kernel(
-        build,
-        parameters,
-        n_qubits=case.width,
-        accepts_inputs=True,
-        observable="z_sum",
-        observable_qubits=tuple(range(case.width)),
-        compute_dtype="complex128",
-    )
+    if method == "statevector":
+        routes["jax_kernel_diagnostic"] = compile_quantum_kernel(
+            build,
+            parameters,
+            n_qubits=case.width,
+            accepts_inputs=True,
+            observable="z_sum",
+            observable_qubits=tuple(range(case.width)),
+            compute_dtype=precision,
+        )
     measurements = []
     for demand in ("parameters", "inputs", "both", "no_grad", "inference"):
         parameters.requires_grad_(
@@ -119,7 +141,9 @@ def measure(case: Case, repeats: int, iterations: int) -> list[Measurement]:
             context = (
                 torch.no_grad()
                 if _demand == "no_grad"
-                else torch.inference_mode() if _demand == "inference" else nullcontext()
+                else torch.inference_mode()
+                if _demand == "inference"
+                else nullcontext()
             )
             with context:
                 value = function(parameters, features).reshape(())
@@ -149,7 +173,9 @@ def measure(case: Case, repeats: int, iterations: int) -> list[Measurement]:
                 reference = actual
             else:
                 for result, expected in zip(actual, reference, strict=True):
-                    torch.testing.assert_close(result, expected, atol=1e-10, rtol=1e-10)
+                    torch.testing.assert_close(
+                        result, expected, atol=tolerance, rtol=tolerance
+                    )
             for _ in range(3):
                 evaluate(function)
         names = list(routes)
@@ -180,6 +206,7 @@ def aggregate_process_trials(
 ) -> dict[str, Any]:
     """Retain every case while aggregating three fresh trials in each phase."""
     phases: dict[str, list[dict[tuple[Any, ...], float]]] = {}
+    route_names: tuple[str, ...] | None = None
     for phase in ("before", "after"):
         trials = summaries[phase]
         if len(trials) != 3:
@@ -208,6 +235,29 @@ def aggregate_process_trials(
                     if key in points:
                         raise ValueError("duplicate case/demand/route")
                     points[key] = median
+                present_routes = tuple(
+                    route
+                    for route in (
+                        "default_module",
+                        "jax_module",
+                        "auto_module",
+                        "jax_kernel_diagnostic",
+                    )
+                    if any(point["route"] == route for point in case["measurements"])
+                )
+                required = {
+                    "default_module",
+                    "jax_module",
+                    "jax_kernel_diagnostic",
+                }
+                if not required <= set(present_routes) or set(present_routes) - (
+                    required | {"auto_module"}
+                ):
+                    raise ValueError("case is missing a route or has an unknown route")
+                if route_names is None:
+                    route_names = present_routes
+                elif route_names != present_routes:
+                    raise ValueError("trials disagree on the measured route set")
                 expected = {
                     (*shape, demand, route)
                     for demand in (
@@ -217,11 +267,7 @@ def aggregate_process_trials(
                         "no_grad",
                         "inference",
                     )
-                    for route in (
-                        "default_module",
-                        "jax_module",
-                        "jax_kernel_diagnostic",
-                    )
+                    for route in present_routes
                 }
                 if {key for key in points if key[:3] == shape} != expected:
                     raise ValueError("case is missing a route or derivative demand")
@@ -252,9 +298,10 @@ def aggregate_process_trials(
         )
         points.append(record)
     contexts = []
+    assert route_names is not None
     for demand in ("parameters", "inputs", "both", "no_grad", "inference"):
         record = {"demand": demand}
-        for route in ("default_module", "jax_module", "jax_kernel_diagnostic"):
+        for route in route_names:
             ratios = [
                 p["before_over_after"]
                 for p in points
@@ -303,6 +350,20 @@ def main() -> int:
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--iterations", type=int, default=20)
     parser.add_argument("--timeout", type=int, default=120)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument(
+        "--precision", choices=("complex128", "complex64"), default="complex128"
+    )
+    parser.add_argument(
+        "--method",
+        choices=("statevector", "mps", "tensor_network", "density_matrix"),
+        default="statevector",
+    )
+    parser.add_argument(
+        "--include-triton",
+        action="store_true",
+        help="add triton_module (requires --device cuda)",
+    )
     parser.add_argument(
         "--enforce", action="store_true", help="fail on proposed performance budgets"
     )
@@ -310,9 +371,19 @@ def main() -> int:
     args = parser.parse_args()
     if min(args.repeats, args.iterations, args.timeout) < 1:
         parser.error("repeats, iterations and timeout must be positive")
+    if args.include_triton and args.device != "cuda":
+        parser.error("--include-triton requires --device cuda")
     if args.worker:
         width, depth, ring = args.worker
-        result = measure(Case(width, depth, bool(ring)), args.repeats, args.iterations)
+        result = measure(
+            Case(width, depth, bool(ring)),
+            args.repeats,
+            args.iterations,
+            device=args.device,
+            precision=args.precision,
+            include_triton=args.include_triton,
+            method=args.method,
+        )
         args.output.write_text(
             json.dumps([asdict(row) for row in result], indent=2) + "\n"
         )
@@ -331,11 +402,14 @@ def main() -> int:
     )
     environment = dict(
         os.environ,
-        JAX_PLATFORMS="cpu",
         OMP_NUM_THREADS="1",
         OPENBLAS_NUM_THREADS="1",
         MKL_NUM_THREADS="1",
     )
+    if args.device == "cpu":
+        environment["JAX_PLATFORMS"] = "cpu"
+    else:
+        environment.pop("JAX_PLATFORMS", None)
     results: list[dict[str, Any]] = []
     failed = False
     for index, case in enumerate(cases):
@@ -355,7 +429,15 @@ def main() -> int:
             str(args.repeats),
             "--iterations",
             str(args.iterations),
+            "--device",
+            args.device,
+            "--precision",
+            args.precision,
+            "--method",
+            args.method,
         ]
+        if args.include_triton:
+            command.append("--include-triton")
         status = "completed"
         with (args.output / f"case-{index:02d}.log").open("w") as log:
             try:
@@ -381,18 +463,34 @@ def main() -> int:
                     for row in rows
                     if row["demand"] == demand
                 }
+                fastest = min(
+                    timings[name]
+                    for name in ("default_module", "jax_module", "triton_module")
+                    if name in timings
+                )
+                public_overhead = (
+                    within_budget(
+                        timings["jax_module"],
+                        timings["jax_kernel_diagnostic"],
+                        1.15,
+                        5e-6,
+                    )
+                    if "jax_kernel_diagnostic" in timings
+                    else None
+                )
                 budgets.append(
                     {
                         "demand": demand,
-                        "public_overhead_passed": within_budget(
-                            timings["jax_module"],
-                            timings["jax_kernel_diagnostic"],
-                            1.15,
-                            5e-6,
-                        ),
+                        "public_overhead_passed": public_overhead,
                         "default_route_passed": within_budget(
                             timings["default_module"],
-                            min(timings["default_module"], timings["jax_module"]),
+                            fastest,
+                            1.25,
+                            5e-6,
+                        ),
+                        "auto_route_passed": within_budget(
+                            timings["auto_module"],
+                            fastest,
                             1.25,
                             5e-6,
                         ),
@@ -401,7 +499,12 @@ def main() -> int:
             record.update(measurements=rows, proposed_budgets=budgets)
             if args.enforce:
                 failed |= any(
-                    not row["public_overhead_passed"] or not row["default_route_passed"]
+                    (
+                        row["public_overhead_passed"] is not None
+                        and not row["public_overhead_passed"]
+                    )
+                    or not row["default_route_passed"]
+                    or not row["auto_route_passed"]
                     for row in budgets
                 )
         else:
@@ -409,23 +512,42 @@ def main() -> int:
         results.append(record)
     root = Path(__file__).resolve().parents[1]
 
-    def git(*arguments: str) -> str:
-        return subprocess.check_output(
-            ["git", *arguments], cwd=root, text=True, timeout=15
-        ).strip()
+    def git(*arguments: str) -> str | None:
+        try:
+            return subprocess.check_output(
+                ["git", *arguments], cwd=root, text=True, timeout=15
+            ).strip()
+        except (OSError, subprocess.CalledProcessError):
+            return None
+
+    revision = (
+        git("rev-parse", "HEAD") or os.environ.get("FQ_BENCHMARK_REVISION") or "unknown"
+    )
+    status = git("status", "--porcelain")
+    if status is None:
+        source_dirty = os.environ.get(
+            "FQ_BENCHMARK_SOURCE_DIRTY", ""
+        ).strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+    else:
+        source_dirty = bool(status)
 
     report = {
         "schema": "flagquantum.module_execution_matrix.development.v1",
-        "revision": git("rev-parse", "HEAD"),
-        "source_dirty": bool(git("status", "--porcelain")),
+        "revision": revision,
+        "source_dirty": source_dirty,
         "producer_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "versions": {
             name: version(name) for name in ("torch", "jax", "jaxlib", "flagquantum")
         },
         "distribution_semantics": "single_device_fast_path",
         "scalability_claim_allowed": False,
-        "device": "cpu",
-        "precision": "complex128",
+        "device": args.device,
+        "precision": args.precision,
+        "method": args.method,
         "batching": "one_example",
         "repeats": args.repeats,
         "iterations": args.iterations,

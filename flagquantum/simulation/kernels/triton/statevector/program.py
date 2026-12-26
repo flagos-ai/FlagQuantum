@@ -37,9 +37,19 @@ def _apply_matrix(
     dim: tl.constexpr,
     block: tl.constexpr,
     load_state: tl.constexpr,
+    acc_dtype: tl.constexpr,
 ) -> None:
     _apply_matrix_entries(
-        state, matrix, output, n, bits, dim, block, load_state, n > 1 << 30
+        state,
+        matrix,
+        output,
+        n,
+        bits,
+        dim,
+        block,
+        load_state,
+        n > 1 << 30,
+        acc_dtype,
     )
 
 
@@ -54,6 +64,7 @@ def _apply_matrix_entries(
     block: tl.constexpr,
     load_state: tl.constexpr,
     wide: tl.constexpr,
+    acc_dtype: tl.constexpr,
 ) -> None:
     index = tl.program_id(0) * block + tl.arange(0, block)
     if wide:
@@ -65,8 +76,8 @@ def _apply_matrix_entries(
         bit = bits[position]
         row = row | (((index >> bit) & 1) << (len(bits) - position - 1))
         base = base & ~(1 << bit)
-    real = tl.full((block,), 0, tl.float32)
-    imag = tl.full((block,), 0, tl.float32)
+    real = tl.full((block,), 0, acc_dtype)
+    imag = tl.full((block,), 0, acc_dtype)
     for column in range(dim):
         source = base
         for position in tl.static_range(len(bits)):
@@ -95,11 +106,29 @@ def _apply_wide_small_matrix(
 ) -> None:
     if width == 1:
         _apply_matrix_entries(
-            state, matrix, output, size, (first,), 2, block, _load_state, True
+            state,
+            matrix,
+            output,
+            size,
+            (first,),
+            2,
+            block,
+            _load_state,
+            True,
+            tl.float32,
         )
     else:
         _apply_matrix_entries(
-            state, matrix, output, size, (first, second), 4, block, _load_state, True
+            state,
+            matrix,
+            output,
+            size,
+            (first, second),
+            4,
+            block,
+            _load_state,
+            True,
+            tl.float32,
         )
 
 
@@ -323,5 +352,6 @@ def launch_matrix(
         dim=matrix.shape[0],
         block=128,
         load_state=_select_state_load(state),
+        acc_dtype=tl.float64 if state.dtype == torch.complex128 else tl.float32,
     )
     return output

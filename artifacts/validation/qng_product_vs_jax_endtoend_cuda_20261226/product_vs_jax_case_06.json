@@ -1,0 +1,24 @@
+{
+  "rows": [
+    {
+      "name": "hea_circular_n6_l3_c64",
+      "seed": 11,
+      "parameters": 36,
+      "precision": "complex64",
+      "construction_seconds": 0.14461589977145195,
+      "first_metric_seconds": 4.07302569784224,
+      "capture_seconds": 0.01429380290210247,
+      "captured": true,
+      "steady_replay_seconds": 0.0003276681527495384,
+      "eager_steady_seconds": 0.0023167477920651436,
+      "break_even_calls": 9,
+      "cuda_peak_allocated_bytes": 8594432,
+      "jax_construction_seconds": 0.46436244435608387,
+      "jax_first_metric_seconds": 4.975372696295381,
+      "jax_steady_seconds": 0.0008393935859203339,
+      "jax_cuda_peak_allocated_bytes": 8522240,
+      "break_even_calls_vs_jax": 1
+    }
+  ],
+  "seed": 11
+}

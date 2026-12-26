@@ -1,0 +1,20 @@
+{
+  "rows": [
+    {
+      "name": "hva_shared_parity_n4_d2_c64",
+      "seed": 11,
+      "parameters": 12,
+      "precision": "complex64",
+      "construction_seconds": 0.14667605981230736,
+      "first_metric_seconds": 4.618348220363259,
+      "capture_seconds": 0.011934032663702965,
+      "captured": true,
+      "steady_replay_seconds": 0.00032318010926246643,
+      "eager_steady_seconds": 0.0013293661177158356,
+      "break_even_calls": 13,
+      "cuda_peak_allocated_bytes": 8535040,
+      "jax_fulljit_metric_seconds": null
+    }
+  ],
+  "seed": 11
+}

@@ -81,6 +81,7 @@ def test_completed_measurements_cannot_hide_failed_budgets(
             for route, seconds in (
                 ("default_module", 0.3),
                 ("jax_module", 0.2),
+                ("auto_module", 0.4),
                 ("jax_kernel_diagnostic", 0.1),
             )
         ]
@@ -92,8 +93,10 @@ def test_completed_measurements_cannot_hide_failed_budgets(
     report = json.loads((output / "summary.json").read_text())
     case = report["cases"][0]
     assert case["status"] == "completed"
-    assert len(case["measurements"]) == 15
+    assert len(case["measurements"]) == 20
     assert all(
-        not row["public_overhead_passed"] and not row["default_route_passed"]
+        not row["public_overhead_passed"]
+        and not row["default_route_passed"]
+        and not row["auto_route_passed"]
         for row in case["proposed_budgets"]
     )

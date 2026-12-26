@@ -7,6 +7,7 @@ import json
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from math import isfinite
 from typing import TYPE_CHECKING, Any
 
 import torch
@@ -60,6 +61,11 @@ class BuilderBindings:
             "flagquantum_builder_bindings", default=None
         )
 
+    def __deepcopy__(self, memo: dict[int, Any]) -> "BuilderBindings":
+        copied = type(self)()
+        memo[id(self)] = copied
+        return copied
+
     def bind(self, values: tuple[torch.Tensor, ...]) -> None:
         self._values.set(values)
 
@@ -111,11 +117,24 @@ class SlotParameterMapping(Mapping[str, Any]):
         }
 
 
+def _snapshot_tensor(value: torch.Tensor) -> torch.Tensor:
+    """Detach one tensor without tripping functorch's autograd restrictions."""
+
+    copied = value.detach().clone()
+    # Functorch transforms (for example torch.func.jvp) reject setting
+    # requires_grad on a tensor created inside the transform.  The snapshot is
+    # a value-independent diagnostic copy; keeping it detached there is
+    # preferable to refusing the transformed call.
+    if torch._C._are_functorch_transforms_active():
+        return copied
+    return copied.requires_grad_(value.requires_grad)
+
+
 def _snapshot_value(value: Any) -> Any:
     """Copy IR value containers and detach their PyTorch tensor leaves."""
 
     if isinstance(value, torch.Tensor):
-        return value.detach().clone().requires_grad_(value.requires_grad)
+        return _snapshot_tensor(value)
     if isinstance(value, ParameterExpression):
         return replace(value, args=tuple(_snapshot_value(item) for item in value.args))
     if isinstance(value, Mapping):
@@ -214,9 +233,7 @@ def deferred_ir_snapshot(
     slot_count: int,
 ) -> Callable[[], CircuitIR]:
     """Freeze consumed inputs now and materialize diagnostic IR only when read."""
-    frozen = tuple(
-        value.detach().clone().requires_grad_(value.requires_grad) for value in inputs
-    )
+    frozen = tuple(_snapshot_tensor(value) for value in inputs)
     grad_enabled = torch.is_grad_enabled()
     inference_enabled = torch.is_inference_mode_enabled()
 
@@ -285,14 +302,12 @@ def _validate_module_parameters(parameters: Any, *, allow_none: bool = True) -> 
                 raise TypeError("fq.Module parameter mapping keys must be strings")
             if not isinstance(tensor, torch.Tensor):
                 raise TypeError(
-                    "fq.Module parameter mapping values must be torch.Tensor "
-                    "instances"
+                    "fq.Module parameter mapping values must be torch.Tensor instances"
                 )
         return
     if not isinstance(parameters, torch.Tensor):
         raise TypeError(
-            "fq.Module parameters must be a torch.Tensor, a mapping of tensors, "
-            "or None"
+            "fq.Module parameters must be a torch.Tensor, a mapping of tensors, or None"
         )
 
 
@@ -342,8 +357,6 @@ def _refuse_non_finite_bound_parameters(circuit: Circuit) -> None:
     per simulator.
     """
 
-    from math import isfinite
-
     for instruction in circuit._instructions:
         for parameter, value in instruction.params.items():
             if isinstance(value, torch.Tensor) and value.is_floating_point():
@@ -358,6 +371,29 @@ def _refuse_non_finite_bound_parameters(circuit: Circuit) -> None:
             from flagquantum.core.ir.circuit import _normalize_angle
 
             _normalize_angle(value, opcode=instruction.name, parameter=parameter)
+
+
+def _refuse_non_finite_dynamic_values(
+    values: tuple[torch.Tensor, ...], circuit: Circuit
+) -> None:
+    """Check the values just computed by the reusable builder program.
+
+    This is the hot path after the full circuit has been checked once for a
+    compilation generation.  It asks the same finite question without walking
+    every ``SlotParameterMapping`` again.  An unexpected non-tensor or
+    non-floating value falls back to the full boundary so the canonical
+    ``_normalize_angle`` error contract remains the only error source.
+    """
+
+    for value in values:
+        if isinstance(value, torch.Tensor) and value.is_floating_point():
+            if value.numel() == 1:
+                if isfinite(value.item()):
+                    continue
+            elif bool(value.isfinite().all()):
+                continue
+        _refuse_non_finite_bound_parameters(circuit)
+        return
 
 
 def _remember_local_ir(
@@ -383,7 +419,9 @@ def _remember_local_ir(
                 safe,
                 budget,
             )
-        tensors, _, _ = _builder_tensor_inputs(parameters, inputs)
+        tensors = getattr(owner, "_last_builder_tensor_inputs", None)
+        if tensors is None:
+            tensors, _, _ = _builder_tensor_inputs(parameters, inputs)
         if safe and sum(t.numel() * t.element_size() for t in tensors) <= budget:
             owner._checkpoint_source = owner._captured_builder
             owner._last_ir_snapshot = None
@@ -459,7 +497,12 @@ def _bind_current_builder(
     """Bind and validate current values after the caller authenticated reuse."""
     assert owner._builder_program is not None
     assert owner._builder_bound_circuit is not None
-    dynamic_values = owner._builder_program(*tensor_inputs)
+    program = owner._builder_program
+    dynamic_values = (
+        program.forward(*tensor_inputs)
+        if isinstance(program, torch.fx.GraphModule)
+        else program(*tensor_inputs)
+    )
     if isinstance(dynamic_values, torch.Tensor):
         dynamic_values = (dynamic_values,)
     else:
@@ -467,9 +510,16 @@ def _bind_current_builder(
     if len(dynamic_values) != len(owner._builder_slots):
         raise ExecutionError("compiled builder parameter slot count changed")
     owner._builder_bindings.bind(dynamic_values)
+    owner._last_builder_tensor_inputs = tensor_inputs
     if not owner.policy.correctness_debug:
         # Debug owns its documented NonFiniteTrainingError after execution.
-        _refuse_non_finite_bound_parameters(owner._builder_bound_circuit)
+        if owner._builder_validation_generation != owner._builder_compile_count:
+            _refuse_non_finite_bound_parameters(owner._builder_bound_circuit)
+            owner._builder_validation_generation = owner._builder_compile_count
+        else:
+            _refuse_non_finite_dynamic_values(
+                dynamic_values, owner._builder_bound_circuit
+            )
     owner._builder_bound_circuit._invalidate_execution_cache(instructions_changed=False)
     return owner._builder_bound_circuit
 

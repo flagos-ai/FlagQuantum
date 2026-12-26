@@ -1,0 +1,20 @@
+{
+  "rows": [
+    {
+      "name": "hva_bond_resolved_phase_n4_d2_c64",
+      "seed": 11,
+      "parameters": 26,
+      "precision": "complex64",
+      "construction_seconds": 0.14747643657028675,
+      "first_metric_seconds": 5.672402082011104,
+      "capture_seconds": 0.02164379693567753,
+      "captured": true,
+      "steady_replay_seconds": 0.0003452012315392494,
+      "eager_steady_seconds": 0.001667066477239132,
+      "break_even_calls": 18,
+      "cuda_peak_allocated_bytes": 8551424,
+      "jax_fulljit_metric_seconds": null
+    }
+  ],
+  "seed": 11
+}

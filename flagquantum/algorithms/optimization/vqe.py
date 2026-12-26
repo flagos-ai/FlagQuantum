@@ -12,6 +12,7 @@ from typing import get_type_hints as _class_type_hints
 import torch
 
 from flagquantum.algorithms.optimization import (
+    QNG,
     HybridOptimizationResult,
     OptimizationStage,
     optimize_hybrid,
@@ -324,6 +325,7 @@ def run_hybrid_vqe(
     hamiltonian: Hamiltonian,
     *,
     stages: Sequence[OptimizationStage],
+    qng_plan: QNG | None = None,
 ) -> HybridOptimizationResult:
     """Run a staged VQE schedule using classical and quantum-aware methods.
 
@@ -331,6 +333,8 @@ def run_hybrid_vqe(
     directly for models with both classical and quantum parameter groups.
     QNG evaluates the exact local statevector metric and is therefore intended
     for small-system convergence work, not distributed scalability claims.
+    A prepared ``qng_plan`` can be supplied to use the productized QNG metric
+    (and optional CUDA graph) for QNG stages.
     """
 
     initial = torch.as_tensor(initial_parameters)
@@ -348,6 +352,7 @@ def run_hybrid_vqe(
         {"quantum": initial},
         stages,
         state_function=state_function,
+        qng_plan=qng_plan,
     )
 
 

@@ -1,0 +1,140 @@
+{
+  "rows": [
+    {
+      "name": "hva_bond_resolved_phase_n4_d2_c64",
+      "seeds": 3,
+      "triton_metric_ms": 0.44889654964208603,
+      "jax_metric_ms": 1.777132973074913,
+      "metric_ratio_triton_over_jax": 0.2525959263843805,
+      "triton_first_s": 5.988413568586111,
+      "jax_first_s": 4.509862056002021,
+      "triton_total_s": 6.621126284822822,
+      "jax_total_s": 5.518172916024923,
+      "triton_total_over_jax": 1.199876550732017
+    },
+    {
+      "name": "hva_shared_parity_n4_d2_c64",
+      "seeds": 3,
+      "triton_metric_ms": 0.48677995800971985,
+      "jax_metric_ms": 1.3291584327816963,
+      "metric_ratio_triton_over_jax": 0.3662317042152563,
+      "triton_first_s": 4.8834798987954855,
+      "jax_first_s": 2.4301360081881285,
+      "triton_total_s": 5.355143355205655,
+      "jax_total_s": 3.270283866673708,
+      "triton_total_over_jax": 1.6375163666304335
+    },
+    {
+      "name": "hea_linear_n4_l2_c64",
+      "seeds": 3,
+      "triton_metric_ms": 0.35929959267377853,
+      "jax_metric_ms": 1.211090013384819,
+      "metric_ratio_triton_over_jax": 0.2966745565588381,
+      "triton_first_s": 3.147897893562913,
+      "jax_first_s": 4.097862333059311,
+      "triton_total_s": 3.7266873978078365,
+      "jax_total_s": 5.058701490983367,
+      "triton_total_over_jax": 0.7366885364653927
+    },
+    {
+      "name": "qaoa_ring_n4_p2_c64",
+      "seeds": 2,
+      "triton_metric_ms": 0.41562365368008614,
+      "jax_metric_ms": 1.6227541491389275,
+      "metric_ratio_triton_over_jax": 0.2561223792899412,
+      "triton_first_s": 5.280636361800134,
+      "jax_first_s": 3.7520605716854334,
+      "triton_total_s": 5.692653611302376,
+      "jax_total_s": 4.55231221485883,
+      "triton_total_over_jax": 1.2504971853032072
+    },
+    {
+      "name": "uccsd_h2_n4_e2_c64",
+      "seeds": 3,
+      "triton_metric_ms": 0.4695449024438858,
+      "jax_metric_ms": 1.3760263100266457,
+      "metric_ratio_triton_over_jax": 0.3412325033485686,
+      "triton_first_s": 4.210712416097522,
+      "jax_first_s": 7.291238069534302,
+      "triton_total_s": 4.94995510019362,
+      "jax_total_s": 8.415096947923303,
+      "triton_total_over_jax": 0.588223181601631
+    },
+    {
+      "name": "random_n4_l3_c64",
+      "seeds": 3,
+      "triton_metric_ms": 0.40465686470270157,
+      "jax_metric_ms": 1.7435681074857712,
+      "metric_ratio_triton_over_jax": 0.232085493514915,
+      "triton_first_s": 3.680127579718828,
+      "jax_first_s": 4.391320077702403,
+      "triton_total_s": 4.2927499655634165,
+      "jax_total_s": 5.397745592519641,
+      "triton_total_over_jax": 0.795285715486932
+    },
+    {
+      "name": "hea_circular_n6_l3_c64",
+      "seeds": 3,
+      "triton_metric_ms": 0.4916982725262642,
+      "jax_metric_ms": 2.144402824342251,
+      "metric_ratio_triton_over_jax": 0.22929380009424397,
+      "triton_first_s": 4.213330015540123,
+      "jax_first_s": 6.681024365127087,
+      "triton_total_s": 5.114173024892807,
+      "jax_total_s": 7.940321955829859,
+      "triton_total_over_jax": 0.6440762796951744
+    },
+    {
+      "name": "hea_linear_n6_l4_c64",
+      "seeds": 3,
+      "triton_metric_ms": 0.446476973593235,
+      "jax_metric_ms": 2.4225953966379166,
+      "metric_ratio_triton_over_jax": 0.18429696275855917,
+      "triton_first_s": 4.107011575251818,
+      "jax_first_s": 5.832906793802977,
+      "triton_total_s": 5.0476160403341055,
+      "jax_total_s": 7.109353195875883,
+      "triton_total_over_jax": 0.7099965216613818
+    },
+    {
+      "name": "hea_linear_n8_l2_c64",
+      "seeds": 3,
+      "triton_metric_ms": 0.42142532765865326,
+      "jax_metric_ms": 2.4467715993523598,
+      "metric_ratio_triton_over_jax": 0.17223729741272176,
+      "triton_first_s": 4.539336187765002,
+      "jax_first_s": 5.244827289134264,
+      "triton_total_s": 5.556465981528163,
+      "jax_total_s": 6.690400294959545,
+      "triton_total_over_jax": 0.8305132333732449
+    },
+    {
+      "name": "hva_bond_resolved_phase_n4_d2_c128",
+      "seeds": 3,
+      "triton_metric_ms": 0.8493419736623764,
+      "jax_metric_ms": 1.606064848601818,
+      "metric_ratio_triton_over_jax": 0.5288341715477944,
+      "triton_first_s": 2.728680284693837,
+      "jax_first_s": 3.8928029257804155,
+      "triton_total_s": 3.3321357294917107,
+      "jax_total_s": 4.917847344651818,
+      "triton_total_over_jax": 0.677559813465016
+    },
+    {
+      "name": "hea_linear_n4_l2_c128",
+      "seeds": 3,
+      "triton_metric_ms": 0.5398187786340714,
+      "jax_metric_ms": 1.366528682410717,
+      "metric_ratio_triton_over_jax": 0.39502923398707424,
+      "triton_first_s": 2.736829161643982,
+      "jax_first_s": 2.9766256473958492,
+      "triton_total_s": 2.9807636979967356,
+      "jax_total_s": 3.6236395090818405,
+      "triton_total_over_jax": 0.8225883646886284
+    }
+  ],
+  "failed": [
+    "qaoa_ring_n4_p2_c64-triton_batched-47",
+    "qaoa_ring_n4_p2_c64-jax_jacfwd-47"
+  ]
+}
