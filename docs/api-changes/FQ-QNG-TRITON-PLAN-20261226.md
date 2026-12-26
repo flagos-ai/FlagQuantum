@@ -61,9 +61,9 @@ result = plan.direction(parameters, gradient)
 
 `flagquantum/algorithms/optimization/qng_triton.py` contains the plan and
 automatic gate-plan derivation. The fused Triton kernels are in
-`flagquantum/algorithms/optimization/_qng_triton_kernels.py` (complex64
-parameter/static fused kernels; complex128 uses the stable batched-matrix path
-inside this first productization). The benchmark harness
+`flagquantum/simulation/kernels/triton/statevector/_qng_forward_tangent.py`
+(complex64 parameter/static fused kernels; complex128 uses the stable
+batched-matrix path inside this first productization). The benchmark harness
 `benchmarks/qng_batched_triton.py` remains the reference measurement driver.
 
 ## Evidence

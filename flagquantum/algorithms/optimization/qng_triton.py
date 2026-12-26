@@ -293,11 +293,15 @@ class QNG:
     def _forward_tangent(
         self, parameters: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
+        from flagquantum.simulation.kernels.triton.statevector._qng_forward_tangent import (
+            fused_1q,
+            fused_2q,
+            static_1q,
+            static_2q,
+        )
         from flagquantum.simulation.kernels.triton.statevector.batched_matrix import (
             apply as batched_apply,
         )
-
-        from ._qng_triton_kernels import fused_1q, fused_2q, static_1q, static_2q
 
         parameters = parameters.detach()
         dtype = self.dtype

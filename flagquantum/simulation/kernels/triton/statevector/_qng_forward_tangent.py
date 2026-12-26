@@ -6,9 +6,7 @@ import torch
 import triton
 import triton.language as tl
 
-from flagquantum.simulation.kernels.triton.statevector._indexing import (
-    _insert_zero_bit,
-)
+from ._indexing import _insert_zero_bit
 
 
 @triton.jit  # type: ignore[untyped-decorator]
