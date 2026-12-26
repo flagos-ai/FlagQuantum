@@ -558,6 +558,34 @@ def cuda_current_stream_handle(device: torch.device) -> int:
     return cuda_stream_handle(cuda_current_stream(device))
 
 
+def cuda_replay_stream_state(device: torch.device) -> tuple[int, bool, int]:
+    """Return one consistent device/capture/handle snapshot for graph replay."""
+    current = cuda_current_device()
+    index = device.index if device.index is not None else current
+    if current != index:
+        # The caller has already rejected a mismatched device. Avoid querying
+        # capture state or a stream handle that it will not consume.
+        return current, False, 0
+    raw_capturing = getattr(torch._C, "_cuda_isCurrentStreamCapturing", None)
+    capturing = False
+    if raw_capturing is not None:
+        try:
+            capturing = bool(raw_capturing())
+        except (AttributeError, RuntimeError, TypeError):
+            capturing = bool(torch.cuda.is_current_stream_capturing())
+    else:
+        capturing = bool(torch.cuda.is_current_stream_capturing())
+    if capturing:
+        return current, True, 0
+    raw_handle = getattr(torch._C, "_cuda_getCurrentRawStream", None)
+    if raw_handle is not None:
+        try:
+            return current, False, int(raw_handle(index))
+        except (AttributeError, RuntimeError, TypeError):
+            pass
+    return current, False, cuda_stream_handle(cuda_current_stream(device))
+
+
 _cuda_stream_write_failed = False
 
 
@@ -647,10 +675,7 @@ class CUDAGraphReplay:
     )
 
     def replay(
-        self,
-        *,
-        upload: tuple[torch.Tensor, torch.Tensor] | None = None,
-        contiguous: bool = False,
+        self, *, upload: tuple[torch.Tensor, torch.Tensor] | None = None
     ) -> torch.Tensor:
         """Serialize input writes, launch and clone without exposing graph storage."""
         caller = torch.cuda.current_stream(self.output.device)
@@ -670,7 +695,7 @@ class CUDAGraphReplay:
                 if upload[1].is_cuda:
                     upload[1].record_stream(caller)
                 try:
-                    return self._launch(upload, contiguous)
+                    return self._launch(upload)
                 finally:
                     # Order reuse of the capture pool and any later private
                     # launch after the clone, including on an exceptional exit.
@@ -684,27 +709,21 @@ class CUDAGraphReplay:
             if torch.cuda.current_device() == self.output.device.index:
                 torch.cuda.set_stream(self.stream)
                 try:
-                    result = self._launch(upload, contiguous)
+                    result = self._launch(upload)
                 finally:
                     torch.cuda.set_stream(caller)
             else:
                 with torch.cuda.stream(self.stream):
-                    result = self._launch(upload, contiguous)
+                    result = self._launch(upload)
             caller.wait_stream(self.stream)
             result.record_stream(caller)
             return result
 
-    def _launch(
-        self,
-        upload: tuple[torch.Tensor, torch.Tensor] | None,
-        contiguous: bool = False,
-    ) -> torch.Tensor:
+    def _launch(self, upload: tuple[torch.Tensor, torch.Tensor] | None) -> torch.Tensor:
         if upload is not None:
             destination, source = upload
             destination.copy_(source, non_blocking=True)
         self.graph.replay()
-        if contiguous:
-            return self.output.clone(memory_format=torch.contiguous_format)
         return self.output.clone()
 
 

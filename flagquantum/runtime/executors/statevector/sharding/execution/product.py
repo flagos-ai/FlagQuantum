@@ -28,6 +28,9 @@ if TYPE_CHECKING:
     from ...forward_sweep import _ShardedForwardSweep
 
 
+_PRODUCT_DECISIONS: dict[tuple[str, str], KernelDecision] = {}
+
+
 def configure(
     self: _ShardedForwardSweep, full_requested: bool, require_product_graph: bool
 ) -> tuple[tuple[object, ...] | None, bool, tuple[object, ...] | None]:
@@ -218,6 +221,7 @@ def allocate(self: _ShardedForwardSweep) -> None:
         ),
         compact_global_indices=True,
     )
+    product_graph.bind_cut_replay(self)
 
 
 def _saved_replay(
@@ -359,8 +363,10 @@ def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
     return launches, scratch
 
 
-def run(self: _ShardedForwardSweep) -> None:
-    launches, self.peak_scratch = _execute(self)
+def finish_run(
+    self: _ShardedForwardSweep, launches: int, scratch: int
+) -> None:
+    self.peak_scratch = scratch
     reason = "exact_real_cx_expansion"
     if self.product_plan and self.layers.factor_graph is not None:
         reason = (
@@ -379,9 +385,19 @@ def run(self: _ShardedForwardSweep) -> None:
         reason = reason.replace("real_cx", "window_cx")
     if self.complex_cut:
         reason = reason.replace("real_cx", "complex_parity")
-    self.kernel_dispatch_evidence.record(
-        KernelDecision(
-            "auto_cut" if self.product_plan else "chain_cut", "triton", reason
-        ),
-        count=launches,
-    )
+    feature = "auto_cut" if self.product_plan else "chain_cut"
+    key = (feature, reason)
+    decision = _PRODUCT_DECISIONS.get(key)
+    if decision is None:
+        decision = KernelDecision(feature, "triton", reason)
+        _PRODUCT_DECISIONS[key] = decision
+    evidence = self.kernel_dispatch_evidence
+    if evidence.decisions:
+        evidence.record(decision, count=launches)
+    else:
+        evidence.decisions[decision] = int(launches)
+
+
+def run(self: _ShardedForwardSweep) -> None:
+    launches, scratch = _execute(self)
+    finish_run(self, launches, scratch)

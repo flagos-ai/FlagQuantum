@@ -16,13 +16,15 @@ from ..planning.policy import is_matrix_gate
 if TYPE_CHECKING:
     import torch
 
-    from flagquantum.compute.local.pytorch import CUDAEvent, CUDAGraphReplay, CUDAStream
+    from flagquantum.compute.local.pytorch import CUDAGraphReplay
     from flagquantum.core.ir.circuit import Instruction
 
     from ...forward_sweep import _ShardedForwardSweep
+    from ...sweep_result import _ResultTemplate
     from ..planning.partition import Partition
     from .auto_cut import ProductSnapshot, Runs
     from .product_policy import ProductPolicy
+    from .product_graph import _CutOrigin
     from .replay import Replay
 
 
@@ -55,9 +57,8 @@ class LayerCache:
     # Steady-state writer replay skips rediscovering the same captured plan on
     # every fresh sweep. The device capture query and stream fences still run.
     cut_fast_accounting: tuple[CUDAGraphReplay, torch.Tensor, int, int] | None = None
-    cut_origin: (
-        tuple[CUDAGraphReplay, torch.Tensor, int, CUDAStream, CUDAEvent] | None
-    ) = None
+    cut_origin: _CutOrigin | None = None
+    result_template: _ResultTemplate | None = None
     factor_graph: CUDAGraphReplay | None = None
     factor_output: torch.Tensor | None = None
     cut_writer_graph: CUDAGraphReplay | None = None
