@@ -380,6 +380,7 @@ class JAXQuantumKernel:
                     (parameters, inputs),
                     (tangent_parameters, tangent_inputs),
                 )
+
         else:
 
             def forward(parameters: Any, tangent_parameters: Any) -> tuple[Any, Any]:

@@ -78,12 +78,14 @@ class _MatrixProgram(torch.autograd.Function):
                 for p in ctx.saved_tensors
             )
             tangents = tuple(
-                jax.device_put(
-                    jax.dlpack.from_dlpack(t.detach().contiguous()),
-                    ctx.jax_device,
+                (
+                    jax.device_put(
+                        jax.dlpack.from_dlpack(t.detach().contiguous()),
+                        ctx.jax_device,
+                    )
+                    if t is not None
+                    else jnp.zeros_like(value)
                 )
-                if t is not None
-                else jnp.zeros_like(value)
                 for value, t in zip(values, parts_t, strict=True)
             )
             _, value_tangent = jax.jvp(ctx.evaluate, (values,), (tangents,))
