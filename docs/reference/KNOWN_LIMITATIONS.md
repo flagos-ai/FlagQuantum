@@ -1869,3 +1869,35 @@ routing, communication, measurement, classical feed-forward or calibrated error
 model. Failure budgets and success probabilities are unavailable. The existing
 logical-resource estimator and its limitations remain unchanged. Public API
 promotion is pending the separate proposal.
+
+## Statevector forward-mode derivatives
+
+Unreleased single-device statevector execution accepts first-order PyTorch
+forward AD from explicit `torch.autograd.forward_ad.make_dual` tensors and
+plain, non-nested `torch.func.jvp` calls. The checked combinations cover
+parameters, initial states, mixed tangents and batched gate matrices on CPU and
+CUDA with matching `complex64`/`float32` or `complex128`/`float64` precision.
+Reverse differentiation remains available when primal operands or tangent
+directions carry reverse-mode requirements. CPU tests cover both cases, and an
+A800 CUDA regression covers tangent directions that require a reverse graph.
+
+Native Triton kernels currently carry forward tangents only for CUDA
+`complex64` CX sequences of at least eight gates. CUDA single-qubit gate
+matrices, short CX sequences, CUDA `complex128`, and nested functional
+transforms such as `vmap(jvp(...))` use the functional PyTorch path. The native
+Triton single-qubit forward tangent remains available through an internal
+validation switch and is not the default. The unboxing uses PyTorch private
+functorch interfaces, with a fallback when an interface is unavailable, so
+compatibility must be checked when the supported PyTorch window changes.
+
+The distributed sharded statevector expectation executor accepts first-order
+forward AD through explicit dual tensors and `torch.func.jvp` for real
+parameter tangents and weighted `Z`/`ZZ` observables. It contracts the exact
+local adjoint factors with the incoming parameter tangents, including the
+owner-sharded reduction when configured. This is a correctness route that runs
+the reverse engine during the primal call; it is not a forward-only tangent
+sweep and establishes no performance claim. Local CPU tests cover two-rank Gloo
+at `complex128` with both default and owner-sharded reductions. CUDA distributed
+and multi-node forward AD remain unverified. Complex parameter tangents and
+distributed full-state tangents are unsupported. None of these paths
+establishes a performance lead over external statevector implementations.

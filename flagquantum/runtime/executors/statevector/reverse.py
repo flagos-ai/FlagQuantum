@@ -107,14 +107,30 @@ def _parameter_layout(
     occurrences: list[int] = []
     for instruction_index, instruction in enumerate(ir.instructions):
         for name, value in instruction.params.items():
-            if not isinstance(value, torch.Tensor) or not value.requires_grad:
+            if not isinstance(value, torch.Tensor):
                 continue
-            owner = value._base if value._base is not None else value
+            _, forward_tangent = torch.autograd.forward_ad.unpack_dual(  # type: ignore[no-untyped-call]
+                value
+            )
+            if not value.requires_grad and forward_tangent is None:
+                continue
+            identity_value = value
+            if forward_tangent is not None:
+                try:
+                    identity_value = torch._C._functorch.get_unwrapped(value)
+                except RuntimeError as error:
+                    if "No wrappers present" not in str(error):
+                        raise
+            owner = (
+                identity_value._base
+                if identity_value._base is not None
+                else identity_value
+            )
             identity = (
                 id(owner),
                 value.device,
                 value.dtype,
-                value.data_ptr(),
+                identity_value.data_ptr(),
                 tuple(value.shape),
                 tuple(value.stride()),
             )
@@ -127,7 +143,10 @@ def _parameter_layout(
             occurrences[parameter_index] += 1
             slots.append((instruction_index, str(name), parameter_index))
     if not parameters:
-        raise ValueError("sharded reverse mode requires at least one trainable tensor")
+        raise ValueError(
+            "sharded differentiation requires at least one trainable or "
+            "forward-dual tensor"
+        )
     return tuple(parameters), tuple(slots), tuple(occurrences)
 
 
@@ -360,9 +379,9 @@ class _ShardedAutogradContext(Protocol):
     device: torch.device
     process_group: Any | None
     evidence: BackwardExecutionEvidence
-    forward_shard_state: StatevectorShardState | None
-    forward_observable_weights: torch.Tensor | None
-    forward_inter_node_ket_checkpoints: tuple[tuple[int, int, torch.Tensor], ...]
+    forward_ad: bool
+    forward_cache: _ShardedForwardCache
+    forward_parameters: tuple[torch.Tensor, ...]
     owners: Sequence[int] | None
 
     @property
@@ -371,12 +390,21 @@ class _ShardedAutogradContext(Protocol):
     def save_for_backward(self, *tensors: torch.Tensor) -> None: ...
 
 
+@dataclass
+class _ShardedForwardCache:
+    """State retained between the modern custom-autograd forward and reverse rules."""
+
+    shard_state: StatevectorShardState | None = None
+    observable_weights: torch.Tensor | None = None
+    inter_node_ket_checkpoints: tuple[tuple[int, int, torch.Tensor], ...] = ()
+    parameter_gradients: tuple[torch.Tensor, ...] | None = None
+
+
 class _ShardedStatevectorExpectation(torch.autograd.Function):
     """Rematerializing custom-autograd boundary; no global state is saved."""
 
     @staticmethod
     def forward(
-        ctx: _ShardedAutogradContext,
         ir: CircuitIR,
         slots: tuple[tuple[int, str, int], ...],
         policy: StatevectorCheckpointPolicy,
@@ -385,22 +413,13 @@ class _ShardedStatevectorExpectation(torch.autograd.Function):
         process_group: Any | None,
         evidence: BackwardExecutionEvidence,
         owners: Sequence[int] | None,
+        forward_ad: bool,
+        forward_cache: _ShardedForwardCache,
         *parameters: torch.Tensor,
     ) -> torch.Tensor:
         from .reverse_adjoint import _local_expectation_z_hamiltonian_and_weights
 
-        ctx.slots = slots
-        ctx.policy = policy
-        ctx.observable_terms = observable_terms
-        ctx.device = device
-        ctx.process_group = process_group
-        ctx.evidence = evidence
-        ctx.owners = None if owners is None else tuple(int(item) for item in owners)
-        ctx.save_for_backward(*parameters)
         bound = _bind_parameters(ir, slots, parameters)
-        # Retain the parameter-free template; backward binds only saved tensors into
-        # a fresh IR and never depends on a cached tensor or autograd graph.
-        ctx.ir = ir
         dtype = (
             torch.complex128
             if any(parameter.dtype == torch.float64 for parameter in parameters)
@@ -416,10 +435,10 @@ class _ShardedStatevectorExpectation(torch.autograd.Function):
                 and policy.strategy == "reversible_adjoint"
             ),
         )
-        ctx.forward_shard_state = (
+        forward_cache.shard_state = (
             result.shard_state if policy.strategy == "reversible_adjoint" else None
         )
-        ctx.forward_inter_node_ket_checkpoints = (
+        forward_cache.inter_node_ket_checkpoints = (
             result.persistent_inter_node_ket_checkpoints
             if policy.strategy == "reversible_adjoint"
             else ()
@@ -437,7 +456,7 @@ class _ShardedStatevectorExpectation(torch.autograd.Function):
             n_wires=ir.n_wires,
             terms=physical_terms,
         )
-        ctx.forward_observable_weights = (
+        forward_cache.observable_weights = (
             observable_weights if policy.strategy == "reversible_adjoint" else None
         )
         if (
@@ -445,7 +464,139 @@ class _ShardedStatevectorExpectation(torch.autograd.Function):
             and dist.get_world_size(process_group) > 1
         ):
             dist.all_reduce(value, op=dist.ReduceOp.SUM, group=process_group)
+        if forward_ad:
+            from .reverse_adjoint import _explicit_sharded_adjoint
+
+            forward_cache.parameter_gradients = _explicit_sharded_adjoint(
+                ir,
+                slots,
+                parameters,
+                observable_terms=observable_terms,
+                device=device,
+                policy=policy,
+                process_group=process_group,
+                evidence=BackwardExecutionEvidence(
+                    reduction_counts=[0] * len(parameters),
+                    ownership=evidence.ownership,
+                ),
+                saved_final_state=forward_cache.shard_state,
+                saved_observable_weights=forward_cache.observable_weights,
+                saved_inter_node_ket_checkpoints=(
+                    forward_cache.inter_node_ket_checkpoints
+                ),
+                owners=owners,
+            )
         return value
+
+    @staticmethod
+    def setup_context(
+        ctx: _ShardedAutogradContext,
+        inputs: tuple[Any, ...],
+        output: torch.Tensor,
+    ) -> None:
+        (
+            ir,
+            slots,
+            policy,
+            observable_terms,
+            device,
+            process_group,
+            evidence,
+            owners,
+            forward_ad,
+            forward_cache,
+            *parameters,
+        ) = inputs
+        ctx.ir = ir
+        ctx.slots = slots
+        ctx.policy = policy
+        ctx.observable_terms = observable_terms
+        ctx.device = device
+        ctx.process_group = process_group
+        ctx.evidence = evidence
+        ctx.forward_ad = forward_ad
+        ctx.forward_cache = forward_cache
+        ctx.forward_parameters = tuple(parameters)
+        ctx.owners = None if owners is None else tuple(int(item) for item in owners)
+        ctx.save_for_backward(*parameters)
+
+    @staticmethod
+    def jvp(
+        ctx: _ShardedAutogradContext,
+        ir_tangent: None,
+        slots_tangent: None,
+        policy_tangent: None,
+        observable_terms_tangent: None,
+        device_tangent: None,
+        process_group_tangent: None,
+        evidence_tangent: None,
+        owners_tangent: None,
+        forward_ad_tangent: None,
+        forward_cache_tangent: None,
+        *parameter_tangents: torch.Tensor | None,
+    ) -> torch.Tensor:
+        """Apply one exact tangent to the weighted observable expectation.
+
+        The distributed reverse engine supplies the local gradient factors. Their
+        contraction with the incoming parameter tangents is the forward-mode JVP,
+        including the owner-sharded reduction used by training.
+        """
+
+        # The generated functorch wrapper returns no saved tensors to a custom
+        # JVP rule and wraps every incoming tensor. The reverse kernel that
+        # produced the local gradient factors already ran in the original
+        # forward call, before functorch attached those wrappers.
+        unwrap = torch._C._functorch.get_unwrapped
+
+        def plain(value: torch.Tensor) -> torch.Tensor:
+            try:
+                return unwrap(value)
+            except RuntimeError as error:
+                if "No wrappers present" in str(error):
+                    return value
+                raise
+
+        parameters = tuple(plain(parameter) for parameter in ctx.forward_parameters)
+        parameter_tangents = tuple(
+            None if tangent is None else plain(tangent)
+            for tangent in parameter_tangents
+        )
+        if len(parameter_tangents) != len(parameters):
+            raise RuntimeError(
+                "sharded statevector forward AD received an unexpected tangent "
+                f"count: {len(parameter_tangents)} for {len(parameters)} parameters"
+            )
+        gradients = ctx.forward_cache.parameter_gradients
+        if gradients is None:
+            raise RuntimeError(
+                "sharded statevector forward AD did not retain local gradients"
+            )
+        tangent = torch.zeros(
+            (),
+            dtype=parameters[0].dtype,
+            device=parameters[0].device,
+        )
+        for gradient, parameter_tangent in zip(
+            gradients, parameter_tangents, strict=True
+        ):
+            if parameter_tangent is None:
+                continue
+            if gradient.is_complex() or parameter_tangent.is_complex():
+                raise NotImplementedError(
+                    "sharded statevector forward AD currently requires real parameters"
+                )
+            tangent = tangent + torch.sum(gradient * parameter_tangent)
+        if (
+            ctx.owners is not None
+            and _collective_enabled(ctx.process_group)
+            and _collective_world_size(ctx.process_group) > 1
+        ):
+            # Owner-sharded reverse gradients place each parameter's factor on
+            # one rank only. Public JVP values exist on every rank, so complete
+            # the directional sum collectively just as the primal expectation
+            # was reduced by all_reduce above.
+            dist.all_reduce(tangent, op=dist.ReduceOp.SUM, group=ctx.process_group)
+        return tangent
 
     @staticmethod
     def backward(
@@ -504,16 +655,16 @@ class _ShardedStatevectorExpectation(torch.autograd.Function):
                     policy=ctx.policy,
                     process_group=ctx.process_group,
                     evidence=evidence,
-                    saved_final_state=ctx.forward_shard_state,
-                    saved_observable_weights=ctx.forward_observable_weights,
+                    saved_final_state=ctx.forward_cache.shard_state,
+                    saved_observable_weights=ctx.forward_cache.observable_weights,
                     saved_inter_node_ket_checkpoints=(
-                        ctx.forward_inter_node_ket_checkpoints
+                        ctx.forward_cache.inter_node_ket_checkpoints
                     ),
                     owners=ctx.owners,
                 )
-            ctx.forward_shard_state = None
-            ctx.forward_observable_weights = None
-            ctx.forward_inter_node_ket_checkpoints = ()
+            ctx.forward_cache.shard_state = None
+            ctx.forward_cache.observable_weights = None
+            ctx.forward_cache.inter_node_ket_checkpoints = ()
             world_size = _collective_world_size(ctx.process_group)
             if world_size > 1:
                 rank = _collective_rank(ctx.process_group)
@@ -558,9 +709,21 @@ class _ShardedStatevectorExpectation(torch.autograd.Function):
                 item.reduction = "failed"
                 item.distribution = "failed"
             raise
-        # One gradient slot per forward argument: the seven non-tensor
+        # One gradient slot per forward argument: the ten non-tensor
         # arguments passed before the parameters, then the parameters.
-        return (None, None, None, None, None, None, None, None, *scaled)
+        return (
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            *scaled,
+        )
 
 
 def execute_torch_distributed_statevector_reverse(
@@ -632,7 +795,19 @@ def execute_torch_distributed_statevector_reverse(
             execution_ir, world_size=world_size
         )
     parameters, slots, occurrences = _parameter_layout(execution_ir)
-    execution_template = prepare_adjoint_ir_template(execution_ir, slots)
+    has_forward_dual = any(
+        torch.autograd.forward_ad.unpack_dual(parameter)[1] is not None  # type: ignore[no-untyped-call]
+        for parameter in parameters
+    )
+    # Detached snapshots cannot be built inside a functorch transform because
+    # cloning a dual invokes requires_grad_. The custom Function replaces every
+    # slot parameter before execution, so the original IR is already a safe
+    # forward-AD template.
+    execution_template = (
+        execution_ir
+        if has_forward_dual
+        else prepare_adjoint_ir_template(execution_ir, slots)
+    )
     if device is None:
         device = (
             resolve_platform_device("cuda")
@@ -696,6 +871,7 @@ def execute_torch_distributed_statevector_reverse(
     evidence = BackwardExecutionEvidence(
         reduction_counts=[0] * len(parameters), ownership=ownership
     )
+    forward_cache = _ShardedForwardCache()
     apply: Callable[..., object] = _ShardedStatevectorExpectation.apply
     value = apply(
         execution_template,
@@ -712,6 +888,8 @@ def execute_torch_distributed_statevector_reverse(
         process_group,
         evidence,
         owners,
+        has_forward_dual,
+        forward_cache,
         *parameters,
     )
     if not isinstance(value, torch.Tensor):

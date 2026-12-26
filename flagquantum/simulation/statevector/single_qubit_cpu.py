@@ -14,6 +14,11 @@ def _preallocated_output_enabled() -> bool:
     return value not in {"0", "false", "off", "no"}
 
 
+def _has_forward_ad_tangent(tensor: torch.Tensor) -> bool:
+    """Preallocated ``out=`` kernels cannot carry a PyTorch forward tangent."""
+    return torch.autograd.forward_ad.unpack_dual(tensor).tangent is not None  # type: ignore[no-untyped-call]
+
+
 def apply_single_qubit_matrix_cpu(
     state: torch.Tensor,
     matrix: torch.Tensor,
@@ -39,8 +44,10 @@ def apply_single_qubit_matrix_cpu(
     if matrix.shape != (bsz, 2, 2):
         raise ValueError("single-qubit matrix must have shape [2, 2] or [batch, 2, 2]")
     coefficient_shape = (bsz, 1, 1)
-    if _preallocated_output_enabled() and not (
-        state.requires_grad or matrix.requires_grad
+    if (
+        _preallocated_output_enabled()
+        and not (state.requires_grad or matrix.requires_grad)
+        and not (_has_forward_ad_tangent(state) or _has_forward_ad_tangent(matrix))
     ):
         result = (
             torch.empty_like(state)

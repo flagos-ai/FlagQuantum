@@ -26,7 +26,7 @@ concurrency:
 jobs:
   plan:
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu-entry' || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    timeout-minutes: 15
     env: &ci_entry_git
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: http.version
@@ -39,20 +39,57 @@ jobs:
       full: ${{ steps.select.outputs.full }}
       focused-matrix: ${{ steps.select.outputs.focused-matrix }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-          # Self-hosted runners can retain a stale sparse-checkout lock across jobs.
-          path: fq-ci-plan-${{ github.run_id }}-${{ github.run_attempt }}
-          sparse-checkout: |
-            .github/workflows
-            contracts
-            tests
-            tools/ci
+      # The entry pool must restore source without downloading runner actions.
+      - name: Restore verified source through the GitHub API
+        id: archive-source
+        timeout-minutes: 14
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib
+          import json
+          import os
+          import runpy
+          from pathlib import Path
+          from urllib.request import Request, urlopen
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["GITHUB_SHA"]
+          owner, name = repo.split("/", 1)
+          query = """query($owner:String!,$name:String!,$expression:String!){
+            repository(owner:$owner,name:$name){object(expression:$expression){
+              ... on Blob{oid byteSize isBinary isTruncated text}
+            }}
+          }"""
+          request = Request(
+              os.environ["GITHUB_GRAPHQL_URL"],
+              data=json.dumps({"query": query, "variables": {
+                  "owner": owner, "name": name,
+                  "expression": f"{sha}:tools/ci/ci_source_archive.py",
+              }}).encode(),
+              headers={
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                  "Content-Type": "application/json",
+              },
+          )
+          with urlopen(request, timeout=30) as response:
+              result = json.load(response)
+          if result.get("errors"):
+              raise ValueError("GitHub rejected the source helper query")
+          metadata = result["data"]["repository"]["object"]
+          if metadata["isBinary"] or metadata["isTruncated"]:
+              raise ValueError("The source helper text is incomplete")
+          code = metadata["text"].encode()
+          digest = hashlib.sha1(b"blob " + str(len(code)).encode() + b"\0" + code)
+          if len(code) != metadata["byteSize"] or digest.hexdigest() != metadata["oid"]:
+              raise ValueError("The source helper does not match its Git blob SHA")
+          helper = Path(os.environ["RUNNER_TEMP"]) / "ci_source_archive.py"
+          helper.write_bytes(code)
+          runpy.run_path(str(helper), run_name="__main__")
+          PYTHON
       - name: Select checks from the complete base-to-head change list
         id: select
-        working-directory: fq-ci-plan-${{ github.run_id }}-${{ github.run_attempt }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tools/ci/pr_ci_plan.py
