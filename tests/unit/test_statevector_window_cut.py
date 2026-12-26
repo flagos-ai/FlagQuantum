@@ -1,5 +1,11 @@
 """Verify noncontiguous factors, path limits and rank-local output order."""
 
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType
+from unittest.mock import MagicMock
+
 import pytest
 import torch
 
@@ -10,6 +16,87 @@ from flagquantum.runtime.executors.statevector.sharding.execution.auto_cut impor
 )
 
 pytestmark = pytest.mark.unit
+
+
+class _TraceValue:
+    def __getattr__(self, _name):
+        return self
+
+    def __call__(self, *_args, **_kwargs):
+        return self
+
+    def _same(self, *_args):
+        return self
+
+    def __getitem__(self, _key):
+        return self
+
+    __add__ = __radd__ = __sub__ = __rsub__ = _same
+    __mul__ = __rmul__ = __floordiv__ = __rfloordiv__ = _same
+    __mod__ = __rmod__ = __lt__ = __ge__ = _same
+
+
+def _trace_window_sum(monkeypatch, fp64):
+    path = (
+        Path(__file__).parents[2]
+        / "flagquantum/simulation/kernels/triton/statevector/sharding/chain_cut.py"
+    )
+    output = _TraceValue()
+    tl = ModuleType("triton.language")
+    tl.__dict__.update(
+        tensor=object,
+        constexpr=object,
+        float32="float32",
+        float64="float64",
+        int64="int64",
+        uint32="uint32",
+        uint64="uint64",
+        program_id=lambda _axis: 0,
+        arange=lambda *_args: _TraceValue(),
+        cdiv=lambda value, divisor: (value + divisor - 1) // divisor,
+        static_range=range,
+        full=MagicMock(return_value=output),
+        zeros=MagicMock(return_value=output),
+        load=MagicMock(return_value=output),
+        store=MagicMock(),
+        fma=MagicMock(return_value=output),
+        dot=MagicMock(return_value=output),
+    )
+    triton = ModuleType("triton")
+    triton.jit = lambda fn=None, **_kwargs: fn or (lambda wrapped: wrapped)
+    triton.language = tl
+    monkeypatch.setitem(sys.modules, "triton", triton)
+    monkeypatch.setitem(sys.modules, "triton.language", tl)
+    spec = importlib.util.spec_from_file_location("_statevector_chain_cut_trace", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module._window_sum(
+        0,
+        0,
+        0,
+        m=128,
+        n=256,
+        tail=4,
+        paths=8,
+        indirect=False,
+        fp64=fp64,
+    )
+    return tl
+
+
+def test_window_sum_uses_compensated_fp32_dot_and_fp64_fma(monkeypatch):
+    tl = _trace_window_sum(monkeypatch, fp64=False)
+    tl.full.assert_called_once_with((64, 64), 0.0, "float32")
+    tl.dot.assert_called_once()
+    assert tl.dot.call_args.kwargs == {"input_precision": "tf32x3"}
+    tl.fma.assert_not_called()
+
+    tl = _trace_window_sum(monkeypatch, fp64=True)
+    tl.zeros.assert_called_once_with((64, 64), "float64")
+    assert tl.fma.call_count == 32
+    tl.dot.assert_not_called()
+    assert tl.store.call_count == 2
 
 
 def ladder(n, depth=4):
