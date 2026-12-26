@@ -362,11 +362,18 @@ def test_three_m_complex128_tile_follows_vendor_three_product_regime() -> None:
         4,
         3,
     )
+    assert _three_m_complex128_tile(128, 1024, 1024, torch.complex128) == (
+        64,
+        16,
+        16,
+        4,
+        3,
+    )
 
     assert _three_m_complex128_tile(512, 512, 512, torch.complex128) is None
     assert _three_m_complex128_tile(1024, 1024, 767, torch.complex128) is None
     assert _three_m_complex128_tile(1024, 1024, 776, torch.complex128) is None
-    assert _three_m_complex128_tile(128, 1024, 1024, torch.complex128) is None
+    assert _three_m_complex128_tile(120, 1024, 1024, torch.complex128) is None
     assert _three_m_complex128_tile(1024, 128, 1024, torch.complex128) is None
     assert _three_m_complex128_tile(513, 512, 1024, torch.complex128) is None
     assert _three_m_complex128_tile(1024, 545, 1024, torch.complex128) is None
