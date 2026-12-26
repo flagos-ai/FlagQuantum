@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import json
 from pathlib import Path
 
@@ -89,6 +90,11 @@ def test_baseline_covers_current_stable_export_manifest() -> None:
     )
     if experiment["implementation_authorized"] is True:
         authorized_additions.update(experiment["root_additions"])
+    distributed_scope = json.loads(
+        (ROOT / "contracts/distributed-scope-v1-candidate.json").read_text()
+    )
+    if distributed_scope["implementation_authorized"] is True:
+        authorized_additions.update(distributed_scope["root_additions"])
 
     assert (
         set(manifest["stable_exports"])
@@ -170,3 +176,44 @@ def test_sampled_source_signature_is_protected(monkeypatch: pytest.MonkeyPatch) 
     ) == [
         "native Ising sampled source must expose measure_pair(self) -> IsingBraidProgram"
     ]
+
+
+def test_distributed_scope_root_and_runtime_identity_match_contract() -> None:
+    import flagquantum as fq
+    from flagquantum.runtime import distributed as runtime_distributed
+
+    contract = json.loads(
+        (ROOT / "contracts/distributed-scope-v1-candidate.json").read_text()
+    )
+
+    assert fq.distributed is runtime_distributed.distributed
+    assert fq.distributed.__module__ == "flagquantum.runtime.distributed.context"
+    assert (
+        str(inspect.signature(fq.distributed, eval_str=False))
+        == contract["signatures"]["distributed"]
+    )
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("root_additions", ["distributed", "extra"]),
+        ("root_removals", ["compile"]),
+        ("release_authorized", True),
+        ("authorization_record", "docs/api-changes/missing.md"),
+        ("invariants", {"root_runtime_identity": False}),
+    ],
+)
+def test_distributed_scope_contract_rejects_unreviewed_changes(
+    field: str, value: object
+) -> None:
+    contract = json.loads(
+        (ROOT / "contracts/distributed-scope-v1-candidate.json").read_text()
+    )
+    contract[field] = value
+
+    errors = public_api_snapshot._validate_authorized_distributed_scope(
+        contract, ["distributed"]
+    )
+
+    assert errors

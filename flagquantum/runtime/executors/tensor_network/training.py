@@ -27,6 +27,11 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import (
+    _collective_backend,
+    _collective_enabled,
+    _resolve_process_group,
+)
 from flagquantum.simulation.tensor_network.observables import (
     build_tensor_network_expectation,
 )
@@ -94,6 +99,7 @@ class ShardedTensorNetworkTrainingResult:
         return self.losses[-1]
 
     def summary(self) -> dict[str, Any]:
+        process_group = _resolve_process_group()
         return {
             "state_mode": "distributed_tensor_network_training",
             "objective": self.objective,
@@ -115,8 +121,8 @@ class ShardedTensorNetworkTrainingResult:
             },
             "distribution_semantics": "sharded_across_ranks",
             "claim_evidence_type": _claim_evidence_type(
-                backend=str(dist.get_backend()),
-                initialized=dist.is_initialized(),
+                backend=_collective_backend(process_group),
+                initialized=_collective_enabled(process_group),
             ),
             "forward_distribution_semantics": "sharded_across_ranks",
             "backward_distribution_semantics": "sharded_across_ranks",
@@ -377,6 +383,7 @@ def train_distributed_tensor_network(
             "distributed tensor-network training requires a process group; the "
             "caller owns initialization so a failure reaches the launcher"
         )
+    process_group = _resolve_process_group(process_group)
     step_count = int(steps)
     if step_count < 1:
         raise ValueError("steps must be positive")

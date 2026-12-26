@@ -18,6 +18,11 @@ from flagquantum.compute.local import resolve_platform_device
 
 from ....simulation.tensor_network.stages import einsum_pair_by_labels
 from ...distributed.flagos_runtime import current_flagos_device
+from ...distributed.scope_state import (
+    _collective_backend,
+    _group_global_rank,
+    _resolve_process_group,
+)
 from .distributed_dag import (
     DistributedTNContractionDAG,
     DistributedTNContractionRecord,
@@ -159,6 +164,7 @@ def execute_sharded_tn_contraction_dag(
         raise ValueError("distributed TN max_output_bytes must be positive")
     if not dist.is_initialized():
         raise RuntimeError("sharded TN DAG execution requires torch.distributed")
+    process_group = _resolve_process_group(process_group)
     actual_rank = int(dist.get_rank(group=process_group)) if rank is None else int(rank)
     actual_world_size = int(dist.get_world_size(group=process_group))
     if actual_world_size != dag.world_size:
@@ -431,6 +437,7 @@ def execute_sharded_tn_dag_operation(
 ) -> DistributedTNShardedPairResult:
     """Execute one DAG operation from already-localized input values."""
 
+    process_group = _resolve_process_group(process_group)
     actual_rank = (
         int(dist.get_rank(group=process_group))
         if rank is None and dist.is_initialized()
@@ -496,6 +503,7 @@ def execute_distributed_tn_contraction_dag(
     dag.validate()
     if max_output_bytes <= 0:
         raise ValueError("distributed TN max_output_bytes must be positive")
+    process_group = _resolve_process_group(process_group)
     actual_world_size = (
         int(dist.get_world_size(group=process_group)) if dist.is_initialized() else 1
     )
@@ -570,11 +578,14 @@ def execute_distributed_tn_contraction_dag(
                     tensor = torch.empty(
                         layout.shape,
                         dtype=_torch_dtype(layout.dtype),
-                        device=_communication_device(local_values),
+                        device=_communication_device(
+                            local_values,
+                            process_group=process_group,
+                        ),
                     )
                     dist.recv(
                         tensor,
-                        src=source,
+                        src=_group_global_rank(process_group, source),
                         group=process_group,
                         tag=_communication_tag(operation.sequence, input_position),
                     )
@@ -594,7 +605,7 @@ def execute_distributed_tn_contraction_dag(
                         )
                     dist.send(
                         tensor,
-                        dst=owner,
+                        dst=_group_global_rank(process_group, owner),
                         group=process_group,
                         tag=_communication_tag(operation.sequence, input_position),
                     )
@@ -631,10 +642,17 @@ def execute_distributed_tn_contraction_dag(
         final_value = torch.empty(
             final_layout.shape,
             dtype=_torch_dtype(final_layout.dtype),
-            device=_communication_device(local_values),
+            device=_communication_device(
+                local_values,
+                process_group=process_group,
+            ),
         )
     if dag.world_size > 1:
-        dist.broadcast(final_value, src=output_owner, group=process_group)
+        dist.broadcast(
+            final_value,
+            src=_group_global_rank(process_group, output_owner),
+            group=process_group,
+        )
     return DistributedTNExecutionResult(
         value=final_value,
         dag_identity=dag.identity,
@@ -698,15 +716,18 @@ def _torch_dtype(name: str) -> torch.dtype:
     return dtype
 
 
-def _communication_device(local_values: Mapping[str, torch.Tensor]) -> torch.device:
+def _communication_device(
+    local_values: Mapping[str, torch.Tensor],
+    *,
+    process_group: Any | None = None,
+) -> torch.device:
     if local_values:
         return next(iter(local_values.values())).device
-    if dist.is_initialized():
-        backend = str(dist.get_backend()).strip().lower()
-        if backend == "nccl":
-            return resolve_platform_device("cuda")
-        if backend == "flagos":
-            return current_flagos_device()
+    backend = _collective_backend(process_group)
+    if backend == "nccl":
+        return resolve_platform_device("cuda")
+    if backend == "flagos":
+        return current_flagos_device()
     return torch.device("cpu")
 
 

@@ -34,6 +34,7 @@ from flagquantum.twin.model import QPUDigitalTwin
 
 from ._workflow_training import _agree
 from .distributed.context import TorchDistributedContext
+from .distributed.scope_state import _group_global_rank
 
 
 @dataclass(frozen=True)
@@ -88,14 +89,21 @@ def train_twin_predecoder(
     """
     rank, world = 0, 1
     if context is not None:
+        process_group = context.process_group
+        group_backend = (
+            str(dist.get_backend(process_group)).strip().lower().split(":", 1)[-1]
+            if dist.is_initialized()
+            else None
+        )
         if (
             not dist.is_initialized()
+            or not context.initialized
             or context.device.type != "cpu"
             or context.backend != "gloo"
-            or dist.get_backend() != "gloo"
+            or group_backend != "gloo"
             or context.world_size < 2
-            or context.world_size != dist.get_world_size()
-            or context.rank != dist.get_rank()
+            or context.world_size != dist.get_world_size(process_group)
+            or context.rank != dist.get_rank(process_group)
         ):
             raise ValidationError(
                 "Distributed predecoding requires an active multi-rank CPU Gloo context"
@@ -162,7 +170,13 @@ def train_twin_predecoder(
         model = Predecoder(dem)
     network = model.network
     if context is not None:
-        model.set_submodule("network", DistributedDataParallel(network))
+        model.set_submodule(
+            "network",
+            DistributedDataParallel(
+                network,
+                process_group=context.process_group,
+            ),
+        )
     try:
         trainer = Trainer(model, seed=seed + 1 + rank)
         losses = trainer.train(steps, batch_size=batch_size)
@@ -182,7 +196,11 @@ def train_twin_predecoder(
         )
     if context is not None:
         shared = [validation]
-        dist.broadcast_object_list(shared, src=0)
+        dist.broadcast_object_list(
+            shared,
+            src=_group_global_rank(context.process_group, 0),
+            group=context.process_group,
+        )
         validation = shared[0]
     assert validation is not None
     selected = _select(validation)
@@ -203,11 +221,11 @@ def train_twin_predecoder(
             ],
             dtype=torch.int64,
         )
-        dist.all_reduce(totals)
+        dist.all_reduce(totals, group=context.process_group)
         counts = PairedCounts(*totals[:-1].tolist())
         changed = int(totals[-1])
         means = torch.tensor(losses, dtype=torch.float64)
-        dist.all_reduce(means)
+        dist.all_reduce(means, group=context.process_group)
         losses = (means / world).tolist()
     failures = (
         counts.hybrid_failures if selected == "hybrid" else counts.baseline_failures

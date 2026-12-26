@@ -12,6 +12,11 @@ from typing import Any
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import (
+    _group_global_rank,
+    _resolve_process_group,
+)
+
 from .dynamic_reverse import (
     DistributedTNDynamicReverseSegment,
     DistributedTNDynamicReverseSegmentResult,
@@ -177,30 +182,35 @@ def save_dynamic_tn_reverse_checkpoint(
         raise RuntimeError("dynamic TN checkpoint save requires torch.distributed")
     if result.segment_identity != segment.identity or result.completed:
         raise ValueError("only an incomplete matching dynamic segment can be saved")
+    process_group = _resolve_process_group(None)
     root = Path(directory)
     root.mkdir(parents=True, exist_ok=True)
-    rank = dist.get_rank()
-    world_size = dist.get_world_size()
+    rank = dist.get_rank(process_group)
+    world_size = dist.get_world_size(process_group)
     device = next(iter(result.cotangents.values())).device
     lock_acquired = False
     if rank == 0:
         lock_acquired = _acquire_checkpoint_lock(root, segment, result)
     lock_status = torch.tensor(int(lock_acquired), dtype=torch.uint8, device=device)
-    dist.broadcast(lock_status, src=0)
+    dist.broadcast(
+        lock_status,
+        src=_group_global_rank(process_group, 0),
+        group=process_group,
+    )
     if not bool(lock_status.item()):
         raise RuntimeError("dynamic TN checkpoint writer lock is already held")
     if rank == 0:
         committed = root / "COMMITTED"
         if committed.exists():
             committed.unlink()
-    dist.barrier()
+    dist.barrier(group=process_group)
     rank_path = root / f"rank-{rank:05d}.pt"
     temporary = root / f".rank-{rank:05d}.pt.tmp-{os.getpid()}"
     torch.save(_checkpoint_payload(result), temporary)
     with temporary.open("rb") as stream:
         os.fsync(stream.fileno())
     os.replace(temporary, rank_path)
-    dist.barrier()
+    dist.barrier(group=process_group)
     if rank == 0:
         rank_files = []
         for candidate_rank in range(world_size):
@@ -232,10 +242,10 @@ def save_dynamic_tn_reverse_checkpoint(
             root / "COMMITTED",
             checkpoint_identity + "\n",
         )
-    dist.barrier()
+    dist.barrier(group=process_group)
     if rank == 0:
         _release_checkpoint_lock(root)
-    dist.barrier()
+    dist.barrier(group=process_group)
     return root / "manifest.json"
 
 
@@ -249,6 +259,7 @@ def load_dynamic_tn_reverse_checkpoint(
 
     if not dist.is_initialized():
         raise RuntimeError("dynamic TN checkpoint load requires torch.distributed")
+    process_group = _resolve_process_group(None)
     root = Path(directory)
     manifest_invalid = False
     try:
@@ -264,8 +275,8 @@ def load_dynamic_tn_reverse_checkpoint(
     manifest_body = {
         key: value for key, value in manifest.items() if key != "checkpoint_identity"
     }
-    rank = dist.get_rank()
-    world_size = dist.get_world_size()
+    rank = dist.get_rank(process_group)
+    world_size = dist.get_world_size(process_group)
     if (
         manifest.get("version") != TN_DYNAMIC_CHECKPOINT_VERSION
         or manifest.get("segment_identity") != segment.identity
@@ -357,7 +368,11 @@ def _file_sha256(path: Path) -> str:
 
 def _collective_invalid(invalid: bool, device: torch.device) -> bool:
     status = torch.tensor(int(invalid), dtype=torch.uint8, device=device)
-    dist.all_reduce(status, op=dist.ReduceOp.MAX)
+    dist.all_reduce(
+        status,
+        op=dist.ReduceOp.MAX,
+        group=_resolve_process_group(None),
+    )
     return bool(status.item())
 
 

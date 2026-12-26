@@ -29,8 +29,11 @@ def test_site_broadcast_round_trip_on_real_only_transport(
     payloads: list[torch.Tensor] = []
     receiving = False
 
-    def broadcast(value: torch.Tensor, *, src: int) -> None:
+    def broadcast(
+        value: torch.Tensor, *, src: int, group: object | None = None
+    ) -> None:
         assert src == 0
+        assert group is None
         assert not value.is_complex(), "transport does not support complex scalars"
         if receiving:
             payload = payloads.pop(0)

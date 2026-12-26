@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import torch
 import torch.distributed as dist
 
+from flagquantum.runtime.distributed.scope_state import _group_global_rank
 from flagquantum.simulation.kernels.dispatch import _load_cataloged_tensor_kernel
 
 from ...environment import get_bool
@@ -45,8 +46,7 @@ class Exchange:
         if self.rank_bit is not None:
             peer = rank ^ (1 << self.rank_bit)
             group = sweep.process_group
-            if group is not None:
-                peer = dist.get_global_rank(group, peer)
+            peer = _group_global_rank(group, peer)
             other = 1 - ((rank >> self.rank_bit) & 1)
             view = state.view(self.shape)[:, other, :]
             source = view
@@ -142,8 +142,7 @@ class Exchange:
                 peer = rank ^ (1 << self.rank_bit)
             else:
                 peer = other
-            if sweep.process_group is not None:
-                peer = dist.get_global_rank(sweep.process_group, peer)
+            peer = _group_global_rank(sweep.process_group, peer)
             sent_per_message = self.sent // self.parts
             for _ in range(self.parts):
                 record(peer, sent_per_message)

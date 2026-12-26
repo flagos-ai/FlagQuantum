@@ -17,6 +17,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.compute.local import get_platform_runtime
+from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 from .errors import MPSTrainingError
 from .metadata_transport import all_gather_json
@@ -59,7 +60,8 @@ def _commit_checkpoint_generation(
             "completed_steps": step,
             "file": path.name,
             "sha256": _file_sha256(path),
-        }
+        },
+        process_group=_resolve_process_group(),
     )
     if len(records) != world_size or {int(record["rank"]) for record in records} != set(
         range(world_size)
@@ -93,7 +95,7 @@ def _commit_checkpoint_generation(
             os.fsync(directory_fd)
         finally:
             os.close(directory_fd)
-    dist.barrier()
+    dist.barrier(group=_resolve_process_group())
     return manifest
 
 
@@ -158,7 +160,9 @@ def _preflight_checkpoint_generation(
         ValueError,
     ) as error:
         issue = str(error)
-    reports = all_gather_json({"rank": rank, "issue": issue})
+    reports = all_gather_json(
+        {"rank": rank, "issue": issue}, process_group=_resolve_process_group()
+    )
     failures = tuple(
         f"rank {report['rank']}: {report['issue']}"
         for report in reports
@@ -192,7 +196,10 @@ def _validate_checkpoint_start_policy_collective(
     allow_overwrite: bool,
 ) -> None:
     local_exists = _checkpoint_manifest_path(root).is_file()
-    reports = all_gather_json({"rank": rank, "manifest_exists": local_exists})
+    reports = all_gather_json(
+        {"rank": rank, "manifest_exists": local_exists},
+        process_group=_resolve_process_group(),
+    )
     visibility = {bool(report["manifest_exists"]) for report in reports}
     if len(visibility) != 1:
         raise MPSTrainingError("checkpoint manifest visibility differs across ranks")
@@ -314,11 +321,13 @@ def _acquire_checkpoint_writer_lease(
                 world_size=world_size,
                 contract_fingerprint=contract_fingerprint,
             )
-    reports = all_gather_json({"rank": rank, "issue": issue})
+    reports = all_gather_json(
+        {"rank": rank, "issue": issue}, process_group=_resolve_process_group()
+    )
     failures = tuple(str(report["issue"]) for report in reports if report.get("issue"))
     if failures:
         raise MPSTrainingError("; ".join(failures))
-    dist.barrier()
+    dist.barrier(group=_resolve_process_group())
 
 
 def _refresh_checkpoint_writer_lease(
@@ -353,7 +362,9 @@ def _refresh_checkpoint_writer_lease(
             ValueError,
         ) as error:
             issue = f"checkpoint writer lease heartbeat failed: {error}"
-    reports = all_gather_json({"rank": rank, "issue": issue})
+    reports = all_gather_json(
+        {"rank": rank, "issue": issue}, process_group=_resolve_process_group()
+    )
     failures = tuple(str(report["issue"]) for report in reports if report.get("issue"))
     if failures:
         raise MPSTrainingError("; ".join(failures))
@@ -362,7 +373,7 @@ def _refresh_checkpoint_writer_lease(
 def _release_checkpoint_writer_lease(root: Path, *, rank: int) -> None:
     if rank == 0:
         _checkpoint_writer_lease_path(root).unlink(missing_ok=True)
-    dist.barrier()
+    dist.barrier(group=_resolve_process_group())
 
 
 def _start_checkpoint_session(
@@ -460,7 +471,9 @@ def _prune_checkpoint_generations_collective(
         )
     except OSError as error:
         issue = str(error)
-    reports = all_gather_json({"rank": rank, "issue": issue})
+    reports = all_gather_json(
+        {"rank": rank, "issue": issue}, process_group=_resolve_process_group()
+    )
     failures = tuple(
         f"rank {report['rank']}: {report['issue']}"
         for report in reports
@@ -518,7 +531,8 @@ def _checkpoint_storage_preflight(
         local_estimate += _tensor_bytes_in(optimizer.state_dict())
     local_free = int(shutil.disk_usage(root).free)
     reports = all_gather_json(
-        {"rank": rank, "free_bytes": local_free, "estimated_bytes": local_estimate}
+        {"rank": rank, "free_bytes": local_free, "estimated_bytes": local_estimate},
+        process_group=_resolve_process_group(),
     )
     minimum_free = min(int(report["free_bytes"]) for report in reports)
     generation_estimate = sum(int(report["estimated_bytes"]) for report in reports)
@@ -555,7 +569,7 @@ def _validate_shared_checkpoint_root(
             os.fsync(directory_fd)
         finally:
             os.close(directory_fd)
-    dist.barrier()
+    dist.barrier(group=_resolve_process_group())
     issue = ""
     try:
         observed = probe.read_text(encoding="ascii")
@@ -563,10 +577,12 @@ def _validate_shared_checkpoint_root(
             issue = "checkpoint root probe content mismatch"
     except (OSError, UnicodeError) as error:
         issue = f"checkpoint root probe unavailable: {error}"
-    reports = all_gather_json({"rank": rank, "issue": issue})
+    reports = all_gather_json(
+        {"rank": rank, "issue": issue}, process_group=_resolve_process_group()
+    )
     if rank == 0:
         probe.unlink(missing_ok=True)
-    dist.barrier()
+    dist.barrier(group=_resolve_process_group())
     failures = tuple(
         f"rank {report['rank']}: {report['issue']}"
         for report in reports
@@ -871,7 +887,7 @@ def _restore_training_checkpoint(
         )
     completed = torch.tensor(start_step, device=device)
     gathered = [torch.zeros_like(completed) for _ in range(world_size)]
-    dist.all_gather(gathered, completed)
+    dist.all_gather(gathered, completed, group=_resolve_process_group())
     if len({int(value.item()) for value in gathered}) != 1:
         raise MPSTrainingError("checkpoint generations differ across ranks")
     return int(start_step)

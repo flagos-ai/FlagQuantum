@@ -9,6 +9,13 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import ensure_circuit_ir
+from flagquantum.runtime.distributed.scope_state import (
+    _collective_enabled,
+    _collective_rank,
+    _collective_world_size,
+    _group_global_rank,
+    _resolve_process_group,
+)
 
 from ....simulation.statevector.index_basis import _basis_offset, _wire_mask
 from ....simulation.statevector.operations import (
@@ -497,16 +504,18 @@ def _pair_exchange_transport(
     segment_index: int,
     peer: int,
     device: torch.device,
+    process_group: Any | None = None,
 ) -> tuple[tuple[int, ...], tuple[int, ...], tuple[str, ...]]:
     send = torch.tensor(
         [_transport_payload(rank, segment_index)], dtype=torch.int64, device=device
     )
     recv = torch.empty_like(send)
+    global_peer = _group_global_rank(process_group, peer)
     errors: list[str] = []
     requests = dist.batch_isend_irecv(
         [
-            dist.P2POp(dist.isend, send, peer),
-            dist.P2POp(dist.irecv, recv, peer),
+            dist.P2POp(dist.isend, send, global_peer, process_group),
+            dist.P2POp(dist.irecv, recv, global_peer, process_group),
         ]
     )
     for request in requests:
@@ -526,12 +535,13 @@ def _all_to_all_transport(
     world_size: int,
     segment_index: int,
     device: torch.device,
+    process_group: Any | None = None,
 ) -> tuple[tuple[int, ...], tuple[int, ...], tuple[str, ...]]:
     send = torch.tensor(
         [_transport_payload(rank, segment_index)], dtype=torch.int64, device=device
     )
     gathered = [torch.empty_like(send) for _ in range(world_size)]
-    dist.all_gather(gathered, send)
+    dist.all_gather(gathered, send, group=process_group)
     received = tuple(int(item.item()) for item in gathered)
     expected = tuple(
         _transport_payload(peer, segment_index) for peer in range(world_size)
@@ -548,10 +558,12 @@ def execute_distributed_statevector_transport(
     plan: DistributedStatevectorPlan,
     *,
     device: torch.device | str | None = None,
+    process_group: Any | None = None,
 ) -> StatevectorTransportReport:
     """Run real torch.distributed transport for pair-exchange and all-to-all segments."""
 
-    if not dist.is_available() or not dist.is_initialized():
+    process_group = _resolve_process_group(process_group)
+    if not dist.is_available() or not _collective_enabled(process_group):
         rank = 0
         world_size = 1
         return StatevectorTransportReport(
@@ -568,8 +580,8 @@ def execute_distributed_statevector_transport(
             all_to_all_count=0,
         )
 
-    rank = int(dist.get_rank())
-    world_size = int(dist.get_world_size())
+    rank = _collective_rank(process_group)
+    world_size = _collective_world_size(process_group)
     resolved_device = torch.device(device or "cpu")
     trace = plan.trace()
     errors: list[str] = []
@@ -586,6 +598,7 @@ def execute_distributed_statevector_transport(
                 segment_index=event.segment_index,
                 peer=event.peer_ranks[0],
                 device=resolved_device,
+                process_group=process_group,
             )
         elif event.communication in {"all_to_all", "indexed_all_to_all"}:
             sent, received, step_errors = _all_to_all_transport(
@@ -593,6 +606,7 @@ def execute_distributed_statevector_transport(
                 world_size=world_size,
                 segment_index=event.segment_index,
                 device=resolved_device,
+                process_group=process_group,
             )
         else:
             continue

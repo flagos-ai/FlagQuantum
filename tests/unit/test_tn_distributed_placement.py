@@ -43,6 +43,7 @@ class _FakeContext:
         self.device = torch.device("cpu")
         self.identity = None
         self.initialized = True
+        self.process_group = None
 
 
 def _install_single_process_group(
@@ -63,15 +64,28 @@ def _install_single_process_group(
         backend=backend,
     )
 
-    def all_reduce(tensor: torch.Tensor, *, op: object) -> None:
+    def all_reduce(
+        tensor: torch.Tensor, *, op: object | None = None, group: object | None = None
+    ) -> None:
         counters["all_reduce"] += 1
 
-    def all_gather(outputs: list[torch.Tensor], tensor: torch.Tensor) -> None:
+    def all_gather(
+        outputs: list[torch.Tensor],
+        tensor: torch.Tensor,
+        *,
+        group: object | None = None,
+    ) -> None:
         counters["all_gather"] += 1
         for output in outputs:
             output.copy_(tensor)
 
-    def broadcast_object_list(payload: list[Any], *, src: int, device: Any) -> None:
+    def broadcast_object_list(
+        payload: list[Any],
+        *,
+        src: int,
+        device: Any = None,
+        group: object | None = None,
+    ) -> None:
         counters["broadcast"] += 1
         assert src == 0
         assert payload[0] is not None

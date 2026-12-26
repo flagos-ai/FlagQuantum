@@ -23,6 +23,15 @@ from flagquantum.compute.local import get_platform_runtime, resolve_platform_dev
 from flagquantum.compute.local._memory import _peak_allocated_memory
 from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
+from flagquantum.runtime.distributed.scope_state import (
+    _collective_backend,
+    _collective_enabled,
+    _collective_rank,
+    _collective_world_size,
+    _group_global_rank,
+    _require_new_group_admissible,
+    _resolve_process_group,
+)
 from flagquantum.runtime.observability.watchdog import (
     PhaseAwareWatchdog,
     ProgressSnapshot,
@@ -46,7 +55,7 @@ class DistributedTrainingError(RuntimeError):
         super().__init__(f"{cause}: rank={rank} phase={phase} operation={operation}")
 
     def to_dict(self) -> dict[str, Any]:
-        world_size = dist.get_world_size() if dist.is_initialized() else 1
+        world_size = _collective_world_size()
         return {
             "cause": self.cause,
             "rank": self.rank,
@@ -201,28 +210,46 @@ def _memory_bytes(device: torch.device) -> int:
 
 
 def _broadcast_parameters(
-    parameters: tuple[torch.Tensor, ...], owners: tuple[int, ...]
+    parameters: tuple[torch.Tensor, ...],
+    owners: tuple[int, ...],
+    process_group: Any | None = None,
 ) -> int:
-    if not dist.is_initialized() or dist.get_world_size() == 1:
+    group = _resolve_process_group(process_group)
+    if not _collective_enabled(group) or _collective_world_size(group) <= 1:
         return 0
     for parameter, owner in zip(parameters, owners, strict=True):
-        dist.broadcast(parameter.data, src=owner)
+        dist.broadcast(
+            parameter.data,
+            src=_group_global_rank(group, owner),
+            group=group,
+        )
     return len(parameters)
 
 
-def _failure_detection_barrier(timeout_seconds: float) -> None:
+def _failure_detection_barrier(
+    timeout_seconds: float, process_group: Any | None = None
+) -> None:
     """Enter a backend-appropriate barrier bounded by the process-group timeout."""
 
-    if str(dist.get_backend()) == "gloo":
-        dist.monitored_barrier(timeout=timedelta(seconds=timeout_seconds))
+    group = _resolve_process_group(process_group)
+    if not _collective_enabled(group) or _collective_world_size(group) <= 1:
+        return
+    if _collective_backend(group) == "gloo":
+        dist.monitored_barrier(group=group, timeout=timedelta(seconds=timeout_seconds))
     else:
-        work = dist.barrier(async_op=True)
+        work = dist.barrier(group=group, async_op=True)
         if not work.wait(timeout=timedelta(seconds=timeout_seconds)):
             raise _OperationTimeoutError("distributed barrier deadline expired")
 
 
 def _raise_coordinated_injected_failure(
-    *, fault_rank: int, rank: int, world_size: int, device: torch.device, step: int
+    *,
+    fault_rank: int,
+    rank: int,
+    world_size: int,
+    device: torch.device,
+    step: int,
+    process_group: Any | None = None,
 ) -> None:
     """Propagate a synthetic rank fault without breaking the NCCL process group.
 
@@ -239,7 +266,11 @@ def _raise_coordinated_injected_failure(
         )
     if world_size > 1:
         fault_vote = torch.tensor(int(rank == fault_rank), device=device)
-        dist.all_reduce(fault_vote, op=dist.ReduceOp.SUM)
+        dist.all_reduce(
+            fault_vote,
+            op=dist.ReduceOp.SUM,
+            group=_resolve_process_group(process_group),
+        )
         if int(fault_vote.item()) != 1:
             raise DistributedTrainingError(
                 "fault_injection_protocol_error",
@@ -256,7 +287,11 @@ def _raise_coordinated_injected_failure(
 
 
 def _raise_control_plane_timeout(
-    *, rank: int, world_size: int, timeout_seconds: float
+    *,
+    rank: int,
+    world_size: int,
+    timeout_seconds: float,
+    process_group: Any | None = None,
 ) -> None:
     """Exercise a bounded collective timeout without poisoning the data group."""
 
@@ -267,8 +302,17 @@ def _raise_control_plane_timeout(
             phase="collective",
             operation="timeout_requires_multiple_ranks",
         )
+    _require_new_group_admissible("collective timeout injection")
+    group = _resolve_process_group(process_group)
+    ranks = (
+        dist.get_process_group_ranks(group)
+        if group is not None and hasattr(dist, "get_process_group_ranks")
+        else None
+    )
     control_group = dist.new_group(
-        backend="gloo", timeout=timedelta(seconds=timeout_seconds)
+        ranks=ranks,
+        backend="gloo",
+        timeout=timedelta(seconds=timeout_seconds),
     )
     if not isinstance(control_group, dist.ProcessGroup):
         # `new_group` returns the not-a-member sentinel on a rank that was left
@@ -531,6 +575,7 @@ class _ShardedTrainingSweep:
         cancelled: Callable[[], bool] | None = None,
         fault_rank: int | None = None,
         inject_collective_timeout: bool = False,
+        process_group: Any | None = None,
     ) -> None:
         """Resolve the plan, the sharding and every buffer training needs."""
 
@@ -548,15 +593,16 @@ class _ShardedTrainingSweep:
         self.cancelled = cancelled
         self.fault_rank = fault_rank
         self.inject_collective_timeout = inject_collective_timeout
+        self.process_group = _resolve_process_group(process_group)
 
         if self.steps <= 0 or self.lr <= 0 or self.checkpoint_interval <= 0:
             raise ValueError("steps, lr and checkpoint_interval must be positive")
         if self.optimizer not in {"sgd", "adam"}:
             raise ValueError("optimizer must be 'sgd' or 'adam'")
         self.ir = ensure_circuit_ir(self.circuit_or_ir)
-        self.world_size = dist.get_world_size() if dist.is_initialized() else 1
-        self.rank = dist.get_rank() if dist.is_initialized() else 0
-        backend = dist.get_backend() if dist.is_initialized() else "single_process"
+        self.world_size = _collective_world_size(self.process_group)
+        self.rank = _collective_rank(self.process_group)
+        backend = _collective_backend(self.process_group) or "single_process"
         self.device = (
             resolve_platform_device("cuda")
             if backend == "nccl"
@@ -572,7 +618,10 @@ class _ShardedTrainingSweep:
         )
         self.platform = get_platform_runtime(self.device.type)
         first_reverse = execute_torch_distributed_statevector_reverse(
-            self.ir, observable_qubit=self.observable_qubit, device=self.device
+            self.ir,
+            observable_qubit=self.observable_qubit,
+            device=self.device,
+            process_group=self.process_group,
         )
         self.parameters = first_reverse.parameters
         # Reverse-mode gradients are replicated after all-reduce. Optimizer owners
@@ -654,7 +703,11 @@ class _ShardedTrainingSweep:
                     dtype=torch.int32,
                     device=self.device,
                 )
-                dist.all_reduce(failure_vote, op=dist.ReduceOp.MAX)
+                dist.all_reduce(
+                    failure_vote,
+                    op=dist.ReduceOp.MAX,
+                    group=self.process_group,
+                )
                 if int(failure_vote.item()):
                     if checkpoint_error is not None:
                         raise checkpoint_error
@@ -680,11 +733,11 @@ class _ShardedTrainingSweep:
                 gathered_steps = [
                     torch.zeros_like(step_tensor) for _ in range(self.world_size)
                 ]
-                dist.all_gather(gathered_steps, step_tensor)
+                dist.all_gather(gathered_steps, step_tensor, group=self.process_group)
                 _validate_checkpoint_generations(
                     tuple(int(item.item()) for item in gathered_steps), rank=self.rank
                 )
-            _broadcast_parameters(self.parameters, self.owners)
+            _broadcast_parameters(self.parameters, self.owners, self.process_group)
 
         if self.device.type != "cpu":
             _peak_allocated_memory(self.device, reset=True, platform=self.platform)
@@ -762,7 +815,11 @@ class _ShardedTrainingSweep:
             local_cancel = bool(self.cancelled and self.cancelled())
             cancel_tensor = torch.tensor(int(local_cancel), device=self.device)
             if self.world_size > 1:
-                dist.all_reduce(cancel_tensor, op=dist.ReduceOp.MAX)
+                dist.all_reduce(
+                    cancel_tensor,
+                    op=dist.ReduceOp.MAX,
+                    group=self.process_group,
+                )
                 self.communication_events += 1
             if int(cancel_tensor.item()):
                 raise DistributedTrainingError(
@@ -775,12 +832,14 @@ class _ShardedTrainingSweep:
                     world_size=self.world_size,
                     device=self.device,
                     step=step,
+                    process_group=self.process_group,
                 )
             if self.inject_collective_timeout and step == self.start_step:
                 _raise_control_plane_timeout(
                     rank=self.rank,
                     world_size=self.world_size,
                     timeout_seconds=self.timeout_seconds,
+                    process_group=self.process_group,
                 )
             self.emit(step, "forward", "statevector_expectation", step)
             self.emit(step, "execution_segment", "validated_ir_segment", step + 1)
@@ -800,6 +859,7 @@ class _ShardedTrainingSweep:
                 checkpoint_policy=policy,
                 device=self.device,
                 owners=self.owners,
+                process_group=self.process_group,
             )
             for parameter in self.parameters:
                 parameter.grad = None
@@ -832,7 +892,7 @@ class _ShardedTrainingSweep:
             try:
                 with _operation_deadline(self.timeout_seconds):
                     broadcast_count = _broadcast_parameters(
-                        self.parameters, self.owners
+                        self.parameters, self.owners, self.process_group
                     )
             except _OperationTimeoutError as error:
                 raise DistributedTrainingError(
@@ -869,7 +929,9 @@ class _ShardedTrainingSweep:
                 if self.world_size > 1:
                     try:
                         with _operation_deadline(self.timeout_seconds):
-                            _failure_detection_barrier(self.timeout_seconds)
+                            _failure_detection_barrier(
+                                self.timeout_seconds, self.process_group
+                            )
                     except (RuntimeError, _OperationTimeoutError) as error:
                         raise DistributedTrainingError(
                             "checkpoint_barrier_timeout",
@@ -951,6 +1013,7 @@ def train_distributed_statevector(
     cancelled: Callable[[], bool] | None = None,
     fault_rank: int | None = None,
     inject_collective_timeout: bool = False,
+    process_group: Any | None = None,
 ) -> ShardedTrainingResult:
     """Run ordinary PyTorch backward/optimizer steps with owner-sharded state."""
     return _ShardedTrainingSweep(
@@ -968,6 +1031,7 @@ def train_distributed_statevector(
         cancelled=cancelled,
         fault_rank=fault_rank,
         inject_collective_timeout=inject_collective_timeout,
+        process_group=process_group,
     ).run()
 
 
