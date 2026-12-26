@@ -30,6 +30,10 @@ from ....simulation.kernels.native_cpu import (
 from .checkpointing import StatevectorCheckpointPolicy, resolve_checkpoint_policy
 from .forward import communication_aware_qubit_layout
 from .forward_executor import execute_torch_distributed_statevector
+from .forward_tangent import (
+    _native_distributed_forward_tangent_enabled,
+    execute_torch_distributed_statevector_forward_tangent,
+)
 from .gradient_reduction import OWNER_SHARDED_REDUCE_SCATTER, REPLICATED_ALL_REDUCE
 from .layout import (
     schedule_statevector_dependency_dag,
@@ -464,7 +468,7 @@ class _ShardedStatevectorExpectation(torch.autograd.Function):
             and dist.get_world_size(process_group) > 1
         ):
             dist.all_reduce(value, op=dist.ReduceOp.SUM, group=process_group)
-        if forward_ad:
+        if forward_ad and not _native_distributed_forward_tangent_enabled():
             from .reverse_adjoint import _explicit_sharded_adjoint
 
             forward_cache.parameter_gradients = _explicit_sharded_adjoint(
@@ -565,6 +569,22 @@ class _ShardedStatevectorExpectation(torch.autograd.Function):
             raise RuntimeError(
                 "sharded statevector forward AD received an unexpected tangent "
                 f"count: {len(parameter_tangents)} for {len(parameters)} parameters"
+            )
+        if _native_distributed_forward_tangent_enabled():
+            state_dtype = (
+                torch.complex128
+                if any(parameter.dtype == torch.float64 for parameter in parameters)
+                else torch.complex64
+            )
+            return execute_torch_distributed_statevector_forward_tangent(
+                ctx.ir,
+                ctx.slots,
+                parameters,
+                parameter_tangents,
+                observable_terms=ctx.observable_terms,
+                device=ctx.device,
+                state_dtype=state_dtype,
+                process_group=ctx.process_group,
             )
         gradients = ctx.forward_cache.parameter_gradients
         if gradients is None:
