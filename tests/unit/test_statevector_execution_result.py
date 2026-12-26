@@ -109,6 +109,36 @@ def test_result_template_matches_full_construction_and_isolates_outputs():
         third.local_gate_count = 1
 
 
+def test_result_template_reuses_across_independent_sweeps():
+    first = _sweep()
+    first_result = result_module.sweep_result(first)
+    template = first.layers.result_template
+    assert isinstance(template, _ResultTemplate)
+
+    shard = object()
+    evidence = KernelDispatchEvidence()
+    second = _sweep(
+        plan=first.plan,
+        layers=first.layers,
+        shard_state=shard,
+        local_count=21,
+        peak_scratch=2048,
+        logical_to_physical=(1, 0, 2, 3),
+        kernel_dispatch_evidence=evidence,
+    )
+    expected = _normal(second)
+    second_result = result_module.sweep_result(second)
+
+    assert first.layers.result_template is template
+    assert second_result is not first_result
+    assert second_result.shard_state is shard
+    assert second_result.kernel_dispatch_evidence is evidence
+    assert second_result.local_gate_count == 21
+    assert second_result.peak_scratch_bytes == 2048
+    assert second_result.logical_to_physical_qubits == (1, 0, 2, 3)
+    assert second_result.__dict__ == expected.__dict__
+
+
 @pytest.mark.parametrize(
     "case",
     [

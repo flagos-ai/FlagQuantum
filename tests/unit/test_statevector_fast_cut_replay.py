@@ -16,6 +16,9 @@ from flagquantum.runtime.executors.statevector.sharding.execution import (
     product,
     product_graph as graph,
 )
+from flagquantum.runtime.executors.statevector.sharding.execution.layers import (
+    LayerCache,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -93,7 +96,7 @@ def env(monkeypatch):
     )
     origin = graph._CutOrigin(runner, slot, 0x55, caller, event, state.pointer)
     accounting = (runner, slot, 3, 64)
-    layers = SimpleNamespace(
+    layers = LayerCache(
         product_policy=object(),
         factor_output=object(),
         factor_graph=runner,
@@ -143,6 +146,17 @@ def bind(env):
     return fast
 
 
+def next_sweep(env, pointer: int = 100):
+    """Build the fresh sweep object used by the next steady-state call."""
+    state = FakeState(pointer)
+    result = object()
+    sweep = SimpleNamespace(**vars(env.sweep))
+    sweep.shard_state = SimpleNamespace(amplitudes=state)
+    sweep.result = result
+    sweep._result = lambda: result
+    return state, result, sweep
+
+
 def test_bind_and_steady_replay(env):
     fast = bind(env)
     assert env.sweep.cut_runs is env.layers.cut_runs
@@ -165,6 +179,38 @@ def test_fast_dispatch_reports_generic_counts(env):
     assert env.sweep.peak_scratch == 64
     assert env.sweep.local_count == env.sweep.index == 3
     assert sum(env.sweep.kernel_dispatch_evidence.decisions.values()) == 3
+
+
+def test_independent_sweeps_share_layers_but_bind_their_own_shard(env):
+    first = bind(env)
+    assert first.run(env.sweep) == (3, 64)
+    assert env.layers.cut_replays == 1
+    env.trace.clear()
+
+    state, result, sweep = next_sweep(env)
+    assert sweep.layers is env.layers
+    assert sweep.shard_state.amplitudes is state
+    assert state is not env.state
+
+    graph.bind_cut_replay(sweep)
+    second = sweep._fast_cut_replay
+    assert isinstance(second, graph._FastCutReplay)
+    assert second is not first
+    assert first.run(sweep) is None
+    assert second.run(env.sweep) is None
+    assert env.trace == []
+
+    assert second.run(sweep) == (3, 64)
+    assert sweep.cut_runs is env.layers.cut_runs
+    assert env.layers.cut_replays == 2
+    assert env.trace == ["launch", ("record", env.caller), ("wait", env.event)]
+
+    env.trace.clear()
+    assert fs._ShardedForwardSweep.run(sweep) is result
+    assert sweep.peak_scratch == 64
+    assert sweep.local_count == sweep.index == 3
+    assert env.layers.cut_replays == 3
+    assert env.trace == ["launch", ("record", env.caller), ("wait", env.event)]
 
 
 def test_pointer_change_uses_async_writer(env, monkeypatch):
