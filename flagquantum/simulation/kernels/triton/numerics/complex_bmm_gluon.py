@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
 from triton.experimental import gluon
 from triton.experimental.gluon import language as gl
 from triton.experimental.gluon.language.nvidia.ampere import async_copy, mma_v2
 
+if TYPE_CHECKING:
+    from .._jit import Kernel
 
-@gluon.jit
-def _layout_offset(index, packed_layout: gl.constexpr):
+    def jit(fn: Callable[..., Any], /) -> Kernel: ...
+
+else:
+    jit = gluon.jit
+
+
+@jit
+def _layout_offset(index: Any, packed_layout: Any) -> Any:
     offset = 0
     remaining = index
     for axis_index in gl.static_range(len(packed_layout)):
@@ -19,21 +30,21 @@ def _layout_offset(index, packed_layout: gl.constexpr):
     return offset
 
 
-@gluon.jit
+@jit
 def _fp64_8x64_k8_layout_product(
-    a,
-    b,
-    out,
-    cols,
-    reduction,
-    left_row_layout: gl.constexpr,
-    left_reduction_layout: gl.constexpr,
-    right_reduction_layout: gl.constexpr,
-    right_column_layout: gl.constexpr,
-    fixed: gl.constexpr,
-    tm: gl.constexpr,
-    tn: gl.constexpr,
-):
+    a: Any,
+    b: Any,
+    out: Any,
+    cols: Any,
+    reduction: Any,
+    left_row_layout: Any,
+    left_reduction_layout: Any,
+    right_reduction_layout: Any,
+    right_column_layout: Any,
+    fixed: Any,
+    tm: Any,
+    tn: Any,
+) -> None:
     """Contract an 8x64 FP64 tile from eight complex reductions."""
     pid = gl.program_id(0)
     tile_cols = cols // tn

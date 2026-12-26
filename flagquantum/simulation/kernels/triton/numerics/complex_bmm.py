@@ -68,8 +68,13 @@ from .complex_bmm_tiles import (
     _wide_complex128_tile,
 )
 
+if TYPE_CHECKING:
+    from .._jit import Kernel, jit
+else:
+    from triton import jit
 
-def _load_fp64_gluon_layout_product() -> Callable[..., object] | None:
+
+def _load_fp64_gluon_layout_product() -> Kernel | None:
     """Load the measured Gluon epilogue only on its verified Triton release."""
     if triton.__version__ != "3.7.1":
         return None
@@ -89,12 +94,6 @@ def _load_fp64_gluon_layout_product() -> Callable[..., object] | None:
 
 
 _FP64_GLUON_LAYOUT_PRODUCT = _load_fp64_gluon_layout_product()
-
-
-if TYPE_CHECKING:
-    from .._jit import Kernel, jit
-else:
-    from triton import jit
 
 
 class _BMMContext(Protocol):
@@ -992,7 +991,7 @@ def _interleaved_layout_product_for_dispatch(
     raise ValueError(f"unsupported interleaved layout dtype: {dtype}")
 
 
-def _layout_product_num_warps(product: Callable[..., object], measured: int) -> int:
+def _layout_product_num_warps(product: Kernel, measured: int) -> int:
     """Return the launch warp count required by the selected layout product."""
     if product is _FP64_GLUON_LAYOUT_PRODUCT and _FP64_GLUON_LAYOUT_PRODUCT is not None:
         return 4
@@ -1001,7 +1000,7 @@ def _layout_product_num_warps(product: Callable[..., object], measured: int) -> 
 
 @dataclass(frozen=True)
 class _InterleavedLayoutProductLaunchPlan:
-    product: Callable[..., object]
+    product: Kernel
     tile_m: int
     tile_n: int
     grid: int

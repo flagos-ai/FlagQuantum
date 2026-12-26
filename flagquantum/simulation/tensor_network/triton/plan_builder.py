@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from math import prod
-from typing import Any
+from typing import Any, Protocol
 
 import torch
 
@@ -44,7 +44,32 @@ class GatePairLaunchConfiguration:
     warps: int
 
 
-def fused_pair_prefers_packed_n2(plan: object) -> bool:
+class FusedPairPlanLike(Protocol):
+    """Attributes required to choose a fused pair's output store layout."""
+
+    @property
+    def c1(self) -> int: ...
+
+    @property
+    def c2(self) -> int: ...
+
+    @property
+    def n1(self) -> int: ...
+
+    @property
+    def n2(self) -> int: ...
+
+    @property
+    def output_n1(self) -> tuple[tuple[int, int], ...]: ...
+
+    @property
+    def output_n2(self) -> tuple[tuple[int, int], ...]: ...
+
+    @property
+    def output_outer(self) -> tuple[tuple[int, int], ...]: ...
+
+
+def fused_pair_prefers_packed_n2(plan: FusedPairPlanLike) -> bool:
     """Choose packed stores when ``n2`` is not the fastest output dimension."""
     n2 = tuple(plan.output_n2)
     other = tuple(plan.output_n1) + tuple(plan.output_outer)
@@ -54,7 +79,7 @@ def fused_pair_prefers_packed_n2(plan: object) -> bool:
 
 
 def gate_pair_configuration(
-    plan: FusedPairPlan, dtype: torch.dtype | None
+    plan: FusedPairPlanLike, dtype: torch.dtype | None
 ) -> tuple[bool, int]:
     """Select the store layout and thread grouping for one fused gate pair."""
     packed_n2 = fused_pair_prefers_packed_n2(plan)
@@ -85,7 +110,7 @@ def gate_pair_configuration(
 
 
 def gate_pair_launch_configuration(
-    plan: object, dtype: torch.dtype | None
+    plan: FusedPairPlanLike, dtype: torch.dtype | None
 ) -> GatePairLaunchConfiguration:
     """Select the kernel variant and launch geometry for one fused gate pair."""
     packed_n2 = fused_pair_prefers_packed_n2(plan)

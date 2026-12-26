@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import prod
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import torch
 import triton
@@ -534,7 +534,7 @@ def _load_interleaved_complex_pair(
     """Load real and imaginary components with one vector memory operation."""
     pair = tl.arange(0, 2)
     values = tl.load(pointer + 2 * offsets[:, None] + pair[None, :])
-    return tl.split(values)
+    return cast(tuple[tl.tensor, tl.tensor], tl.split(values))
 
 
 @jit
@@ -557,8 +557,8 @@ def _interleaved_layout_product_pair_load_k8(
     a: tl.tensor,
     b: tl.tensor,
     out: tl.tensor,
-    cols,
-    reduction,
+    cols: tl.tensor,
+    reduction: tl.tensor,
     left_row_layout: tl.constexpr,
     left_reduction_layout: tl.constexpr,
     right_reduction_layout: tl.constexpr,
@@ -599,8 +599,8 @@ def _interleaved_layout_product_two_dot_k8(
     a: tl.tensor,
     b: tl.tensor,
     out: tl.tensor,
-    cols,
-    reduction,
+    cols: tl.tensor,
+    reduction: tl.tensor,
     left_row_layout: tl.constexpr,
     left_reduction_layout: tl.constexpr,
     right_reduction_layout: tl.constexpr,
