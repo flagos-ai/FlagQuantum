@@ -62,6 +62,7 @@ from .wavefront import (
     _direct_batch_source,
     _live_peak_elements,
     _WavefrontPlan,
+    _WaveFusedNetwork,
     _WaveFusedPair,
     _WaveSingle,
 )
@@ -266,6 +267,7 @@ class Schedule:
         plan = self.wavefront
         assert plan is not None
         from .gate_pair_kernel import launch_fused_disjoint_pair
+        from .network_kernel import launch_fused_network_f64
         from .wavefront_batch_kernel import (
             launch_batched_narrow_direct_product,
             launch_batched_narrow_product,
@@ -312,6 +314,38 @@ class Schedule:
                     batch_sources.pop(op.big, None)
                     batch_sources.pop(op.gate1, None)
                     batch_sources.pop(op.gate2, None)
+                    values[op.out] = out
+                    continue
+                if isinstance(op, _WaveFusedNetwork):
+                    big = values[op.big]
+                    gates = (
+                        values[op.gate0],
+                        values[op.gate1],
+                        values[op.gate2],
+                        values[op.gate3],
+                    )
+                    out = canonical_output_view(
+                        self.layouts[op.fourth_step],
+                        big.dtype,
+                        big.device,
+                    )
+                    launch_fused_network_f64(
+                        big,
+                        gates,
+                        out,
+                        op.plan,
+                        tile=op.tile,
+                        num_warps=op.warps,
+                    )
+                    for node in (
+                        op.big,
+                        op.gate0,
+                        op.gate1,
+                        op.gate2,
+                        op.gate3,
+                    ):
+                        values.pop(node)
+                        batch_sources.pop(node, None)
                     values[op.out] = out
                     continue
                 left_direct = _direct_batch_source(
@@ -849,12 +883,17 @@ def _fusion_schedule_gain(schedule: Schedule) -> int:
     wavefront = schedule.wavefront
     if wavefront is None:
         return 0
-    return sum(
-        fusion_configuration_gain(operation.group, operation.packed_n2)
-        for stage in wavefront.stages
-        for operation in stage
-        if isinstance(operation, _WaveFusedPair)
-    )
+    gain = 0
+    for stage in wavefront.stages:
+        for operation in stage:
+            if isinstance(operation, _WaveFusedPair):
+                gain += fusion_configuration_gain(
+                    operation.group,
+                    operation.packed_n2,
+                )
+            elif isinstance(operation, _WaveFusedNetwork):
+                gain += operation.gain
+    return gain
 
 
 def _fusion_schedule_key(schedule: Schedule) -> tuple[int, int, int, int, int]:

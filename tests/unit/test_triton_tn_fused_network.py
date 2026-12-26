@@ -1,0 +1,206 @@
+"""Plan and schedule connected four-gate FP64 tensor-network components."""
+
+from __future__ import annotations
+
+import pytest
+import torch
+
+from flagquantum.simulation.tensor_network.triton import execution as tn
+from flagquantum.simulation.tensor_network.triton.network_plan_builder import (
+    build_fused_network_plan,
+    fused_network_launch_configuration,
+)
+from flagquantum.simulation.tensor_network.triton.plan_builder import (
+    PairStepMeta,
+    build_fused_pair_plan,
+    contiguous_strides,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def _layout(shape: tuple[int, ...]) -> tuple[object, ...]:
+    axes = tuple(range(len(shape)))
+    return (
+        axes,
+        axes,
+        (1, 4, 2),
+        shape,
+        axes,
+        ((), (4,), (2, 8), (1,)),
+    )
+
+
+def _synthetic_fused_network_inputs():
+    outer = list(range(16))
+    c1 = [16, 19]
+    c2 = [17, 18]
+    n1 = [30, 31]
+    n2 = [32, 33]
+    big_labels = tuple(outer + c1 + c2)
+    gate1_labels = tuple(c1 + n1)
+    middle_labels = tuple(outer + n1 + c2)
+    gate2_labels = tuple(c2 + n2)
+    pair_labels = tuple(outer + n1 + n2)
+
+    big_shape = (2,) * len(big_labels)
+    gate1_shape = (2,) * len(gate1_labels)
+    middle_shape = (2,) * len(middle_labels)
+    gate2_shape = (2,) * len(gate2_labels)
+    pair_shape = (2,) * len(pair_labels)
+    first = PairStepMeta(
+        step=0,
+        left=0,
+        right=1,
+        out=6,
+        layout=_layout(middle_shape),
+        left_labels=big_labels,
+        right_labels=gate1_labels,
+        output_labels=middle_labels,
+        left_shape=big_shape,
+        right_shape=gate1_shape,
+        output_shape=middle_shape,
+        left_strides=contiguous_strides(big_shape),
+        right_strides=contiguous_strides(gate1_shape),
+        output_strides=contiguous_strides(middle_shape),
+    )
+    second = PairStepMeta(
+        step=1,
+        left=6,
+        right=2,
+        out=7,
+        layout=_layout(pair_shape),
+        left_labels=middle_labels,
+        right_labels=gate2_labels,
+        output_labels=pair_labels,
+        left_shape=middle_shape,
+        right_shape=gate2_shape,
+        output_shape=pair_shape,
+        left_strides=contiguous_strides(middle_shape),
+        right_strides=contiguous_strides(gate2_shape),
+        output_strides=contiguous_strides(pair_shape),
+    )
+    producer = build_fused_pair_plan(first, second)
+
+    gate3_labels = (30, 31, 40, 41)
+    gate4_labels = (32, 33, 42, 43)
+    middle2_labels = tuple(
+        40 if label == 30 else 41 if label == 31 else label
+        for label in pair_labels
+    )
+    final_labels = tuple(
+        42 if label == 32 else 43 if label == 33 else label
+        for label in middle2_labels
+    )
+    gate3_shape = (2,) * len(gate3_labels)
+    gate4_shape = (2,) * len(gate4_labels)
+    middle2_shape = (2,) * len(middle2_labels)
+    final_shape = (2,) * len(final_labels)
+    third = PairStepMeta(
+        step=2,
+        left=7,
+        right=3,
+        out=8,
+        layout=_layout(middle2_shape),
+        left_labels=pair_labels,
+        right_labels=gate3_labels,
+        output_labels=middle2_labels,
+        left_shape=pair_shape,
+        right_shape=gate3_shape,
+        output_shape=middle2_shape,
+        left_strides=contiguous_strides(pair_shape),
+        right_strides=contiguous_strides(gate3_shape),
+        output_strides=contiguous_strides(middle2_shape),
+    )
+    fourth = PairStepMeta(
+        step=3,
+        left=8,
+        right=4,
+        out=9,
+        layout=_layout(final_shape),
+        left_labels=middle2_labels,
+        right_labels=gate4_labels,
+        output_labels=final_labels,
+        left_shape=middle2_shape,
+        right_shape=gate4_shape,
+        output_shape=final_shape,
+        left_strides=contiguous_strides(middle2_shape),
+        right_strides=contiguous_strides(gate4_shape),
+        output_strides=contiguous_strides(final_shape),
+    )
+    consumer = build_fused_pair_plan(third, fourth)
+    initial_shapes = (
+        big_shape,
+        gate1_shape,
+        gate2_shape,
+        gate3_shape,
+        gate4_shape,
+        (1,),
+    )
+    return (
+        producer,
+        consumer,
+        (first.layout, second.layout, third.layout, fourth.layout),
+        initial_shapes,
+        {0: first, 1: second, 2: third, 3: fourth},
+    )
+
+
+def test_fused_network_plan_accepts_full_tensor_network_rank() -> None:
+    producer, consumer, *_ = _synthetic_fused_network_inputs()
+
+    plan = build_fused_network_plan(producer, consumer, state_bits=20)
+
+    assert plan.rank == 4
+    assert plan.patches == 1 << 16
+    assert tuple(gate.input_slots for gate in plan.gates) == (
+        (0, 1),
+        (2, 3),
+        (0, 1),
+        (2, 3),
+    )
+    assert fused_network_launch_configuration(plan, torch.complex128) == (8, 1)
+    assert fused_network_launch_configuration(plan, torch.complex64) is None
+
+
+def test_wavefront_replaces_two_fp64_pairs_with_one_network() -> None:
+    _, _, layouts, shapes, metas = _synthetic_fused_network_inputs()
+    path = ((0, 1), (4, 0), (3, 0), (2, 0))
+
+    fp64 = tn._build_wavefront_plan(
+        path,
+        layouts,
+        shapes,
+        (None, None, None, None),
+        metas,
+        torch.complex128,
+    )
+    fp32 = tn._build_wavefront_plan(
+        path,
+        layouts,
+        shapes,
+        (None, None, None, None),
+        metas,
+        torch.complex64,
+    )
+
+    assert fp64 is not None
+    fp64_operations = [
+        operation for stage in fp64.stages for operation in stage
+    ]
+    assert fp64.fused_pairs == 2
+    assert fp64.fused_networks == 1
+    assert len(fp64_operations) == 1
+    assert isinstance(fp64_operations[0], tn._WaveFusedNetwork)
+    assert fp64.peak_elements <= fp64.original_peak_elements
+
+    assert fp32 is not None
+    fp32_operations = [
+        operation for stage in fp32.stages for operation in stage
+    ]
+    assert fp32.fused_pairs == 2
+    assert fp32.fused_networks == 0
+    assert all(
+        isinstance(operation, tn._WaveFusedPair)
+        for operation in fp32_operations
+    )

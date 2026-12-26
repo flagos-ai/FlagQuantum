@@ -9,6 +9,11 @@ import torch
 
 from flagquantum.simulation.kernels.real_imag import _CanonicalBMMLayout
 
+from .fusion_order import fusion_configuration_gain
+from .network_plan_builder import (
+    build_fused_network_plan,
+    fused_network_launch_configuration,
+)
 from .plan_builder import (
     GATE_PAIR_MIN_ELEMENTS as _GATE_PAIR_MIN_ELEMENTS,
 )
@@ -48,6 +53,24 @@ class _WaveFusedPair:
 
 
 @dataclass(frozen=True)
+class _WaveFusedNetwork:
+    first_step: int
+    second_step: int
+    third_step: int
+    fourth_step: int
+    big: int
+    gate0: int
+    gate1: int
+    gate2: int
+    gate3: int
+    out: int
+    plan: object
+    tile: int
+    warps: int
+    gain: int
+
+
+@dataclass(frozen=True)
 class _WaveBatch:
     steps: tuple[int, ...]
     left: tuple[int, ...]
@@ -62,7 +85,7 @@ class _WaveBatch:
     order: tuple[int, ...]
 
 
-_WaveOp = _WaveSingle | _WaveFusedPair | _WaveBatch
+_WaveOp = _WaveSingle | _WaveFusedPair | _WaveFusedNetwork | _WaveBatch
 _WAVEFRONT_BATCH_MIN = 4
 _WAVEFRONT_REDUCTIONS = frozenset((1, 2, 4, 8, 16))
 _WAVEFRONT_MAX_LOCAL_ELEMENTS = 64
@@ -86,6 +109,7 @@ class _WavefrontPlan:
     batch_count: int
     batched_ops: int
     fused_pairs: int
+    fused_networks: int = 0
     _indices_cache: dict[tuple[torch.device, tuple[int, ...]], torch.Tensor] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
@@ -427,8 +451,73 @@ def _build_wavefront_plan(
             skipped_steps.add(first_step)
             step += 2
 
+    fused_operations: dict[int, _WaveFusedPair | _WaveFusedNetwork] = dict(
+        fused_by_second
+    )
+    fused_networks = 0
+    ordered_pairs = sorted(
+        fused_by_second.items(),
+        key=lambda item: item[1].first_step,
+    )
+    pair_index = 0
+    while pair_index + 1 < len(ordered_pairs):
+        _, producer = ordered_pairs[pair_index]
+        _, consumer = ordered_pairs[pair_index + 1]
+        if (
+            consumer.first_step != producer.second_step + 1
+            or consumer.big != producer.out
+        ):
+            pair_index += 1
+            continue
+        big_elements = sizes[producer.big]
+        if big_elements < 16 or big_elements & (big_elements - 1):
+            pair_index += 1
+            continue
+        try:
+            network_plan = build_fused_network_plan(
+                producer.plan,
+                consumer.plan,
+                state_bits=big_elements.bit_length() - 1,
+            )
+        except ValueError:
+            pair_index += 1
+            continue
+        launch = fused_network_launch_configuration(network_plan, dtype)
+        if launch is None:
+            pair_index += 1
+            continue
+        fused_operations.pop(producer.second_step)
+        fused_operations[consumer.second_step] = _WaveFusedNetwork(
+            first_step=producer.first_step,
+            second_step=producer.second_step,
+            third_step=consumer.first_step,
+            fourth_step=consumer.second_step,
+            big=producer.big,
+            gate0=producer.gate1,
+            gate1=producer.gate2,
+            gate2=consumer.gate1,
+            gate3=consumer.gate2,
+            out=consumer.out,
+            plan=network_plan,
+            tile=launch[0],
+            warps=launch[1],
+            gain=(
+                fusion_configuration_gain(
+                    producer.group,
+                    producer.packed_n2,
+                )
+                + fusion_configuration_gain(
+                    consumer.group,
+                    consumer.packed_n2,
+                )
+            ),
+        )
+        skipped_steps.add(producer.second_step)
+        fused_networks += 1
+        pair_index += 2
+
     def assemble(
-        fusions: dict[int, _WaveFusedPair],
+        fusions: dict[int, _WaveFusedPair | _WaveFusedNetwork],
         skipped: set[int],
     ) -> tuple[
         tuple[tuple[_WaveOp, ...], ...],
@@ -538,6 +627,22 @@ def _build_wavefront_plan(
                     live_mid.add(op.out)
                     live_total += out_size
                     continue
+                if isinstance(op, _WaveFusedNetwork):
+                    out_size = sizes[op.out]
+                    wave_peak = max(wave_peak, base_elements + live_total + out_size)
+                    for node in (
+                        op.big,
+                        op.gate0,
+                        op.gate1,
+                        op.gate2,
+                        op.gate3,
+                    ):
+                        if node >= offset:
+                            live_mid.remove(node)
+                            live_total -= sizes[node]
+                    live_mid.add(op.out)
+                    live_total += out_size
+                    continue
                 in_size = sum(sizes[node] for node in (*op.left, *op.right))
                 out_size = sum(sizes[node] for node in op.out)
                 wave_peak = max(
@@ -553,7 +658,7 @@ def _build_wavefront_plan(
         return tuple(stages), batch_count, batched_ops, wave_peak
 
     stages, batch_count, batched_ops, wave_peak = assemble(
-        fused_by_second, skipped_steps
+        fused_operations, skipped_steps
     )
     fused_pairs = len(fused_by_second)
     if fused_pairs:
@@ -565,6 +670,7 @@ def _build_wavefront_plan(
             batched_ops = pure_ops
             wave_peak = pure_peak
             fused_pairs = 0
+            fused_networks = 0
 
     if batch_count == 0 and fused_pairs == 0:
         return None
@@ -579,4 +685,5 @@ def _build_wavefront_plan(
         batch_count,
         batched_ops,
         fused_pairs,
+        fused_networks,
     )
