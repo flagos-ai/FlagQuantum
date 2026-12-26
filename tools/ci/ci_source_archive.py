@@ -148,7 +148,7 @@ def _git(workspace: Path, *arguments: str, data: bytes | None = None) -> str:
         input=data,
         capture_output=True,
         check=True,
-        timeout=60,
+        timeout=300,
         env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
     )
     return result.stdout.decode().strip()
@@ -1229,7 +1229,7 @@ def cleanup_runner_index_lock() -> None:
     print("Removed abandoned index lock from the exclusive runner checkout", flush=True)
 
 
-def _main() -> None:
+def _main(*, prefer_archive: bool = False) -> None:
     cleanup_runner_containers()
     cleanup_runner_index_lock()
     sha = os.environ["GITHUB_SHA"]
@@ -1258,7 +1258,7 @@ def _main() -> None:
         return graphql.objects(missing, get_json)
 
     workspace = Path(os.environ["GITHUB_WORKSPACE"])
-    if _materialize_api(
+    if not prefer_archive and _materialize_api(
         workspace, commit, get_json, get_objects=get_objects if graphql else None
     ):
         try:
@@ -1298,6 +1298,7 @@ if __name__ == "__main__":
     modes.add_argument("--cleanup-containers", action="store_true")
     modes.add_argument("--download-artifact", metavar="NAME")
     parser.add_argument("--artifact-output", type=Path)
+    parser.add_argument("--source-archive", action="store_true")
     args = parser.parse_args()
     if args.download_artifact:
         if args.artifact_output is None:
@@ -1309,4 +1310,4 @@ if __name__ == "__main__":
         cleanup_runner_containers()
         cleanup_runner_index_lock()
     else:
-        _main()
+        _main(prefer_archive=args.source_archive)
