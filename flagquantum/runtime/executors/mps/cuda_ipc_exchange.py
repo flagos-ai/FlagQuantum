@@ -317,9 +317,7 @@ class CudaIpcExchange(
             if wait_started is None:
                 wait_started = self._clock()
             self._stats.backpressure_waits += 1
-            self._wait_for_control_progress(
-                min(self._poll_interval_seconds, remaining)
-            )
+            self._wait_for_control_progress(min(self._poll_interval_seconds, remaining))
         if wait_started is not None:
             elapsed = max(0.0, self._clock() - wait_started)
             self._stats.host_wait_seconds += elapsed
@@ -509,9 +507,7 @@ class CudaIpcExchange(
                 "flush CUDA IPC acknowledgements before metadata wait"
             )
             started = self._clock()
-            self._wait_for_control_progress(
-                min(self._poll_interval_seconds, remaining)
-            )
+            self._wait_for_control_progress(min(self._poll_interval_seconds, remaining))
             elapsed = max(0.0, self._clock() - started)
             self._stats.host_wait_seconds += elapsed
             self._stats.metadata_wait_seconds += elapsed
@@ -581,9 +577,7 @@ class CudaIpcExchange(
                 "flush CUDA IPC acknowledgements before acknowledgement wait"
             )
             started = self._clock()
-            self._wait_for_control_progress(
-                min(self._poll_interval_seconds, remaining)
-            )
+            self._wait_for_control_progress(min(self._poll_interval_seconds, remaining))
             elapsed = max(0.0, self._clock() - started)
             self._stats.host_wait_seconds += elapsed
             self._stats.acknowledgement_wait_seconds += elapsed
@@ -661,9 +655,7 @@ class CudaIpcExchange(
                     f"pending={self._pending_description()}"
                 )
             started = self._clock()
-            self._wait_for_control_progress(
-                min(self._poll_interval_seconds, remaining)
-            )
+            self._wait_for_control_progress(min(self._poll_interval_seconds, remaining))
             elapsed = max(0.0, self._clock() - started)
             self._stats.host_wait_seconds += elapsed
             self._stats.drain_wait_seconds += elapsed
@@ -757,9 +749,7 @@ class CudaIpcExchange(
                     f"pending={self._pending_description() or 'peer finish'}"
                 )
             started = self._clock()
-            self._wait_for_control_progress(
-                min(self._poll_interval_seconds, remaining)
-            )
+            self._wait_for_control_progress(min(self._poll_interval_seconds, remaining))
             elapsed = max(0.0, self._clock() - started)
             self._stats.host_wait_seconds += elapsed
             self._stats.finish_wait_seconds += elapsed

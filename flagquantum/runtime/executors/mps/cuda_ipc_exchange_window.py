@@ -220,9 +220,7 @@ class _ExchangeWindowMixin(
                         f"{type(message).__name__}"
                     )
                 return message
-            self._wait_for_control_progress(
-                min(self._poll_interval_seconds, remaining)
-            )
+            self._wait_for_control_progress(min(self._poll_interval_seconds, remaining))
 
     def _validate_offer(self, offer: CudaIpcReceiveWindowOffer) -> None:
         if offer.slot_count != self._slot_count or offer.slot_bytes != self._slot_bytes:

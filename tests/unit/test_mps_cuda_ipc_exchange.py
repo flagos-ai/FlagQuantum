@@ -810,7 +810,9 @@ def test_socket_control_plane_wakes_metadata_wait_without_sleeping() -> None:
 
     try:
         with ThreadPoolExecutor(max_workers=2) as executor:
-            left_future = executor.submit(build, left_control, left_device, right_device)
+            left_future = executor.submit(
+                build, left_control, left_device, right_device
+            )
             right_future = executor.submit(
                 build,
                 right_control,
