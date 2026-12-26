@@ -1897,7 +1897,12 @@ local adjoint factors with the incoming parameter tangents, including the
 owner-sharded reduction when configured. This is a correctness route that runs
 the reverse engine during the primal call; it is not a forward-only tangent
 sweep and establishes no performance claim. Local CPU tests cover two-rank Gloo
-at `complex128` with both default and owner-sharded reductions. CUDA distributed
-and multi-node forward AD remain unverified. Complex parameter tangents and
-distributed full-state tangents are unsupported. None of these paths
-establishes a performance lead over external statevector implementations.
+at `complex128` with both default and owner-sharded reductions. The recorded
+two-node, eight-rank A800/NCCL validation at `complex128` covers the same
+reduction modes in
+`artifacts/validation/statevector_forward_ad_multinode_a800_jp171_jp172_20261226.json`.
+That record establishes numerical correctness only for its differential. It
+does not establish forward-only distributed execution, wider topologies or
+scaling. Complex parameter tangents and distributed full-state tangents are
+unsupported. None of these paths establishes a performance lead over external
+statevector implementations.

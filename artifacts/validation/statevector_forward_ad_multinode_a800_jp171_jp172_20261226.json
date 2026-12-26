@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "artifact": "statevector_forward_ad_multinode_a800",
+  "recorded_on": "2026-12-26",
+  "source_revision": "78d3b76ec489f71717093be1b92f433bbcb23c19",
+  "status": "development_validated",
+  "claim_scope": {
+    "type": "correctness_only",
+    "supported": [
+      "First-order forward AD for a real parameter tangent through a two-node, eight-rank NCCL sharded statevector expectation.",
+      "Complex128 statevector arithmetic with float64 parameters at the recorded tolerances.",
+      "Default reduction and the recorded owner-sharded reduction."
+    ],
+    "not_supported_by_this_record": [
+      "A multi-node performance or scaling claim.",
+      "A forward-only distributed tangent sweep; the recorded route contracts local reverse-engineered adjoint factors.",
+      "Distributed full-state tangents or complex parameter tangents.",
+      "Widths, topologies, or owner counts outside the recorded differential."
+    ]
+  },
+  "environment": {
+    "backend": "nccl",
+    "node_count": 2,
+    "world_size": 8,
+    "local_world_size": 4,
+    "hosts": [
+      "bm-baai-dx-zone1-lc-a800-80g-15-171",
+      "bm-baai-dx-zone1-lc-a800-80g-15-172"
+    ],
+    "gpu": "NVIDIA A800-SXM4-80GB",
+    "gpu_driver": "580.126.20",
+    "python": "3.12.13",
+    "torch": "2.10.0+cu128",
+    "cuda": "12.8",
+    "triton": "3.6.0",
+    "nccl_build": "2.27.5"
+  },
+  "workload": {
+    "runner": "tests/distributed/statevector_forward_ad.py",
+    "launcher": "torch.distributed.run --nnodes=2 --nproc-per-node=4",
+    "transform": "torch.func.jvp",
+    "parameter_dtype": "float64",
+    "state_dtype": "complex128",
+    "observables": [
+      "0.7 * Z(n_wires - 1)",
+      "-0.3 * Z(0, n_wires - 1)",
+      "0.2 * Z(1)"
+    ],
+    "checkpoint_strategy": "interval",
+    "checkpoint_interval": 2,
+    "comparison": "Each rank compares the primal and tangent with a dense torch.func.jvp execution using atol=1e-10 and rtol=1e-10."
+  },
+  "cases": [
+    {
+      "mode": "default",
+      "owners": null,
+      "primal": -0.014243976653566342,
+      "tangent": 0.10738386430236826,
+      "tangent_matches_dense": true,
+      "reported_ranks": [0, 1, 2, 3, 4, 5, 6, 7],
+      "raw_logs": [
+        {
+          "path": "forward_ad_main_78d3/logs/node0_default.log",
+          "sha256": "3897f157336fda9efcf214580792c7d2966ce351a03b01027d73da7aad68cf00"
+        },
+        {
+          "path": "forward_ad_main_78d3/logs/node1_default.log",
+          "sha256": "dcc73eea7cba16b48e7a044b92ec814ab1f8e0b51057a5fec78c984369c31975"
+        }
+      ]
+    },
+    {
+      "mode": "owners",
+      "owners": [0, 1],
+      "primal": -0.014243976653566342,
+      "tangent": 0.10738386430236826,
+      "tangent_matches_dense": true,
+      "reported_ranks": [0, 1, 2, 3, 4, 5, 6, 7],
+      "raw_logs": [
+        {
+          "path": "forward_ad_main_78d3/logs/node0_owners.log",
+          "sha256": "b4240c64e5b0b157df42bae9b4069bd7dacdab91451b82b23455eefef081d0e3"
+        },
+        {
+          "path": "forward_ad_main_78d3/logs/node1_owners.log",
+          "sha256": "c062e170af736d6cd7a9dc20354543c8b94498fce8d2af2bbf3f04df3f23e4b6"
+        }
+      ]
+    }
+  ],
+  "scalability_claim_allowed": false
+}
