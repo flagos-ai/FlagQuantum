@@ -363,9 +363,7 @@ def _execute(self: _ShardedForwardSweep) -> tuple[int, int]:
     return launches, scratch
 
 
-def finish_run(
-    self: _ShardedForwardSweep, launches: int, scratch: int
-) -> None:
+def finish_run(self: _ShardedForwardSweep, launches: int, scratch: int) -> None:
     self.peak_scratch = scratch
     reason = "exact_real_cx_expansion"
     if self.product_plan and self.layers.factor_graph is not None:
@@ -401,3 +399,17 @@ def finish_run(
 def run(self: _ShardedForwardSweep) -> None:
     launches, scratch = _execute(self)
     finish_run(self, launches, scratch)
+
+
+def run_with_replay(self: _ShardedForwardSweep) -> None:
+    """Prefer a bound cut replay, then restore ordinary dispatch state."""
+    fast = getattr(self, "_fast_cut_replay", None)
+    if fast is not None:
+        dispatched = fast.run(self)
+        if dispatched is not None:
+            launches, scratch = dispatched
+            finish_run(self, launches, scratch)
+            return
+    run(self)
+    if getattr(self.layers, "cut_origin", None) is not None:
+        product_graph.bind_cut_replay(self)

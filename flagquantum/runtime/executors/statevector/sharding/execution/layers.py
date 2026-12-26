@@ -23,8 +23,8 @@ if TYPE_CHECKING:
     from ...sweep_result import _ResultTemplate
     from ..planning.partition import Partition
     from .auto_cut import ProductSnapshot, Runs
-    from .product_policy import ProductPolicy
     from .product_graph import _CutOrigin
+    from .product_policy import ProductPolicy
     from .replay import Replay
 
 

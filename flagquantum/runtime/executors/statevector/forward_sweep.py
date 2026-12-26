@@ -99,7 +99,6 @@ if TYPE_CHECKING:
 class _ShardedForwardSweep:
     """Execute a validated IR, keeping only this rank's shard."""
 
-    _fast_cut_replay: Any = None
     _fp64_routes = cached_property(fp64_routes)
     bidirectional: bool
     window_sectors: bool
@@ -461,16 +460,7 @@ class _ShardedForwardSweep:
         """Execute the instruction stream and build the result."""
 
         if self.chain_directions or self.product_plan:
-            fast = self._fast_cut_replay
-            if fast is not None:
-                dispatched = fast.run(self)
-                if dispatched is not None:
-                    launches, scratch = dispatched
-                    product.finish_run(self, launches, scratch)
-                    return self._result()
-            product.run(self)
-            if fast is not None and getattr(self.layers, "cut_origin", None) is not None:
-                product.product_graph.bind_cut_replay(self)
+            product.run_with_replay(self)
         else:
             run_steps(self)
         return self._result()

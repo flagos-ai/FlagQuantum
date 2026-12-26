@@ -12,8 +12,8 @@ from flagquantum.runtime.executors.statevector import forward_sweep as fs
 from flagquantum.runtime.executors.statevector.kernel_dispatch import (
     KernelDispatchEvidence,
 )
+from flagquantum.runtime.executors.statevector.sharding.execution import product
 from flagquantum.runtime.executors.statevector.sharding.execution import (
-    product,
     product_graph as graph,
 )
 from flagquantum.runtime.executors.statevector.sharding.execution.layers import (
@@ -77,9 +77,7 @@ def env(monkeypatch):
 
     core = SimpleNamespace(
         _cuda_getDevice=lambda: query("device", raw["device"]),
-        _cuda_isCurrentStreamCapturing=lambda: query(
-            "capturing", raw["capturing"]
-        ),
+        _cuda_isCurrentStreamCapturing=lambda: query("capturing", raw["capturing"]),
         _cuda_getCurrentRawStream=lambda _index: query("stream", raw["stream"]),
     )
     monkeypatch.setattr(platform, "torch", SimpleNamespace(_C=core))
@@ -90,9 +88,7 @@ def env(monkeypatch):
     event = SimpleNamespace(record=lambda stream: trace.append(("record", stream)))
     runner = SimpleNamespace(
         graph=FakeGraph(trace),
-        stream=SimpleNamespace(
-            wait_event=lambda item: trace.append(("wait", item))
-        ),
+        stream=SimpleNamespace(wait_event=lambda item: trace.append(("wait", item))),
     )
     origin = graph._CutOrigin(runner, slot, 0x55, caller, event, state.pointer)
     accounting = (runner, slot, 3, 64)
