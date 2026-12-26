@@ -306,9 +306,9 @@ def test_api_objects_restore_exact_source_and_reuse_cache(
         def source_query(self: _GraphQLSource, fields: str) -> dict[str, object]:
             if batch_mode == "truncated":
                 raise IncompleteRead(b"partial batch")
-            assert " text" not in fields, (
-                "Unclassified blobs must use verified REST bytes"
-            )
+            assert (
+                " text" not in fields
+            ), "Unclassified blobs must use verified REST bytes"
             result: dict[str, object] = {}
             for alias, sha in re.findall(r'o(\d+):object\(oid:"([0-9a-f]+)"\)', fields):
                 kind = _git(directory, "cat-file", "-t", sha).decode().strip()
