@@ -44,12 +44,11 @@ Benchmark claims require audited artifacts and are not inferred from this file.
   default. Distributed sharded statevector expectations additionally accept
   first-order forward AD for real parameter tangents and weighted `Z`/`ZZ`
   observables by contracting exact local adjoint factors. Local two-rank
-  CPU/Gloo coverage includes default and owner-sharded reductions. CUDA
-  distributed and multi-node forward AD remain unverified, complex parameter
-  tangents and full-state distributed tangents are unsupported, and batched
-  composition through `vmap(jvp(...))` remains unsupported. These routes are
-  unreleased and make no performance claim against an external statevector
-  implementation.
+  CPU/Gloo coverage includes default and owner-sharded reductions. A two-node,
+  eight-rank A800/NCCL validation at `complex128` also covers default and
+  owner-sharded reductions. Complex parameter tangents and distributed
+  full-state tangents are unsupported. These routes are unreleased and make no
+  performance claim against an external statevector implementation.
 
 - Forward-mode statevector tangents retain reverse differentiation when either
   primal operands or tangent directions require a reverse graph. CPU coverage
