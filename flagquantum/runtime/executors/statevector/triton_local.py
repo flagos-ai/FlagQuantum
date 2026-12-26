@@ -305,6 +305,7 @@ def execute_local_triton(
         offline_matrices=offline_matrices,
         inplace_dense_regions=bool(positions),
         factor_triples=replaying,
+        state_dtype=dtype,
     )
     if replay is not None:
         # Repeated fixed-plan execution can amortize the reusable two-qubit JIT.

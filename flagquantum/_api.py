@@ -826,15 +826,18 @@ def jvp(
     program: Callable[[Tensor], Tensor],
     parameters: Tensor,
     tangents: Tensor,
-) -> Tensor:
+) -> tuple[Tensor, Tensor]:
     """Apply the derivative of a vector-valued program to a parameter direction.
 
     This is the forward-mode action ``J v``: how the whole output moves when the
-    ``parameters`` tensor moves along ``tangents``. It costs two reverse sweeps
-    whatever the output size, so it stays affordable where :func:`jacobian` would
-    need one sweep per output element. ``tangents`` must be shaped exactly like
-    ``parameters``; a direction that merely broadcasts is refused, because
-    broadcasting would silently differentiate along a different parameterization.
+    ``parameters`` tensor moves along ``tangents``. It runs one forward-mode
+    pass with PyTorch dual tensors on the PyTorch routes, ``jax.jvp`` when the
+    program selects the JAX backend, or Triton kernel tangents on the Triton
+    backend, whatever the output size, so it stays affordable where
+    :func:`jacobian` would need one sweep per output element.
+    ``tangents`` must be shaped exactly like ``parameters``; a direction that
+    merely broadcasts is refused, because broadcasting would silently
+    differentiate along a different parameterization.
 
     Args:
         program: Maps a parameter tensor to a real tensor.
@@ -842,12 +845,15 @@ def jvp(
         tangents: Real floating-point tensor shaped exactly like ``parameters``.
 
     Returns:
-        A detached tensor shaped like the program's output, in the dtype and on
-        the device of ``parameters``.
+        A ``(value, product)`` pair: the detached program output at
+        ``parameters`` and its detached directional derivative ``Jv`` shaped
+        like that output. ``product`` has the dtype and device of ``parameters``;
+        ``value`` keeps the program's own dtype and device. The order matches
+        ``torch.func.jvp`` and ``jax.jvp``.
 
     Raises:
         CapabilityError: If the program's output does not depend on
-            ``parameters``, or if the program cannot be differentiated twice.
+            ``parameters``, or if its executor cannot propagate forward-mode AD.
         ValidationError: If ``parameters`` or ``tangents`` is empty, complex, or
             non-finite, if ``tangents`` is not shaped like ``parameters``, or if
             the program returns a non-tensor, an empty tensor, or a complex
@@ -859,10 +865,11 @@ def jvp(
         >>> import flagquantum as fq
         >>> theta = torch.tensor([0.3], dtype=torch.float64)
         >>> one = torch.ones(1, dtype=torch.float64)
-        >>> fq.jvp(
+        >>> value, product = fq.jvp(
         ...     lambda p: fq.Circuit(1).ry(0, theta=p[0]).probabilities(), theta, one
-        ... ).shape
-        torch.Size([1, 2])
+        ... )
+        >>> value.shape, product.shape
+        (torch.Size([1, 2]), torch.Size([1, 2]))
     """
 
     from .gradients import jvp as push_forward

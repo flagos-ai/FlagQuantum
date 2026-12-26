@@ -1,0 +1,222 @@
+[
+  {
+    "route": "default_module",
+    "demand": "parameters",
+    "first_call_in_context_seconds": 1.8869657032191753,
+    "seconds_per_call": [
+      0.19835013896226883,
+      0.20149304158985615
+    ],
+    "median_seconds": 0.1999215902760625,
+    "mad_seconds": 0.0015714513137936592
+  },
+  {
+    "route": "jax_module",
+    "demand": "parameters",
+    "first_call_in_context_seconds": 3.2793008033186197,
+    "seconds_per_call": [
+      1.80672656185925,
+      1.6847696006298065
+    ],
+    "median_seconds": 1.7457480812445283,
+    "mad_seconds": 0.060978480614721775
+  },
+  {
+    "route": "auto_module",
+    "demand": "parameters",
+    "first_call_in_context_seconds": 0.23132042028009892,
+    "seconds_per_call": [
+      0.19664496928453445,
+      0.19958470948040485
+    ],
+    "median_seconds": 0.19811483938246965,
+    "mad_seconds": 0.0014698700979351997
+  },
+  {
+    "route": "triton_module",
+    "demand": "parameters",
+    "first_call_in_context_seconds": 0.23448039032518864,
+    "seconds_per_call": [
+      0.1978183127939701,
+      0.19841266237199306
+    ],
+    "median_seconds": 0.1981154875829816,
+    "mad_seconds": 0.0002971747890114784
+  },
+  {
+    "route": "default_module",
+    "demand": "inputs",
+    "first_call_in_context_seconds": 0.127831619232893,
+    "seconds_per_call": [
+      0.1268056444823742,
+      0.12832776457071304
+    ],
+    "median_seconds": 0.12756670452654362,
+    "mad_seconds": 0.000761060044169426
+  },
+  {
+    "route": "jax_module",
+    "demand": "inputs",
+    "first_call_in_context_seconds": 1.6093028113245964,
+    "seconds_per_call": [
+      1.6465708799660206,
+      1.801778046414256
+    ],
+    "median_seconds": 1.7241744631901383,
+    "mad_seconds": 0.07760358322411776
+  },
+  {
+    "route": "auto_module",
+    "demand": "inputs",
+    "first_call_in_context_seconds": 0.12833241932094097,
+    "seconds_per_call": [
+      0.12883950397372246,
+      0.1283624041825533
+    ],
+    "median_seconds": 0.12860095407813787,
+    "mad_seconds": 0.00023854989558458328
+  },
+  {
+    "route": "triton_module",
+    "demand": "inputs",
+    "first_call_in_context_seconds": 0.13084583915770054,
+    "seconds_per_call": [
+      0.13174972869455814,
+      0.12998072989284992
+    ],
+    "median_seconds": 0.13086522929370403,
+    "mad_seconds": 0.0008844994008541107
+  },
+  {
+    "route": "default_module",
+    "demand": "both",
+    "first_call_in_context_seconds": 0.20286368019878864,
+    "seconds_per_call": [
+      0.23312914744019508,
+      0.20013144984841347
+    ],
+    "median_seconds": 0.21663029864430428,
+    "mad_seconds": 0.016498848795890808
+  },
+  {
+    "route": "jax_module",
+    "demand": "both",
+    "first_call_in_context_seconds": 1.6665615178644657,
+    "seconds_per_call": [
+      1.677034456282854,
+      1.8620839957147837
+    ],
+    "median_seconds": 1.7695592259988189,
+    "mad_seconds": 0.0925247697159648
+  },
+  {
+    "route": "auto_module",
+    "demand": "both",
+    "first_call_in_context_seconds": 0.19743304699659348,
+    "seconds_per_call": [
+      0.2053739484399557,
+      0.2216313686221838
+    ],
+    "median_seconds": 0.21350265853106976,
+    "mad_seconds": 0.008128710091114044
+  },
+  {
+    "route": "triton_module",
+    "demand": "both",
+    "first_call_in_context_seconds": 0.2079000435769558,
+    "seconds_per_call": [
+      0.20497730001807213,
+      0.20507225207984447
+    ],
+    "median_seconds": 0.2050247760489583,
+    "mad_seconds": 4.747603088617325e-05
+  },
+  {
+    "route": "default_module",
+    "demand": "no_grad",
+    "first_call_in_context_seconds": 0.054739199578762054,
+    "seconds_per_call": [
+      0.05223307944834232,
+      0.05264823138713837
+    ],
+    "median_seconds": 0.052440655417740345,
+    "mad_seconds": 0.0002075759693980217
+  },
+  {
+    "route": "jax_module",
+    "demand": "no_grad",
+    "first_call_in_context_seconds": 0.7172690276056528,
+    "seconds_per_call": [
+      0.734395096078515,
+      0.7415376268327236
+    ],
+    "median_seconds": 0.7379663614556193,
+    "mad_seconds": 0.0035712653771042824
+  },
+  {
+    "route": "auto_module",
+    "demand": "no_grad",
+    "first_call_in_context_seconds": 0.052855027839541435,
+    "seconds_per_call": [
+      0.054758345708251,
+      0.053274428471922874
+    ],
+    "median_seconds": 0.05401638709008694,
+    "mad_seconds": 0.0007419586181640625
+  },
+  {
+    "route": "triton_module",
+    "demand": "no_grad",
+    "first_call_in_context_seconds": 0.05356457643210888,
+    "seconds_per_call": [
+      0.05446101538836956,
+      0.054403237998485565
+    ],
+    "median_seconds": 0.05443212669342756,
+    "mad_seconds": 2.8888694941997528e-05
+  },
+  {
+    "route": "default_module",
+    "demand": "inference",
+    "first_call_in_context_seconds": 0.04483722150325775,
+    "seconds_per_call": [
+      0.04442242532968521,
+      0.0466893594712019
+    ],
+    "median_seconds": 0.045555892400443554,
+    "mad_seconds": 0.0011334670707583427
+  },
+  {
+    "route": "jax_module",
+    "demand": "inference",
+    "first_call_in_context_seconds": 0.7209632471203804,
+    "seconds_per_call": [
+      0.7391307763755322,
+      0.6944119203835726
+    ],
+    "median_seconds": 0.7167713483795524,
+    "mad_seconds": 0.022359427995979786
+  },
+  {
+    "route": "auto_module",
+    "demand": "inference",
+    "first_call_in_context_seconds": 0.04488103277981281,
+    "seconds_per_call": [
+      0.044851137325167656,
+      0.049049219116568565
+    ],
+    "median_seconds": 0.04695017822086811,
+    "mad_seconds": 0.0020990408957004547
+  },
+  {
+    "route": "triton_module",
+    "demand": "inference",
+    "first_call_in_context_seconds": 0.04537012428045273,
+    "seconds_per_call": [
+      0.04629548639059067,
+      0.04842551611363888
+    ],
+    "median_seconds": 0.04736050125211477,
+    "mad_seconds": 0.001065014861524105
+  }
+]

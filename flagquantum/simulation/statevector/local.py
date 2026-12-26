@@ -125,6 +125,8 @@ from .program import (
 )
 from .statistics import _StatevectorExecutionStatistics
 
+_fc = torch._C._are_functorch_transforms_active
+
 if TYPE_CHECKING:
     from ...circuit import Circuit
 
@@ -160,23 +162,6 @@ class _StatevectorWorkspace:
 
     def initial_state(self) -> torch.Tensor:
         return _initial_state(self)
-
-
-def _cx_sequence_masks(
-    circuit: Circuit | _StatevectorWorkspace,
-    step: _StatevectorCXSequenceStep,
-    device: torch.device,
-) -> _CXSequenceMasks:
-    key = (step.controls, step.targets, str(device))
-    cached = circuit._statevector_cx_masks.get(key)
-    if cached is None:
-        from .cx_sequence_dispatch import _build_cx_sequence_masks
-
-        cached = _build_cx_sequence_masks(
-            step.controls, step.targets, n_qubits=circuit.n_qubits, device=device
-        )
-        circuit._statevector_cx_masks[key] = cached
-    return cached
 
 
 def _use_elementwise_single_wire(
@@ -246,6 +231,7 @@ def _apply_fused_gate_step(
         state.is_cuda
         and state.dtype == torch.complex64
         and _triton_ry_rz_pair_enabled((state.shape[0], state.shape[1]))
+        and not _fc()
         and tuple(item.name for item in step.instructions) == ("ry", "rz")
     ):
         ry_angles = _gate_parameters(
@@ -288,6 +274,7 @@ def _apply_fused_gate_step(
         and state.is_cuda
         and state.dtype == torch.complex64
         and _triton_single_qubit_matrix_enabled()
+        and not _fc()
     ):
         from .single_qubit_matrix_dispatch import _apply_cataloged_single_qubit_matrix
 
@@ -313,6 +300,7 @@ def _apply_fused_gate_step(
         and state.dtype == torch.complex64
         and len(step.wires) == 1
         and _triton_single_qubit_matrix_enabled()
+        and not _fc()
         and (
             not matrix.requires_grad
             or _triton_parameterized_single_qubit_matrix_enabled()
@@ -385,6 +373,11 @@ def _batched_kronecker_product(
         expanded.append(matrix)
     if not expanded:
         raise ValueError("at least one dense matrix is required")
+    if batch_size == 1:
+        product = expanded[0]
+        for matrix in expanded[1:]:
+            product = torch.kron(product, matrix)
+        return product
     product = expanded[0]
     for matrix in expanded[1:]:
         rows, columns = product.shape[-2:]
@@ -514,8 +507,11 @@ def _apply_cx_sequence(
         from .cx_fp64_autograd import apply_cx_sequence
 
         return apply_cx_sequence(state, step.controls, step.targets, circuit.n_qubits)
-    if state.is_cuda and state.dtype == torch.complex64:
-        from .cx_sequence_dispatch import _apply_cataloged_cx_sequence
+    if state.is_cuda and state.dtype == torch.complex64 and not _fc():
+        from .cx_sequence_dispatch import (
+            _apply_cataloged_cx_sequence,
+            _cx_sequence_masks,
+        )
 
         control_masks, target_masks, reverse_control_masks, reverse_target_masks = (
             _cx_sequence_masks(circuit, step, state.device)
@@ -528,9 +524,9 @@ def _apply_cx_sequence(
             reverse_target_masks=reverse_target_masks,
             n_wires=circuit.n_qubits,
         )
-    if (
-        _cpu_cx_sequence_gather_enabled()
-        and len(step.controls) >= _CX_SEQUENCE_GATHER_MINIMUM_LENGTH
+    if _cpu_cx_sequence_gather_enabled() and (
+        len(step.controls) >= _CX_SEQUENCE_GATHER_MINIMUM_LENGTH
+        or (len(step.controls) >= 3 and circuit.n_qubits <= 12)
     ):
         return _apply_cx_sequence_gather(
             state, step.controls, step.targets, circuit.n_qubits
@@ -1051,6 +1047,7 @@ def _execute_statevector(
             _triton_single_qubit_loop_enabled()
             and output.is_cuda
             and output.dtype == torch.complex64
+            and not _fc()
         )
         enable_cpu_cross_wire_diagonal = (
             output.device.type == "cpu" and _cpu_cross_wire_diagonal_fusion_enabled()

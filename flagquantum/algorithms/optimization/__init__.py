@@ -17,6 +17,10 @@ import torch
 
 from flagquantum.compute.local import get_platform_runtime
 
+from .qng import QuantumNaturalGradientResult, quantum_natural_gradient
+from .qng_optimizer import QNGOptimizer, QNGOptimizerResult
+from .qng_triton import QNG
+
 ParameterGroups = Mapping[str, torch.Tensor]
 Objective = Callable[[ParameterGroups], torch.Tensor]
 StateFunction = Callable[[ParameterGroups], torch.Tensor]
@@ -228,17 +232,26 @@ def optimize_hybrid(
     stages: Sequence[OptimizationStage],
     *,
     state_function: StateFunction | None = None,
+    qng_plan: QNG | None = None,
 ) -> HybridOptimizationResult:
     """Optimize named parameter groups with a staged classical/quantum schedule.
 
-    QNG is currently an exact local-state method and therefore requires
-    ``state_function``.  Rotosolve assumes each selected coordinate enters the
-    circuit as a single-frequency Pauli rotation.  Neither method silently
-    claims sharded execution semantics.
+    QNG is an exact local-state method and requires either ``state_function``
+    or a prepared ``qng_plan``. When ``qng_plan`` is given it must cover the
+    single parameter group and use the same ``block_size`` as its QNG stage;
+    its metric is then used through the prepared QNG implementation instead of
+    the state-function fallback. Rotosolve assumes each selected coordinate
+    enters the circuit as a single-frequency Pauli rotation. Neither method
+    silently claims sharded execution semantics.
     """
 
     if not callable(objective) or not parameter_groups or not stages:
         raise ValueError("objective, parameter_groups, and stages are required")
+    if qng_plan is not None:
+        if not isinstance(qng_plan, QNG):
+            raise TypeError("qng_plan must be a QNG instance")
+        if len(parameter_groups) != 1:
+            raise ValueError("qng_plan currently requires exactly one parameter group")
     # Coordinate updates and LBFGS flatten parameters without copying storage.
     groups = {
         name: value.detach()
@@ -302,8 +315,12 @@ def optimize_hybrid(
                 evaluations += 1
                 step_evaluations += 1
             elif stage.method == "qng":
-                if state_function is None:
-                    raise ValueError("QNG requires state_function")
+                if state_function is None and qng_plan is None:
+                    raise ValueError("QNG requires state_function or qng_plan")
+                if qng_plan is not None and stage.block_size != qng_plan.block_size:
+                    raise ValueError(
+                        "QNG stage block_size must match the prepared qng_plan"
+                    )
                 objective_started = time.perf_counter()
                 loss = _checked_scalar(objective(groups))
                 evaluations += 1
@@ -313,17 +330,27 @@ def optimize_hybrid(
                 objective_gradient_seconds = time.perf_counter() - objective_started
                 gradient_norm = float(torch.linalg.vector_norm(gradient).detach())
                 metric_timings: dict[str, float] = {}
-                metric = _quantum_metric(
-                    state_function,
-                    groups,
-                    stage.group,
-                    block_size=stage.block_size,
-                    timings=metric_timings,
-                )
-                quantum_metric_seconds = metric_timings["quantum_metric_seconds"]
-                real_jacobian_seconds = metric_timings["real_jacobian_seconds"]
-                imag_jacobian_seconds = metric_timings["imag_jacobian_seconds"]
-                metric_reduction_seconds = metric_timings["metric_reduction_seconds"]
+                if qng_plan is not None:
+                    metric_started = time.perf_counter()
+                    metric = qng_plan.metric(parameter).reshape(
+                        parameter.numel(), parameter.numel()
+                    )
+                    _synchronize(parameter)
+                    quantum_metric_seconds = time.perf_counter() - metric_started
+                else:
+                    metric = _quantum_metric(
+                        state_function,
+                        groups,
+                        stage.group,
+                        block_size=stage.block_size,
+                        timings=metric_timings,
+                    )
+                    quantum_metric_seconds = metric_timings["quantum_metric_seconds"]
+                    real_jacobian_seconds = metric_timings["real_jacobian_seconds"]
+                    imag_jacobian_seconds = metric_timings["imag_jacobian_seconds"]
+                    metric_reduction_seconds = metric_timings[
+                        "metric_reduction_seconds"
+                    ]
                 identity = torch.eye(
                     metric.shape[0], dtype=metric.dtype, device=metric.device
                 )
@@ -402,7 +429,12 @@ __all__ = [
     "HybridOptimizationResult",
     "OptimizationRecord",
     "OptimizationStage",
+    "QuantumNaturalGradientResult",
+    "QNG",
+    "QNGOptimizer",
+    "QNGOptimizerResult",
     "optimize_hybrid",
+    "quantum_natural_gradient",
 ]
 
 
@@ -411,7 +443,12 @@ for _identity_export in (
     OptimizationStage,
     OptimizationRecord,
     HybridOptimizationResult,
+    QuantumNaturalGradientResult,
+    QNG,
+    QNGOptimizer,
+    QNGOptimizerResult,
     optimize_hybrid,
+    quantum_natural_gradient,
 ):
     _identity_export.__module__ = "flagquantum.algorithms.optimization"
 del _identity_export

@@ -84,8 +84,9 @@ def primal(
     """The same eager Pauli rotation primitive used by forward tangents."""
     state = initial
     for index, permutation, factors in layout:
-        cosine, sine = torch.cos(parameters[index] / 2), torch.sin(
-            parameters[index] / 2
+        cosine, sine = (
+            torch.cos(parameters[index] / 2),
+            torch.sin(parameters[index] / 2),
         )
         state = cosine * state - 1j * sine * factors * state[permutation]
     return state
@@ -128,8 +129,9 @@ def unfused(
         (parameters.numel(), state.numel()), dtype=state.dtype, device=state.device
     )
     for index, permutation, factors in layout:
-        cosine, sine = torch.cos(parameters[index] / 2), torch.sin(
-            parameters[index] / 2
+        cosine, sine = (
+            torch.cos(parameters[index] / 2),
+            torch.sin(parameters[index] / 2),
         )
         state = cosine * state - 1j * sine * factors * state[permutation]
         tangents = cosine * tangents - 1j * sine * factors * tangents[:, permutation]
@@ -251,6 +253,18 @@ class Geometry:
                 return qml.state()
 
             self.framework_metric = qml.adjoint_metric_tensor(qnode)
+        elif method == "jax_forward":
+            try:
+                import jax  # noqa: F401
+            except ImportError as exc:
+                raise UnsupportedRouteError(
+                    f"optional JAX is unavailable: {exc}"
+                ) from exc
+            from benchmarks.qng_hva_jax import make_jax_hva_forward
+
+            self._jax_forward = make_jax_hva_forward(
+                workload.qubits, workload.depth, precision=workload.precision
+            )
         elif method not in ("reverse_jacobian", "unfused_forward"):
             raise ValueError(f"unknown geometry method: {method}")
 
@@ -285,6 +299,8 @@ class Geometry:
             )
         if self.method == "unfused_forward":
             return unfused(self.initial_state, parameters.detach(), self.layout)
+        if self.method == "jax_forward":
+            return self._jax_forward(parameters.detach())
         raise UnsupportedRouteError(
             "framework metric transform does not expose state tangents"
         )

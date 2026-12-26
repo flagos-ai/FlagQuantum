@@ -88,8 +88,9 @@ Runtime admission in simulation_routes.py remains authoritative for the unified
 backend/device/method combination. Method-local dispatch selects eligible
 cataloged operators within an admitted implementation; it does not select a
 different simulation method, authorize a fallback or activate a device. Reserved
-directories do not register capabilities. Existing JAX statevector support does
-not imply JAX density-matrix or dynamics support.
+directories do not register capabilities. Unified JAX execution covers
+noiseless, unitary statevector and density_matrix workloads; it does not imply
+JAX dynamics support.
 
 Before adding another framework implementation, verify its supported operations,
 precision, batching, device placement, gradients and derivative order, noise,

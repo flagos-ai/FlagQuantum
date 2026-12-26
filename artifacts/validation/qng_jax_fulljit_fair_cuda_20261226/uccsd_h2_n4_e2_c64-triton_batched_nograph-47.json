@@ -1,0 +1,440 @@
+{
+  "backend_setup_seconds": 0.024710388854146004,
+  "benchmark_evidence_class": "comparison_non_release",
+  "completed_steps": 10,
+  "cuda_compute_capability": [
+    8,
+    0
+  ],
+  "cuda_peak_allocated_bytes": 17303552,
+  "cuda_runtime": "13.0",
+  "device_name": "NVIDIA A800-SXM4-80GB",
+  "dtype": "complex64",
+  "exact_ground_energy": -1.1372701746606624,
+  "execution_semantics": "single_device_fast_path",
+  "final_relative_energy_error": 0.003258523571649404,
+  "first_call_seconds": 4.220888262614608,
+  "hostname": "bm-baai-dx-zone1-lc-a800-80g-15-171",
+  "initial_assessment_seconds": 0.02200806327164173,
+  "initial_energy": -1.1098734140396118,
+  "initial_parameters": [
+    -0.029248615726828575,
+    0.015046445652842522,
+    -0.03434586152434349
+  ],
+  "interface": "torch",
+  "jit": "off",
+  "method": "triton_batched_nograph",
+  "metric_backend": "FlagQuantum_HVA",
+  "objective_gradient": "FlagQuantum_Torch_reverse_identical_for_all_geometry_routes",
+  "oracle_seconds": 0.13876797817647457,
+  "parameter_count": 3,
+  "parity": {
+    "direction_relative_l2_error": 9.4173309636831e-07,
+    "gradient_max_absolute_error": 8.502421347533762e-08,
+    "metric_max_absolute_error": 6.869718877644537e-07,
+    "passed": true,
+    "reference": "independent_numpy_dense_centered_difference_1e-5",
+    "state_max_absolute_error": 1.1584133642581538e-06,
+    "tangent_max_absolute_error": 6.936506589248728e-07,
+    "tangents_exposed": true,
+    "tolerance": 0.005
+  },
+  "platform": "Linux-5.15.0-181-generic-x86_64-with-glibc2.35",
+  "process_peak_rss_bytes": 1175248896,
+  "protocol": {
+    "case_timeout_seconds": 600,
+    "cases": [
+      {
+        "depth": 2,
+        "device": "cuda",
+        "family": "hva",
+        "n_electrons": null,
+        "name": "hva_bond_resolved_phase_n4_d2_c64",
+        "precision": "complex64",
+        "qubits": 4,
+        "variant": "bond_resolved_phase"
+      },
+      {
+        "depth": 2,
+        "device": "cuda",
+        "family": "hva",
+        "n_electrons": null,
+        "name": "hva_shared_parity_n4_d2_c64",
+        "precision": "complex64",
+        "qubits": 4,
+        "variant": "shared_parity"
+      },
+      {
+        "depth": 2,
+        "device": "cuda",
+        "family": "hea",
+        "n_electrons": null,
+        "name": "hea_linear_n4_l2_c64",
+        "precision": "complex64",
+        "qubits": 4,
+        "variant": "linear"
+      },
+      {
+        "depth": 2,
+        "device": "cuda",
+        "family": "qaoa",
+        "n_electrons": null,
+        "name": "qaoa_ring_n4_p2_c64",
+        "precision": "complex64",
+        "qubits": 4,
+        "variant": "ring"
+      },
+      {
+        "depth": 1,
+        "device": "cuda",
+        "family": "uccsd",
+        "n_electrons": 2,
+        "name": "uccsd_h2_n4_e2_c64",
+        "precision": "complex64",
+        "qubits": 4,
+        "variant": ""
+      },
+      {
+        "depth": 3,
+        "device": "cuda",
+        "family": "random",
+        "n_electrons": null,
+        "name": "random_n4_l3_c64",
+        "precision": "complex64",
+        "qubits": 4,
+        "variant": ""
+      },
+      {
+        "depth": 3,
+        "device": "cuda",
+        "family": "hea",
+        "n_electrons": null,
+        "name": "hea_circular_n6_l3_c64",
+        "precision": "complex64",
+        "qubits": 6,
+        "variant": "circular"
+      },
+      {
+        "depth": 4,
+        "device": "cuda",
+        "family": "hea",
+        "n_electrons": null,
+        "name": "hea_linear_n6_l4_c64",
+        "precision": "complex64",
+        "qubits": 6,
+        "variant": "linear"
+      },
+      {
+        "depth": 2,
+        "device": "cuda",
+        "family": "hea",
+        "n_electrons": null,
+        "name": "hea_linear_n8_l2_c64",
+        "precision": "complex64",
+        "qubits": 8,
+        "variant": "linear"
+      },
+      {
+        "depth": 2,
+        "device": "cuda",
+        "family": "hva",
+        "n_electrons": null,
+        "name": "hva_bond_resolved_phase_n4_d2_c128",
+        "precision": "complex128",
+        "qubits": 4,
+        "variant": "bond_resolved_phase"
+      },
+      {
+        "depth": 2,
+        "device": "cuda",
+        "family": "hea",
+        "n_electrons": null,
+        "name": "hea_linear_n4_l2_c128",
+        "precision": "complex128",
+        "qubits": 4,
+        "variant": "linear"
+      }
+    ],
+    "damping": 0.001,
+    "device": "cuda",
+    "initial_std": 0.02,
+    "learning_rate": 0.03,
+    "method_labels": {
+      "jax_jacfwd": "JAX (full jitted metric)",
+      "triton_batched": "Triton (fused + CUDA graph)",
+      "triton_batched_nograph": "Triton (fused, no graph)"
+    },
+    "methods": [
+      "triton_batched",
+      "triton_batched_nograph",
+      "jax_jacfwd"
+    ],
+    "parity_tolerance": 0.005,
+    "protocol_id": "qng_jax_fulljit_fair_cuda_20261226",
+    "schema": "flagquantum.qng_jax_fulljit_fair_protocol.v1",
+    "seeds": [
+      11,
+      29,
+      47
+    ],
+    "steps": 10,
+    "target_relative_energy_error": 0.01,
+    "warmup_calls": 1
+  },
+  "python": "3.12.13",
+  "runner": "qng_ansatz_suite",
+  "scalability_claim_allowed": false,
+  "schema": "flagquantum.qng_ansatz_suite.v1",
+  "seed": 47,
+  "shots": null,
+  "smoke": false,
+  "source": {
+    "code_version": "eebc3a608bb9517ac370517e2881830a1eebfc2a",
+    "dirty": true,
+    "producer_sha256": {
+      "benchmarks/qng_ansatz_suite.py": "e76f732d444007dddf4a5792f08376aa47c2fddf95dea5882da77cdcc3053e3c",
+      "benchmarks/qng_batched_triton.py": "8eeaa8fbada9bfe7923597935f5d5a9ed2e6eed86cbb62c791b172298d5affe7",
+      "benchmarks/qng_hva_ablation.py": "3cd24ae783562167dfde888fce1701b993a536925eade28c121a467ce7e2ca73",
+      "benchmarks/qng_hva_geometry.py": "ff250ca85f010a345cc6eec544b447f54a59ea98be8ddb96098428522f233cc7",
+      "benchmarks/qng_hva_jax.py": "f733769b4e0ea9f97aaff66c71c39b42d87498008d95d8d25455a96eb4911c70"
+    },
+    "protocol_sha256": "07d5ad4ebfea3070285f79709379929d5215f058afec29eb1ee279a799fc9015",
+    "versions": {
+      "triton": "3.7.1"
+    }
+  },
+  "status": "completed",
+  "synchronization": "cuda_synchronize_each_timed_boundary",
+  "threads": 1,
+  "time_to_target_total_seconds": 4.685903226956725,
+  "time_to_target_training_seconds": 0.36665522307157516,
+  "total_measured_seconds": 5.030538400635123,
+  "trace": [
+    {
+      "direction": [
+        -0.03874986618757248,
+        0.012132719159126282,
+        -0.8294233679771423
+      ],
+      "elapsed_seconds": 0.07035082019865513,
+      "energy": -1.114816427230835,
+      "metric_seconds": 0.005800060927867889,
+      "objective_gradient_seconds": 0.04203975573182106,
+      "parameters": [
+        -0.028086120262742043,
+        0.014682464301586151,
+        -0.00946316123008728
+      ],
+      "relative_energy_error": 0.019743547250350733,
+      "solve_seconds": 0.00026618875563144684,
+      "step": 1,
+      "update_seconds": 0.048177123069763184,
+      "validation_seconds": 0.022170942276716232
+    },
+    {
+      "direction": [
+        -0.03740358352661133,
+        0.012153437361121178,
+        -0.751738429069519
+      ],
+      "elapsed_seconds": 0.15501714125275612,
+      "energy": -1.118877649307251,
+      "metric_seconds": 0.0052108075469732285,
+      "objective_gradient_seconds": 0.048460548743605614,
+      "parameters": [
+        -0.026964012533426285,
+        0.014317860826849937,
+        0.013088991865515709
+      ],
+      "relative_energy_error": 0.016172520622814494,
+      "solve_seconds": 0.00024245306849479675,
+      "step": 2,
+      "update_seconds": 0.05399935133755207,
+      "validation_seconds": 0.021741071715950966
+    },
+    {
+      "direction": [
+        -0.036048535257577896,
+        0.012124749831855297,
+        -0.6809272766113281
+      ],
+      "elapsed_seconds": 0.2236004713922739,
+      "energy": -1.1222097873687744,
+      "metric_seconds": 0.005136864259839058,
+      "objective_gradient_seconds": 0.041159624233841896,
+      "parameters": [
+        -0.025882557034492493,
+        0.013954117894172668,
+        0.03351680934429169
+      ],
+      "relative_energy_error": 0.013242576502440742,
+      "solve_seconds": 0.00022324733436107635,
+      "step": 3,
+      "update_seconds": 0.04660074785351753,
+      "validation_seconds": 0.021752769127488136
+    },
+    {
+      "direction": [
+        -0.03469943255186081,
+        0.012056433595716953,
+        -0.6164864897727966
+      ],
+      "elapsed_seconds": 0.29152652993798256,
+      "energy": -1.1249414682388306,
+      "metric_seconds": 0.005347909405827522,
+      "objective_gradient_seconds": 0.04061947204172611,
+      "parameters": [
+        -0.02484157495200634,
+        0.013592424802482128,
+        0.0520114041864872
+      ],
+      "relative_energy_error": 0.01084061351165781,
+      "solve_seconds": 0.0002091638743877411,
+      "step": 4,
+      "update_seconds": 0.04624521546065807,
+      "validation_seconds": 0.02148212306201458
+    },
+    {
+      "direction": [
+        -0.03336816281080246,
+        0.011954091489315033,
+        -0.5579218864440918
+      ],
+      "elapsed_seconds": 0.36665522307157516,
+      "energy": -1.1271803379058838,
+      "metric_seconds": 0.005532827228307724,
+      "objective_gradient_seconds": 0.047569140791893005,
+      "parameters": [
+        -0.02384052984416485,
+        0.013233802281320095,
+        0.06874906271696091
+      ],
+      "relative_energy_error": 0.008871978690366331,
+      "solve_seconds": 0.00020703300833702087,
+      "step": 5,
+      "update_seconds": 0.053378645330667496,
+      "validation_seconds": 0.021555811166763306
+    },
+    {
+      "direction": [
+        -0.03206244483590126,
+        0.01182511169463396,
+        -0.5047553181648254
+      ],
+      "elapsed_seconds": 0.43480617366731167,
+      "energy": -1.1290128231048584,
+      "metric_seconds": 0.005061468109488487,
+      "objective_gradient_seconds": 0.04110493138432503,
+      "parameters": [
+        -0.022878656163811684,
+        0.01287904940545559,
+        0.08389171957969666
+      ],
+      "relative_energy_error": 0.007260677137046879,
+      "solve_seconds": 0.00019806809723377228,
+      "step": 6,
+      "update_seconds": 0.0464349240064621,
+      "validation_seconds": 0.02152121067047119
+    },
+    {
+      "direction": [
+        -0.03078906051814556,
+        0.01167421042919159,
+        -0.45653364062309265
+      ],
+      "elapsed_seconds": 0.5027046743780375,
+      "energy": -1.1305125951766968,
+      "metric_seconds": 0.005069993436336517,
+      "objective_gradient_seconds": 0.04085666313767433,
+      "parameters": [
+        -0.021954983472824097,
+        0.012528822757303715,
+        0.09758772701025009
+      ],
+      "relative_energy_error": 0.005941929749438759,
+      "solve_seconds": 0.00019248388707637787,
+      "step": 7,
+      "update_seconds": 0.04618806578218937,
+      "validation_seconds": 0.021527867764234543
+    },
+    {
+      "direction": [
+        -0.02955092303454876,
+        0.011505981907248497,
+        -0.4128282368183136
+      ],
+      "elapsed_seconds": 0.5733109042048454,
+      "energy": -1.1317400932312012,
+      "metric_seconds": 0.00508306547999382,
+      "objective_gradient_seconds": 0.04350128024816513,
+      "parameters": [
+        -0.021068455651402473,
+        0.012183642946183681,
+        0.10997257381677628
+      ],
+      "relative_energy_error": 0.004862592506755283,
+      "solve_seconds": 0.00019230134785175323,
+      "step": 8,
+      "update_seconds": 0.04884565994143486,
+      "validation_seconds": 0.021579904481768608
+    },
+    {
+      "direction": [
+        -0.028351960703730583,
+        0.011321390978991985,
+        -0.37324056029319763
+      ],
+      "elapsed_seconds": 0.6415578965097666,
+      "energy": -1.1327431201934814,
+      "metric_seconds": 0.005022391676902771,
+      "objective_gradient_seconds": 0.040955277159810066,
+      "parameters": [
+        -0.02021789737045765,
+        0.011844000779092312,
+        0.1211697906255722
+      ],
+      "relative_energy_error": 0.003980632366914673,
+      "solve_seconds": 0.0001972634345293045,
+      "step": 9,
+      "update_seconds": 0.04624311812222004,
+      "validation_seconds": 0.021822405979037285
+    },
+    {
+      "direction": [
+        -0.027193233370780945,
+        0.01112687774002552,
+        -0.337399959564209
+      ],
+      "elapsed_seconds": 0.7110589761286974,
+      "energy": -1.1335643529891968,
+      "metric_seconds": 0.005335081368684769,
+      "objective_gradient_seconds": 0.04156859964132309,
+      "parameters": [
+        -0.019402099773287773,
+        0.011510194279253483,
+        0.13129179179668427
+      ],
+      "relative_energy_error": 0.003258523571649404,
+      "solve_seconds": 0.0002462640404701233,
+      "step": 10,
+      "update_seconds": 0.04722827300429344,
+      "validation_seconds": 0.022073447704315186
+    }
+  ],
+  "training_seconds": 0.7112903967499733,
+  "triton_cache_policy": "not_applicable",
+  "warmup_seconds": 0.05164128914475441,
+  "worker_wall_seconds": 5.506370289251208,
+  "workload": {
+    "depth": 1,
+    "device": "cuda",
+    "family": "uccsd",
+    "n_electrons": 2,
+    "name": "uccsd_h2_n4_e2_c64",
+    "precision": "complex64",
+    "qubits": 4,
+    "variant": ""
+  },
+  "world_size": 1
+}

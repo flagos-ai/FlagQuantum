@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -69,6 +69,21 @@ def _build_cx_sequence_masks(
         pin_memory=non_blocking,
     ).to(device, non_blocking=non_blocking)
     return masks[0], masks[1], masks[2], masks[3]
+
+
+def _cx_sequence_masks(
+    circuit: Any,
+    step: Any,
+    device: torch.device,
+) -> _CXSequenceMasks:
+    key = (step.controls, step.targets, str(device))
+    cached = circuit._statevector_cx_masks.get(key)
+    if cached is None:
+        cached = _build_cx_sequence_masks(
+            step.controls, step.targets, n_qubits=circuit.n_qubits, device=device
+        )
+        circuit._statevector_cx_masks[key] = cached
+    return cached
 
 
 def _apply_cataloged_cx_sequence(

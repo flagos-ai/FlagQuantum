@@ -433,19 +433,23 @@ def jvp(
     program: CircuitBuilder,
     parameters: torch.Tensor,
     tangents: torch.Tensor,
-) -> torch.Tensor:
+) -> tuple[torch.Tensor, torch.Tensor]:
     """Apply the derivative of a vector-valued program to a parameter direction.
 
     This is the forward-mode action ``J v``: how the whole output moves when the
-    parameters move along ``tangents``. It costs two reverse sweeps regardless of
-    how many values the program returns, which is what makes it usable where the
-    full Jacobian is not -- a probabilities vector over many qubits has one row
-    per basis state, and :func:`jacobian` needs one sweep per row.
+    parameters move along ``tangents``. It runs one forward-mode pass --
+    PyTorch dual tensors on the PyTorch routes, ``jax.jvp`` when the program
+    selects the JAX backend, or Triton kernel tangents on the Triton backend --
+    regardless of how many values the program
+    returns, which is what makes it usable where the full Jacobian is not -- a
+    probabilities vector over many qubits has one row per basis state, and
+    :func:`jacobian` needs one sweep per row.
 
-    The two sweeps differentiate the program twice, so the program and the
-    executor behind it must support a graph of a graph. FlagQuantum's statevector,
-    MPS, and tensor-network paths do; an executor that does not fails closed with
-    a ``CapabilityError`` rather than being answered by a difference quotient.
+    The PyTorch statevector, MPS, and tensor-network paths propagate PyTorch
+    forward-mode AD; the JAX and Triton backends dispatch to their own
+    forward-mode implementations. A program whose executor supports none of
+    these routes fails closed with a ``CapabilityError`` rather than being
+    answered by a difference quotient.
 
     Args:
         program: Maps a parameter tensor to a real tensor.
@@ -453,15 +457,15 @@ def jvp(
         tangents: Real floating-point tensor shaped exactly like ``parameters``.
 
     Returns:
-        A detached tensor shaped like the program's output, in the dtype and on
-        the device of ``parameters``. Unlike ``torch.autograd.functional.jvp``
-        this returns the product alone: the program's own output is
-        ``program(parameters)``, so returning it here would ask every caller to
-        unpack a value half of them discard.
+        A ``(value, product)`` pair. ``value`` is the detached program output at
+        ``parameters`` in the program's own dtype and device; ``product`` is
+        the detached ``Jv`` shaped like ``value``, in the dtype and on the
+        device of ``parameters``. The order matches ``torch.func.jvp`` and
+        ``jax.jvp``.
 
     Raises:
-        CapabilityError: If the program's output carries no graph, or if the
-            program cannot be differentiated twice.
+        CapabilityError: If the program's output carries no forward tangent, or
+            if its executor cannot propagate forward-mode AD.
         ValidationError: If ``parameters`` or ``tangents`` is empty, complex, or
             non-finite, if ``tangents`` is not shaped like ``parameters``, or if
             the program returns a non-tensor, an empty tensor, or a complex
@@ -472,25 +476,20 @@ def jvp(
     base = _validated_parameter_tensor(parameters)
     tangent = _validated_direction(tangents, name="tangents")
     _require_shape(tangent, base.shape, name="tangents", reference="the parameters")
-    value, tracked = _differentiable_value(program, base)
-    # The seed lives in the parameter dtype, not the output dtype. The second
-    # sweep differentiates with respect to the cotangent, and the executor
-    # carries the chain rule in the parameter dtype: a seed of the forward
-    # dtype raises a dtype mismatch against wider parameters. That choice is
-    # also what makes the returned product's dtype match the parameters.
-    seed = torch.zeros(
-        value.shape, dtype=base.dtype, device=base.device, requires_grad=True
-    )
-    pulled = _pulled_back(value, tracked, seed, base, create_graph=True)
+    tracked = base.clone().requires_grad_(True)
     try:
-        product = torch.autograd.grad(
-            (pulled * tangent).sum(), seed, allow_unused=True
-        )[0]
-    except RuntimeError as error:
-        raise _second_order_refusal(error) from error
+        with torch.autograd.forward_ad.dual_level():
+            dual_parameters = torch.autograd.forward_ad.make_dual(tracked, tangent)
+            value = _vector_value(program(dual_parameters), source="program")
+            primal, product = torch.autograd.forward_ad.unpack_dual(value)
+    except NotImplementedError as error:
+        raise CapabilityError(
+            "the program cannot be differentiated in forward mode by its "
+            f"executor: {error}"
+        ) from error
     if product is None:
         raise CapabilityError(_NO_DEPENDENCE)
-    return product.detach()
+    return primal.detach(), product.detach().to(device=base.device, dtype=base.dtype)
 
 
 def vjp(

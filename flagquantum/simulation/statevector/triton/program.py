@@ -132,8 +132,29 @@ class _ApplyMatrix(torch.autograd.Function):
         ctx: Any, state: torch.Tensor, matrix: torch.Tensor, qubits: tuple[int, ...]
     ) -> torch.Tensor:
         ctx.save_for_backward(state, matrix)
+        ctx.save_for_forward(state, matrix)
         ctx.qubits = qubits
         return _launch(state, matrix, qubits)
+
+    @staticmethod
+    def jvp(
+        ctx: Any,
+        state_t: torch.Tensor | None,
+        matrix_t: torch.Tensor | None,
+        qubits_t: tuple[int, ...] | None,
+    ) -> torch.Tensor | None:
+        state, matrix = ctx.saved_tensors
+        state_tangent = (
+            None if state_t is None else _launch(state_t, matrix, ctx.qubits)
+        )
+        matrix_tangent = (
+            None if matrix_t is None else _launch(state, matrix_t, ctx.qubits)
+        )
+        if state_tangent is None:
+            return matrix_tangent
+        if matrix_tangent is None:
+            return state_tangent
+        return state_tangent + matrix_tangent
 
     @staticmethod
     @once_differentiable
@@ -230,6 +251,7 @@ def evolve_matrix_program(
     offline_matrices: _MatrixApplication | None = None,
     inplace_dense_regions: bool = False,
     factor_triples: bool = False,
+    state_dtype: torch.dtype | None = None,
 ) -> torch.Tensor:
     if len(matrices) != len(qubits):
         raise ValueError("Triton matrix and qubit counts must match")
@@ -248,13 +270,17 @@ def evolve_matrix_program(
         )
         if finished is not None:
             return finished
+    resolved_dtype = state_dtype or (matrices[0].dtype if matrices else torch.complex64)
     if initial_product is None:
-        state = torch.zeros((1, 2**n_qubits), dtype=torch.complex64, device=device)
+        state = torch.zeros((1, 2**n_qubits), dtype=resolved_dtype, device=device)
         state[0, :1].fill_(1)
     else:
         state = materialize_product_prefix(initial_product, n_qubits, device)
     can_tile = (
-        state.is_cuda and 3 <= n_qubits <= 30 and not (needs_gradients or capturing)
+        state.is_cuda
+        and state.dtype == torch.complex64
+        and 3 <= n_qubits <= 30
+        and not (needs_gradients or capturing)
     )
     auto_costs = (
         cuda_launch_costs(state.device, n_qubits)
@@ -263,8 +289,15 @@ def evolve_matrix_program(
         and _MIN_AUTO_TILE_GATES <= len(qubits) <= _MAX_GATES_FOR_DIAGONAL_SEARCH
         else None
     )
-    if not _TWO_QUBIT_DIAGONALS.isdisjoint(gate_names) and _can_fuse_diagonal(
-        n_qubits, cuda=state.is_cuda, gradients=needs_gradients, capturing=capturing
+    if (
+        state.dtype == torch.complex64
+        and not _TWO_QUBIT_DIAGONALS.isdisjoint(gate_names)
+        and _can_fuse_diagonal(
+            n_qubits,
+            cuda=state.is_cuda,
+            gradients=needs_gradients,
+            capturing=capturing,
+        )
     ):
         schedule = triton_schedule._select_matrix_schedule(
             qubits,
@@ -279,6 +312,8 @@ def evolve_matrix_program(
             gate_names = tuple(gate_names[index] for index in schedule.order)
         qubits = schedule.qubits
         steps = iter(schedule.steps)
+    elif state.dtype == torch.complex128:
+        steps = (("matrix", index, index + 1) for index in range(len(qubits)))
     else:
         steps = _matrix_program_steps(
             qubits,

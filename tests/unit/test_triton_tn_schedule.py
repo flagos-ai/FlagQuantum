@@ -1096,7 +1096,7 @@ def test_direct_rotation_slots_reuse_names_and_reject_expressions() -> None:
     assert not template.unchanged()
 
 
-def test_fp64_admission_stays_specific_to_cuda_tn(monkeypatch):
+def test_fp64_admission_covers_cuda_statevector_and_tn(monkeypatch):
     from flagquantum.runtime import simulation_routes
 
     monkeypatch.setattr(simulation_routes, "_require_triton_cuda", lambda _: None)
@@ -1112,8 +1112,10 @@ def test_fp64_admission_stays_specific_to_cuda_tn(monkeypatch):
     circuit = fq.Circuit(2, dtype=torch.complex128).h(0).cx(0, 1)
     plan = fq.plan(circuit, options=opts("tensor_network"))
     assert plan.state_bytes == 64
+    statevector_plan = fq.plan(circuit, options=opts("statevector"))
+    assert statevector_plan.state_bytes == 64
     with pytest.raises(CapabilityError, match="complex64 only"):
-        fq.plan(circuit, options=opts("statevector"))
+        fq.plan(circuit, options=opts("stabilizer"))
 
 
 def test_fp64_suffix_is_deterministic_and_bounded():

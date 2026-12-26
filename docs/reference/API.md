@@ -31,9 +31,52 @@ tests, and rendered in the
 | Sample an explicit terminal instrument | `flagquantum.runtime.sample_terminal` | `MeasurementResult` with observed outcome indices |
 | Define a trainable quantum layer | `fq.Module` | PyTorch module |
 | Train | `fq.train` | `fq.TrainingResult` |
+| Prepare a reusable quantum natural-gradient plan | `flagquantum.algorithms.optimization.QNG` | Stateful pure-state QNG metric/direction with optional CUDA graph |
+| Optimize parameters with QNG | `flagquantum.algorithms.optimization.QNGOptimizer` | Objective-driven parameter updates around a prepared `QNG` |
 | Differentiate a program and report the method | `fq.gradient` | Derivative, method, exactness, step |
 | Differentiate several outputs at once | `fq.jacobian`, `fq.jvp`, `fq.vjp` | Every partial derivative, or one directional product |
 | Package for a target | `flagquantum.runtime.planner.deployment.create_deployment_package` | Sealed deployment package |
+
+## Quantum natural gradient
+
+A single Fubini-Study natural-gradient step is available as
+`flagquantum.algorithms.optimization.quantum_natural_gradient(...)`; it
+returns a `QuantumNaturalGradientResult`. For repeated calls with a fixed
+shape on CUDA, construct the prepared plan once and reuse it:
+
+```python
+import flagquantum as fq
+from flagquantum.algorithms.optimization import QNG
+
+def ansatz(theta):
+    return fq.Circuit(4).ry(0, theta[0]).cx(0, 1).ry(1, theta[1])
+
+qng = QNG(ansatz, theta, use_cuda_graph=True)
+result = qng.direction(theta, gradient)
+```
+
+For an objective-driven loop, wrap the prepared plan:
+
+```python
+from flagquantum.algorithms.optimization import QNGOptimizer
+
+optimizer = QNGOptimizer(qng, lr=0.03)
+theta = optimizer.step(objective, theta)
+theta, cost = optimizer.step_and_cost(objective, theta)
+result = optimizer.minimize(objective, theta, steps=100)
+```
+
+`QNG` derives the gate plan from the circuit, fuses Triton forward-tangent
+kernels, and optionally caches a CUDA graph. `QNGOptimizer` differentiates the
+objective, calls `QNG.direction`, and returns `parameters - lr * direction`;
+it does not duplicate the QNG metric implementation. See
+[the QNG Triton plan API note](../api-changes/FQ-QNG-TRITON-PLAN-20261226.md).
+
+The prepared plan can also be passed to the existing staged optimizer as
+`optimize_hybrid(..., qng_plan=qng)` or `run_hybrid_vqe(..., qng_plan=qng)`.
+This reuses `QNG.metric` for `OptimizationStage(method="qng")` instead of the
+state-function Jacobian fallback; it currently requires a single parameter
+group and the stage `block_size` must match the plan.
 
 ## Build and execute
 
@@ -488,7 +531,7 @@ def two_expectations(parameters):
     return torch.stack(list(result.expectations))
 
 jacobian = fq.jacobian(two_expectations, parameters)
-forward = fq.jvp(two_expectations, parameters, tangent)
+value, forward = fq.jvp(two_expectations, parameters, tangent)
 reverse = fq.vjp(two_expectations, parameters, cotangent)
 ```
 
@@ -498,9 +541,10 @@ a parameter direction, returning `J @ tangent` shaped like the output, and
 `fq.vjp` applies it to an output direction, returning `cotangent @ J` shaped like
 the parameters. The two products are adjoint -- `<Jv, c>` equals `<v, J^T c>`,
 which is the identity a training step relies on when a scalar objective is
-assembled from several measured values. `fq.jvp` costs two backward sweeps
-whatever the output size; `fq.vjp` costs one whatever the parameter count;
-`fq.jacobian` costs one per output element.
+assembled from several measured values. `fq.jvp` runs one forward-mode pass
+(PyTorch dual tensors, `jax.jvp` for the JAX backend, or Triton kernel tangents
+on the Triton backend) whatever the output size; `fq.vjp` costs one backward
+sweep whatever the parameter count; `fq.jacobian` costs one per output element.
 
 A direction must be shaped exactly like the tensor it is paired with. A tangent
 that merely broadcasts to the parameter shape is refused, because broadcasting
@@ -510,12 +554,16 @@ right for the wrong reason.
 None of the three takes a `method`. There is no shift rule for a vector output
 and no displacement to read off a result, so all three are autograd-only, and a
 program whose output carries no PyTorch graph is refused rather than answered
-with a zero derivative. `fq.jvp` needs the program differentiated twice and is
-refused with `CapabilityError` where an executor cannot build a graph of a graph.
+with a zero derivative. `fq.jvp` uses PyTorch forward AD on the PyTorch routes,
+dispatches the JAX backend to `jax.jvp`, and uses Triton kernel tangents on the
+Triton CUDA statevector and tensor-network routes; it is refused with
+`CapabilityError` where a program or executor cannot propagate forward tangents.
 A complex program output is refused too: no entry point here defines a Wirtinger
 convention, so rather than guess one, take a real value such as an expectation.
-Every result is detached and carries the dtype and device of `parameters`, so a
-second derivative needs an explicit route rather than a nest of these calls.
+The derivative results are detached and carry the dtype and device of
+`parameters`; the `fq.jvp` value half is the detached program output in its own
+dtype and device. A second derivative needs an explicit route rather than a nest
+of these calls.
 
 ## Optimize without a gradient
 

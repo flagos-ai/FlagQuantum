@@ -53,6 +53,7 @@ class _MatrixProgram(torch.autograd.Function):
         values = tuple(
             jax.device_put(jax.dlpack.from_dlpack(p.detach()), device) for p in parts
         )
+        ctx.evaluate = evaluate
         value, ctx.pullback = jax.vjp(evaluate, values)
         if value.device != device:
             raise CapabilityError(
@@ -63,6 +64,31 @@ class _MatrixProgram(torch.autograd.Function):
         ctx.enable_x64 = value.dtype == jnp.float64
         output_device = parts[0].device if parts else torch.device("cpu")
         output = torch.utils.dlpack.from_dlpack(value)
+        ctx.save_for_forward(*parts)
+        return output if output.device == output_device else output.to(output_device)
+
+    @staticmethod
+    def jvp(ctx: Any, evaluate_t: Any, device_t: Any, *parts_t: Any) -> torch.Tensor:
+        import jax
+        import jax.numpy as jnp
+
+        with jax.enable_x64(ctx.enable_x64), jax.default_device(ctx.jax_device):
+            values = tuple(
+                jax.device_put(jax.dlpack.from_dlpack(p.detach()), ctx.jax_device)
+                for p in ctx.saved_tensors
+            )
+            tangents = tuple(
+                jax.device_put(
+                    jax.dlpack.from_dlpack(t.detach().contiguous()),
+                    ctx.jax_device,
+                )
+                if t is not None
+                else jnp.zeros_like(value)
+                for value, t in zip(values, parts_t, strict=True)
+            )
+            _, value_tangent = jax.jvp(ctx.evaluate, (values,), (tangents,))
+        output = torch.utils.dlpack.from_dlpack(value_tangent)
+        output_device = ctx.devices[0] if ctx.devices else torch.device("cpu")
         return output if output.device == output_device else output.to(output_device)
 
     @staticmethod

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Sequence
+from threading import Lock
 from typing import TYPE_CHECKING
 
 from flagquantum.core.operators.schema import canonical_opcode
@@ -29,7 +31,7 @@ if TYPE_CHECKING:
     from .statistics import _StatevectorExecutionStatistics
 
 
-def initial_runtime_metrics(
+def _compute_initial_runtime_metrics(
     program: Sequence[_StatevectorProgramStep], *, enable_triton_loop: bool
 ) -> _StatevectorExecutionStatistics:
     """Describe which compiled regions are expected to execute."""
@@ -186,3 +188,32 @@ def initial_runtime_metrics(
         ),
         "statevector_apply_count": len(program),
     }
+
+
+_METRICS_CACHE: OrderedDict[
+    tuple[int, bool], tuple[object, tuple[tuple[str, object], ...]]
+] = OrderedDict()
+_METRICS_CACHE_LOCK = Lock()
+_METRICS_CACHE_CAPACITY = 64
+
+
+def initial_runtime_metrics(
+    program: Sequence[_StatevectorProgramStep], *, enable_triton_loop: bool
+) -> _StatevectorExecutionStatistics:
+    """Return a fresh metrics dict, reusing a template for the same program."""
+
+    key = (id(program), bool(enable_triton_loop))
+    with _METRICS_CACHE_LOCK:
+        entry = _METRICS_CACHE.get(key)
+        if entry is not None and entry[0] is program:
+            _METRICS_CACHE.move_to_end(key)
+            return dict(entry[1])
+    metrics = _compute_initial_runtime_metrics(
+        program, enable_triton_loop=enable_triton_loop
+    )
+    with _METRICS_CACHE_LOCK:
+        _METRICS_CACHE[key] = (program, tuple(metrics.items()))
+        _METRICS_CACHE.move_to_end(key)
+        while len(_METRICS_CACHE) > _METRICS_CACHE_CAPACITY:
+            _METRICS_CACHE.popitem(last=False)
+    return metrics

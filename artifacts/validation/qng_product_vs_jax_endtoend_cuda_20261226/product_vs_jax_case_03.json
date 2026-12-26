@@ -1,0 +1,24 @@
+{
+  "rows": [
+    {
+      "name": "qaoa_ring_n4_p2_c64",
+      "seed": 11,
+      "parameters": 4,
+      "precision": "complex64",
+      "construction_seconds": 0.14890828914940357,
+      "first_metric_seconds": 5.309779232367873,
+      "capture_seconds": 0.00852103903889656,
+      "captured": true,
+      "steady_replay_seconds": 0.0003323350101709366,
+      "eager_steady_seconds": 0.0011855866760015488,
+      "break_even_calls": 11,
+      "cuda_peak_allocated_bytes": 8528384,
+      "jax_construction_seconds": 0.508893933147192,
+      "jax_first_metric_seconds": 3.4944220315665007,
+      "jax_steady_seconds": 0.0005773501470685005,
+      "jax_cuda_peak_allocated_bytes": 8522752,
+      "break_even_calls_vs_jax": 5975
+    }
+  ],
+  "seed": 11
+}
