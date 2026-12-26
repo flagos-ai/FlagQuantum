@@ -37,7 +37,7 @@ if TYPE_CHECKING:
         Module,
         RuntimePolicy,
     )
-    from .runtime.distributed import distributed
+    from .runtime.distributed.context import distributed
     from .runtime.execution_plan import ExecutionPlan
     from .runtime.experiment import load, save
     from .runtime.training import TrainingResult, train
