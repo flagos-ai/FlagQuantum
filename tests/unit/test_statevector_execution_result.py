@@ -162,9 +162,7 @@ def test_result_template_rechecks_static_identity(monkeypatch, case):
     assert isinstance(old_template, _ResultTemplate)
 
     if case == "plan":
-        sweep.plan = SimpleNamespace(
-            world_size=16, local_world_size=8, node_count=2
-        )
+        sweep.plan = SimpleNamespace(world_size=16, local_world_size=8, node_count=2)
     elif case == "backend":
         sweep.backend = "gloo"
     elif case == "device":

@@ -179,9 +179,7 @@ class _FastCutReplay:
         pointer = state.data_ptr()
         if pointer != origin.pointer:
             try:
-                if not cuda_write_pointer_async(
-                    self.slot, pointer, self.stream
-                ):
+                if not cuda_write_pointer_async(self.slot, pointer, self.stream):
                     self.slot.fill_(pointer)
             except BaseException:
                 layers.cut_origin = None
@@ -223,8 +221,7 @@ def bind_cut_replay(sweep: Any) -> None:
         or runner.graph is None
         or not state.is_cuda
         or state.device != slot.device
-        or state.shape
-        != (1, (1 << sweep.ir.n_wires) // sweep.world_size)
+        or state.shape != (1, (1 << sweep.ir.n_wires) // sweep.world_size)
         or not state.is_contiguous()
     ):
         return
