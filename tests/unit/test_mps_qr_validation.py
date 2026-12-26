@@ -7,15 +7,15 @@ import weakref
 import pytest
 import torch
 
-from flagquantum.simulation.mps import entrypoints
-from flagquantum.simulation.mps.qr_validation import (
-    _QRValidation,
+from flagquantum.simulation.kernels.triton.mps.qr_validation import (
     _defer_qr_validation,
     _native_qr_only,
     _native_qr_only_scope,
+    _QRValidation,
     _record_qr_invalid,
     _run_with_native_qr_retry,
 )
+from flagquantum.simulation.mps import entrypoints
 
 pytestmark = pytest.mark.unit
 

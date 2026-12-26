@@ -14,9 +14,9 @@ from ..kernels.dispatch import (
     _opt_in_environment_flag,
     _require_cataloged_kernel,
 )
+from ..kernels.triton.mps.qr_validation import _native_qr_only
 from ._profiling import record_function
 from .models import MPSConfig
-from .qr_validation import _native_qr_only
 from .training_policy import cuda_stream_is_capturing
 
 _QR = Callable[[torch.Tensor], tuple[torch.Tensor, torch.Tensor] | None]
@@ -71,13 +71,9 @@ def _try_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] | No
     if (
         not 0 < matrix.numel() < 2**30
         or max(rows, cols) > 64
-        # On A800 only tall/skinny single matrices up to 16x64 benefit from
-        # the square-tile Triton kernel. Wider single tiles stay native.
-        or (
-            matrix.numel() == rows * cols
-            and max(rows, cols) > 32
-            and min(rows, cols) > 16
-        )
+        # On A800 the rectangular Triton tile stays faster through 32x64.
+        # Shapes that round up to a full 64x64 register tile remain native.
+        or (matrix.numel() == rows * cols and min(rows, cols) > 32)
     ):
         return None
     with record_function("flagquantum::mps::triton_qr"):

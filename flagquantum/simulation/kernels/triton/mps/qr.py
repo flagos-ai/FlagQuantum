@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import torch
 import triton.language as tl
 
-from flagquantum.simulation.mps.qr_validation import (
+from .qr_validation import (
     _native_qr_only,
     _record_qr_invalid,
 )
@@ -41,45 +41,59 @@ def _factor_and_store(
     rows: tl.constexpr,
     cols: tl.constexpr,
     rank: tl.constexpr,
-    size: tl.constexpr,
+    row_size: tl.constexpr,
+    col_size: tl.constexpr,
 ) -> None:
     batch = tl.program_id(0)
-    i = tl.arange(0, size)
-    row = i[:, None]
-    col = i[None, :]
+    row_index = tl.arange(0, row_size)
+    col_index = tl.arange(0, col_size)
+    row = row_index[:, None]
+    col = col_index[None, :]
+    q_col = row_index[None, :]
     # Accumulate Q^H alongside R. The complex phase keeps the reflector
     # Hermitian, including when the pivot is zero.
-    hr = (row == col).to(tl.float32)
-    hi = tl.zeros((size, size), tl.float32)
+    hr = (row == q_col).to(tl.float32)
+    hi = tl.zeros((row_size, row_size), tl.float32)
     for k in range(rank):
         xr = tl.sum(tl.where(col == k, ar, 0.0), axis=1)
         xi = tl.sum(tl.where(col == k, ai, 0.0), axis=1)
         scale = tl.max(
-            tl.where(i >= k, tl.maximum(tl.abs(xr), tl.abs(xi)), 0.0), axis=0
+            tl.where(
+                row_index >= k,
+                tl.maximum(tl.abs(xr), tl.abs(xi)),
+                0.0,
+            ),
+            axis=0,
         )
         safe = tl.where(scale > 0.0, scale, 1.0)
-        xr = tl.where(i >= k, xr / safe, 0.0)
-        xi = tl.where(i >= k, xi / safe, 0.0)
+        xr = tl.where(row_index >= k, xr / safe, 0.0)
+        xi = tl.where(row_index >= k, xi / safe, 0.0)
         norm = tl.sqrt(tl.sum(xr * xr + xi * xi, axis=0))
-        pr = tl.sum(tl.where(i == k, xr, 0.0), axis=0)
-        pi = tl.sum(tl.where(i == k, xi, 0.0), axis=0)
+        pr = tl.sum(tl.where(row_index == k, xr, 0.0), axis=0)
+        pi = tl.sum(tl.where(row_index == k, xi, 0.0), axis=0)
         mag = tl.sqrt(pr * pr + pi * pi)
         denominator = tl.where(mag > 0.0, mag, 1.0)
         vr = xr + tl.where(
-            i == k, norm * tl.where(mag > 0.0, pr / denominator, 1.0), 0.0
+            row_index == k,
+            norm * tl.where(mag > 0.0, pr / denominator, 1.0),
+            0.0,
         )
-        vi = xi + tl.where(i == k, norm * pi / denominator, 0.0)
+        vi = xi + tl.where(row_index == k, norm * pi / denominator, 0.0)
         squared = tl.sum(vr * vr + vi * vi, axis=0)
         beta = 2.0 / tl.where(squared > 0.0, squared, 1.0)
         ar, ai = _reflect(ar, ai, vr, vi, beta)
         hr, hi = _reflect(hr, hi, vr, vi, beta)
     # Check both factors in registers before writing them back. Comparisons
     # with infinity reject NaNs as well as either sign of infinity.
-    finite = (tl.abs(hr) < float("inf")) & (tl.abs(hi) < float("inf"))
-    finite &= (tl.abs(ar) < float("inf")) & (tl.abs(ai) < float("inf"))
-    tl.store(invalid + batch, tl.min(finite.to(tl.int32), axis=None) == 0)
-    qoff = 2 * ((batch * rows + col) * rank + row)
-    qmask = (row < rank) & (col < rows)
+    finite_q = (tl.abs(hr) < float("inf")) & (tl.abs(hi) < float("inf"))
+    finite_r = (tl.abs(ar) < float("inf")) & (tl.abs(ai) < float("inf"))
+    valid_q = tl.min(finite_q.to(tl.int32), axis=None)
+    valid_r = tl.min(finite_r.to(tl.int32), axis=None)
+    tl.store(invalid + batch, (valid_q & valid_r) == 0)
+    # Store Q rather than the accumulated Q^H by transposing the register tile
+    # through its output address calculation.
+    qoff = 2 * ((batch * rows + q_col) * rank + row)
+    qmask = (row < rank) & (q_col < rows)
     tl.store(q + qoff, hr, qmask)
     tl.store(q + qoff + 1, -hi, qmask)
     roff = 2 * ((batch * rank + row) * cols + col)
@@ -97,17 +111,28 @@ def _pair_qr_kernel(
     rows: tl.constexpr,
     cols: tl.constexpr,
     rank: tl.constexpr,
-    size: tl.constexpr,
+    row_size: tl.constexpr,
+    col_size: tl.constexpr,
 ) -> None:
     batch = tl.program_id(0)
-    i = tl.arange(0, size)
-    row = i[:, None]
-    col = i[None, :]
+    row = tl.arange(0, row_size)[:, None]
+    col = tl.arange(0, col_size)[None, :]
     offset = 2 * ((batch * rows + row) * cols + col)
     valid = (row < rows) & (col < cols)
     ar = tl.load(data + offset, valid, 0.0)
     ai = tl.load(data + offset + 1, valid, 0.0)
-    _factor_and_store(ar, ai, q, r, invalid, rows, cols, rank, size)
+    _factor_and_store(
+        ar,
+        ai,
+        q,
+        r,
+        invalid,
+        rows,
+        cols,
+        rank,
+        row_size,
+        col_size,
+    )
 
 
 def reduced_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] | None:
@@ -128,7 +153,8 @@ def reduced_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] |
         return None
     rows, cols = matrix.shape[-2:]
     rank = min(rows, cols)
-    size = 1 << (max(rows, cols) - 1).bit_length()
+    row_size = 1 << (rows - 1).bit_length()
+    col_size = 1 << (cols - 1).bit_length()
     q = matrix.new_empty((*matrix.shape[:-2], rows, rank))
     r = matrix.new_empty((*matrix.shape[:-2], rank, cols))
     count = matrix.numel() // (rows * cols)
@@ -142,8 +168,9 @@ def reduced_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] |
             rows,
             cols,
             rank,
-            size,
-            num_warps=1 if size <= 16 else 4,
+            row_size,
+            col_size,
+            num_warps=1 if max(row_size, col_size) <= 16 else 4,
         )
     if _record_qr_invalid(invalid):
         return None

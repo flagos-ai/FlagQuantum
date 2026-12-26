@@ -7,12 +7,11 @@ from typing import TYPE_CHECKING
 import torch
 import triton.language as tl
 
-from flagquantum.simulation.mps.qr_validation import (
+from .qr import _factor_and_store
+from .qr_validation import (
     _native_qr_only,
     _record_qr_invalid,
 )
-
-from .qr import _factor_and_store
 from .two_site import _physical_channels
 
 if TYPE_CHECKING:
@@ -83,6 +82,7 @@ def _gate_qr_kernel(
         q,
         r,
         invalid,
+        size,
         size,
         size,
         size,

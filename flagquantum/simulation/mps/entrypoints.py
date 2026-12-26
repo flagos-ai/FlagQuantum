@@ -9,10 +9,10 @@ import torch
 
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
 
+from ..kernels.triton.mps.qr_validation import _run_with_native_qr_retry
 from .local import run_local_mps
 from .models import MPSAdaptiveRunResult, MPSConfig, TruncatedGradient
 from .noisy import run_local_noisy_mps_trajectory
-from .qr_validation import _run_with_native_qr_retry
 from .state import MPSState
 from .training_policy import mps_svd_driver
 
@@ -116,6 +116,7 @@ def run_mps(
         "off",
         "no",
     }
+
     def run_forward() -> MPSState:
         return run_local_mps(
             ir,

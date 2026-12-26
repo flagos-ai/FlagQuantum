@@ -3,14 +3,14 @@
 import pytest
 import torch
 
-from flagquantum.simulation.mps import qr_dispatch
-from flagquantum.simulation.mps.models import MPSConfig
-from flagquantum.simulation.mps.qr_validation import (
+from flagquantum.simulation.kernels.triton.mps.qr_validation import (
     _defer_qr_validation,
     _native_qr_only,
     _native_qr_only_scope,
     _record_qr_invalid,
 )
+from flagquantum.simulation.mps import qr_dispatch
+from flagquantum.simulation.mps.models import MPSConfig
 
 pytestmark = pytest.mark.unit
 
@@ -37,7 +37,19 @@ def test_qr_window(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize(
-    "m,n", [(2, 2), (4, 4), (8, 8), (16, 16), (32, 32), (64, 64), (17, 29), (32, 16)]
+    "m,n",
+    [
+        (2, 2),
+        (4, 4),
+        (8, 8),
+        (16, 16),
+        (32, 32),
+        (64, 64),
+        (17, 29),
+        (32, 16),
+        (32, 64),
+        (64, 32),
+    ],
 )
 def test_householder_reconstruction(m: int, n: int) -> None:
     x = torch.randn(4, 1, n, m, device="cuda", dtype=torch.complex64).mH
@@ -95,8 +107,9 @@ def test_exact_circuit_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
     [
         ((1, 16, 64), True),
         ((1, 64, 16), True),
-        ((1, 32, 64), False),
-        ((1, 64, 32), False),
+        ((1, 32, 64), True),
+        ((1, 64, 32), True),
+        ((1, 48, 64), False),
         ((1, 64, 64), False),
         ((1, 128, 16), False),
     ],
