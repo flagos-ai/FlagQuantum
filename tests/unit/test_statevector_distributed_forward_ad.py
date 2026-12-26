@@ -9,8 +9,9 @@ import flagquantum as fq
 from flagquantum.core import CircuitIR, Instruction
 from flagquantum.runtime.executors.statevector import (
     execute_torch_distributed_statevector_reverse,
+    forward_tangent,
+    reverse_adjoint,
 )
-from flagquantum.runtime.executors.statevector import forward_tangent, reverse_adjoint
 from flagquantum.runtime.executors.statevector.forward import _seeded_output
 from flagquantum.runtime.executors.statevector.forward_tangent import (
     _lifted_parameter_circuit,
@@ -347,9 +348,7 @@ def test_native_forward_tangent_lowers_functorch_jvp_dispatch(
         nonlocal calls
         calls += 1
         assert not torch._C._are_functorch_transforms_active()
-        assert not torch._C._functorch.is_functorch_wrapped_tensor(
-            parameters[0]
-        )
+        assert not torch._C._functorch.is_functorch_wrapped_tensor(parameters[0])
         assert parameters[0].data_ptr() != 0
         assert tangents[0] is not None
         assert not torch._C._functorch.is_functorch_wrapped_tensor(tangents[0])
@@ -400,9 +399,7 @@ def test_adjoint_fallback_matches_native_forward_tangent(
     calls = 0
     original_adjoint = reverse_adjoint._explicit_sharded_adjoint
 
-    def observed_adjoint(
-        *args: object, **kwargs: object
-    ) -> tuple[torch.Tensor, ...]:
+    def observed_adjoint(*args: object, **kwargs: object) -> tuple[torch.Tensor, ...]:
         nonlocal calls
         calls += 1
         return original_adjoint(*args, **kwargs)
