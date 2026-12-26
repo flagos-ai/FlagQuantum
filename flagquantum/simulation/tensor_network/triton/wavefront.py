@@ -139,6 +139,40 @@ def _is_current_stream_capturing(device: torch.device) -> bool:
         return bool(check())
 
 
+def _batch_member_groups(
+    batch_sources: dict[int, tuple[torch.Tensor, int]],
+    left: tuple[int, ...],
+    right: tuple[int, ...],
+) -> tuple[tuple[int, ...], ...]:
+    """Partition batched contractions by their producer allocations.
+
+    A batch assembled from several earlier batch outputs needs an address
+    table when represented by one direct launch.  CUDA-graph capture cannot
+    create that table because the producer addresses are dynamic.  Keeping
+    each shared producer allocation in its own subgroup instead turns the
+    addresses into compile-time row indices, which are cached before capture.
+    """
+
+    grouped: dict[tuple[tuple[int, int], tuple[int, int]], list[int]] = {}
+    for position, (left_node, right_node) in enumerate(
+        zip(left, right, strict=True)
+    ):
+        left_producer = batch_sources.get(left_node)
+        right_producer = batch_sources.get(right_node)
+        left_key = (
+            (1, id(left_producer[0]))
+            if left_producer is not None
+            else (0, 0)
+        )
+        right_key = (
+            (1, id(right_producer[0]))
+            if right_producer is not None
+            else (0, 0)
+        )
+        grouped.setdefault((left_key, right_key), []).append(position)
+    return tuple(tuple(positions) for positions in grouped.values())
+
+
 def _cached_batch_indices(
     plan: _WavefrontPlan,
     device: torch.device,

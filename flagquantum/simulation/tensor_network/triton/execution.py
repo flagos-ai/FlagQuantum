@@ -57,10 +57,12 @@ from .stride_layout import (
 from .tail import select_tail
 from .tree_refine import _binary_masks, _path_cost, refine_binary_path
 from .wavefront import (
+    _batch_member_groups,
     _DirectBatchSource,
     _FUSION_ORDER_LIVE_PEAK_SLACK,
     _build_wavefront_plan,
     _direct_batch_source,
+    _is_current_stream_capturing,
     _live_peak_elements,
     _WavefrontPlan,
     _WaveBatch,
@@ -157,40 +159,6 @@ def _batched_pair(
     b = _group_axes(right, (0, *(i + 1 for i in rp)), (lanes * batch, k, n))
     result = _multiply(a.resolve_conj().resolve_neg(), b.resolve_conj().resolve_neg())
     return result.reshape(lanes, *shape).permute(0, *(i + 1 for i in order))
-
-
-def _batch_member_groups(
-    batch_sources: dict[int, tuple[torch.Tensor, int]],
-    left: tuple[int, ...],
-    right: tuple[int, ...],
-) -> tuple[tuple[int, ...], ...]:
-    """Partition batched contractions by their producer allocations.
-
-    A batch assembled from several earlier batch outputs needs an address
-    table when represented by one direct launch.  CUDA-graph capture cannot
-    create that table because the producer addresses are dynamic.  Keeping
-    each shared producer allocation in its own subgroup instead turns the
-    addresses into compile-time row indices, which are cached before capture.
-    """
-
-    grouped: dict[tuple[tuple[int, int], tuple[int, int]], list[int]] = {}
-    for position, (left_node, right_node) in enumerate(
-        zip(left, right, strict=True)
-    ):
-        left_producer = batch_sources.get(left_node)
-        right_producer = batch_sources.get(right_node)
-        left_key = (
-            (1, id(left_producer[0]))
-            if left_producer is not None
-            else (0, 0)
-        )
-        right_key = (
-            (1, id(right_producer[0]))
-            if right_producer is not None
-            else (0, 0)
-        )
-        grouped.setdefault((left_key, right_key), []).append(position)
-    return tuple(tuple(positions) for positions in grouped.values())
 
 
 @dataclass(frozen=True)
@@ -432,7 +400,9 @@ class Schedule:
                     )
                     if (
                         len(member_groups) > 1
-                        and not torch.cuda.is_current_stream_capturing()
+                        and not _is_current_stream_capturing(
+                            left_direct.tensor.device
+                        )
                     ):
                         # Graph capture cannot create new row-index tables.
                         # Seed the allocation-local tables while the original
