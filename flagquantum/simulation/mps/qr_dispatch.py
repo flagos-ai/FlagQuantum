@@ -14,6 +14,7 @@ from ..kernels.dispatch import (
     _opt_in_environment_flag,
     _require_cataloged_kernel,
 )
+from ._profiling import record_function
 from .models import MPSConfig
 from .training_policy import cuda_stream_is_capturing
 
@@ -71,7 +72,7 @@ def _try_pair_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor] | No
         or cuda_stream_is_capturing(matrix.device)
     ):
         return None
-    with torch.profiler.record_function("flagquantum::mps::triton_qr"):
+    with record_function("flagquantum::mps::triton_qr"):
         return _qr_launcher()(matrix)
 
 
@@ -131,5 +132,5 @@ def _try_gate_qr(
         or cuda_stream_is_capturing(left.device)
     ):
         return None
-    with torch.profiler.record_function("flagquantum::mps::gate_qr"):
+    with record_function("flagquantum::mps::gate_qr"):
         return _gate_qr_launcher()(left, gate, right)
