@@ -33,6 +33,29 @@ Benchmark claims require audited artifacts and are not inferred from this file.
 
 ## Unreleased
 
+- Single-device statevector execution now accepts first-order PyTorch forward
+  AD through explicit dual tensors and otherwise non-nested
+  `torch.func.jvp` calls. CPU execution covers `complex64`/`float32` and
+  `complex128`/`float64`. CUDA uses a native Triton forward tangent for
+  `complex64` CX sequences of at least eight gates. CUDA single-qubit gate
+  matrices, short CX sequences, `complex128`, and nested transforms retain
+  functional PyTorch execution. The native Triton single-qubit forward tangent
+  remains available through an internal validation switch and is not the
+  default. Distributed sharded statevector expectations additionally accept
+  first-order forward AD for real parameter tangents and weighted `Z`/`ZZ`
+  observables by contracting exact local adjoint factors. Local two-rank
+  CPU/Gloo coverage includes default and owner-sharded reductions. CUDA
+  distributed and multi-node forward AD remain unverified, complex parameter
+  tangents and full-state distributed tangents are unsupported, and batched
+  composition through `vmap(jvp(...))` remains unsupported. These routes are
+  unreleased and make no performance claim against an external statevector
+  implementation.
+
+- Forward-mode statevector tangents retain reverse differentiation when either
+  primal operands or tangent directions require a reverse graph. CPU coverage
+  checks both cases with `complex64` and `complex128`; A800 CUDA coverage also
+  checks tangent directions that require a reverse graph.
+
 - `fq.Circuit` supports `measure()`, `reset()`, and `conditional()` for local
   dynamic circuits executed through `fq.run`. The existing
   `flagquantum.dynamic.DynamicCircuit` remains compatible.
