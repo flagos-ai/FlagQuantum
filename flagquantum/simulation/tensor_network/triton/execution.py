@@ -896,13 +896,19 @@ def _fusion_schedule_gain(schedule: Schedule) -> int:
     return gain
 
 
-def _fusion_schedule_key(schedule: Schedule) -> tuple[int, int, int, int, int]:
-    """Rank exact schedules by measured fusion gain, then lower overhead."""
+def _fusion_schedule_key(
+    schedule: Schedule,
+) -> tuple[int, int, int, int, int, int, int]:
+    """Rank exact schedules by launch savings, then lower execution overhead."""
     wavefront = schedule.wavefront
     fused = 0 if wavefront is None else wavefront.fused_pairs
+    fused_networks = 0 if wavefront is None else wavefront.fused_networks
+    saved_launches = fused + fused_networks
     batched = 0 if wavefront is None else wavefront.batched_ops
     live = _live_peak_elements(schedule.path, schedule.layouts, schedule.shapes)
     return (
+        saved_launches,
+        fused_networks,
         _fusion_schedule_gain(schedule),
         fused,
         batched,

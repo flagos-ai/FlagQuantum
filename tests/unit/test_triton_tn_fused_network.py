@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 import torch
 
@@ -203,4 +205,41 @@ def test_wavefront_replaces_two_fp64_pairs_with_one_network() -> None:
     assert all(
         isinstance(operation, tn._WaveFusedPair)
         for operation in fp32_operations
+    )
+
+    fp64_schedule = tn.Schedule(
+        path,
+        layouts,
+        (),
+        shapes,
+        fp64.peak_elements,
+        0,
+        "synthetic",
+        wavefront=fp64,
+    )
+    fp64_pairs = replace(
+        fp64,
+        stages=(
+            (
+                tn._WaveFusedPair(0, 1, 0, 0, 0, 0, None, False, 1, 1, 1),
+                tn._WaveFusedPair(2, 3, 0, 0, 0, 0, None, False, 1, 1, 1),
+            ),
+        ),
+        fused_networks=0,
+    )
+    fp64_pairs_schedule = tn.Schedule(
+        path,
+        layouts,
+        (),
+        shapes,
+        fp64.peak_elements,
+        0,
+        "synthetic",
+        wavefront=fp64_pairs,
+    )
+    assert tn._fusion_schedule_gain(fp64_schedule) == tn._fusion_schedule_gain(
+        fp64_pairs_schedule
+    )
+    assert tn._fusion_schedule_key(fp64_schedule) > tn._fusion_schedule_key(
+        fp64_pairs_schedule
     )
