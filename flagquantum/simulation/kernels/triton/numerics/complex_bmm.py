@@ -926,10 +926,26 @@ def tn_matmul_layout(
         and reduction in (4, 8, 16, 32)
     )
     narrow = outputs <= 256 or max(rows, columns) <= 8
+    # A reduction-two gate contraction can have a short output row and
+    # millions of outputs. Materializing a transposed operand adds a
+    # full-tensor copy and a second pass over memory. Longer reductions need
+    # more address work per output and regress on the direct scalar path.
+    wide_narrow = (
+        rows <= 8
+        and columns > 8
+        and reduction == 2
+        and outputs <= 2**30
+        and left.dtype == torch.complex128
+    )
     tall_narrow = columns <= 8 and rows >= 128 and reduction >= 256 and outputs <= 2**18
     eligible = (
         batch == 1
-        and (narrow or tall_narrow or (tiled and 2**18 <= outputs <= 2**30))
+        and (
+            narrow
+            or wide_narrow
+            or tall_narrow
+            or (tiled and 2**18 <= outputs <= 2**30)
+        )
         and not (left.requires_grad or right.requires_grad)
         and left.is_cuda
         and left.device == right.device
@@ -964,8 +980,13 @@ def tn_matmul_layout(
             num_warps=4,
         )
         return out.reshape(output_shape).permute(output_order)
-    if narrow:
-        block = max(32, triton.next_power_of_2(outputs))
+    if narrow or wide_narrow:
+        if wide_narrow and not narrow:
+            block = 256
+            num_warps = 4
+        else:
+            block = max(32, triton.next_power_of_2(outputs))
+            num_warps = block // 32
         _narrow_layout_product[(triton.cdiv(outputs, block),)](
             torch.view_as_real(left),
             torch.view_as_real(right),
@@ -979,7 +1000,7 @@ def tn_matmul_layout(
             right_column_layout,
             block,
             2 if reduction == 2 else 0,
-            num_warps=block // 32,
+            num_warps=num_warps,
         )
         return out.reshape(output_shape).permute(output_order)
     if not tiled:

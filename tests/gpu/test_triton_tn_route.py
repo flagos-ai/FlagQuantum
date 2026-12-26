@@ -242,6 +242,88 @@ def test_direct_narrow_layout_product_does_not_materialize(dtype, monkeypatch) -
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_direct_wide_narrow_layout_product_is_targeted(monkeypatch) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.real_imag import (
+        _canonical_bmm_layout,
+        _canonical_layout_requires_materialization,
+        _group_axes,
+    )
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm
+    from flagquantum.simulation.tensor_network.triton import execution
+
+    def make_operands(dtype, reduction):
+        generator = torch.Generator(device="cuda").manual_seed(917)
+        left = torch.randn(
+            2, reduction, 2, dtype=dtype, device="cuda", generator=generator
+        ).permute(0, 2, 1)
+        right = torch.randn(
+            reduction, 128, dtype=dtype, device="cuda", generator=generator
+        )
+        layout = _canonical_bmm_layout("abc,cd->abd", left, right)
+        assert layout is not None
+        assert _canonical_layout_requires_materialization(left, right, layout)
+        return left, right, layout
+
+    left, right, layout = make_operands(torch.complex128, 2)
+    left_permutation, right_permutation, _, shape, order, _ = layout
+    expected = (
+        torch.bmm(
+            _group_axes(left, left_permutation, (1, 4, 2)),
+            _group_axes(right, right_permutation, (1, 2, 128)),
+        )
+        .reshape(shape)
+        .permute(order)
+    )
+    calls = []
+    original = complex_bmm._narrow_layout_product
+
+    class KernelSpy:
+        def __getitem__(self, grid):
+            def launch(*args, **kwargs):
+                calls.append((grid[0], args[10], kwargs["num_warps"]))
+                return original[grid](*args, **kwargs)
+
+            return launch
+
+    monkeypatch.setattr(complex_bmm, "_narrow_layout_product", KernelSpy())
+    monkeypatch.setattr(
+        execution,
+        "_group_axes",
+        lambda *args: pytest.fail("wide narrow product materialized an operand"),
+    )
+
+    actual = execution._pair(left, right, layout)
+
+    assert calls == [(2, 256, 4)]
+    assert actual.stride() == expected.stride()
+    torch.testing.assert_close(actual, expected, atol=2e-12, rtol=2e-12)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize(
+    ("dtype", "reduction"),
+    [(torch.complex64, 2), (torch.complex128, 4)],
+)
+def test_wide_narrow_layout_product_leaves_unmeasured_shapes_to_existing_route(
+    dtype, reduction
+) -> None:
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.real_imag import _canonical_bmm_layout
+    from flagquantum.simulation.kernels.triton.numerics import complex_bmm
+    from flagquantum.simulation.tensor_network.triton import execution
+
+    left = torch.randn(2, reduction, 2, dtype=dtype, device="cuda").permute(0, 2, 1)
+    right = torch.randn(reduction, 128, dtype=dtype, device="cuda")
+    layout = _canonical_bmm_layout("abc,cd->abd", left, right)
+    assert layout is not None
+    descriptors = execution._pair_layout_descriptors(left, right, layout)
+    assert descriptors is not None
+
+    assert complex_bmm.tn_matmul_layout(left, right, layout, descriptors) is None
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 def test_direct_tall_narrow_layout_product_handles_long_reduction(
     dtype, monkeypatch
