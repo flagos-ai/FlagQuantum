@@ -14,7 +14,7 @@
   "execution_semantics": "single_device_fast_path",
   "final_relative_energy_error": 1.4553585700174891,
   "first_call_seconds": 3.115582399070263,
-  "hostname": "bm-baai-dx-zone1-lc-a800-80g-15-171",
+  "hostname": "redacted",
   "initial_assessment_seconds": 0.33710506185889244,
   "initial_energy": 2.999802350997925,
   "initial_parameters": [

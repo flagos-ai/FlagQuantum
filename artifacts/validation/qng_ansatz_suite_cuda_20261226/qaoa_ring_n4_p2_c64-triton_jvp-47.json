@@ -2,7 +2,7 @@
   "benchmark_evidence_class": "comparison_non_release",
   "error": "ValueError: independent QNG geometry/update parity failed: {'passed': False, 'tolerance': 0.005, 'reference': 'independent_numpy_dense_centered_difference_1e-5', 'tangents_exposed': True, 'metric_max_absolute_error': 1.8619309967604636e-05, 'gradient_max_absolute_error': 3.7888966155641413e-06, 'direction_relative_l2_error': 0.009943826093795412, 'state_max_absolute_error': 8.358633325105151e-08, 'tangent_max_absolute_error': 4.2403497008505805e-06}",
   "execution_semantics": "single_device_fast_path",
-  "hostname": "bm-baai-dx-zone1-lc-a800-80g-15-171",
+  "hostname": "redacted",
   "platform": "Linux-5.15.0-181-generic-x86_64-with-glibc2.35",
   "protocol": {
     "case_timeout_seconds": 600,
