@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 import torch
 
+pytest.importorskip("numpy")
+
 from benchmarks.qng_hva_ablation import verify
 from benchmarks.qng_hva_geometry import Geometry, Workload
 

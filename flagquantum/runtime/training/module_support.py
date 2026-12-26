@@ -312,7 +312,7 @@ class _ModuleRuntimeSupport:
             method=self.policy.method,
             observable=self.policy.observable,
             observable_qubits=tuple(self.policy.observable_qubits),
-            n_wires=analysis.n_wires,
+            n_qubits=analysis.n_wires,
             n_instructions=analysis.n_instructions,
             depth=analysis.depth,
             two_qubit_gates=analysis.two_qubit_gates,

@@ -37,7 +37,7 @@ class ModuleAutoBackendRequest:
     method: str
     observable: str
     observable_qubits: tuple[int, ...]
-    n_wires: int
+    n_qubits: int
     n_instructions: int
     depth: int
     two_qubit_gates: int
@@ -56,7 +56,7 @@ class ModuleAutoBackendRequest:
 
     def key(self) -> tuple[int, int, int, int, str]:
         return (
-            self.n_wires,
+            self.n_qubits,
             self.n_instructions,
             self.depth,
             self.two_qubit_gates,
@@ -132,7 +132,7 @@ def select_auto_backend(request: ModuleAutoBackendRequest) -> AutoBackendSelecti
     if request.distributed:
         excluded[_JAX] = "distributed_execution_unsupported"
     if request.observable != "z_sum" or request.observable_qubits != tuple(
-        range(request.n_wires)
+        range(request.n_qubits)
     ):
         excluded[_JAX] = "observable_not_in_evidence"
     if request.precision != "complex128":
@@ -215,7 +215,7 @@ def _cuda_backend_exclusion(
     if request.distributed:
         return "distributed_execution_unsupported"
     if request.observable != "z_sum" or request.observable_qubits != tuple(
-        range(request.n_wires)
+        range(request.n_qubits)
     ):
         return "observable_not_in_evidence"
     if request.batch_size != 1:

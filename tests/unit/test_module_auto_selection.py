@@ -31,7 +31,7 @@ def _request(**overrides: Any) -> ModuleAutoBackendRequest:
         "method": "statevector",
         "observable": "z_sum",
         "observable_qubits": (0, 1),
-        "n_wires": 2,
+        "n_qubits": 2,
         "n_instructions": 5,
         "depth": 3,
         "two_qubit_gates": 1,
@@ -66,7 +66,7 @@ def test_auto_selection_waits_for_evidenced_break_even() -> None:
 def test_auto_selection_keeps_pytorch_without_matching_evidence_or_jax() -> None:
     no_evidence = select_auto_backend(
         _request(
-            n_wires=3,
+            n_qubits=3,
             observable_qubits=(0, 1, 2),
         )
     )
@@ -241,7 +241,7 @@ def test_method_auto_train_uses_the_same_resolved_representation() -> None:
 
 def _gpu_row(**overrides: Any) -> ModuleRouteEvidence:
     values: dict[str, Any] = {
-        "n_wires": 2,
+        "n_qubits": 2,
         "n_instructions": 5,
         "depth": 3,
         "two_qubit_gates": 1,
@@ -273,7 +273,7 @@ def _install_gpu_row(monkeypatch, row: ModuleRouteEvidence) -> None:
         row.device_type,
         row.method,
         row.precision,
-        row.n_wires,
+        row.n_qubits,
         row.n_instructions,
         row.depth,
         row.two_qubit_gates,
@@ -392,7 +392,7 @@ def test_every_execution_method_has_cuda_auto_evidence_for_both_precisions() -> 
                 device_type="cuda",
                 precision=precision,
                 method=method,
-                n_wires=2,
+                n_qubits=2,
                 n_instructions=5,
                 depth=3,
                 two_qubit_gates=1,

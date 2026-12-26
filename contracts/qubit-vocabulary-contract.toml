@@ -165,7 +165,7 @@ reason = "the executed dtype example constructs `CircuitIR` directly, and `n_wir
 keywords = ["n_wires="]
 
 [docstring]
-measured_tokens = 40
+measured_tokens = 41
 measured_reproduce = "python -c \"import sys; sys.path.insert(0, 'tools'); from census_wire_vocabulary import docstring_census as f; print(len(f()))\""
 owner = "WD-2"
 condition = "exempt: each entry names the containers and the token multiset they may show, and the gate reconciles per container, so a second occurrence inside an already-exempt docstring needs its own row; every other docstring and comment in the package must show none, and the comparison is a multiset rather than a total, so moving a token from an exempt docstring to a live one cannot balance out"
@@ -219,6 +219,7 @@ reason = "`[boundary]` is the public function surface, so a private parameter is
 identifier = [
     "flagquantum/_api.py::run::n_wires",
     "flagquantum/circuit.py::_composition_source::n_wires",
+    "flagquantum/runtime/training/selection_evidence_cuda.py::<module>::n_wires",
     "flagquantum/simulation/lindblad.py::EvolutionPlan.n_qubits::n_wires",
     "flagquantum/simulation/mps/tebd.py::TEBDResult.n_qubits::n_wires",
     "flagquantum/twin/circuit_support.py::_circuit_depth::n_wires",

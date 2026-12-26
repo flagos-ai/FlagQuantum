@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from flagquantum.core.operators.schema import canonical_opcode
 
+from . import operations as _statevector_operations
 from .operations import _diagonal_region
 from .program import (
     _StatevectorCliffordMatchingStep,
@@ -191,7 +192,7 @@ def _compute_initial_runtime_metrics(
 
 
 _METRICS_CACHE: OrderedDict[
-    tuple[int, bool], tuple[object, tuple[tuple[str, object], ...]]
+    tuple[int, bool, frozenset[str]], tuple[object, tuple[tuple[str, object], ...]]
 ] = OrderedDict()
 _METRICS_CACHE_LOCK = Lock()
 _METRICS_CACHE_CAPACITY = 64
@@ -202,7 +203,11 @@ def initial_runtime_metrics(
 ) -> _StatevectorExecutionStatistics:
     """Return a fresh metrics dict, reusing a template for the same program."""
 
-    key = (id(program), bool(enable_triton_loop))
+    key = (
+        id(program),
+        bool(enable_triton_loop),
+        _statevector_operations._DIAGONAL_STATEVECTOR_GATES,
+    )
     with _METRICS_CACHE_LOCK:
         entry = _METRICS_CACHE.get(key)
         if entry is not None and entry[0] is program:

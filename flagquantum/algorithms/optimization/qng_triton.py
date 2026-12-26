@@ -24,7 +24,7 @@ _STATIC_GATES = ("h", "x", "z", "cx")
 @dataclass(frozen=True)
 class GateSpec:
     name: str
-    wires: tuple[int, ...]
+    qubits: tuple[int, ...]
     parameter: int | None = None
     scale: float = 1.0
     angle: float | None = None
@@ -205,9 +205,7 @@ def _derive_gate_plan(
 
         dtype = circuit.dtype
         if dtype not in (torch.complex64, torch.complex128):
-            raise CapabilityError(
-                "QNG requires a complex64 or complex128 circuit"
-            )
+            raise CapabilityError("QNG requires a complex64 or complex128 circuit")
         return tuple(plan), int(circuit.n_qubits), dtype
 
 
@@ -249,9 +247,7 @@ class QNG:
         if not validated.is_cuda:
             raise CapabilityError("QNG requires CUDA parameters")
         if validated.dtype not in (torch.float32, torch.float64):
-            raise CapabilityError(
-                "QNG requires float32 or float64 parameters"
-            )
+            raise CapabilityError("QNG requires float32 or float64 parameters")
         if isinstance(damping, bool) or not isinstance(damping, (int, float)):
             raise TypeError("damping must be a finite non-negative number")
         if not math.isfinite(float(damping)) or damping < 0:
@@ -306,8 +302,8 @@ class QNG:
             scale: torch.sin(real_parameters * scale * 0.5) for scale in scales
         }
         for entry in self._gates:
-            bits = tuple(self.qubits - 1 - wire for wire in entry.wires)
-            width = 1 << len(entry.wires)
+            bits = tuple(self.qubits - 1 - wire for wire in entry.qubits)
+            width = 1 << len(entry.qubits)
             if entry.parameter is None:
                 matrix = (
                     _static_rotation_matrix(
@@ -317,7 +313,7 @@ class QNG:
                     else _static_matrix(entry.name, dtype, device).to(device=device)
                 )
                 if dtype == torch.complex64:
-                    if len(entry.wires) == 1:
+                    if len(entry.qubits) == 1:
                         state = static_1q(state, matrix, bits[0])
                     else:
                         state = static_2q(state, matrix, bits[0], bits[1])
@@ -332,7 +328,7 @@ class QNG:
             cosine = cos_by_scale[entry.scale][entry.parameter]
             sine = sin_by_scale[entry.scale][entry.parameter]
             if dtype == torch.complex64:
-                if len(entry.wires) == 1:
+                if len(entry.qubits) == 1:
                     state = fused_1q(
                         state,
                         cosine,

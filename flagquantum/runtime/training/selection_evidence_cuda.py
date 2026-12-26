@@ -464,7 +464,7 @@ def _make_row(line: str) -> ModuleRouteEvidence:
         else RouteCosts(float(triton_first), float(triton_steady))
     )
     return ModuleRouteEvidence(
-        n_wires=int(n_wires),
+        n_qubits=int(n_wires),
         n_instructions=int(n_instructions),
         depth=int(depth),
         two_qubit_gates=int(two_qubit_gates),
@@ -507,7 +507,7 @@ def _make_method_row(line: str) -> ModuleRouteEvidence:
         else RouteCosts(float(triton_first), float(triton_steady))
     )
     return ModuleRouteEvidence(
-        n_wires=int(n_wires),
+        n_qubits=int(n_wires),
         n_instructions=int(n_instructions),
         depth=int(depth),
         two_qubit_gates=int(two_qubit_gates),
@@ -547,7 +547,7 @@ def _make_method_row(line: str) -> ModuleRouteEvidence:
         else RouteCosts(float(triton_first), float(triton_steady))
     )
     return ModuleRouteEvidence(
-        n_wires=int(n_wires),
+        n_qubits=int(n_wires),
         n_instructions=int(n_instructions),
         depth=int(depth),
         two_qubit_gates=int(two_qubit_gates),
@@ -571,7 +571,7 @@ CUDA_EVIDENCE_BY_KEY = {
         row.device_type,
         row.method,
         row.precision,
-        row.n_wires,
+        row.n_qubits,
         row.n_instructions,
         row.depth,
         row.two_qubit_gates,

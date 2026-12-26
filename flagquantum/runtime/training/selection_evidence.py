@@ -23,7 +23,7 @@ class RouteCosts:
 
 @dataclass(frozen=True, slots=True)
 class ModuleRouteEvidence:
-    n_wires: int
+    n_qubits: int
     n_instructions: int
     depth: int
     two_qubit_gates: int
@@ -39,7 +39,7 @@ class ModuleRouteEvidence:
 
 EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
     ModuleRouteEvidence(
-        n_wires=2,
+        n_qubits=2,
         n_instructions=5,
         depth=3,
         two_qubit_gates=1,
@@ -49,7 +49,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.35870491596870124, 0.00015249584976118058),
     ),
     ModuleRouteEvidence(
-        n_wires=2,
+        n_qubits=2,
         n_instructions=5,
         depth=3,
         two_qubit_gates=1,
@@ -59,7 +59,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.09441370802232996, 0.00010301665170118213),
     ),
     ModuleRouteEvidence(
-        n_wires=2,
+        n_qubits=2,
         n_instructions=5,
         depth=3,
         two_qubit_gates=1,
@@ -69,7 +69,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.12976949999574572, 0.00018581250042188914),
     ),
     ModuleRouteEvidence(
-        n_wires=2,
+        n_qubits=2,
         n_instructions=5,
         depth=3,
         two_qubit_gates=1,
@@ -79,7 +79,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.07916920800926164, 7.037294853944332e-05),
     ),
     ModuleRouteEvidence(
-        n_wires=2,
+        n_qubits=2,
         n_instructions=5,
         depth=3,
         two_qubit_gates=1,
@@ -89,7 +89,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.00013637501979246736, 5.395624903030694e-05),
     ),
     ModuleRouteEvidence(
-        n_wires=2,
+        n_qubits=2,
         n_instructions=15,
         depth=9,
         two_qubit_gates=3,
@@ -99,7 +99,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.3151880420045927, 0.00021490000071935355),
     ),
     ModuleRouteEvidence(
-        n_wires=2,
+        n_qubits=2,
         n_instructions=15,
         depth=9,
         two_qubit_gates=3,
@@ -109,7 +109,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.26136108400532976, 0.00018619789916556327),
     ),
     ModuleRouteEvidence(
-        n_wires=2,
+        n_qubits=2,
         n_instructions=15,
         depth=9,
         two_qubit_gates=3,
@@ -119,7 +119,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.30488012498244643, 0.00023783329816069455),
     ),
     ModuleRouteEvidence(
-        n_wires=2,
+        n_qubits=2,
         n_instructions=15,
         depth=9,
         two_qubit_gates=3,
@@ -129,7 +129,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.13372208399232477, 0.0001264270511455834),
     ),
     ModuleRouteEvidence(
-        n_wires=2,
+        n_qubits=2,
         n_instructions=15,
         depth=9,
         two_qubit_gates=3,
@@ -139,7 +139,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.00012158299796283245, 9.932710090652109e-05),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=11,
         depth=5,
         two_qubit_gates=3,
@@ -149,7 +149,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.3097642090287991, 0.0001609124999959022),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=11,
         depth=5,
         two_qubit_gates=3,
@@ -159,7 +159,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.2235209999489598, 0.00014712084957864137),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=11,
         depth=5,
         two_qubit_gates=3,
@@ -169,7 +169,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.2668691669823602, 0.00018907290068455042),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=11,
         depth=5,
         two_qubit_gates=3,
@@ -179,7 +179,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.09979100001510233, 0.00011763960064854473),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=11,
         depth=5,
         two_qubit_gates=3,
@@ -189,7 +189,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(9.054201655089855e-05, 9.495624981354922e-05),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=12,
         depth=6,
         two_qubit_gates=4,
@@ -199,7 +199,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.3439023749670014, 0.000169806249323301),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=12,
         depth=6,
         two_qubit_gates=4,
@@ -209,7 +209,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.46285091602476314, 0.00017281250038649886),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=12,
         depth=6,
         two_qubit_gates=4,
@@ -219,7 +219,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.4216308330069296, 0.0003365333512192592),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=12,
         depth=6,
         two_qubit_gates=4,
@@ -229,7 +229,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.11058129201410338, 0.0001393041486153379),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=12,
         depth=6,
         two_qubit_gates=4,
@@ -239,7 +239,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.00018112501129508018, 0.0001343416515737772),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=33,
         depth=13,
         two_qubit_gates=9,
@@ -249,7 +249,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.7783843749784864, 0.00017466665012761952),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=33,
         depth=13,
         two_qubit_gates=9,
@@ -259,7 +259,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.39830208296189085, 0.00025223125121556225),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=33,
         depth=13,
         two_qubit_gates=9,
@@ -269,7 +269,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.5850965830031782, 0.0002635208482388407),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=33,
         depth=13,
         two_qubit_gates=9,
@@ -279,7 +279,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.30494737497065216, 0.00015162295021582396),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=33,
         depth=13,
         two_qubit_gates=9,
@@ -289,7 +289,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.0002062079729512334, 0.00015295624907594175),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=36,
         depth=18,
         two_qubit_gates=12,
@@ -299,7 +299,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.6062144580064341, 0.00020186454930808394),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=36,
         depth=18,
         two_qubit_gates=12,
@@ -309,7 +309,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.45494583301478997, 0.00019016455044038594),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=36,
         depth=18,
         two_qubit_gates=12,
@@ -319,7 +319,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.5499495420372114, 0.00023675830161664634),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=36,
         depth=18,
         two_qubit_gates=12,
@@ -329,7 +329,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.1690903750131838, 0.00013994165055919439),
     ),
     ModuleRouteEvidence(
-        n_wires=4,
+        n_qubits=4,
         n_instructions=36,
         depth=18,
         two_qubit_gates=12,
@@ -339,7 +339,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.00016658299136906862, 0.00011802499939221889),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=17,
         depth=7,
         two_qubit_gates=5,
@@ -349,7 +349,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.2296355830039829, 0.0001416624989360571),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=17,
         depth=7,
         two_qubit_gates=5,
@@ -359,7 +359,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.18588379200082272, 0.00016674580110702663),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=17,
         depth=7,
         two_qubit_gates=5,
@@ -369,7 +369,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.2262488339911215, 0.0001815770985558629),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=17,
         depth=7,
         two_qubit_gates=5,
@@ -379,7 +379,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.10040891700191423, 0.0001251770998351276),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=17,
         depth=7,
         two_qubit_gates=5,
@@ -389,7 +389,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.0001787500223144889, 0.00011426249984651804),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=18,
         depth=8,
         two_qubit_gates=6,
@@ -399,7 +399,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.34118424996268004, 0.00014321875059977173),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=18,
         depth=8,
         two_qubit_gates=6,
@@ -409,7 +409,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.15166929201222956, 0.0001397125015500933),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=18,
         depth=8,
         two_qubit_gates=6,
@@ -419,7 +419,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.19147379201604053, 0.00016993540048133583),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=18,
         depth=8,
         two_qubit_gates=6,
@@ -429,7 +429,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.09166929201455787, 0.00013053750153630973),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=18,
         depth=8,
         two_qubit_gates=6,
@@ -439,7 +439,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.0001682909787632525, 0.00010392085241619497),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=51,
         depth=15,
         two_qubit_gates=15,
@@ -449,7 +449,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.49381749995518476, 0.0003362250019563362),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=51,
         depth=15,
         two_qubit_gates=15,
@@ -459,7 +459,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.44995416700839996, 0.00027829374885186554),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=51,
         depth=15,
         two_qubit_gates=15,
@@ -469,7 +469,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.6100301249534823, 0.0003240916499635205),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=51,
         depth=15,
         two_qubit_gates=15,
@@ -479,7 +479,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.2432779999799095, 0.00023872085148468614),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=51,
         depth=15,
         two_qubit_gates=15,
@@ -489,7 +489,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.00036170799285173416, 0.00018801039841491728),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=54,
         depth=24,
         two_qubit_gates=18,
@@ -499,7 +499,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.8855790829984471, 0.000283154149656184),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=54,
         depth=24,
         two_qubit_gates=18,
@@ -509,7 +509,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.6580691250273958, 0.00026649585051927713),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=54,
         depth=24,
         two_qubit_gates=18,
@@ -519,7 +519,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.8272607079707086, 0.0003320000017993152),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=54,
         depth=24,
         two_qubit_gates=18,
@@ -529,7 +529,7 @@ EVIDENCE: tuple[ModuleRouteEvidence, ...] = (
         jax=RouteCosts(0.3167703750077635, 0.00019456669979263098),
     ),
     ModuleRouteEvidence(
-        n_wires=6,
+        n_qubits=6,
         n_instructions=54,
         depth=24,
         two_qubit_gates=18,
@@ -545,7 +545,7 @@ EVIDENCE_BY_KEY = {
         row.device_type,
         row.method,
         row.precision,
-        row.n_wires,
+        row.n_qubits,
         row.n_instructions,
         row.depth,
         row.two_qubit_gates,
