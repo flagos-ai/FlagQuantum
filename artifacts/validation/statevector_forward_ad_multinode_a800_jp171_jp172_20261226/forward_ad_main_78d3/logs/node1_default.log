@@ -1,0 +1,15 @@
+source_commit=78d3b76ec489f71717093be1b92f433bbcb23c19
+host=bm-baai-dx-zone1-lc-a800-80g-15-172
+node_rank=1 world_size=8 local_world_size=4 mode=default
+0, 0 %, 4 MiB
+1, 0 %, 128 MiB
+2, 0 %, 4 MiB
+3, 0 %, 4 MiB
+4, 0 %, 0 MiB
+5, 0 %, 0 MiB
+6, 0 %, 0 MiB
+7, 0 %, 0 MiB
+{"backend": "nccl", "owners": null, "primal": -0.014243976653566342, "rank": 6, "tangent": 0.10738386430236826, "tangent_matches_dense": true, "world_size": 8}
+{"backend": "nccl", "owners": null, "primal": -0.014243976653566342, "rank": 7, "tangent": 0.10738386430236826, "tangent_matches_dense": true, "world_size": 8}
+{"backend": "nccl", "owners": null, "primal": -0.014243976653566342, "rank": 4, "tangent": 0.10738386430236826, "tangent_matches_dense": true, "world_size": 8}
+{"backend": "nccl", "owners": null, "primal": -0.014243976653566342, "rank": 5, "tangent": 0.10738386430236826, "tangent_matches_dense": true, "world_size": 8}

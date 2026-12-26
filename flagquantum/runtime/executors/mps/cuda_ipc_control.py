@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 import select
 import struct
 import threading
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import NoReturn, Protocol
@@ -356,6 +358,8 @@ class CudaIpcSocketControlPlane:
     The caller owns the connected sockets and closes them after the exchange.
     Each ``publish`` writes one complete length-prefixed frame with ``sendall``.
     ``poll`` never blocks and returns at most one complete message.
+    ``wait_readable`` provides a bounded readiness wait so exchanges do not
+    need to sleep between polls.
     """
 
     def __init__(self, sockets: Mapping[str, _ControlSocket]) -> None:
@@ -404,6 +408,51 @@ class CudaIpcSocketControlPlane:
                     str(exc),
                     exc,
                 )
+
+    def wait_readable(
+        self,
+        peer_participant: str,
+        timeout_seconds: float,
+    ) -> bool:
+        """Wait up to ``timeout_seconds`` for bytes from one peer.
+
+        A true result means that ``poll`` should be attempted promptly. It does
+        not consume a frame and does not promise that a complete frame is
+        available yet. The lock is not held during the readiness wait because
+        the same full-duplex channel may publish in the opposite direction.
+        """
+        if (
+            isinstance(timeout_seconds, bool)
+            or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds)
+            or timeout_seconds < 0
+        ):
+            raise ValueError("timeout_seconds must be finite and nonnegative")
+        channel = self._channel(peer_participant)
+        deadline = time.monotonic() + float(timeout_seconds)
+        while True:
+            with channel.lock:
+                self._require_live(channel, peer_participant)
+            remaining = max(0.0, deadline - time.monotonic())
+            try:
+                readable, _, _ = select.select(
+                    [channel.socket],
+                    [],
+                    [],
+                    remaining,
+                )
+            except InterruptedError:
+                continue
+            except (OSError, TypeError, ValueError) as exc:
+                with channel.lock:
+                    self._require_live(channel, peer_participant)
+                    self._fail_closed(
+                        channel,
+                        peer_participant,
+                        f"readiness wait failed: {type(exc).__name__}: {exc}",
+                        exc,
+                    )
+            return bool(readable)
 
     def _channel(self, peer_participant: str) -> _PeerChannel:
         try:
