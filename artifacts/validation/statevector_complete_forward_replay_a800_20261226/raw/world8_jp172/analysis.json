@@ -1,0 +1,259 @@
+{
+  "cases": {
+    "dense-24-8": {
+      "baseline_median_us": 111.434,
+      "baseline_phase_medians_us": [
+        112.0855,
+        110.8945,
+        111.434
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 95.7535,
+      "candidate_phase_medians_us": [
+        100.092,
+        95.416,
+        94.946
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.1637590270851719
+    },
+    "dense-28-8": {
+      "baseline_median_us": 1007.3395,
+      "baseline_phase_medians_us": [
+        1007.6045,
+        1007.447,
+        1006.808
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 991.0145,
+      "candidate_phase_medians_us": [
+        991.3645,
+        990.9195,
+        990.585
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.0164730183059885
+    },
+    "fanout-24-8": {
+      "baseline_median_us": 93.09,
+      "baseline_phase_medians_us": [
+        93.14349999999999,
+        92.7705,
+        93.461
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 76.7755,
+      "candidate_phase_medians_us": [
+        77.393,
+        76.715,
+        76.2375
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.2124961739096458
+    },
+    "fanout-28-8": {
+      "baseline_median_us": 938.3075,
+      "baseline_phase_medians_us": [
+        938.222,
+        938.427,
+        937.924
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 921.2415,
+      "candidate_phase_medians_us": [
+        921.8065,
+        920.6089999999999,
+        920.936
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.0185250013161586
+    },
+    "hea-24-8": {
+      "baseline_median_us": 78.93299999999999,
+      "baseline_phase_medians_us": [
+        80.15350000000001,
+        78.412,
+        78.6395
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 45.616,
+      "candidate_phase_medians_us": [
+        45.616,
+        45.717,
+        45.617000000000004
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.7303796913363731
+    },
+    "hea-28-8": {
+      "baseline_median_us": 183.26749999999998,
+      "baseline_phase_medians_us": [
+        183.395,
+        182.64249999999998,
+        183.57600000000002
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 166.69299999999998,
+      "candidate_phase_medians_us": [
+        167.451,
+        166.4015,
+        166.372
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.0994312898562026
+    },
+    "islands-24-8": {
+      "baseline_median_us": 75.0555,
+      "baseline_phase_medians_us": [
+        75.5375,
+        74.354,
+        75.5065
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 44.278999999999996,
+      "candidate_phase_medians_us": [
+        44.039500000000004,
+        44.7825,
+        43.939499999999995
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.6950586056595678
+    },
+    "islands-28-8": {
+      "baseline_median_us": 175.1845,
+      "baseline_phase_medians_us": [
+        174.903,
+        174.668,
+        175.97750000000002
+      ],
+      "baseline_samples": 90,
+      "candidate_median_us": 158.257,
+      "candidate_phase_medians_us": [
+        158.386,
+        158.22500000000002,
+        157.9875
+      ],
+      "candidate_samples": 90,
+      "candidate_speedup": 1.1069620933039297
+    }
+  },
+  "correctness": {
+    "maximum_absolute": 2.563692760304548e-07,
+    "maximum_relative_l2": 5.129545131257345e-07
+  },
+  "geomean_candidate_speedup": 1.2292911209756758,
+  "minimum_case": "dense-28-8",
+  "minimum_speedup": 1.0164730183059885,
+  "phase_metadata": [
+    {
+      "arm": "baseline",
+      "case_medians_us": {
+        "dense-24-8": 112.0855,
+        "dense-28-8": 1007.6045,
+        "fanout-24-8": 93.14349999999999,
+        "fanout-28-8": 938.222,
+        "hea-24-8": 80.15350000000001,
+        "hea-28-8": 183.395,
+        "islands-24-8": 75.5375,
+        "islands-28-8": 174.903
+      },
+      "log": "01_baseline.log",
+      "phase": 1
+    },
+    {
+      "arm": "candidate",
+      "case_medians_us": {
+        "dense-24-8": 100.092,
+        "dense-28-8": 991.3645,
+        "fanout-24-8": 77.393,
+        "fanout-28-8": 921.8065,
+        "hea-24-8": 45.616,
+        "hea-28-8": 167.451,
+        "islands-24-8": 44.039500000000004,
+        "islands-28-8": 158.386
+      },
+      "log": "02_candidate.log",
+      "phase": 2
+    },
+    {
+      "arm": "candidate",
+      "case_medians_us": {
+        "dense-24-8": 95.416,
+        "dense-28-8": 990.9195,
+        "fanout-24-8": 76.715,
+        "fanout-28-8": 920.6089999999999,
+        "hea-24-8": 45.717,
+        "hea-28-8": 166.4015,
+        "islands-24-8": 44.7825,
+        "islands-28-8": 158.22500000000002
+      },
+      "log": "03_candidate.log",
+      "phase": 3
+    },
+    {
+      "arm": "baseline",
+      "case_medians_us": {
+        "dense-24-8": 110.8945,
+        "dense-28-8": 1007.447,
+        "fanout-24-8": 92.7705,
+        "fanout-28-8": 938.427,
+        "hea-24-8": 78.412,
+        "hea-28-8": 182.64249999999998,
+        "islands-24-8": 74.354,
+        "islands-28-8": 174.668
+      },
+      "log": "04_baseline.log",
+      "phase": 4
+    },
+    {
+      "arm": "baseline",
+      "case_medians_us": {
+        "dense-24-8": 111.434,
+        "dense-28-8": 1006.808,
+        "fanout-24-8": 93.461,
+        "fanout-28-8": 937.924,
+        "hea-24-8": 78.6395,
+        "hea-28-8": 183.57600000000002,
+        "islands-24-8": 75.5065,
+        "islands-28-8": 175.97750000000002
+      },
+      "log": "05_baseline.log",
+      "phase": 5
+    },
+    {
+      "arm": "candidate",
+      "case_medians_us": {
+        "dense-24-8": 94.946,
+        "dense-28-8": 990.585,
+        "fanout-24-8": 76.2375,
+        "fanout-28-8": 920.936,
+        "hea-24-8": 45.617000000000004,
+        "hea-28-8": 166.372,
+        "islands-24-8": 43.939499999999995,
+        "islands-28-8": 157.9875
+      },
+      "log": "06_candidate.log",
+      "phase": 6
+    }
+  ],
+  "protocol": {
+    "aggregation": "pooled iteration maximum-rank median",
+    "phase_arms": [
+      "baseline",
+      "candidate",
+      "candidate",
+      "baseline",
+      "baseline",
+      "candidate"
+    ],
+    "repetitions_per_phase": 30,
+    "samples_per_arm": 90,
+    "warmups_per_phase": 8
+  },
+  "sources": {
+    "baseline": "78d3b76ec489f71717093be1b92f433bbcb23c19",
+    "candidate": "9dbba4a1620d8409a1056714ffc4ef566f0e8741"
+  },
+  "valid": true,
+  "world": 8
+}

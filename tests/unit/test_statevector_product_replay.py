@@ -68,29 +68,31 @@ def _runner(events):
     )
 
 
-def _guards(monkeypatch, *, capturing=False):
-    monkeypatch.setattr(product_graph, "cuda_current_device", lambda: 0)
+def _origin(runner, slot, stream, caller, event, pointer):
+    return product_graph._CutOrigin(runner, slot, stream, caller, event, pointer)
+
+
+def _guards(monkeypatch, *, capturing=False, device=0, stream=0x55):
     monkeypatch.setattr(
-        product_graph, "cuda_stream_is_capturing", lambda device: capturing
+        product_graph,
+        "cuda_replay_stream_state",
+        lambda _: (device, capturing, stream),
     )
 
 
 @pytest.mark.parametrize("written", [True, False])
-def test_replay_full_reuses_saved_stream_and_orders_failure_safely(
-    monkeypatch, written
-):
+def test_replay_full_rebinds_changed_pointer_on_saved_stream(monkeypatch, written):
     events = []
     runner = _runner(events)
     slot = _Slot(events)
-    state = _State()
+    state = _State(pointer=0x1234)
     caller = object()
     event = _Event(events)
     layers = SimpleNamespace(
         product_policy=object(),
-        cut_origin=(runner, slot, 0x55, caller, event),
+        cut_origin=_origin(runner, slot, 0x55, caller, event, 0x2000),
     )
     _guards(monkeypatch)
-    monkeypatch.setattr(product_graph, "cuda_current_stream_handle", lambda d: 0x55)
     monkeypatch.setattr(
         product_graph,
         "cuda_current_stream",
@@ -109,7 +111,80 @@ def test_replay_full_reuses_saved_stream_and_orders_failure_safely(
     if not written:
         expected.insert(0, ("fill", 0x1234))
     assert events == expected
-    assert layers.cut_origin == (runner, slot, 0x55, caller, event)
+    assert layers.cut_origin is not None
+    assert layers.cut_origin.runner is runner
+    assert layers.cut_origin.slot is slot
+    assert layers.cut_origin.stream == 0x55
+    assert layers.cut_origin.caller is caller
+    assert layers.cut_origin.event is event
+    assert layers.cut_origin.pointer == 0x1234
+
+
+def test_replay_full_skips_pointer_write_when_pointer_is_unchanged(monkeypatch):
+    events = []
+    runner = _runner(events)
+    slot = _Slot(events)
+    state = _State(pointer=0x2000)
+    caller = object()
+    event = _Event(events)
+    origin = _origin(runner, slot, 0x55, caller, event, 0x2000)
+    layers = SimpleNamespace(product_policy=object(), cut_origin=origin)
+    _guards(monkeypatch)
+    monkeypatch.setattr(
+        product_graph,
+        "cuda_write_pointer_async",
+        lambda *args: pytest.fail("an unchanged pointer must not be rewritten"),
+    )
+    product_graph._replay_full(layers, runner, slot, state)
+    assert events == ["replay", ("record", caller), ("wait", event)]
+    assert layers.cut_origin is origin
+
+
+def test_replay_full_invalidates_origin_when_pointer_write_raises(monkeypatch):
+    events = []
+    runner = _runner(events)
+    slot = _Slot(events)
+    state = _State(pointer=0x1234)
+    caller = object()
+    event = _Event(events)
+    layers = SimpleNamespace(
+        product_policy=object(),
+        cut_origin=_origin(runner, slot, 0x55, caller, event, 0x2000),
+    )
+    _guards(monkeypatch)
+
+    def write(destination, pointer, handle):
+        raise RuntimeError("pointer write failed")
+
+    monkeypatch.setattr(product_graph, "cuda_write_pointer_async", write)
+    with pytest.raises(RuntimeError, match="pointer write failed"):
+        product_graph._replay_full(layers, runner, slot, state)
+    assert layers.cut_origin is None
+    assert events == []
+
+
+def test_replay_full_invalidates_origin_when_pointer_fill_raises(monkeypatch):
+    events = []
+    runner = _runner(events)
+    slot = _Slot(events)
+    state = _State(pointer=0x1234)
+    caller = object()
+    event = _Event(events)
+    layers = SimpleNamespace(
+        product_policy=object(),
+        cut_origin=_origin(runner, slot, 0x55, caller, event, 0x2000),
+    )
+    _guards(monkeypatch)
+    monkeypatch.setattr(product_graph, "cuda_write_pointer_async", lambda *args: False)
+
+    def fill(value):
+        raise RuntimeError("pointer fill failed")
+
+    monkeypatch.setattr(slot, "fill_", fill)
+    with pytest.raises(RuntimeError, match="pointer fill failed"):
+        product_graph._replay_full(layers, runner, slot, state)
+    assert layers.cut_origin is None
+    assert events == []
 
 
 def test_replay_full_records_raw_handle_after_first_launch(monkeypatch):
@@ -143,7 +218,14 @@ def test_replay_full_records_raw_handle_after_first_launch(monkeypatch):
         ("stream", state.device),
         ("event", state.device),
     ]
-    assert layers.cut_origin == (runner, slot, 0x77, caller, event)
+    origin = layers.cut_origin
+    assert isinstance(origin, product_graph._CutOrigin)
+    assert origin.runner is runner
+    assert origin.slot is slot
+    assert origin.stream == 0x77
+    assert origin.caller is caller
+    assert origin.event is event
+    assert origin.pointer == 0x1234
 
 
 @pytest.mark.parametrize(
@@ -156,13 +238,16 @@ def test_replay_full_private_path_clears_unusable_origin(
     events = []
     runner = _runner(events)
     slot = _Slot(events)
+    caller = object()
+    event = _Event(events)
     layers = SimpleNamespace(
         product_policy=object(),
-        cut_origin=(runner, slot, 0x55, object(), object()),
+        cut_origin=_origin(runner, slot, 0x55, caller, event, 0x2000),
     )
-    monkeypatch.setattr(product_graph, "cuda_current_device", lambda: current_device)
     monkeypatch.setattr(
-        product_graph, "cuda_stream_is_capturing", lambda device: capturing
+        product_graph,
+        "cuda_replay_stream_state",
+        lambda _: (current_device, capturing, 0x55),
     )
     calls = []
     monkeypatch.setattr(
@@ -174,6 +259,46 @@ def test_replay_full_private_path_clears_unusable_origin(
     product_graph._replay_full(layers, runner, slot, state)
     assert calls == [("private", runner, slot, state)]
     assert layers.cut_origin is None
+
+
+def test_hot_replay_performs_one_guard_check_and_launch(monkeypatch):
+    events = []
+    runner = _runner(events)
+    slot = _Slot(events)
+    state = _State(pointer=0x2000)
+    caller = object()
+    event = _Event(events)
+    layers = SimpleNamespace(
+        product_policy=object(),
+        cut_origin=_origin(runner, slot, 0x55, caller, event, 0x2000),
+    )
+    guard_calls = []
+    monkeypatch.setattr(
+        product_graph,
+        "cuda_replay_stream_state",
+        lambda device: guard_calls.append(device) or (0, False, 0x55),
+    )
+    pointer_calls = []
+    original_pointer = state.data_ptr
+
+    def pointer():
+        pointer_calls.append("pointer")
+        return original_pointer()
+
+    state.data_ptr = pointer
+    launch_calls = []
+    original_replay = runner.graph.replay
+
+    def replay():
+        launch_calls.append("replay")
+        original_replay()
+
+    runner.graph.replay = replay
+    product_graph._replay_full(layers, runner, slot, state)
+    assert guard_calls == [state.device]
+    assert pointer_calls == ["pointer"]
+    assert launch_calls == ["replay"]
+    assert events == ["replay", ("record", caller), ("wait", event)]
 
 
 def test_execute_replays_promoted_writer_without_rediscovering_plan(monkeypatch):

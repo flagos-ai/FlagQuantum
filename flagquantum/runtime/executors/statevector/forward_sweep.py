@@ -460,7 +460,7 @@ class _ShardedForwardSweep:
         """Execute the instruction stream and build the result."""
 
         if self.chain_directions or self.product_plan:
-            product.run(self)
+            product.run_with_replay(self)
         else:
             run_steps(self)
         return self._result()
