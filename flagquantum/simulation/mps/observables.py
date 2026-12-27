@@ -165,18 +165,52 @@ def mps_z_zz_local_scan(
     return (norm, previous_z) + tuple(channels.unbind(0))
 
 
+def mps_z_field_local_scan(
+    inputs: Sequence[torch.Tensor],
+    tensors: Sequence[torch.Tensor],
+    qubits: Sequence[int],
+    field: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Propagate norm and accumulated energy for a sum of on-site Z fields."""
+    norm, energy = inputs
+    for qubit, tensor in zip(qubits, tensors, strict=True):
+        batch, left, _, right = tensor.shape
+        # Group channels for the ket contraction, then batch the two
+        # physical indices for the bra. No off-diagonal blocks are needed.
+        channels = torch.cat((norm, energy), dim=1)
+        ket = torch.bmm(channels, tensor.flatten(2))
+        ket = ket.reshape(batch, 2, left, 2, right).permute(0, 3, 2, 1, 4)
+        bra = tensor.transpose(1, 2).reshape(2 * batch, left, right).mH
+        blocks = torch.bmm(bra, ket.reshape(2 * batch, left, 2 * right))
+        zero, one = blocks.reshape(batch, 2, right, 2, right).unbind(1)
+        up, energy_up = zero.unbind(2)
+        down, energy_down = one.unbind(2)
+        norm = up + down
+        energy = energy_up + energy_down + field[qubit] * (up - down)
+    return norm, energy
+
+
 def join_heisenberg_environments(
     left: torch.Tensor,
     right: torch.Tensor,
     couplings: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
     bond: int,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Join two five-channel scans and seed both VJPs at the shared bond.
+    """Join two Hamiltonian scans and seed both VJPs at the shared bond.
 
     Both environments already contain conjugated bra tensors. Their bond
     contraction is bilinear, not a Hermitian inner product. The derivative of
     its real part uses the conjugate of the opposite environment.
     """
+    if left.shape[0] == 2:
+        # No interaction crosses the cut. Pair norm with energy and vice versa.
+        right_dual = right.flip(0) / left.shape[1]
+        value = (left * right_dual).real.sum()
+        return (
+            value,
+            right_dual.conj_physical(),
+            left.flip(0).conj_physical() / left.shape[1],
+        )
     identity = couplings[0].new_ones(())
     weights = torch.stack((identity, *(axis[bond] for axis in couplings), identity))
     weights = weights.reshape(5, 1, 1, 1) / left.shape[1]

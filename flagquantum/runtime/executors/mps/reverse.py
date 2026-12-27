@@ -116,6 +116,7 @@ def _evaluate_reverse_objective(
     observable_terms: Sequence[tuple[Mapping[int, str], torch.Tensor | float]] | None,
     hamiltonian_terms: Sequence[tuple[Mapping[int, str], torch.Tensor | float]] | None,
     compile_observables: bool,
+    fields_only: bool,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor], str]:
     if hamiltonian_terms is not None:
         coefficients = parse_mps_heisenberg_terms(state, hamiltonian_terms)
@@ -124,8 +125,15 @@ def _evaluate_reverse_objective(
                 "hamiltonian_terms currently supports Z fields and adjacent "
                 "XX, YY, or ZZ couplings"
             )
-        value, adjoints = mps_heisenberg_energy_and_adjoints(state, coefficients)
-        return value, adjoints, "heisenberg_mpo_five_channel_scan"
+        value, adjoints = mps_heisenberg_energy_and_adjoints(
+            state, coefficients, fields_only=fields_only
+        )
+        execution = (
+            "z_field_two_channel_scan"
+            if fields_only
+            else "heisenberg_mpo_five_channel_scan"
+        )
+        return value, adjoints, execution
     if observable_terms is None:
         adjoint_wires = {wire for record in tape.records for wire in record.wires}
         value, adjoints = mps_expectation_and_adjoints(
@@ -350,6 +358,14 @@ def execute_torch_distributed_mps_reverse(
         saved_tensor_bytes=checkpoint_budget.saved_bytes,
         checkpoint_policy=policy,
     )
+    # Agree on the environment shape before exchanging any objective tensors.
+    # Use term structure so CUDA coefficients never need a host read.
+    fields_only = bool(hamiltonian_terms) and all(
+        len(ops) == 1 and str(next(iter(ops.values()))).lower() == "z"
+        for ops, _ in hamiltonian_terms or ()
+    )
+    if fields_only:
+        tape_identity_override = f"z-field:{tape_identity_override or tape.identity}"
     tape.validate_distributed(identity_override=tape_identity_override)
     discarded = sum(record.discarded_weight for record in tape.records)
     if gradient_policy == "exact" and discarded > 0:
@@ -373,6 +389,7 @@ def execute_torch_distributed_mps_reverse(
         observable_terms=observable_terms,
         hamiltonian_terms=hamiltonian_terms,
         compile_observables=compile_observables,
+        fields_only=fields_only,
     )
     # The adjoint side of the tape is what the reverse pass replays here: every
     # record this rank computes keeps its own input operands so the VJP can be
