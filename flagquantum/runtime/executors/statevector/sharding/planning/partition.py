@@ -384,6 +384,63 @@ def _compile(sweep: _ShardedForwardSweep, index: int) -> Partition:
     return Partition(stop, tiles)
 
 
+def _initial_x_basis(
+    sweep: _ShardedForwardSweep, plan: Partition
+) -> tuple[Tile, ...] | None:
+    """Replace a long, entirely local zero-state prefix during literal replay binding."""
+    from flagquantum.simulation.statevector.triton.sharding import (
+        launch_x_basis,
+        recording,
+        x_basis_available,
+    )
+
+    state = sweep.shard_state.amplitudes
+    width = state.numel().bit_length() - 1
+    batch = recording.get()
+    if (
+        batch is None
+        or not batch.zero_start
+        or sweep.partition_width != 8
+        or not sweep.forward_only
+        or not sweep.auto_layout
+        or sweep.world_size not in (2, 4)
+        or sweep.local_world_size != sweep.world_size
+        or 0 in sweep.swaps_before
+        or sweep.persistent_mapping != list(range(sweep.ir.n_wires))
+        or not 24 <= width <= 29
+        or state.dtype != torch.complex64
+        or not get_bool("FQ_STATEVECTOR_PLAN_FUSION", True)
+    ):
+        return None
+    from flagquantum.simulation.statevector.x_basis import (
+        hadamard_tiles,
+        x_basis_factors,
+        x_basis_program,
+        x_basis_tiles,
+    )
+
+    gates = sweep.ir.instructions[: plan.stop]
+    program = x_basis_program(gates, width)
+    if program is None:
+        return None
+    # The writer is compute-bound for long angle lists. Require a margin
+    # over four streaming Hadamard passes before replacing the original tiles.
+    if len(plan.tiles) < 8 + (len(program.terms) + 7) // 8:
+        return None
+    groups = x_basis_tiles(width)
+    if not x_basis_available(state.device, groups, sweep.shard_functions):
+        return None
+    tiles = tuple(Tile(*entry) for entry in hadamard_tiles(state, groups))
+    factors = x_basis_factors(program, gates, sweep.matrices)
+    if not launch_x_basis(state, factors, sweep.rank, sweep.shard_functions):
+        return None
+    sweep.kernel_dispatch_evidence.record(
+        replace(sweep._local_1q, feature="local_x_basis")
+    )
+    # All other ranks remain identically zero until the first exchange.
+    return tiles if sweep.rank == 0 else ()
+
+
 def try_partition(sweep: _ShardedForwardSweep, index: int) -> int | None:
     key = (index, sweep.partition_width)
     cache = sweep.layers.partitions
@@ -396,7 +453,10 @@ def try_partition(sweep: _ShardedForwardSweep, index: int) -> int | None:
     state = sweep.shard_state.amplitudes
     decision = sweep._local_1q
     apply = _load_cataloged_tensor_kernel(decision.require_implementation())
-    for tile in plan.tiles:
+    initial = (
+        _initial_x_basis(sweep, plan) if index == 0 and len(plan.tiles) >= 9 else None
+    )
+    for tile in plan.tiles if initial is None else initial:
         if len(tile.bits) == 1:
             apply(state, tile.matrices[0], bit_position=tile.bits[0], output=state)
         else:
