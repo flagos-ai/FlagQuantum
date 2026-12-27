@@ -46,6 +46,7 @@ from .distributed_optimizer import (
 from .distributed_sliced_reverse import execute_distributed_sliced_tn_explicit_reverse
 from .sliced_tasks import plan_distributed_tn_slice_tasks
 from .state import _claim_evidence_type, _communication_tiers
+from .training_cuts import select_training_cuts
 
 TN_TRAINING_CHECKPOINT_SCHEMA = "flagquantum.tn_training_checkpoint.v1"
 
@@ -393,6 +394,9 @@ def train_distributed_tensor_network(
     objective and every gradient are identical to the unbounded path. ``None``
     retains the whole tape, which is cheaper whenever it fits.
 
+    Automatic slicing can move the requested number of cuts to cheaper
+    internal bonds. Supply ``sliced_labels`` to pin the exact assignments.
+
     Returns the run's losses together with the placement, ownership, memory,
     communication and checkpoint evidence the run actually produced.
     """
@@ -438,6 +442,15 @@ def train_distributed_tensor_network(
         )
     )
     slicing = expectation.slicing_plan(sliced_labels=labels)
+    # Persisted checkpoints identify their original task plan. Preserve
+    # that identity and all explicit slicing and memory controls.
+    if (
+        sliced_labels is None
+        and checkpoint_directory is None
+        and checkpoint_budget_bytes is None
+        and slice_batch_size == 1
+    ):
+        slicing = select_training_cuts(expectation, slicing)
     tasks = plan_distributed_tn_slice_tasks(
         slicing,
         world_size=world_size,

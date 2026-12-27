@@ -117,6 +117,15 @@ class SlicedTNCheckpointMemoryPlan:
         return summary
 
 
+def _slice_objective(slicing: TensorNetworkSlicingPlan) -> str:
+    if (
+        slicing.contraction_path
+        and slicing.contraction_path_source != "native_training"
+    ):
+        return "external_cotengra"
+    return "quality_multistart"
+
+
 def _sliced_tn_dag(
     plan: TensorNetworkContractionPlan | TensorNetworkExpectationPlan,
     slicing: TensorNetworkSlicingPlan,
@@ -145,9 +154,7 @@ def _sliced_tn_dag(
     return plan_distributed_tn_contraction_dag(
         subplan,
         world_size=1,
-        objective=(
-            "external_cotengra" if slicing.contraction_path else "quality_multistart"
-        ),
+        objective=_slice_objective(slicing),
         small_tensor_replication_bytes=1 << 62,
         pair_steps=slicing.contraction_path or None,
     )
@@ -249,6 +256,7 @@ def _predict_checkpoint_forward_peak(
 
 @dataclass(frozen=True)
 class _SliceSchedule:
+    objective: str
     batch_size: int
     inputs: tuple[tuple[str, tuple[int, ...], torch.Size, torch.dtype], ...]
     outputs: tuple[int, ...]
@@ -268,6 +276,7 @@ def _slice_schedule(
     plan: TensorNetworkContractionPlan | TensorNetworkExpectationPlan,
     path: tuple[PairContractionStep, ...] | None,
     batch_size: int,
+    objective: str,
 ) -> tuple[DistributedTNContractionDAG, DistributedTNReverseDAG]:
     """Reuse the immutable DAGs for identical sliced layouts and pair paths."""
     inputs = tuple(
@@ -277,6 +286,7 @@ def _slice_schedule(
     cached = _last_schedule.get()
     if (
         cached is not None
+        and cached.objective == objective
         and cached.batch_size == batch_size
         and cached.inputs == inputs
         and cached.outputs == plan.output_labels
@@ -314,13 +324,15 @@ def _slice_schedule(
     dag = plan_distributed_tn_contraction_dag(
         plan,
         world_size=1,
-        objective="external_cotengra" if path else "quality_multistart",
+        objective=objective,
         small_tensor_replication_bytes=1 << 62,
         pair_steps=pair_steps,
     )
     reverse = plan_explicit_tn_reverse_dag(dag)
     _last_schedule.set(
-        _SliceSchedule(batch_size, inputs, plan.output_labels, path, dag, reverse)
+        _SliceSchedule(
+            objective, batch_size, inputs, plan.output_labels, path, dag, reverse
+        )
     )
     return dag, reverse
 
@@ -428,7 +440,9 @@ def execute_sliced_tn_explicit_reverse(
         output_labels=batched_outputs,
         path=(),
     )
-    dag, reverse = _slice_schedule(template_plan, pair_steps, batch_size)
+    dag, reverse = _slice_schedule(
+        template_plan, pair_steps, batch_size, _slice_objective(slicing)
+    )
     full_tape_bytes = sum(value.nbytes for value in dag.values)
     checkpoints = (
         None
