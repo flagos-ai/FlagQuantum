@@ -95,6 +95,44 @@ def check_mixed_split_layer(device: torch.device) -> None:
     torch.testing.assert_close(parameter.grad, reference_parameter.grad)
 
 
+def check_adjacent_cuts(device: torch.device) -> None:
+    """A disjoint layer can involve both endpoints of an interior shard."""
+    world = dist.get_world_size()
+    rank = dist.get_rank()
+    n = 2 * world
+
+    def evaluate(prefetch: bool):
+        angle = torch.tensor(
+            0.34, device=device, dtype=torch.float64, requires_grad=True
+        )
+        circuit = Circuit(n, device=device, dtype=torch.complex128)
+        for q in range(n):
+            circuit.ry(q, angle)
+        for order in (range(1, n - 1, 2), range(n - 3, 0, -2)):
+            for left in order:
+                circuit.rxx(left, left + 1, angle)
+            for q in range(0, n, 2):
+                circuit.ryy(q, q + 1, angle)
+        result = execute_torch_distributed_mps_reverse(
+            circuit,
+            observable={1: "z", 2: "z"},
+            device=device,
+            dtype=torch.complex128,
+            prefetch_layer_halos=prefetch,
+        )
+        result.backward()
+        return result, angle.grad
+
+    actual, gradient = evaluate(True)
+    serial, reference = evaluate(False)
+    cuts = int(rank > 0) + int(rank + 1 < world)
+    assert actual.layer_halo_message_count == (2 * cuts if world >= 3 else 0)
+    assert serial.layer_halo_message_count == 0
+    assert actual.tape == serial.tape
+    torch.testing.assert_close(actual.value, serial.value, atol=1e-11, rtol=1e-10)
+    torch.testing.assert_close(gradient, reference, atol=1e-11, rtol=1e-10)
+
+
 def check_local_pairs(device: torch.device) -> None:
     """Check packed VJPs with shared parameters and independent angles."""
     world = dist.get_world_size()
@@ -193,6 +231,7 @@ def main() -> None:
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
         check_mixed_split_layer(device)
+        check_adjacent_cuts(device)
         check_local_pairs(device)
         check_rotation_sweep(device)
         theta = torch.tensor(0.23, device=device, requires_grad=True)

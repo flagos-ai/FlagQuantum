@@ -457,6 +457,7 @@ class ReverseTapeBuilder:
         self.precomputed_rxx = precomputed_rxx
         self.precomputed_factorizations = precomputed_factorizations
         self._layer_stop = 0
+        self._layer_returns: list[tuple[int, int, int, tuple[int, ...]]] | None = None
         self._boundary_outputs: dict[int, torch.Tensor] = {}
         self._pending_splits: dict[int, _ReverseRecordMetadata] = {}
         self._dynamic_entries: list[tuple[int, int]] = []
@@ -496,6 +497,15 @@ class ReverseTapeBuilder:
             self._record_one_site(instruction_index, instruction, qubits)
             return
         self._record_two_site(instruction_index, instruction, qubits)
+        if (
+            self._layer_returns is not None
+            and instruction_index + 1 == self._layer_stop
+        ):
+            # Each rank participates in at most two cuts. Even left owners
+            # return first, then odd ones, independently of the gate order.
+            for entry in sorted(self._layer_returns, key=lambda item: item[0] % 2):
+                self._return_site(*entry)
+            self._layer_returns = None
 
     def _reserve_one_site_run(self, start: int) -> None:
         """One-site gates preserve all site shapes, even on repeated qubits."""
@@ -568,15 +578,22 @@ class ReverseTapeBuilder:
                     save_exact_factorizations=self.save_exact_factorizations,
                 )
             )
-            # Eager QR already knows its ranks and can return each boundary
-            # immediately. Only prefetch in eager mode for potentially
-            # dynamic layers, where we defer the return until metadata sync.
-            if not self.compile_site_kernels and (
-                not self.prefetch_layer_halos
-                or len(two_site_layer) == 1
-                or (self.max_bond is None and self.cutoff <= 0)
-            ):
-                return
+            if not self.compile_site_kernels:
+                if not self.prefetch_layer_halos or len(two_site_layer) == 1:
+                    return
+                if self.max_bond is None and self.cutoff <= 0:
+                    # Immediate round trips serialize a whole chain when a
+                    # rank waits on its left before computing its right cut.
+                    # Keep isolated eager cuts on the static transport path.
+                    if self.state.world_size < 3:
+                        return
+                    left_sites = {left for _, _, left in two_site_layer}
+                    if not any(
+                        shard[0] - 1 in left_sites and shard[-1] in left_sites
+                        for shard in self.state.ownership[1:-1]
+                    ):
+                        return
+                    self._layer_returns = []
             layer_prefetch, layer_prefetched_indices = (
                 begin_reverse_layer_halo_prefetch(
                     two_site_layer, self.state, self.global_shapes
@@ -917,6 +934,31 @@ class ReverseTapeBuilder:
             )
         self._dynamic_entries.clear()
 
+    def _return_site(
+        self,
+        left_owner: int,
+        instruction_index: int,
+        left_qubit: int,
+        shape: tuple[int, ...],
+    ) -> None:
+        """Return a right site across one contiguous partition boundary."""
+        right_owner = left_owner + 1
+        sequence = 10_000 + instruction_index * 2 + 1
+        if self.rank == left_owner:
+            send_static_reverse_tensor(
+                self._boundary_outputs.pop(instruction_index),
+                destination=right_owner,
+                sequence=sequence,
+                shape=shape,
+            )
+        else:
+            self.local_tensors[left_qubit + 1] = receive_static_reverse_tensor(
+                self.local_tensors[left_qubit + 1],
+                source=left_owner,
+                sequence=sequence,
+                shape=shape,
+            )
+
     def _append_split(
         self,
         instruction_index: int,
@@ -926,26 +968,18 @@ class ReverseTapeBuilder:
         metadata: _ReverseRecordMetadata,
     ) -> None:
         left_qubit = min(qubits)
-        # All ranks now know the measured output shape, even for truncated
-        # bonds. Delay returning the right site until the rank has completed
-        # its independent splits, then reuse the validated shape descriptor.
-        if left_owner != right_owner:
-            sequence = 10_000 + instruction_index * 2 + 1
-            shape = metadata["output_shapes"][1]
-            if self.rank == left_owner:
-                send_static_reverse_tensor(
-                    self._boundary_outputs.pop(instruction_index),
-                    destination=right_owner,
-                    sequence=sequence,
-                    shape=shape,
-                )
-            elif self.rank == right_owner:
-                self.local_tensors[left_qubit + 1] = receive_static_reverse_tensor(
-                    self.local_tensors[left_qubit + 1],
-                    source=left_owner,
-                    sequence=sequence,
-                    shape=shape,
-                )
+        if left_owner != right_owner and self.rank in (left_owner, right_owner):
+            entry = (
+                left_owner,
+                instruction_index,
+                left_qubit,
+                metadata["output_shapes"][1],
+            )
+            if self._layer_returns is None:
+                self._return_site(*entry)
+            else:
+                # No other gate in the layer can read this right site.
+                self._layer_returns.append(entry)
         split = metadata["split_info"]
         full_rank = int(split.get("original_rank", split.get("rank", 0)))
         split["method"] = (
