@@ -38,3 +38,36 @@ def test_regular_and_fallback_pairs(
     x = torch.randn(left, dtype=torch.complex128)
     y = torch.randn(right, dtype=torch.complex128)
     torch.testing.assert_close(cpu_pair(equation, x, y), torch.einsum(equation, x, y))
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
+@pytest.mark.parametrize(
+    "lhs,rhs,out",
+    [
+        ("abcde", "decfa", "bcaf"),
+        ("ij", "ji", ""),
+        ("i", "j", "ji"),
+        ("ij", "jk", "ik"),
+    ],
+)
+def test_seed_layout_with_independent_equation_labels(
+    dtype: torch.dtype, lhs: str, rhs: str, out: str
+) -> None:
+    def operand(labels: str) -> torch.Tensor:
+        shape = tuple(2 + ord(k) % 3 for k in labels)
+        return torch.randn(shape, dtype=dtype).requires_grad_()
+
+    a, b = operand(lhs), operand(rhs)
+    value = torch.einsum(f"{lhs},{rhs}->{out}", a, b)
+    seed = torch.randn((*value.shape, 2), dtype=dtype)[..., 0].conj()
+    expected = torch.autograd.grad(value, (a, b), grad_outputs=seed)
+    actual = cpu_pullback(
+        f"{out},{rhs}->{lhs}", f"{lhs},{out}->{rhs}".upper(), seed, a, b
+    )
+    torch.testing.assert_close(actual, expected)
+
+
+def test_unrelated_equations_retain_separate_layouts() -> None:
+    a, b, seed = torch.randn(3, 3, 3, dtype=torch.complex128).unbind()
+    actual = cpu_pullback("ij,jk->ik", "ij,jk->ik", seed, a, b)
+    torch.testing.assert_close(actual, (seed @ b.conj(), a.conj() @ seed))

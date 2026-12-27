@@ -73,6 +73,60 @@ def cpu_pair(
     return result.permute(layout.order) if layout.order is not None else result
 
 
+def _inverse(axes: tuple[int, ...] | None) -> tuple[int, ...] | None:
+    return None if axes is None else tuple(axes.index(i) for i in range(len(axes)))
+
+
+class _Pullback(NamedTuple):
+    forward: _Layout
+    seed: tuple[int, ...] | None
+    shape: tuple[int, int, int]
+    left: tuple[int, ...]
+    right: tuple[int, ...]
+    undo_left: tuple[int, ...] | None
+    undo_right: tuple[int, ...] | None
+
+
+@lru_cache(maxsize=2048)
+def _pullback_layout(
+    equation: str, other: str, seed: torch.Size, left: torch.Size, right: torch.Size
+) -> _Pullback | None:
+    inputs, a = equation.split("->")
+    out, b = inputs.split(",")
+    # Each equation can use its own alphabet. Check that the second
+    # describes the other derivative of the same forward contraction.
+    other_inputs, right_labels = other.split("->")
+    left_labels, seed_labels = other_inputs.split(",")
+    if (len(a), len(out), len(b)) != (
+        len(left_labels),
+        len(seed_labels),
+        len(right_labels),
+    ):
+        return None
+    source = a + out + b
+    target = left_labels + seed_labels + right_labels
+    pairs = set(zip(source, target, strict=True))
+    if not len(set(source)) == len(pairs) == len(set(target)):
+        return None
+    layout = _layout(f"{a},{b}->{out}", left, right)
+    if layout is None:
+        return None
+    order = layout.order
+    if seed != (
+        layout.output if order is None else tuple(layout.output[i] for i in order)
+    ):
+        return None
+    return _Pullback(
+        layout,
+        _inverse(order),
+        (layout.lhs[0], layout.lhs[1], layout.rhs[2]),
+        left if layout.left is None else tuple(left[i] for i in layout.left),
+        right if layout.right is None else tuple(right[i] for i in layout.right),
+        _inverse(layout.left),
+        _inverse(layout.right),
+    )
+
+
 def cpu_pullback(
     left_equation: str,
     right_equation: str,
@@ -82,6 +136,29 @@ def cpu_pullback(
     *,
     compile_cuda: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
+    """Share the output seed layout for dA = G Bᴴ and dB = Aᴴ G."""
+    spec = _pullback_layout(
+        left_equation, right_equation, seed.shape, left.shape, right.shape
+    )
+    if spec is not None:
+        layout = spec.forward
+        if layout.left is not None:
+            left = left.permute(layout.left)
+        if layout.right is not None:
+            right = right.permute(layout.right)
+        if spec.seed is not None:
+            seed = seed.permute(spec.seed)
+        grad = seed.reshape(spec.shape)
+        left_grad = torch.bmm(grad, right.reshape(layout.rhs).mH).view(spec.left)
+        right_grad = torch.bmm(left.reshape(layout.lhs).mH, grad).view(spec.right)
+        return (
+            left_grad if spec.undo_left is None else left_grad.permute(spec.undo_left),
+            (
+                right_grad
+                if spec.undo_right is None
+                else right_grad.permute(spec.undo_right)
+            ),
+        )
     return (
         cpu_pair(left_equation, seed, right.conj(), compile_cuda=compile_cuda),
         cpu_pair(right_equation, left.conj(), seed, compile_cuda=compile_cuda),

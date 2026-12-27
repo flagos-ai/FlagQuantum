@@ -10,6 +10,7 @@ single-process work as sharded execution.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -145,7 +146,19 @@ def test_tn_placement_resolves_nodes_from_the_declared_local_world_size(
 
 
 def test_tn_placement_prefers_the_process_group_over_the_argument() -> None:
-    context = _FakeContext(rank=3, world_size=4, local_world_size=1)
+    from flagquantum.runtime.distributed.context import TorchDistributedContext
+
+    context = TorchDistributedContext(
+        rank=3,
+        world_size=4,
+        local_rank=0,
+        local_world_size=1,
+        node_rank=3,
+        node_count=4,
+        backend="gloo",
+        device=torch.device("cpu"),
+        initialized=True,
+    )
     placement = execution._resolve_rank_placement(
         world_size=4, local_world_size=None, context=context
     )
@@ -516,7 +529,9 @@ def test_tn_training_tape_budget_is_a_memory_choice_not_a_different_update(
         train_distributed_tensor_network,
     )
 
-    default = train_distributed_tensor_network.__kwdefaults__["checkpoint_budget_bytes"]
+    defaults = train_distributed_tensor_network.__kwdefaults__
+    assert defaults is not None
+    default = defaults["checkpoint_budget_bytes"]
     assert default is None, "the unbounded tape stays the default"
 
     _install_single_rank_group(monkeypatch)
@@ -642,3 +657,47 @@ def test_training_does_not_expand_explicit_labels(
         train_distributed_tensor_network(
             circuit, parameters, steps=1, observable={0: "z"}, sliced_labels=labels
         )
+
+
+def test_training_materializes_once_per_step_and_refreshes_after_restore(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from unittest.mock import patch
+
+    from flagquantum.runtime.executors.tensor_network import training
+
+    _install_single_rank_group(monkeypatch)
+    circuit, parameters = _training_circuit()
+    with patch.object(
+        training,
+        "build_tensor_network_expectation",
+        wraps=training.build_tensor_network_expectation,
+    ) as build:
+        full = training.train_distributed_tensor_network(
+            circuit,
+            parameters,
+            steps=3,
+            observable={0: "z"},
+            checkpoint_directory=tmp_path / "full",
+        )
+        assert build.call_count == 3
+    first, initial = _training_circuit()
+    training.train_distributed_tensor_network(
+        first,
+        initial,
+        steps=1,
+        observable={0: "z"},
+        checkpoint_directory=tmp_path / "split",
+    )
+    resumed, restored = _training_circuit()
+    restored[0].detach().fill_(1.7)
+    tail = training.train_distributed_tensor_network(
+        resumed,
+        restored,
+        steps=3,
+        observable={0: "z"},
+        checkpoint_directory=tmp_path / "split",
+        resume=True,
+    )
+    assert tail.losses == pytest.approx(full.losses[1:])
+    torch.testing.assert_close(restored, parameters)

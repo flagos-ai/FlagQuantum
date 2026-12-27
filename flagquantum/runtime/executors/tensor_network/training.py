@@ -507,17 +507,15 @@ def train_distributed_tensor_network(
     nonfinite_gradients = 0
     peak_local_tape_bytes = 0
     for step in range(start_step, step_count):
-        # A contraction plan materializes its node tensors, so parameter values
-        # are baked in when it is built. Rebuilding it after every optimizer
-        # update is what makes the next forward value describe the current
-        # parameters; the label topology is parameter-independent, so the
-        # slicing plan and the rank-owned task plan stay valid across steps.
-        expectation = build_tensor_network_expectation(
-            ensure_local_tensor_network_plan(circuit_or_ir, training=True),
-            x=x,
-            y=y,
-            z=z,
-        )
+        # Planning already materialized the initial parameter values. Only
+        # restoring a checkpoint or applying SGD invalidates those tensors.
+        if step > 0 or resume:
+            expectation = build_tensor_network_expectation(
+                ensure_local_tensor_network_plan(circuit_or_ir, training=True),
+                x=x,
+                y=y,
+                z=z,
+            )
         reverse = execute_distributed_sliced_tn_explicit_reverse(
             expectation,
             slicing,
