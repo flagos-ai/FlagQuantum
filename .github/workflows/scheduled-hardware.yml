@@ -9,6 +9,11 @@ on:
         description: Measure fixed-workload multi-step MPS training and recovery on the reserved pair
         type: boolean
         default: false
+      mps_training_profile:
+        description: Profile for run_mps_training_series (recovery, projected defaults, or uncapped exact defaults)
+        type: choice
+        options: [recovery, defaults, exact]
+        default: recovery
       run_capacity_series:
         description: Measure only the frozen MPS capacity series on the reserved A800 pair
         type: boolean
@@ -110,6 +115,7 @@ jobs:
         env:
           STAGING: /nfs/fq-mps-capacity-${{ github.run_id }}-${{ github.run_attempt }}
           OUTPUT: /nfs/fq-mps-capacity-${{ github.run_id }}-${{ github.run_attempt }}-out
+          TRAINING_PROFILE: ${{ inputs.mps_training_profile }}
           TRAINING_SERIES: ${{ inputs.run_mps_training_series }}
           CAPACITY_SERIES: ${{ inputs.run_capacity_series }}
         run: |
@@ -118,7 +124,9 @@ jobs:
             exit 1
           fi
           extra=()
-          if [ "$TRAINING_SERIES" = true ]; then extra+=(--training-series); fi
+          if [ "$TRAINING_SERIES" = true ]; then
+            extra+=(--training-series --training-profile "$TRAINING_PROFILE")
+          fi
           /root/liuwei/FlagQuantum/.conda-root/envs/flagquantum-dev/bin/python \
             tools/validation/run_mps_capacity_series.py --staging "$STAGING" --output "$OUTPUT" "${extra[@]}"
       - name: Retain raw measurements and diagnostics
