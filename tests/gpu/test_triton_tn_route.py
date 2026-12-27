@@ -1687,9 +1687,11 @@ def test_fused_disjoint_pair_kernel_matches_torch_einsum(c2, dtype, variants):
     )
 
     rng = random.Random(113 + c2 * (1 if dtype == torch.complex64 else 3))
-    outer = list(range(16))
-    c1_label = 16
-    c2_labels = [17, 18][: c2.bit_length() - 1]
+    # The c2=2 FP64 case is exactly 16 MiB and exercises the evict-first path.
+    # The other cases stay below the threshold and retain the default policy.
+    outer = list(range(18 if dtype == torch.complex128 and c2 == 2 else 16))
+    c1_label = 18
+    c2_labels = [19, 20][: c2.bit_length() - 1]
     n1_labels = [30, 31]
     n2_labels = [32, 33]
     big_labels = [*outer, c1_label, *c2_labels]
@@ -1772,7 +1774,7 @@ def test_fused_disjoint_pair_kernel_matches_torch_einsum(c2, dtype, variants):
     )
     plan = build_fused_pair_plan(first, second)
     assert (plan.c1, plan.c2, plan.n1, plan.n2) == (2, c2, 4, 4)
-    assert plan.patches == 1 << 16
+    assert plan.patches == 1 << len(outer)
 
     letters = {
         label: chr(ord("a") + index)
