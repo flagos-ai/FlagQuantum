@@ -465,3 +465,57 @@ def test_replay_layout_tracks_sliced_inputs_and_precision() -> None:
         other = replace(template, nodes=_slice_nodes(plan.nodes, {4: 1}))
         assert _slice_schedule(other, None, 1, "quality_multistart") is schedule
         previous = schedule
+
+
+def test_reverse_groups_independent_gates_across_root_depths() -> None:
+    from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        compile_tn_reverse_schedule,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+        automatic_training_cuts,
+    )
+
+    circuit = fq.Circuit(10, device="cpu", dtype=torch.complex128)
+    for layer in range(5):
+        for wire in range(10):
+            circuit.ry(wire, theta=0.07 * (wire + layer + 1))
+        for wire in range(10):
+            circuit.cx(wire, (wire + 1) % 10)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    slicing = automatic_training_cuts(plan, (11, 12))
+    dag = _sliced_tn_dag(plan, slicing, None)
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    schedule = compile_tn_reverse_schedule(dag, reverse)
+    depths = {dag.output_value_id: 0}
+    records = {r.reverse_id: r for r in reverse.records}
+    for record in reverse.records:
+        for key in record.input_value_ids:
+            depths[key] = depths[record.output_value_id] + 1
+
+    ready = {dag.output_value_id}
+    mixed = False
+    for stage in schedule.stages:
+        produced: set[str] = set()
+        for bucket in stage:
+            outputs = [records[k].output_value_id for k in bucket.reverse_ids]
+            assert ready.issuperset(outputs)
+            mixed |= len({depths[k] for k in outputs}) > 1
+            for key in bucket.reverse_ids:
+                produced.update(records[key].input_value_ids)
+        ready.update(produced)
+    assert mixed
+    assert ready == {v.value_id for v in dag.values}
+
+    nodes = _slice_nodes(plan.nodes, dict.fromkeys(slicing.sliced_labels, 0))
+    inputs = {f"input:{i}": n.tensor.detach() for i, n in enumerate(nodes)}
+    tape = execute_compiled_tn_forward_with_tape(dag, inputs)
+    expected = execute_explicit_tn_reverse_dag(dag, reverse, tape)
+    snapshot = _Snapshot(
+        tuple(inputs),
+        tuple(t.shape for t in inputs.values()),
+        tape[dag.output_value_id].shape,
+        schedule,
+    )
+    packed = torch.cat([v.reshape(-1) for v in inputs.values()])
+    _, actual = snapshot.unpack(reverse, snapshot.execute(dag, reverse, packed))
+    torch.testing.assert_close(actual.input_cotangents, expected.input_cotangents)

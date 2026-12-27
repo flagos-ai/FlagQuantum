@@ -20,7 +20,6 @@ from .distributed_dag import DistributedTNContractionDAG
 from .finite_checks import _count_nonfinite_tensors
 from .reverse_dag import (
     DistributedTNReverseDAG,
-    DistributedTNReverseRecord,
     DistributedTNReverseResult,
     _accumulate_cotangent,
 )
@@ -236,6 +235,23 @@ def compile_tn_reverse_schedule(
     return _compile_validated_reverse(forward, reverse)
 
 
+_ReverseGroups = dict[
+    int,
+    dict[tuple[str, str, tuple[int, ...], tuple[int, ...], tuple[int, ...]], list[str]],
+]
+
+
+def _reverse_cost(groups: _ReverseGroups, sizes: Mapping[str, int]) -> tuple[int, int]:
+    """Estimate contractions plus stacks and the largest operand/seed group."""
+    launches = peak = 0
+    for stage in groups.values():
+        for ids in stage.values():
+            # A batched pullback also stacks both operands and the seed.
+            launches += 5 if len(ids) > 1 else 2
+            peak = max(peak, sum(sizes[k] for k in ids))
+    return launches, peak
+
+
 def _compile_validated_reverse(
     forward: DistributedTNContractionDAG,
     reverse: DistributedTNReverseDAG,
@@ -245,36 +261,55 @@ def _compile_validated_reverse(
     if cached is not None:
         return cached
     values = {value.value_id: value for value in forward.values}
-    reverse_levels = {forward.output_value_id: 0}
-    levels: dict[int, list[DistributedTNReverseRecord]] = {}
+    # Every parent is strictly higher than either child in the forward
+    # tree. Descending height is therefore another legal reverse order.
+    # It can join matching gates that are far apart in distance from the root.
+    heights: dict[str, int] = {}
+    for op in forward.operations:
+        heights[op.output_value_id] = 1 + max(
+            heights.get(k, 0) for k in op.input_value_ids
+        )
+    depths = {forward.output_value_id: 0}
+    by_depth: _ReverseGroups = {}
+    by_height: _ReverseGroups = {}
+    sizes: dict[str, int] = {}
     for record in reverse.records:
-        level = reverse_levels[record.output_value_id]
-        levels.setdefault(level, []).append(record)
+        level = depths[record.output_value_id]
         for value_id in record.input_value_ids:
-            reverse_levels[value_id] = level + 1
+            depths[value_id] = level + 1
+        left_id, right_id = record.input_value_ids
+        left_equation = pair_equation(
+            record.output_labels,
+            record.right_labels,
+            record.left_labels,
+        )
+        right_equation = pair_equation(
+            record.left_labels,
+            record.output_labels,
+            record.right_labels,
+        )
+        key = (
+            left_equation,
+            right_equation,
+            values[record.output_value_id].shape,
+            values[left_id].shape,
+            values[right_id].shape,
+        )
+        sizes[record.reverse_id] = (
+            values[record.output_value_id].nbytes
+            + values[left_id].nbytes
+            + values[right_id].nbytes
+        )
+        by_depth.setdefault(level, {}).setdefault(key, []).append(record.reverse_id)
+        height = heights[record.output_value_id]
+        by_height.setdefault(-height, {}).setdefault(key, []).append(record.reverse_id)
+
+    original, peak = _reverse_cost(by_depth, sizes)
+    alternative, new_peak = _reverse_cost(by_height, sizes)
+    levels = by_height if alternative < original and new_peak <= peak else by_depth
     stages: list[tuple[CompiledTNReverseBucket, ...]] = []
     for level in sorted(levels):
-        grouped: dict[tuple[Any, ...], list[str]] = {}
-        for record in levels[level]:
-            left_id, right_id = record.input_value_ids
-            left_equation = pair_equation(
-                record.output_labels,
-                record.right_labels,
-                record.left_labels,
-            )
-            right_equation = pair_equation(
-                record.left_labels,
-                record.output_labels,
-                record.right_labels,
-            )
-            key = (
-                left_equation,
-                right_equation,
-                values[record.output_value_id].shape,
-                values[left_id].shape,
-                values[right_id].shape,
-            )
-            grouped.setdefault(key, []).append(record.reverse_id)
+        grouped = levels[level]
         stages.append(
             tuple(
                 CompiledTNReverseBucket(
