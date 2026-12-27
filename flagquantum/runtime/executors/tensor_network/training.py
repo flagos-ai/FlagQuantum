@@ -32,9 +32,11 @@ from flagquantum.runtime.distributed.scope_state import (
     _collective_enabled,
     _resolve_process_group,
 )
+from flagquantum.simulation.tensor_network.models import TensorNetworkExpectationPlan
 from flagquantum.simulation.tensor_network.observables import (
     build_tensor_network_expectation,
 )
+from flagquantum.simulation.tensor_network.path_search import _label_dims
 
 from .distributed_optimizer import (
     execute_rank_owned_tn_sgd_step,
@@ -44,6 +46,7 @@ from .distributed_optimizer import (
 from .distributed_sliced_reverse import execute_distributed_sliced_tn_explicit_reverse
 from .sliced_tasks import plan_distributed_tn_slice_tasks
 from .state import _claim_evidence_type, _communication_tiers
+from .training_cuts import select_training_cuts
 
 TN_TRAINING_CHECKPOINT_SCHEMA = "flagquantum.tn_training_checkpoint.v1"
 
@@ -310,7 +313,9 @@ def _observable_axes(
     return tuple(x), tuple(y), tuple(z)
 
 
-def _default_sliced_labels(expectation: Any, *, slice_count: int) -> tuple[int, ...]:
+def _default_sliced_labels(
+    expectation: TensorNetworkExpectationPlan, *, slice_count: int, world_size: int
+) -> tuple[int, ...]:
     """Pick the internal labels that split the contraction into live slices.
 
     An internal label that appears in only one node cannot be sliced at all. A
@@ -341,7 +346,18 @@ def _default_sliced_labels(expectation: Any, *, slice_count: int) -> tuple[int, 
         raise ValueError(
             "the tensor network has fewer slicable internal labels than slice_count"
         )
-    return tuple(candidates[:slice_count])
+    # Keep the existing cut order and stop as soon as every rank has work.
+    # The actual extents determine task count, even for nonbinary labels.
+    dims = _label_dims(expectation.nodes)
+    tasks = 1
+    for count, label in enumerate(candidates, start=1):
+        tasks *= dims[label]
+        if count >= slice_count and tasks >= world_size:
+            return tuple(candidates[:count])
+    raise RuntimeError(
+        f"every rank must own at least one tensor-network slice, but only "
+        f"{tasks} slices are available for {world_size} ranks"
+    )
 
 
 def train_distributed_tensor_network(
@@ -367,12 +383,19 @@ def train_distributed_tensor_network(
     contracts only the slices it owns, and one owner rank consumes each reduced
     gradient. The caller owns process-group initialization and cleanup.
 
+    When ``sliced_labels`` is omitted, ``slice_count`` sets the minimum number
+    of internal labels. Training adds labels only if needed to assign at
+    least one slice per rank. Explicit labels are always used as supplied.
+
     ``checkpoint_budget_bytes`` bounds how much of the reverse tape a step keeps.
     Above the budget the step rematerializes forward values instead of retaining
     them, so a workload whose lossless tape does not fit one device can still be
     trained on it. It changes the step's memory profile, not its arithmetic: the
     objective and every gradient are identical to the unbounded path. ``None``
     retains the whole tape, which is cheaper whenever it fits.
+
+    Automatic slicing can move the requested number of cuts to cheaper
+    internal bonds. Supply ``sliced_labels`` to pin the exact assignments.
 
     Returns the run's losses together with the placement, ownership, memory,
     communication and checkpoint evidence the run actually produced.
@@ -414,9 +437,20 @@ def train_distributed_tensor_network(
     labels = (
         tuple(int(label) for label in sliced_labels)
         if sliced_labels is not None
-        else _default_sliced_labels(expectation, slice_count=slice_count)
+        else _default_sliced_labels(
+            expectation, slice_count=slice_count, world_size=world_size
+        )
     )
     slicing = expectation.slicing_plan(sliced_labels=labels)
+    # Persisted checkpoints identify their original task plan. Preserve
+    # that identity and all explicit slicing and memory controls.
+    if (
+        sliced_labels is None
+        and checkpoint_directory is None
+        and checkpoint_budget_bytes is None
+        and slice_batch_size == 1
+    ):
+        slicing = select_training_cuts(expectation, slicing)
     tasks = plan_distributed_tn_slice_tasks(
         slicing,
         world_size=world_size,

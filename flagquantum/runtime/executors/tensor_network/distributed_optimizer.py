@@ -175,15 +175,15 @@ def execute_rank_owned_tn_sgd_step(
     gradient_reduction: str,
     process_group: Any | None = None,
 ) -> DistributedTNOptimizerStepResult:
-    """Apply each SGD update on one owner rank, then broadcast parameter values.
+    """Apply each SGD update on one owner rank, then gather parameter values.
 
     ``gradient_reduction`` names the sliced-reverse reduction that produced
     ``gradients``, and it decides what this step may report about them: an
     owner-scoped reduction leaves only the owned gradient materialized, while a
     full all-reduce leaves the whole reduced vector on every rank. Only the
     assigned owner consumes a given gradient and mutates that parameter.
-    Broadcasting the updated values is necessary because every rank needs the
-    circuit parameters for its distinct slices in the next forward pass.
+    All ranks validate the gathered values before writing back the parameters
+    needed for their distinct slices in the next forward pass.
     """
 
     # Argument checks precede the process-group check: a reduction this step
@@ -220,11 +220,6 @@ def execute_rank_owned_tn_sgd_step(
             raise ValueError(f"gradient device mismatch for parameter {index}")
         if parameter.dtype != gradient.dtype:
             raise ValueError(f"gradient dtype mismatch for parameter {index}")
-    if not bool(
-        torch.stack(tuple(torch.isfinite(item).all() for item in gradients)).all()
-    ):
-        raise ValueError("optimizer gradients contain a nonfinite value")
-
     reference = parameters[0]
     if any(
         parameter.device != reference.device or parameter.dtype != reference.dtype
@@ -233,6 +228,14 @@ def execute_rank_owned_tn_sgd_step(
         raise ValueError(
             "packed rank-owned SGD requires one parameter dtype and device"
         )
+    scalar_parameters = all(parameter.ndim == 0 for parameter in parameters)
+    scalar_gradients = torch.stack(tuple(gradients)) if scalar_parameters else None
+    if scalar_gradients is not None:
+        finite = torch.isfinite(scalar_gradients).all()
+    else:
+        finite = torch.stack(
+            tuple(torch.isfinite(item).all() for item in gradients)
+        ).all()
     chunk_size, offsets = _packed_owner_layout(parameters, owners, world_size)
     platform = get_platform_runtime(reference.device.type)
 
@@ -240,16 +243,26 @@ def execute_rank_owned_tn_sgd_step(
         platform.synchronize(reference.device)
     started = perf_counter()
     with torch.no_grad():
-        for index in owned:
-            parameters[index].add_(gradients[index], alpha=-step_size)
         local_chunk = torch.zeros(
             chunk_size, dtype=reference.dtype, device=reference.device
         )
-        for index in owned:
-            start = offsets[index]
-            local_chunk[start : start + parameters[index].numel()].copy_(
-                parameters[index].reshape(-1)
-            )
+        # Stage updates without changing caller tensors. Each owner has a
+        # contiguous range of parameters, including potentially empty ranges.
+        if scalar_gradients is not None and owned:
+            local_chunk[: len(owned)] = torch.stack(
+                [parameters[index] for index in owned]
+            ).add_(scalar_gradients[owned[0] : owned[-1] + 1], alpha=-step_size)
+        else:
+            for index in owned:
+                start = offsets[index]
+                target = local_chunk[start : start + parameters[index].numel()]
+                target.copy_(parameters[index].reshape(-1))
+                target.add_(gradients[index].reshape(-1), alpha=-step_size)
+        # A rank that raises before the gather strands its peers. Propagate
+        # invalid gradients through the existing payload, even when the
+        # reporting rank owns only padding. Empty tensors are always finite.
+        if chunk_size and (reference.is_floating_point() or reference.is_complex()):
+            local_chunk[:1].masked_fill_(~finite, float("nan"))
         gathered = torch.empty(
             world_size * chunk_size,
             dtype=reference.dtype,
@@ -257,17 +270,25 @@ def execute_rank_owned_tn_sgd_step(
         )
         all_gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
         all_gather(gathered, local_chunk, group=process_group)
-        for index, (parameter, owner) in enumerate(
-            zip(parameters, owners, strict=True)
-        ):
-            start = owner * chunk_size + offsets[index]
-            parameter.copy_(
-                gathered[start : start + parameter.numel()].view_as(parameter)
-            )
-        if not bool(
-            torch.stack(tuple(torch.isfinite(item).all() for item in parameters)).all()
-        ):
+        if not bool(torch.isfinite(gathered).all()):
+            if not bool(finite):
+                raise ValueError("optimizer gradients contain a nonfinite value")
             raise RuntimeError("parameters became nonfinite after owner all-gather")
+        if scalar_parameters:
+            values = gathered.unbind()
+            sources = [
+                values[owner * chunk_size + offset]
+                for owner, offset in zip(owners, offsets, strict=True)
+            ]
+            torch._foreach_copy_(list(parameters), sources)
+        else:
+            for index, (parameter, owner) in enumerate(
+                zip(parameters, owners, strict=True)
+            ):
+                start = owner * chunk_size + offsets[index]
+                parameter.copy_(
+                    gathered[start : start + parameter.numel()].view_as(parameter)
+                )
     if reference.is_cuda:
         platform.synchronize(reference.device)
     elapsed = perf_counter() - started

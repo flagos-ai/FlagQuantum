@@ -16,8 +16,7 @@ from flagquantum.compiler import CouplingMap, LinkErrorRates, compile, pipeline
 from flagquantum.compiler.artifacts.routing_evidence import (
     validate_deployment_routing_plan,
 )
-from flagquantum.compiler.lowering import pipeline as lowering_pipeline
-from flagquantum.compiler.topology import routing_strategy
+from flagquantum.compiler.topology import routing, routing_strategy
 from flagquantum.compiler.topology.directed_topology import DirectedCouplingMap
 from flagquantum.compiler.topology.routing import (
     LINK_ERROR_ROUTING_STRATEGIES,
@@ -83,7 +82,7 @@ def test_no_topology_does_not_search(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse_search(*args: object, **kwargs: object) -> None:
         raise AssertionError("a topology-free compilation must not search routes")
 
-    monkeypatch.setattr(lowering_pipeline, "_route_automatically", refuse_search)
+    monkeypatch.setattr(routing, "_route_automatically", refuse_search)
     result = compile(_program())
     assert "routing_strategy_selection" not in result.metadata
     assert "routing" not in result.metadata
