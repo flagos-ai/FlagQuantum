@@ -1935,8 +1935,9 @@ def test_product_layout_requires_default_literal_sweep(monkeypatch, kind, dtype)
     "routed,dtype",
     [(False, torch.complex64), (False, torch.complex128), (True, torch.complex128)],
 )
+@pytest.mark.parametrize("paired", [False, True])
 def test_product_layout_runs_local_suffix_in_logical_order(
-    monkeypatch, world, controls, routed, dtype
+    monkeypatch, world, controls, routed, dtype, paired
 ):
     from flagquantum.runtime.executors.statevector import forward_sweep as sweep
 
@@ -1947,6 +1948,10 @@ def test_product_layout_runs_local_suffix_in_logical_order(
     circuit = fq.Circuit(n, dtype=dtype)
     for q in reversed(range(n)):
         circuit.ry(q, 0.21 + q)
+        if paired:
+            circuit.rz(q, 0.37).rx(q, 0.15 + q)
+    if paired:
+        circuit.cz(bits, n - 1)
     # Exactly the lowest numbered wires are stationary after preparation.
     for q in range(bits, n):
         circuit.rx(q, 0.12 * q)
@@ -1957,7 +1962,14 @@ def test_product_layout_runs_local_suffix_in_logical_order(
             circuit.gate("cry", (q, n - 1), theta=0.32).cz(q, n - 1)
             circuit.rzz(n - 2, q, 0.13).cx(q, bits)
     order = sweep.product_rank_order(circuit.to_ir(), bits)
+    if paired and controls:
+        assert order is None
+        return
     assert order == tuple(range(n - bits, n)) + tuple(range(n - bits))
+    if paired:
+        assert (
+            sweep.product_rank_order(circuit.to_ir(), bits, allow_repeats=False) is None
+        )
     expected = circuit.state().reshape((2,) * n)
     physical = expected.permute(tuple(order.index(w) for w in range(n))).reshape(1, -1)
     initialize = _ShardedForwardSweep._initialize_execution
@@ -1991,7 +2003,9 @@ def test_product_layout_runs_local_suffix_in_logical_order(
         assert result.communication_count == result.communication_bytes == 0
         assert result.logical_to_physical_qubits == order
         assert result.local_gate_count == len(circuit.to_ir().instructions)
-        assert result.local_diagonal_gate_count == 2 + (2 * bits if controls else 0)
+        assert result.local_diagonal_gate_count == 2 + (2 * bits if controls else 0) + (
+            n + 1 if paired else 0
+        )
         assert result.qubit_layout == "communication_aware"
         torch.testing.assert_close(
             result.shard_state.amplitudes,

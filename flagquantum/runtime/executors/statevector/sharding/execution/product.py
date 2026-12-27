@@ -454,7 +454,7 @@ def initialize_product_layer(sweep: _ShardedForwardSweep) -> None:
             break
         wire = gate.wires[0]
         if wire in columns:
-            if i < width:
+            if i < width and sweep.product_order is None:
                 return
             # The state is still separable. Even a rank-bit rotation can
             # be composed before selecting this rank's product factors.
@@ -464,7 +464,7 @@ def initialize_product_layer(sweep: _ShardedForwardSweep) -> None:
         columns[wire] = matrix
         diagonal += int(_is_diagonal_instruction(gate))
         consumed += 1
-    if consumed < width:
+    if len(columns) != width:
         return
     scratch = _statevector_operations._initialize_sharded_product(
         sweep.shard_state.amplitudes,

@@ -84,7 +84,7 @@ def _local_phase_program(ir: CircuitIR) -> bool:
 
 
 def product_rank_order(
-    ir: CircuitIR, bits: int, *, idle_only: bool = False
+    ir: CircuitIR, bits: int, *, idle_only: bool = False, allow_repeats: bool = True
 ) -> tuple[int, ...] | None:
     """Reserve rank bits whose value is fixed after a complete product layer."""
     n = ir.n_wires
@@ -96,18 +96,27 @@ def product_rank_order(
     ):
         return None
     available: set[int] = set()
+    preparing = True
+    repeated = False
     activity = [0] * n
-    for i, gate in enumerate(ir.instructions):
+    for gate in ir.instructions:
         wires = gate.wires
         if not is_matrix_gate(gate) or not all(
             type(v) in (float, int) for v in gate.params.values()
         ):
             return None
-        if i < n:
-            if len(wires) != 1 or wires[0] in available:
+        if preparing and len(wires) == 1:
+            repeated |= wires[0] in available
+            if repeated and not allow_repeats:
                 return None
             available.add(wires[0])
+            # Static execution composes the entire single-qubit prefix.
+            # Preserve the original boundary for a simple one-gate layer.
+            preparing = repeated or len(available) < n
             continue
+        if preparing and len(available) != n:
+            return None
+        preparing = False
         for w in wires:
             activity[w] += 1
         if not _is_diagonal_instruction(gate):
@@ -116,9 +125,13 @@ def product_rank_order(
             )
             if len(available) < bits:
                 return None
+    if preparing and len(available) != n:
+        return None
     # Prefer idle qubits, then keep high-index rank qubits on equal activity.
     ranks = set(sorted(available, key=lambda w: (activity[w], -w))[:bits])
-    if idle_only and any(activity[w] for w in ranks):
+    # Repeated preparation can expose costly per-control shard passes.
+    # Only replace the tiled plan when these rank qubits stay idle.
+    if (idle_only or repeated) and any(activity[w] for w in ranks):
         return None
     physical = sorted(range(n), key=lambda w: w in ranks)
     return tuple(physical.index(w) for w in range(n))
@@ -153,7 +166,7 @@ def plan_product_suffix(
         world_size != 2 * local_world_size
         or baseline is None
         or not any(s.sharded_physical_qubit == host for s in baseline.swaps)
-        or product_rank_order(ir, 1) is None
+        or product_rank_order(ir, 1, allow_repeats=False) is None
     ):
         return None
 

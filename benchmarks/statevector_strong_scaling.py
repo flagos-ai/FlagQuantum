@@ -48,7 +48,16 @@ PROFILES = {
     "serial": {"pipeline_pair_exchange": False},
     "unfused": {"fuse_cross_shard_gates": False},
 }
-FAMILIES = ("fixed", "chain", "random", "diagonal", "mixed")
+FAMILIES = (
+    "fixed",
+    "chain",
+    "random",
+    "diagonal",
+    "mixed",
+    "product-idle",
+    "product-control",
+    "product-mixing",
+)
 
 
 def build_workload(
@@ -68,6 +77,23 @@ def build_workload(
     circuit = fq.Circuit(n_wires, device=device, dtype=dtype)
     if family != "fixed":
         rng = random.Random(618)
+        if family.startswith("product-"):
+            for q in range(n_wires):
+                circuit.ry(q, rng.uniform(-2, 2)).rz(q, rng.random()).rx(
+                    q, rng.random()
+                )
+            active = n_wires - 3
+            for layer in range(depth):
+                for q in range(3, n_wires - 1):
+                    circuit.cx(q, q + 1).rx(q, rng.random())
+                if family != "product-idle":
+                    for q in range(3):
+                        target = 3 + (2 + q + layer) % active
+                        partner = 3 + (17 - q) % active
+                        circuit.cx(q, target).cz(partner, q)
+                        if family == "product-mixing":
+                            circuit.rx(q, rng.random())
+            return circuit
         for wire in range(n_wires):
             circuit.ry(wire, rng.uniform(-2, 2))
         for _ in range(depth):

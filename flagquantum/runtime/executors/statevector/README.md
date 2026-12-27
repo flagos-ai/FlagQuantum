@@ -312,10 +312,16 @@ batch window. Tensor parameters keep the caller's gradient mode, even
 when requires_grad is false. Explicit layout choices retain their behavior.
 
 For eligible complex64 and complex128 forward calls, an initial layer of
-one single-qubit gate per wire can also eliminate shard exchanges.
-If enough wires remain idle, diagonal or exclusively controls of
-supported controlled gates after that layer, the planner assigns them
-to rank bits. It prefers less active wires. On a single host, complex64
+single-qubit gates covering every qubit can also eliminate shard exchanges.
+If a qubit occurs twice before full coverage, the static layout considers
+all rotations up to the first multi-qubit gate. Each rank composes them
+in circuit order before selecting its initial amplitudes. This extended
+path requires every selected rank qubit to remain idle afterwards.
+
+For an initial layer of one gate per qubit, the planner can also use
+qubits that only participate in diagonal gates or act as controls of
+supported gates. It assigns eligible qubits to rank bits, preferring
+less active qubits. On a single host, complex64
 shards with 26 or more local address bits require all selected wires to
 be idle after initialization. At these sizes, processing rank controls
 separately can cost more than the tiled local execution it replaces.
@@ -326,14 +332,22 @@ phase and cut shortcuts take priority.
 
 On two hosts with four or eight ranks each, even a single stationary
 wire can suffice to keep exchanges within each host. When the ordinary
-plan swaps the host bit, the planner also considers the gates after the
-initial layer. It adopts that layout only if it needs fewer swaps and
-all remaining swaps are within a host. Each rank prepares the initial
+plan swaps the host bit and the first layer has exactly one gate per
+qubit, the planner also considers the gates after that layer. It adopts that
+layout only if it needs fewer swaps and all remaining swaps are within
+a host. Each rank prepares the initial
 layer in the new order before following the swap schedule. This path
 uses eager execution and requires enough exchange buffer space for the
 initial factors. If the checks fail the ordinary plan stays in effect.
 Inspect inter-node bytes separately from total peer bytes when measuring
 network performance.
+
+To compare repeated rotations on eight ranks, run
+`benchmarks/statevector_strong_scaling.py` under torchrun with
+`--n-wires 26 --depth 5 --family product-control --repetitions 20`.
+Use `product-idle` to leave three qubits untouched after preparation.
+Use `product-mixing` to rotate the controls between entangling layers
+and exercise the ordinary planner. No layout options are required.
 
 For literal complex128 circuits the automatic planner can also reduce
 memory traffic inside a shard. The local FP64 route combines consecutive
