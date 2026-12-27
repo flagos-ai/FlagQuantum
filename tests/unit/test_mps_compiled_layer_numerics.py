@@ -503,3 +503,71 @@ def test_saved_rotation_vjp_declines_mixed_and_overridden_gates(monkeypatch):
     assert mps_rotation_saved_vjp((yy, zz), (), (theta,), (), ()) is None
     monkeypatch.setattr(matrices, "gate_entry", lambda name: matrices.rxx_mat)
     assert mps_rotation_saved_vjp((zz,), (), (theta,), (), ()) is None
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("count,batch", [(1, 1), (1, 3), (4, 2)])
+@pytest.mark.parametrize("project", [False, True])
+def test_ry_adjoint_matches_eager_replay(
+    dtype: torch.dtype, count: int, batch: int, project: bool
+) -> None:
+    from flagquantum.simulation.mps.reverse import mps_ry_vjp, mps_vjp
+
+    theta = torch.tensor(0.37, dtype=torch.float64, requires_grad=True)
+    phi = torch.tensor(-0.21, dtype=torch.float64, requires_grad=True)
+    parameters = (theta, phi)
+    gates = tuple(
+        Instruction("ry", (i,), params={"theta": value})
+        for i, value in enumerate((theta, theta * phi, phi, theta)[:count])
+    )
+    rng = torch.Generator().manual_seed(8801)
+    inputs = tuple(
+        torch.randn(batch, 3, 2, 5, 2, dtype=dtype, generator=rng)[
+            ..., 0
+        ].requires_grad_()
+        for _ in gates
+    )
+    incoming = tuple(
+        torch.randn(
+            batch,
+            4 if project else 3,
+            2,
+            2 if project else 5,
+            2,
+            dtype=dtype,
+            generator=rng,
+        )[..., 1]
+        for _ in gates
+    )
+    outputs = apply_mps_one_site_bucket(
+        gates, inputs, bsz=batch, device="cpu", dtype=dtype, compile_ry=False
+    )
+    expected = mps_vjp(outputs, inputs, parameters, incoming)
+    actual = mps_ry_vjp(gates, inputs, parameters, incoming)
+    assert actual is not None
+    tol = 2e-5 if dtype == torch.complex64 else 1e-12
+    for value, ref in zip(actual, expected, strict=True):
+        if ref is None:
+            assert value is None
+        else:
+            assert value is not None and not value.requires_grad
+            torch.testing.assert_close(value, ref, rtol=tol, atol=tol)
+
+
+def test_ry_adjoint_declines_nonstandard_angles_and_gates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.simulation import matrices
+    from flagquantum.simulation.mps.reverse import mps_ry_vjp
+
+    theta = torch.tensor(0.42, requires_grad=True)
+    gate = Instruction("ry", (0,), params={"theta": theta})
+    custom = Instruction("ry", (0,), params={"theta": theta}, matrix=torch.eye(2))
+    batched = Instruction("ry", (0,), params={"theta": theta.expand(1)})
+    other = Instruction("rx", (0,), params={"theta": theta})
+    site = _site(0)
+    for item in (custom, batched, other):
+        assert mps_ry_vjp((item,), (site,), (theta,), (site,)) is None
+    assert mps_ry_vjp((gate,), (site,), (), (site,)) is None
+    monkeypatch.setattr(matrices, "gate_entry", lambda name: matrices.rx_mat)
+    assert mps_ry_vjp((gate,), (site,), (theta,), (site,)) is None
