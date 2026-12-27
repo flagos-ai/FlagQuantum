@@ -61,6 +61,17 @@ and 0 disables local block fusion including same-wire composition.
 These switches select execution within a layout. They do not enable
 persistent layout or change the unified single-device Triton route.
 
+With one NCCL rank, the distributed forward entry point also selects
+local CUDA kernels and tiled execution for eligible complex64 circuits.
+It keeps canonical order and uses no peer communication. This applies to
+20–30 qubits and up to 4096 one- or two-qubit gates with plain numeric
+parameters under the default automatic layout and fusion settings.
+Tensor parameters, gate metadata, custom matrices, measurements,
+observables, autocast, parameter batching and explicit layout choices
+bypass this optimization. The ordinary local execution API is unchanged.
+Use the explicit canonical layout with fusion disabled for an independent
+reference. Compare single-rank and multi-rank runs using the same build.
+
 For repeated multi-rank CUDA complex64 forward calls with canonical input,
 each worker thread retains one validated plan, wire mapping, optional
 persistent layout and gate matrices. The key includes literal gate values,

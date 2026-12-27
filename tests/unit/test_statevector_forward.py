@@ -2984,3 +2984,64 @@ def test_phase_table_limit_falls_back_without_skipping_gates(monkeypatch):
     torch.testing.assert_close(
         result.shard_state.amplitudes, circuit.state()[:, 1::2], rtol=1e-11, atol=1e-13
     )
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "literal",
+        "no_grad",
+        "tensor",
+        "reverse",
+        "unfused",
+        "explicit",
+        "persistent",
+        "metadata",
+        "matrix",
+        "small",
+        "large",
+        "double",
+        "opt_out",
+    ],
+)
+def test_single_rank_local_tiles_require_automatic_literal_inference(monkeypatch, kind):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 1)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    monkeypatch.setattr(sweep, "_collective_backend", lambda group: "nccl")
+    monkeypatch.setenv("FQ_STATEVECTOR_AUTO_LAYOUT", "0" if kind == "opt_out" else "1")
+    monkeypatch.delenv("FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", raising=False)
+    initialized = []
+    monkeypatch.setattr(
+        _ShardedForwardSweep,
+        "_initialize_execution",
+        lambda self, full: initialized.append(torch.is_grad_enabled()),
+    )
+    n = {"small": 19, "large": 31}.get(kind, 26)
+    dtype = torch.complex128 if kind == "double" else torch.complex64
+    angle = torch.tensor(0.2) if kind == "tensor" else 0.2
+    ir = fq.Circuit(n, dtype=dtype).ry(0, angle).cx(0, n - 1).to_ir()
+    if kind in ("matrix", "metadata"):
+        first, last = ir.instructions
+        last = (
+            replace(last, matrix=torch.eye(4))
+            if kind == "matrix"
+            else replace(last, metadata={"custom": True})
+        )
+        ir = replace(ir, instructions=(first, last))
+    with torch.set_grad_enabled(kind != "no_grad"):
+        executor = _ShardedForwardSweep(
+            ir,
+            device="cuda",
+            dtype=dtype,
+            local_world_size=1,
+            infer_literals=kind != "reverse",
+            persistent_wire_layout={"explicit": False, "persistent": True}.get(kind),
+            fuse_cross_shard_gates=kind != "unfused",
+        )
+        assert torch.is_grad_enabled() == (kind != "no_grad")
+    eligible = kind in ("literal", "no_grad")
+    assert executor._single_rank_tiles == eligible
+    assert initialized == [not eligible]
+    assert not executor.auto_layout and executor.product_order is None

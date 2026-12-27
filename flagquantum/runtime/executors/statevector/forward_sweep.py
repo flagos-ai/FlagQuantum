@@ -128,6 +128,7 @@ class _ShardedForwardSweep:
     product_prefix: bool = False
     _consider_suffix: bool = False
     _literal_inference: bool = False
+    _single_rank_tiles: bool = False
     product_plan: Cut | None
     cut_runs: Runs
     complex_cut: bool
@@ -265,8 +266,11 @@ class _ShardedForwardSweep:
         # A tensor can carry forward-mode tangents even when requires_grad
         # is false. Admit only plain scalar gates on the forward entry point.
         self._literal_inference = self.local_phases and torch.is_grad_enabled()
-        if self.auto_layout and torch.is_grad_enabled():
-            self.auto_layout = self._literal_inference = (
+        # A single NCCL rank can use the local tile kernels without a
+        # placement plan. Keep the explicit unfused reference independent.
+        single = automatic and self.world_size == 1 and self.dtype == torch.complex64
+        if single or (self.auto_layout and torch.is_grad_enabled()):
+            literal = (
                 infer_literals
                 and not torch.is_autocast_enabled("cuda")
                 and _PARAMETER_BATCH_WINDOW.get() is None
@@ -283,6 +287,11 @@ class _ShardedForwardSweep:
                     for gate in self.ir.instructions
                 )
             )
+            if single:
+                self._single_rank_tiles = literal
+            else:
+                self.auto_layout = literal
+            self._literal_inference = literal and torch.is_grad_enabled()
         self.product_order = (
             product_rank_order(
                 self.ir,
@@ -456,7 +465,7 @@ class _ShardedForwardSweep:
         ):
             self.phase_width = min(8, self.chunk_amplitudes.bit_length() - 1)
         self.shard_fusion = (
-            self.world_size > 1
+            (self.world_size > 1 or self._single_rank_tiles)
             and self.local_output_in_place
             and state.device.type == "cuda"
             and state.dtype == torch.complex64
@@ -612,6 +621,7 @@ class _ShardedForwardSweep:
                 )
                 if (
                     self.auto_layout
+                    or self._single_rank_tiles
                     or self.chain_directions
                     or self.product_plan
                     or (
