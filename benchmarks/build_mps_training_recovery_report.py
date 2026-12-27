@@ -127,6 +127,10 @@ def validate(point: dict[str, Any], world: int) -> None:
             "recovery_passed"
         ]:
             raise ValueError("recovery comparison label disagrees with raw state")
+        if protocol["gradient_policy"] == "exact" and any(
+            sample["discarded_weight"] != 0 for sample in (*reference, *restarted)
+        ):
+            raise ValueError("exact recovery cannot discard weight")
         for step in reference:
             if (
                 not all(
@@ -336,7 +340,11 @@ def report(directory: Path, worlds: list[int]) -> tuple[dict[str, Any], str]:
         )
     lines += [
         "",
-        "The gradient is the existing projected stop-subspace approximation. Its difference from finite differences of the truncated forward map is recorded separately from sharding error against the same local approximate MPS. Losses in the table are pre-update, not a post-final-update reevaluation.",
+        (
+            "Exact training uses the uncapped runtime defaults. The local reference never truncates, so the projected-gradient fallback is inactive. Losses are measured before each update."
+            if reference["protocol"]["gradient_policy"] == "exact"
+            else "The gradient is the existing projected stop-subspace approximation. Its difference from finite differences of the truncated forward map is recorded separately from sharding error against the same local approximate MPS. Losses in the table are pre-update, not a post-final-update reevaluation."
+        ),
         "",
         "Each rank retains forward/reverse/optimizer/diagnostic timings, allocated/reserved snapshots, allocated peaks, bond/discarded-weight traces and boundary/gradient/optimizer communication counters. Those counters are scoped runtime payload counts, not a packet-level total including every metadata exchange. CPU allocator zeros do not establish zero memory use; worker RSS is separate. Topology and physical inventories accompany accelerator launches.",
         "",
