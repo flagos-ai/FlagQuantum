@@ -318,6 +318,7 @@ def _contract_nodes_greedy(
         and replay_pairs is None
         and objective in {"quality", "treewidth"}
         and len(active) >= 32
+        and all(dim > 0 for dim in dims.values())
         and all(len(node.labels) == len(set(node.labels)) for node in active)
         and all(dims[k] == 1 or n <= 8 for k, n in counts.items())
     ):

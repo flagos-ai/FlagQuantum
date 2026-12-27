@@ -7,7 +7,7 @@ import random
 from bisect import bisect_left
 from collections.abc import Iterable, Mapping, Sequence
 from math import prod
-from typing import Protocol, SupportsInt
+from typing import NamedTuple, Protocol, SupportsInt
 
 
 class _Labeled(Protocol):
@@ -83,6 +83,13 @@ def _pair_priority(
     return -contracted, intermediate, cost, -shared, left, right
 
 
+class _OperandSize(NamedTuple):
+    labels: set[int]
+    volume: int
+    retained: int
+    singletons: int
+
+
 class _ConnectedPairs:
     """Keep the quality search frontier in the same order as a full rescan.
 
@@ -106,7 +113,7 @@ class _ConnectedPairs:
         self.outputs = outputs
         self.objective = objective
         self.ids: list[int] = []
-        self.nodes: dict[int, _Labeled] = {}
+        self.nodes: dict[int, _OperandSize] = {}
         self.owners: dict[int, set[int]] = {}
         self.heap: list[_Priority] = []
         self.next_id = 0
@@ -118,31 +125,50 @@ class _ConnectedPairs:
         right = self.next_id
         self.next_id += 1
         self.ids.append(right)
-        self.nodes[right] = node
+        volume = retained = 1
+        singletons = 0
         neighbors: set[int] = set()
         for label in node.labels:
-            if self.dims[label] > 1:
+            dimension = int(self.dims[label])
+            volume *= dimension
+            if self.counts[label] == 1 and label not in self.outputs:
+                singletons += 1
+            else:
+                retained *= dimension
+            if dimension > 1:
                 owners = self.owners.setdefault(label, set())
                 neighbors.update(owners)
                 owners.add(right)
+        self.nodes[right] = _OperandSize(set(node.labels), volume, retained, singletons)
         for left in neighbors:
-            other = self.nodes[left]
-            cost, size, _, contracted = _estimate_pair(
-                other,
-                node,
-                dims=self.dims,
-                label_counts=self.counts,
-                final_outputs=self.outputs,
-            )
-            shared = sum(
-                self.dims[k] > 1 for k in set(other.labels).intersection(node.labels)
-            )
-            heapq.heappush(
-                self.heap,
-                _pair_priority(
-                    self.objective, cost, size, len(contracted), shared, left, right
-                ),
-            )
+            score = self._score(left, right)
+            heapq.heappush(self.heap, score)
+
+    def _score(self, left: int, right: int) -> _Priority:
+        """Score unique-label operands without constructing ordered outputs.
+
+        The product of volumes counts each common dimension twice. Remove
+        one copy for the union and both copies for contracted bonds. An
+        unshared input label cannot become a singleton on a surviving node
+        because a merge outside that node retains the other occurrence.
+        """
+        a, b = self.nodes[left], self.nodes[right]
+        shared = 0
+        common = reduced = 1
+        contracted = a.singletons + b.singletons
+        for label in a.labels & b.labels:
+            dimension = int(self.dims[label])
+            common *= dimension
+            if dimension > 1:
+                shared += 1
+            if self.counts[label] == 2 and label not in self.outputs:
+                reduced *= dimension
+                contracted += 1
+        cost = a.volume * b.volume // common
+        size = a.retained * b.retained // (common * reduced)
+        return _pair_priority(
+            self.objective, cost, size, contracted, shared, left, right
+        )
 
     def update(self, i: int, j: int, node: _Labeled) -> None:
         right = self.nodes.pop(self.ids[j])
