@@ -42,6 +42,7 @@ from .reverse_dag import (
     execute_explicit_tn_reverse_dag,
     plan_explicit_tn_reverse_dag,
 )
+from .slice_replay import _replay_slice
 
 
 @dataclass(frozen=True)
@@ -61,10 +62,12 @@ class SlicedTNExplicitReverseResult:
     reduction_method: str = "kahan_compensated"
     execution_semantics: str = "single_device_sliced_reverse"
     scalability_claim_allowed: bool = False
+    cuda_graph_replays: int = 0
 
     def summary(self) -> dict[str, object]:
         return {
             "slice_count": self.slice_count,
+            "cuda_graph_replays": self.cuda_graph_replays,
             "forward_operation_count": self.forward_operation_count,
             "reverse_operation_count": self.reverse_operation_count,
             "nonfinite_cotangent_count": self.nonfinite_cotangent_count,
@@ -379,6 +382,7 @@ def execute_sliced_tn_explicit_reverse(
     )
     template_labels = tuple(node.labels for node in template_subnodes)
     peak_slice_tensor_bytes = 0
+    cuda_graph_replays = 0
     for assignment_batch in assignment_batches:
         assignments = dict(assignment_batch[0])
         subnodes = sliced_batch(assignment_batch)
@@ -398,44 +402,59 @@ def execute_sliced_tn_explicit_reverse(
             f"input:{index}": node.tensor.detach()
             for index, node in enumerate(subnodes)
         }
-        tape = (
-            execute_compiled_tn_forward_with_tape(dag, detached_inputs)
-            if checkpoints is None
-            else execute_tn_forward_with_checkpoint_tape(
-                dag,
-                detached_inputs,
-                checkpoints,
+        replay = None
+        if (
+            _task_assignments is not None
+            and output_cotangent is None
+            and checkpoint_budget_bytes is None
+            and not compiled_reverse
+            and not deferred_parameter_pullback
+            and batch_size == 1
+            and subnodes[0].tensor.is_cuda
+        ):
+            replay = _replay_slice(dag, reverse, detached_inputs)
+        if replay is not None:
+            output, explicit = replay
+            cuda_graph_replays += 1
+        else:
+            tape = (
+                execute_compiled_tn_forward_with_tape(dag, detached_inputs)
+                if checkpoints is None
+                else execute_tn_forward_with_checkpoint_tape(
+                    dag,
+                    detached_inputs,
+                    checkpoints,
+                )
             )
-        )
-        output = tape[dag.output_value_id]
+            output = tape[dag.output_value_id]
+            explicit = (
+                (
+                    execute_compiled_tn_reverse_dag(
+                        dag,
+                        reverse,
+                        tape,
+                        output_cotangent=output_cotangent,
+                    )
+                    if compiled_reverse
+                    else execute_explicit_tn_reverse_dag(
+                        dag,
+                        reverse,
+                        tape,
+                        output_cotangent=output_cotangent,
+                    )
+                )
+                if checkpoints is None
+                else execute_checkpointed_tn_reverse_dag(
+                    dag,
+                    reverse,
+                    checkpoints,
+                    tape,
+                    output_cotangent=output_cotangent,
+                )
+            )
         reduced_output = output if batch_size == 1 else output.sum(dim=0)
         value_total, value_compensation = kahan_add(
             value_total, value_compensation, reduced_output
-        )
-        explicit = (
-            (
-                execute_compiled_tn_reverse_dag(
-                    dag,
-                    reverse,
-                    tape,
-                    output_cotangent=output_cotangent,
-                )
-                if compiled_reverse
-                else execute_explicit_tn_reverse_dag(
-                    dag,
-                    reverse,
-                    tape,
-                    output_cotangent=output_cotangent,
-                )
-            )
-            if checkpoints is None
-            else execute_checkpointed_tn_reverse_dag(
-                dag,
-                reverse,
-                checkpoints,
-                tape,
-                output_cotangent=output_cotangent,
-            )
         )
         differentiable_nodes = []
         node_cotangents = []
@@ -528,6 +547,7 @@ def execute_sliced_tn_explicit_reverse(
         value=value_total,
         parameter_gradients=tuple(gradient_totals),
         slice_count=len(assignment_records),
+        cuda_graph_replays=cuda_graph_replays,
         forward_operation_count=forward_operations,
         reverse_operation_count=reverse_operations,
         nonfinite_cotangent_count=nonfinite_cotangents,

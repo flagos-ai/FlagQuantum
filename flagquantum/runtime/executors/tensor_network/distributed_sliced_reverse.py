@@ -54,6 +54,7 @@ class DistributedSlicedTNReverseResult:
     local_rematerialized_operation_count: int
     gradient_aggregation_semantics: str
     parameter_gradient_owner_ranks: tuple[int, ...]
+    local_cuda_graph_replays: int = 0
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -71,6 +72,7 @@ class DistributedSlicedTNReverseResult:
                 "node_count": self.node_count,
             },
             "local_task_count": self.local_task_count,
+            "local_cuda_graph_replays": self.local_cuda_graph_replays,
             "local_slice_batch_size": self.local_slice_batch_size,
             "local_slice_batch_count": self.local_task_count
             // self.local_slice_batch_size,
@@ -255,6 +257,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
         local_world_size=tasks.local_world_size,
         node_count=tasks.node_count,
         local_task_count=len(local_tasks),
+        local_cuda_graph_replays=local.cuda_graph_replays,
         local_slice_batch_size=int(slice_batch_size),
         local_forward_operation_count=local.forward_operation_count,
         local_reverse_operation_count=local.reverse_operation_count,

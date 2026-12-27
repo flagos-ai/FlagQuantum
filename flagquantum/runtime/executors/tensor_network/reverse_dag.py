@@ -187,12 +187,39 @@ def execute_explicit_tn_reverse_dag(
     seed = torch.ones_like(output) if output_cotangent is None else output_cotangent
     if tuple(seed.shape) != tuple(output.shape):
         raise ValueError("explicit TN reverse output cotangent shape mismatch")
-    cotangents: dict[str, torch.Tensor] = {forward.output_value_id: seed}
-    executed = []
-    accumulated = 0
     retained_cotangents: dict[str, torch.Tensor] | None = (
         {} if retain_cotangent_tape else None
     )
+    input_cotangents, executed, accumulated = _propagate_cotangents(
+        forward, reverse, tape, seed, retained_cotangents
+    )
+    nonfinite = sum(
+        int(not bool(torch.isfinite(value).all()))
+        for value in input_cotangents.values()
+    )
+    if retained_cotangents is not None:
+        retained_cotangents.update(input_cotangents)
+    return DistributedTNReverseResult(
+        input_cotangents=input_cotangents,
+        reverse_dag_identity=reverse.identity,
+        executed_reverse_ids=tuple(executed),
+        accumulated_cotangent_count=accumulated,
+        nonfinite_cotangent_count=nonfinite,
+        cotangent_tape=retained_cotangents,
+    )
+
+
+def _propagate_cotangents(
+    forward: DistributedTNContractionDAG,
+    reverse: DistributedTNReverseDAG,
+    tape: Mapping[str, torch.Tensor],
+    seed: torch.Tensor,
+    retained_cotangents: dict[str, torch.Tensor] | None = None,
+) -> tuple[dict[str, torch.Tensor], list[str], int]:
+    """Run the validated tensor operations without host scalar reads."""
+    cotangents: dict[str, torch.Tensor] = {forward.output_value_id: seed}
+    executed = []
+    accumulated = 0
     for record in reverse.records:
         output_cot = cotangents.pop(record.output_value_id, None)
         if output_cot is None:
@@ -219,20 +246,7 @@ def execute_explicit_tn_reverse_dag(
         for value_id in input_ids
         if value_id in cotangents
     }
-    nonfinite = sum(
-        int(not bool(torch.isfinite(value).all()))
-        for value in input_cotangents.values()
-    )
-    if retained_cotangents is not None:
-        retained_cotangents.update(input_cotangents)
-    return DistributedTNReverseResult(
-        input_cotangents=input_cotangents,
-        reverse_dag_identity=reverse.identity,
-        executed_reverse_ids=tuple(executed),
-        accumulated_cotangent_count=accumulated,
-        nonfinite_cotangent_count=nonfinite,
-        cotangent_tape=retained_cotangents,
-    )
+    return input_cotangents, executed, accumulated
 
 
 def _accumulate_cotangent(
