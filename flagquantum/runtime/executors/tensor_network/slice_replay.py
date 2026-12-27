@@ -18,7 +18,12 @@ from flagquantum.compute.local.pytorch import (
     cuda_warmup_stream,
 )
 
-from .compiled_execution import execute_compiled_tn_forward_with_tape
+from .compiled_execution import (
+    CompiledTNReverseSchedule,
+    _compile_validated_reverse,
+    _propagate_compiled_cotangents,
+    execute_compiled_tn_forward_with_tape,
+)
 from .distributed_dag import DistributedTNContractionDAG
 from .reverse_dag import (
     DistributedTNReverseDAG,
@@ -34,6 +39,17 @@ class _Snapshot:
     keys: tuple[str, ...]
     shapes: tuple[torch.Size, ...]
     output_shape: torch.Size
+    schedule: CompiledTNReverseSchedule | None = None
+
+    def _execution_order(self, reverse: DistributedTNReverseDAG) -> tuple[str, ...]:
+        if self.schedule is None:
+            return tuple(record.reverse_id for record in reverse.records)
+        return tuple(
+            op
+            for stage in self.schedule.stages
+            for bucket in stage
+            for op in bucket.reverse_ids
+        )
 
     def inputs(self, packed: torch.Tensor) -> dict[str, torch.Tensor]:
         chunks = packed.split_with_sizes([shape.numel() for shape in self.shapes])
@@ -50,12 +66,18 @@ class _Snapshot:
     ) -> torch.Tensor:
         tape = execute_compiled_tn_forward_with_tape(dag, self.inputs(packed))
         output = tape[dag.output_value_id]
-        gradients, executed, accumulated = _propagate_cotangents(
-            dag, reverse, tape, torch.ones_like(output)
-        )
+        if self.schedule is None:
+            gradients, executed, accumulated = _propagate_cotangents(
+                dag, reverse, tape, torch.ones_like(output)
+            )
+        else:
+            gradients, executed, accumulated = _propagate_compiled_cotangents(
+                dag, reverse, tape, schedule=self.schedule
+            )
         if (
             accumulated
             or len(executed) != len(reverse.records)
+            or tuple(executed) != self._execution_order(reverse)
             or output.shape != self.output_shape
         ):
             raise RuntimeError("slice replay requires a complete pair contraction tree")
@@ -79,7 +101,7 @@ class _Snapshot:
         return output.view(self.output_shape), DistributedTNReverseResult(
             input_cotangents=gradients,
             reverse_dag_identity=reverse.identity,
-            executed_reverse_ids=tuple(record.reverse_id for record in reverse.records),
+            executed_reverse_ids=self._execution_order(reverse),
             accumulated_cotangent_count=0,
             nonfinite_cotangent_count=nonfinite,
         )
@@ -113,10 +135,12 @@ def _capture_slice(
     # Query driver memory on a cache miss only. Replays reuse the pool.
     if not _capture_fits(device, sum(value.nbytes for value in dag.values)):
         return None
+    schedule = _compile_validated_reverse(dag, reverse)
     snapshot = _Snapshot(
         tuple(inputs),
         tuple(t.shape for t in inputs.values()),
         torch.Size(dag.values[-1].shape),
+        schedule if schedule.kernel_launch_count < 2 * len(reverse.records) else None,
     )
     buffer = packed.clone()
 
@@ -133,11 +157,29 @@ def _capture_slice(
     return _Entry((dag.identity, reverse.identity, device), buffer, graph, snapshot)
 
 
+def _replay_payload(
+    packed: torch.Tensor, dag: DistributedTNContractionDAG
+) -> torch.Tensor:
+    """Use FP64 only for finite real operands with the implicit unit seed.
+
+    Leave complex64 alone to avoid lower-precision float32 matmul modes.
+    Reserve one axis for staged pairs within the native einsum rank limit.
+    """
+    if (
+        packed.dtype == torch.complex128
+        and packed.numel() <= 65536
+        and all(len(value.shape) <= 24 for value in dag.values)
+        and bool(torch.isfinite(packed.real).all() & (packed.imag == 0).all())
+    ):
+        return packed.real.contiguous()
+    return packed
+
+
 def _replay_slice(
     dag: DistributedTNContractionDAG,
     reverse: DistributedTNReverseDAG,
     inputs: Mapping[str, torch.Tensor],
-) -> tuple[torch.Tensor, DistributedTNReverseResult] | None:
+) -> tuple[torch.Tensor, DistributedTNReverseResult, bool] | None:
     """Cache only a bounded, static local contraction. Never capture collectives."""
     first = next(iter(inputs.values()))
     device = first.device
@@ -166,10 +208,16 @@ def _replay_slice(
         if (
             entry is None
             or entry.key != (dag.identity, reverse.identity, device)
-            or entry.buffer.dtype != packed.dtype
+            or entry.buffer.dtype not in (packed.dtype, packed.real.dtype)
             or tuple(inputs) != entry.snapshot.keys
             or tuple(t.shape for t in inputs.values()) != entry.snapshot.shapes
         ):
+            entry = None
+        # A complex graph handles either payload. Once a nonreal slice
+        # appears, keep it to avoid recapturing on alternating slices.
+        if entry is None or not entry.buffer.is_complex():
+            packed = _replay_payload(packed, dag)
+        if entry is None or entry.buffer.dtype != packed.dtype:
             entry = None
             _last.set(None)
             entry = _capture_slice(dag, reverse, inputs, packed)
@@ -177,4 +225,5 @@ def _replay_slice(
                 return None
             _last.set(entry)
         result = entry.graph.replay(upload=(entry.buffer, packed))
-        return entry.snapshot.unpack(reverse, result)
+        output, explicit = entry.snapshot.unpack(reverse, result.to(first.dtype))
+        return output, explicit, not packed.is_complex()

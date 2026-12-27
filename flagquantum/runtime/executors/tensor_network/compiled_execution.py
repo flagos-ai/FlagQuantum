@@ -290,6 +290,33 @@ def _execute_validated_compiled_reverse(
     schedule: CompiledTNReverseSchedule | None = None,
     cpu_bmm: bool = False,
 ) -> DistributedTNReverseResult:
+    input_cotangents, executed, accumulated = _propagate_compiled_cotangents(
+        forward,
+        reverse,
+        tape,
+        output_cotangent=output_cotangent,
+        schedule=schedule,
+        cpu_bmm=cpu_bmm,
+    )
+    return DistributedTNReverseResult(
+        input_cotangents=input_cotangents,
+        reverse_dag_identity=reverse.identity,
+        executed_reverse_ids=tuple(executed),
+        accumulated_cotangent_count=accumulated,
+        nonfinite_cotangent_count=_count_nonfinite_tensors(input_cotangents.values()),
+    )
+
+
+def _propagate_compiled_cotangents(
+    forward: DistributedTNContractionDAG,
+    reverse: DistributedTNReverseDAG,
+    tape: Mapping[str, torch.Tensor],
+    *,
+    output_cotangent: torch.Tensor | None = None,
+    schedule: CompiledTNReverseSchedule | None = None,
+    cpu_bmm: bool = False,
+) -> tuple[dict[str, torch.Tensor], list[str], int]:
+    """Run the staged reverse without reading device scalars during graph capture."""
     schedule = schedule or _compile_validated_reverse(forward, reverse)
     if (
         schedule.forward_dag_identity != forward.identity
@@ -365,13 +392,7 @@ def _execute_validated_compiled_reverse(
         for value_id in input_ids
         if value_id in cotangents
     }
-    return DistributedTNReverseResult(
-        input_cotangents=input_cotangents,
-        reverse_dag_identity=reverse.identity,
-        executed_reverse_ids=tuple(executed),
-        accumulated_cotangent_count=accumulated,
-        nonfinite_cotangent_count=_count_nonfinite_tensors(input_cotangents.values()),
-    )
+    return input_cotangents, executed, accumulated
 
 
 __all__ = (

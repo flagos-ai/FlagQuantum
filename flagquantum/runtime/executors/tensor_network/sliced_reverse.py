@@ -622,7 +622,8 @@ def execute_sliced_tn_explicit_reverse(
         ):
             replay = _replay_slice(dag, reverse, detached_inputs)
         if replay is not None:
-            output, explicit = replay
+            output, explicit, real_replay = replay
+            real_batches += int(real_replay)
             cuda_graph_replays += 1
         else:
             tape = (
