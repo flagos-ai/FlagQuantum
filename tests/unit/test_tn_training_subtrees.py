@@ -1,0 +1,104 @@
+"""Check binary subtree refinement, gradients and replay admission."""
+
+from unittest.mock import Mock
+
+import pytest
+import torch
+
+import flagquantum as fq
+from flagquantum.runtime.executors.tensor_network import slice_replay, training_cuts
+from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+    execute_sliced_tn_explicit_reverse,
+)
+from flagquantum.runtime.executors.tensor_network.training_subtrees import (
+    _splits,
+    refine_subtrees,
+)
+from flagquantum.simulation.tensor_network.observables import (
+    build_tensor_network_expectation,
+)
+from flagquantum.simulation.tensor_network.path_search import _path_score
+
+pytestmark = pytest.mark.unit
+
+
+def test_every_unordered_split_once() -> None:
+    for subset in range(1, 128):
+        pairs = _splits(subset)
+        assert len(set(pairs)) == len(pairs) == (1 << (subset.bit_count() - 1)) - 1
+        for a, b in pairs:
+            assert a > b > 0 and a | b == subset and not a & b
+
+
+def test_large_capture_requires_headroom(monkeypatch: pytest.MonkeyPatch) -> None:
+    mib = 1024**2
+    device = torch.device("cuda:0")
+    free = Mock(return_value=32 * 64 * mib)
+    monkeypatch.setattr(slice_replay, "cuda_free_bytes", free)
+    assert slice_replay._capture_fits(device, 32 * mib)
+    assert not slice_replay._capture_fits(device, 64 * mib + 1)
+    free.assert_not_called()
+    assert slice_replay._capture_fits(device, 64 * mib)
+    free.assert_called_once_with(device)
+    free.return_value -= 1
+    assert not slice_replay._capture_fits(device, 64 * mib)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_refined_training_path_matches_dense(
+    dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    n = 12
+    circuit = fq.Circuit(n, device="cpu", dtype=dtype)
+    real = torch.float32 if dtype == torch.complex64 else torch.float64
+    angles = [
+        torch.tensor(0.05 + i * 0.013, dtype=real, requires_grad=True) for i in range(n)
+    ]
+    for layer in range(6):
+        for i, theta in enumerate(angles):
+            if layer % 2:
+                circuit.ry(i, theta=theta)
+            else:
+                circuit.rx(i, theta=theta)
+        for i in range(n):
+            circuit.cx(i, (i + 1) % n)
+    expected = circuit.expectation_ps(z=[0]).real.sum()
+    grads = torch.autograd.grad(expected, angles)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    initial = plan.slicing_plan(sliced_labels=(13, 14))
+    with monkeypatch.context() as patch:
+        patch.setattr(training_cuts, "refine_subtrees", lambda *_: False)
+        training_cuts._project_binary_cuts.cache_clear()
+        original = training_cuts.select_training_cuts(plan, initial)
+    training_cuts._project_binary_cuts.cache_clear()
+    chosen = training_cuts.select_training_cuts(plan, initial)
+    previous = _path_score(original.contraction_path)
+    current = _path_score(chosen.contraction_path)
+    assert chosen.n_slices == original.n_slices == 4
+    assert (
+        current[0] <= previous[0]
+        and current[1] < previous[1]
+        and current[2] < previous[2]
+    )
+    result = execute_sliced_tn_explicit_reverse(
+        plan, chosen, angles, compiled_reverse=True, slice_batch_size=2
+    )
+    torch.testing.assert_close(result.value.real.sum(), expected)
+    torch.testing.assert_close(result.parameter_gradients, grads)
+
+
+def test_cycle_reconfiguration_preserves_boundary_and_peak() -> None:
+    # Four vertices on a cycle, with four binary bonds on each edge.
+    # Contracting opposite vertices first creates two outer products.
+    leaves = [0xF00F, 0x00FF, 0x0FF0, 0xFF00]
+    masks = leaves + [0xFFFF, 0xFFFF, 0]
+    links = [(-1, -1)] * 4 + [(0, 2), (1, 3), (4, 5)]
+    original = links.copy()
+    assert not refine_subtrees(links, masks, 4, 255)
+    assert links == original and masks == leaves + [0xFFFF, 0xFFFF, 0]
+    assert refine_subtrees(links, masks, 4, 256)
+    assert masks[:4] == leaves and masks[-1] == 0
+    assert sorted(x for pair in links[4:] for x in pair) == list(range(6))
+    assert all(masks[i] == masks[a] ^ masks[b] for i, (a, b) in enumerate(links[4:], 4))
+    assert [m.bit_count() for m in masks[4:]] == [8, 8, 0]
+    assert not refine_subtrees(links, masks, 4, 256)

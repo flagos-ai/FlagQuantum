@@ -25,12 +25,15 @@ from flagquantum.simulation.tensor_network.path_search import (
     _SearchNode,
 )
 
+from .training_subtrees import refine_subtrees
+
 
 def _rotate_binary_path(
     path: tuple[PairContractionStep, ...],
     operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
     outputs: tuple[int, ...],
     cut: frozenset[int],
+    refine: bool,
 ) -> tuple[PairContractionStep, ...]:
     """Regroup adjacent pairs on an already sliced binary network.
 
@@ -75,6 +78,7 @@ def _rotate_binary_path(
 
     peak, cost, writes = _path_score(path)
     best = tree
+    best_masks = initial
     best_score = cost + DEFAULT_WRITE_WEIGHT * writes
 
     def score(a: int, b: int, c: int, weight: int) -> int:
@@ -121,7 +125,12 @@ def _rotate_binary_path(
         total = products + DEFAULT_WRITE_WEIGHT * volume
         if products <= cost and volume <= writes and total < best_score:
             best = links
+            best_masks = masks
             break
+    if refine:
+        proposal = best.copy()
+        if refine_subtrees(proposal, best_masks.copy(), n, peak):
+            best = proposal
     if best is tree:
         return path
 
@@ -154,7 +163,30 @@ def _project_binary_cuts(
     count: int,
 ) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
     """Score cuts on immutable path metadata without retaining gate tensors."""
-    path = _rotate_binary_path(path, operands_spec, outputs, frozenset())
+    original = _choose_cuts(path, operands_spec, outputs, eligible, count, False)
+    if not original[1] or _path_score(original[1])[0] < 8192:
+        return original
+    candidate = _choose_cuts(path, operands_spec, outputs, eligible, count, True)
+    if candidate[1]:
+        previous = _path_score(original[1])
+        current = _path_score(candidate[1])
+        if current != previous and all(
+            x <= y for x, y in zip(current, previous, strict=True)
+        ):
+            return candidate
+    return original
+
+
+def _choose_cuts(
+    path: tuple[PairContractionStep, ...],
+    operands_spec: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    eligible: frozenset[int],
+    count: int,
+    refine: bool,
+) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
+    """Score cuts on immutable path metadata without retaining gate tensors."""
+    path = _rotate_binary_path(path, operands_spec, outputs, frozenset(), refine)
     chosen: list[int] = []
     operands = [set(step.left_labels + step.right_labels) for step in path]
     for _ in range(count):
@@ -195,7 +227,7 @@ def _project_binary_cuts(
             )
         )
     return tuple(chosen), _rotate_binary_path(
-        tuple(projected), operands_spec, outputs, cut
+        tuple(projected), operands_spec, outputs, cut, refine
     )
 
 

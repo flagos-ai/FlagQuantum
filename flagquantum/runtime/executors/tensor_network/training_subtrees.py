@@ -1,0 +1,128 @@
+"""Bounded subtree search on binary contraction trees."""
+
+from functools import lru_cache
+
+from flagquantum.simulation.tensor_network.models import DEFAULT_WRITE_WEIGHT
+
+_Links = list[tuple[int, int]]
+
+
+@lru_cache(maxsize=128)
+def _splits(subset: int) -> tuple[tuple[int, int], ...]:
+    """Visit each unordered bipartition once, larger bit mask first."""
+    parts = []
+    left = (subset - 1) & subset
+    while left > subset // 2:
+        parts.append((left, subset ^ left))
+        left = (left - 1) & subset
+    return tuple(parts)
+
+
+def _rebuild(
+    links: _Links,
+    masks: list[int],
+    leaves: list[int],
+    branch: list[int],
+    peak: int,
+    old_work: int,
+    old_writes: int,
+) -> bool:
+    """Solve one frontier exactly for weighted cost under the peak bound."""
+    full = (1 << len(leaves)) - 1
+    boundary = [0] * (full + 1)
+    cost = [-1] * (full + 1)
+    work = [0] * (full + 1)
+    split = [0] * (full + 1)
+    for i, leaf in enumerate(leaves):
+        boundary[1 << i] = masks[leaf]
+        cost[1 << i] = 0
+
+    # A binary bond crossing the subset occurs once, an internal bond
+    # occurs twice. The boundary therefore depends only on the subset.
+    for group in range(1, full + 1):
+        rest = group & (group - 1)
+        if not rest:
+            continue
+        boundary[group] = boundary[rest] ^ boundary[group ^ rest]
+        size = 1 << boundary[group].bit_count()
+        if size > peak:
+            continue
+        for a, b in _splits(group):
+            if cost[a] < 0 or cost[b] < 0:
+                continue
+            products = 1 << (boundary[a] | boundary[b]).bit_count()
+            total = cost[a] + cost[b] + products + DEFAULT_WRITE_WEIGHT * size
+            if cost[group] < 0 or total < cost[group]:
+                cost[group] = total
+                work[group] = work[a] + work[b] + products
+                split[group] = a
+
+    if (
+        cost[full] < 0
+        or cost[full] >= old_work + DEFAULT_WRITE_WEIGHT * old_writes
+        or work[full] > old_work
+        or cost[full] - work[full] > DEFAULT_WRITE_WEIGHT * old_writes
+    ):
+        return False
+
+    # Reuse the root ID so every ancestor retains its original boundary.
+    available = iter(branch)
+
+    def emit(group: int) -> int:
+        left = split[group]
+        if not left:
+            return leaves[group.bit_length() - 1]
+        index = next(available)
+        links[index] = (emit(left), emit(group ^ left))
+        masks[index] = boundary[group]
+        return index
+
+    emit(full)
+    return True
+
+
+def refine_subtrees(links: _Links, masks: list[int], n: int, peak: int) -> bool:
+    """Improve expensive regions in place with at most 3 x 60 seven-leaf solves."""
+
+    def products(i: int) -> int:
+        x, y = links[i]
+        return 1 << (masks[x] | masks[y]).bit_count()
+
+    def writes(i: int) -> int:
+        return 1 << masks[i].bit_count()
+
+    def score(i: int) -> int:
+        return products(i) + DEFAULT_WRITE_WEIGHT * writes(i)
+
+    improved = False
+    for _ in range(3):
+        changed = False
+        roots = sorted(
+            (i for i in range(n, len(links)) if score(i) >= 65536),
+            key=score,
+            reverse=True,
+        )
+        for root in roots[:60]:
+            leaves = [root]
+            branch = []
+            while len(leaves) < 7:
+                node = max((i for i in leaves if i >= n), key=score, default=-1)
+                if node < 0:
+                    break
+                branch.append(node)
+                leaves.remove(node)
+                leaves.extend(links[node])
+            if len(leaves) >= 4:
+                changed |= _rebuild(
+                    links,
+                    masks,
+                    leaves,
+                    branch,
+                    peak,
+                    sum(map(products, branch)),
+                    sum(map(writes, branch)),
+                )
+        if not changed:
+            break
+        improved = True
+    return improved

@@ -630,6 +630,8 @@ def execute_sliced_tn_explicit_reverse(
                     output_cotangent=output_cotangent,
                 )
             )
+            # Drop the previous tape before allocating the next slice.
+            del tape
         reduced_output = output if batch_size == 1 else output.sum(dim=0)
         value_total, value_compensation = kahan_add(
             value_total, value_compensation, reduced_output

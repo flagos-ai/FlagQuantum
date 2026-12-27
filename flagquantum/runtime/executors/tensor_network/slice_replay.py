@@ -12,6 +12,7 @@ from flagquantum.compute.local.pytorch import (
     CUDAGraphReplay,
     CUDAPlatformRuntime,
     capture_cuda_graph,
+    cuda_free_bytes,
     cuda_graph_device,
     cuda_stream_is_capturing,
     cuda_warmup_stream,
@@ -95,6 +96,13 @@ class _Entry:
 _last: ContextVar[_Entry | None] = ContextVar("tn_local_slice_graph", default=None)
 
 
+def _capture_fits(device: torch.device, tape_bytes: int) -> bool:
+    """Allow larger local tapes only with ample space for graph temporaries."""
+    return tape_bytes <= 32 * 1024**2 or (
+        tape_bytes <= 64 * 1024**2 and cuda_free_bytes(device) >= 32 * tape_bytes
+    )
+
+
 def _capture_slice(
     dag: DistributedTNContractionDAG,
     reverse: DistributedTNReverseDAG,
@@ -102,6 +110,9 @@ def _capture_slice(
     packed: torch.Tensor,
 ) -> _Entry | None:
     device = packed.device
+    # Query driver memory on a cache miss only. Replays reuse the pool.
+    if not _capture_fits(device, sum(value.nbytes for value in dag.values)):
+        return None
     snapshot = _Snapshot(
         tuple(inputs),
         tuple(t.shape for t in inputs.values()),
@@ -134,7 +145,7 @@ def _replay_slice(
         device.type != "cuda"
         or first.dtype not in (torch.complex64, torch.complex128)
         or not 32 <= len(dag.operations) <= 1024
-        or sum(value.nbytes for value in dag.values) > 32 * 1024**2
+        or sum(value.nbytes for value in dag.values) > 64 * 1024**2
         or torch.is_inference_mode_enabled()
         or torch.compiler.is_compiling()
         or torch.is_autocast_enabled("cuda")
