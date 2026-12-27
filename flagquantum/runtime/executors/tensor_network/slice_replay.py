@@ -24,8 +24,8 @@ from flagquantum.simulation.tensor_network.stages import kahan_add
 from .compiled_execution import (
     CompiledTNReverseSchedule,
     _compile_validated_reverse,
+    _execute_validated_forward,
     _propagate_compiled_cotangents,
-    execute_compiled_tn_forward_with_tape,
 )
 from .distributed_dag import DistributedTNContractionDAG
 from .reverse_dag import (
@@ -55,9 +55,11 @@ class _Snapshot:
         )
 
     def inputs(self, packed: torch.Tensor) -> dict[str, torch.Tensor]:
-        chunks = packed.split_with_sizes([shape.numel() for shape in self.shapes])
+        chunks = packed.split_with_sizes(
+            [shape.numel() for shape in self.shapes], dim=-1
+        )
         return {
-            key: part.view(shape)
+            key: part.view((*packed.shape[:-1], *shape))
             for key, part, shape in zip(self.keys, chunks, self.shapes, strict=True)
         }
 
@@ -67,7 +69,11 @@ class _Snapshot:
         reverse: DistributedTNReverseDAG,
         packed: torch.Tensor,
     ) -> torch.Tensor:
-        tape = execute_compiled_tn_forward_with_tape(dag, self.inputs(packed))
+        # Carry the leading slice axis through all contractions. Same-shape
+        # operation buckets stack on a separate axis before the slice axis.
+        batched = packed.ndim == 2
+        prefix = packed.shape[:-1]
+        tape = _execute_validated_forward(dag, self.inputs(packed), slice_axis=batched)
         output = tape[dag.output_value_id]
         if self.schedule is None:
             gradients, executed, accumulated = _propagate_cotangents(
@@ -75,17 +81,21 @@ class _Snapshot:
             )
         else:
             gradients, executed, accumulated = _propagate_compiled_cotangents(
-                dag, reverse, tape, schedule=self.schedule
+                dag, reverse, tape, schedule=self.schedule, slice_axis=batched
             )
         if (
             accumulated
             or len(executed) != len(reverse.records)
             or tuple(executed) != self._execution_order(reverse)
-            or output.shape != self.output_shape
+            or output.shape != prefix + self.output_shape
         ):
             raise RuntimeError("slice replay requires a complete pair contraction tree")
         return torch.cat(
-            [output.reshape(-1), *(gradients[key].reshape(-1) for key in self.keys)]
+            [
+                output.reshape(*prefix, -1),
+                *(gradients[key].reshape(*prefix, -1) for key in self.keys),
+            ],
+            dim=-1,
         )
 
     def execute_rows(
@@ -98,10 +108,9 @@ class _Snapshot:
         if len(rows) == 1:
             return self.execute(dag, reverse, rows[0]).unsqueeze(0)
 
-        def execute_one(row: torch.Tensor) -> torch.Tensor:
-            return self.execute(dag, reverse, row)
-
-        return torch.vmap(execute_one)(rows)
+        if self.schedule is None:
+            raise ValueError("paired replay needs a staged reverse schedule")
+        return self.execute(dag, reverse, rows)
 
     def unpack(
         self, reverse: DistributedTNReverseDAG, result: torch.Tensor
@@ -147,13 +156,9 @@ def _capture_width(packed: torch.Tensor, tape_bytes: int) -> int:
     """Bound the combined tape and preserve the single-slice memory guard."""
     if not _capture_fits(packed.device, tape_bytes):
         return 0
-    if len(packed) % 2 or packed.dtype not in (torch.float64, torch.complex128):
-        return 1
-    # The DAG counts complex128 elements even when a verified real payload
-    # uses half as many bytes per element. Never group complex64 kernels.
-    if packed.dtype == torch.float64 or _capture_fits(packed.device, 2 * tape_bytes):
-        return 2
-    return 1
+    # The DAG counts complex128 elements. Two verified FP64 slices fit
+    # in the same logical tape. Keep complex replay at its original width.
+    return 2 if packed.dtype == torch.float64 and len(packed) % 2 == 0 else 1
 
 
 def _capture_slice(
@@ -169,6 +174,7 @@ def _capture_slice(
         width = 1
     if not width:
         return None
+    dag.validate()
     schedule = _compile_validated_reverse(dag, reverse)
     snapshot = _Snapshot(
         tuple(inputs),
@@ -176,6 +182,8 @@ def _capture_slice(
         torch.Size(dag.values[-1].shape),
         schedule if schedule.kernel_launch_count < 2 * len(reverse.records) else None,
     )
+    if snapshot.schedule is None:
+        width = 1
     buffer = packed[:width].clone()
 
     def execute() -> torch.Tensor:

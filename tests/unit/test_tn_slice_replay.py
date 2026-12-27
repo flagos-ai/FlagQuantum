@@ -254,7 +254,7 @@ def test_capture_width_bounds_combined_tape(monkeypatch: pytest.MonkeyPatch) -> 
     assert width(rows[:3], mib) == 1
     assert width(rows[:1], mib) == 1
     assert width(rows.to(torch.complex64), mib) == 1
-    assert width(rows.to(torch.complex128), 32 * mib) == 2
+    assert width(rows.to(torch.complex128), 32 * mib) == 1
     assert width(rows.to(torch.complex128), 33 * mib) == 1
     monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: 0)
     assert width(rows, 33 * mib) == 0

@@ -178,6 +178,9 @@ def test_shared_angle_batch_matches_serial(dtype: torch.dtype) -> None:
 def test_rank_local_gate_pullback(
     local_count: int, dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # This case measures the default joint VJP. The ordered mode below
+    # explicitly checks that deterministic execution keeps separate VJPs.
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
     circuit = fq.Circuit(10, device="cpu", dtype=dtype)
     real = torch.float32 if dtype == torch.complex64 else torch.float64
     angle = torch.tensor(0.18, dtype=real, requires_grad=True)

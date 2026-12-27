@@ -155,6 +155,7 @@ def _execute_validated_forward(
     schedule: CompiledTNForwardSchedule | None = None,
     *,
     cpu_bmm: bool = False,
+    slice_axis: bool = False,
 ) -> dict[str, torch.Tensor]:
     """Run a planner-validated DAG, checking the new inputs on every call."""
     schedule = schedule or _compile_validated_forward(dag)
@@ -175,7 +176,7 @@ def _execute_validated_forward(
                 operation = bucket_operations[0]
                 left_id, right_id = operation.input_value_ids
                 tape[operation.output_value_id] = contract(
-                    bucket.equation,
+                    bucket.batched_equation if slice_axis else bucket.equation,
                     tape[left_id],
                     tape[right_id],
                     compile_cuda=False,
@@ -187,7 +188,15 @@ def _execute_validated_forward(
             right = torch.stack(
                 [tape[operation.input_value_ids[1]] for operation in bucket_operations]
             )
-            outputs = contract(bucket.batched_equation, left, right)
+            outputs = contract(
+                (
+                    batched_pair_equation(bucket.batched_equation)
+                    if slice_axis
+                    else bucket.batched_equation
+                ),
+                left,
+                right,
+            )
             for position, operation in enumerate(bucket_operations):
                 tape[operation.output_value_id] = outputs[position]
     return tape
@@ -315,6 +324,7 @@ def _propagate_compiled_cotangents(
     output_cotangent: torch.Tensor | None = None,
     schedule: CompiledTNReverseSchedule | None = None,
     cpu_bmm: bool = False,
+    slice_axis: bool = False,
 ) -> tuple[dict[str, torch.Tensor], list[str], int]:
     """Run the staged reverse without reading device scalars during graph capture."""
     schedule = schedule or _compile_validated_reverse(forward, reverse)
@@ -348,8 +358,16 @@ def _propagate_compiled_cotangents(
                 output_cot = cotangents.pop(record.output_value_id)
                 left_id, right_id = record.input_value_ids
                 left_cot, right_cot = pullback(
-                    bucket.left_equation,
-                    bucket.right_equation,
+                    (
+                        bucket.left_batched_equation
+                        if slice_axis
+                        else bucket.left_equation
+                    ),
+                    (
+                        bucket.right_batched_equation
+                        if slice_axis
+                        else bucket.right_equation
+                    ),
                     output_cot,
                     tape[left_id],
                     tape[right_id],
@@ -369,8 +387,16 @@ def _propagate_compiled_cotangents(
                 [tape[record.input_value_ids[0]] for record in active]
             )
             left_cots, right_cots = pullback(
-                bucket.left_batched_equation,
-                bucket.right_batched_equation,
+                (
+                    batched_pair_equation(bucket.left_batched_equation)
+                    if slice_axis
+                    else bucket.left_batched_equation
+                ),
+                (
+                    batched_pair_equation(bucket.right_batched_equation)
+                    if slice_axis
+                    else bucket.right_batched_equation
+                ),
                 output_cots,
                 left_values,
                 right_values,
