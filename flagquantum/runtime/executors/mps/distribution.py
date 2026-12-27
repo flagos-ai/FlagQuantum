@@ -579,7 +579,7 @@ def _plan_migration_batches(
             if source == target:
                 start += 1
                 continue
-            # Keep global wire order, including when a site crosses several
+            # Keep global qubit order, including when a site crosses several
             # ranks. Oversized sites travel alone without a packing copy.
             end = start
             shapes = []
