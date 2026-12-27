@@ -66,7 +66,7 @@ def literal_matrices(
     groups: dict[tuple[str, str], list[int]] = {}
     for i, gate in enumerate(instructions):
         if (
-            gate.name in {"rx", "ry", "rz"}
+            gate.name in {"rx", "ry", "rz", "crx", "cry", "crz", "rxx", "ryy", "rzz"}
             and gate.matrix is None
             and not gate.metadata
             and len(gate.params) == 1
@@ -280,8 +280,8 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     )
 
 
-def _is_sharded_control_cx_noop(sweep: _ShardedForwardSweep, index: int) -> bool:
-    """Whether a zero-command CX is the owned-control branch of packing."""
+def _is_sharded_control_noop(sweep: _ShardedForwardSweep, index: int) -> bool:
+    """Whether a zero-command gate is identity on this rank."""
     if os.getenv("FQ_STATEVECTOR_CROSS_SHARD_CX_PACK", "1").strip().lower() not in {
         "1",
         "true",
@@ -300,10 +300,13 @@ def _is_sharded_control_cx_noop(sweep: _ShardedForwardSweep, index: int) -> bool
         return False
     if any(not 0 <= int(wire) < len(mapping) for wire in instructions[index].wires):
         return False
+    from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
+
     from ...program_cache import remap_instruction_qubits
+    from ..planning.policy import literal_control_pair
 
     instruction = remap_instruction_qubits(instructions[index], mapping)
-    if instruction.name != "cx" or len(instruction.wires) != 2:
+    if not literal_control_pair(instruction) or _is_diagonal_instruction(instruction):
         return False
     control, target = (int(wire) for wire in instruction.wires)
     if control not in sharded or target in sharded:
@@ -371,7 +374,7 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
             and getattr(sweep, "communication_count", 0) == communication_before
             and local_delta == index_delta == 1
             and not delta
-            and _is_sharded_control_cx_noop(sweep, start)
+            and _is_sharded_control_noop(sweep, start)
         )
         if (not batch.commands and not sharded_control_noop) or (
             not batch.valid or local_delta != index_delta

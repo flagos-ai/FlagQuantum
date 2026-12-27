@@ -191,7 +191,8 @@ def test_partial_launch_and_exchange_are_not_recorded():
 
 
 @pytest.mark.parametrize(("rank", "complete"), [(0, True), (1, False)])
-def test_sharded_control_cx_zero_command_branch(rank, complete):
+@pytest.mark.parametrize("name", ["cx", "cy", "cry"])
+def test_sharded_control_zero_command_branch(rank, complete, name):
     from flagquantum.runtime.executors.statevector.kernel_dispatch import (
         KernelDispatchEvidence,
     )
@@ -201,7 +202,8 @@ def test_sharded_control_cx_zero_command_branch(rank, complete):
     )
 
     evidence = KernelDispatchEvidence()
-    ir = fq.Circuit(4).cx(2, 0).to_ir()
+    kwargs = {"theta": 0.31} if name == "cry" else {}
+    ir = fq.Circuit(4).gate(name, (2, 0), **kwargs).to_ir()
     sweep = SimpleNamespace(
         ir=ir,
         index=0,
@@ -236,7 +238,7 @@ def test_sharded_control_cx_uses_instruction_index_beyond_qubit_count():
     )
     from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
         Replay,
-        _is_sharded_control_cx_noop,
+        _is_sharded_control_noop,
         _record,
     )
 
@@ -258,7 +260,7 @@ def test_sharded_control_cx_uses_instruction_index_beyond_qubit_count():
         return index + 1
 
     sweep.step = step
-    assert _is_sharded_control_cx_noop(sweep, 8)
+    assert _is_sharded_control_noop(sweep, 8)
     plan = Replay(())
     _record(sweep, plan)
     assert plan.complete
@@ -449,3 +451,63 @@ def test_peer_index_matches_undirected_segment_trace():
                     expected.add(edge.src_rank)
         assert event.peer_ranks == tuple(sorted(expected))
     assert report.per_rank_event_counts == (len(plan.execution_segments),) * 8
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize(
+    "name", ["rx", "ry", "rz", "crx", "cry", "crz", "rxx", "ryy", "rzz"]
+)
+def test_literal_family_matches_scalar_with_trainable_neighbor(name, dtype):
+    device = torch.device("cpu")
+    wires = (0,) if len(name) == 2 else (1, 0)
+    theta = torch.tensor(0.48, dtype=torch.float64, requires_grad=True)
+    circuit = fq.Circuit(2, dtype=dtype)
+    for angle in (0.123456789123, theta, -2.43, 0):
+        circuit.gate(name, wires, theta=angle)
+    gates = circuit.to_ir().instructions
+    batch = literal_matrices(gates, device, dtype=dtype)
+    for gate, actual in zip(gates, batch, strict=True):
+        expected = _instruction_matrix(gate, device=device, dtype=dtype)
+        torch.testing.assert_close(
+            actual, expected, atol=1e-14 if dtype == torch.complex128 else 1e-6, rtol=0
+        )
+    assert not batch[0].requires_grad
+    (grad,) = torch.autograd.grad(batch[1].real.trace(), theta)
+    assert torch.isfinite(grad) and grad.abs() > 0
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_default_shard_batches_literal_families_and_preserves_gradients(
+    monkeypatch, dtype
+):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+    from flagquantum.runtime.executors.statevector.sharding.execution import replay
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    angle = torch.tensor(0.13, dtype=torch.float64, requires_grad=True)
+    circuit = fq.Circuit(5, dtype=dtype).h(1).rx(2, angle)
+    for theta in (0.2, -0.38, 0.49):
+        circuit.ry(0, theta).rzz(2, 3, theta).gate("cry", (1, 2), theta=theta)
+    calls = []
+    build = replay.gate_matrix
+
+    def record(gate, **kwargs):
+        calls.append((gate.name, kwargs["bsz"]))
+        return build(gate, **kwargs)
+
+    monkeypatch.setattr(replay, "gate_matrix", record)
+    result = sweep._ShardedForwardSweep(
+        circuit.to_ir(),
+        device="cpu",
+        dtype=dtype,
+        local_world_size=2,
+        infer_literals=True,
+    ).run()
+    assert calls == [("ry", 3), ("rzz", 3), ("cry", 3)]
+    actual = result.shard_state.amplitudes
+    expected = circuit.state()[:, ::2]
+    torch.testing.assert_close(actual, expected)
+    (actual_grad,) = torch.autograd.grad(actual.real.sum(), angle)
+    (expected_grad,) = torch.autograd.grad(expected.real.sum(), angle)
+    torch.testing.assert_close(actual_grad, expected_grad, atol=1e-6, rtol=1e-5)

@@ -13,6 +13,7 @@ from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 
 from ...environment import get_bool
 from .multirank import _advance, _geometry, _path, _slot_policy, _State, _traffic
+from .policy import is_controlled_pair
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR, Instruction
@@ -391,11 +392,7 @@ def _shift(
     def legal(instruction: Instruction, ranks: frozenset[int]) -> bool:
         if _is_diagonal_instruction(instruction):
             return True
-        if (
-            instruction.name == "cx"
-            and len(instruction.wires) == 2
-            and int(instruction.wires[1]) not in ranks
-        ):
+        if is_controlled_pair(instruction) and int(instruction.wires[1]) not in ranks:
             return True
         return all(int(w) not in ranks for w in instruction.wires)
 

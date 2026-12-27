@@ -162,3 +162,14 @@ def test_layout_keeps_a_lower_traffic_candidate(monkeypatch):
     _, _, selected = select_forward_layout(ir, merge=True)
     assert selected is not None and traffic is not None
     assert selected.layout_swap_count <= traffic.layout_swap_count
+
+
+@pytest.mark.parametrize("replay", [False, True])
+def test_tile_cost_reuses_only_equivalent_address_classes(replay: bool) -> None:
+    model = ShardCost(25, local_replay=replay)
+    high = model.tile((2, 3, 4, 5))
+    assert model.tile((16, 9, 7, 3)) == high
+    assert model.tile((16, 9, 7, 1)) > high
+    assert model.tile((16, 9, 7, 0)) == model.tile((0, 1, 2, 3))
+    assert model.tile((2, 3, 4, 5), bridge=True) > high
+    assert ShardCost(25, launch=60, local_replay=replay).tile((2, 3, 4, 5)) == high + 32

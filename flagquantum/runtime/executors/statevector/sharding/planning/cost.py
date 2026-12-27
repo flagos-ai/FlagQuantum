@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 import torch
@@ -112,26 +113,32 @@ class ShardCost:
         )
 
     def tile(self, bits: tuple[int, ...], *, bridge: bool = False) -> float:
-        width = len(bits)
+        # Only the two lowest address bits affect the alignment penalty.
+        alignment_class = 0 if 0 in bits else (1 if 1 in bits else 2)
+        return self._tile_cost(len(bits), alignment_class, bridge)
+
+    @lru_cache(maxsize=512)
+    def _tile_cost(self, width: int, alignment_class: int, bridge: bool) -> float:
         registers, shared, strided = _RESOURCES[width]
         # Conservative CTA residency proxy. Don't add shared and register
         # penalties when the same limiting resource determines occupancy.
         resident = min(16, 65536 // (128 * registers), 163840 // max(1, shared))
         pressure: float = max(1.0, (8 / max(1, resident)) ** 0.07)
-        alignment = strided if 0 in bits else (1.12 if 1 in bits else 1.0)
+        alignment = (
+            strided if alignment_class == 0 else (1.12 if alignment_class == 1 else 1.0)
+        )
         # Warm A100 shard probes at 256 MiB and 2 GiB. Low-bit
         # penalties shrink as streaming bandwidth saturates. Price a
         # padded bridge at full cost, regardless of useful gate count.
         if self.local_replay and width in (2, 4, 6, 8):
             small = min(1.0, (256 << 20) / self.shard_bytes)
-            low = min(bits)
             if bridge:
                 pressure = 1.03
-                alignment = 1.1 if low < 2 else 1.0
+                alignment = 1.1 if alignment_class < 2 else 1.0
             else:
                 penalty = {2: 0.10, 4: 0.09, 6: 0.15, 8: 0.18}[width]
                 pressure = 1.02 if width == 8 else 1.0
-                alignment = 1.0 + (penalty * small if low < 2 else 0)
+                alignment = 1.0 + (penalty * small if alignment_class < 2 else 0)
         return (
             self.launch
             + 2
@@ -149,12 +156,15 @@ class ShardCost:
         missing: frozenset[int] = frozenset(),
     ) -> float:
         cost = 0.0
-        used = set()
+        used: set[int] = set()
         for group in groups:
             bridge = len(group) == 6
             axes = tuple(b for i in group[:4] for b in bits[i])
             cost += self.tile(axes, bridge=bridge)
-            used.add(9 if bridge else len(axes))
+            if missing:
+                used.add(9 if bridge else len(axes))
+        if not missing:
+            return cost
         # Amortized startup prior, once per distinct unavailable variant.
         # Warm JIT caches can be much cheaper, so keep the penalty bounded.
         return cost + len(used & missing) * min(0.5 * self.tile((3, 4)), 100.0)

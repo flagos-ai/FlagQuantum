@@ -23,6 +23,14 @@ from flagquantum.runtime.executors.statevector.sharding.execution.layers import 
 pytestmark = pytest.mark.unit
 
 
+class ReplaySweep(fs._ShardedForwardSweep):
+    """Exercise the real dispatch methods with only the replay state populated."""
+
+    def __init__(self, **fields):
+        self._literal_inference = False
+        vars(self).update(fields)
+
+
 class FakeState:
     def __init__(self, pointer: int = 100) -> None:
         self.device = torch.device("cuda", 0)
@@ -102,7 +110,7 @@ def env(monkeypatch):
         cut_replays=0,
     )
     result = object()
-    sweep = SimpleNamespace(
+    sweep = ReplaySweep(
         layers=layers,
         full_cut=True,
         cut_graph=True,
@@ -146,7 +154,7 @@ def next_sweep(env, pointer: int = 100):
     """Build the fresh sweep object used by the next steady-state call."""
     state = FakeState(pointer)
     result = object()
-    sweep = SimpleNamespace(**vars(env.sweep))
+    sweep = ReplaySweep(**vars(env.sweep))
     sweep.shard_state = SimpleNamespace(amplitudes=state)
     sweep.result = result
     sweep._result = lambda: result
@@ -167,9 +175,11 @@ def test_bind_and_steady_replay(env):
     assert env.layers.cut_replays == 2
 
 
-def test_fast_dispatch_reports_generic_counts(env):
+@pytest.mark.parametrize("literal", [False, True])
+def test_fast_dispatch_reports_generic_counts(env, literal):
+    env.sweep._literal_inference = literal
     bind(env)
-    result = fs._ShardedForwardSweep.run(env.sweep)
+    result = env.sweep.run()
     assert result is env.result
     assert env.layers.cut_replays == 1
     assert env.sweep.peak_scratch == 64
@@ -202,7 +212,7 @@ def test_independent_sweeps_share_layers_but_bind_their_own_shard(env):
     assert env.trace == ["launch", ("record", env.caller), ("wait", env.event)]
 
     env.trace.clear()
-    assert fs._ShardedForwardSweep.run(sweep) is result
+    assert sweep.run() is result
     assert sweep.peak_scratch == 64
     assert sweep.local_count == sweep.index == 3
     assert env.layers.cut_replays == 3
@@ -462,17 +472,17 @@ def test_fallback_rebinds_after_generic_restores_origin(env, monkeypatch):
 
     monkeypatch.setattr(product, "run", generic_run)
     env.raw["capturing"] = True
-    assert fs._ShardedForwardSweep.run(env.sweep) is env.result
+    assert env.sweep.run() is env.result
     assert env.sweep._fast_cut_replay is fast
     assert env.layers.cut_origin is None
 
     env.raw["capturing"] = False
-    assert fs._ShardedForwardSweep.run(env.sweep) is env.result
+    assert env.sweep.run() is env.result
     assert env.sweep._fast_cut_replay is not fast
     rebound = env.sweep._fast_cut_replay
     assert isinstance(rebound, graph._FastCutReplay)
 
     env.trace.clear()
-    assert fs._ShardedForwardSweep.run(env.sweep) is env.result
+    assert env.sweep.run() is env.result
     assert env.trace == ["launch", ("record", env.caller), ("wait", env.event)]
     assert calls == [True, False]

@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 
@@ -368,6 +369,31 @@ def test_production_statevector_uses_torch_distributed_executor(monkeypatch):
     assert plan.world_size == 1
 
 
+def test_production_statevector_only_builds_requested_report(monkeypatch):
+    from flagquantum.runtime import execution
+
+    monkeypatch.setenv("FQ_DISTRIBUTED_PROFILE", "production")
+    circuit = fq.Circuit(3).h(0).cx(0, 2)
+    calls = []
+    build = execution.build_plan
+
+    def record(program, **options):
+        calls.append(options)
+        return build(program, **options)
+
+    monkeypatch.setattr(execution, "build_plan", record)
+    options = dict(mode="distributed_statevector", world_size=1, device="cpu")
+    result = fqr.run_native(circuit, **options)
+    assert calls == []
+    reported, plan = fqr.run_native(circuit, return_plan=True, **options)
+    assert len(calls) == 1 and plan.world_size == 1
+    assert result.plan == reported.plan
+    torch.testing.assert_close(result.shard_state.amplitudes, circuit.state())
+    torch.testing.assert_close(
+        result.shard_state.amplitudes, reported.shard_state.amplitudes
+    )
+
+
 def test_production_statevector_requires_initialized_process_group(monkeypatch):
     monkeypatch.setenv("FQ_DISTRIBUTED_PROFILE", "production")
 
@@ -639,3 +665,92 @@ def test_replay_world_size_tracks_live_policy(monkeypatch):
     monkeypatch.setenv("FQ_DISTRIBUTED_PROFILE", "invalid")
     with pytest.raises(ValueError):
         policy._replay_world_size(admitted_cuda=True)
+
+
+@pytest.mark.parametrize(
+    ("override", "group_kind", "expected"),
+    [
+        (None, "implicit", 8),
+        ("1", "implicit", 1),
+        ("4", "implicit", 4),
+        (None, "custom", 16),
+        (None, "world", 8),
+        ("4", "world", 4),
+    ],
+)
+def test_production_statevector_resolves_torchrun_placement(
+    monkeypatch, override, group_kind, expected
+):
+    monkeypatch.setenv("WORLD_SIZE", "16")
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "8")
+    monkeypatch.delenv("FQ_DISTRIBUTED_PROFILE", raising=False)
+    monkeypatch.delenv("FQ_LOCAL_WORLD_SIZE", raising=False)
+    if override is not None:
+        monkeypatch.setenv("FQ_LOCAL_WORLD_SIZE", override)
+    monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(torch.distributed, "get_world_size", lambda group=None: 16)
+    world = object()
+    monkeypatch.setattr(torch.distributed, "group", SimpleNamespace(WORLD=world))
+    group = {"implicit": None, "world": world, "custom": object()}[group_kind]
+    captured = {}
+
+    def execute(program, **options):
+        captured.update(options)
+
+    monkeypatch.setattr(
+        "flagquantum.runtime.executors.statevector.execute_torch_distributed_statevector",
+        execute,
+    )
+    fqr.run_native(
+        fq.Circuit(24).h(0).cx(0, 23),
+        mode="distributed_statevector",
+        device="cpu",
+        process_group=group,
+    )
+    assert captured["local_world_size"] == expected
+    assert captured.get("process_group") is group
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_production_layout_options_reach_executor(monkeypatch, legacy):
+    monkeypatch.setenv("FQ_DISTRIBUTED_PROFILE", "production")
+    captured = {}
+
+    def execute(program, **options):
+        captured.update(options)
+
+    monkeypatch.setattr(
+        "flagquantum.runtime.executors.statevector.execute_torch_distributed_statevector",
+        execute,
+    )
+    config = dict(
+        qubit_layout="communication_aware",
+        preferred_local_qubits=(1,),
+        persistent_qubit_layout=False,
+    )
+    supplied = (
+        {k.replace("qubit", "wire"): v for k, v in config.items()} if legacy else config
+    )
+    with pytest.warns(DeprecationWarning, match="0.4.0") if legacy else nullcontext():
+        fqr.run_native(
+            fq.Circuit(2).h(1),
+            mode="distributed_statevector",
+            device="cpu",
+            world_size=1,
+            **supplied,
+        )
+    assert all(captured[k] == v for k, v in config.items())
+    assert not any("wire" in k for k in captured)
+
+
+def test_production_layout_rejects_ambiguous_names(monkeypatch):
+    monkeypatch.setenv("FQ_DISTRIBUTED_PROFILE", "production")
+    with pytest.raises(ExecutionError, match="persistent_qubit_layout"):
+        fqr.run_native(
+            fq.Circuit(2).h(1),
+            mode="distributed_statevector",
+            device="cpu",
+            world_size=1,
+            persistent_qubit_layout=True,
+            persistent_wire_layout=False,
+        )
