@@ -44,6 +44,7 @@ from ....simulation.statevector.operations import (
     _apply_cx_sequence_gather,
     _cx_sequence_permutation_index,
 )
+from ....simulation.statevector.shard_operations import _sharded_phase_table
 from .local_gate_dispatch import (
     _prefer_separate_local_gates,
     _streaming_shard,
@@ -654,7 +655,9 @@ def _cross_shard_fusion(
     return False
 
 
-def _phase_block(sweep: _ShardedForwardSweep, index: int) -> int | None:
+def _phase_group(
+    sweep: _ShardedForwardSweep, index: int
+) -> tuple[list[tuple[torch.Tensor, tuple[int, ...]]], tuple[int, ...]] | None:
     """Stop at layout changes, tensor parameters or the compact table limit."""
     local = sweep.plan.n_qubits - len(sweep.plan.sharded_qubits)
     axes: set[int] = set()
@@ -678,18 +681,50 @@ def _phase_block(sweep: _ShardedForwardSweep, index: int) -> int | None:
         gates.append((matrix, wires))
     if len(gates) < 4:
         return None
-    scratch = _statevector_operations._apply_sharded_phase_block(
-        sweep.shard_state.amplitudes,
-        gates,
-        sorted(axes),
-        n_qubits=sweep.plan.n_qubits,
-        rank_bits=len(sweep.plan.sharded_qubits),
-        rank=sweep.shard_state.rank,
-    )
+    return gates, tuple(sorted(axes))
+
+
+def _phase_block(sweep: _ShardedForwardSweep, index: int) -> int | None:
+    """Reuse only literal phase tables with fixed physical ownership."""
+    state = sweep.shard_state.amplitudes
+    bits = len(sweep.plan.sharded_qubits)
+    rank = sweep.shard_state.rank
+    n = sweep.plan.n_qubits
+    key = (rank, index, sweep.phase_width)
+    tables = sweep.layers.phase_tables
+    cacheable = sweep.local_phases and sweep.persistent_plan is None
+    saved = tables.get(key) if cacheable else None
+    if saved is None:
+        group = _phase_group(sweep, index)
+        if group is None:
+            return None
+        gates, positions = group
+        count = len(gates)
+        if cacheable and len(tables) < 64:
+            phases = _sharded_phase_table(
+                state, gates, positions, n_qubits=n, rank_bits=bits, rank=rank
+            )
+            saved = tables[key] = count, positions, phases
+        else:
+            scratch = _statevector_operations._apply_sharded_phase_block(
+                state, gates, positions, n_qubits=n, rank_bits=bits, rank=rank
+            )
+    if saved is not None:
+        count, positions, phases = saved
+        _statevector_operations._apply_sharded_diagonal(
+            state,
+            phases,
+            positions,
+            n_qubits=n,
+            rank_bits=bits,
+            rank=rank,
+            output=state,
+        )
+        scratch = state.nbytes + phases.nbytes
     sweep.peak_scratch = max(sweep.peak_scratch, scratch)
-    sweep.local_count += len(gates)
-    sweep.local_diagonal_count += len(gates)
-    return index + len(gates)
+    sweep.local_count += count
+    sweep.local_diagonal_count += count
+    return index + count
 
 
 def _diagonal(

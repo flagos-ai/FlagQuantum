@@ -78,7 +78,7 @@ def _initialize_sharded_product(
     return amplitudes.nbytes + 2 * (left.nbytes + right.nbytes)
 
 
-def _apply_sharded_phase_block(
+def _sharded_phase_table(
     amplitudes: torch.Tensor,
     gates: Sequence[tuple[torch.Tensor, tuple[int, ...]]],
     local_qubits: Sequence[int],
@@ -86,8 +86,8 @@ def _apply_sharded_phase_block(
     n_qubits: int,
     rank_bits: int,
     rank: int,
-) -> int:
-    """Compose scalar diagonals on a compact subspace before one shard pass."""
+) -> torch.Tensor:
+    """Compose scalar diagonals on a compact subspace without reading the shard."""
     local = n_qubits - rank_bits
     width = len(local_qubits)
     mapping = {wire: axis for axis, wire in enumerate(local_qubits)}
@@ -104,6 +104,27 @@ def _apply_sharded_phase_block(
             rank=rank,
             output=phases,
         )
+    return phases
+
+
+def _apply_sharded_phase_block(
+    amplitudes: torch.Tensor,
+    gates: Sequence[tuple[torch.Tensor, tuple[int, ...]]],
+    local_qubits: Sequence[int],
+    *,
+    n_qubits: int,
+    rank_bits: int,
+    rank: int,
+) -> int:
+    """Compose scalar diagonals on a compact subspace before one shard pass."""
+    phases = _sharded_phase_table(
+        amplitudes,
+        gates,
+        local_qubits,
+        n_qubits=n_qubits,
+        rank_bits=rank_bits,
+        rank=rank,
+    )
     _apply_sharded_diagonal(
         amplitudes,
         phases,

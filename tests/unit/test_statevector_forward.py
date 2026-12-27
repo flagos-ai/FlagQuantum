@@ -2912,3 +2912,75 @@ def test_host_stationary_suffix_preserves_every_amplitude(monkeypatch, dtype):
             atol=1e-6 if dtype == torch.complex64 else 1e-13,
             rtol=1e-5 if dtype == torch.complex64 else 1e-12,
         )
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@torch.no_grad()
+def test_compact_phase_cache_separates_ranks_and_reuses_only_tables(monkeypatch, dtype):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+    from flagquantum.runtime.executors.statevector.sharding.execution.layers import (
+        LayerCache,
+    )
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 4)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: rank)
+    circuit = fq.Circuit(14, dtype=dtype)
+    for q in range(14):
+        circuit.ry(q, 0.17 + q)
+    for layer in range(3):
+        for q in range(14):
+            circuit.rz(q, 0.13 * layer).rzz(q, (q + 1) % 14, 0.31 + q)
+    expected = circuit.state()
+    layers = LayerCache()
+    for rank in (0, 3, 1, 2, 0, 3):
+        # Simulate a single prepared literal program shared across ranks.
+        executor = _ShardedForwardSweep(
+            circuit, device="cpu", dtype=dtype, local_world_size=4, infer_literals=True
+        )
+        executor.local_phases = True
+        executor.layers = layers
+        previous = dict(layers.phase_tables)
+        result = executor.run()
+        assert result.local_gate_count == 98
+        assert result.local_diagonal_gate_count == 84
+        assert result.communication_bytes == 0
+        assert any(key[0] == rank for key in layers.phase_tables)
+        if any(key[0] == rank for key in previous):
+            assert layers.phase_tables.keys() == previous.keys()
+            assert all(layers.phase_tables[k] is v for k, v in previous.items())
+        torch.testing.assert_close(
+            result.shard_state.amplitudes,
+            expected[:, rank::4],
+            atol=1e-6 if dtype == torch.complex64 else 1e-13,
+            rtol=2e-5 if dtype == torch.complex64 else 1e-12,
+        )
+        result.shard_state.amplitudes.zero_()
+
+
+@torch.no_grad()
+def test_phase_table_limit_falls_back_without_skipping_gates(monkeypatch):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 1)
+    circuit = fq.Circuit(13, dtype=torch.complex128)
+    for q in range(13):
+        circuit.h(q)
+    for layer in range(40):
+        for q in range(13):
+            circuit.rz(q, 0.01 * layer).rzz(q, (q + 1) % 13, 0.07 + q)
+    executor = _ShardedForwardSweep(
+        circuit,
+        device="cpu",
+        dtype=torch.complex128,
+        local_world_size=2,
+        infer_literals=True,
+    )
+    executor.local_phases = True
+    result = executor.run()
+    assert len(executor.layers.phase_tables) == 64
+    assert result.local_diagonal_gate_count == 40 * 26
+    assert result.local_gate_count == 13 + 40 * 26
+    torch.testing.assert_close(
+        result.shard_state.amplitudes, circuit.state()[:, 1::2], rtol=1e-11, atol=1e-13
+    )

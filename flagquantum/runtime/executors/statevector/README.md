@@ -247,7 +247,14 @@ default automatic layout options, complex64 or complex128, 20–30 local
 address bits, at most 32 total qubits and at most 4096 one- or two-qubit
 gates. Explicit layout requests, tensor parameters, custom matrices,
 gate metadata, measurements and observables retain ordinary dispatch.
-Zero peer bytes in this path do not establish inter-node scaling.
+Repeated forward calls can reuse up to 64 compact phase tables from the
+current stream's prepared literal circuit when no persistent layout is
+active. A table depends on the rank, starting instruction and table width.
+The maximum retained table data per preparation is 128 KiB in complex64
+or 256 KiB in complex128. Further blocks use temporary tables. Each call
+creates a fresh output shard. Changing literal parameters invalidates
+the prepared circuit, and disabling the plan cache disables reuse across
+calls. Zero peer bytes in this path do not establish inter-node scaling.
 
 On CPU inference shards with at least 4096 amplitudes, default fusion
 also groups adjacent scalar diagonal gates in blocks of 4 to 32. Rank
