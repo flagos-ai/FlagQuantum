@@ -215,3 +215,46 @@ def test_critical_path_snapshot_hashes_current_profiling_owner() -> None:
         snapshot["critical_file_sha256"][profiling]
         == hashlib.sha256((ROOT / profiling).read_bytes()).hexdigest()
     )
+
+
+@pytest.mark.parametrize("defaults", [False, True])
+def test_training_execution_options_and_workload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, defaults: bool
+) -> None:
+    from benchmarks.internal.evidence import mps_training_recovery as recovery
+
+    root = PROTOCOL.parents[2]
+    command = point_command(
+        16,
+        1,
+        root,
+        tmp_path,
+        "localhost",
+        29660,
+        training_series=True,
+        training_defaults=defaults,
+    )
+    path = Path(command[command.index("--recovery-protocol") + 1])
+    protocol = json.loads(path.read_text())
+    fixed = json.loads(PROTOCOL.read_text())
+    options = {
+        "canonicalization_policy",
+        "compile_site_kernels",
+        "prefetch_layer_halos",
+        "fuse_local_reverse",
+    }
+    excluded = options | {"protocol_id", "execution_policy"}
+    assert {k: v for k, v in protocol.items() if k not in excluded} == {
+        k: v for k, v in fixed.items() if k not in excluded
+    }
+    assert (protocol["protocol_id"] != fixed["protocol_id"]) == defaults
+    calls = []
+
+    def train(*args, **kwargs):
+        calls.append({k: v for k, v in kwargs.items() if k in options})
+
+    monkeypatch.setattr(recovery.dist, "barrier", lambda: None)
+    monkeypatch.setattr(recovery.fqxd, "train_distributed_mps", train)
+    for resume in (False, True):
+        execute(protocol, torch.device("cpu"), tmp_path, 4, resume=resume)
+    assert calls == [{} if defaults else {k: fixed[k] for k in options}] * 2

@@ -164,6 +164,15 @@ def execute(
     *,
     resume: bool = False,
 ) -> tuple[Any, list[float], float]:
+    # Omit all four keywords so this campaign follows the installed runtime.
+    overrides: dict[str, Any] = {}
+    if protocol.get("execution_policy") != "runtime_defaults":
+        overrides = {
+            "canonicalization_policy": protocol["canonicalization_policy"],
+            "compile_site_kernels": False,
+            "prefetch_layer_halos": False,
+            "fuse_local_reverse": False,
+        }
     params = parameters(protocol, device)
     dist.barrier()
     if device.type == "cuda":
@@ -193,16 +202,13 @@ def execute(
             cutoff=protocol["cutoff"],
             gradient_policy=protocol["gradient_policy"],
             gradient_tolerance=protocol["gradient_tolerance"],
-            canonicalization_policy=protocol["canonicalization_policy"],
-            compile_site_kernels=False,
-            prefetch_layer_halos=False,
-            fuse_local_reverse=False,
             record_parameter_gradients=True,
             checkpoint_dir=root,
             checkpoint_interval=protocol["checkpoint_step"],
             checkpoint_retention_generations=None,
             memory_leak_tolerance_bytes=64 << 20,
             resume=resume,
+            **overrides,
         )
     if device.type == "cuda":
         torch.cuda.synchronize(device)

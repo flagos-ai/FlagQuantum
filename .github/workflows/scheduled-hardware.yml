@@ -9,6 +9,10 @@ on:
         description: Measure fixed-workload multi-step MPS training and recovery on the reserved pair
         type: boolean
         default: false
+      use_mps_training_defaults:
+        description: Use runtime execution defaults for the MPS training series
+        type: boolean
+        default: false
       run_capacity_series:
         description: Measure only the frozen MPS capacity series on the reserved A800 pair
         type: boolean
@@ -20,7 +24,7 @@ on:
 
 jobs:
   prepare-mps-source:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series)
+    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series || inputs.use_mps_training_defaults)
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu' || 'ubuntu-latest' }}
     timeout-minutes: 10
     concurrency:
@@ -58,7 +62,7 @@ jobs:
           compression-level: 0
 
   mps-capacity-series:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series)
+    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series || inputs.use_mps_training_defaults)
     needs: prepare-mps-source
     runs-on: [self-hosted, linux, gpu, flagquantum-local, multinode]
     concurrency:
@@ -110,7 +114,8 @@ jobs:
         env:
           STAGING: /nfs/fq-mps-capacity-${{ github.run_id }}-${{ github.run_attempt }}
           OUTPUT: /nfs/fq-mps-capacity-${{ github.run_id }}-${{ github.run_attempt }}-out
-          TRAINING_SERIES: ${{ inputs.run_mps_training_series }}
+          TRAINING_DEFAULTS: ${{ inputs.use_mps_training_defaults }}
+          TRAINING_SERIES: ${{ inputs.run_mps_training_series || inputs.use_mps_training_defaults }}
           CAPACITY_SERIES: ${{ inputs.run_capacity_series }}
         run: |
           if [ "$TRAINING_SERIES" = true ] && [ "$CAPACITY_SERIES" = true ]; then
@@ -119,6 +124,7 @@ jobs:
           fi
           extra=()
           if [ "$TRAINING_SERIES" = true ]; then extra+=(--training-series); fi
+          if [ "$TRAINING_DEFAULTS" = true ]; then extra+=(--training-defaults); fi
           /root/liuwei/FlagQuantum/.conda-root/envs/flagquantum-dev/bin/python \
             tools/validation/run_mps_capacity_series.py --staging "$STAGING" --output "$OUTPUT" "${extra[@]}"
       - name: Retain raw measurements and diagnostics
@@ -138,7 +144,7 @@ jobs:
           retention-days: 30
 
   gpu-scheduled:
-    if: ${{ !inputs.run_capacity_series && !inputs.run_mps_training_series }}
+    if: ${{ !inputs.run_capacity_series && !inputs.run_mps_training_series && !inputs.use_mps_training_defaults }}
     runs-on: [self-hosted, linux, gpu, flagquantum-local, a800-172]
     # Every accelerator job here measures a device that the others also measure,
     # and the repository registers its runners onto shared hosts. Nothing
@@ -212,7 +218,7 @@ jobs:
           path: hardware-run/
 
   local-scale-scheduled:
-    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && !inputs.run_capacity_series && !inputs.run_mps_training_series
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && !inputs.run_capacity_series && !inputs.run_mps_training_series && !inputs.use_mps_training_defaults
     runs-on: [self-hosted, linux, gpu, flagquantum-local, a800-172]
     concurrency:
       group: flagquantum-accelerator
@@ -317,7 +323,7 @@ jobs:
 
   multinode:
     # The weekly run reserves both shared hosts for the cross-node checks.
-    if: (github.event_name == 'schedule' || inputs.run_multinode) && !inputs.run_capacity_series && !inputs.run_mps_training_series
+    if: (github.event_name == 'schedule' || inputs.run_multinode) && !inputs.run_capacity_series && !inputs.run_mps_training_series && !inputs.use_mps_training_defaults
     # Only the launch host carries `multinode`. SSH reaches the peer from there
     # and not the other way round, so a job that lands on the peer cannot start
     # the pair at all; `--preflight` is what notices if that label ever moves.
