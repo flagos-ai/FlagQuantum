@@ -360,7 +360,10 @@ def test_heisenberg_duplicate_coefficient_accumulation_and_gradients():
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 @pytest.mark.parametrize("batch", [1, 3])
 def test_two_channel_field_scan_matches_full_mpo_and_vjp(dtype, batch):
-    from flagquantum.simulation.mps.observables import mps_z_field_local_scan
+    from flagquantum.simulation.mps.observables import (
+        mps_z_field_local_scan,
+        mps_z_field_pullback,
+    )
 
     rng = torch.Generator().manual_seed(319)
 
@@ -378,13 +381,23 @@ def test_two_channel_field_scan_matches_full_mpo_and_vjp(dtype, batch):
         (field,) + (field.new_zeros(3),) * 3,
     )
     expected = (full[0], full[-1])
-    actual = mps_z_field_local_scan((norm, energy), sites, (1, 2), field)
+    transfers = []
+    actual = mps_z_field_local_scan(
+        (norm, energy), sites, (1, 2), field, transfers=transfers
+    )
     incoming = tuple(torch.randn(t.shape, dtype=dtype, generator=rng) for t in actual)
     variables = (norm, energy, *sites, field)
     tolerance = 1e-4 if dtype == torch.complex64 else 1e-11
     torch.testing.assert_close(actual, expected, atol=tolerance, rtol=tolerance)
+    reference = torch.autograd.grad(actual, variables, incoming)
     torch.testing.assert_close(
-        torch.autograd.grad(actual, variables, incoming),
+        mps_z_field_pullback(transfers, torch.stack(incoming)),
+        reference[:-1],
+        atol=tolerance,
+        rtol=tolerance,
+    )
+    torch.testing.assert_close(
+        reference,
         torch.autograd.grad(expected, variables, incoming),
         atol=tolerance,
         rtol=tolerance,
