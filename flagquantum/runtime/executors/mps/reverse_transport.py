@@ -356,16 +356,20 @@ def static_shape_generation(shape: Sequence[int]) -> int:
     return int.from_bytes(hashlib.sha256(content).digest()[:7], "little")
 
 
+def prefer_ordered_cuda_layers(device: torch.device, world_size: int) -> bool:
+    """Keep layer synchronization on single-host CUDA with interior ranks."""
+    return (
+        device.type == "cuda"
+        and world_size > 2
+        and _placement.resolve_local_world_size(world_size) == world_size
+    )
+
+
 def adjacent_cut_batch(
     count: int, device: torch.device, world_size: int
 ) -> StaticP2PBatch | None:
     """Keep single-host CUDA on the lower-latency ordered exchanges."""
-    if count != 2:
-        return None
-    if (
-        device.type == "cuda"
-        and _placement.resolve_local_world_size(world_size) == world_size
-    ):
+    if count != 2 or prefer_ordered_cuda_layers(device, world_size):
         return None
     return StaticP2PBatch()
 
@@ -415,6 +419,7 @@ def receive_static_reverse_tensor(
 
 __all__ = (
     "ReverseLayerHaloPrefetch",
+    "prefer_ordered_cuda_layers",
     "adjacent_cut_batch",
     "begin_reverse_layer_halo_prefetch",
     "broadcast_reverse_record",

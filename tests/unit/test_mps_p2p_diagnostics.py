@@ -159,6 +159,11 @@ def test_adjacent_cut_batch_uses_cuda_placement(
 ) -> None:
     cuda = torch.device("cuda")
     monkeypatch.setenv("LOCAL_WORLD_SIZE", "8")
+    assert not reverse_transport.prefer_ordered_cuda_layers(cuda, 2)
+    assert reverse_transport.prefer_ordered_cuda_layers(cuda, 4)
+    assert reverse_transport.prefer_ordered_cuda_layers(cuda, 8)
+    assert not reverse_transport.prefer_ordered_cuda_layers(cuda, 16)
+    assert not reverse_transport.prefer_ordered_cuda_layers(torch.device("cpu"), 8)
     assert reverse_transport.adjacent_cut_batch(2, cuda, 8) is None
     assert reverse_transport.adjacent_cut_batch(2, cuda, 16) is not None
     assert reverse_transport.adjacent_cut_batch(1, cuda, 16) is None
