@@ -275,7 +275,8 @@ def _run_packed(
             _last.set(entry)
         width = len(entry.buffer)
         results: list[torch.Tensor] = []
-        for rows in packed.split(width):
+        for start in range(0, len(packed), width):
+            rows = packed[start : start + width]
             batch = entry.graph.replay(upload=(entry.buffer, rows))
             results.extend(batch.unbind())
         return entry.snapshot, results, not packed.is_complex(), width

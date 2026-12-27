@@ -82,7 +82,20 @@ def test_non_scalar_or_mixed_payload_retains_original_path(
 
 
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
-def test_real_gate_path_checks_fresh_values(dtype: torch.dtype) -> None:
+@pytest.mark.parametrize("deterministic", [False, True])
+def test_real_gate_path_checks_fresh_values(
+    dtype: torch.dtype, deterministic: bool
+) -> None:
+    previous = torch.are_deterministic_algorithms_enabled()
+    warn_only = torch.is_deterministic_algorithms_warn_only_enabled()
+    try:
+        torch.use_deterministic_algorithms(deterministic)
+        _check_real_gate_path(dtype, deterministic)
+    finally:
+        torch.use_deterministic_algorithms(previous, warn_only=warn_only)
+
+
+def _check_real_gate_path(dtype: torch.dtype, deterministic: bool) -> None:
     n = 12
     real = torch.float32 if dtype == torch.complex64 else torch.float64
     angles = [
@@ -110,7 +123,7 @@ def test_real_gate_path_checks_fresh_values(dtype: torch.dtype) -> None:
             plan, slicing, params, compiled_reverse=True, slice_batch_size=4
         )
         assert result.value.dtype == dtype
-        assert result.real_batches == int(theta == 0.0)
+        assert result.real_batches == int(theta == 0.0 and not deterministic)
         torch.testing.assert_close(result.value.real.sum(), expected)
         torch.testing.assert_close(result.parameter_gradients, gradients)
         if theta == 0:
