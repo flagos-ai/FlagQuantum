@@ -46,6 +46,10 @@ class DistributedTNReverseDAG:
 
     def validate(self, forward: DistributedTNContractionDAG) -> None:
         forward.validate()
+        self._validate_records(forward)
+
+    def _validate_records(self, forward: DistributedTNContractionDAG) -> None:
+        """Check the reverse schedule against an already validated forward DAG."""
         if self.version != TN_REVERSE_DAG_VERSION:
             raise ValueError("unsupported distributed TN reverse DAG version")
         if self.forward_dag_identity != forward.identity:
@@ -106,6 +110,13 @@ def plan_explicit_tn_reverse_dag(
     """Build the deterministic inverse schedule for a forward contraction DAG."""
 
     forward.validate()
+    return _plan_validated_reverse(forward)
+
+
+def _plan_validated_reverse(
+    forward: DistributedTNContractionDAG,
+) -> DistributedTNReverseDAG:
+    """Invert a forward DAG validated by the caller in this planning step."""
     values = {value.value_id: value for value in forward.values}
     records = tuple(
         DistributedTNReverseRecord(
@@ -138,7 +149,7 @@ def plan_explicit_tn_reverse_dag(
         version=TN_REVERSE_DAG_VERSION,
         forward_dag_identity=forward.identity,
     )
-    reverse.validate(forward)
+    reverse._validate_records(forward)
     return reverse
 
 

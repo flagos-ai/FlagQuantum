@@ -356,3 +356,68 @@ def test_paired_packing_with_bra_and_observable_cuts() -> None:
     seed = torch.randn_like(expected)
     reference = torch.autograd.grad(expected, angle, seed, retain_graph=True)
     torch.testing.assert_close(torch.autograd.grad(actual, angle, seed), reference)
+
+
+@pytest.mark.parametrize("width", [None, 2, 3])
+@pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
+def test_pack_cotangents_keeps_gate_and_slice_order(
+    width: int | None, dtype: torch.dtype
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _pack_cotangents,
+    )
+
+    prefix = torch.Size(()) if width is None else torch.Size((width,))
+    tensors = [torch.randn((*prefix, 1), dtype=dtype)]
+    for rank, count in ((4, 8), (2, 5), (3, 3), (4, 2), (5, 4)):
+        shape = (*prefix, *((2,) * rank))
+        for i in range(count):
+            x = torch.randn(shape, dtype=dtype)
+            if i % 3 == 0:
+                x = x.transpose(-1, -rank).conj()
+            if i % 3 == 1:
+                x = x[..., :1].expand(shape)
+            tensors.append(x)
+    expected = torch.cat([x.reshape(*prefix, -1) for x in tensors], dim=-1)
+    actual = _pack_cotangents(tensors, prefix)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+def test_slice_planning_validates_the_forward_dag_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from flagquantum.runtime.executors.tensor_network.distributed_dag import (
+        DistributedTNContractionDAG,
+    )
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        _last_schedule,
+        _slice_schedule,
+    )
+
+    circuit = fq.Circuit(3)
+    circuit.ry(0, theta=0.31).cx(0, 1)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    validate = DistributedTNContractionDAG.validate
+    calls = []
+
+    def counted(dag: DistributedTNContractionDAG) -> None:
+        calls.append(dag.identity)
+        validate(dag)
+
+    monkeypatch.setattr(DistributedTNContractionDAG, "validate", counted)
+    token = _last_schedule.set(None)
+    try:
+        dag, reverse = _slice_schedule(plan, None, 1, "quality_multistart")
+        assert calls == [dag.identity]
+        assert reverse == plan_explicit_tn_reverse_dag(dag)
+        broken = replace(dag, identity="invalid")
+        with pytest.raises(ValueError, match="identity does not match"):
+            plan_explicit_tn_reverse_dag(broken)
+        with pytest.raises(ValueError, match="identity does not match"):
+            reverse.validate(broken)
+        with pytest.raises(ValueError, match="identity does not match"):
+            replace(reverse, identity="invalid").validate(dag)
+    finally:
+        _last_schedule.reset(token)

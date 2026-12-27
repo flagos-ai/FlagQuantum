@@ -44,7 +44,7 @@ from .joint_planning import (
 from .reverse_dag import (
     DistributedTNReverseDAG,
     _execute_validated_reverse,
-    plan_explicit_tn_reverse_dag,
+    _plan_validated_reverse,
 )
 from .slice_replay import _replay_local_slices, _replay_slice
 from .training_cuts import _training_layout
@@ -336,7 +336,8 @@ def _slice_schedule(
         small_tensor_replication_bytes=1 << 62,
         pair_steps=pair_steps,
     )
-    reverse = plan_explicit_tn_reverse_dag(dag)
+    # The forward planner validates its result before returning it.
+    reverse = _plan_validated_reverse(dag)
     _last_schedule.set(
         _SliceSchedule(
             objective, batch_size, inputs, plan.output_labels, path, dag, reverse
