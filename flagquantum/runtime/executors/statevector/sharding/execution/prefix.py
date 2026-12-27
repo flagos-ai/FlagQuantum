@@ -28,8 +28,32 @@ class InitialSectors:
         sweep.index = sweep.local_count = self.stop
 
 
-def initial_sectors(sweep: _ShardedForwardSweep) -> InitialSectors | None:
-    """Select by literal circuit and layout alone, even on a replay cache miss."""
+@dataclass(frozen=True)
+class LocalProjection:
+    """Select a sector of a common local state at the first layout change."""
+
+    mapping: tuple[int, ...]
+    local: tuple[int, ...]
+    parts = 0
+    consumed = 0
+
+    def submit(self, sweep: _ShardedForwardSweep) -> bool:
+        # Each old rank axis was zero. Its replacement therefore has
+        # support only in sector zero. The three sources are leading
+        # axes, so every copy uses disjoint contiguous slices.
+        source = sum(
+            ((sweep.rank >> (2 - i)) & 1) << (2 - axis)
+            for i, axis in enumerate(self.local)
+        )
+        sectors = sweep.shard_state.amplitudes.view(8, -1)
+        if source:
+            sectors[0].copy_(sectors[source])
+        sectors[1:].zero_()
+        sweep.persistent_mapping[:] = self.mapping
+        return False
+
+
+def _boundary(sweep: _ShardedForwardSweep) -> tuple[int, LocalProjection] | None:
     from ...forward import _ket_checkpoint_mode
 
     if (
@@ -56,6 +80,47 @@ def initial_sectors(sweep: _ShardedForwardSweep) -> InitialSectors | None:
         if (a, b) != (swap.local_physical_qubit, swap.sharded_physical_qubit):
             return None
         mapping[a], mapping[b] = b, a
+    return stop, LocalProjection(tuple(mapping), tuple(local))
+
+
+def local_projection(sweep: _ShardedForwardSweep) -> LocalProjection | None:
+    """All processes can evolve the same local prefix in their existing shards."""
+    entry = _boundary(sweep)
+    if entry is None:
+        return None
+    stop, projection = entry
+    local = sweep.ir.n_wires - 3
+    for g in sweep.ir.instructions[:stop]:
+        if (
+            g.matrix is not None
+            or g.metadata
+            or not g.wires
+            or any(w < 0 or w >= local for w in g.wires)
+            or len(set(g.wires)) != len(g.wires)
+        ):
+            return None
+        if g.name in ("cx", "cz") and len(g.wires) == 2 and not g.params:
+            continue
+        if not (
+            (g.name in ("rx", "ry", "rz") and len(g.wires) == 1)
+            or (g.name in ("crx", "cry", "crz") and len(g.wires) == 2)
+        ):
+            return None
+        if set(g.params) != {"theta"}:
+            return None
+        theta = g.params["theta"]
+        if type(theta) not in (float, int) or not abs(theta) <= 8:
+            return None
+    return projection
+
+
+def initial_sectors(sweep: _ShardedForwardSweep) -> InitialSectors | None:
+    """Select by literal circuit and layout alone, even on a replay cache miss."""
+    entry = _boundary(sweep)
+    if entry is None:
+        return None
+    stop, projection = entry
+    n = sweep.ir.n_wires
     gates = sweep.ir.instructions[:stop]
     active = sorted({w for g in gates for w in g.wires})
     width = len(active)
@@ -87,5 +152,7 @@ def initial_sectors(sweep: _ShardedForwardSweep) -> InitialSectors | None:
         inputs = block.reshape(matrix.shape[0], -1)
         result = (matrix.unsqueeze(-1) * inputs).sum(1)
         state = result.view(block.shape).movedim(front, g.wires)
-    values = state.permute(*local, *range(3, width)).reshape(8, -1).contiguous()
-    return InitialSectors(stop, width, tuple(mapping), values)
+    values = (
+        state.permute(*projection.local, *range(3, width)).reshape(8, -1).contiguous()
+    )
+    return InitialSectors(stop, width, projection.mapping, values)

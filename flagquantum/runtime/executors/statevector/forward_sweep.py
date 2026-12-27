@@ -102,6 +102,7 @@ if TYPE_CHECKING:
     from .sharding.communication.hierarchical import HierarchicalExchange
     from .sharding.communication.joint import JointExchange
     from .sharding.execution.auto_cut import Cut, Runs
+    from .sharding.execution.prefix import LocalProjection
 
 
 def _small_product(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
@@ -147,7 +148,10 @@ class _ShardedForwardSweep:
     hierarchical_send_buffer: torch.Tensor | None
     hierarchical_receive_buffer: torch.Tensor | None
     hierarchical_quant_buffers: tuple[torch.Tensor, ...] | None
-    last_exchange: Exchange | HierarchicalExchange | JointExchange | None
+    local_projection: LocalProjection | None = None
+    last_exchange: (
+        Exchange | HierarchicalExchange | JointExchange | LocalProjection | None
+    )
 
     def __init__(
         self,
@@ -425,16 +429,8 @@ class _ShardedForwardSweep:
             self.exchange_buffer_bytes
             // (self.plan.bsz * torch.empty((), dtype=self.dtype).element_size() * 4),
         )
-        # A rank-local gate reads and writes every amplitude it owns, and the
-        # chunks it works in are disjoint, so the state buffer is its own output
-        # buffer whenever no matrix in this program needs a gradient. Without
-        # this the sharded path reserved a second shard-sized buffer per local
-        # gate, which made a two-rank run hold more device memory than the
-        # single-device run it is supposed to expand -- the opposite of what a
-        # capacity claim is about. In-place writes are exact for a local gate
-        # because each chunk's write set is exactly its read set; a program that
-        # trains has to keep the old amplitudes for the backward pass, so it
-        # keeps the separate buffer.
+        # Disjoint chunks can overwrite their inputs in place, saving one
+        # shard per gate. Backpropagation still needs the original amplitudes.
         self.local_output_in_place = not any(
             matrix.requires_grad for matrix in self.matrices
         )
@@ -443,6 +439,10 @@ class _ShardedForwardSweep:
         if self.chain_directions or self.product_plan:
             product.allocate(self)
         else:
+            if self.auto_layout and self.swaps_before and self.world_size == 8:
+                from .sharding.execution.prefix import local_projection
+
+                self.local_projection = local_projection(self)
             prepare_storage(self)
         state = self.shard_state.amplitudes
         self.phase_width = 0
@@ -669,6 +669,10 @@ class _ShardedForwardSweep:
         product.initialize_product_layer(self)
 
     def _apply_swaps(self, index: int) -> int:
+        if (projection := getattr(self, "local_projection", None)) is not None:
+            self.last_exchange = projection
+            projection.submit(self)
+            return 0
         instruction_swaps = self.swaps_before.get(index, ())
         instruction = self.ir.instructions[index]
         matrix = self.matrices[index]
