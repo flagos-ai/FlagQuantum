@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import NamedTuple
 
 import torch
 
@@ -165,11 +166,22 @@ def mps_z_zz_local_scan(
     return (norm, previous_z) + tuple(channels.unbind(0))
 
 
+class ZFieldTransfer(NamedTuple):
+    """Inputs of the two matrix products at one site in scan order."""
+
+    tensor: torch.Tensor
+    channels: torch.Tensor
+    ket: torch.Tensor
+    weight: torch.Tensor
+
+
 def mps_z_field_local_scan(
     inputs: Sequence[torch.Tensor],
     tensors: Sequence[torch.Tensor],
     qubits: Sequence[int],
     field: torch.Tensor,
+    *,
+    transfers: list[ZFieldTransfer] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Propagate norm and accumulated energy for a sum of on-site Z fields."""
     norm, energy = inputs
@@ -181,13 +193,44 @@ def mps_z_field_local_scan(
         ket = torch.bmm(channels, tensor.flatten(2))
         ket = ket.reshape(batch, 2, left, 2, right).permute(0, 3, 2, 1, 4)
         bra = tensor.transpose(1, 2).reshape(2 * batch, left, right).mH
-        blocks = torch.bmm(bra, ket.reshape(2 * batch, left, 2 * right))
+        packed = ket.reshape(2 * batch, left, 2 * right)
+        weight = field[qubit]
+        if transfers is not None:
+            transfers.append(ZFieldTransfer(tensor, channels, packed, weight))
+        blocks = torch.bmm(bra, packed)
         zero, one = blocks.reshape(batch, 2, right, 2, right).unbind(1)
         up, energy_up = zero.unbind(2)
         down, energy_down = one.unbind(2)
         norm = up + down
-        energy = energy_up + energy_down + field[qubit] * (up - down)
+        energy = energy_up + energy_down + weight * (up - down)
     return norm, energy
+
+
+@torch.no_grad()
+def mps_z_field_pullback(
+    transfers: Sequence[ZFieldTransfer],
+    seed: torch.Tensor,
+) -> tuple[torch.Tensor, ...]:
+    """Return both input-channel gradients followed by sites in scan order."""
+    norm, energy = seed.unbind(0)
+    sites = []
+    for tensor, channels, ket, weight in reversed(transfers):
+        batch, left, _, right = tensor.shape
+        # The two physical blocks contribute with opposite signs to Z.
+        # Keep the independent bra and ket terms even for non-Hermitian seeds.
+        z = weight.conj() * energy
+        blocks = torch.stack((norm + z, energy, norm - z, energy), dim=1)
+        blocks = blocks.reshape(batch, 2, 2, right, right).transpose(2, 3)
+        blocks = blocks.reshape(2 * batch, right, 2 * right)
+        site = tensor.transpose(1, 2).reshape(2 * batch, left, right)
+        dket = torch.bmm(site, blocks).reshape(batch, 2, left, 2, right)
+        dket = dket.permute(0, 3, 2, 1, 4).reshape(batch, 2 * left, 2 * right)
+        previous = torch.bmm(dket, tensor.flatten(2).mH)
+        norm, energy = previous.chunk(2, dim=1)
+        bra_term = torch.bmm(blocks, ket.mH).mH.reshape(batch, 2, left, right)
+        ket_term = torch.bmm(channels.mH, dket).reshape_as(tensor)
+        sites.append(bra_term.transpose(1, 2) + ket_term)
+    return norm, energy, *reversed(sites)
 
 
 def join_heisenberg_environments(

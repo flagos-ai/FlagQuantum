@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from unittest.mock import patch
 
 import torch
 import torch.distributed as dist
@@ -9,6 +10,7 @@ import torch.distributed as dist
 import flagquantum as fq
 import flagquantum.runtime.executors.mps.records as fqxm
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
+from flagquantum.runtime.executors.mps import reverse_observables
 from flagquantum.runtime.executors.mps.reverse import (
     execute_torch_distributed_mps_reverse,
 )
@@ -81,16 +83,21 @@ def _check_asymmetric_scan(device: torch.device) -> None:
         -1
     ].real.mean()
     field_grads = torch.autograd.grad(expected_field, tensors)
-    field_value, field_adjoints = mps_heisenberg_energy_and_adjoints(
-        state, field_terms, fields_only=True
-    )
-    torch.testing.assert_close(
-        field_value, expected_field.detach(), rtol=1e-10, atol=1e-11
-    )
-    for site in ownership[rank]:
+    # Exercise both schedules on Gloo as well as accelerator runners.
+    for direct in (False, True):
+        with patch.object(
+            reverse_observables, "_use_direct_field_pullback", return_value=direct
+        ):
+            field_value, field_adjoints = mps_heisenberg_energy_and_adjoints(
+                state, field_terms, fields_only=True
+            )
         torch.testing.assert_close(
-            field_adjoints[site], field_grads[site], rtol=1e-10, atol=1e-11
+            field_value, expected_field.detach(), rtol=1e-10, atol=1e-11
         )
+        for site in ownership[rank]:
+            torch.testing.assert_close(
+                field_adjoints[site], field_grads[site], rtol=1e-10, atol=1e-11
+            )
 
     # A dense reference makes the Pauli test independent of both scan orders.
     psi = tensors[0].flatten(1, 2)
