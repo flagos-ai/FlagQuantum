@@ -1,4 +1,7 @@
 import ast
+import hashlib
+import json
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -200,6 +203,22 @@ def test_reverse_tape_identity_and_sequence_are_deterministic():
     assert first.identity == second.identity
     assert [item.reverse_sequence for item in reversed(first.records)] == [0, 1]
     first.validate_distributed()
+
+
+def test_reverse_tape_preserves_canonical_digest_and_input_records() -> None:
+    records = [_record(0), replace(_record(1), discarded_weight=0.125, kept_rank=2)]
+    original = [asdict(record) for record in records]
+    expected = [
+        {**fields, "reverse_sequence": len(records) - index - 1}
+        for index, fields in enumerate(original)
+    ]
+    encoded = json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()
+    tape = MPSReverseTape.build(
+        records, saved_tensor_bytes=64, checkpoint_policy=MPSReverseCheckpointPolicy()
+    )
+    assert tape.identity == hashlib.sha256(encoded).hexdigest()
+    assert [record.summary() for record in tape.records] == expected
+    assert [asdict(record) for record in records] == original
 
 
 def test_checkpoint_policy_is_bounded_and_versioned():
