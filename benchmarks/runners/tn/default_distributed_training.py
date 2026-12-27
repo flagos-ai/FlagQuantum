@@ -86,6 +86,7 @@ def _trajectory(
     replays = []
     widths = []
     real_batches = []
+    packed_pullbacks = []
     reductions = []
     errors = {"loss": 0.0, "gradient": 0.0, "parameter": 0.0}
     allocated = []
@@ -119,6 +120,7 @@ def _trajectory(
         replays.append(reverse["local_cuda_graph_replays"])
         widths.append(reverse["local_slice_batch_size"])
         real_batches.append(reverse["local_real_batches"])
+        packed_pullbacks.append(reverse["local_packed_gate_pullbacks"])
         reductions.append(reverse["collective_count"])
         if (
             min(result.tasks_by_rank.values()) < 1
@@ -169,6 +171,7 @@ def _trajectory(
         local_cuda_graph_replays=replays,
         local_slice_batch_sizes=widths,
         local_real_batches=real_batches,
+        local_packed_gate_pullbacks=packed_pullbacks,
         reverse_collective_counts=reductions,
         median_step_ms=statistics.median(timings[2:]),
         max_abs_error=errors,

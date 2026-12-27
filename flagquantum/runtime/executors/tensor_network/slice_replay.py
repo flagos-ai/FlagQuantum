@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 
@@ -17,6 +17,9 @@ from flagquantum.compute.local.pytorch import (
     cuda_stream_is_capturing,
     cuda_warmup_stream,
 )
+from flagquantum.simulation.tensor_network.contraction import _slice_nodes
+from flagquantum.simulation.tensor_network.models import TensorNetworkNode
+from flagquantum.simulation.tensor_network.stages import kahan_add
 
 from .compiled_execution import (
     CompiledTNReverseSchedule,
@@ -175,15 +178,13 @@ def _replay_payload(
     return packed
 
 
-def _replay_slice(
+def _can_replay(
     dag: DistributedTNContractionDAG,
-    reverse: DistributedTNReverseDAG,
     inputs: Mapping[str, torch.Tensor],
-) -> tuple[torch.Tensor, DistributedTNReverseResult, bool] | None:
-    """Cache only a bounded, static local contraction. Never capture collectives."""
+) -> bool:
     first = next(iter(inputs.values()))
     device = first.device
-    if (
+    return not (
         device.type != "cuda"
         or first.dtype not in (torch.complex64, torch.complex128)
         or not 32 <= len(dag.operations) <= 1024
@@ -200,10 +201,18 @@ def _replay_slice(
             or t.requires_grad
             for t in inputs.values()
         )
-    ):
-        return None
+    )
+
+
+def _run_packed(
+    dag: DistributedTNContractionDAG,
+    reverse: DistributedTNReverseDAG,
+    inputs: Mapping[str, torch.Tensor],
+    packed: torch.Tensor,
+) -> tuple[_Snapshot, list[torch.Tensor], bool] | None:
+    """Share one layout check and one real-input decision across local rows."""
+    device = packed.device
     with cuda_graph_device(device, "cannot nest TN slice replay"), torch.no_grad():
-        packed = torch.cat([t.reshape(-1) for t in inputs.values()])
         entry = _last.get()
         if (
             entry is None
@@ -220,10 +229,119 @@ def _replay_slice(
         if entry is None or entry.buffer.dtype != packed.dtype:
             entry = None
             _last.set(None)
-            entry = _capture_slice(dag, reverse, inputs, packed)
+            entry = _capture_slice(dag, reverse, inputs, packed[0])
             if entry is None:
                 return None
             _last.set(entry)
-        result = entry.graph.replay(upload=(entry.buffer, packed))
-        output, explicit = entry.snapshot.unpack(reverse, result.to(first.dtype))
-        return output, explicit, not packed.is_complex()
+        results = [
+            entry.graph.replay(upload=(entry.buffer, row)) for row in packed.unbind()
+        ]
+        return entry.snapshot, results, not packed.is_complex()
+
+
+def _replay_slice(
+    dag: DistributedTNContractionDAG,
+    reverse: DistributedTNReverseDAG,
+    inputs: Mapping[str, torch.Tensor],
+) -> tuple[torch.Tensor, DistributedTNReverseResult, bool] | None:
+    """Cache only a bounded, static local contraction. Never capture collectives."""
+    if not _can_replay(dag, inputs):
+        return None
+    packed = torch.cat([t.reshape(-1) for t in inputs.values()])
+    replay = _run_packed(dag, reverse, inputs, packed.unsqueeze(0))
+    if replay is None:
+        return None
+    snapshot, results, real = replay
+    output, explicit = snapshot.unpack(reverse, results[0].to(packed.dtype))
+    return output, explicit, real
+
+
+def _pack_local_slices(
+    nodes: Sequence[TensorNetworkNode],
+    assignments: Sequence[Sequence[tuple[int, int]]],
+) -> torch.Tensor:
+    """Flatten each uncut run once while keeping the gate graph differentiable."""
+    selections = [dict(row) for row in assignments]
+    cuts = set(selections[0])
+    rows: list[list[torch.Tensor]] = [[] for _ in selections]
+    shared: list[torch.Tensor] = []
+
+    def flush() -> None:
+        if shared:
+            block = torch.cat(shared)
+            for row in rows:
+                row.append(block)
+            shared.clear()
+
+    for node in nodes:
+        if cuts.isdisjoint(node.labels):
+            shared.append(node.tensor.reshape(-1))
+            continue
+        flush()
+        for row, selection in zip(rows, selections, strict=True):
+            selected = _slice_nodes((node,), selection)[0]
+            row.append(selected.tensor.reshape(-1))
+    flush()
+    return torch.stack([torch.cat(row) for row in rows])
+
+
+def _packed_pullback(
+    snapshot: _Snapshot,
+    results: Sequence[torch.Tensor],
+    packed: torch.Tensor,
+    parameters: Sequence[torch.Tensor],
+) -> tuple[torch.Tensor, tuple[torch.Tensor | None, ...], int]:
+    """Consume one flat cotangent per replay without splitting every leaf."""
+    width = snapshot.output_shape.numel()
+    total = compensation = None
+    for result in results:
+        value = result[:width].view(snapshot.output_shape).to(packed.dtype)
+        total, compensation = kahan_add(total, compensation, value)
+    assert total is not None
+    seeds = torch.stack([result[width:] for result in results]).to(packed.dtype)
+    nonfinite = 0
+    if not bool(torch.isfinite(seeds).all()):
+        nonfinite = sum(
+            int(not bool(torch.isfinite(g).all()))
+            for row in seeds.unbind()
+            for g in snapshot.inputs(row).values()
+        )
+    gradients = torch.autograd.grad(
+        torch.vdot(seeds.flatten(), packed.flatten()).real,
+        parameters,
+        allow_unused=True,
+        retain_graph=True,
+    )
+    return total, gradients, nonfinite
+
+
+def _replay_local_slices(
+    dag: DistributedTNContractionDAG,
+    reverse: DistributedTNReverseDAG,
+    nodes: Sequence[TensorNetworkNode],
+    template: Sequence[TensorNetworkNode],
+    assignments: Sequence[Sequence[tuple[int, int]]],
+    parameters: Sequence[torch.Tensor],
+) -> tuple[torch.Tensor, tuple[torch.Tensor | None, ...], int, bool] | None:
+    """Replay a bounded set of slices and seed a single gate pullback."""
+    inputs = {f"input:{i}": node.tensor.detach() for i, node in enumerate(template)}
+    if (
+        not torch.is_grad_enabled()
+        or not parameters
+        or not any(node.tensor.requires_grad for node in nodes)
+        or not _can_replay(dag, inputs)
+        or any(
+            tuple(k for k, _ in row) != tuple(k for k, _ in assignments[0])
+            for row in assignments
+        )
+    ):
+        return None
+    packed = _pack_local_slices(nodes, assignments)
+    replay = _run_packed(dag, reverse, inputs, packed.detach())
+    if replay is None:
+        return None
+    snapshot, results, real = replay
+    value, gradients, nonfinite = _packed_pullback(
+        snapshot, results, packed, parameters
+    )
+    return value, gradients, nonfinite, real

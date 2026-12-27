@@ -46,7 +46,7 @@ from .reverse_dag import (
     _execute_validated_reverse,
     plan_explicit_tn_reverse_dag,
 )
-from .slice_replay import _replay_slice
+from .slice_replay import _replay_local_slices, _replay_slice
 
 
 @dataclass(frozen=True)
@@ -68,12 +68,14 @@ class SlicedTNExplicitReverseResult:
     scalability_claim_allowed: bool = False
     cuda_graph_replays: int = 0
     real_batches: int = 0
+    packed_gate_pullbacks: int = 0
 
     def summary(self) -> dict[str, object]:
         return {
             "slice_count": self.slice_count,
             "cuda_graph_replays": self.cuda_graph_replays,
             "real_batches": self.real_batches,
+            "packed_gate_pullbacks": self.packed_gate_pullbacks,
             "forward_operation_count": self.forward_operation_count,
             "reverse_operation_count": self.reverse_operation_count,
             "nonfinite_cotangent_count": self.nonfinite_cotangent_count,
@@ -570,6 +572,38 @@ def execute_sliced_tn_explicit_reverse(
         * sum(node.tensor.numel() for node in template_subnodes)
         <= 262144
     )
+    if joint_pullback and not compiled_reverse and template_subnodes[0].tensor.is_cuda:
+        packed_replay = _replay_local_slices(
+            dag,
+            reverse,
+            source_nodes,
+            template_subnodes,
+            assignment_records,
+            parameters,
+        )
+        if packed_replay is not None:
+            value, gradients, nonfinite, real = packed_replay
+            count = len(assignment_records)
+            return SlicedTNExplicitReverseResult(
+                value=value,
+                parameter_gradients=gradients,
+                slice_count=count,
+                forward_operation_count=count * len(dag.operations),
+                reverse_operation_count=count * len(reverse.records),
+                nonfinite_cotangent_count=nonfinite,
+                nonfinite_parameter_gradient_count=_count_nonfinite_tensors(
+                    g for g in gradients if g is not None
+                ),
+                saved_tape_bytes=0,
+                rematerialized_operation_count=0,
+                peak_slice_tensor_bytes=sum(
+                    node.tensor.numel() * node.tensor.element_size()
+                    for node in template_subnodes
+                ),
+                packed_gate_pullbacks=1,
+                cuda_graph_replays=count,
+                real_batches=count if real else 0,
+            )
     joint_nodes: list[torch.Tensor] = []
     joint_seeds: list[torch.Tensor] = []
     template_labels = tuple(node.labels for node in template_subnodes)

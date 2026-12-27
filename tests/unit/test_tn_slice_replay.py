@@ -147,3 +147,61 @@ def test_replay_replaces_real_capture_on_complex_inputs() -> None:
         assert real is expect_real
         torch.testing.assert_close(output, tape[dag.output_value_id])
         torch.testing.assert_close(actual.input_cotangents, expected.input_cotangents)
+
+
+@pytest.mark.parametrize("gate", ["rx", "ry"])
+@pytest.mark.parametrize("count", [2, 4])
+def test_shared_slice_blocks_match_independent_pullbacks(gate: str, count: int) -> None:
+    from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        compile_tn_reverse_schedule,
+    )
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _pack_local_slices,
+        _packed_pullback,
+        _replay_payload,
+    )
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        execute_sliced_tn_explicit_reverse,
+    )
+
+    circuit = fq.Circuit(6, device="cpu", dtype=torch.complex128)
+    shared = torch.tensor(0.29, dtype=torch.float64, requires_grad=True)
+    independent = torch.tensor(-0.18, dtype=torch.float64, requires_grad=True)
+    unused = torch.tensor(0.73, dtype=torch.float64, requires_grad=True)
+    for _ in range(3):
+        for wire in range(6):
+            getattr(circuit, gate)(wire, theta=independent if wire == 0 else shared)
+            circuit.cx(wire, (wire + 1) % 6)
+    params = (shared, independent, unused)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    slicing = plan.slicing_plan(sliced_labels=(7, 8))
+    dag = _sliced_tn_dag(plan, slicing, None)
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    schedule = compile_tn_reverse_schedule(dag, reverse)
+    tasks = [((7, i % 2), (8, i // 2)) for i in range(count)]
+    expected = execute_sliced_tn_explicit_reverse(
+        plan, slicing, params, _task_assignments=tasks
+    )
+    packed = _pack_local_slices(plan.nodes, tasks)
+    for i, task in enumerate(tasks):
+        nodes = _slice_nodes(plan.nodes, dict(task))
+        torch.testing.assert_close(
+            packed[i], torch.cat([n.tensor.reshape(-1) for n in nodes])
+        )
+    snapshot = _Snapshot(
+        tuple(f"input:{i}" for i in range(len(nodes))),
+        tuple(n.tensor.shape for n in nodes),
+        torch.Size(dag.values[-1].shape),
+        schedule,
+    )
+    payload = _replay_payload(packed.detach(), dag)
+    assert payload.is_complex() == (gate == "rx")
+    results = [snapshot.execute(dag, reverse, row) for row in payload.unbind()]
+    value, gradients, nonfinite = _packed_pullback(snapshot, results, packed, params)
+    torch.testing.assert_close(value, expected.value)
+    torch.testing.assert_close(gradients, expected.parameter_gradients)
+    assert gradients[-1] is None and nonfinite == 0
+    for row in results:
+        row[-1] = float("nan")
+        row[snapshot.output_shape.numel()] = float("inf")
+    assert _packed_pullback(snapshot, results, packed, params)[2] == 2 * count
