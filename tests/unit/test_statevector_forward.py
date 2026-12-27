@@ -559,22 +559,32 @@ def test_single_rank_parameterized_gates_preserve_complex128_precision():
     )
 
 
-def test_local_world_size_defaults_from_torchrun_environment(monkeypatch):
+@pytest.mark.parametrize("explicit_world", [False, True])
+def test_local_world_size_defaults_from_torchrun_environment(
+    monkeypatch, explicit_world
+):
     monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")
     monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
     monkeypatch.setattr(torch.distributed, "get_world_size", lambda group=None: 4)
     monkeypatch.setattr(torch.distributed, "get_rank", lambda group=None: 0)
     monkeypatch.setattr(torch.distributed, "get_backend", lambda group=None: "gloo")
 
-    result = execute_torch_distributed_statevector(fq.Circuit(3))
+    world = object()
+    monkeypatch.setattr(torch.distributed, "group", SimpleNamespace(WORLD=world))
+    result = execute_torch_distributed_statevector(
+        fq.Circuit(3), process_group=world if explicit_world else None
+    )
 
     assert result.plan.local_world_size == 2
     assert result.plan.node_count == 2
 
 
-def test_subgroup_defaults_local_world_size_to_subgroup_size(monkeypatch):
+@pytest.mark.parametrize("launcher_local", [1, 8])
+def test_subgroup_defaults_local_world_size_to_subgroup_size(
+    monkeypatch, launcher_local
+):
     subgroup = object()
-    monkeypatch.setenv("LOCAL_WORLD_SIZE", "8")
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", str(launcher_local))
     monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
     monkeypatch.setattr(torch.distributed, "get_world_size", lambda group=None: 2)
     monkeypatch.setattr(torch.distributed, "get_rank", lambda group=None: 0)

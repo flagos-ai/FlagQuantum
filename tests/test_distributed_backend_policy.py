@@ -668,11 +668,18 @@ def test_replay_world_size_tracks_live_policy(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("override", "subgroup", "expected"),
-    [(None, False, 8), ("1", False, 1), ("4", False, 4), (None, True, 16)],
+    ("override", "group_kind", "expected"),
+    [
+        (None, "implicit", 8),
+        ("1", "implicit", 1),
+        ("4", "implicit", 4),
+        (None, "custom", 16),
+        (None, "world", 8),
+        ("4", "world", 4),
+    ],
 )
 def test_production_statevector_resolves_torchrun_placement(
-    monkeypatch, override, subgroup, expected
+    monkeypatch, override, group_kind, expected
 ):
     monkeypatch.setenv("WORLD_SIZE", "16")
     monkeypatch.setenv("LOCAL_WORLD_SIZE", "8")
@@ -682,7 +689,9 @@ def test_production_statevector_resolves_torchrun_placement(
         monkeypatch.setenv("FQ_LOCAL_WORLD_SIZE", override)
     monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
     monkeypatch.setattr(torch.distributed, "get_world_size", lambda group=None: 16)
-    group = object() if subgroup else None
+    world = object()
+    monkeypatch.setattr(torch.distributed, "group", SimpleNamespace(WORLD=world))
+    group = {"implicit": None, "world": world, "custom": object()}[group_kind]
     captured = {}
 
     def execute(program, **options):

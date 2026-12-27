@@ -11,8 +11,8 @@ from flagquantum.errors import ExecutionError, ValidationError
 from flagquantum.runtime._env import env_int
 
 from .backend_policy import DistributedBackendPolicy
-from .placement import resolve_local_world_size
 from .scope_state import (
+    _collective_local_world_size,
     _resolve_process_group,
     active_distributed_context,
     active_world_size,
@@ -73,7 +73,7 @@ def _distributed_local_world_size(
     scope = active_distributed_context()
     if scope is not None and process_group is scope.process_group:
         return max(1, min(world_size, scope.local_world_size))
-    return resolve_local_world_size(world_size, subgroup=process_group is not None)
+    return _collective_local_world_size(world_size, process_group)
 
 
 def _production_statevector_options(

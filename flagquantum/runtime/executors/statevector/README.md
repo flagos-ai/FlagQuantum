@@ -294,6 +294,15 @@ most 32 total qubits. Use canonical input, no preferred local wires
 and cross-shard fusion. The production runtime reads torchrun placement
 unless a policy or FQ_LOCAL_WORLD_SIZE explicitly sets the local count.
 
+Passing `process_group=torch.distributed.group.WORLD` uses the same
+launcher placement as omitting the group. An active `fq.distributed`
+scope that created its own full group retains the scope's local rank
+count in direct forward and reverse execution as well. This distinction
+affects layout selection and reporting of inter-host traffic. A custom
+subgroup outside the scope can have a different rank order, so its size
+alone cannot establish placement. Supply `local_world_size` explicitly
+to the direct forward executor for a custom group spanning multiple hosts.
+
 The ordinary forward entry point automatically scopes gradient recording
 off during preparation and execution for eligible literal circuits. The
 caller retains its gradient mode. This applies to 1–4096 gates with at most

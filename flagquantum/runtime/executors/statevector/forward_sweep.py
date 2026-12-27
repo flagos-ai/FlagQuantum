@@ -13,9 +13,9 @@ import torch
 
 from flagquantum.compute.local import resolve_platform_device
 from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
-from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.distributed.scope_state import (
     _collective_backend,
+    _collective_local_world_size,
     _collective_rank,
     _collective_world_size,
     _group_global_rank,
@@ -205,8 +205,8 @@ class _ShardedForwardSweep:
                 stacklevel=2,
             )
         if local_world_size is None:
-            local_world_size = _placement.resolve_local_world_size(
-                self.world_size, subgroup=self.process_group is not None
+            local_world_size = _collective_local_world_size(
+                self.world_size, self.process_group
             )
         # Resolved before the layout, not after: which qubit carries the rank bit
         # depends on whether more than one node is involved, and that is the
