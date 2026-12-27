@@ -682,6 +682,8 @@ def _quality_multistart_cache_key(
     write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[Any, ...]:
     return (
+        # Pair steps bind operands by name as well as labels and shapes.
+        tuple(node.name for node in nodes),
         _profile_cache_key(
             nodes,
             output_labels,

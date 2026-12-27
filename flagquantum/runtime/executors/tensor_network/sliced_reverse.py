@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from itertools import product
 from math import prod
@@ -14,6 +15,7 @@ from ....simulation.tensor_network.contraction import (
     _slice_nodes,
 )
 from ....simulation.tensor_network.models import (
+    PairContractionStep,
     TensorNetworkContractionPlan,
     TensorNetworkExpectationPlan,
     TensorNetworkNode,
@@ -27,8 +29,8 @@ from .checkpointing import (
     plan_tn_checkpoints,
 )
 from .compiled_execution import (
-    execute_compiled_tn_forward_with_tape,
-    execute_compiled_tn_reverse_dag,
+    _execute_validated_compiled_reverse,
+    _execute_validated_forward,
 )
 from .distributed_dag import (
     DistributedTNContractionDAG,
@@ -39,7 +41,8 @@ from .joint_planning import (
     _predict_reverse_cotangent_peak,
 )
 from .reverse_dag import (
-    execute_explicit_tn_reverse_dag,
+    DistributedTNReverseDAG,
+    _execute_validated_reverse,
     plan_explicit_tn_reverse_dag,
 )
 
@@ -243,6 +246,51 @@ def _predict_checkpoint_forward_peak(
     return peak
 
 
+@dataclass(frozen=True)
+class _SliceSchedule:
+    inputs: tuple[tuple[str, tuple[int, ...], torch.Size, torch.dtype], ...]
+    outputs: tuple[int, ...]
+    path: tuple[PairContractionStep, ...] | None
+    dag: DistributedTNContractionDAG
+    reverse: DistributedTNReverseDAG
+
+
+# Keep only the last validated structure per context. The input tensors,
+# autograd graph, assignments, checkpoints and tapes belong to each call.
+_last_schedule: ContextVar[_SliceSchedule | None] = ContextVar(
+    "tn_slice_schedule", default=None
+)
+
+
+def _slice_schedule(
+    plan: TensorNetworkContractionPlan | TensorNetworkExpectationPlan,
+    path: tuple[PairContractionStep, ...] | None,
+) -> tuple[DistributedTNContractionDAG, DistributedTNReverseDAG]:
+    """Reuse the immutable DAGs for identical sliced layouts and pair paths."""
+    inputs = tuple(
+        (node.name, node.labels, node.tensor.shape, node.tensor.dtype)
+        for node in plan.nodes
+    )
+    cached = _last_schedule.get()
+    if (
+        cached is not None
+        and cached.inputs == inputs
+        and cached.outputs == plan.output_labels
+        and cached.path == path
+    ):
+        return cached.dag, cached.reverse
+    dag = plan_distributed_tn_contraction_dag(
+        plan,
+        world_size=1,
+        objective="external_cotengra" if path else "quality_multistart",
+        small_tensor_replication_bytes=1 << 62,
+        pair_steps=path,
+    )
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    _last_schedule.set(_SliceSchedule(inputs, plan.output_labels, path, dag, reverse))
+    return dag, reverse
+
+
 def execute_sliced_tn_explicit_reverse(
     plan: TensorNetworkContractionPlan | TensorNetworkExpectationPlan,
     slicing: TensorNetworkSlicingPlan,
@@ -358,16 +406,7 @@ def execute_sliced_tn_explicit_reverse(
         output_labels=batched_outputs,
         path=(),
     )
-    dag = plan_distributed_tn_contraction_dag(
-        template_plan,
-        world_size=1,
-        objective=(
-            "external_cotengra" if slicing.contraction_path else "quality_multistart"
-        ),
-        small_tensor_replication_bytes=1 << 62,
-        pair_steps=pair_steps,
-    )
-    reverse = plan_explicit_tn_reverse_dag(dag)
+    dag, reverse = _slice_schedule(template_plan, pair_steps)
     full_tape_bytes = sum(value.nbytes for value in dag.values)
     checkpoints = (
         None
@@ -379,9 +418,11 @@ def execute_sliced_tn_explicit_reverse(
     )
     template_labels = tuple(node.labels for node in template_subnodes)
     peak_slice_tensor_bytes = 0
-    for assignment_batch in assignment_batches:
+    for batch_index, assignment_batch in enumerate(assignment_batches):
         assignments = dict(assignment_batch[0])
-        subnodes = sliced_batch(assignment_batch)
+        subnodes = (
+            template_subnodes if batch_index == 0 else sliced_batch(assignment_batch)
+        )
         if tuple(node.labels for node in subnodes) != template_labels:
             raise RuntimeError("TN slice assignments changed the contraction topology")
         # The slice tensors this batch materializes are the rank-local resident
@@ -399,7 +440,7 @@ def execute_sliced_tn_explicit_reverse(
             for index, node in enumerate(subnodes)
         }
         tape = (
-            execute_compiled_tn_forward_with_tape(dag, detached_inputs)
+            _execute_validated_forward(dag, detached_inputs)
             if checkpoints is None
             else execute_tn_forward_with_checkpoint_tape(
                 dag,
@@ -414,14 +455,14 @@ def execute_sliced_tn_explicit_reverse(
         )
         explicit = (
             (
-                execute_compiled_tn_reverse_dag(
+                _execute_validated_compiled_reverse(
                     dag,
                     reverse,
                     tape,
                     output_cotangent=output_cotangent,
                 )
                 if compiled_reverse
-                else execute_explicit_tn_reverse_dag(
+                else _execute_validated_reverse(
                     dag,
                     reverse,
                     tape,

@@ -1834,3 +1834,93 @@ def test_memory_evidence_rejects_nonfinite_tolerance(ratio: float) -> None:
         build_distributed_tn_memory_evidence(
             plan, measurements, max_underprediction_ratio=ratio
         )
+
+
+def test_slice_schedule_reuses_only_structure(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextvars import ContextVar
+
+    from flagquantum.runtime.executors.tensor_network import sliced_reverse
+
+    monkeypatch.setattr(
+        sliced_reverse, "_last_schedule", ContextVar("test_schedule", default=None)
+    )
+    previous = None
+    for angle, dtype in (
+        (0.12, torch.complex128),
+        (0.84, torch.complex128),
+        (0.84, torch.complex64),
+    ):
+        theta = torch.tensor(angle, dtype=torch.float64, requires_grad=True)
+        circuit = fq.Circuit(2, dtype=dtype).ry(0, theta=theta).cx(0, 1)
+        plan = build_tensor_network_expectation(circuit, z=[0])
+        slicing = plan.slicing_plan(sliced_labels=())
+        result = execute_sliced_tn_explicit_reverse(plan, slicing, (theta,))
+        expected = plan.contract(strategy="greedy")
+        torch.testing.assert_close(result.value, expected)
+        torch.testing.assert_close(
+            result.parameter_gradients,
+            torch.autograd.grad(expected.real, (theta,)),
+            atol=1e-6,
+            rtol=1e-6,
+        )
+        current = sliced_reverse._last_schedule.get()
+        assert current is not None
+        if previous is not None:
+            assert (current is previous) == (dtype == torch.complex128)
+        previous = current
+
+
+def test_cached_schedule_does_not_bypass_external_dag_validation() -> None:
+    dag = plan_distributed_tn_contraction_dag(_plan(), world_size=1)
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    forward_schedule = compile_tn_forward_schedule(dag)
+    reverse_schedule = compile_tn_reverse_schedule(dag, reverse)
+    forged = replace(dag, objective="forged")
+    with pytest.raises(ValueError, match="identity"):
+        execute_compiled_tn_forward_with_tape(forged, {}, forward_schedule)
+    with pytest.raises(ValueError, match="identity"):
+        compile_tn_forward_schedule(forged)
+    bad_reverse = replace(reverse, checkpoint_value_ids=("forged",))
+    with pytest.raises(ValueError, match="identity"):
+        execute_compiled_tn_reverse_dag(dag, bad_reverse, {}, schedule=reverse_schedule)
+    with pytest.raises(ValueError, match="identity"):
+        execute_explicit_tn_reverse_dag(dag, bad_reverse, {})
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_cached_slice_rechecks_path_and_seed(compiled: bool) -> None:
+    theta = torch.tensor(0.48, dtype=torch.float64, requires_grad=True)
+    circuit = fq.Circuit(3, dtype=torch.complex128)
+    circuit.ry(0, theta=theta).cx(0, 1).cx(1, 2)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    path = plan.quality_multistart_path()
+    slicing = replace(plan.slicing_plan(sliced_labels=()), contraction_path=path)
+    result = execute_sliced_tn_explicit_reverse(
+        plan, slicing, (theta,), compiled_reverse=compiled
+    )
+    with pytest.raises(ValueError, match="output cotangent shape"):
+        execute_sliced_tn_explicit_reverse(
+            plan,
+            slicing,
+            (theta,),
+            compiled_reverse=compiled,
+            output_cotangent=result.value.unsqueeze(0),
+        )
+    invalid = (replace(path[0], left="missing"), *path[1:])
+    with pytest.raises(ValueError, match="missing value"):
+        execute_sliced_tn_explicit_reverse(
+            plan,
+            replace(slicing, contraction_path=invalid),
+            (theta,),
+            compiled_reverse=compiled,
+        )
+    again = execute_sliced_tn_explicit_reverse(
+        plan,
+        slicing,
+        (theta,),
+        compiled_reverse=compiled,
+        output_cotangent=torch.full_like(result.value, 2),
+    )
+    first, second = result.parameter_gradients[0], again.parameter_gradients[0]
+    assert first is not None and second is not None
+    torch.testing.assert_close(second, 2 * first)
