@@ -274,7 +274,7 @@ class _ShardedForwardSweep:
                     self.world_size == self.local_world_size
                     and self.world_size in (2, 4, 8)
                 )
-                or (self.world_size, self.local_world_size) == (16, 8)
+                or (self.world_size, self.local_world_size) in ((8, 4), (16, 8))
             )
         )
         # A tensor can carry forward-mode tangents even when requires_grad

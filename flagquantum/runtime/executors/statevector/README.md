@@ -270,7 +270,7 @@ or `runtime.run_native(..., mode="distributed_statevector")` for automatic
 placement. Both accept `qubit_layout`, `preferred_local_qubits` and
 `persistent_qubit_layout`. Explicit True requests persistent scheduling and
 False retains the chosen static layout. Automatic placement targets
-2, 4 or 8 local NCCL ranks or 16 NCCL ranks on two 8-rank hosts.
+2, 4 or 8 NCCL ranks on one host, or two hosts with 4 or 8 ranks each.
 It supports complex64 and complex128, 20–30 local address bits and at
 most 32 total qubits. Use canonical input, no preferred local wires
 and cross-shard fusion. The production runtime reads torchrun placement

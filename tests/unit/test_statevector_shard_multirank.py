@@ -87,7 +87,8 @@ def test_dependencies(size, seed):
     _check(c.to_ir(), size)
 
 
-def test_two_node_sixteen_rank_layout_uses_four_rank_bits():
+@pytest.mark.parametrize(("world", "bits"), [(8, 3), (16, 4)])
+def test_two_node_layout_uses_all_rank_bits(world, bits):
     rng = Random(1616)
     c = fq.Circuit(28)
     for _ in range(24):
@@ -97,9 +98,9 @@ def test_two_node_sixteen_rank_layout_uses_four_rank_bits():
         for a, b in zip(wires[::2], wires[1::2], strict=True):
             c.cx(a, b)
 
-    plan = _check(c.to_ir(), 16, local_world_size=8)
+    plan = _check(c.to_ir(), world, local_world_size=world // 2)
 
-    assert plan.rank_bits == 4
+    assert plan.rank_bits == bits
     assert len(plan.swaps) > 0
 
 

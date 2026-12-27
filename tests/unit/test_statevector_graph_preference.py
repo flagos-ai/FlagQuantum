@@ -456,13 +456,18 @@ def test_default_executor_scopes_literal_inference(monkeypatch, world, kind):
     assert observed == [(kind == "literal", kind != "literal")]
 
 
-def test_native_default_layout_uses_launcher_topology_and_restores_grad(monkeypatch):
+@pytest.mark.parametrize(
+    ("world", "local", "enabled"), [(16, 8, True), (8, 4, True), (8, 2, False)]
+)
+def test_native_default_layout_uses_launcher_topology_and_restores_grad(
+    monkeypatch, world, local, enabled
+):
     import flagquantum.runtime as fqr
 
     _clear_cut_flags(monkeypatch)
-    _patch_distributed(monkeypatch, world=16)
-    monkeypatch.setenv("WORLD_SIZE", "16")
-    monkeypatch.setenv("LOCAL_WORLD_SIZE", "8")
+    _patch_distributed(monkeypatch, world=world)
+    monkeypatch.setenv("WORLD_SIZE", str(world))
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", str(local))
     monkeypatch.delenv("FQ_LOCAL_WORLD_SIZE", raising=False)
     monkeypatch.delenv("FQ_DISTRIBUTED_PROFILE", raising=False)
     observed = []
@@ -488,4 +493,4 @@ def test_native_default_layout_uses_launcher_topology_and_restores_grad(monkeypa
         )
         assert torch.is_grad_enabled()
     assert result == "shard"
-    assert observed == [(True, 8, False)] * 2
+    assert observed == [(enabled, local, not enabled)] * 2
