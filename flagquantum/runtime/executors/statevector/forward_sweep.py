@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from flagquantum.compute.local import resolve_platform_device
-from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
+from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.distributed.scope_state import (
     _collective_backend,
@@ -98,6 +98,34 @@ if TYPE_CHECKING:
     from .sharding.communication.hierarchical import HierarchicalExchange
     from .sharding.communication.joint import JointExchange
     from .sharding.execution.auto_cut import Cut, Runs
+
+
+def _local_phase_program(ir: CircuitIR) -> bool:
+    """A full product layer followed only by scalar diagonal gates."""
+    n = ir.n_wires
+    gates = ir.instructions
+    if (
+        not n + 4 <= len(gates) <= 4096
+        or ir.measurements
+        or ir.observables
+        or not _is_diagonal_instruction(gates[-1])
+    ):
+        return False
+    seen: set[int] = set()
+    for i, gate in enumerate(gates):
+        if (
+            gate.matrix is not None
+            or gate.metadata
+            or not all(type(v) in (int, float) for v in gate.params.values())
+        ):
+            return False
+        if i < n:
+            if len(gate.wires) != 1 or gate.wires[0] in seen:
+                return False
+            seen.add(gate.wires[0])
+        elif not 1 <= len(gate.wires) <= 2 or not _is_diagonal_instruction(gate):
+            return False
+    return True
 
 
 class _ShardedForwardSweep:
@@ -212,8 +240,35 @@ class _ShardedForwardSweep:
             raise ValueError("NCCL execution requires a CUDA device")
         if self.backend == "flagos" and self.resolved_device.type != "flagos":
             raise ValueError("FlagOS execution requires a flagos device")
-        self.auto_layout = (
+        local_bits = self.ir.n_wires - (self.world_size.bit_length() - 1)
+        automatic = (
             persistent_wire_layout is None
+            and self.backend == "nccl"
+            and self.dtype in (torch.complex64, torch.complex128)
+            and self.wire_layout == "canonical"
+            and not self.preferred_local_wires
+            and 20 <= local_bits <= 30
+            and self.ir.n_wires <= 32
+            and self.fuse_cross_shard_gates
+            and get_bool("FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", True)
+            and get_bool("FQ_STATEVECTOR_AUTO_LAYOUT", True)
+        )
+        # All rank factors can be selected before the first entangling
+        # phase. Moving a rank bit cannot save a subsequent exchange.
+        self.local_phases = (
+            automatic
+            and self.world_size > 1
+            and infer_literals
+            and not require_product_graph
+            and not torch.is_autocast_enabled("cuda")
+            and _PARAMETER_BATCH_WINDOW.get() is None
+            and exchange_buffer_bytes
+            >= 4 * self.dtype.itemsize * (1 << ((local_bits + 1) // 2))
+            and _local_phase_program(self.ir)
+        )
+        self.auto_layout = (
+            automatic
+            and not self.local_phases
             and (
                 (
                     self.world_size == self.local_world_size
@@ -221,19 +276,10 @@ class _ShardedForwardSweep:
                 )
                 or (self.world_size, self.local_world_size) == (16, 8)
             )
-            and self.backend == "nccl"
-            and self.dtype in (torch.complex64, torch.complex128)
-            and self.wire_layout == "canonical"
-            and not self.preferred_local_wires
-            and 20 <= self.ir.n_wires - (self.world_size.bit_length() - 1) <= 30
-            and self.ir.n_wires <= 32
-            and self.fuse_cross_shard_gates
-            and get_bool("FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", True)
-            and get_bool("FQ_STATEVECTOR_AUTO_LAYOUT", True)
         )
         # A tensor can carry forward-mode tangents even when requires_grad
         # is false. Admit only plain scalar gates on the forward entry point.
-        self._literal_inference = False
+        self._literal_inference = self.local_phases and torch.is_grad_enabled()
         if self.auto_layout and torch.is_grad_enabled():
             self.auto_layout = self._literal_inference = (
                 infer_literals
@@ -374,7 +420,7 @@ class _ShardedForwardSweep:
         if (
             self.world_size > 1
             and self.local_output_in_place
-            and state.device.type == "cpu"
+            and (state.device.type == "cpu" or self.local_phases)
             and state.is_contiguous()
             and state.shape[1] >= 4096
             and self.fuse_cross_shard_gates
@@ -389,7 +435,7 @@ class _ShardedForwardSweep:
             and get_bool("FQ_STATEVECTOR_SHARD_FUSION", True)
         )
         self.layer_options = layer_options(self)
-        self.partition_width = partition_width(self)
+        self.partition_width = 0 if self.local_phases else partition_width(self)
         self.partition_end = 0
         self.shard_functions: Functions = {}
         self.auto_cx_segment = (

@@ -1881,6 +1881,91 @@ def test_compact_phase_table_preserves_operand_order_and_rank(dtype, axes):
         torch.testing.assert_close(shard, expected)
 
 
+@pytest.mark.parametrize("local_size", [4, 8])
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "eligible",
+        "tensor",
+        "repeat",
+        "mix",
+        "reverse",
+        "budget",
+        "disabled",
+        "explicit",
+        "persistent",
+        "graph",
+    ],
+)
+def test_automatic_phase_placement_requires_literal_product_and_diagonal_tail(
+    monkeypatch, local_size, kind
+):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    # Inspect the placement decision before allocating device storage.
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 8)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    monkeypatch.setattr(sweep, "_collective_backend", lambda group: "nccl")
+    monkeypatch.setattr(
+        _ShardedForwardSweep, "_initialize_execution", lambda self, full: None
+    )
+    monkeypatch.delenv("FQ_STATEVECTOR_AUTO_LAYOUT", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", raising=False)
+    circuit = fq.Circuit(26)
+    for q in reversed(range(26)):
+        circuit.ry(2 if q == 1 and kind == "repeat" else q, 0.1)
+    angle = torch.tensor(0.15) if kind == "tensor" else 0.15
+    circuit.rz(25, angle).rzz(1, 22, 0.2)
+    if kind == "mix":
+        circuit.rx(0, 0.3)
+    circuit.rzz(22, 23, 0.4).rz(0, 0.1)
+    with torch.enable_grad():
+        executor = _ShardedForwardSweep(
+            circuit,
+            device="cuda",
+            local_world_size=local_size,
+            infer_literals=kind != "reverse",
+            persistent_wire_layout={"explicit": False, "persistent": True}.get(kind),
+            require_product_graph=kind == "graph",
+            exchange_buffer_bytes=128 if kind == "budget" else 1 << 24,
+            fuse_cross_shard_gates=kind != "disabled",
+        )
+        assert torch.is_grad_enabled()
+    assert executor.local_phases == (kind == "eligible")
+    if kind == "eligible":
+        assert not executor.auto_layout
+        assert executor._literal_inference
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_phase_program_evolves_each_rank_without_peer_exchange(monkeypatch, dtype):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 4)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: rank)
+    circuit = fq.Circuit(14, dtype=dtype)
+    for q in reversed(range(14)):
+        circuit.ry(q, 0.44 + q)
+    for layer in range(3):
+        for q in range(14):
+            circuit.rz(q, 0.1 * layer).rzz(q, (q + 1) % 14, 0.2 + q)
+    assert sweep._local_phase_program(circuit.to_ir())
+    expected = circuit.state()
+    for rank in range(4):
+        result = execute_torch_distributed_statevector(
+            circuit, device="cpu", dtype=dtype, local_world_size=4
+        )
+        assert result.communication_count == result.communication_bytes == 0
+        assert result.local_gate_count == 98
+        assert result.local_diagonal_gate_count == 84
+        torch.testing.assert_close(
+            result.shard_state.amplitudes,
+            expected[:, rank::4],
+            rtol=2e-5 if dtype == torch.complex64 else 1e-12,
+            atol=1e-6 if dtype == torch.complex64 else 1e-13,
+        )
+
+
 @pytest.mark.parametrize("kind", ["literal", "tensor", "trainable", "disabled"])
 def test_cpu_diagonal_run_stops_at_tensor_and_mixing_gates(monkeypatch, kind):
     from flagquantum.runtime.executors.statevector import forward_sweep as sweep

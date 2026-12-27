@@ -237,6 +237,18 @@ in the shard. Both vectors must fit the chunk limit individually.
 Gradient-tracked matrices and persistent layouts keep the usual sweep.
 Composition can change floating-point rounding.
 
+On NCCL, a complete scalar product layer followed by at least four
+diagonal gates can stay in canonical order throughout the forward pass.
+The initial layer selects its rank factors locally. The remaining gates
+only multiply amplitudes, so changing rank ownership would introduce
+unnecessary communication. The sweep applies compact phase tables with
+at most eight local bits and 32 gates per block. This path requires the
+default automatic layout options, complex64 or complex128, 20–30 local
+address bits, at most 32 total qubits and at most 4096 one- or two-qubit
+gates. Explicit layout requests, tensor parameters, custom matrices,
+gate metadata, measurements and observables retain ordinary dispatch.
+Zero peer bytes in this path do not establish inter-node scaling.
+
 On CPU inference shards with at least 4096 amplitudes, default fusion
 also groups adjacent scalar diagonal gates in blocks of 4 to 32. Rank
 bits select entries before the local phase table is broadcast over the
