@@ -18,6 +18,11 @@ if TYPE_CHECKING:
 else:
     from triton import jit
 
+# Large FP64 pair inputs are consumed once. Marking these reads evict-first
+# avoids displacing reusable data and prevents an occupancy cliff on sm80;
+# smaller inputs do not benefit.
+PAIR_INPUT_EVICT_FIRST_MIN_BYTES = 16 << 20
+
 
 @jit
 def _mapped_offset(coord: tl.tensor, mapping: tl.constexpr) -> int | tl.tensor:
@@ -359,6 +364,7 @@ def _fused_disjoint_pair_n1bundled_fma_f64(
     group: tl.constexpr,
     tile: tl.constexpr,
     packed_n2: tl.constexpr,
+    evict_first: tl.constexpr,
 ) -> None:
     lanes = tl.arange(0, tile)
     n1_groups = n1 // group
@@ -387,11 +393,19 @@ def _fused_disjoint_pair_n1bundled_fma_f64(
             + input_c2_base
             + _static_bit_offset(c1_index, input_c1)
         )
-        input_pair = tl.load(
-            big + (2 * input_offset)[:, :, None] + pair_axis[None, None, :],
-            valid[None, :, None],
-            0.0,
-        )
+        if evict_first:
+            input_pair = tl.load(
+                big + (2 * input_offset)[:, :, None] + pair_axis[None, None, :],
+                valid[None, :, None],
+                0.0,
+                eviction_policy="evict_first",
+            )
+        else:
+            input_pair = tl.load(
+                big + (2 * input_offset)[:, :, None] + pair_axis[None, None, :],
+                valid[None, :, None],
+                0.0,
+            )
         input_real, input_imag = tl.split(input_pair)
         gate1_real = gate1_real[:, None, :]
         gate1_imag = gate1_imag[:, None, :]
@@ -642,28 +656,34 @@ def launch_fused_disjoint_pair(
         gate2_ptr = torch.view_as_real(gate2)
         out_ptr = torch.view_as_real(out)
     grid = (triton.cdiv(plan.patches, block // n1_groups),)
+    launch_options = {
+        "c1": plan.c1,
+        "c2": plan.c2,
+        "n1": plan.n1,
+        "n2": plan.n2,
+        "input_c1": plan.input_c1,
+        "input_c2": plan.input_c2,
+        "input_outer": plan.input_outer,
+        "gate1_c1": plan.gate1_c1,
+        "gate1_n1": plan.gate1_n1,
+        "gate2_c2": plan.gate2_c2,
+        "gate2_n2": plan.gate2_n2,
+        "output_n1": plan.output_n1,
+        "output_n2": plan.output_n2,
+        "output_outer": plan.output_outer,
+        "group": group,
+        "tile": block,
+        "packed_n2": packed_n2,
+        "num_warps": num_warps,
+    }
+    if dtype == torch.complex128:
+        input_bytes = plan.patches * plan.c1 * plan.c2 * 16
+        launch_options["evict_first"] = input_bytes >= PAIR_INPUT_EVICT_FIRST_MIN_BYTES
     kernel[grid](
         big_ptr,
         gate1_ptr,
         gate2_ptr,
         out_ptr,
         plan.patches,
-        c1=plan.c1,
-        c2=plan.c2,
-        n1=plan.n1,
-        n2=plan.n2,
-        input_c1=plan.input_c1,
-        input_c2=plan.input_c2,
-        input_outer=plan.input_outer,
-        gate1_c1=plan.gate1_c1,
-        gate1_n1=plan.gate1_n1,
-        gate2_c2=plan.gate2_c2,
-        gate2_n2=plan.gate2_n2,
-        output_n1=plan.output_n1,
-        output_n2=plan.output_n2,
-        output_outer=plan.output_outer,
-        group=group,
-        tile=block,
-        packed_n2=packed_n2,
-        num_warps=num_warps,
+        **launch_options,
     )
