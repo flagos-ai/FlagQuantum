@@ -252,7 +252,7 @@ def test_malformed_native_rank_data_blocks_validation():
 @pytest.mark.parametrize("rank", [0, 1])
 def test_rank_reports_collect_variable_json_without_numpy(monkeypatch, rank):
     rows = [
-        {"rank": 0, "hostname": "node-零", "values": [0.1, 0.0]},
+        {"rank": 0, "hostname": "node-café", "values": [0.1, 0.0]},
         {"rank": 1, "hostname": "node-1", "values": [1e-9] * 70, "extra": None},
     ]
     payloads = [
