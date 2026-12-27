@@ -582,7 +582,7 @@ def execute_sliced_tn_explicit_reverse(
             parameters,
         )
         if packed_replay is not None:
-            value, gradients, nonfinite, real = packed_replay
+            value, gradients, nonfinite, real, width = packed_replay
             count = len(assignment_records)
             return SlicedTNExplicitReverseResult(
                 value=value,
@@ -596,13 +596,14 @@ def execute_sliced_tn_explicit_reverse(
                 ),
                 saved_tape_bytes=0,
                 rematerialized_operation_count=0,
-                peak_slice_tensor_bytes=sum(
+                peak_slice_tensor_bytes=width
+                * sum(
                     node.tensor.numel() * node.tensor.element_size()
                     for node in template_subnodes
                 ),
                 packed_gate_pullbacks=1,
-                cuda_graph_replays=count,
-                real_batches=count if real else 0,
+                cuda_graph_replays=count // width,
+                real_batches=count // width if real else 0,
             )
     joint_nodes: list[torch.Tensor] = []
     joint_seeds: list[torch.Tensor] = []

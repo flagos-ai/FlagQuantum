@@ -197,7 +197,13 @@ def test_shared_slice_blocks_match_independent_pullbacks(gate: str, count: int) 
     payload = _replay_payload(packed.detach(), dag)
     assert payload.is_complex() == (gate == "rx")
     results = [snapshot.execute(dag, reverse, row) for row in payload.unbind()]
-    value, gradients, nonfinite = _packed_pullback(snapshot, results, packed, params)
+    grouped = [
+        row
+        for chunk in payload.split(2)
+        for row in snapshot.execute_rows(dag, reverse, chunk).unbind()
+    ]
+    torch.testing.assert_close(grouped, results)
+    value, gradients, nonfinite = _packed_pullback(snapshot, grouped, packed, params)
     torch.testing.assert_close(value, expected.value)
     torch.testing.assert_close(gradients, expected.parameter_gradients)
     assert gradients[-1] is None and nonfinite == 0
@@ -235,3 +241,21 @@ def test_mixed_conjugate_runs_preserve_values_and_gradients(dtype: torch.dtype) 
     reference = torch.autograd.grad(expected, source, seed, retain_graph=True)
     actual = torch.autograd.grad(packed, source, seed)
     torch.testing.assert_close(actual, reference)
+
+
+def test_capture_width_bounds_combined_tape(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.tensor_network import slice_replay
+
+    mib = 1024**2
+    width = slice_replay._capture_width
+    rows = torch.ones(4, 7, dtype=torch.float64)
+    monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: 4096 * mib)
+    assert width(rows, 64 * mib) == 2
+    assert width(rows[:3], mib) == 1
+    assert width(rows[:1], mib) == 1
+    assert width(rows.to(torch.complex64), mib) == 1
+    assert width(rows.to(torch.complex128), 32 * mib) == 2
+    assert width(rows.to(torch.complex128), 33 * mib) == 1
+    monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: 0)
+    assert width(rows, 33 * mib) == 0
+    assert width(rows.to(torch.complex128), 17 * mib) == 1
