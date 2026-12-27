@@ -174,6 +174,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
     deferred_parameter_pullback: bool = False,
     slice_batch_size: int = 1,
     gradient_reduction: str = "all_reduce",
+    _ket_count: int = 0,
 ) -> DistributedSlicedTNReverseResult:
     """Execute only rank-owned slices, then reduce value and all gradients."""
 
@@ -227,6 +228,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
         compiled_reverse=compiled_reverse,
         deferred_parameter_pullback=deferred_parameter_pullback,
         slice_batch_size=slice_batch_size,
+        _ket_count=_ket_count,
         _task_assignments=tuple(task.assignments for task in local_tasks),
     )
     gradients = tuple(

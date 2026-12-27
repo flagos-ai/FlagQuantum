@@ -412,6 +412,7 @@ def execute_sliced_tn_explicit_reverse(
     compiled_reverse: bool = False,
     deferred_parameter_pullback: bool = False,
     slice_batch_size: int = 1,
+    _ket_count: int = 0,
     _task_assignments: Sequence[Sequence[tuple[int, int]]] | None = None,
 ) -> SlicedTNExplicitReverseResult:
     """Run every slice through the existing explicit DAG reverse path.
@@ -595,6 +596,7 @@ def execute_sliced_tn_explicit_reverse(
             template_subnodes,
             assignment_records,
             parameters,
+            ket_count=_ket_count if source_nodes is plan.nodes else 0,
         )
         if packed_replay is not None:
             value, gradients, nonfinite, real, width = packed_replay

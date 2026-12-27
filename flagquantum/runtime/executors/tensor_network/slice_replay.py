@@ -336,6 +336,50 @@ def _replay_slice(
     return output, explicit, real
 
 
+def _pack_expectation_slices(
+    nodes: Sequence[TensorNetworkNode],
+    assignments: Sequence[Sequence[tuple[int, int]]],
+    ket_count: int,
+) -> torch.Tensor:
+    """Pack a fresh Pauli expectation built from a known ket and its conjugate.
+
+    Only the builder's caller can establish this relationship. Equal values,
+    names or storage do not imply that two gates share an autograd graph.
+    For each untouched run, accumulate both cotangents on a flat block before
+    splitting them back into gates. A cut on either side ends the run.
+    """
+    selections = [dict(record) for record in assignments]
+    cuts = set(selections[0])
+    ket: list[list[torch.Tensor]] = [[] for _ in selections]
+    bra: list[list[torch.Tensor]] = [[] for _ in selections]
+    shared: list[torch.Tensor] = []
+
+    def flush() -> None:
+        if shared:
+            block = torch.cat(shared)
+            conjugate = block.conj_physical()
+            for left, right in zip(ket, bra, strict=True):
+                left.append(block)
+                right.append(conjugate)
+            shared.clear()
+
+    for a, b in zip(nodes[:ket_count], nodes[ket_count : 2 * ket_count], strict=True):
+        if cuts.isdisjoint(a.labels) and cuts.isdisjoint(b.labels):
+            shared.append(a.tensor.reshape(-1))
+            continue
+        flush()
+        for left, right, selection in zip(ket, bra, selections, strict=True):
+            x, y = _slice_nodes((a, b), selection)
+            left.append(x.tensor.reshape(-1))
+            right.append(y.tensor.reshape(-1))
+    flush()
+    rows = []
+    for left, right, selection in zip(ket, bra, selections, strict=True):
+        tail = _slice_nodes(nodes[2 * ket_count :], selection)
+        rows.append(torch.cat([*left, *right, *(n.tensor.reshape(-1) for n in tail)]))
+    return rows[0].unsqueeze(0) if len(rows) == 1 else torch.stack(rows)
+
+
 def _pack_local_slices(
     nodes: Sequence[TensorNetworkNode],
     assignments: Sequence[Sequence[tuple[int, int]]],
@@ -426,6 +470,8 @@ def _replay_local_slices(
     template: Sequence[TensorNetworkNode],
     assignments: Sequence[Sequence[tuple[int, int]]],
     parameters: Sequence[torch.Tensor],
+    *,
+    ket_count: int = 0,
 ) -> tuple[torch.Tensor, tuple[torch.Tensor | None, ...], int, bool, int] | None:
     """Replay a bounded set of slices and seed a single gate pullback."""
     # The template supplies layout metadata only. Detach the packed
@@ -442,7 +488,11 @@ def _replay_local_slices(
         )
     ):
         return None
-    packed = _pack_local_slices(nodes, assignments)
+    packed = (
+        _pack_expectation_slices(nodes, assignments, ket_count)
+        if ket_count
+        else _pack_local_slices(nodes, assignments)
+    )
     cuts = {label for label, _ in assignments[0]}
     shared = frozenset(
         key

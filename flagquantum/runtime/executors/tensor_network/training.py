@@ -436,9 +436,8 @@ def train_distributed_tensor_network(
     node_count = _placement.resolve_node_count(world_size, local_world_size)
 
     x, y, z = _observable_axes(observable)
-    expectation = build_tensor_network_expectation(
-        ensure_local_tensor_network_plan(circuit_or_ir, training=True), x=x, y=y, z=z
-    )
+    ket = ensure_local_tensor_network_plan(circuit_or_ir, training=True)
+    expectation = build_tensor_network_expectation(ket, x=x, y=y, z=z)
     labels = (
         tuple(int(label) for label in sliced_labels)
         if sliced_labels is not None
@@ -509,8 +508,9 @@ def train_distributed_tensor_network(
         # Planning already materialized the initial parameter values. Only
         # restoring a checkpoint or applying SGD invalidates those tensors.
         if step > 0 or resume:
+            ket = ensure_local_tensor_network_plan(circuit_or_ir, training=True)
             expectation = build_tensor_network_expectation(
-                ensure_local_tensor_network_plan(circuit_or_ir, training=True),
+                ket,
                 x=x,
                 y=y,
                 z=z,
@@ -520,6 +520,7 @@ def train_distributed_tensor_network(
             slicing,
             tasks,
             parameters,
+            _ket_count=len(ket.nodes),
             process_group=process_group,
             gradient_reduction=gradient_reduction,
             slice_batch_size=slice_batch_size,

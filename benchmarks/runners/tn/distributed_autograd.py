@@ -25,7 +25,9 @@ from flagquantum.runtime.executors.tensor_network.distributed_sliced_reverse imp
     _reduce_scalars,
 )
 from flagquantum.runtime.executors.tensor_network.graph_replay import _capture
-from flagquantum.runtime.executors.tensor_network.slice_replay import _pack_local_slices
+from flagquantum.runtime.executors.tensor_network.slice_replay import (
+    _pack_expectation_slices,
+)
 from flagquantum.runtime.executors.tensor_network.sliced_tasks import (
     plan_distributed_tn_slice_tasks,
 )
@@ -143,9 +145,8 @@ def _trajectory(
             initial.append(torch.cuda.memory_allocated(device))
             torch.cuda.reset_peak_memory_stats(device)
         start = perf_counter()
-        plan = build_tensor_network_expectation(
-            ensure_local_tensor_network_plan(circuit, training=True), z=[0]
-        )
+        ket = ensure_local_tensor_network_plan(circuit, training=True)
+        plan = build_tensor_network_expectation(ket, z=[0])
         cuts = _default_sliced_labels(
             plan, slice_count=native["requested_slice_count"], world_size=world
         )
@@ -163,7 +164,9 @@ def _trajectory(
             raise RuntimeError(
                 "matched training needs the same evenly distributed projected plan"
             )
-        packed = _pack_local_slices(plan.nodes, [t.assignments for t in owned])
+        packed = _pack_expectation_slices(
+            plan.nodes, [t.assignments for t in owned], len(ket.nodes)
+        )
         payload = packed.detach()
         if not rx:
             if not bool(torch.isfinite(payload.real).all() & (payload.imag == 0).all()):

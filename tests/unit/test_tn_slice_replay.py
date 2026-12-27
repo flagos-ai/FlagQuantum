@@ -152,14 +152,16 @@ def test_replay_replaces_real_capture_on_complex_inputs() -> None:
 @pytest.mark.parametrize("gate", ["rx", "ry"])
 @pytest.mark.parametrize("count", [1, 2, 3, 4])
 @pytest.mark.parametrize("share", [False, True])
+@pytest.mark.parametrize("paired", [False, True])
 def test_shared_slice_blocks_match_independent_pullbacks(
-    gate: str, count: int, share: bool
+    gate: str, count: int, share: bool, paired: bool
 ) -> None:
     from flagquantum.runtime.executors.tensor_network.compiled_execution import (
         _execute_validated_forward,
         compile_tn_reverse_schedule,
     )
     from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _pack_expectation_slices,
         _pack_local_slices,
         _packed_pullback,
         _replay_payload,
@@ -186,7 +188,11 @@ def test_shared_slice_blocks_match_independent_pullbacks(
     expected = execute_sliced_tn_explicit_reverse(
         plan, slicing, params, _task_assignments=tasks
     )
-    packed = _pack_local_slices(plan.nodes, tasks)
+    packed = (
+        _pack_expectation_slices(plan.nodes, tasks, 6 + 3 * 6 * 2)
+        if paired
+        else _pack_local_slices(plan.nodes, tasks)
+    )
     for i, task in enumerate(tasks):
         nodes = _slice_nodes(plan.nodes, dict(task))
         torch.testing.assert_close(
@@ -219,7 +225,7 @@ def test_shared_slice_blocks_match_independent_pullbacks(
     results = [snapshot.execute(dag, reverse, row) for row in payload.unbind()]
     grouped = [
         row
-        for chunk in payload.split(2)
+        for chunk in torch.split(payload, 2)
         for row in snapshot.execute_rows(dag, reverse, chunk).unbind()
     ]
     torch.testing.assert_close(grouped, results)
@@ -322,3 +328,31 @@ def test_single_replay_rejects_differentiable_inputs(
     assert any(t.requires_grad for t in inputs.values())
     monkeypatch.setattr(slice_replay, "_can_replay", lambda dag, inputs: True)
     assert _replay_slice(dag, reverse, inputs) is None
+
+
+def test_paired_packing_with_bra_and_observable_cuts() -> None:
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _pack_expectation_slices,
+        _pack_local_slices,
+    )
+    from flagquantum.simulation.tensor_network.local import (
+        ensure_local_tensor_network_plan,
+    )
+
+    circuit = fq.Circuit(4, device="cpu", dtype=torch.complex128)
+    angle = torch.tensor(0.32, dtype=torch.float64, requires_grad=True)
+    for wire in range(4):
+        circuit.rx(wire, theta=angle)
+        circuit.ry(wire, theta=angle)
+    ket = ensure_local_tensor_network_plan(circuit, training=True)
+    nodes = build_tensor_network_expectation(ket, y=[3]).nodes
+    size = len(ket.nodes)
+    bra_label = nodes[size + 4].labels[-1]
+    ket_label = nodes[-1].labels[-1]
+    tasks = [((bra_label, i), (ket_label, j)) for i in range(2) for j in range(2)]
+    expected = _pack_local_slices(nodes, tasks)
+    actual = _pack_expectation_slices(nodes, tasks, size)
+    torch.testing.assert_close(actual, expected)
+    seed = torch.randn_like(expected)
+    reference = torch.autograd.grad(expected, angle, seed, retain_graph=True)
+    torch.testing.assert_close(torch.autograd.grad(actual, angle, seed), reference)
