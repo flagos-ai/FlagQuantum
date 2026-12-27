@@ -88,6 +88,34 @@ def _segment_is_finite(derivatives: Sequence[torch.Tensor | None]) -> bool:
     return bool(torch.stack(checks).all())
 
 
+def _single_vjp_is_finite(derivatives: Sequence[torch.Tensor | None]) -> bool:
+    """Check a site's complex components and real angles with one host read."""
+    values = [v for v in derivatives if v is not None]
+    if not values:
+        return True
+    # A typical gate has two differently shaped sites and a scalar. Pack
+    # their real components only when no promotion or device move is needed.
+    # Larger inputs use the bounded per-shape checks instead.
+    first = values[0]
+    if len(values) == 1:
+        return bool(torch.isfinite(first).all())
+    dtype = first.real.dtype
+    total = 0
+    for value in values:
+        total += value.numel() * value.element_size()
+        if (
+            total > _FINITE_PACK_BYTES
+            or value.device != first.device
+            or value.real.dtype != dtype
+            or value.is_conj()
+        ):
+            return _segment_is_finite(values)
+    parts = [
+        (torch.view_as_real(v) if v.is_complex() else v).reshape(-1) for v in values
+    ]
+    return bool(torch.isfinite(torch.cat(parts)).all())
+
+
 def _pack_scalar_gradients(
     gradients: Sequence[torch.Tensor | None],
     pieces: Sequence[tuple[int, int, int]],
@@ -413,17 +441,23 @@ def build_mps_reverse_backward(
                     payloads[record.forward_sequence] = payload_factory(
                         payload.kind, payload.inputs, payload.instruction
                     )
+                # CUDA synchronizes on every host status read. Check once
+                # before any adjoint is sent, with the usual per-value
+                # diagnostics on failure. CPU needs no synchronization.
+                checked = device.type == "cuda" and _single_vjp_is_finite(derivatives)
                 input_derivatives = derivatives[: len(inputs)]
                 adjoints[left_wire] = finite(
                     input_derivatives[0],
                     operation=record.operation_id,
                     like=inputs[0],
+                    checked=checked,
                 )
                 if len(inputs) == 2:
                     right_adjoint = finite(
                         input_derivatives[1],
                         operation=record.operation_id,
                         like=inputs[1],
+                        checked=checked,
                     )
                     if peer is None:
                         adjoints[left_wire + 1] = right_adjoint
@@ -435,7 +469,11 @@ def build_mps_reverse_backward(
                     if derivative is not None:
                         accumulate(
                             parameter_index,
-                            finite(derivative, operation=record.operation_id),
+                            finite(
+                                derivative,
+                                operation=record.operation_id,
+                                checked=checked,
+                            ),
                         )
             if record.forward_sequence == finish_at:
                 for cut in pending:
