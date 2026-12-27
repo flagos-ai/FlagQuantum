@@ -564,3 +564,81 @@ def test_tn_training_rejects_a_negative_tape_budget(
             sliced_labels=_sliced_labels(count=2),
             checkpoint_budget_bytes=-1,
         )
+
+
+def test_default_training_slices_cover_the_process_group() -> None:
+    from flagquantum.runtime.executors.tensor_network.sliced_tasks import (
+        plan_distributed_tn_slice_tasks,
+    )
+    from flagquantum.runtime.executors.tensor_network.training import (
+        _default_sliced_labels,
+    )
+    from flagquantum.simulation.tensor_network.observables import (
+        build_tensor_network_expectation,
+    )
+
+    circuit, _ = _training_circuit()
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    original = _default_sliced_labels(plan, slice_count=2, world_size=1)
+    assert len(original) == 2
+    for workers in (2, 4, 5, 8):
+        labels = _default_sliced_labels(plan, slice_count=2, world_size=workers)
+        assert labels[:2] == original
+        assert len(labels) == (2 if workers <= 4 else 3)
+        tasks = plan_distributed_tn_slice_tasks(
+            plan.slicing_plan(sliced_labels=labels),
+            world_size=workers,
+            local_world_size=workers,
+        )
+        assert {task.owner_rank for task in tasks.tasks} == set(range(workers))
+
+
+def test_training_cut_uses_actual_label_extents() -> None:
+    from flagquantum.runtime.executors.tensor_network.training import (
+        _default_sliced_labels,
+    )
+    from flagquantum.simulation.tensor_network.models import (
+        TensorNetworkExpectationPlan,
+        TensorNetworkNode,
+    )
+
+    nodes = tuple(
+        TensorNetworkNode(torch.ones(3, 2), (7, 9), name) for name in ("left", "right")
+    )
+    plan = TensorNetworkExpectationPlan(
+        n_qubits=1,
+        bsz=1,
+        nodes=nodes,
+        output_labels=(),
+        observable_qubits=(0,),
+        path=(),
+    )
+    assert _default_sliced_labels(plan, slice_count=1, world_size=3) == (7,)
+    assert _default_sliced_labels(plan, slice_count=2, world_size=3) == (7, 9)
+    assert _default_sliced_labels(plan, slice_count=1, world_size=6) == (7, 9)
+    with pytest.raises(RuntimeError, match="only 6 slices are available for 7 ranks"):
+        _default_sliced_labels(plan, slice_count=1, world_size=7)
+
+
+def test_training_does_not_expand_explicit_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training import (
+        _default_sliced_labels,
+        train_distributed_tensor_network,
+    )
+    from flagquantum.simulation.tensor_network.observables import (
+        build_tensor_network_expectation,
+    )
+
+    circuit, parameters = _training_circuit()
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    labels = _default_sliced_labels(plan, slice_count=2, world_size=4)
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "8")
+    monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(torch.distributed, "get_world_size", lambda *a, **k: 8)
+    monkeypatch.setattr(torch.distributed, "get_rank", lambda *a, **k: 0)
+    with pytest.raises(RuntimeError, match="every rank must own"):
+        train_distributed_tensor_network(
+            circuit, parameters, steps=1, observable={0: "z"}, sliced_labels=labels
+        )
