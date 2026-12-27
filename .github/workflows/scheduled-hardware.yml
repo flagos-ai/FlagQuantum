@@ -10,10 +10,14 @@ on:
         type: boolean
         default: false
       mps_training_profile:
-        description: Profile for run_mps_training_series (recovery, projected defaults, or uncapped exact defaults)
+        description: Profile for run_mps_training_series (recovery, projected defaults, uncapped exact defaults, or a paired exact comparison)
         type: choice
-        options: [recovery, defaults, exact]
+        options: [recovery, defaults, exact, exact-paired]
         default: recovery
+      mps_paired_control:
+        description: Full SHA of one of the last eleven first-parent ancestors for exact-paired
+        type: string
+        default: ''
       run_capacity_series:
         description: Measure only the frozen MPS capacity series on the reserved A800 pair
         type: boolean
@@ -45,16 +49,25 @@ jobs:
         timeout-minutes: 5
         with:
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ inputs.mps_training_profile == 'exact-paired' && 12 || 1 }}
       - name: Pack the exact commit and complete tree for the reserved pair
         id: pack-source
+        env:
+          TRAINING_PROFILE: ${{ inputs.mps_training_profile }}
+          PAIRED_CONTROL: ${{ inputs.mps_paired_control }}
         run: |
           set -o pipefail
           echo "artifact-key=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
           mkdir "$RUNNER_TEMP/mps-source"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD > "$RUNNER_TEMP/mps-source/source.sha"
-          git rev-list --objects --no-walk HEAD | git pack-objects --stdout > "$RUNNER_TEMP/mps-source/source.pack"
+          revisions=(HEAD)
+          if [ "${TRAINING_PROFILE:-}" = exact-paired ]; then
+            [[ "$PAIRED_CONTROL" =~ ^[0-9a-f]{40}$ ]]
+            git rev-list --first-parent --max-count=11 --skip=1 HEAD | grep -Fx "$PAIRED_CONTROL"
+            revisions+=("$PAIRED_CONTROL")
+          fi
+          git rev-list --objects --no-walk "${revisions[@]}" | git pack-objects --stdout > "$RUNNER_TEMP/mps-source/source.pack"
       - uses: actions/upload-artifact@v7
         with:
           name: mps-source-${{ steps.pack-source.outputs.artifact-key }}
@@ -116,6 +129,7 @@ jobs:
           STAGING: /nfs/fq-mps-capacity-${{ github.run_id }}-${{ github.run_attempt }}
           OUTPUT: /nfs/fq-mps-capacity-${{ github.run_id }}-${{ github.run_attempt }}-out
           TRAINING_PROFILE: ${{ inputs.mps_training_profile }}
+          PAIRED_CONTROL: ${{ inputs.mps_paired_control }}
           TRAINING_SERIES: ${{ inputs.run_mps_training_series }}
           CAPACITY_SERIES: ${{ inputs.run_capacity_series }}
         run: |
@@ -126,6 +140,9 @@ jobs:
           extra=()
           if [ "$TRAINING_SERIES" = true ]; then
             extra+=(--training-series --training-profile "$TRAINING_PROFILE")
+            if [ "$TRAINING_PROFILE" = exact-paired ]; then
+              extra+=(--paired-control "$PAIRED_CONTROL")
+            fi
           fi
           /root/liuwei/FlagQuantum/.conda-root/envs/flagquantum-dev/bin/python \
             tools/validation/run_mps_capacity_series.py --staging "$STAGING" --output "$OUTPUT" "${extra[@]}"

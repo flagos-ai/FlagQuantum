@@ -19,11 +19,13 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -227,6 +229,71 @@ def _checkout_staged_source(staging: Path, revision: str) -> None:
     _run([sys.executable, "-m", "compileall", "-q", str(staging)], timeout=600)
 
 
+_PAIRED_ORDER = ("control-1", "candidate-1", "candidate-2", "control-2")
+
+
+def _stage_revision(staging: Path, revision: str, peer_host: str) -> None:
+    staging.mkdir(parents=True)
+    _run(["git", "init", str(staging)])
+    objects = subprocess.check_output(
+        ["git", "rev-list", "--objects", "--no-walk", revision], cwd=ROOT, timeout=30
+    )
+    pack = subprocess.check_output(
+        ["git", "pack-objects", "--stdout"], input=objects, cwd=ROOT, timeout=90
+    )
+    subprocess.run(
+        ["git", "index-pack", "--stdin"],
+        input=pack,
+        cwd=staging,
+        check=True,
+        timeout=60,
+    )
+    (staging / ".git/shallow").write_text(revision + "\n")
+    _checkout_staged_source(staging, revision)
+    for peer in (None, peer_host):
+        check = import_check(
+            node=peer or "launch",
+            staging=str(staging),
+            python=sys.executable,
+            peer_host=peer,
+        )
+        if not check.ok:
+            raise SystemExit(str(check))
+
+
+def _campaign_points(
+    paired: bool,
+) -> Iterator[tuple[int, bool, str]]:
+    """Keep both orderings adjacent at each world size under one reservation."""
+    yield 16, True, ""
+    for world in (1, 2, 4, 8, 16):
+        for label in _PAIRED_ORDER if paired else ("",):
+            yield world, False, label
+
+
+def _paired_identity(path: Path, commit: str, world: int) -> tuple[str, ...]:
+    """Reject incomplete recovery, stale sources or a changed device ordering."""
+    point = json.loads(path.read_text())
+    devices = tuple(str(rank["device_uuid"]) for rank in point["ranks"])
+    if (
+        point["source"]["code_version"] != commit
+        or point["source"]["dirty"]
+        or point["status"] != "completed"
+        or not point["recovery_passed"]
+        or point["world_size"] != world
+        or len(devices) != world
+        or len(set(devices)) != world
+        or any(device in ("", "None") for device in devices)
+    ):
+        raise ValueError(f"invalid paired MPS measurement at {path}")
+    return (
+        point["protocol_canonical_sha256"],
+        point["torch"],
+        point["cuda_runtime"],
+        *devices,
+    )
+
+
 def campaign(args: argparse.Namespace) -> int:
     if not args.staging.name.startswith("fq-mps-capacity-") or args.staging.exists():
         raise SystemExit(
@@ -242,38 +309,29 @@ def campaign(args: argparse.Namespace) -> int:
         for gpu in node
     ):
         raise SystemExit("the reserved pair must contain sixteen idle GPUs")
-    args.staging.mkdir(parents=True)
     args.output.mkdir(parents=True, exist_ok=False)
-    _run(["git", "init", str(args.staging)])
-    objects = subprocess.check_output(
-        ["git", "rev-list", "--objects", "--no-walk", "HEAD"], cwd=ROOT, timeout=30
-    )
-    pack = subprocess.check_output(
-        ["git", "pack-objects", "--stdout"], input=objects, cwd=ROOT, timeout=90
-    )
-    subprocess.run(
-        ["git", "index-pack", "--stdin"],
-        input=pack,
-        cwd=args.staging,
-        check=True,
-        timeout=60,
-    )
-    (args.staging / ".git/shallow").write_text(revision + "\n")
-    _checkout_staged_source(args.staging, revision)
-    for peer in (None, args.peer):
-        check = import_check(
-            node=peer or "launch",
-            staging=str(args.staging),
-            python=sys.executable,
-            peer_host=peer,
-        )
-        if not check.ok:
-            raise SystemExit(str(check))
+    paired = args.training_profile == "exact-paired"
+    _stage_revision(args.staging, revision, args.peer)
+    control = args.staging.with_name(args.staging.name + "-control")
+    if paired:
+        _stage_revision(control, args.paired_control, args.peer)
+        for path in (
+            "benchmarks/manifests/mps_training_exact_v1.json",
+            "benchmarks/internal/evidence/mps_training_acceptance.py",
+            "benchmarks/internal/evidence/mps_training_recovery.py",
+        ):
+            if (args.staging / path).read_bytes() != (control / path).read_bytes():
+                raise RuntimeError(f"paired MPS workload differs at {path}")
     (args.output / "inventory.json").write_text(
         json.dumps(
             {
                 "commit": revision,
                 "hosts": inventory,
+                **(
+                    {"control_commit": args.paired_control, "order": _PAIRED_ORDER}
+                    if paired
+                    else {}
+                ),
                 "launch_address": args.address,
                 "peer": args.peer,
                 "cuda_allocator_policy": "expandable_segments:True",
@@ -299,17 +357,17 @@ def campaign(args: argparse.Namespace) -> int:
         + "\n"
     )
     failed_points = []
-    for world, transport_check in (
-        (16, True),
-        (1, False),
-        (2, False),
-        (4, False),
-        (8, False),
-        (16, False),
-    ):
+    identities: dict[int, tuple[str, ...]] = {}
+    for world, transport_check, label in _campaign_points(paired):
+        baseline = label.startswith("control-")
+        staging = control if baseline else args.staging
+        commit = args.paired_control if baseline else revision
+        output = args.output / label
+        output.mkdir(exist_ok=True)
+        profile = "exact" if paired else args.training_profile
         point = "transport-check" if transport_check else f"world-{world}"
         stop = threading.Event()
-        log = args.output / f"{point}-telemetry.jsonl"
+        log = output / f"{point}-telemetry.jsonl"
 
         def monitor(
             stop: threading.Event = stop,
@@ -336,18 +394,18 @@ def campaign(args: argparse.Namespace) -> int:
         watcher.start()
         jobs: list[dict[str, Any]] = []
         for node in range(2 if world == 16 else 1):
-            pid_file = args.output / f"{point}-node-{node}.pid"
+            pid_file = output / f"{point}-node-{node}.pid"
             base = [
                 sys.executable,
-                str(args.staging / "tools/validation/run_mps_capacity_series.py"),
+                str(staging / "tools/validation/run_mps_capacity_series.py"),
             ]
             command = [
                 *base,
                 "--worker",
                 "--staging",
-                str(args.staging),
+                str(staging),
                 "--output",
-                str(args.output),
+                str(output),
                 "--world",
                 str(world),
                 "--node",
@@ -366,7 +424,7 @@ def campaign(args: argparse.Namespace) -> int:
                 args.infiniband_hcas,
                 *(["--transport-check"] if transport_check else []),
                 *(
-                    ["--training-series", "--training-profile", args.training_profile]
+                    ["--training-series", "--training-profile", profile]
                     if args.training_series
                     else []
                 ),
@@ -380,22 +438,20 @@ def campaign(args: argparse.Namespace) -> int:
                 {
                     "name": f"node-{node}",
                     "command": command,
-                    "cwd": str(args.staging),
+                    "cwd": str(staging),
                     "cleanup_command": cleanup,
                 }
             )
-        (args.output / f"{point}-launch.json").write_text(
-            json.dumps(
-                {"commit": revision, "world_size": world, "jobs": jobs}, indent=2
-            )
+        (output / f"{point}-launch.json").write_text(
+            json.dumps({"commit": commit, "world_size": world, "jobs": jobs}, indent=2)
             + "\n"
         )
         try:
             if len(jobs) == 1:
-                with (args.output / f"{point}.log").open("w") as stream:
+                with (output / f"{point}.log").open("w") as stream:
                     result = subprocess.run(
                         jobs[0]["command"],
-                        cwd=args.staging,
+                        cwd=staging,
                         stdout=stream,
                         stderr=subprocess.STDOUT,
                         timeout=args.timeout + 30,
@@ -405,10 +461,10 @@ def campaign(args: argparse.Namespace) -> int:
             else:
                 report = run_jobs(
                     jobs,
-                    output_dir=args.output / f"{point}-logs",
+                    output_dir=output / f"{point}-logs",
                     timeout_seconds=args.timeout + 30,
                 )
-                (args.output / f"{point}-watchdog.json").write_text(
+                (output / f"{point}-watchdog.json").write_text(
                     json.dumps(report, indent=2) + "\n"
                 )
                 passed = report["reason"] == "completed"
@@ -417,8 +473,17 @@ def campaign(args: argparse.Namespace) -> int:
             for job in jobs:
                 subprocess.run(job["cleanup_command"], timeout=30, check=True)
             watcher.join(timeout=45)
+        if paired and passed and not transport_check:
+            path = output / f"world-{world}.json"
+            try:
+                identity = _paired_identity(path, commit, world)
+                if identities.setdefault(world, identity) != identity:
+                    raise ValueError(f"paired workload or devices changed at {path}")
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                print(f"paired validation failed: {exc}", flush=True)
+                passed = False
         if args.training_series and not transport_check:
-            (args.output / f"world-{world}-outcome.json").write_text(
+            (output / f"world-{world}-outcome.json").write_text(
                 json.dumps(
                     {
                         "world_size": world,
@@ -466,8 +531,11 @@ def main() -> int:
     parser.add_argument("--transport-check", action="store_true")
     parser.add_argument("--training-series", action="store_true")
     parser.add_argument(
-        "--training-profile", choices=tuple(_TRAINING_PROFILES), default="recovery"
+        "--training-profile",
+        choices=(*_TRAINING_PROFILES, "exact-paired"),
+        default="recovery",
     )
+    parser.add_argument("--paired-control")
     parser.add_argument("--timeout", type=int, default=1200)
     parser.add_argument("--worker", action="store_true")
     parser.add_argument("--stop-worker", action="store_true")
@@ -481,6 +549,13 @@ def main() -> int:
         parser.error("workers require --pid-file")
     if not args.stop_worker and (args.staging is None or args.output is None):
         parser.error("--staging and --output are required")
+    if args.training_profile == "exact-paired":
+        if not re.fullmatch("[0-9a-f]{40}", args.paired_control or ""):
+            parser.error("exact-paired requires --paired-control with a full SHA")
+    elif args.paired_control is not None:
+        parser.error("--paired-control requires the exact-paired profile")
+    if args.worker and args.training_profile == "exact-paired":
+        parser.error("paired measurements must be scheduled by the campaign")
     if args.worker and (args.world is None or args.node is None):
         parser.error("workers require --world and --node")
     if args.stop_worker:

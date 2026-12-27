@@ -68,6 +68,7 @@ def test_reserved_pair_restores_exact_source_and_reruns_the_same_artifact(
         GIT_CONFIG_NOSYSTEM="1",
         GIT_CONFIG_GLOBAL=os.devnull,
         RUNNER_TEMP=str(temporary),
+        TRAINING_PROFILE="exact",
         GITHUB_RUN_ID="123",
         GITHUB_RUN_ATTEMPT="1",
         GITHUB_OUTPUT=str(temporary / "output"),
@@ -133,6 +134,37 @@ def test_reserved_pair_restores_exact_source_and_reruns_the_same_artifact(
     assert (
         run(["bash", "-eo", "pipefail", "-c", restore], target, False).returncode != 0
     )
+    # A fresh consumer must recover both trees from the paired artifact alone.
+    env.update(TRAINING_PROFILE="exact-paired", PAIRED_CONTROL=sha)
+    env["RUNNER_TEMP"] = str(tmp_path / "paired-artifact")
+    Path(env["RUNNER_TEMP"]).mkdir()
+    run(["bash", "-eo", "pipefail", "-c", pack], source)
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    run(["bash", "-eo", "pipefail", "-c", restore], fresh)
+    paired = fresh / "capacity-series-source"
+    for revision, expected in [
+        (sha, "frozen circuit"),
+        (env["GITHUB_SHA"], "next circuit"),
+    ]:
+        assert (
+            run(["git", "show", revision + ":workload.txt"], paired).stdout.strip()
+            == expected
+        )
+        assert (
+            "workload.txt"
+            in run(
+                ["git", "rev-list", "--objects", "--no-walk", revision], paired
+            ).stdout
+        )
+
+    for invalid in ("HEAD~1", env["GITHUB_SHA"], "f" * 40):
+        env["RUNNER_TEMP"] = str(tmp_path / ("reject-" + invalid))
+        Path(env["RUNNER_TEMP"]).mkdir()
+        env["PAIRED_CONTROL"] = invalid
+        assert (
+            run(["bash", "-eo", "pipefail", "-c", pack], source, False).returncode != 0
+        )
     if inherited_index:
         assert runner_index.read_bytes() == index_bytes
 
@@ -247,3 +279,52 @@ def test_staged_benchmark_import_does_not_require_an_editable_install(tmp_path):
         Path(completed.stdout.strip()).resolve()
         == root / "benchmarks/src/flagquantum_benchmarks/contract.py"
     )
+
+
+def test_paired_campaign_counterbalances_each_world_and_isolates_output() -> None:
+    ordinary = list(series._campaign_points(False))
+    paired = list(series._campaign_points(True))
+    assert paired[0] == ordinary[0] == (16, True, "")
+    worlds = (1, 2, 4, 8, 16)
+    assert ordinary[1:] == [(world, False, "") for world in worlds]
+    assert paired[1:] == [
+        (world, False, case)
+        for world in worlds
+        for case in ("control-1", "candidate-1", "candidate-2", "control-2")
+    ]
+
+
+def test_paired_identity_binds_rank_order_and_recovery(tmp_path: Path) -> None:
+    path = tmp_path / "world-2.json"
+    source = {"code_version": "a" * 40, "dirty": False}
+    ranks = [{"device_uuid": "first"}, {"device_uuid": "second"}]
+    point = dict(
+        source=source,
+        status="completed",
+        recovery_passed=True,
+        world_size=2,
+        ranks=ranks,
+        torch="torch",
+        cuda_runtime="cuda",
+        protocol_canonical_sha256="workload",
+    )
+
+    def read() -> tuple[str, ...]:
+        path.write_text(json.dumps(point))
+        return series._paired_identity(path, "a" * 40, 2)
+
+    identity = read()
+    ranks.reverse()
+    assert read() != identity
+    for bad in (
+        {"recovery_passed": False},
+        {"world_size": 1},
+        {"source": dict(source, dirty=True)},
+        {"source": dict(source, code_version="b" * 40)},
+        {"ranks": [ranks[0]] * 2},
+    ):
+        original = point.copy()
+        point.update(bad)
+        with pytest.raises(ValueError, match="invalid paired"):
+            read()
+        point = original
