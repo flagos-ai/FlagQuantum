@@ -176,6 +176,24 @@ def execute_explicit_tn_reverse_dag(
     """Propagate cotangents using explicit conjugate pair-contraction rules."""
 
     reverse.validate(forward)
+    return _execute_validated_reverse(
+        forward,
+        reverse,
+        tape,
+        output_cotangent=output_cotangent,
+        retain_cotangent_tape=retain_cotangent_tape,
+    )
+
+
+def _execute_validated_reverse(
+    forward: DistributedTNContractionDAG,
+    reverse: DistributedTNReverseDAG,
+    tape: Mapping[str, torch.Tensor],
+    *,
+    output_cotangent: torch.Tensor | None = None,
+    retain_cotangent_tape: bool = False,
+) -> DistributedTNReverseResult:
+    """Reuse the planner's structural checks while validating the new tape."""
     missing = tuple(
         value_id for value_id in reverse.checkpoint_value_ids if value_id not in tape
     )
