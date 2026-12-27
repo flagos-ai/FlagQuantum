@@ -31,6 +31,28 @@ def measure_default_training(device: torch.device) -> dict[str, Any]:
     """Time synchronized one-step calls, including default planning and SGD."""
     if dist.get_world_size() != 2:
         raise ValueError("the default training check requires two ranks")
+    paired = _trajectory(device, None)
+    # Keep the two-rank measurement first so its cold sample includes setup.
+    # Rank 1 waits outside the singleton run and performs no contractions.
+    group = dist.new_group(ranks=[0])
+    if dist.get_rank() == 0:
+        try:
+            single = _trajectory(device, group)
+        finally:
+            dist.destroy_process_group(group)
+        if single["slice_labels"] != paired["slice_labels"] or single[
+            "tasks_by_rank"
+        ] != {0: sum(paired["tasks_by_rank"].values())}:
+            raise RuntimeError("single and paired training partitions differ")
+        paired["single_rank"] = single
+        speedup = single["median_step_ms"] / paired["median_step_ms"]
+        paired["two_rank_speedup"] = speedup
+        paired["two_rank_efficiency"] = speedup / 2
+    dist.barrier()
+    return paired
+
+
+def _trajectory(device: torch.device, group: Any) -> dict[str, Any]:
     circuit, parameters = _speed_circuit(10, 5, device=device, dtype=torch.complex128)
     reference = torch.stack(parameters).detach().cpu()
     timings = []
@@ -40,13 +62,13 @@ def measure_default_training(device: torch.device) -> dict[str, Any]:
     for _ in range(7):
         expected, gradient = _reference(reference)
         before = torch.stack(parameters).detach().cpu()
-        dist.barrier()
+        dist.barrier(group=group)
         if device.type == "cuda":
             torch.cuda.synchronize(device)
             torch.cuda.reset_peak_memory_stats(device)
         start = time.perf_counter()
         result = train_distributed_tensor_network(
-            circuit, parameters, steps=1, observable={0: "z"}
+            circuit, parameters, steps=1, observable={0: "z"}, process_group=group
         )
         if device.type == "cuda":
             torch.cuda.synchronize(device)
@@ -54,7 +76,7 @@ def measure_default_training(device: torch.device) -> dict[str, Any]:
         if device.type == "cuda":
             peak = max(peak, torch.cuda.max_memory_allocated(device))
         duration = torch.tensor(elapsed * 1000, device=device, dtype=torch.float64)
-        dist.all_reduce(duration, op=dist.ReduceOp.MAX)
+        dist.all_reduce(duration, op=dist.ReduceOp.MAX, group=group)
         timings.append(duration.item())
         replays.append(result.step_records[0]["reverse"]["local_cuda_graph_replays"])
         if (
@@ -89,7 +111,11 @@ def measure_default_training(device: torch.device) -> dict[str, Any]:
         local_memory_bytes_by_rank=result.local_memory_bytes_by_rank,
         local_peak_cuda_allocated_bytes=peak if device.type == "cuda" else None,
         reverse_payload_bytes_per_rank_last_step=result.communication_bytes,
-        distribution_semantics=summary["distribution_semantics"],
+        distribution_semantics=(
+            summary["distribution_semantics"]
+            if result.world_size > 1
+            else "single_rank"
+        ),
         scalability_claim_allowed=summary["scalability_claim_allowed"],
         scalability_blockers=result.scalability_blockers,
         warmup_updates=2,

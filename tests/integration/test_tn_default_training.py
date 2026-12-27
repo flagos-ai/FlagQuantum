@@ -30,6 +30,18 @@ def _worker(rank: int, url: str) -> None:
         assert len(row["slowest_rank_ms"]) == 7
         assert row["median_step_ms"] > 0
         assert max(row["max_abs_error"].values()) < 1e-9
+        if rank == 0:
+            single = row["single_rank"]
+            assert single["world_size"] == 1
+            assert single["distribution_semantics"] == "single_rank"
+            assert single["tasks_by_rank"] == {0: 4}
+            assert single["slice_labels"] == row["slice_labels"]
+            assert max(single["max_abs_error"].values()) < 1e-9
+            ratio = single["median_step_ms"] / row["median_step_ms"]
+            assert row["two_rank_speedup"] == ratio
+            assert row["two_rank_efficiency"] == ratio / 2
+        else:
+            assert "single_rank" not in row
     finally:
         dist.destroy_process_group()
 
