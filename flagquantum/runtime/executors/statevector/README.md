@@ -790,6 +790,28 @@ torchrun --standalone --nproc-per-node=2 benchmarks/statevector_strong_scaling.p
   --warmup 3 --repetitions 10 --json-output chain-2.json
 ```
 
+### Direct initialization after a layout change
+
+On two hosts with four GPUs each, the default complex64 forward path
+can avoid a simultaneous exchange of all three rank qubits. This applies
+when an initial sequence of up to 256 literal RX, RY, RZ and CX gates
+acts on only the first 3 to 12 qubits from the zero state. The sole
+planned layout change must exchange the first three local qubits with
+the three rank qubits, in any order. The rest of the circuit runs with
+the planned mapping.
+
+Each process evolves the small prefix using its prepared gate matrices.
+It writes only its own sector into the zeroed shard. The remaining
+local qubits stay at zero until the suffix acts on them. Replay retains
+at most 4096 complex amplitudes for this initialization. Unsupported
+prefixes and requests for all intermediate checkpoints retain the normal
+exchange path. No extra option or artifact is needed.
+
+Zero state exchange bytes in the result describe avoided communication.
+The strong-scaling benchmark still reports missing inter-node communication
+evidence for this case. Use the raw timings for a matched circuit comparison
+and a communicating workload to measure transport.
+
 ### Prepared exchanges and overlap
 
 A warmed two-rank plan stores the physical address bit, pack geometry,
