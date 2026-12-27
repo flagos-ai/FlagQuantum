@@ -701,3 +701,16 @@ def test_training_materializes_once_per_step_and_refreshes_after_restore(
     )
     assert tail.losses == pytest.approx(full.losses[1:])
     torch.testing.assert_close(restored, parameters)
+
+
+def test_checkpoint_digest_uses_only_logical_parameter_bytes() -> None:
+    import hashlib
+    import struct
+
+    from flagquantum.runtime.executors.tensor_network.training import _tensor_digest
+
+    values = torch.tensor([9.0, 1.5, -2.0, 8.0], dtype=torch.float64)
+    expected = hashlib.sha256(
+        b"(2,)torch.float64" + struct.pack("=dd", 1.5, -2.0)
+    ).hexdigest()
+    assert _tensor_digest([values[1:3]]) == expected

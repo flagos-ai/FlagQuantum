@@ -190,7 +190,10 @@ def _tensor_digest(parameters: Sequence[torch.Tensor]) -> str:
         value = parameter.detach().to("cpu").contiguous()
         digest.update(str(tuple(value.shape)).encode())
         digest.update(str(value.dtype).encode())
-        digest.update(value.numpy().tobytes())
+        # Stream only the logical tensor bytes, including for storage views.
+        raw = value.reshape(-1).view(torch.uint8)
+        for chunk in raw.split(65536):
+            digest.update(bytes(chunk.tolist()))
     return digest.hexdigest()
 
 
