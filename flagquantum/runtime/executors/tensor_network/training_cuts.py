@@ -1,10 +1,12 @@
 """Select internal bonds by the work they remove from a training contraction."""
 
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from math import prod
+from types import MappingProxyType
 
 import torch
 
@@ -16,16 +18,59 @@ from flagquantum.simulation.tensor_network.models import (
     DEFAULT_WRITE_WEIGHT,
     PairContractionStep,
     TensorNetworkExpectationPlan,
+    TensorNetworkNode,
     TensorNetworkSlicingPlan,
 )
 from flagquantum.simulation.tensor_network.path_search import (
     _contract_nodes_quality_multistart,
     _DryRunTensor,
+    _label_dims,
     _path_score,
     _SearchNode,
 )
 
 from .training_subtrees import refine_subtrees
+
+
+@dataclass(frozen=True)
+class _TrainingLayout:
+    inputs: tuple[tuple[tuple[int, ...], torch.Size], ...]
+    dims: Mapping[int, int]
+    internal: tuple[int, ...]
+    batch_label: int
+
+
+_last_layout: ContextVar[_TrainingLayout | None] = ContextVar(
+    "tn_training_layout", default=None
+)
+
+
+def _training_layout(nodes: Sequence[TensorNetworkNode]) -> _TrainingLayout:
+    """Share the validated label census between cut selection and reverse.
+
+    Only labels and extents determine this metadata. Output labels are
+    excluded by the caller, and no tensors or autograd history are cached.
+    """
+    inputs = tuple((tuple(node.labels), node.tensor.shape) for node in nodes)
+    cached = _last_layout.get()
+    if cached is not None and cached.inputs == inputs:
+        return cached
+    dims = _label_dims(nodes)
+    counts: Counter[int] = Counter()
+    fixed: set[int] = set()
+    for labels, shape in inputs:
+        counts.update(labels)
+        if sum(dim > 1 for dim in shape) < 2:
+            fixed.update(labels)
+    layout = _TrainingLayout(
+        inputs,
+        MappingProxyType(dims),
+        tuple(k for k, count in counts.items() if count >= 2 and k not in fixed),
+        max(dims, default=-1) + 1,
+    )
+    if len(nodes) <= 2048:
+        _last_layout.set(layout)
+    return layout
 
 
 def _rotate_binary_path(

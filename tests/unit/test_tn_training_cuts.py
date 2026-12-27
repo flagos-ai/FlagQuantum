@@ -239,3 +239,53 @@ def test_rank_local_pullback_preserves_deterministic_order(
     )
     assert grad.call_count == len(tasks)
     assert result.nonfinite_parameter_gradient_count == 0
+
+
+def test_layout_reuse_checks_labels_extents_and_outputs() -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+        _training_layout,
+    )
+    from flagquantum.simulation.tensor_network.models import TensorNetworkNode
+
+    circuit, _ = _ring()
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    nodes = tuple(
+        TensorNetworkNode(torch.ones(3, 2), (7, 9), key) for key in ("a", "b")
+    )
+    first = _training_layout(nodes)
+    fresh = tuple(replace(node, tensor=torch.randn_like(node.tensor)) for node in nodes)
+    assert _training_layout(fresh) is first
+    with_output = replace(plan, nodes=fresh, output_labels=(7,))
+    assert training._default_sliced_labels(
+        with_output, slice_count=1, world_size=2
+    ) == (9,)
+    assert training._default_sliced_labels(
+        replace(with_output, output_labels=(9,)), slice_count=1, world_size=3
+    ) == (7,)
+    renamed = tuple(replace(node, labels=(7, 11)) for node in fresh)
+    assert _training_layout(renamed).internal == (7, 11)
+    resized = replace(renamed[0], tensor=torch.ones(4, 2))
+    with pytest.raises(ValueError, match="Inconsistent dimension"):
+        _training_layout((resized, renamed[1]))
+    assert _training_layout((resized, resized)).dims[7] == 4
+
+
+def test_task_payload_is_independent_and_keeps_recursive_identity() -> None:
+    from dataclasses import asdict
+
+    from flagquantum.runtime.executors.tensor_network.sliced_tasks import (
+        plan_distributed_tn_slice_tasks,
+    )
+
+    circuit, _ = _ring()
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    tasks = plan_distributed_tn_slice_tasks(
+        plan.slicing_plan(sliced_labels=(11, 12)), world_size=2, local_world_size=2
+    )
+    summary = tasks.summary()
+    records = summary["tasks"]
+    assert isinstance(records, tuple)
+    assert records == tuple(asdict(t) for t in tasks.tasks)
+    records[0].clear()
+    tasks.validate()
+    assert tasks.summary()["tasks"] == tuple(asdict(t) for t in tasks.tasks)

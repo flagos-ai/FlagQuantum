@@ -17,7 +17,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,7 +36,6 @@ from flagquantum.simulation.tensor_network.models import TensorNetworkExpectatio
 from flagquantum.simulation.tensor_network.observables import (
     build_tensor_network_expectation,
 )
-from flagquantum.simulation.tensor_network.path_search import _label_dims
 
 from .distributed_optimizer import (
     execute_rank_owned_tn_sgd_step,
@@ -47,7 +45,11 @@ from .distributed_optimizer import (
 from .distributed_sliced_reverse import execute_distributed_sliced_tn_explicit_reverse
 from .sliced_tasks import plan_distributed_tn_slice_tasks
 from .state import _claim_evidence_type, _communication_tiers
-from .training_cuts import automatic_training_cuts, training_batch_width
+from .training_cuts import (
+    _training_layout,
+    automatic_training_cuts,
+    training_batch_width,
+)
 
 TN_TRAINING_CHECKPOINT_SCHEMA = "flagquantum.tn_training_checkpoint.v1"
 
@@ -335,17 +337,9 @@ def _default_sliced_labels(
 
     if slice_count < 1:
         raise ValueError("slice_count must be positive")
-    counts = Counter(label for node in expectation.nodes for label in node.labels)
-    copy_labels: set[int] = set()
-    for node in expectation.nodes:
-        if sum(dim > 1 for dim in node.tensor.shape) < 2:
-            copy_labels.update(node.labels)
+    layout = _training_layout(expectation.nodes)
     candidates = [
-        label
-        for label, count in counts.items()
-        if count >= 2
-        and label not in expectation.output_labels
-        and label not in copy_labels
+        label for label in layout.internal if label not in expectation.output_labels
     ]
     if len(candidates) < slice_count:
         raise ValueError(
@@ -353,7 +347,7 @@ def _default_sliced_labels(
         )
     # Keep the existing cut order and stop as soon as every rank has work.
     # The actual extents determine task count, even for nonbinary labels.
-    dims = _label_dims(expectation.nodes)
+    dims = layout.dims
     tasks = 1
     for count, label in enumerate(candidates, start=1):
         tasks *= dims[label]

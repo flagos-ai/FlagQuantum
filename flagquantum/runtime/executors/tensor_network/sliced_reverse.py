@@ -47,6 +47,7 @@ from .reverse_dag import (
     plan_explicit_tn_reverse_dag,
 )
 from .slice_replay import _replay_local_slices, _replay_slice
+from .training_cuts import _training_layout
 
 
 @dataclass(frozen=True)
@@ -438,7 +439,12 @@ def execute_sliced_tn_explicit_reverse(
         source_nodes, source_outputs = _canonicalize_unit_extent_nodes(
             source_nodes, source_outputs
         )
-    dims = _label_dims(source_nodes)
+    layout = (
+        _training_layout(source_nodes)
+        if slicing.contraction_path_source == "native_training"
+        else None
+    )
+    dims = layout.dims if layout is not None else _label_dims(source_nodes)
     expected_shape = tuple(dims[label] for label in slicing.sliced_labels)
     if expected_shape != slicing.slice_shape:
         raise ValueError("slicing plan shape does not match the tensor network")
@@ -475,7 +481,9 @@ def execute_sliced_tn_explicit_reverse(
         assignment_records[index : index + batch_size]
         for index in range(0, len(assignment_records), batch_size)
     )
-    batch_label = max(dims, default=-1) + 1
+    batch_label = (
+        layout.batch_label if layout is not None else max(dims, default=-1) + 1
+    )
 
     def sliced_batch(
         records: Sequence[Sequence[tuple[int, int]]],
