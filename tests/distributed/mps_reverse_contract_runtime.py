@@ -9,7 +9,10 @@ import torch.distributed as dist
 
 from flagquantum.circuit import Circuit
 from flagquantum.runtime.executors.mps import reverse_tape
-from flagquantum.runtime.executors.mps.records import ReverseCheckpointBudget
+from flagquantum.runtime.executors.mps.records import (
+    ReverseCheckpointBudget,
+    _StaticTapeCache,
+)
 from flagquantum.runtime.executors.mps.reverse import (
     MPSReverseCheckpointPolicy,
     MPSReverseContractError,
@@ -109,6 +112,43 @@ def main() -> None:
             assert len(result.tape.records) == 11
             result.backward()
             assert theta.grad is not None and torch.isfinite(theta.grad)
+
+            # Multiple runs with different owners and changing bond dimensions.
+            # A full sweep must still reserve separately after the preflight.
+            layer.ry(0, theta)
+            layer.rxx(3, 4, theta)
+            layer.ry(4, theta)
+            layer.rzz(4, 5, theta)
+            cache = _StaticTapeCache()
+            eager = execute_torch_distributed_mps_reverse(
+                layer, dtype=torch.complex64, canonicalization_policy="full"
+            )
+            checks.clear()
+            with patch.object(ReverseCheckpointBudget, "_collective_max", track):
+                planned = execute_torch_distributed_mps_reverse(
+                    layer,
+                    dtype=torch.complex64,
+                    canonicalization_policy="full",
+                    _tape_cache=cache,
+                )
+            assert len(checks) == 2 and checks[0] == 0
+            assert planned.tape == eager.tape
+            torch.testing.assert_close(planned.value, eager.value)
+            # A rank-local overflow forces every rank back to ordered checks.
+            asymmetric = Circuit(8)
+            asymmetric.ry(0, theta)
+            asymmetric.ry(1, theta)
+            try:
+                execute_torch_distributed_mps_reverse(
+                    asymmetric,
+                    dtype=torch.complex64,
+                    _tape_cache=cache,
+                    checkpoint_policy=MPSReverseCheckpointPolicy(max_saved_bytes=16),
+                )
+            except MPSReverseContractError as error:
+                assert "require 32 bytes, limit is 16" in str(error)
+            else:
+                raise AssertionError("preflight failed to preserve the first overflow")
         elif args.mode == "sequence":
             reference = torch.zeros(1, 1, 2, 1, dtype=torch.complex64)
             if rank == 0:
