@@ -142,6 +142,9 @@ def build_mps_reverse_backward(
     compile_site_kernels: bool,
     reverse_delay_seconds: float,
     gradient_owner_ranks: Sequence[int] | None,
+    adjacent_cuts: (
+        Mapping[int, tuple[MPSReverseTapeRecord, MPSReverseTapeRecord]] | None
+    ) = None,
 ) -> Callable[[TorchDistributedMPSGradientResult], None]:
     """Create the single-use reverse replay closure for a recorded MPS tape."""
 
@@ -204,6 +207,14 @@ def build_mps_reverse_backward(
         if reverse_delay_seconds > 0:
             time.sleep(float(reverse_delay_seconds) * rank)
         derivatives: tuple[torch.Tensor | None, ...] | None
+        # Exchange both incoming adjoints before either boundary can
+        # block on its return. Only the compute owner uses a remote buffer.
+        # A rank with two cuts sends one site and receives one in each
+        # phase. All other boundaries use the same code with one record.
+        pending: tuple[MPSReverseTapeRecord, ...] = ()
+        remote: torch.Tensor | None = None
+        outgoing: torch.Tensor | None = None
+        finish_at = -1
         for segment in reverse_segments:
             if len(segment) > 1:
                 owner = segment[0].compute_owner
@@ -306,27 +317,39 @@ def build_mps_reverse_backward(
             record = segment[0]
             left_wire = min(record.wires)
             peer = record.communication_peer
-            sequence = 3_000_000 + record.reverse_sequence * 2
-            if peer is not None and rank == peer:
-                send_static_reverse_tensor(
-                    adjoints[left_wire + 1],
-                    destination=record.compute_owner,
-                    sequence=sequence,
-                    shape=record.output_shapes[1],
-                )
+            if (
+                not pending
+                and peer is not None
+                and rank in (peer, record.compute_owner)
+            ):
+                pending = (record,)
+                if adjacent_cuts:
+                    pending = adjacent_cuts.get(record.forward_sequence) or pending
+                finish_at = min(cut.forward_sequence for cut in pending)
+                for cut in pending:
+                    tag = 3_000_000 + cut.reverse_sequence * 2
+                    if rank == cut.compute_owner:
+                        assert cut.communication_peer is not None
+                        remote = receive_static_reverse_tensor(
+                            next(iter(local_tensors.values())),
+                            source=cut.communication_peer,
+                            sequence=tag,
+                            shape=cut.output_shapes[1],
+                        )
+                    else:
+                        send_static_reverse_tensor(
+                            adjoints[max(cut.wires)],
+                            destination=cut.compute_owner,
+                            sequence=tag,
+                            shape=cut.output_shapes[1],
+                        )
             if rank == record.compute_owner:
                 output_adjoints = [adjoints[left_wire]]
-                if len(record.wires) == 2:
-                    output_adjoints.append(
-                        adjoints[left_wire + 1]
-                        if peer is None
-                        else receive_static_reverse_tensor(
-                            next(iter(local_tensors.values())),
-                            source=peer,
-                            sequence=sequence,
-                            shape=record.output_shapes[1],
-                        )
-                    )
+                if peer is not None:
+                    assert remote is not None
+                    output_adjoints.append(remote)
+                elif len(record.wires) == 2:
+                    output_adjoints.append(adjoints[left_wire + 1])
                 payload = payloads[record.forward_sequence]
                 inputs = tuple(
                     value.detach().requires_grad_(True) for value in payload.inputs
@@ -405,12 +428,7 @@ def build_mps_reverse_backward(
                     if peer is None:
                         adjoints[left_wire + 1] = right_adjoint
                     else:
-                        send_static_reverse_tensor(
-                            right_adjoint,
-                            destination=peer,
-                            sequence=sequence + 1,
-                            shape=record.input_shapes[1],
-                        )
+                        outgoing = right_adjoint
                 for parameter_index, derivative in zip(
                     record.parameter_indices, derivatives[len(inputs) :], strict=True
                 ):
@@ -419,13 +437,28 @@ def build_mps_reverse_backward(
                             parameter_index,
                             finite(derivative, operation=record.operation_id),
                         )
-            if peer is not None and rank == peer:
-                adjoints[left_wire + 1] = receive_static_reverse_tensor(
-                    adjoints[left_wire + 1],
-                    source=record.compute_owner,
-                    sequence=sequence + 1,
-                    shape=record.input_shapes[1],
-                )
+            if record.forward_sequence == finish_at:
+                for cut in pending:
+                    tag = 3_000_000 + cut.reverse_sequence * 2 + 1
+                    if rank == cut.compute_owner:
+                        assert (
+                            cut.communication_peer is not None and outgoing is not None
+                        )
+                        send_static_reverse_tensor(
+                            outgoing,
+                            destination=cut.communication_peer,
+                            sequence=tag,
+                            shape=cut.input_shapes[1],
+                        )
+                    else:
+                        adjoints[max(cut.wires)] = receive_static_reverse_tensor(
+                            adjoints[max(cut.wires)],
+                            source=cut.compute_owner,
+                            sequence=tag,
+                            shape=cut.input_shapes[1],
+                        )
+                pending = ()
+                remote = outgoing = None
             result._last_completed_record = record.reverse_sequence
         for bucket_dtype, owner, pieces in gradient_buckets:
             scalar = all(parameters[index].ndim == 0 for index, _, _ in pieces)

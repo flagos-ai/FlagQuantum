@@ -457,6 +457,7 @@ class ReverseTapeBuilder:
         self.precomputed_rxx = precomputed_rxx
         self.precomputed_factorizations = precomputed_factorizations
         self._layer_stop = 0
+        self.adjacent_cuts: list[tuple[int, int]] = []
         self._layer_returns: list[tuple[int, int, int, tuple[int, ...]]] | None = None
         self._boundary_outputs: dict[int, torch.Tensor] = {}
         self._pending_splits: dict[int, _ReverseRecordMetadata] = {}
@@ -503,7 +504,12 @@ class ReverseTapeBuilder:
         ):
             # Each rank participates in at most two cuts. Even left owners
             # return first, then odd ones, independently of the gate order.
-            for entry in sorted(self._layer_returns, key=lambda item: item[0] % 2):
+            ordered = sorted(self._layer_returns, key=lambda item: item[0] % 2)
+            if len(ordered) == 2:
+                # Each instruction appends one tape record. Save the same
+                # even/odd exchange order for the two disjoint adjoints.
+                self.adjacent_cuts.append((ordered[0][1], ordered[1][1]))
+            for entry in ordered:
                 self._return_site(*entry)
             self._layer_returns = None
 
