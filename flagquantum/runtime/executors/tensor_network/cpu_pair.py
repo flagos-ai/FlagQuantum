@@ -1,4 +1,4 @@
-"""Lower regular CPU training pairs to batched matrix products."""
+"""Lower regular training pairs to batched matrix products."""
 
 from functools import lru_cache
 from math import prod
@@ -75,6 +75,41 @@ def cpu_pair(
 
 def _inverse(axes: tuple[int, ...] | None) -> tuple[int, ...] | None:
     return None if axes is None else tuple(axes.index(i) for i in range(len(axes)))
+
+
+def matrix_pair_with_tape(
+    equation: str, left: torch.Tensor, right: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Retain the matrix layouts needed by both adjoint products.
+
+    Restore logical axes as views of the actual bmm operands. Replacing the
+    tape entries releases the original storage when a reshape made a copy.
+    """
+    layout = _layout(equation, left.shape, right.shape)
+    if layout is None or layout.lhs[2] == 1:
+        return (
+            complex_einsum_pair(equation, left, right, compile_cuda=False),
+            left,
+            right,
+        )
+
+    def operand(
+        tensor: torch.Tensor,
+        axes: tuple[int, ...] | None,
+        shape: tuple[int, int, int],
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        ordered = tensor if axes is None else tensor.permute(axes)
+        matrix = ordered.reshape(shape)
+        saved = matrix.view(ordered.shape)
+        undo = _inverse(axes)
+        return matrix, saved if undo is None else saved.permute(undo)
+
+    a, saved_left = operand(left, layout.left, layout.lhs)
+    b, saved_right = operand(right, layout.right, layout.rhs)
+    result = torch.bmm(a, b).view(layout.output)
+    if layout.order is not None:
+        result = result.permute(layout.order)
+    return result, saved_left, saved_right
 
 
 class _Pullback(NamedTuple):

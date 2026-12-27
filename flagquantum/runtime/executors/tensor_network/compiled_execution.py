@@ -15,7 +15,7 @@ from ....simulation.tensor_network.stages import (
     einsum_pair_pullback_by_equations,
     pair_equation,
 )
-from .cpu_pair import cpu_pair, cpu_pullback
+from .cpu_pair import cpu_pair, cpu_pullback, matrix_pair_with_tape
 from .distributed_dag import DistributedTNContractionDAG
 from .finite_checks import _count_nonfinite_tensors
 from .reverse_dag import (
@@ -157,6 +157,7 @@ def _execute_validated_forward(
     cpu_bmm: bool = False,
     slice_axis: bool = False,
     shared_inputs: frozenset[str] = frozenset(),
+    matrix_tape: bool = False,
 ) -> dict[str, torch.Tensor]:
     """Run a planner-validated DAG, checking the new inputs on every call."""
     schedule = schedule or _compile_validated_forward(dag)
@@ -186,8 +187,15 @@ def _execute_validated_forward(
             if len(bucket_operations) == 1:
                 operation = bucket_operations[0]
                 left_id, right_id = operation.input_value_ids
+                equation = bucket.batched_equation if batched else bucket.equation
+                if matrix_tape and not reuse:
+                    result, tape[left_id], tape[right_id] = matrix_pair_with_tape(
+                        equation, tape[left_id], tape[right_id]
+                    )
+                    tape[operation.output_value_id] = result
+                    continue
                 values[operation.output_value_id] = contract(
-                    bucket.batched_equation if batched else bucket.equation,
+                    equation,
                     values[left_id],
                     values[right_id],
                     compile_cuda=False,

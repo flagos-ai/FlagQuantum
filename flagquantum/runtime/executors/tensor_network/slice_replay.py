@@ -76,9 +76,14 @@ class _Snapshot:
         # operation buckets stack on a separate axis before the slice axis.
         batched = packed.ndim == 2
         prefix = packed.shape[:-1]
+        matrix_tape = self.schedule is not None and packed.dtype in (
+            torch.float64,
+            torch.complex128,
+        )
         tape = _execute_validated_forward(
             dag,
             self.inputs(packed),
+            matrix_tape=matrix_tape,
             slice_axis=batched,
             shared_inputs=self.shared_inputs,
         )
@@ -89,7 +94,12 @@ class _Snapshot:
             )
         else:
             gradients, executed, accumulated = _propagate_compiled_cotangents(
-                dag, reverse, tape, schedule=self.schedule, slice_axis=batched
+                dag,
+                reverse,
+                tape,
+                schedule=self.schedule,
+                slice_axis=batched,
+                cpu_bmm=matrix_tape,
             )
         if (
             accumulated

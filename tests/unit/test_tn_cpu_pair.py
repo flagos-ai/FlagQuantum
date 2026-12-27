@@ -71,3 +71,24 @@ def test_unrelated_equations_retain_separate_layouts() -> None:
     a, b, seed = torch.randn(3, 3, 3, dtype=torch.complex128).unbind()
     actual = cpu_pullback("ij,jk->ik", "ij,jk->ik", seed, a, b)
     torch.testing.assert_close(actual, (seed @ b.conj(), a.conj() @ seed))
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
+def test_saved_pair_layout_is_reusable_for_both_adjoints(dtype: torch.dtype) -> None:
+    from flagquantum.runtime.executors.tensor_network.cpu_pair import (
+        matrix_pair_with_tape,
+    )
+
+    a = torch.randn(2, 3, 4, 5, dtype=dtype).conj().requires_grad_()
+    b = torch.randn(5, 6, 3, 2, dtype=dtype).requires_grad_()
+    equation = "bikj,jlib->lbk"
+    expected = torch.einsum(equation, a, b)
+    actual, left, right = matrix_pair_with_tape(equation, a, b)
+    torch.testing.assert_close((actual, left, right), (expected, a, b))
+    # Both contracted axes can now be merged without another copy.
+    left.permute(0, 2, 1, 3).view(2, 4, 15)
+    right.permute(3, 2, 0, 1).view(2, 15, 6)
+    seed = torch.randn_like(expected)
+    grads = torch.autograd.grad(expected, (a, b), grad_outputs=seed)
+    observed = cpu_pullback("lbk,jlib->bikj", "bikj,lbk->jlib", seed, left, right)
+    torch.testing.assert_close(observed, grads)
