@@ -36,6 +36,7 @@ from .distributed_dag import (
     DistributedTNContractionDAG,
     plan_distributed_tn_contraction_dag,
 )
+from .finite_checks import _count_nonfinite_tensors
 from .joint_planning import (
     _predict_rematerialization_peak,
     _predict_reverse_cotangent_peak,
@@ -581,10 +582,8 @@ def execute_sliced_tn_explicit_reverse(
             if deferred_nodes and parameters
             else (None,) * len(parameters)
         )
-    nonfinite_parameters = sum(
-        int(not bool(torch.isfinite(gradient).all()))
-        for gradient in gradient_totals
-        if gradient is not None
+    nonfinite_parameters = _count_nonfinite_tensors(
+        gradient for gradient in gradient_totals if gradient is not None
     )
     return SlicedTNExplicitReverseResult(
         value=value_total,

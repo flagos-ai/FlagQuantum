@@ -15,6 +15,7 @@ from ....simulation.tensor_network.stages import (
     einsum_pair_pullback,
 )
 from .distributed_dag import DistributedTNContractionDAG
+from .finite_checks import _count_nonfinite_tensors
 
 TN_REVERSE_DAG_VERSION = "flagquantum.distributed_tn_reverse_dag.v1"
 
@@ -237,10 +238,7 @@ def _execute_validated_reverse(
         for value_id in input_ids
         if value_id in cotangents
     }
-    nonfinite = sum(
-        int(not bool(torch.isfinite(value).all()))
-        for value in input_cotangents.values()
-    )
+    nonfinite = _count_nonfinite_tensors(input_cotangents.values())
     if retained_cotangents is not None:
         retained_cotangents.update(input_cotangents)
     return DistributedTNReverseResult(
