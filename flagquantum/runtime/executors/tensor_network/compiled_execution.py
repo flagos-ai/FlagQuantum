@@ -16,6 +16,7 @@ from ....simulation.tensor_network.stages import (
     pair_equation,
 )
 from .distributed_dag import DistributedTNContractionDAG
+from .finite_checks import _count_nonfinite_tensors
 from .reverse_dag import (
     DistributedTNReverseDAG,
     DistributedTNReverseRecord,
@@ -328,10 +329,7 @@ def execute_compiled_tn_reverse_dag(
         reverse_dag_identity=reverse.identity,
         executed_reverse_ids=tuple(executed),
         accumulated_cotangent_count=accumulated,
-        nonfinite_cotangent_count=sum(
-            int(not bool(torch.isfinite(value).all()))
-            for value in input_cotangents.values()
-        ),
+        nonfinite_cotangent_count=_count_nonfinite_tensors(input_cotangents.values()),
     )
 
 
