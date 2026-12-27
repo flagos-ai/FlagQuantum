@@ -497,7 +497,7 @@ class ReverseTapeBuilder:
         self._record_two_site(instruction_index, instruction, qubits)
 
     def _reserve_one_site_run(self, start: int) -> None:
-        """One-site gates preserve all site shapes, even on repeated wires."""
+        """One-site gates preserve all site shapes, even on repeated qubits."""
         counts: list[int] = []
         for index in range(start, len(self.ir.instructions)):
             wires = self.ir.instructions[index].wires
