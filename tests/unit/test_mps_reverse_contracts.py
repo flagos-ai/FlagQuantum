@@ -532,9 +532,16 @@ def test_segment_finiteness_bounds_packs_and_preserves_precision(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("bad", "operation"), [(0, "gate0"), (1, "gate1"), (2, "gate0")]
+    ("count", "bad", "operation"),
+    [
+        (1, 0, "gate0"),
+        (1, 1, "gate0"),
+        (2, 0, "gate0"),
+        (2, 1, "gate1"),
+        (2, 2, "gate0"),
+    ],
 )
-def test_segment_nonfinite_error_keeps_operation(monkeypatch, bad, operation):
+def test_segment_nonfinite_error_keeps_operation(monkeypatch, count, bad, operation):
     from flagquantum.runtime.executors.mps import reverse_replay as replay
 
     site = torch.ones((1, 1, 2, 1), dtype=torch.complex64)
@@ -543,18 +550,24 @@ def test_segment_nonfinite_error_keeps_operation(monkeypatch, bad, operation):
             kind="one_site",
             compute_owner=0,
             forward_sequence=i,
-            reverse_sequence=1 - i,
+            reverse_sequence=count - 1 - i,
+            communication_peer=None,
             operation_id=f"gate{i}",
             wires=(i,),
             parameter_indices=(0,),
         )
-        for i in range(2)
+        for i in range(count)
     ]
-    payloads = {i: SimpleNamespace(inputs=(site,), instruction=None) for i in range(2)}
-    grads = [site.clone(), site.clone(), torch.ones(())]
-    grads[bad].fill_(complex(0, float("nan")) if bad < 2 else float("inf"))
+    payloads = {
+        i: SimpleNamespace(
+            kind="one_site", inputs=(site,), instruction=None, factorization_pair=None
+        )
+        for i in range(count)
+    }
+    grads = [site.clone() for _ in records] + [torch.ones(())]
+    grads[bad].fill_(complex(0, float("nan")) if bad < count else float("inf"))
     monkeypatch.setattr(
-        replay, "apply_mps_one_site_bucket", lambda *args, **kwargs: (site, site)
+        replay, "apply_mps_one_site_bucket", lambda *args, **kwargs: (site,) * count
     )
     monkeypatch.setattr(replay, "mps_vjp", lambda *args: tuple(grads))
     backward = replay.build_mps_reverse_backward(
@@ -578,3 +591,30 @@ def test_segment_nonfinite_error_keeps_operation(monkeypatch, bad, operation):
         MPSReverseContractError, match=f"non-finite MPS reverse VJP at {operation}"
     ):
         backward(SimpleNamespace())
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_single_vjp_checks_components_and_fallbacks(dtype, monkeypatch):
+    from flagquantum.runtime.executors.mps import reverse_replay as replay
+
+    check = replay._single_vjp_is_finite
+    site = torch.ones(2, 3, 4, dtype=dtype).transpose(0, 2)
+    maximum = torch.finfo(site.real.dtype).max
+    site.fill_(complex(maximum, maximum))
+    angle = site.real.new_ones(())
+    other = torch.zeros(3, 2, dtype=dtype)
+    values = [site, None, other, angle]
+    assert check(values)
+    assert check([None, None])
+    assert check([None, angle])
+    assert check([site.conj(), angle])
+    assert check([site, torch.tensor(1e300, dtype=torch.float64)])
+    for limit in (1 << 18, 8):
+        monkeypatch.setattr(replay, "_FINITE_PACK_BYTES", limit)
+        assert check(values)
+        other.imag[0, 1] = float("nan")
+        assert not check(values)
+        other.zero_()
+        angle.fill_(float("-inf"))
+        assert not check(values)
+        angle.fill_(1.0)
