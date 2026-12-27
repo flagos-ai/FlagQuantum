@@ -12,7 +12,7 @@ from typing import Any
 from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 
-from ....compiler import schedule_layers
+from ....compiler.lowering.schedule_legalization import schedule_layers
 from .models import (
     DistributedStatevectorPlan,
     StatevectorBufferPlan,

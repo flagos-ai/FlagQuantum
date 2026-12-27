@@ -1,0 +1,257 @@
+"""Pair scoring and connected candidate selection for TN path search."""
+
+from __future__ import annotations
+
+import heapq
+import random
+from bisect import bisect_left
+from collections.abc import Iterable, Mapping, Sequence
+from math import prod
+from typing import Protocol, SupportsInt
+
+
+class _Labeled(Protocol):
+    @property
+    def labels(self) -> tuple[int, ...]: ...
+
+
+def _product(values: Iterable[SupportsInt]) -> int:
+    return prod(int(value) for value in values)
+
+
+def _pair_output_labels(
+    left: _Labeled,
+    right: _Labeled,
+    *,
+    label_counts: Mapping[int, int],
+    final_outputs: set[int],
+) -> tuple[int, ...]:
+    labels = tuple(dict.fromkeys(left.labels + right.labels))
+    return tuple(
+        label
+        for label in labels
+        if not (
+            label not in final_outputs
+            and (
+                label_counts.get(label, 0) == 1
+                or (
+                    label in left.labels
+                    and label in right.labels
+                    and label_counts.get(label, 0) == 2
+                )
+            )
+        )
+    )
+
+
+def _estimate_pair(
+    left: _Labeled,
+    right: _Labeled,
+    *,
+    dims: Mapping[int, int],
+    label_counts: Mapping[int, int],
+    final_outputs: set[int],
+) -> tuple[int, int, tuple[int, ...], tuple[int, ...]]:
+    output_labels = _pair_output_labels(
+        left,
+        right,
+        label_counts=label_counts,
+        final_outputs=final_outputs,
+    )
+    union_labels = tuple(dict.fromkeys(left.labels + right.labels))
+    cost = _product(dims[label] for label in union_labels)
+    intermediate_size = _product(dims[label] for label in output_labels)
+    contracted = tuple(label for label in union_labels if label not in output_labels)
+    return cost, intermediate_size, output_labels, contracted
+
+
+_Priority = tuple[int, int, int, int, int, int]
+
+
+def _pair_priority(
+    objective: str,
+    cost: int,
+    intermediate: int,
+    contracted: int,
+    shared: int,
+    left: int,
+    right: int,
+) -> _Priority:
+    # Indices uniquely identify a pair, so no later tie breaker is needed.
+    if objective in {"memory", "treewidth"}:
+        return intermediate, cost, -contracted, -shared, left, right
+    return -contracted, intermediate, cost, -shared, left, right
+
+
+class _ConnectedPairs:
+    """Keep the quality search frontier in the same order as a full rescan.
+
+    Surviving operands stay in insertion order, so immutable IDs give exactly
+    the same tie breaks as current list indices. For two surviving nodes,
+    a label outside the pair still has an outside owner after a merge:
+    the merged node keeps it while the pair needs it. Thus even hyperedges
+    cannot change the pair's output labels or priority.
+    """
+
+    def __init__(
+        self,
+        nodes: Sequence[_Labeled],
+        dims: Mapping[int, int],
+        counts: Mapping[int, int],
+        outputs: set[int],
+        objective: str,
+    ) -> None:
+        self.dims = dims
+        self.counts = counts
+        self.outputs = outputs
+        self.objective = objective
+        self.ids: list[int] = []
+        self.nodes: dict[int, _Labeled] = {}
+        self.owners: dict[int, set[int]] = {}
+        self.heap: list[_Priority] = []
+        self.next_id = 0
+        for node in nodes:
+            self._append(node)
+        self.heap_limit = 3 * max(len(nodes), len(self.heap))
+
+    def _append(self, node: _Labeled) -> None:
+        right = self.next_id
+        self.next_id += 1
+        self.ids.append(right)
+        self.nodes[right] = node
+        neighbors: set[int] = set()
+        for label in node.labels:
+            if self.dims[label] > 1:
+                owners = self.owners.setdefault(label, set())
+                neighbors.update(owners)
+                owners.add(right)
+        for left in neighbors:
+            other = self.nodes[left]
+            cost, size, _, contracted = _estimate_pair(
+                other,
+                node,
+                dims=self.dims,
+                label_counts=self.counts,
+                final_outputs=self.outputs,
+            )
+            shared = sum(
+                self.dims[k] > 1 for k in set(other.labels).intersection(node.labels)
+            )
+            heapq.heappush(
+                self.heap,
+                _pair_priority(
+                    self.objective, cost, size, len(contracted), shared, left, right
+                ),
+            )
+
+    def update(self, i: int, j: int, node: _Labeled) -> None:
+        right = self.nodes.pop(self.ids[j])
+        left = self.nodes.pop(self.ids[i])
+        for index, old in ((j, right), (i, left)):
+            identifier = self.ids.pop(index)
+            for label in old.labels:
+                if self.dims[label] > 1:
+                    self.owners[label].remove(identifier)
+        # High-degree intermediates can leave many stale entries behind.
+        if len(self.heap) > self.heap_limit:
+            self.heap = [
+                item
+                for item in self.heap
+                if item[-2] in self.nodes and item[-1] in self.nodes
+            ]
+            heapq.heapify(self.heap)
+        self._append(node)
+
+    def choose(
+        self, rng: random.Random | None, pool_size: int
+    ) -> tuple[int, int] | None:
+        pool: list[_Priority] = []
+        limit = pool_size if rng is not None else 1
+        while self.heap and len(pool) < max(1, limit):
+            item = heapq.heappop(self.heap)
+            if item[-2] in self.nodes and item[-1] in self.nodes:
+                pool.append(item)
+        if not pool:
+            return None
+        rank = 0
+        if rng is not None and pool_size > 1:
+            rank = min(len(pool) - 1, int((rng.random() ** 2) * len(pool)))
+        _, _, _, _, left, right = pool.pop(rank)
+        for item in pool:
+            heapq.heappush(self.heap, item)
+        return bisect_left(self.ids, left), bisect_left(self.ids, right)
+
+
+def _choose_greedy_pair(
+    nodes: Sequence[_Labeled],
+    *,
+    dims: Mapping[int, int],
+    label_counts: Mapping[int, int],
+    final_outputs: set[int],
+    objective: str = "balanced",
+    random_state: random.Random | None = None,
+    random_pool_size: int = 1,
+) -> tuple[int, int, int, int, tuple[int, ...]]:
+    candidates: list[
+        tuple[
+            _Priority,
+            tuple[int, int, int, int, tuple[int, ...]],
+        ]
+    ] = []
+    candidate_pairs: Iterable[tuple[int, int]] = (
+        (left_idx, right_idx)
+        for left_idx in range(len(nodes))
+        for right_idx in range(left_idx + 1, len(nodes))
+    )
+    if objective in {"quality", "treewidth"}:
+        label_nodes: dict[int, list[int]] = {}
+        for node_index, node in enumerate(nodes):
+            for label in node.labels:
+                if dims[label] <= 1:
+                    continue
+                label_nodes.setdefault(int(label), []).append(node_index)
+        connected_pairs = {
+            (left_idx, right_idx)
+            for node_indices in label_nodes.values()
+            for position, left_idx in enumerate(node_indices)
+            for right_idx in node_indices[position + 1 :]
+            if left_idx != right_idx
+        }
+        if connected_pairs:
+            candidate_pairs = sorted(
+                (min(left_idx, right_idx), max(left_idx, right_idx))
+                for left_idx, right_idx in connected_pairs
+            )
+    for left_idx, right_idx in candidate_pairs:
+        cost, intermediate, output_labels, contracted = _estimate_pair(
+            nodes[left_idx],
+            nodes[right_idx],
+            dims=dims,
+            label_counts=label_counts,
+            final_outputs=final_outputs,
+        )
+        shared = sum(
+            dims[label] > 1
+            for label in set(nodes[left_idx].labels) & set(nodes[right_idx].labels)
+        )
+        contracted_count = len(contracted)
+        score = _pair_priority(
+            objective, cost, intermediate, contracted_count, shared, left_idx, right_idx
+        )
+        candidates.append(
+            (
+                score,
+                (left_idx, right_idx, cost, intermediate, output_labels),
+            )
+        )
+    if not candidates:
+        raise ValueError("Tensor network requires at least two nodes to contract.")
+    if random_state is None or random_pool_size <= 1:
+        return min(candidates, key=lambda item: item[0])[1]
+    candidates.sort(key=lambda item: item[0])
+    pool_size = min(int(random_pool_size), len(candidates))
+    rank = min(
+        pool_size - 1,
+        int((random_state.random() ** 2) * pool_size),
+    )
+    return candidates[rank][1]

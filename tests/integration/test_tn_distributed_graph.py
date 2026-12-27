@@ -1,14 +1,18 @@
 """Exercise real Gloo collectives with eager contractions standing in for CUDA."""
 
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 import torch
 import torch.distributed as dist
-import torch.multiprocessing as mp
+from torch.multiprocessing.spawn import spawn
 
 from flagquantum.runtime.executors.tensor_network import distributed_graph as dg
+from flagquantum.runtime.executors.tensor_network.graph_replay import _Layout
 from flagquantum.simulation.tensor_network.models import TensorNetworkNode
 from flagquantum.simulation.tensor_network.stages import execute_pair_steps
 
@@ -44,22 +48,28 @@ def _worker(rank: int, url: str) -> None:
             )
         with patch.object(dg, "capture_training_pair_steps") as capture:
             graph = dg.capture_distributed_training(nodes, (0, 2), local_world_size=2)
-            _, labels, steps = capture.call_args.args
+            sample, labels, steps = capture.call_args.args
+            layout = _Layout.from_nodes(sample, training=True)
+            capture.return_value._run_packed.side_effect = (
+                lambda packed: execute_pair_steps(layout.bind(packed), labels, steps)
+            )
+            assert len(graph._indices) == len(graph.tasks)
             capture.return_value.run.side_effect = lambda ns: execute_pair_steps(
                 ns, labels, steps
             )
             assert [task.task_index for task in graph.tasks] == list(range(rank, 3, 2))
-            for _ in range(2):
-                actual = graph.run(nodes)
-                expected = x @ x.mH
-                torch.testing.assert_close(actual, expected)
-                seed = torch.full_like(actual, 1 + 2j)
-                torch.testing.assert_close(
-                    torch.autograd.grad(actual, x, seed)[0],
-                    torch.autograd.grad(expected, x, seed)[0],
-                )
-                with torch.no_grad():
-                    x.add_(0.25j)
+            for handle in (graph, replace(graph, _indices=())):
+                for _ in range(2):
+                    actual = handle.run(nodes)
+                    expected = x @ x.mH
+                    torch.testing.assert_close(actual, expected)
+                    seed = torch.full_like(actual, 1 + 2j)
+                    torch.testing.assert_close(
+                        torch.autograd.grad(actual, x, seed)[0],
+                        torch.autograd.grad(expected, x, seed)[0],
+                    )
+                    with torch.no_grad():
+                        x.add_(0.25j)
     finally:
         dist.destroy_process_group()
 
@@ -67,5 +77,8 @@ def _worker(rank: int, url: str) -> None:
 @pytest.mark.skipif(
     not dist.is_available() or not dist.is_gloo_available(), reason="Gloo required"
 )
-def test_uneven_slices_and_shared_parameter(tmp_path) -> None:
-    mp.spawn(_worker, args=((tmp_path / "group").as_uri(),), nprocs=2, join=True)
+def test_uneven_slices_and_shared_parameter(tmp_path: Path) -> None:
+    launch: Callable[[Callable[[int, str], None], tuple[str], int, bool], object] = (
+        spawn
+    )
+    launch(_worker, ((tmp_path / "group").as_uri(),), 2, True)

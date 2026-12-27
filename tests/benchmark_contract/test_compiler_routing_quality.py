@@ -43,7 +43,6 @@ from benchmarks.compiler_routing_quality import (
 )
 from flagquantum.compiler import CouplingMap, optimize
 from flagquantum.compiler import compile as compile_program
-from flagquantum.compiler.lowering import pipeline as lowering_pipeline
 from flagquantum.compiler.optimization.optimization_levels import (
     DEFAULT_OPTIMIZATION_LEVEL,
     optimization_level_stages,
@@ -53,6 +52,7 @@ from flagquantum.compiler.routing import (
     ROUTING_STRATEGIES,
     select_routing_strategy,
 )
+from flagquantum.compiler.topology import routing
 
 pytestmark = pytest.mark.benchmark_contract
 
@@ -292,9 +292,9 @@ def test_the_measured_automatic_selection_is_the_one_compile_actually_makes(
     expected = optimize(source)
     assert expected.instructions != source.instructions
     with patch.object(
-        lowering_pipeline,
+        routing,
         "_route_automatically",
-        wraps=lowering_pipeline._route_automatically,
+        wraps=routing._route_automatically,
     ) as select:
         compile_program(source, coupling_map=CouplingMap.line(4))
     assert select.call_count == 1

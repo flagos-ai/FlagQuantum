@@ -16,10 +16,11 @@ from flagquantum.compiler.lowering.select_lowering import (
 )
 from flagquantum.core.ir.circuit import CircuitIR, MeasurementNode
 
-from ...compiler import compile as compile_program
 from ...compiler import lower_noise_model as lower_noise_model
-from ...compiler import schedule_layers as schedule_layers
-from ...compiler.pipeline import _compile_python_targetless, _use_native_pipeline
+from ...compiler.lowering.pipeline import compile_for_execution as compile_program
+from ...compiler.lowering.schedule_legalization import (
+    schedule_layers as schedule_layers,
+)
 from ...core.classical.control import (
     is_classical_control_instruction,
 )
@@ -505,6 +506,12 @@ def plan_advanced(
 
     ir = circuit_or_ir.to_ir() if hasattr(circuit_or_ir, "to_ir") else circuit_or_ir
     from ...core.runtime_config import get_runtime_config
+
+    if optimize:
+        from ...compiler.pipeline import (
+            _compile_python_targetless,
+            _use_native_pipeline,
+        )
 
     selected_config = config or get_runtime_config()
     if (
