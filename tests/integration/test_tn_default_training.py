@@ -11,6 +11,7 @@ from torch.multiprocessing.spawn import spawn
 
 from benchmarks.runners.tn.default_distributed_training import measure_default_training
 from benchmarks.runners.tn.distributed_autograd import measure_distributed_autograd
+from benchmarks.runners.tn.slice_placement import measure_slice_placement
 
 pytestmark = pytest.mark.integration
 
@@ -46,6 +47,17 @@ def _worker(rank: int, url: str) -> None:
                 for t, whole in zip(mixed[key], mixed["slowest_rank_ms"], strict=True)
             )
         for baseline in (row, mixed):
+            placement = measure_slice_placement(torch.device("cpu"), baseline)
+            assert placement["plan_identities"][0] == baseline["task_plan_identity"]
+            assert len(set(placement["plan_identities"])) == 2
+            assert placement["slice_indices"] == [
+                [rank, rank + 2],
+                [1 - rank, 3 - rank],
+            ]
+            assert placement["max_abs_error"] < 1e-9
+            assert placement["reverse"]["scalability_claim_allowed"] is False
+            assert placement["placement"] == (0, 1, 1, 0) * 3
+            assert len(placement["local_ms"]) == len(placement["collective_ms"]) == 12
             controls = measure_distributed_autograd(torch.device("cpu"), baseline)
             assert "torch_einsum" in controls
             assert ("cotengra_torch" in controls) == (

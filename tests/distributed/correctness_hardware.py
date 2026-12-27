@@ -62,6 +62,9 @@ def main() -> None:
                         measure_distributed_training,
                     )
                     from benchmarks.runners.tn.slice_comparison import measure_slices
+                    from benchmarks.runners.tn.slice_placement import (
+                        measure_slice_placement,
+                    )
             finally:
                 sys.path.pop(0)
             if world > 2:
@@ -95,6 +98,10 @@ def main() -> None:
                 payload["tn_single_slice"] = measure_default_training(
                     reduced.device, qubits=14, layers=6, slice_count=1
                 )
+                for case in ("tn_ring_14", "tn_ring_16", "tn_ring_14_rx"):
+                    payload[case + "_placement"] = measure_slice_placement(
+                        reduced.device, payload[case]
+                    )
     finally:
         if world > 1 and dist.is_initialized():
             dist.destroy_process_group()

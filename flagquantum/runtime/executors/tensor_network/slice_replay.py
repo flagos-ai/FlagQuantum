@@ -409,6 +409,26 @@ def _replay_slice(
     return output, explicit, real
 
 
+def _pack_gate_run(gates: Sequence[torch.Tensor]) -> torch.Tensor:
+    """Flatten a run of uncut gates with fewer differentiable views.
+
+    Concatenating equal shapes along the first axis preserves gate order.
+    Only group long differentiable runs where this also removes backward
+    nodes. Keep scalars and short or fixed runs on the single-cat path.
+    """
+    pieces = []
+    for _, group in groupby(gates, key=lambda t: t.shape):
+        block = list(group)
+        first = block[0]
+        if len(block) >= 4 and first.ndim and first.requires_grad:
+            pieces.append(torch.cat(block).reshape(-1))
+        elif len(block) >= 4 and all(t is first for t in block):
+            pieces.extend([first.reshape(-1)] * len(block))
+        else:
+            pieces.extend(t.reshape(-1) for t in block)
+    return pieces[0] if len(pieces) == 1 else torch.cat(pieces)
+
+
 def _pack_expectation_slices(
     nodes: Sequence[TensorNetworkNode],
     assignments: Sequence[Sequence[tuple[int, int]]],
@@ -429,7 +449,7 @@ def _pack_expectation_slices(
 
     def flush() -> None:
         if shared:
-            block = torch.cat(shared)
+            block = _pack_gate_run(shared)
             conjugate = block.conj_physical()
             for left, right in zip(ket, bra, strict=True):
                 left.append(block)
@@ -438,7 +458,7 @@ def _pack_expectation_slices(
 
     for a, b in zip(nodes[:ket_count], nodes[ket_count : 2 * ket_count], strict=True):
         if cuts.isdisjoint(a.labels) and cuts.isdisjoint(b.labels):
-            shared.append(a.tensor.reshape(-1))
+            shared.append(a.tensor)
             continue
         flush()
         for left, right, selection in zip(ket, bra, selections, strict=True):

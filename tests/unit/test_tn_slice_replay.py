@@ -519,3 +519,21 @@ def test_reverse_groups_independent_gates_across_root_depths() -> None:
     packed = torch.cat([v.reshape(-1) for v in inputs.values()])
     _, actual = snapshot.unpack(reverse, snapshot.execute(dag, reverse, packed))
     torch.testing.assert_close(actual.input_cotangents, expected.input_cotangents)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_pack_gate_run_matches_flat_views_and_pullback(dtype: torch.dtype) -> None:
+    from flagquantum.runtime.executors.tensor_network.slice_replay import _pack_gate_run
+
+    gate = torch.randn((2, 3), dtype=dtype, requires_grad=True)
+    fixed = torch.randn((3, 2), dtype=dtype)
+    shared = [gate.T, gate.T.conj(), fixed, gate.T, gate.T]
+    for inputs in (shared, [gate[0, 0], *shared, gate, gate], [fixed] * 5 + [gate]):
+        expected = torch.cat([v.reshape(-1) for v in inputs])
+        actual = _pack_gate_run(inputs)
+        torch.testing.assert_close(actual, expected)
+        seed = torch.randn_like(expected)
+        torch.testing.assert_close(
+            torch.autograd.grad(actual, gate, seed, retain_graph=True),
+            torch.autograd.grad(expected, gate, seed),
+        )
