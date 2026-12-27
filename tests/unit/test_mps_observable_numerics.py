@@ -355,3 +355,37 @@ def test_heisenberg_duplicate_coefficient_accumulation_and_gradients():
     assert value.grad.item() == 3
     assert parse_mps_heisenberg_terms(state, [({0: "z"}, torch.ones(2))]) is None
     assert parse_mps_heisenberg_terms(state, [({1: "z", 2: "z"}, 1.0)]) is None
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("batch", [1, 3])
+def test_two_channel_field_scan_matches_full_mpo_and_vjp(dtype, batch):
+    from flagquantum.simulation.mps.observables import mps_z_field_local_scan
+
+    rng = torch.Generator().manual_seed(319)
+
+    def leaf(*shape):
+        return torch.randn(*shape, generator=rng, dtype=dtype, requires_grad=True)
+
+    norm, energy = leaf(batch, 2, 2), leaf(batch, 2, 2)
+    sites = (leaf(batch, 2, 2, 5), leaf(batch, 3, 2, 5).transpose(1, 3))
+    field = torch.randn(4, generator=rng, dtype=norm.real.dtype, requires_grad=True)
+    zero = torch.zeros_like(norm)
+    full = mps_heisenberg_local_scan(
+        (norm, zero, zero, zero, energy),
+        sites,
+        (1, 2),
+        (field,) + (field.new_zeros(3),) * 3,
+    )
+    expected = (full[0], full[-1])
+    actual = mps_z_field_local_scan((norm, energy), sites, (1, 2), field)
+    incoming = tuple(torch.randn(t.shape, dtype=dtype, generator=rng) for t in actual)
+    variables = (norm, energy, *sites, field)
+    tolerance = 1e-4 if dtype == torch.complex64 else 1e-11
+    torch.testing.assert_close(actual, expected, atol=tolerance, rtol=tolerance)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, variables, incoming),
+        torch.autograd.grad(expected, variables, incoming),
+        atol=tolerance,
+        rtol=tolerance,
+    )

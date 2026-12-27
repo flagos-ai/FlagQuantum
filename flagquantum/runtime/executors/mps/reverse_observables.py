@@ -16,6 +16,7 @@ from ....simulation.mps.observables import (
     join_heisenberg_environments,
     mps_heisenberg_local_scan,
     mps_local_observable_adjoint,
+    mps_z_field_local_scan,
     transfer_mps_operator_environment,
     transfer_mps_operator_right_environment,
 )
@@ -215,11 +216,14 @@ def mps_expectation_and_adjoints(
 def mps_heisenberg_energy_and_adjoints(
     state: RankOwnedMPSState,
     coefficients: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
+    *,
+    fields_only: bool = False,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Sweep inward from both ends and propagate adjoints back outward."""
     rank, world = state.rank, state.world_size
     # Meet across the partition boundary nearest the middle site. Each edge
-    # still carries one five-channel environment and one adjoint.
+    # still carries one environment and one adjoint.
+    channels = 2 if fields_only else 5
     center = _center_rank(state)
     mirrored = rank > center
     step = -1 if mirrored else 1
@@ -236,14 +240,28 @@ def mps_heisenberg_energy_and_adjoints(
                 reference,
                 source=outer,
                 sequence=2_700_000 + min(rank, outer),
-                shape=(5, state.bsz, dim, dim),
+                shape=(channels, state.bsz, dim, dim),
             )
             inputs = tuple(item.requires_grad_(True) for item in carry.unbind(0))
         else:
             identity = reference.new_ones((state.bsz, 1, 1))
-            inputs = (identity,) + tuple(torch.zeros_like(identity) for _ in range(4))
+            inputs = (identity,) + tuple(
+                torch.zeros_like(identity) for _ in range(channels - 1)
+            )
             inputs = tuple(item.requires_grad_(True) for item in inputs)
-        if mirrored:
+        outputs: tuple[torch.Tensor, ...]
+        if fields_only:
+            outputs = mps_z_field_local_scan(
+                inputs,
+                (
+                    tuple(t.transpose(1, 3) for t in reversed(variables))
+                    if mirrored
+                    else variables
+                ),
+                wires[::-1] if mirrored else wires,
+                coefficients[0],
+            )
+        elif mirrored:
             # Reflect the bond axes only. The physical basis, including Y,
             # is unchanged. Keep the original variables as the VJP targets.
             outputs = mps_heisenberg_local_scan(
@@ -307,7 +325,9 @@ def mps_heisenberg_energy_and_adjoints(
             gradients = torch.stack(
                 [
                     torch.zeros_like(item) if gradient is None else gradient
-                    for item, gradient in zip(inputs, derivatives[:5], strict=True)
+                    for item, gradient in zip(
+                        inputs, derivatives[:channels], strict=True
+                    )
                 ]
             )
             send_static_reverse_tensor(
@@ -325,7 +345,7 @@ def mps_heisenberg_energy_and_adjoints(
     adjoints = {
         wire: torch.zeros_like(tensor) if gradient is None else gradient.detach()
         for wire, tensor, gradient in zip(
-            wires, variables, derivatives[5:], strict=True
+            wires, variables, derivatives[channels:], strict=True
         )
     }
     return value, adjoints

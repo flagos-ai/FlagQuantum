@@ -691,7 +691,8 @@ def train_distributed_mps(
 
     ``hamiltonian_terms`` is a linear energy objective.  Its optimized path
     currently accepts on-site Z fields and adjacent XX, YY, or ZZ couplings and
-    contracts them as one five-channel Heisenberg MPO.  ``observable_terms``
+    uses a two-channel MPO for Z fields alone or a five-channel Heisenberg
+    MPO for couplings.  ``observable_terms``
     retains its existing multi-target MSE semantics.
 
     The caller owns process-group initialization and cleanup. This keeps the

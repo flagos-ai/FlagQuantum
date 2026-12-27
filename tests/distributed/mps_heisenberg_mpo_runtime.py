@@ -73,6 +73,25 @@ def _check_asymmetric_scan(device: torch.device) -> None:
             gradient, expected_grads[wire], rtol=1e-10, atol=1e-11
         )
 
+    # Compare the reduced scan at an asymmetric cut, including a batch mean.
+    field_terms = (coefficients[0],) + tuple(
+        torch.zeros_like(c) for c in coefficients[1:]
+    )
+    expected_field = mps_heisenberg_local_scan(inputs, tensors, range(n), field_terms)[
+        -1
+    ].real.mean()
+    field_grads = torch.autograd.grad(expected_field, tensors)
+    field_value, field_adjoints = mps_heisenberg_energy_and_adjoints(
+        state, field_terms, fields_only=True
+    )
+    torch.testing.assert_close(
+        field_value, expected_field.detach(), rtol=1e-10, atol=1e-11
+    )
+    for site in ownership[rank]:
+        torch.testing.assert_close(
+            field_adjoints[site], field_grads[site], rtol=1e-10, atol=1e-11
+        )
+
     # A dense reference makes the Pauli test independent of both scan orders.
     psi = tensors[0].flatten(1, 2)
     for site in tensors[1:]:
@@ -164,9 +183,44 @@ def main() -> None:
         max_bond=8,
         initial_mps_tensors=_initial(device),
     )
+    assert fused.objective_execution == "heisenberg_mpo_five_channel_scan"
     fused_value = fused.value.detach()
     fused.backward()
     fused_gradient = theta.grad.detach().clone()
+
+    # A structurally present coupling must retain the full path even at zero.
+    terms = [({0: "z"}, 0.25), ({0: "Z"}, -0.125), ({3: "z"}, -0.5)]
+    field_results = []
+    for extra in ([], [({0: "x", 1: "x"}, 0.0)]):
+        angle = theta.detach().clone().requires_grad_()
+        field = execute_torch_distributed_mps_reverse(
+            _circuit(angle),
+            hamiltonian_terms=terms + extra,
+            device=device,
+            max_bond=8,
+            initial_mps_tensors=_initial(device),
+        )
+        assert field.objective_execution == (
+            "heisenberg_mpo_five_channel_scan" if extra else "z_field_two_channel_scan"
+        )
+        field.backward()
+        field_results.append((field.value.detach(), angle.grad))
+    torch.testing.assert_close(*field_results, rtol=5e-5, atol=5e-5)
+
+    if dist.get_world_size() > 1:
+        mismatched = terms if dist.get_rank() == 0 else _terms()
+        try:
+            execute_torch_distributed_mps_reverse(
+                _circuit(theta),
+                hamiltonian_terms=mismatched,
+                device=device,
+                max_bond=8,
+                initial_mps_tensors=_initial(device),
+            )
+        except fqxm.MPSReverseContractError as error:
+            assert "tape mismatch" in str(error)
+        else:
+            raise AssertionError("different MPO widths must fail before exchange")
 
     checkpointed_parameter = torch.tensor(0.17, device=device, requires_grad=True)
     checkpointed = execute_torch_distributed_mps_reverse(
