@@ -544,6 +544,7 @@ def _vectorized_pair_exchange_gate(
     output: torch.Tensor | None = None,
     mixed: tuple[int, bool] | None = None,
     control_stride: int = 0,
+    preserves_parity: bool = False,
 ) -> tuple[StatevectorShardState, int, int, int]:
     """Exchange one rank bit, optionally paired with an aligned local axis."""
 
@@ -666,6 +667,7 @@ def _vectorized_pair_exchange_gate(
                 matrix,
                 rank_basis=rank_basis,
                 mixed=(end - start, mixed[1]),
+                preserves_parity=preserves_parity,
                 destinations=(out[:, start:end], out[:, start + stride : end + stride]),
             )
         elif control_stride:
@@ -682,7 +684,12 @@ def _vectorized_pair_exchange_gate(
                 out[:, start:end].copy_(local)
         elif reuse_local:
             numeric_scratch_bytes = _combine_rank_pair_in_place(
-                local, remote, matrix, rank_basis=rank_basis, mixed=mixed
+                local,
+                remote,
+                matrix,
+                rank_basis=rank_basis,
+                mixed=mixed,
+                preserves_parity=preserves_parity,
             )
             if packed_bytes:
                 out[:, start:end].copy_(local)
@@ -921,6 +928,7 @@ def _vectorized_subgroup_exchange_gate(
     pipeline: bool = True,
     output: torch.Tensor | None = None,
     preserves_control: bool = False,
+    preserves_parity: bool = False,
     inactive_identity: bool = False,
     scale_inactive: bool = False,
     kernel_dispatch_evidence: KernelDispatchEvidence | None = None,
@@ -1016,6 +1024,7 @@ def _vectorized_subgroup_exchange_gate(
             pipeline=pipeline,
             output=output,
             mixed=(local_masks[0], qubits[0] == sharded[0]),
+            preserves_parity=preserves_parity,
         )
     chunk_amplitudes = aligned
     offsets = torch.tensor(

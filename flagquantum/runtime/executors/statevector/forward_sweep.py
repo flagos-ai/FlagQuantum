@@ -597,30 +597,43 @@ class _ShardedForwardSweep:
             return
         columns: dict[int, torch.Tensor] = {}
         diagonal = 0
-        for i, gate in enumerate(self.ir.instructions[:width]):
+        consumed = 0
+        for i, gate in enumerate(self.ir.instructions):
             matrix = self.matrices[i]
             if (
                 len(gate.wires) != 1
-                or gate.wires[0] in columns
                 or gate.matrix is not None
                 or gate.metadata
                 or not all(type(v) in (int, float) for v in gate.params.values())
                 or matrix.shape != (2, 2)
                 or matrix.dtype != self.dtype
             ):
-                return
-            columns[gate.wires[0]] = matrix
+                break
+            wire = gate.wires[0]
+            if wire in columns:
+                if i < width:
+                    return
+                # The state is still separable. Even a rank-bit rotation can
+                # be composed before selecting this rank's product factors.
+                matrix = _statevector_operations._compose_gate_matrices(
+                    (columns[wire], matrix)
+                )
+            columns[wire] = matrix
             diagonal += int(_is_diagonal_instruction(gate))
+            consumed += 1
+        if consumed < width:
+            return
         scratch = _statevector_operations._initialize_sharded_product(
             self.shard_state.amplitudes,
             [columns[i] for i in range(width)],
             rank_bits=bits,
             rank=self.rank,
         )
-        self.peak_scratch = max(self.peak_scratch, scratch)
+        composed_bytes = min(width, consumed - width) * columns[0].nbytes
+        self.peak_scratch = max(self.peak_scratch, scratch + composed_bytes)
         self.local_diagonal_count += diagonal
-        self.local_count += width
-        self.index = width
+        self.local_count += consumed
+        self.index = consumed
 
     def _apply_swaps(self, index: int) -> int:
         instruction_swaps = self.swaps_before.get(index, ())
@@ -1106,6 +1119,11 @@ class _ShardedForwardSweep:
                     matrix,
                     instruction.wires,
                     preserves_control=is_controlled_pair(instruction),
+                    preserves_parity=(
+                        instruction.name in {"rxx", "ryy"}
+                        and instruction.matrix is None
+                        and not instruction.metadata
+                    ),
                     inactive_identity=literal_control_pair(instruction),
                     kernel_dispatch_evidence=self.kernel_dispatch_evidence,
                     plan=self.plan,

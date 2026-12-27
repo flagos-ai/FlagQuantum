@@ -1953,6 +1953,53 @@ def test_initial_product_layer_owns_rank_bits_without_exchange(
         )
 
 
+@pytest.mark.parametrize("world", [2, 4, 8])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_product_prefix_absorbs_rank_rotations_before_entanglement(
+    monkeypatch, world, dtype
+):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: world)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: rank)
+    circuit = fq.Circuit(13, dtype=dtype)
+    for q in reversed(range(13)):
+        circuit.ry(q, 0.25 + q)
+    circuit.rx(12, 0.32).rz(2, 0.17).ry(11, -0.91).ry(12, -0.44)
+    circuit.cx(0, 2).rx(2, 0.6)
+    expected = circuit.state()
+    for rank in range(world):
+        result = execute_torch_distributed_statevector(
+            circuit, device="cpu", dtype=dtype, local_world_size=world
+        )
+        assert result.local_gate_count == 19
+        assert result.local_diagonal_gate_count == 1
+        assert result.distributed_gate_count == result.communication_count == 0
+        assert result.communication_bytes == 0
+        torch.testing.assert_close(
+            result.shard_state.amplitudes,
+            expected[:, rank::world],
+            rtol=2e-5 if dtype == torch.complex64 else 1e-12,
+            atol=1e-6 if dtype == torch.complex64 else 1e-13,
+        )
+
+
+def test_product_prefix_stops_at_tensor_parameter(monkeypatch):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    circuit = fq.Circuit(11)
+    for q in range(11):
+        circuit.h(q)
+    circuit.rx(10, 0.42).ry(10, torch.tensor(0.2)).rz(1, 0.37)
+    executor = _ShardedForwardSweep(
+        circuit, device="cpu", local_world_size=2, infer_literals=True
+    )
+    executor._initialize_product_layer()
+    assert executor.index == executor.local_count == 12
+
+
 @pytest.mark.parametrize(
     "kind",
     [

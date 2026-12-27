@@ -248,6 +248,7 @@ def _combine_rank_pair_in_place(
     rank_basis: int,
     mixed: tuple[int, bool] | None,
     destinations: tuple[torch.Tensor, torch.Tensor] | None = None,
+    preserves_parity: bool = False,
 ) -> int:
     """Update a completed exchange. Packed inputs can write to disjoint shard views."""
     if mixed is None:
@@ -266,6 +267,19 @@ def _combine_rank_pair_in_place(
     b = a + local_mask
     c = rank_mask * (1 - rank_basis)
     d = c + local_mask
+    if preserves_parity:
+        # RXX and RYY couple only equal-parity basis states. Each output
+        # uses its own local input and the opposite sector on the peer.
+        first, second = (
+            (zero, one)
+            if destinations is None
+            else (part.view_as(zero) for part in destinations)
+        )
+        torch.mul(zero, matrix[a, a], out=first)
+        first.addcmul_(peer_one, matrix[a, d])
+        torch.mul(one, matrix[b, b], out=second)
+        second.addcmul_(peer_zero, matrix[b, c])
+        return 0
     if destinations is None:
         # Save the first row until the second row has read both inputs.
         first = zero * matrix[a, a]

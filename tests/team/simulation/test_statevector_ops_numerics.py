@@ -2683,6 +2683,42 @@ def test_pair_update_matches_dense_for_both_wire_orders(
     assert torch.equal(remote, dense[:, 1 - rank_basis :: 2])
 
 
+@pytest.mark.parametrize("rank_basis", [0, 1])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("stride", [1, 4, 16])
+@pytest.mark.parametrize("rank_first", [False, True])
+@pytest.mark.parametrize("packed", [False, True])
+def test_parity_pair_update_uses_no_numeric_scratch(
+    rank_basis: int, dtype: torch.dtype, stride: int, rank_first: bool, packed: bool
+) -> None:
+    generator = torch.Generator().manual_seed(628)
+    dense = torch.randn(2, 64, generator=generator, dtype=dtype)
+    matrix = torch.randn(4, 4, generator=generator, dtype=dtype)
+    parity = torch.tensor([0, 1, 1, 0])
+    matrix[parity[:, None] != parity] = 0
+    local = dense[:, rank_basis::2].clone()
+    remote = dense[:, 1 - rank_basis :: 2].clone()
+    wire = 5 - stride.bit_length()
+    wires = (5, wire) if rank_first else (wire, 5)
+    expected = _apply_matrix_layout(dense, matrix, wires, 6)
+    out = torch.empty_like(local) if packed else local
+    sectors = out.view(2, -1, 2, stride)
+    scratch = statevector_ops._combine_rank_pair_in_place(
+        local,
+        remote,
+        matrix,
+        rank_basis=rank_basis,
+        mixed=(stride, rank_first),
+        preserves_parity=True,
+        destinations=(sectors[:, :, 0], sectors[:, :, 1]) if packed else None,
+    )
+    assert scratch == 0
+    torch.testing.assert_close(out, expected[:, rank_basis::2])
+    assert torch.equal(remote, dense[:, 1 - rank_basis :: 2])
+    if packed:
+        assert torch.equal(local, dense[:, rank_basis::2])
+
+
 def test_pair_update_rejects_reverse_and_forward_tangents() -> None:
     state = torch.ones((1, 16), dtype=torch.complex64)
     matrix = torch.eye(2, dtype=state.dtype)

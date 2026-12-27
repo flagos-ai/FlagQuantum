@@ -224,13 +224,18 @@ individual construction. Parameter batch windows disable this grouping.
 
 For a fresh, statically placed CPU or CUDA forward shard with at least
 ten local bits, default fusion recognizes a complete first layer of
-independent single-qubit gates with scalar parameters. It takes the first
-column of each gate, selects rank-bit entries and forms the outer product
-of two local vectors directly in the shard. This avoids exchanging the
-initial rank bits or forming a global state. Both vectors must fit the
-chunk limit individually. Repeated or missing wires, carried matrices,
-metadata, gradient-tracked matrices and persistent layouts keep the
-usual sweep. A later gate can still require a rank exchange.
+independent single-qubit gates with scalar parameters. Each wire must
+occur exactly once in that layer. The sweep then composes any following
+eligible single-qubit gates on each wire in circuit order, stopping at
+the first multi-qubit gate, tensor parameter, custom matrix or metadata.
+For example, after one RY per wire, RX and RY on a rank bit can both
+be folded into that wire's initial factor without an exchange.
+
+The first column of each composed matrix supplies a factor. Rank bits
+select entries before two local vectors form the outer product directly
+in the shard. Both vectors must fit the chunk limit individually.
+Gradient-tracked matrices and persistent layouts keep the usual sweep.
+Composition can change floating-point rounding.
 
 On CPU inference shards with at least 4096 amplitudes, default fusion
 also groups adjacent scalar diagonal gates in blocks of 4 to 32. Rank
@@ -320,6 +325,13 @@ the shard, and strided runs pack into the existing exchange workspace.
 Each transfer obeys the chunk limit, including when a single run is
 larger than the limit. The path requires an owned inference buffer and
 does not handle carried matrices, metadata or index-validation mode.
+
+For a single built-in RXX or RYY on one rank bit and one local bit,
+only equal-parity basis states can mix. After the usual peer exchange,
+the eager inference path reads each local sector and the opposite peer
+sector. This removes four zero terms per pair of output rows and avoids
+saving a local sector. Packed tiles and aligned chunks use the same
+update. Custom matrices and fused regions retain the general arithmetic.
 
 For a local control and a rank target, the default eager inference path
 packs only control-one amplitudes for CPU and CUDA. A controlled pair
