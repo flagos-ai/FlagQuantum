@@ -360,6 +360,39 @@ def _batched_matrix_reference(state, matrix, bits):
     return result.reshape(blocks.shape).permute(inverse).reshape_as(state)
 
 
+@pytest.mark.parametrize("dtype", [torch.complex128, torch.complex64])
+def test_fp64_accumulation_reuses_kernel_across_bit_positions(dtype):
+    from flagquantum.simulation.kernels.triton.statevector.batched_matrix import apply
+
+    if torch.version.cuda is None:
+        pytest.skip("native FP64 on NVIDIA CUDA required")
+    # Integer components keep the products and sums exact in both input types.
+    generator = torch.Generator().manual_seed(419)
+
+    def values(*shape):
+        pairs = torch.randint(-8, 9, (*shape, 2), generator=generator)
+        return torch.view_as_complex(pairs.float()).to(dtype)
+
+    state = values(3, 1024)
+    device_state = state.cuda()
+    for width, placements in (
+        (2, [(0,), (9,), (1,), (5,)]),
+        (4, [(0, 9), (9, 0), (5, 1), (1, 5), (4, 3), (3, 4)]),
+    ):
+        matrix = values(3, width, width)
+        device_matrix = matrix.cuda()
+        for bits in placements:
+            expected = _batched_matrix_reference(state, matrix, bits)
+            actual = apply(
+                device_state,
+                device_matrix,
+                bit_positions=bits,
+                accumulation_dtype=torch.float64,
+            )
+            assert isinstance(actual, torch.Tensor)
+            torch.testing.assert_close(actual.cpu(), expected, rtol=0, atol=0)
+
+
 @pytest.mark.parametrize("bits", [(0,), (4,), (0, 4), (4, 0)])
 def test_batched_matrix_native_double(bits):
     from flagquantum.simulation.kernels.triton.statevector.batched_matrix import apply
