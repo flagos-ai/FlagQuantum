@@ -16,6 +16,7 @@ from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 from ....simulation import matrices
 from ....simulation.mps.rank_local import tensor_nbytes
 from ....simulation.mps.site_kernels import site_kernel_cache_policy
+from .metadata_transport import _collective_device
 from .records import (
     MPSReverseCheckpointPolicy,
     MPSReverseContractError,
@@ -340,6 +341,7 @@ def execute_torch_distributed_mps_reverse(
     # recorded explicitly.  A full-chain QR sweep is therefore optional when
     # the supplied initial state is certified left-canonical; expectation and
     # reverse contractions do not require the final state to remain canonical.
+    keep_exact_gauge = False
     if (
         canonicalization_policy == "dirty"
         and dirty_bonds
@@ -353,9 +355,30 @@ def execute_torch_distributed_mps_reverse(
         tracked = _rotation_dirty_bonds(ir.instructions, records, ir.n_wires)
         if tracked is not None:
             dirty_bonds = tracked
+            # The scans contract both environments and accept the exact
+            # split gauge. Differentiating a redundant final QR through
+            # nearly dependent columns can corrupt small angle gradients.
+            if tracked and initial_mps_tensors is None and max_bond is None:
+                keep_exact_gauge = hamiltonian_terms is not None
+                if world > 1:
+                    # Agree before peers enter different QR exchanges.
+                    votes = torch.tensor(
+                        int(keep_exact_gauge),
+                        dtype=torch.int32,
+                        device=_collective_device(group),
+                    )
+                    dist.all_reduce(votes, group=group)
+                    if int(votes.item()) not in (0, world):
+                        raise MPSReverseContractError(
+                            "distributed MPS reverse tape mismatch in Hamiltonian scan"
+                        )
     dirty_bonds_before_canonicalization = tuple(sorted(dirty_bonds))
-    canonical_wires = plan_mps_canonicalization_bonds(
-        ir.n_wires, dirty_bonds_before_canonicalization, canonicalization_policy
+    canonical_wires = (
+        ()
+        if keep_exact_gauge
+        else plan_mps_canonicalization_bonds(
+            ir.n_wires, dirty_bonds_before_canonicalization, canonicalization_policy
+        )
     )
     builder.canonicalize(canonical_wires)
 

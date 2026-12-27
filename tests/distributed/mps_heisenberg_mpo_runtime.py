@@ -172,6 +172,59 @@ def _terms():
     return tuple(values)
 
 
+def _check_near_product_rotations(device: torch.device) -> None:
+    """Check a nearly rank-deficient rotation circuit against dense autograd."""
+    n = 8
+    theta = torch.tensor(
+        4.45e-5, device=device, dtype=torch.float64, requires_grad=True
+    )
+    phi = torch.tensor(7.49e-5, device=device, dtype=torch.float64, requires_grad=True)
+    circuit = fq.Circuit(n, device=device, dtype=torch.complex128)
+    for layer in range(4):
+        start = layer % 2
+        for site in range(n):
+            circuit.ry(site, theta if site % 2 == start else phi)
+        for site in range(start, n - 1, 2):
+            circuit.rxx(site, site + 1, phi if start == 0 else theta)
+        for site in range(1 - start, n - 1, 2):
+            circuit.rzz(site, site + 1, theta if start == 0 else phi)
+    terms = [({site: "z"}, -1 / n) for site in range(n)]
+    reference = (
+        Hamiltonian([pauli_term(c, op) for op, c in terms]).expectation(circuit).sum()
+    )
+    expected = torch.autograd.grad(reference, (theta, phi))
+    result = execute_torch_distributed_mps_reverse(
+        circuit, hamiltonian_terms=terms, device=device, dtype=torch.complex128
+    )
+    assert result.dirty_bonds
+    assert result.planned_canonicalization_bonds == ()
+    assert result.discarded_weight == 0
+    result.backward()
+    torch.testing.assert_close(result.value, reference, rtol=1e-10, atol=1e-11)
+    for actual, target in zip((theta.grad, phi.grad), expected, strict=True):
+        torch.testing.assert_close(actual, target, rtol=1e-9, atol=1e-11)
+    full = execute_torch_distributed_mps_reverse(
+        circuit,
+        hamiltonian_terms=terms,
+        device=device,
+        dtype=torch.complex128,
+        canonicalization_policy="full",
+    )
+    assert full.planned_canonicalization_bonds == tuple(range(n - 1))
+    if dist.get_world_size() > 1:
+        try:
+            execute_torch_distributed_mps_reverse(
+                circuit,
+                hamiltonian_terms=terms if dist.get_rank() == 0 else None,
+                device=device,
+                dtype=torch.complex128,
+            )
+        except fqxm.MPSReverseContractError as error:
+            assert "tape mismatch in Hamiltonian scan" in str(error)
+        else:
+            raise AssertionError("ranks disagreed on the final QR sweep")
+
+
 def main() -> None:
     backend = "nccl" if torch.cuda.is_available() else "gloo"
     local_rank = int(os.environ.get("LOCAL_RANK", "0"))
@@ -182,6 +235,7 @@ def main() -> None:
         torch.cuda.set_device(device)
     dist.init_process_group(backend)
     _check_asymmetric_scan(device)
+    _check_near_product_rotations(device)
     theta = torch.tensor(0.17, device=device, requires_grad=True)
     fused = execute_torch_distributed_mps_reverse(
         _circuit(theta),
