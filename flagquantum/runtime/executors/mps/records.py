@@ -6,7 +6,7 @@ import hashlib
 import json
 import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 import torch
@@ -52,6 +52,29 @@ class ReverseCheckpointBudget:
     device: torch.device
     saved_bytes: int = 0
     saved_factorization_bytes: int = 0
+    _forward_limit: int | None = field(default=None, init=False, repr=False)
+
+    def preflight_forward(self, upper_bound: int | None) -> None:
+        """Skip per-layer votes only if every rank fits its own exact bound."""
+        eligible = (
+            upper_bound is not None
+            and self.policy.max_saved_factorization_bytes is None
+            and upper_bound <= self.policy.max_saved_bytes
+        )
+        self._forward_limit = (
+            upper_bound if self._collective_max(int(not eligible)) == 0 else None
+        )
+
+    def finish_forward(self) -> None:
+        # A subsequent canonicalization sweep reserves its own operands.
+        self._forward_limit = None
+
+    def _reservation_max(self, candidate: int) -> int:
+        if self._forward_limit is None:
+            return self._collective_max(candidate)
+        if candidate > self._forward_limit:
+            raise MPSReverseContractError("MPS forward checkpoint bound exceeded")
+        return candidate
 
     def _collective_max(self, candidate: int) -> int:
         maximum = torch.tensor([candidate], dtype=torch.int64, device=self.device)
@@ -64,7 +87,7 @@ class ReverseCheckpointBudget:
 
     def reserve(self, byte_count: int) -> None:
         candidate = self.saved_bytes + int(byte_count)
-        collective_maximum = self._collective_max(candidate)
+        collective_maximum = self._reservation_max(candidate)
         if collective_maximum > self.policy.max_saved_bytes:
             raise MPSReverseContractError(
                 f"MPS reverse checkpoint would require {collective_maximum} bytes, "
@@ -78,7 +101,7 @@ class ReverseCheckpointBudget:
             self.reserve(counts[0])
             return
         candidate = self.saved_bytes + sum(counts)
-        if self._collective_max(candidate) <= self.policy.max_saved_bytes:
+        if self._reservation_max(candidate) <= self.policy.max_saved_bytes:
             self.saved_bytes = candidate
             return
         # Recheck in instruction order only on failure. This preserves the

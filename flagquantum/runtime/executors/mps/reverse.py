@@ -152,6 +152,41 @@ def _evaluate_reverse_objective(
     return value, adjoints, execution
 
 
+def _exact_forward_checkpoint_bound(
+    instructions: Sequence[Instruction],
+    state: RankOwnedMPSState,
+    initial_shapes: Mapping[int, tuple[int, int, int, int]],
+    limit: int,
+) -> int | None:
+    """Bound rank-local saved bytes for an uncapped, zero-cutoff tape."""
+    shapes = dict(initial_shapes)
+    size = next(iter(state.local_tensors.values())).element_size()
+    total = 0
+    for instruction in instructions:
+        sites = instruction.wires
+        if len(sites) == 1:
+            q = int(sites[0])
+            if q in state.local_tensors:
+                total += math.prod(shapes[q]) * size
+        elif len(sites) == 2 and sites[1] == sites[0] + 1:
+            q = int(sites[0])
+            left, right = shapes[q], shapes[q + 1]
+            batch, rows, cols = state.bsz, 2 * left[1], 2 * right[3]
+            if q in state.local_tensors:
+                # Charge both operands and the full optional split reservation.
+                total += size * (
+                    math.prod(left) + math.prod(right) + 4 * batch * rows * cols
+                )
+            bond = min(rows, cols)
+            shapes[q] = (batch, left[1], 2, bond)
+            shapes[q + 1] = (batch, bond, 2, right[3])
+        else:
+            return None
+        if total > limit:
+            return None
+    return total
+
+
 def _rotation_dirty_bonds(
     instructions: Sequence[Instruction],
     records: Sequence[MPSReverseTapeRecord],
@@ -334,8 +369,15 @@ def execute_torch_distributed_mps_reverse(
         _tape_cache = None
     if _tape_cache is not None:
         builder.previous_records = _tape_cache.records
+        if policy.max_saved_factorization_bytes is None:
+            checkpoint_budget.preflight_forward(
+                _exact_forward_checkpoint_bound(
+                    ir.instructions, state, global_shapes, policy.max_saved_bytes
+                )
+            )
     for instruction_index, instruction in enumerate(ir.instructions):
         builder.record(instruction_index, instruction)
+    checkpoint_budget.finish_forward()
 
     # A two-site split already returns a valid MPS factorization and its VJP is
     # recorded explicitly.  A full-chain QR sweep is therefore optional when
