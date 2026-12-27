@@ -22,6 +22,8 @@ from flagquantum.simulation.tensor_network.observables import (
     build_tensor_network_expectation,
 )
 
+pytestmark = pytest.mark.unit
+
 
 def _ring() -> tuple[fq.Circuit, list[torch.Tensor]]:
     circuit = fq.Circuit(10, device="cpu", dtype=torch.complex128)
