@@ -46,7 +46,7 @@ from .reverse_dag import (
     _execute_validated_reverse,
     _plan_validated_reverse,
 )
-from .slice_replay import _replay_local_slices, _replay_slice
+from .slice_replay import _replay_local_slices, _replay_slice, _ReplayLayout
 from .training_cuts import _training_layout
 
 
@@ -271,6 +271,7 @@ class _SliceSchedule:
     path: tuple[PairContractionStep, ...] | None
     dag: DistributedTNContractionDAG
     reverse: DistributedTNReverseDAG
+    layout: _ReplayLayout
 
 
 # Keep only the last validated structure per context. The input tensors,
@@ -285,7 +286,7 @@ def _slice_schedule(
     path: tuple[PairContractionStep, ...] | None,
     batch_size: int,
     objective: str,
-) -> tuple[DistributedTNContractionDAG, DistributedTNReverseDAG]:
+) -> _SliceSchedule:
     """Reuse the immutable DAGs for identical sliced layouts and pair paths."""
     inputs = tuple(
         (node.name, node.labels, node.tensor.shape, node.tensor.dtype)
@@ -300,7 +301,7 @@ def _slice_schedule(
         and cached.outputs == plan.output_labels
         and cached.path == path
     ):
-        return cached.dag, cached.reverse
+        return cached
     pair_steps = path
     if batch_size > 1:
         # The leading axis indexes independent replicas. Searching with this
@@ -338,12 +339,18 @@ def _slice_schedule(
     )
     # The forward planner validates its result before returning it.
     reverse = _plan_validated_reverse(dag)
-    _last_schedule.set(
-        _SliceSchedule(
-            objective, batch_size, inputs, plan.output_labels, path, dag, reverse
-        )
+    schedule = _SliceSchedule(
+        objective,
+        batch_size,
+        inputs,
+        plan.output_labels,
+        path,
+        dag,
+        reverse,
+        _ReplayLayout.from_dag(dag),
     )
-    return dag, reverse
+    _last_schedule.set(schedule)
+    return schedule
 
 
 def _real_cpu_inputs(inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor] | None:
@@ -542,10 +549,11 @@ def execute_sliced_tn_explicit_reverse(
         output_labels=batched_outputs,
         path=(),
     )
-    dag, reverse = _slice_schedule(
+    schedule = _slice_schedule(
         template_plan, pair_steps, batch_size, _slice_objective(slicing)
     )
-    full_tape_bytes = sum(value.nbytes for value in dag.values)
+    dag, reverse = schedule.dag, schedule.reverse
+    full_tape_bytes = schedule.layout.tape_bytes
     checkpoints = (
         None
         if checkpoint_budget_bytes is None or full_tape_bytes <= checkpoint_budget_bytes
@@ -578,9 +586,7 @@ def execute_sliced_tn_explicit_reverse(
         and checkpoint_budget_bytes is None
         and output_cotangent is None
         and not torch.are_deterministic_algorithms_enabled()
-        and len(assignment_batches)
-        * sum(node.tensor.numel() for node in template_subnodes)
-        <= 262144
+        and len(assignment_batches) * schedule.layout.elements <= 262144
     )
     # One slice can use packed CUDA replay too. Keep the original
     # per-slice fallback if graph capture is unavailable.
@@ -594,13 +600,13 @@ def execute_sliced_tn_explicit_reverse(
             dag,
             reverse,
             source_nodes,
-            template_subnodes,
+            schedule.layout,
             assignment_records,
             parameters,
             ket_count=_ket_count if source_nodes is plan.nodes else 0,
         )
         if packed_replay is not None:
-            value, gradients, nonfinite, real, width = packed_replay
+            value, gradients, nonfinite, bad_gradients, real, width = packed_replay
             count = len(assignment_records)
             return SlicedTNExplicitReverseResult(
                 value=value,
@@ -609,16 +615,10 @@ def execute_sliced_tn_explicit_reverse(
                 forward_operation_count=count * len(dag.operations),
                 reverse_operation_count=count * len(reverse.records),
                 nonfinite_cotangent_count=nonfinite,
-                nonfinite_parameter_gradient_count=_count_nonfinite_tensors(
-                    g for g in gradients if g is not None
-                ),
+                nonfinite_parameter_gradient_count=bad_gradients,
                 saved_tape_bytes=0,
                 rematerialized_operation_count=0,
-                peak_slice_tensor_bytes=width
-                * sum(
-                    node.tensor.numel() * node.tensor.element_size()
-                    for node in template_subnodes
-                ),
+                peak_slice_tensor_bytes=width * schedule.layout.input_bytes,
                 packed_gate_pullbacks=1,
                 cuda_graph_replays=count // width,
                 real_batches=count // width if real else 0,

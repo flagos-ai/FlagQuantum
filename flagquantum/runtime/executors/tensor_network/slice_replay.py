@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from itertools import groupby
@@ -31,6 +31,7 @@ from .compiled_execution import (
     _propagate_compiled_cotangents,
 )
 from .distributed_dag import DistributedTNContractionDAG
+from .finite_checks import _count_nonfinite_tensors
 from .reverse_dag import (
     DistributedTNReverseDAG,
     DistributedTNReverseResult,
@@ -66,6 +67,29 @@ def _pack_cotangents(
         else:
             pieces.append(torch.cat(block, dim=len(prefix)).reshape(*prefix, -1))
     return torch.cat(pieces, dim=-1)
+
+
+@dataclass(frozen=True)
+class _ReplayLayout:
+    """Immutable metadata for one validated sliced contraction."""
+
+    keys: tuple[str, ...]
+    shapes: tuple[torch.Size, ...]
+    elements: int
+    input_bytes: int
+    tape_bytes: int
+
+    @classmethod
+    def from_dag(cls, dag: DistributedTNContractionDAG) -> _ReplayLayout:
+        leaves = [v for v in dag.values if v.producer_id is None]
+        shapes = tuple(torch.Size(v.shape) for v in leaves)
+        return cls(
+            tuple(v.value_id for v in leaves),
+            shapes,
+            sum(shape.numel() for shape in shapes),
+            sum(v.nbytes for v in leaves),
+            sum(v.nbytes for v in dag.values),
+        )
 
 
 @dataclass(frozen=True)
@@ -227,7 +251,8 @@ def _capture_width(packed: torch.Tensor, tape_bytes: int) -> int:
 def _capture_slice(
     dag: DistributedTNContractionDAG,
     reverse: DistributedTNReverseDAG,
-    inputs: Mapping[str, torch.Tensor],
+    keys: tuple[str, ...],
+    shapes: tuple[torch.Size, ...],
     packed: torch.Tensor,
     shared_inputs: frozenset[str],
 ) -> _Entry | None:
@@ -241,8 +266,8 @@ def _capture_slice(
     dag.validate()
     schedule = _compile_validated_reverse(dag, reverse)
     snapshot = _Snapshot(
-        tuple(inputs),
-        tuple(t.shape for t in inputs.values()),
+        keys,
+        shapes,
         torch.Size(dag.values[-1].shape),
         schedule if schedule.kernel_launch_count < 2 * len(reverse.records) else None,
         shared_inputs,
@@ -286,21 +311,35 @@ def _can_replay(
     dag: DistributedTNContractionDAG,
     inputs: Mapping[str, torch.Tensor],
 ) -> bool:
-    first = next(iter(inputs.values()))
-    device = first.device
+    return _replay_enabled(
+        dag,
+        next(iter(inputs.values())),
+        inputs.values(),
+        None,
+    )
+
+
+def _replay_enabled(
+    dag: DistributedTNContractionDAG,
+    first: torch.Tensor,
+    tensors: Iterable[torch.Tensor],
+    tape_bytes: int | None,
+) -> bool:
+    device, dtype = first.device, first.dtype
     return not (
         device.type != "cuda"
-        or first.dtype not in (torch.complex64, torch.complex128)
+        or dtype not in (torch.complex64, torch.complex128)
         or not 32 <= len(dag.operations) <= 1024
-        or sum(value.nbytes for value in dag.values) > 64 * 1024**2
+        or (sum(v.nbytes for v in dag.values) if tape_bytes is None else tape_bytes)
+        > 64 * 1024**2
         or torch.is_inference_mode_enabled()
         or torch.compiler.is_compiling()
         or torch.is_autocast_enabled("cuda")
         or torch.are_deterministic_algorithms_enabled()
         or cuda_stream_is_capturing(device)
         or any(
-            t.device != device or t.dtype != first.dtype or t.layout != torch.strided
-            for t in inputs.values()
+            t.device != device or t.dtype != dtype or t.layout != torch.strided
+            for t in tensors
         )
     )
 
@@ -308,7 +347,8 @@ def _can_replay(
 def _run_packed(
     dag: DistributedTNContractionDAG,
     reverse: DistributedTNReverseDAG,
-    inputs: Mapping[str, torch.Tensor],
+    keys: tuple[str, ...],
+    shapes: tuple[torch.Size, ...],
     packed: torch.Tensor,
     shared_inputs: frozenset[str] = frozenset(),
 ) -> tuple[_Snapshot, list[torch.Tensor], bool, int] | None:
@@ -322,8 +362,8 @@ def _run_packed(
             or entry.buffer.dtype not in (packed.dtype, packed.real.dtype)
             or len(packed) % len(entry.buffer) != 0
             or shared_inputs != entry.snapshot.shared_inputs
-            or tuple(inputs) != entry.snapshot.keys
-            or tuple(t.shape for t in inputs.values()) != entry.snapshot.shapes
+            or keys != entry.snapshot.keys
+            or shapes != entry.snapshot.shapes
         ):
             entry = None
         # A complex graph handles either payload. Once a nonreal slice
@@ -333,7 +373,7 @@ def _run_packed(
         if entry is None or entry.buffer.dtype != packed.dtype:
             entry = None
             _last.set(None)
-            entry = _capture_slice(dag, reverse, inputs, packed, shared_inputs)
+            entry = _capture_slice(dag, reverse, keys, shapes, packed, shared_inputs)
             if entry is None:
                 return None
             _last.set(entry)
@@ -355,7 +395,13 @@ def _replay_slice(
     if not _can_replay(dag, inputs) or any(t.requires_grad for t in inputs.values()):
         return None
     packed = torch.cat([t.reshape(-1) for t in inputs.values()])
-    replay = _run_packed(dag, reverse, inputs, packed.unsqueeze(0))
+    replay = _run_packed(
+        dag,
+        reverse,
+        tuple(inputs),
+        tuple(t.shape for t in inputs.values()),
+        packed.unsqueeze(0),
+    )
     if replay is None:
         return None
     snapshot, results, real, _ = replay
@@ -447,12 +493,32 @@ def _pack_local_slices(
     return torch.stack([torch.cat(row) for row in rows])
 
 
+def _pullback_diagnostics(
+    seeds_finite: torch.Tensor,
+    gradients: Sequence[torch.Tensor | None],
+) -> tuple[bool, int]:
+    """Read the seed flag and small scalar gradient flags in one transfer."""
+    active = [g for g in gradients if g is not None]
+    device = seeds_finite.device
+    if 0 < len(active) <= 1024 and all(
+        g.ndim == 0
+        and g.device == device
+        and g.layout == torch.strided
+        and g.dtype == active[0].dtype
+        for g in active
+    ):
+        flags = torch.isfinite(torch.stack(active))
+        checks = torch.cat((seeds_finite.view(1), flags)).tolist()
+        return bool(checks[0]), checks[1:].count(False)
+    return bool(seeds_finite), _count_nonfinite_tensors(active)
+
+
 def _packed_pullback(
     snapshot: _Snapshot,
     results: Sequence[torch.Tensor],
     packed: torch.Tensor,
     parameters: Sequence[torch.Tensor],
-) -> tuple[torch.Tensor, tuple[torch.Tensor | None, ...], int]:
+) -> tuple[torch.Tensor, tuple[torch.Tensor | None, ...], int, int]:
     """Consume one flat cotangent per replay without splitting every leaf."""
     width = snapshot.output_shape.numel()
     total = results[0][:width].view(snapshot.output_shape).to(packed.dtype)
@@ -480,35 +546,37 @@ def _packed_pullback(
         allow_unused=True,
         retain_graph=True,
     )
+    seeds_finite, bad_gradients = _pullback_diagnostics(finite, gradients)
     nonfinite = 0
-    if not bool(finite):
+    if not seeds_finite:
         nonfinite = sum(
             int(not bool(torch.isfinite(g).all()))
             for row in seeds.unbind()
             for g in snapshot.inputs(row).values()
         )
-    return total, gradients, nonfinite
+    return total, gradients, nonfinite, bad_gradients
 
 
 def _replay_local_slices(
     dag: DistributedTNContractionDAG,
     reverse: DistributedTNReverseDAG,
     nodes: Sequence[TensorNetworkNode],
-    template: Sequence[TensorNetworkNode],
+    layout: _ReplayLayout,
     assignments: Sequence[Sequence[tuple[int, int]]],
     parameters: Sequence[torch.Tensor],
     *,
     ket_count: int = 0,
-) -> tuple[torch.Tensor, tuple[torch.Tensor | None, ...], int, bool, int] | None:
+) -> tuple[torch.Tensor, tuple[torch.Tensor | None, ...], int, int, bool, int] | None:
     """Replay a bounded set of slices and seed a single gate pullback."""
-    # The template supplies layout metadata only. Detach the packed
-    # upload once below and keep the original graph for the gate VJP.
-    inputs = {f"input:{i}": node.tensor for i, node in enumerate(template)}
+    # The schedule matched the sliced labels, shapes and dtypes. Check
+    # the device and storage layout of the fresh operands on every call.
     if (
         not torch.is_grad_enabled()
         or not parameters
         or not any(node.tensor.requires_grad for node in nodes)
-        or not _can_replay(dag, inputs)
+        or not _replay_enabled(
+            dag, nodes[0].tensor, (n.tensor for n in nodes), layout.tape_bytes
+        )
         or any(
             tuple(k for k, _ in row) != tuple(k for k, _ in assignments[0])
             for row in assignments
@@ -523,14 +591,16 @@ def _replay_local_slices(
     cuts = {label for label, _ in assignments[0]}
     shared = frozenset(
         key
-        for key, node in zip(inputs, nodes, strict=True)
+        for key, node in zip(layout.keys, nodes, strict=True)
         if cuts.isdisjoint(node.labels)
     )
-    replay = _run_packed(dag, reverse, inputs, packed.detach(), shared)
+    replay = _run_packed(
+        dag, reverse, layout.keys, layout.shapes, packed.detach(), shared
+    )
     if replay is None:
         return None
     snapshot, results, real, width = replay
-    value, gradients, nonfinite = _packed_pullback(
+    value, gradients, nonfinite, bad_gradients = _packed_pullback(
         snapshot, results, packed, parameters
     )
-    return value, gradients, nonfinite, real, width
+    return value, gradients, nonfinite, bad_gradients, real, width

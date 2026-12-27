@@ -229,10 +229,12 @@ def test_shared_slice_blocks_match_independent_pullbacks(
         for row in snapshot.execute_rows(dag, reverse, chunk).unbind()
     ]
     torch.testing.assert_close(grouped, results)
-    value, gradients, nonfinite = _packed_pullback(snapshot, grouped, packed, params)
+    value, gradients, nonfinite, bad_gradients = _packed_pullback(
+        snapshot, grouped, packed, params
+    )
     torch.testing.assert_close(value, expected.value)
     torch.testing.assert_close(gradients, expected.parameter_gradients)
-    assert gradients[-1] is None and nonfinite == 0
+    assert gradients[-1] is None and nonfinite == bad_gradients == 0
     for row in results:
         row[-1] = float("nan")
         row[snapshot.output_shape.numel()] = float("inf")
@@ -409,7 +411,8 @@ def test_slice_planning_validates_the_forward_dag_once(
     monkeypatch.setattr(DistributedTNContractionDAG, "validate", counted)
     token = _last_schedule.set(None)
     try:
-        dag, reverse = _slice_schedule(plan, None, 1, "quality_multistart")
+        schedule = _slice_schedule(plan, None, 1, "quality_multistart")
+        dag, reverse = schedule.dag, schedule.reverse
         assert calls == [dag.identity]
         assert reverse == plan_explicit_tn_reverse_dag(dag)
         broken = replace(dag, identity="invalid")
@@ -421,3 +424,44 @@ def test_slice_planning_validates_the_forward_dag_once(
             replace(reverse, identity="invalid").validate(dag)
     finally:
         _last_schedule.reset(token)
+
+
+@pytest.mark.parametrize("finite", [True, False])
+def test_pullback_diagnostics_keep_counts_separate(finite: bool) -> None:
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _pullback_diagnostics,
+    )
+
+    seed = torch.tensor(finite)
+    bad = torch.tensor(float("inf"))
+    nan = torch.tensor(float("nan"))
+    assert _pullback_diagnostics(seed, [None, bad, torch.zeros(()), nan]) == (finite, 2)
+    assert _pullback_diagnostics(seed, [bad.expand(4), None, nan]) == (finite, 2)
+    assert _pullback_diagnostics(seed, [None]) == (finite, 0)
+    assert _pullback_diagnostics(seed, [bad] * 1025) == (finite, 1025)
+
+
+def test_replay_layout_tracks_sliced_inputs_and_precision() -> None:
+    from dataclasses import replace
+
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        _slice_schedule,
+    )
+
+    previous = None
+    for dtype in (torch.complex64, torch.complex128):
+        circuit = fq.Circuit(3, dtype=dtype)
+        circuit.ry(0, theta=0.27).cx(0, 1)
+        plan = build_tensor_network_expectation(circuit, z=[1])
+        template = replace(plan, nodes=_slice_nodes(plan.nodes, {4: 0}), path=())
+        schedule = _slice_schedule(template, None, 1, "quality_multistart")
+        layout = schedule.layout
+        assert schedule is not previous
+        assert layout.keys == tuple(f"input:{i}" for i in range(len(template.nodes)))
+        assert layout.shapes == tuple(n.tensor.shape for n in template.nodes)
+        assert layout.elements == sum(n.tensor.numel() for n in template.nodes)
+        assert layout.input_bytes == sum(n.tensor.nbytes for n in template.nodes)
+        assert layout.tape_bytes == sum(v.nbytes for v in schedule.dag.values)
+        other = replace(template, nodes=_slice_nodes(plan.nodes, {4: 1}))
+        assert _slice_schedule(other, None, 1, "quality_multistart") is schedule
+        previous = schedule
