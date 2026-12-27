@@ -47,7 +47,7 @@ from .reverse_dag import (
     _plan_validated_reverse,
 )
 from .slice_replay import _replay_local_slices, _replay_slice, _ReplayLayout
-from .training_cuts import _training_layout
+from .training_cuts import _training_layout, _TrainingLayout
 
 
 @dataclass(frozen=True)
@@ -272,6 +272,26 @@ class _SliceSchedule:
     dag: DistributedTNContractionDAG
     reverse: DistributedTNReverseDAG
     layout: _ReplayLayout
+    source: _TrainingLayout | None = None
+    cuts: tuple[int, ...] = ()
+
+    def matches_source(
+        self,
+        nodes: Sequence[TensorNetworkNode],
+        layout: _TrainingLayout,
+        cuts: tuple[int, ...],
+    ) -> bool:
+        # The layout checks every label and extent. Selecting a cut leaves
+        # node names and dtypes unchanged, so compare those against the DAG
+        # inputs without constructing sliced views.
+        return (
+            self.source is layout
+            and self.cuts == cuts
+            and all(
+                node.name == name and node.tensor.dtype == dtype
+                for node, (name, _, _, dtype) in zip(nodes, self.inputs, strict=True)
+            )
+        )
 
 
 # Keep only the last validated structure per context. The input tensors,
@@ -538,20 +558,45 @@ def execute_sliced_tn_explicit_reverse(
             for index in range(len(source_nodes))
         )
 
-    template_subnodes = sliced_batch(assignment_batches[0])
-    batched_outputs = (
-        source_outputs if batch_size == 1 else (batch_label, *source_outputs)
+    # In a single-slice batch the source descriptors and the cut axes
+    # determine every sliced input descriptor. The assigned values affect
+    # only the data, which replay packs directly from the current nodes.
+    source = (
+        layout
+        if batch_size == 1
+        and all(
+            tuple(k for k, _ in row) == slicing.sliced_labels
+            for row in assignment_records
+        )
+        else None
     )
     pair_steps = slicing.contraction_path or None
-    template_plan = replace(
-        plan,
-        nodes=template_subnodes,
-        output_labels=batched_outputs,
-        path=(),
-    )
-    schedule = _slice_schedule(
-        template_plan, pair_steps, batch_size, _slice_objective(slicing)
-    )
+    objective = _slice_objective(slicing)
+    schedule = _last_schedule.get()
+    template_subnodes = None
+    if (
+        source is None
+        or schedule is None
+        or not schedule.matches_source(source_nodes, source, slicing.sliced_labels)
+        or schedule.outputs != source_outputs
+        or schedule.path != pair_steps
+        or schedule.objective != objective
+    ):
+        template_subnodes = sliced_batch(assignment_batches[0])
+        template_plan = replace(
+            plan,
+            nodes=template_subnodes,
+            output_labels=(
+                source_outputs if batch_size == 1 else (batch_label, *source_outputs)
+            ),
+            path=(),
+        )
+        schedule = _slice_schedule(template_plan, pair_steps, batch_size, objective)
+        if source is not None:
+            schedule = replace(
+                schedule, source=source, cuts=tuple(slicing.sliced_labels)
+            )
+            _last_schedule.set(schedule)
     dag, reverse = schedule.dag, schedule.reverse
     full_tape_bytes = schedule.layout.tape_bytes
     checkpoints = (
@@ -560,18 +605,6 @@ def execute_sliced_tn_explicit_reverse(
         else plan_tn_checkpoints(
             dag,
             budget_bytes=checkpoint_budget_bytes,
-        )
-    )
-    cpu_bmm = (
-        compiled_reverse
-        and slicing.contraction_path_source == "native_training"
-        and not torch.is_autocast_enabled("cpu")
-        and not torch.are_deterministic_algorithms_enabled()
-        and all(
-            n.tensor.device.type == "cpu"
-            and n.tensor.dtype in (torch.complex64, torch.complex128)
-            and n.tensor.layout == torch.strided
-            for n in template_subnodes
         )
     )
     # Gate tensors share the same parameter graph across local slices.
@@ -591,11 +624,7 @@ def execute_sliced_tn_explicit_reverse(
     # One slice can use packed CUDA replay too. Keep the original
     # per-slice fallback if graph capture is unavailable.
     joint_pullback = packed_candidate and len(assignment_batches) > 1
-    if (
-        packed_candidate
-        and not compiled_reverse
-        and template_subnodes[0].tensor.is_cuda
-    ):
+    if packed_candidate and not compiled_reverse and source_nodes[0].tensor.is_cuda:
         packed_replay = _replay_local_slices(
             dag,
             reverse,
@@ -623,6 +652,20 @@ def execute_sliced_tn_explicit_reverse(
                 cuda_graph_replays=count // width,
                 real_batches=count // width if real else 0,
             )
+    if template_subnodes is None:
+        template_subnodes = sliced_batch(assignment_batches[0])
+    cpu_bmm = (
+        compiled_reverse
+        and slicing.contraction_path_source == "native_training"
+        and not torch.is_autocast_enabled("cpu")
+        and not torch.are_deterministic_algorithms_enabled()
+        and all(
+            n.tensor.device.type == "cpu"
+            and n.tensor.dtype in (torch.complex64, torch.complex128)
+            and n.tensor.layout == torch.strided
+            for n in template_subnodes
+        )
+    )
     joint_nodes: list[torch.Tensor] = []
     joint_seeds: list[torch.Tensor] = []
     template_labels = tuple(node.labels for node in template_subnodes)

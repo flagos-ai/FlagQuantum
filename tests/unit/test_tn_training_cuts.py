@@ -1,5 +1,6 @@
 """Automatic training cuts preserve the sliced expectation and its pullback."""
 
+from contextvars import ContextVar
 from dataclasses import replace
 from unittest.mock import Mock
 
@@ -289,3 +290,52 @@ def test_task_payload_is_independent_and_keeps_recursive_identity() -> None:
     records[0].clear()
     tasks.validate()
     assert tasks.summary()["tasks"] == tuple(asdict(t) for t in tasks.tasks)
+
+
+def test_native_schedule_rebinds_values_and_rechecks_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import sliced_reverse
+
+    circuit, params = _ring()
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    slicing = automatic_training_cuts(plan, (11, 12))
+    assert slicing.contraction_path_source == "native_training"
+    monkeypatch.setattr(
+        sliced_reverse, "_last_schedule", ContextVar("test_native", default=None)
+    )
+    build = Mock(wraps=sliced_reverse._slice_schedule)
+    monkeypatch.setattr(sliced_reverse, "_slice_schedule", build)
+    execute_sliced_tn_explicit_reverse(plan, slicing, params)
+    with torch.no_grad():
+        params[0].add_(0.29)
+    fresh = build_tensor_network_expectation(circuit, z=[0])
+    result = execute_sliced_tn_explicit_reverse(fresh, slicing, params)
+    assert build.call_count == 1
+    expected = fresh.contract(strategy="quality_sliced", sliced_labels=(11, 12))
+    torch.testing.assert_close(result.value, expected)
+    torch.testing.assert_close(
+        result.parameter_gradients,
+        torch.autograd.grad(expected.real.sum(), params, retain_graph=True),
+    )
+    a, b = slicing.sliced_labels
+    swapped = replace(slicing, sliced_labels=(b, a))
+    execute_sliced_tn_explicit_reverse(fresh, swapped, params)
+    assert build.call_count == 2
+    schedule = sliced_reverse._last_schedule.get()
+    assert schedule is not None and schedule.source is not None
+    original = fresh.nodes[0]
+    for modified in (
+        replace(original, name="renamed"),
+        replace(original, tensor=original.tensor.to(torch.complex64)),
+    ):
+        assert not schedule.matches_source(
+            (modified, *fresh.nodes[1:]), schedule.source, swapped.sliced_labels
+        )
+    with pytest.raises(IndexError):
+        execute_sliced_tn_explicit_reverse(
+            fresh, swapped, params, _task_assignments=[((b, 2), (a, 0))]
+        )
+    alternate = replace(swapped, contraction_path=())
+    execute_sliced_tn_explicit_reverse(fresh, alternate, params)
+    assert build.call_count == 3

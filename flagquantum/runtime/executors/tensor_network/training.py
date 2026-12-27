@@ -589,17 +589,16 @@ def train_distributed_tensor_network(
     )
     device = parameters[0].device
     local_memory = torch.tensor(
-        [[peak_local_tape_bytes, owned_parameter_bytes]],
+        [peak_local_tape_bytes, owned_parameter_bytes],
         dtype=torch.int64,
         device=device,
     )
-    # One contiguous receive buffer also gives CUDA a single host transfer
-    # for the entire audit, regardless of the number of participants.
-    gathered_memory = local_memory.new_empty((world_size, 2))
-    dist.all_gather(
-        list(gathered_memory.unsqueeze(1).unbind()), local_memory, group=process_group
-    )
-    gathered_rows = gathered_memory.tolist()
+    # All ranks contribute exactly two int64 values. Gather straight into
+    # rank order without a list of views or per-rank copies on the device.
+    gathered_memory = local_memory.new_empty(world_size * 2)
+    gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
+    gather(gathered_memory, local_memory, group=process_group)
+    gathered_rows = gathered_memory.view(world_size, 2).tolist()
     local_memory_bytes_by_rank = tuple(int(row[0]) for row in gathered_rows)
     owned_parameter_bytes_by_rank = tuple(int(row[1]) for row in gathered_rows)
 
