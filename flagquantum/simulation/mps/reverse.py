@@ -205,19 +205,34 @@ def mps_rotation_saved_vjp(
         return None
     first = pairs[0]
     batch, rows, cols = first.shape
-    angles = []
-    for gate in instructions:
-        angle = parameter_tensor(
-            name,
-            gate.params,
-            bsz=batch,
-            device=first.device,
-            complex_dtype=first.dtype,
-        )
-        if angle is None:
-            return None
-        angles.append(angle)
-    theta = torch.stack(angles)
+    # A shared scalar already in the execution dtype can broadcast directly.
+    # Keep the leaf as the autograd target so tensor hooks still run once.
+    scalar = parameters[0]
+    if (
+        len(parameters) == 1
+        and type(scalar) is torch.Tensor
+        and scalar.is_leaf
+        and scalar.ndim == 0
+        and scalar.device == first.device
+        and scalar.dtype
+        == (torch.float64 if first.dtype == torch.complex128 else torch.float32)
+        and all(gate.params.get("theta") is scalar for gate in instructions)
+    ):
+        theta = scalar
+    else:
+        angles = []
+        for gate in instructions:
+            angle = parameter_tensor(
+                name,
+                gate.params,
+                bsz=batch,
+                device=first.device,
+                complex_dtype=first.dtype,
+            )
+            if angle is None:
+                return None
+            angles.append(angle)
+        theta = torch.stack(angles)
     if not theta.requires_grad:
         return None
 
@@ -230,9 +245,9 @@ def mps_rotation_saved_vjp(
         shape = (-1, rows // 2, 4, cols // 2)
         grad = pack(pair_adjoints).reshape(shape)
         output = pack(pairs).reshape(shape)
-        angle_grad = (grad.conj() * _pair_generator(name, output)).imag.sum(
-            (1, 2, 3)
-        ) * 0.5
+        terms = (grad.conj() * _pair_generator(name, output)).imag
+        angle_grad = (terms.sum() if theta.ndim == 0 else terms.sum((1, 2, 3))) * 0.5
+        del terms
         half = theta.reshape(-1, 1, 1, 1) * 0.5
         contracted = (
             half.cos() * grad + (1j * half.sin()) * _pair_generator(name, grad)

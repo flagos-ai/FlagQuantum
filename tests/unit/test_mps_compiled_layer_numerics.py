@@ -571,3 +571,50 @@ def test_ry_adjoint_declines_nonstandard_angles_and_gates(
     assert mps_ry_vjp((gate,), (site,), (), (site,)) is None
     monkeypatch.setattr(matrices, "gate_entry", lambda name: matrices.rx_mat)
     assert mps_ry_vjp((gate,), (site,), (theta,), (site,)) is None
+
+
+@pytest.mark.parametrize("name", ["rxx", "ryy", "rzz"])
+@pytest.mark.parametrize("count,batch", [(1, 1), (3, 2)])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_shared_scalar_rotation_pullback(
+    name: str, count: int, batch: int, dtype: torch.dtype
+) -> None:
+    from flagquantum.simulation.mps.compiled_layers import contract_mps_two_site_bucket
+    from flagquantum.simulation.mps.reverse import mps_rotation_saved_vjp
+
+    real = torch.float64 if dtype == torch.complex128 else torch.float32
+    theta = torch.tensor(0.33, dtype=real, requires_grad=True)
+    calls: list[torch.Tensor] = []
+
+    def scale(grad: torch.Tensor) -> torch.Tensor:
+        calls.append(grad)
+        return grad * 0.75
+
+    theta.register_hook(scale)
+    gates = tuple(
+        Instruction(name, (2 * i, 2 * i + 1), params={"theta": theta})
+        for i in range(count)
+    )
+    rng = torch.Generator().manual_seed(743)
+    inputs = tuple(
+        torch.randn(batch, *shape, dtype=dtype, generator=rng, requires_grad=True)
+        for shape in ((2, 2, 3), (3, 2, 4)) * count
+    )
+    pairs = contract_mps_two_site_bucket(
+        gates,
+        inputs[::2],
+        inputs[1::2],
+        bsz=batch,
+        device="cpu",
+        dtype=dtype,
+        compiled=False,
+    )
+    seeds = torch.randn(pairs.shape, dtype=dtype, generator=rng)
+    expected = torch.autograd.grad(pairs, (*inputs, theta), grad_outputs=seeds)
+    actual = mps_rotation_saved_vjp(
+        gates, inputs, (theta,), pairs.detach().unbind(), seeds.unbind()
+    )
+    assert actual is not None and len(calls) == 2
+    tol = 2e-5 if dtype == torch.complex64 else 1e-12
+    for value, ref in zip(actual, expected, strict=True):
+        torch.testing.assert_close(value, ref, rtol=tol, atol=tol)
