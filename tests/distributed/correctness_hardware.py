@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import Any
 
 import torch
 import torch.distributed as dist
@@ -31,7 +32,7 @@ def main() -> None:
         torch.testing.assert_close(
             reduced, torch.tensor([expected], device=reduced.device)
         )
-        payload = {
+        payload: dict[str, Any] = {
             "world_size": world,
             "rank": rank,
             "device": str(reduced.device),
@@ -51,6 +52,9 @@ def main() -> None:
             try:
                 from benchmarks.runners.tn.default_distributed_training import (
                     measure_default_training,
+                )
+                from benchmarks.runners.tn.distributed_autograd import (
+                    measure_distributed_autograd,
                 )
                 from benchmarks.runners.tn.distributed_graph_training import (
                     measure_distributed_training,
@@ -74,6 +78,10 @@ def main() -> None:
             payload["tn_ring_14_rx"] = measure_default_training(
                 reduced.device, qubits=14, layers=6, rx_readout=True
             )
+            for case in ("tn_ring_14", "tn_ring_16", "tn_ring_14_rx"):
+                payload[case + "_autograd"] = measure_distributed_autograd(
+                    reduced.device, payload[case]
+                )
     finally:
         if world > 1 and dist.is_initialized():
             dist.destroy_process_group()

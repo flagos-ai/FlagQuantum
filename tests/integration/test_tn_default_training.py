@@ -10,6 +10,7 @@ import torch.distributed as dist
 from torch.multiprocessing.spawn import spawn
 
 from benchmarks.runners.tn.default_distributed_training import measure_default_training
+from benchmarks.runners.tn.distributed_autograd import measure_distributed_autograd
 
 pytestmark = pytest.mark.integration
 
@@ -38,6 +39,42 @@ def _worker(rank: int, url: str) -> None:
                 0 <= t <= whole
                 for t, whole in zip(mixed[key], mixed["slowest_rank_ms"], strict=True)
             )
+        for baseline in (row, mixed):
+            controls = measure_distributed_autograd(torch.device("cpu"), baseline)
+            assert "torch_einsum" in controls
+            assert ("cotengra_torch" in controls) == (
+                controls["cotengra_version"] == "0.8.3"
+                and controls["autoray_version"] == "0.11.0"
+            )
+            for name in ("torch_einsum", "cotengra_torch"):
+                if name not in controls:
+                    continue
+                control = controls[name]
+                assert control["task_plan_identity"] == baseline["task_plan_identity"]
+                assert (
+                    control["optimizer_payload_bytes_per_rank"]
+                    == baseline["optimizer_payload_bytes_per_rank"]
+                )
+                assert control["slice_indices"] == [rank, rank + 2]
+                assert control["slice_labels"] == baseline["slice_labels"]
+                assert (
+                    control["parameter_owner_ranks"]
+                    == baseline["parameter_owner_ranks"]
+                )
+                assert control["distribution_semantics"] == "sharded_across_ranks"
+                assert not control["scalability_claim_allowed"]
+                assert control["collectives_per_step"] == 2
+                assert control["contraction_dtype"] == (
+                    "torch.complex128" if baseline["rx_readout"] else "torch.float64"
+                )
+                assert max(control["max_abs_error"].values()) < 1e-9
+                assert control["cuda_graph_replays"] == 0
+                assert len(control["slowest_rank_ms"]) == 7
+                if rank == 0:
+                    assert control["single_rank"]["slice_indices"] == [0, 1, 2, 3]
+                    assert control["two_rank_efficiency"] > 0
+                else:
+                    assert "single_rank" not in control
         pinned = measure_default_training(
             torch.device("cpu"), qubits=6, layers=3, sliced_labels=(7, 8)
         )

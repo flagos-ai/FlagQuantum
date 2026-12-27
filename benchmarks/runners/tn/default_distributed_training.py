@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import statistics
 import time
+from collections.abc import Callable
 from contextvars import copy_context
 from typing import Any
 
@@ -70,17 +71,24 @@ def _measure_case(
     rx_readout: bool,
 ) -> dict[str, Any]:
     """Time synchronized one-step calls, including default planning and SGD."""
+
+    def trajectory(group: Any) -> dict[str, Any]:
+        return _trajectory(device, group, qubits, layers, sliced_labels, rx_readout)
+
+    return _measure_pair(trajectory)
+
+
+def _measure_pair(trajectory: Callable[[Any], dict[str, Any]]) -> dict[str, Any]:
+    """Measure the same four tasks on two ranks and then on rank zero."""
     if dist.get_world_size() != 2:
         raise ValueError("the default training check requires two ranks")
-    paired = _trajectory(device, None, qubits, layers, sliced_labels, rx_readout)
+    paired = trajectory(None)
     # Keep the two-rank measurement first so its cold sample includes setup.
     # Rank 1 waits outside the singleton run and performs no contractions.
     group = dist.new_group(ranks=[0])
     if dist.get_rank() == 0:
         try:
-            single = _trajectory(
-                device, group, qubits, layers, sliced_labels, rx_readout
-            )
+            single = trajectory(group)
         finally:
             dist.destroy_process_group(group)
         if single["slice_labels"] != paired["slice_labels"] or single[
@@ -182,6 +190,7 @@ def _trajectory(
         node_count=result.node_count,
         rank=result.rank,
         slice_labels=result.slice_labels,
+        task_plan_identity=result.task_plan_identity,
         tasks_by_rank=result.tasks_by_rank,
         parameter_owner_ranks=result.parameter_owner_ranks,
         local_memory_bytes_by_rank=result.local_memory_bytes_by_rank,
@@ -189,6 +198,9 @@ def _trajectory(
         local_cuda_allocated_before_bytes=allocated,
         local_cuda_peak_bytes=peaks,
         reverse_payload_bytes_per_rank_last_step=result.communication_bytes,
+        optimizer_payload_bytes_per_rank=result.step_records[0]["optimizer"][
+            "collective_payload_bytes_per_rank"
+        ],
         distribution_semantics=(
             summary["distribution_semantics"]
             if result.world_size > 1
