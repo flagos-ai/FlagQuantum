@@ -16,6 +16,7 @@ from ..gate_matrix import (
 from ..gate_matrix import (
     parameter_tensor as _parameter_tensor,
 )
+from ..kernels.native_cpu.rotation import apply_qubit_matrix_
 from ..matrices import gate_entry
 from ..numerics.complex_arithmetic import complex_mul
 from . import controlled_phase, cz_graph
@@ -34,7 +35,6 @@ from .fixed_layer_cpu import (
     fuse_native_rotation_clifford_layers,
 )
 from .index_basis import (
-    _basis_indices_for_wires,
     _basis_offsets_tensor,
     _zero_basis_local_indices,
 )
@@ -54,6 +54,51 @@ from .program import _StatevectorPreCXStep as _StatevectorPreCXStep
 from .program import _StatevectorProgramStep as _StatevectorProgramStep
 from .program import _StatevectorRXRZLoopStep as _StatevectorRXRZLoopStep
 from .reversible_cpu import _apply_toffoli_cpu
+from .shard_operations import (
+    _apply_diagonal_gate_eager as _apply_diagonal_gate_eager,
+)
+from .shard_operations import (
+    _apply_gate_basis_vectors_eager as _apply_gate_basis_vectors_eager,
+)
+from .shard_operations import (
+    _apply_local_controlled_ as _apply_local_controlled_,
+)
+from .shard_operations import (
+    _apply_sharded_diagonal as _apply_sharded_diagonal,
+)
+from .shard_operations import (
+    _apply_sharded_phase_block as _apply_sharded_phase_block,
+)
+from .shard_operations import (
+    _can_update_pair_in_place as _can_update_pair_in_place,
+)
+from .shard_operations import (
+    _combine_controlled_target_ as _combine_controlled_target_,
+)
+from .shard_operations import (
+    _combine_gate_basis_blocks_eager as _combine_gate_basis_blocks_eager,
+)
+from .shard_operations import (
+    _combine_rank_pair_gate_eager as _combine_rank_pair_gate_eager,
+)
+from .shard_operations import (
+    _combine_rank_pair_in_place as _combine_rank_pair_in_place,
+)
+from .shard_operations import (
+    _combine_target_sectors_ as _combine_target_sectors_,
+)
+from .shard_operations import (
+    _compose_gate_matrices as _compose_gate_matrices,
+)
+from .shard_operations import (
+    _compose_target_tail as _compose_target_tail,
+)
+from .shard_operations import (
+    _initialize_sharded_product as _initialize_sharded_product,
+)
+from .shard_operations import (
+    _scale_inactive_control_ as _scale_inactive_control_,
+)
 from .single_qubit_cpu import apply_single_qubit_matrix_cpu
 from .two_qubit_matrix_dispatch import _try_apply_preferred_two_qubit_matrix
 from .wire_permutation import _clear_wire_permutation_cache
@@ -1081,81 +1126,6 @@ def _fused_gate_matrix(
     return combined
 
 
-def _compose_gate_matrices(matrices: Sequence[torch.Tensor]) -> torch.Tensor:
-    """Compose matrices in circuit execution order with batch broadcasting."""
-
-    if not matrices:
-        raise ValueError("at least one gate matrix is required")
-    combined = matrices[0]
-    for matrix in matrices[1:]:
-        combined = matrix @ combined
-    return combined
-
-
-def _apply_diagonal_gate_eager(
-    amplitudes: torch.Tensor,
-    diagonal: torch.Tensor,
-    global_indices: torch.Tensor,
-    wires: Sequence[int],
-    *,
-    n_wires: int,
-    output: torch.Tensor | None = None,
-) -> tuple[torch.Tensor, int]:
-    """Apply diagonal entries to amplitudes selected by global basis indices."""
-
-    basis = _basis_indices_for_wires(global_indices, n_wires=n_wires, wires=wires)
-    factors = diagonal[basis].unsqueeze(0) if diagonal.ndim == 1 else diagonal[:, basis]
-    out = torch.empty_like(amplitudes) if output is None else output
-    out.copy_(amplitudes * factors)
-    return out, factors.numel() * factors.element_size()
-
-
-def _combine_rank_pair_gate_eager(
-    local: torch.Tensor,
-    remote: torch.Tensor,
-    matrix: torch.Tensor,
-    *,
-    rank_basis: int,
-) -> tuple[torch.Tensor, int]:
-    """Combine one local and remote amplitude block for a sharded single-qubit gate."""
-
-    basis_zero, basis_one = (local, remote) if rank_basis == 0 else (remote, local)
-    updated = basis_zero * matrix[rank_basis, 0] + basis_one * matrix[rank_basis, 1]
-    scratch_bytes = 3 * updated.numel() * updated.element_size()
-    return updated, scratch_bytes
-
-
-def _combine_gate_basis_blocks_eager(
-    basis_inputs: Sequence[torch.Tensor],
-    matrix: torch.Tensor,
-    output_basis: torch.Tensor,
-) -> tuple[torch.Tensor, int]:
-    """Combine already-located input blocks for each gate basis state."""
-
-    def coefficients(basis: int) -> torch.Tensor:
-        if matrix.ndim == 2:
-            return matrix[output_basis, basis].reshape(1, -1)
-        if matrix.ndim == 3:
-            return matrix[:, output_basis, basis]
-        raise ValueError("gate matrix must have rank 2 or 3")
-
-    updated = basis_inputs[0] * coefficients(0)
-    for basis, input_values in enumerate(basis_inputs[1:], start=1):
-        updated = updated + input_values * coefficients(basis)
-    return updated, 4 * updated.numel() * updated.element_size()
-
-
-def _apply_gate_basis_vectors_eager(
-    values: torch.Tensor,
-    matrix: torch.Tensor,
-) -> tuple[torch.Tensor, int]:
-    """Apply a gate matrix to already-grouped basis vectors."""
-
-    updated = values @ matrix.transpose(-2, -1)
-    scratch_bytes = (values.numel() + updated.numel()) * values.element_size()
-    return updated, scratch_bytes
-
-
 def _apply_local_gate_eager(
     amplitudes: torch.Tensor,
     matrix: torch.Tensor,
@@ -1171,6 +1141,35 @@ def _apply_local_gate_eager(
 
     wires = tuple(int(wire) for wire in wires)
     gate_dim = 2 ** len(wires)
+    if (
+        rank_bits > 0
+        and len(wires) == 1
+        and amplitudes.device.type == "cpu"
+        and amplitudes.is_contiguous()
+        and not validate_indices
+        and not (amplitudes.requires_grad or matrix.requires_grad)
+    ):
+        # Rank bits occupy the suffix, so local wire numbers are unchanged.
+        local_bits = n_wires - rank_bits
+        if (
+            output is amplitudes
+            and 0 <= wires[0] < local_bits
+            and amplitudes.shape[1] == 1 << local_bits
+            and _can_update_pair_in_place(amplitudes, matrix)
+            and apply_qubit_matrix_(
+                amplitudes, matrix, stride=1 << (local_bits - 1 - wires[0])
+            )
+        ):
+            # No amplitude workspace, including when a pair spans two chunks.
+            return amplitudes, amplitudes.nbytes
+        if amplitudes.shape[1] <= chunk_amplitudes:
+            updated = apply_single_qubit_matrix_cpu(
+                amplitudes, matrix, qubit=wires[0], n_qubits=local_bits
+            )
+            if output is None:
+                return updated, updated.nbytes
+            output.copy_(updated)
+            return output, output.nbytes + updated.nbytes
     out = torch.empty_like(amplitudes) if output is None else output
     output_bytes = out.numel() * out.element_size()
 

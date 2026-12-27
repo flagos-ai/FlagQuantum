@@ -12,7 +12,7 @@ from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 
 from ...environment import get_bool
 from .cost import ShardCost
-from .policy import is_matrix_gate
+from .policy import is_controlled_pair, is_matrix_gate
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import Instruction
@@ -53,7 +53,7 @@ def local_gate_axes(
         return axes
     if _is_diagonal_instruction(instruction):
         return None
-    if instruction.name == "cx" and len(axes) == 2 and axes[0] < 0 and axes[1] >= 0:
+    if is_controlled_pair(instruction) and axes[0] < 0 and axes[1] >= 0:
         return None
     raise ValueError(
         f"nonlocal {instruction.name} in a fixed-layout segment: "
@@ -64,7 +64,7 @@ def local_gate_axes(
 def free_gate_cost(
     model: ShardCost, instruction: Instruction, mapping: tuple[int, ...]
 ) -> float:
-    """Price a rank-spanning diagonal or sharded-control CX memory pass."""
+    """Price a rank-spanning diagonal or rank-controlled target memory pass."""
     axes = tuple(model.local_bits - 1 - mapping[int(w)] for w in instruction.wires)
     if _is_diagonal_instruction(instruction):
         local = tuple(axis for axis in axes if axis >= 0)

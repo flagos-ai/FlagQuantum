@@ -1,4 +1,4 @@
-"""One immutable preparation per worker. Never cache a live distributed sweep."""
+"""One immutable preparation per worker and device family. Never cache a live distributed sweep."""
 
 from __future__ import annotations
 
@@ -39,7 +39,36 @@ class PreparedForward:
     layers: LayerCache
 
 
+@dataclass(frozen=True)
+class CPUPreparation:
+    """Keep only read-only inputs, without IR, amplitudes or transport state."""
+
+    key: tuple[object, ...]
+    plan: DistributedStatevectorPlan
+    validation: StatevectorTraceReport
+    matrices: tuple[torch.Tensor, ...]
+
+    def changed_indices(self, key: tuple[object, ...]) -> tuple[int, ...]:
+        """Refresh whole gate families to release all views of prior batches."""
+        if self.key[1:] != key[1:]:
+            return ()
+        old, new = self.key[0], key[0]
+        assert isinstance(old, tuple) and isinstance(new, tuple)
+        if old[:-1] != new[:-1]:
+            return ()
+        # The caller already checked the same frozen plan, so gate names
+        # and physical wire order match. Compare signed literal values.
+        changed = {
+            gate[0]
+            for previous, gate in zip(old[-1], new[-1], strict=True)
+            if previous != gate
+        }
+        indices = tuple(i for i, gate in enumerate(new[-1]) if gate[0] in changed)
+        return indices if len(indices) < len(self.matrices) else ()
+
+
 class _Recent(local):
+    cpu: CPUPreparation | None = None
     entry: tuple[tuple[object, ...], PreparedForward] | None = None
 
 
@@ -77,6 +106,46 @@ def static_program_key(ir: CircuitIR) -> tuple[object, ...] | None:
     except (TypeError, ValueError, OverflowError):
         return None
     return ir.n_wires, ir.shape, ir.dtype, ir.version, metadata, tuple(gates)
+
+
+def cpu_preparation_key(
+    ir: CircuitIR,
+    device: torch.device,
+    dtype: torch.dtype,
+    world_size: int,
+    local_world_size: int,
+) -> tuple[object, ...] | None:
+    """Cache only eager literal programs with the built-in gate registry."""
+    from flagquantum.simulation import matrices
+    from flagquantum.simulation.gate_matrix import _PARAMETER_BATCH_WINDOW
+
+    if (
+        world_size <= 1
+        or device.type != "cpu"
+        or dtype not in (torch.complex64, torch.complex128)
+        or not ir.instructions
+        or _PARAMETER_BATCH_WINDOW.get() is not None
+        or torch.is_autocast_enabled("cpu")
+        or torch._C._are_functorch_transforms_active()
+        or torch.utils._python_dispatch._get_current_dispatch_mode() is not None
+        or "GATE_MAT_DICT" in vars(matrices)
+        or not get_bool("FQ_STATEVECTOR_PLAN_CACHE", True)
+    ):
+        return None
+    program = static_program_key(ir)
+    if program is None:
+        return None
+    return (
+        program,
+        device,
+        dtype,
+        world_size,
+        local_world_size,
+        get_runtime_config(),
+        torch.is_grad_enabled(),
+        torch.is_inference_mode_enabled(),
+        torch.get_default_dtype(),
+    )
 
 
 def preparation_key(

@@ -69,6 +69,19 @@ resources. Tensor parameters, custom matrices, measurements, observables,
 programs over 4096 gates, gradients, autocast and graph capture bypass this
 preparation cache. Set `FQ_STATEVECTOR_PLAN_CACHE=0` to disable plan caching.
 
+On CPU, a separate per-thread entry holds the latest eligible validated
+plan and gate matrices. Default multi-rank forward execution can reuse
+them on repeated literal circuits with one or two wires per gate and
+at most 4096 gates. If the structural cache returns the same frozen plan,
+the executor can retain its validation report. With unchanged execution
+settings and circuit metadata, changing a scalar rebuilds all matrices
+of that gate type and reuses the other types. Rebuilding a whole family
+releases all cached views of the previous rotation batch together. No caller-owned IR, state or process
+group is retained by this entry. Tensor arguments, carried matrices,
+persistent layouts, batch windows, autocast, active dispatch modes and
+the mutable legacy gate registry bypass this cache. The same
+`FQ_STATEVECTOR_PLAN_CACHE=0` setting disables it.
+
 Within an eligible shard, Triton can apply two or four independent
 non-diagonal one-qubit gates in one pass. Layout swaps and rank-dependent
 operations end a group. For runs of 4 to 512 local CX gates, the automatic
@@ -204,6 +217,27 @@ During preparation the scheduler reuses the dependency graph for up to
 64 recent factor sequences. Each traversal owns its mutable indegrees.
 Plan validation indexes peers once per trace. Literal CX gates without
 metadata or custom matrices share one read-only matrix within a batch.
+On distributed CPU and CUDA sweeps, repeated scalar RX, RY, RZ, CRX,
+CRY, CRZ, RXX, RYY and RZZ gates can build matrices in one call per
+family. Tensor parameters, custom operators and metadata keep their
+individual construction. Parameter batch windows disable this grouping.
+
+For a fresh, statically placed CPU or CUDA forward shard with at least
+ten local bits, default fusion recognizes a complete first layer of
+independent single-qubit gates with scalar parameters. It takes the first
+column of each gate, selects rank-bit entries and forms the outer product
+of two local vectors directly in the shard. This avoids exchanging the
+initial rank bits or forming a global state. Both vectors must fit the
+chunk limit individually. Repeated or missing wires, carried matrices,
+metadata, gradient-tracked matrices and persistent layouts keep the
+usual sweep. A later gate can still require a rank exchange.
+
+On CPU inference shards with at least 4096 amplitudes, default fusion
+also groups adjacent scalar diagonal gates in blocks of 4 to 32. Rank
+bits select entries before the local phase table is broadcast over the
+shard. The table uses at most eight local bits and fits in one chunk.
+Set `fuse_cross_shard_gates=False` to disable these paths along with
+other cross-shard fusion.
 
 For noncontiguous joint exchanges, the shard bundle can gather all
 outgoing sectors in one Triton launch per wave and scatter incoming
@@ -212,22 +246,156 @@ one half of the shard. The NCCL peer order, message sizes and staging
 capacity stay unchanged. Missing binaries fall back to tensor copies.
 Set `FQ_STATEVECTOR_SECTOR_COPY=0` to compare the copy paths.
 
-### Single-node communication policy
+### Automatic communication policy
 
 Omit `persistent_qubit_layout` in `execute_torch_distributed_statevector`
-for automatic placement. Explicit True requests persistent scheduling and
+or `runtime.run_native(..., mode="distributed_statevector")` for automatic
+placement. Both accept `qubit_layout`, `preferred_local_qubits` and
+`persistent_qubit_layout`. Explicit True requests persistent scheduling and
 False retains the chosen static layout. Automatic placement targets
-2, 4 or 8 local NCCL ranks, complex64 and no-grad execution with
-canonical input, no preferred local wires and cross-shard fusion enabled.
-Require at least 21 local address bits, giving total widths of 22–31,
-23–32 and 24–32 qubits respectively.
-Programs over 4096 gates, custom matrices, measurements, observables,
-gate metadata and gates wider than two wires retain the original layout.
+2, 4 or 8 local NCCL ranks or 16 NCCL ranks on two 8-rank hosts.
+It supports complex64 and complex128, 20–30 local address bits and at
+most 32 total qubits. Use canonical input, no preferred local wires
+and cross-shard fusion. The production runtime reads torchrun placement
+unless a policy or FQ_LOCAL_WORLD_SIZE explicitly sets the local count.
+
+The ordinary forward entry point automatically scopes gradient recording
+off during preparation and execution for eligible literal circuits. The
+caller retains its gradient mode. This applies to 1–4096 gates with at most
+two wires, plain Python float or int parameters, no gate metadata, custom
+matrices, measurements or observables, and no CUDA autocast or parameter
+batch window. Tensor parameters keep the caller's gradient mode, even
+when requires_grad is false. Explicit layout choices retain their behavior.
+
+For example, inside each initialized torchrun worker with the local CUDA
+device already selected, the following uses the default placement policy.
+
+```python
+import torch
+import flagquantum as fq
+import flagquantum.runtime as runtime
+
+circuit = fq.Circuit(24).ry(0, 0.3).cx(0, 23)
+result = runtime.run_native(
+    circuit, mode="distributed_statevector", device=torch.device("cuda", torch.cuda.current_device())
+)
+print(result.summary()["logical_to_physical_wires"])
+```
+
+The returned shard uses the published mapping. Its local indices refer
+to physical positions. Read logical observables through that mapping.
 
 For two workers, starting from zero lets the executor assign an unused wire to the rank
 address without moving any data. With every wire active it estimates
 canonical exchange volume in half-shards, counting diagonal operations
-and rank-controlled CX as local. A persistent dependency schedule groups
+and built-in rank-controlled pairs with local targets as local.
+Across nodes, the planner keeps dependency edges on the control even
+when a rank-local target lets that control stay on a rank bit. This
+applies to built-in controlled pairs throughout search, retiming and
+local cost estimation. A rank owning control zero can skip the local
+memory pass when all gates in the region are literal controlled pairs
+with identity on that sector. A fused RZZ phase or a differentiable
+parameter keeps the matrix application.
+Consecutive controlled and diagonal gates on the same ordered pair can
+share one local matrix application. A layout swap ends this fusion. When
+both operands are rank bits, each rank communicates only with the peer
+that differs in the target bit. For CPU Gloo, the eager forward sweep
+posts matched nonblocking sends and receives directly. If every gate in
+the group is a literal built-in controlled pair, both peers in the
+control-zero sector can keep the owned shard unchanged and issue no
+requests. Their gate counters record local work. A mixed phase such
+as RZZ or a target-only rotation still requires both sectors. Batched
+transports including NCCL retain full participation, as do programs
+without an inference workspace. Direct peer operations translate
+group-local rank bits to global peers and preserve the chunk tags.
+
+A standalone built-in SWAP in an eager forward sweep can exchange
+only amplitudes whose two address bits differ. With one local and one
+rank bit this moves half the shard on CPU or CUDA. With two rank bits
+on Gloo, unequal-bit ranks exchange a shard directly with their unique
+partner. Equal-bit ranks keep their data and issue no peer requests.
+Other backends retain the existing subgroup path for two rank bits.
+The logical wire mapping stays unchanged. Contiguous runs send from
+the shard, and strided runs pack into the existing exchange workspace.
+Each transfer obeys the chunk limit, including when a single run is
+larger than the limit. The path requires an owned inference buffer and
+does not handle carried matrices, metadata or index-validation mode.
+
+For a local control and a rank target, the default eager inference path
+packs only control-one amplitudes for CPU and CUDA. A controlled pair
+fused with a diagonal operation still needs just one half-shard exchange.
+The control-zero sector receives its phase locally. A gate that mixes
+the control sectors requires the full exchange. Aligned tensor fallback
+chunks can select complete runs directly without allocating integer
+indices. Set `FQ_STATEVECTOR_CROSS_SHARD_CX_PACK=0` to disable packing
+on all ranks for comparison. The two-rank planner charges each fused
+region for the widest exchange it needs.
+
+When a run of literal controlled gates is immediately followed by a
+non-diagonal rotation on its rank target, the default forward sweep can
+apply the rotation to both control sectors in the same peer exchange.
+The peer sends one shard in total. With a local control, this replaces
+a half-shard transfer followed by a full one. With a rank control, each
+worker selects the target block for its own control bit. All workers
+still participate. Local controls may split communication tiles at
+arbitrary positions. The executor handles the edge runs directly and
+updates complete pairs of runs together, with no extra state-sized
+scratch. Diagonal-only tails keep the previous packed exchange.
+Tensor parameters, custom matrices, metadata, layout changes, index
+validation or disabled packing keep the original paths.
+
+On a distributed CPU shard the built-in native extension can apply a
+shared one-qubit matrix directly to each pair of amplitudes in an owned
+contiguous buffer. It reads both inputs before writing either output.
+Each worker owns disjoint pairs, including when their stride exceeds the
+exchange chunk size. This needs no second shard or amplitude scratch.
+It supports complex64 and complex128. An unavailable extension, batched
+matrix, gradient, tangent, index validation or separate output retains
+the tensor path. Set `FQ_NATIVE_CPU_ROTATION_FUSION=0` to disable native
+rotation dispatch, including this path.
+
+The default CPU inference sweep can also perform a local CX followed
+by a non-diagonal one-qubit gate on either operand in one traversal.
+It reads each quartet before writing any of the four amplitudes and
+uses no amplitude scratch. This requires built-in literal gates, an
+owned contiguous buffer and the native CPU extension. A layout swap,
+a second gate on the same tail wire, a tensor parameter, an explicit
+matrix, metadata or index validation keeps the existing dispatch.
+Both original gates still count as local operations. Disabling native
+rotation fusion or passing `fuse_cross_shard_gates=False` disables this
+fusion. The CUDA and single-process paths are unchanged.
+
+For two local operands, built-in controlled gates can update just the
+control-one sector of a contiguous CPU or CUDA inference buffer. The
+fallback saves one quarter of the shard while updating the target pair.
+It requires that quarter to fit the chunk budget. Explicit matrices,
+batched matrices and differentiable inputs keep the general path.
+An accelerated CX kernel still takes precedence. With default fusion, a
+non-diagonal controlled gate on this path can absorb subsequent literal
+controlled gates on the same ordered pair, up to 32 gates total. Only
+the control-one target block is applied. Matrix overrides, metadata,
+tensor parameters, layout changes and gates with a nontrivial inactive
+sector such as RZZ end the run. Local gate counters retain the original
+instruction count. These groups do not count as cross-shard exchanges.
+
+For an owned inference buffer on CPU or CUDA, the pair exchange consumes
+the remote chunk only after both communication requests have completed.
+The local contribution can overwrite that chunk's original input. A gate
+on one rank bit needs no extra combination buffer. A gate on one local
+and one rank bit saves one half-chunk while updating the other half
+when both sectors fit the requested chunk. If the local stride would
+force a larger chunk, the inference path packs two equal runs per message.
+Each slot holds both the send and receive payload. The two result rows
+write directly into the original disjoint sectors after completion.
+The number of messages increases, while the total logical send volume
+remains one shard per rank. Two slots fit the four-chunk exchange budget.
+A single-amplitude chunk uses just one slot for the minimum two inputs
+and two peer values. The budget excludes other gate workspaces, allocator
+overhead and communication-library memory.
+The scratch counter for this path includes all reserved exchange slots,
+including pipelined receives, and any separate packed send chunks.
+It is a logical buffer count. Device peak allocation and process resident
+memory must be measured separately. A persistent dependency schedule groups
 gates into intervals that share a single exchange. When further savings
 are possible, the planner also tries placing the least active wire on the
 rank bit before scheduling. Candidates must reduce canonical traffic and cannot increase traffic

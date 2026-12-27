@@ -7,7 +7,7 @@ from dataclasses import replace
 import torch
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
-from flagquantum.core.operators.schema import get_operator_schema
+from flagquantum.core.operators.schema import CONTROL_PARTNERS, get_operator_schema
 from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 
 from ...environment import get_bool
@@ -18,6 +18,27 @@ from ...layout import (
 )
 from ...program_cache import remap_instruction_qubits
 from .cost import ShardCost
+
+_CONTROLLED_GATES = frozenset(CONTROL_PARTNERS.values())
+
+
+def is_controlled_pair(gate: Instruction) -> bool:
+    """Only a built-in controlled pair guarantees two independent target blocks."""
+    return (
+        len(gate.wires) == 2 and gate.matrix is None and gate.name in _CONTROLLED_GATES
+    )
+
+
+def literal_control_pair(gate: Instruction) -> bool:
+    """Prove the inactive block is identity without inspecting device tensors."""
+    return (
+        is_controlled_pair(gate)
+        and not gate.metadata
+        and all(
+            type(value) in (int, float) and abs(value) <= 3.4e38
+            for value in gate.params.values()
+        )
+    )
 
 
 def is_matrix_gate(gate: Instruction, *, capacity: int = 2) -> bool:
@@ -68,21 +89,25 @@ def select_forward_layout(
     activity = [0] * ir.n_wires
     cost = 0
     previous: tuple[int, ...] = ()
+    region_cost = 0
     for gate in ir.instructions:
         if not is_matrix_gate(gate, capacity=ir.n_wires - 1):
             return baseline
         for wire in gate.wires:
             activity[wire] += 1
-        if ir.n_wires - 1 in gate.wires and not _is_diagonal_instruction(gate):
-            # Credit contiguous same-qubit composition in the canonical executor.
-            if gate.wires != previous:
-                if gate.name == "cx":
-                    cost += int(gate.wires[-1] == ir.n_wires - 1)
-                else:
-                    cost += 2
+        if gate.wires != previous:
             previous = gate.wires
-        else:
-            previous = ()
+            region_cost = 0
+        if ir.n_wires - 1 not in gate.wires or _is_diagonal_instruction(gate):
+            continue
+        controlled = is_controlled_pair(gate)
+        if controlled and gate.wires[0] == ir.n_wires - 1:
+            continue
+        # A later mixing gate can widen a packed half-shard to a full exchange.
+        required = 1 if controlled else 2
+        if required > region_cost:
+            cost += required - region_cost
+            region_cost = required
     if not cost:
         return baseline
     cold = min(range(ir.n_wires), key=lambda w: (activity[w], -w))

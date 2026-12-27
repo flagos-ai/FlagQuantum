@@ -11,11 +11,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
+import random
 import statistics
 import sys
 import time
+import uuid
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +30,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-import flagquantum as fq  # noqa: E402, I001
+import flagquantum as fq  # noqa: E402
+import flagquantum.runtime as fqr  # noqa: E402
+from flagquantum.runtime.executors.statevector.forward import (  # noqa: E402
+    _storage_global_indices,
+)
 from flagquantum.runtime.executors.statevector.forward_executor import (  # noqa: E402
     execute_torch_distributed_statevector,
 )
@@ -34,12 +42,56 @@ from flagquantum.runtime.executors.statevector.forward_executor import (  # noqa
 SCHEMA = "flagquantum.statevector.strong_scaling.v1"
 
 
-def build_workload(n_wires: int, depth: int, device: torch.device) -> fq.Circuit:
+PROFILES = {
+    "default": {},
+    "canonical": {"persistent_qubit_layout": False},
+    "serial": {"pipeline_pair_exchange": False},
+    "unfused": {"fuse_cross_shard_gates": False},
+}
+FAMILIES = ("fixed", "chain", "random", "diagonal", "mixed")
+
+
+def build_workload(
+    n_wires: int,
+    depth: int,
+    device: torch.device,
+    *,
+    family: str = "fixed",
+    dtype: torch.dtype = torch.complex64,
+) -> fq.Circuit:
     """Build a deterministic fixed circuit whose IR is world-size independent."""
 
     if n_wires < 6 or depth < 1:
         raise ValueError("n_wires >= 6 and depth >= 1 required")
-    circuit = fq.Circuit(n_wires, device=device)
+    if family not in FAMILIES:
+        raise ValueError(f"unknown workload {family}")
+    circuit = fq.Circuit(n_wires, device=device, dtype=dtype)
+    if family != "fixed":
+        rng = random.Random(618)
+        for wire in range(n_wires):
+            circuit.ry(wire, rng.uniform(-2, 2))
+        for _ in range(depth):
+            if family == "chain":
+                for wire in range(n_wires - 1):
+                    circuit.cx(wire, wire + 1).rx(wire, rng.random())
+            elif family == "random":
+                order = list(range(n_wires))
+                rng.shuffle(order)
+                for i in range(0, n_wires - 1, 2):
+                    target, control = order[i : i + 2]
+                    circuit.gate("cry", (control, target), theta=rng.random())
+                    circuit.cz(control, target).rx(target, rng.random())
+            elif family == "diagonal":
+                for wire in range(n_wires):
+                    circuit.rz(wire, rng.random()).rzz(
+                        wire, (wire + 1) % n_wires, rng.random()
+                    )
+            else:
+                last = n_wires - 1
+                circuit.rx(last, rng.random()).ry(last, rng.random())
+                circuit.rxx(last, 0, rng.random()).cy(1, last)
+                circuit.swap(last - 2, last).ryy(last, last - 3, rng.random())
+        return circuit
     for layer in range(depth):
         scale = float(layer + 1)
         a = layer % n_wires
@@ -49,10 +101,33 @@ def build_workload(n_wires: int, depth: int, device: torch.device) -> fq.Circuit
             b = (b + 1) % n_wires
         if c in {a, b}:
             c = (c + 2) % n_wires
+        while c in {a, b}:
+            c = (c + 1) % n_wires
         circuit.h(a).rx(b, 0.013 * scale).rz(c, -0.017 * scale)
         circuit.cx(a, b).ry(c, 0.011 * scale).cx(b, c)
         circuit.phase(a, 0.007 * scale).rzz(a, c, -0.009 * scale)
     return circuit
+
+
+def _workload_id(circuit: fq.Circuit) -> str:
+    ir = circuit.to_ir().to_dict()
+    # The rank-local CUDA ordinal is placement metadata.
+    logical = {key: ir[key] for key in ("n_wires", "dtype", "instructions")}
+    return hashlib.sha256(json.dumps(logical, sort_keys=True).encode()).hexdigest()
+
+
+def _logical_indices(result: Any, start: int, end: int) -> torch.Tensor:
+    indices = _storage_global_indices(result.shard_state, start, end, plan=result.plan)
+    n = result.plan.n_qubits
+    mapping = tuple(result.logical_to_physical_qubits)
+    if mapping == tuple(range(n)):
+        return indices
+    if sorted(mapping) != list(range(n)):
+        raise ValueError("invalid logical placement")
+    logical = torch.zeros_like(indices)
+    for wire, physical in enumerate(mapping):
+        logical |= ((indices >> (n - 1 - physical)) & 1) << (n - 1 - wire)
+    return logical
 
 
 def _sync(device: torch.device) -> None:
@@ -60,31 +135,37 @@ def _sync(device: torch.device) -> None:
         torch.cuda.synchronize(device)
 
 
-def _global_indices(result: Any, device: torch.device) -> torch.Tensor:
-    shard = result.shard_state
-    if shard.global_indices.numel():
-        return shard.global_indices
-    local = torch.arange(shard.shard.local_amplitudes, dtype=torch.long, device=device)
-    if result.plan.distribution == "qubit_address_sharded":
-        return (local << len(result.plan.sharded_qubits)) | shard.rank
-    return local + shard.shard.amplitude_start
-
-
 def _invariants(result: Any, device: torch.device) -> dict[str, Any]:
-    amplitudes = result.shard_state.amplitudes
-    probabilities = amplitudes.abs().square().sum(dim=0)
-    indices = _global_indices(result, device)
-    values = [probabilities.sum()]
+    """Check logical observables with bounded workspace after rank placement."""
+    shard = result.shard_state
     observed_wires = tuple(range(min(3, result.plan.n_qubits)))
-    for wire in observed_wires:
-        bits = (indices >> (result.plan.n_qubits - wire - 1)) & 1
-        signs = 1 - 2 * bits.to(probabilities.dtype)
-        values.append((probabilities * signs).sum())
-    packed = torch.stack(values)
+    packed = torch.zeros(len(observed_wires) + 5, dtype=torch.float64, device=device)
+    # Index and sign buffers for a whole shard can exceed the state itself.
+    chunk = 1 << 20
+    for start in range(0, shard.shard.local_amplitudes, chunk):
+        end = min(start + chunk, shard.shard.local_amplitudes)
+        probabilities = shard.amplitudes[:, start:end].abs().square().sum(dim=0)
+        indices = _logical_indices(result, start, end)
+        values = [probabilities.sum(dtype=torch.float64)]
+        for wire in observed_wires:
+            bits = (indices >> (result.plan.n_qubits - wire - 1)) & 1
+            signs = 1 - 2 * bits.to(probabilities.dtype)
+            values.append((probabilities * signs).sum(dtype=torch.float64))
+        # Two signed sums of complex amplitudes also detect phase errors.
+        data = shard.amplitudes[0, start:end]
+        for seed in (618, 2903):
+            mixed = (indices ^ seed) * 2654435761
+            signs = 1 - 2 * (((mixed ^ (mixed >> 17)) * (seed + 2) >> 29) & 1).to(
+                probabilities.dtype
+            )
+            projection = (data * signs).sum(dtype=torch.complex128)
+            values.extend((projection.real, projection.imag))
+        packed += torch.stack(values)
     if dist.get_world_size() > 1:
         dist.all_reduce(packed, op=dist.ReduceOp.SUM)
     return {
         "norm": float(packed[0]),
+        "projections": packed[-4:].tolist(),
         "z_expectations": {
             str(wire): float(packed[index + 1])
             for index, wire in enumerate(observed_wires)
@@ -92,11 +173,25 @@ def _invariants(result: Any, device: torch.device) -> dict[str, Any]:
     }
 
 
+def _dense_error(result: Any, dense: torch.Tensor) -> float:
+    state = result.shard_state.amplitudes
+    indices = _logical_indices(result, 0, state.shape[1]).cpu()
+    return float((state.cpu() - dense[:, indices]).abs().max())
+
+
+def _reference_error(actual: dict[str, Any], reference: dict[str, Any]) -> float:
+    def values(row: dict[str, Any]) -> list[float]:
+        return [row["norm"], *row["z_expectations"].values(), *row["projections"]]
+
+    diff = [abs(a - b) for a, b in zip(values(actual), values(reference), strict=True)]
+    return max(diff) if all(map(math.isfinite, diff)) else math.inf
+
+
 def _run_once(
     circuit: fq.Circuit,
     *,
     device: torch.device,
-    exchange_buffer_bytes: int,
+    options: dict[str, Any],
 ) -> tuple[Any, float, float]:
     dist.barrier()
     _sync(device)
@@ -104,11 +199,8 @@ def _run_once(
     end = torch.cuda.Event(enable_timing=True)
     start.record()
     started = time.perf_counter()
-    result = execute_torch_distributed_statevector(
-        circuit,
-        device=device,
-        exchange_buffer_bytes=exchange_buffer_bytes,
-        pipeline_pair_exchange=True,
+    result = fqr.run_native(
+        circuit, mode="distributed_statevector", device=device, **options
     )
     end.record()
     _sync(device)
@@ -129,6 +221,91 @@ def _timing(samples: list[float]) -> dict[str, Any]:
             statistics.pstdev(samples) / mean if len(samples) > 1 and mean else 0.0
         ),
     }
+
+
+def _communication_tiers(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Use measured peer counters, including mixed local and remote routes."""
+    intra = max(row["intra_node_communication_bytes"] for row in rows)
+    inter = max(row["inter_node_communication_bytes"] for row in rows)
+    complete = all(
+        row["intra_node_communication_bytes"] + row["inter_node_communication_bytes"]
+        == row["communication_bytes"]
+        for row in rows
+    )
+    route = "none"
+    if not complete:
+        route = "unclassified"
+    elif inter:
+        route = "inter_node_collective"
+    elif intra:
+        route = "intra_node_collective"
+    return {
+        "route_classification": route,
+        "intra_node_logical_bytes_per_rank_max": intra,
+        "inter_node_logical_bytes_per_rank_max": inter,
+        "physical_route": "topology_dependent_nccl_collective",
+    }
+
+
+def _validate_measurements(payload: dict[str, Any]) -> list[str]:
+    """Cross-check native measurements against rank-local evidence."""
+    blockers = []
+    rows = payload["rank_timings"]
+    world = payload["world_size"]
+    local = payload["local_world_size"]
+    workload = payload["workload"]
+    n = workload["n_wires"]
+    dtype = workload["dtype"]
+    semantics = "sharded_across_ranks" if world > 1 else "single_device_fast_path"
+    if (
+        world < 1
+        or local < 1
+        or world != local * payload["node_count"]
+        or len({(r["hostname"], r["node_rank"]) for r in rows}) != payload["node_count"]
+        or len({(r["hostname"], r["local_rank"]) for r in rows}) != world
+        or any(
+            r["local_rank"] != r["rank"] % local or r["node_rank"] != r["rank"] // local
+            for r in rows
+        )
+    ):
+        blockers.append("inconsistent_rank_topology")
+    if any(r.get("workload_sha256") != payload["workload_sha256"] for r in rows):
+        blockers.append("rank_workload_mismatch")
+    if len({tuple(r["logical_to_physical_qubits"]) for r in rows}) != 1:
+        blockers.append("rank_layout_mismatch")
+    for row in rows:
+        owner = row.get("rank_ownership", {})
+        if (
+            owner.get("rank") != row["rank"]
+            or owner.get("local_amplitudes", 0) * world != 1 << n
+            or owner.get("dtype") != f"torch.{dtype}"
+            or owner.get("device") != row["device"]
+            or row["local_state_bytes"] * world
+            != (1 << n) * getattr(torch, dtype).itemsize
+            or row["peak_memory_bytes"] < row["local_state_bytes"]
+            or sorted(row["logical_to_physical_qubits"]) != list(range(n))
+            or row["distribution_semantics"] != semantics
+            or payload["distribution_semantics"] != semantics
+        ):
+            blockers.append("invalid_rank_ownership")
+            break
+    for key, timing in (
+        ("host_samples_seconds", "timing"),
+        ("device_samples_seconds", "device_timing"),
+    ):
+        samples = payload[timing]["samples_seconds"]
+        if (
+            not rows
+            or len(samples) != payload[timing]["sample_count"]
+            or any(
+                len(r[key]) != len(samples)
+                or any(not math.isfinite(t) or t <= 0 for t in r[key])
+                for r in rows
+            )
+            or samples != [max(r[key][i] for r in rows) for i in range(len(samples))]
+        ):
+            blockers.append(f"invalid_{key}")
+    return blockers
 
 
 def validate_payload(payload: dict[str, Any]) -> tuple[str, ...]:
@@ -157,13 +334,14 @@ def validate_payload(payload: dict[str, Any]) -> tuple[str, ...]:
     ):
         blockers.append("incomplete_rank_placement")
     node_count = int(payload.get("node_count", 0))
-    if placements and len({row["hostname"] for row in placements}) != node_count:
+    if placements and len({row.get("hostname") for row in placements}) != node_count:
         blockers.append("node_count_does_not_match_placement")
     communication_tiers = payload.get("communication_tiers", {})
+    if communication_tiers.get("route_classification") == "unclassified":
+        blockers.append("incomplete_peer_communication_accounting")
     if node_count > 1 and not (
         communication_tiers.get("route_classification") == "inter_node_collective"
-        and int(communication_tiers.get("inter_node_logical_bytes_per_rank_max", 0))
-        > 0
+        and int(communication_tiers.get("inter_node_logical_bytes_per_rank_max", 0)) > 0
     ):
         blockers.append("missing_inter_node_communication_evidence")
     correctness = payload.get("correctness", {})
@@ -171,64 +349,131 @@ def validate_payload(payload: dict[str, Any]) -> tuple[str, ...]:
         blockers.append("correctness_invariants_failed")
     if int(payload.get("timing", {}).get("sample_count", 0)) < 3:
         blockers.append("insufficient_timing_samples")
+    if "execution" in payload:
+        try:
+            blockers.extend(_validate_measurements(payload))
+        except (KeyError, TypeError, AttributeError, ValueError):
+            blockers.append("malformed_native_measurements")
     return tuple(blockers)
+
+
+def _gather_rank_rows(
+    row: dict[str, Any], device: torch.device
+) -> list[dict[str, Any]]:
+    """Collect variable-length JSON records without optional NumPy or pickle."""
+    world = dist.get_world_size()
+    payload = json.dumps(row, separators=(",", ":")).encode("utf-8")
+    maximum = torch.tensor(len(payload), device=device, dtype=torch.long)
+    dist.all_reduce(maximum, op=dist.ReduceOp.MAX)
+    buffer = torch.zeros(int(maximum.item()), dtype=torch.uint8, device=device)
+    buffer[: len(payload)].copy_(
+        torch.frombuffer(bytearray(payload), dtype=torch.uint8)
+    )
+    gathered = [torch.empty_like(buffer) for _ in range(world)]
+    dist.all_gather(gathered, buffer)
+    if dist.get_rank() != 0:
+        return []
+    return [json.loads(bytes(item.cpu().tolist()).rstrip(b"\x00")) for item in gathered]
 
 
 def run(args: argparse.Namespace) -> dict[str, Any] | None:
     if args.repetitions < 3 or args.warmup < 0:
         raise ValueError("repetitions >= 3 and warmup >= 0 required")
+    if not math.isfinite(args.norm_tolerance) or args.norm_tolerance <= 0:
+        raise ValueError("positive finite tolerance required")
+    if (
+        args.exchange_buffer_bytes is not None
+        and args.exchange_buffer_bytes < 4 * getattr(torch, args.dtype).itemsize
+    ):
+        raise ValueError("exchange buffer too small for one amplitude per slot")
     local_rank = int(os.environ.get("LOCAL_RANK", 0))
     if not torch.cuda.is_available():
         raise RuntimeError("strong-scaling evidence requires CUDA")
     torch.cuda.set_device(local_rank)
     device = torch.device("cuda", local_rank)
-    dist.init_process_group("nccl", device_id=device)
+    dist.init_process_group("nccl", device_id=device, timeout=timedelta(seconds=300))
     rank = dist.get_rank()
     world_size = dist.get_world_size()
     local_world_size = int(os.environ.get("LOCAL_WORLD_SIZE", world_size))
     node_rank = int(os.environ.get("GROUP_RANK", os.environ.get("NODE_RANK", 0)))
     try:
-        circuit = build_workload(args.n_wires, args.depth, device)
-        workload_ir = circuit.to_ir().to_dict()
-        workload_sha256 = hashlib.sha256(
-            json.dumps(workload_ir, sort_keys=True, default=str).encode()
-        ).hexdigest()
+        dtype = getattr(torch, args.dtype)
+        circuit = build_workload(
+            args.n_wires, args.depth, device, family=args.family, dtype=dtype
+        )
+        workload_sha256 = _workload_id(circuit)
+        options = dict(PROFILES[args.profile])
+        if args.exchange_buffer_bytes is not None:
+            options["exchange_buffer_bytes"] = args.exchange_buffer_bytes
+        torch.cuda.reset_peak_memory_stats(device)
+        cold_result, cold_host, cold_device = _run_once(
+            circuit, device=device, options=options
+        )
+        if not hasattr(cold_result, "shard_state") or cold_result.backend != "nccl":
+            raise RuntimeError(
+                "native measurement requires the rank-local NCCL executor"
+            )
+        cold_peak = torch.cuda.max_memory_allocated(device)
+        del cold_result
         for _ in range(args.warmup):
             _run_once(
                 circuit,
                 device=device,
-                exchange_buffer_bytes=args.exchange_buffer_bytes,
+                options=options,
             )
         torch.cuda.reset_peak_memory_stats(device)
         host_samples: list[float] = []
         device_samples: list[float] = []
         last_result = None
         for _ in range(args.repetitions):
+            # Release the previous owned shard before allocating its successor.
+            last_result = None
             last_result, host_seconds, device_seconds = _run_once(
                 circuit,
                 device=device,
-                exchange_buffer_bytes=args.exchange_buffer_bytes,
+                options=options,
             )
             host_samples.append(host_seconds)
             device_samples.append(device_seconds)
         assert last_result is not None
+        peak_memory = int(torch.cuda.max_memory_allocated(device))
         invariants = _invariants(last_result, device)
         rank_row = {
             "rank": rank,
+            "workload_sha256": workload_sha256,
+            "cold_host_seconds": cold_host,
+            "cold_device_seconds": cold_device,
+            "cold_peak_memory_bytes": cold_peak,
+            "rank_ownership": last_result.shard_state.summary(),
+            "distribution_semantics": last_result.summary()["distribution_semantics"],
             "local_rank": local_rank,
             "node_rank": node_rank,
             "hostname": platform.node(),
             "device": str(device),
             "device_name": torch.cuda.get_device_name(device),
+            "device_uuid": str(
+                getattr(torch.cuda.get_device_properties(device), "uuid", "") or ""
+            ),
+            "override_names": sorted(
+                key
+                for key in os.environ
+                if key.startswith(("FQ_STATEVECTOR_", "FQ_TRITON_"))
+            ),
             "host_samples_seconds": host_samples,
             "device_samples_seconds": device_samples,
-            "peak_memory_bytes": int(torch.cuda.max_memory_allocated(device)),
+            "peak_memory_bytes": peak_memory,
+            "logical_to_physical_qubits": last_result.logical_to_physical_qubits,
+            "wire_layout": last_result.qubit_layout,
+            "fusion_enabled": last_result.cross_shard_fusion_enabled,
+            "pipeline_enabled": last_result.exchange_pipeline_enabled,
             "local_state_bytes": int(
                 last_result.shard_state.amplitudes.numel()
                 * last_result.shard_state.amplitudes.element_size()
             ),
             "communication_count": last_result.communication_count,
             "communication_bytes": last_result.communication_bytes,
+            "intra_node_communication_bytes": last_result.intra_node_communication_bytes,
+            "inter_node_communication_bytes": last_result.inter_node_communication_bytes,
             "executor_peak_scratch_bytes": last_result.peak_scratch_bytes,
             "exchange_workspace_reserved_bytes": (
                 last_result.exchange_workspace_reserved_bytes
@@ -241,11 +486,41 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
             ),
             "invariants": invariants,
         }
-        gathered: list[dict[str, Any] | None] = [None] * world_size
-        dist.all_gather_object(gathered, rank_row)
+        if args.n_wires <= 18:
+            reference_kind = "dense_cpu_all_amplitudes"
+            dense = build_workload(
+                args.n_wires,
+                args.depth,
+                torch.device("cpu"),
+                family=args.family,
+                dtype=dtype,
+            ).state()
+            rank_row["reference_error"] = _dense_error(last_result, dense)
+            del dense, last_result
+        else:
+            # Release the measured shard before the canonical comparison.
+            del last_result
+            reference_kind = "canonical_unfused_observables_and_projections"
+            reference = execute_torch_distributed_statevector(
+                circuit,
+                device=device,
+                dtype=dtype,
+                persistent_qubit_layout=False,
+                fuse_cross_shard_gates=False,
+                pipeline_pair_exchange=False,
+                **(
+                    {"exchange_buffer_bytes": args.exchange_buffer_bytes}
+                    if args.exchange_buffer_bytes is not None
+                    else {}
+                ),
+            )
+            rank_row["reference_error"] = _reference_error(
+                invariants, _invariants(reference, device)
+            )
+            del reference
+        rows = _gather_rank_rows(rank_row, device)
         if rank != 0:
             return None
-        rows = [row for row in gathered if row is not None]
         hostnames = sorted({row["hostname"] for row in rows})
         node_count = len(hostnames)
         host = [
@@ -266,9 +541,11 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
         rank_invariant_spread = max(
             abs(row["norm"] - invariant_rows[0]["norm"]) for row in invariant_rows
         )
+        reference_error = max(row["reference_error"] for row in rows)
         payload = {
             "schema_version": SCHEMA,
             "benchmark": "statevector_strong_scaling",
+            "launch_id": uuid.uuid4().hex,
             "artifact_class": "measured_development_run",
             "benchmark_evidence_class": "non_release_smoke",
             "claim_evidence_type": "accelerator_development_performance",
@@ -296,38 +573,52 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
                 for row in rows
             ],
             "workload": {
-                "name": "issue044_fixed_statevector_forward_v1",
+                "name": (
+                    "issue044_fixed_statevector_forward_v1"
+                    if args.family == "fixed"
+                    else args.family
+                ),
+                "family": args.family,
                 "n_wires": args.n_wires,
                 "depth": args.depth,
                 "gate_count": len(circuit.to_ir().instructions),
-                "dtype": "complex64",
+                "dtype": args.dtype,
                 "exchange_buffer_bytes": args.exchange_buffer_bytes,
             },
             "workload_sha256": workload_sha256,
+            "execution": {
+                "entrypoint": "runtime.run_native",
+                "profile": args.profile,
+                "options": options,
+                "warmup": args.warmup,
+                "statevector_overrides": {
+                    k: v
+                    for k, v in os.environ.items()
+                    if k.startswith("FQ_STATEVECTOR_")
+                    and k
+                    in (
+                        "FQ_STATEVECTOR_AUTO_LAYOUT",
+                        "FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT",
+                        "FQ_STATEVECTOR_CROSS_SHARD_CX_PACK",
+                        "FQ_STATEVECTOR_SHARD_COST",
+                    )
+                },
+            },
+            "cold_host_seconds": max(row["cold_host_seconds"] for row in rows),
+            "cold_device_seconds": max(row["cold_device_seconds"] for row in rows),
             "timing": _timing(host),
             "device_timing": _timing(device_times),
             "rank_timings": rows,
             "rank_peak_memory_bytes": [row["peak_memory_bytes"] for row in rows],
             "communication_fraction": communication_fraction,
             "communication_bytes_per_rank_max": communication_bytes,
-            "communication_tiers": {
-                "route_classification": (
-                    "none"
-                    if not communication_bytes
-                    else "inter_node_collective"
-                    if node_count > 1
-                    else "intra_node_collective"
-                ),
-                "intra_node_logical_bytes_per_rank_max": (
-                    communication_bytes if node_count == 1 else 0
-                ),
-                "inter_node_logical_bytes_per_rank_max": (
-                    communication_bytes if node_count > 1 else 0
-                ),
-                "physical_route": "topology_dependent_nccl_collective",
-            },
+            "communication_tiers": _communication_tiers(rows),
             "correctness": {
-                "passed": norm_error <= args.norm_tolerance
+                "reference_kind": reference_kind,
+                "reference_max_error": reference_error,
+                "passed": all(math.isfinite(row["reference_error"]) for row in rows)
+                and reference_error <= args.norm_tolerance
+                and norm_error <= args.norm_tolerance
                 and rank_invariant_spread <= args.norm_tolerance,
                 "norm_absolute_error": norm_error,
                 "rank_invariant_spread": rank_invariant_spread,
@@ -337,6 +628,8 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
             "hardware_inventory": {
                 "cuda_device_names": [row["device_name"] for row in rows],
                 "torch": torch.__version__,
+                "cuda": torch.version.cuda,
+                "nccl": torch.cuda.nccl.version(),
                 "python": platform.python_version(),
             },
             "gpu_activity": "cuda_events_with_device_synchronization",
@@ -360,7 +653,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n-wires", type=int, default=24)
     parser.add_argument("--depth", type=int, default=8)
-    parser.add_argument("--exchange-buffer-bytes", type=int, default=512 * 1024 * 1024)
+    parser.add_argument("--family", choices=FAMILIES, default="fixed")
+    parser.add_argument("--profile", choices=tuple(PROFILES), default="default")
+    parser.add_argument(
+        "--dtype", choices=("complex64", "complex128"), default="complex64"
+    )
+    parser.add_argument("--exchange-buffer-bytes", type=int)
     parser.add_argument("--warmup", type=int, default=3)
     parser.add_argument("--repetitions", type=int, default=10)
     parser.add_argument("--norm-tolerance", type=float, default=3e-5)

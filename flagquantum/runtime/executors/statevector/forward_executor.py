@@ -29,7 +29,9 @@ def execute_torch_distributed_statevector(
     """Execute validated IR while retaining only the current rank's shard.
 
     Omit persistent_qubit_layout for automatic placement on eligible CUDA
-    pairs. Explicit True or False keeps the requested policy.
+    groups. Literal circuits can use inference optimizations even when
+    the caller has gradient recording enabled. Explicit True or False
+    keeps the requested layout policy.
     """
 
     return _ShardedForwardSweep(
@@ -45,4 +47,5 @@ def execute_torch_distributed_statevector(
         wire_layout=qubit_layout,
         preferred_local_wires=preferred_local_qubits,
         persistent_wire_layout=persistent_qubit_layout,
+        infer_literals=True,
     ).run()

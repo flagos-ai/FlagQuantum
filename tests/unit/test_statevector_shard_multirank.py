@@ -743,3 +743,94 @@ def test_joint_slot_auto_respects_explicit_sector_policy(monkeypatch, bits):
     for value in (False, True):
         monkeypatch.setenv("FQ_STATEVECTOR_WIDE_SECTORS", str(int(value)))
         assert _slot_policy(bits) == (True, value)
+
+
+@pytest.mark.parametrize("name", ["cy", "crx", "cry", "ch", "csx", "csxdg"])
+def test_rank_control_dependency_keeps_control_order_without_blocking_target(name):
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _dependencies,
+    )
+
+    kwargs = {"theta": 0.32} if name in {"crx", "cry"} else {}
+    ir = fq.Circuit(8).h(7).gate(name, (7, 1), **kwargs).x(7).to_ir()
+    graph = _dependencies(ir, 4, cross_node=True)
+    assert graph.uses[7] == 0b111
+    assert graph.blocking_uses[7] == 0b101
+    assert graph.blocking_uses[1] == 0b010
+    assert graph.cones[1] == 0b110
+    assert graph.backward.cones[1] == 0b110
+    assert local_gate_axes(ir.instructions[1], tuple(range(8)), 4) is None
+    with pytest.raises(ValueError, match="nonlocal"):
+        local_gate_axes(ir.instructions[1], (0, 4, 2, 3, 1, 5, 6, 7), 4)
+    with pytest.raises(ValueError, match="nonlocal"):
+        local_gate_axes(ir.instructions[1], (0, 7, 2, 3, 4, 5, 6, 1), 4)
+
+
+@pytest.mark.parametrize("name", ["cry", "cy"])
+def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
+    """Replay all 16 rank-local intervals with exact CPU permutations between them."""
+    import torch
+
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    n = 8
+    world = 16
+    rng = Random(174)
+    circuit = fq.Circuit(n, dtype=torch.complex128)
+    for wire in range(n):
+        circuit.ry(wire, rng.random())
+    for layer in range(3):
+        targets = list(range(4, n))
+        rng.shuffle(targets)
+        for i, target in enumerate(targets):
+            kwargs = {"theta": rng.random()} if name == "cry" else {}
+            circuit.gate(name, ((i + layer) % 4, target), **kwargs).rx(
+                target, rng.random()
+            )
+    ir = circuit.to_ir()
+    scheduled, order, plan = select_forward_layout(
+        ir, merge=True, world_size=world, local_world_size=8
+    )
+    assert plan is not None and plan.swaps
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: world)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: rank)
+    workers = []
+    for rank in range(world):
+        workers.append(
+            sweep._ShardedForwardSweep(
+                scheduled,
+                device="cpu",
+                dtype=torch.complex128,
+                local_world_size=8,
+                fuse_cross_shard_gates=False,
+            )
+        )
+    mapping = tuple(range(n))
+    free = 0
+    for segment in plan.segments:
+        following = segment.logical_to_physical
+        state = torch.stack([s.shard_state.amplitudes[0] for s in workers], dim=1)
+        axes = [mapping[following.index(i)] for i in range(n)]
+        state = state.reshape([2] * n).permute(axes).reshape(-1, world)
+        mapping = following
+        for rank, worker in enumerate(workers):
+            worker.shard_state.amplitudes[0].copy_(state[:, rank])
+            worker.persistent_mapping = list(mapping)
+            index = segment.start_instruction
+            while index < segment.stop_instruction:
+                index = worker.after_swap(index)
+            assert index == segment.stop_instruction and worker.communication_bytes == 0
+        free += sum(
+            local_gate_axes(g, mapping, n - 4) is None
+            for g in scheduled.instructions[
+                segment.start_instruction : segment.stop_instruction
+            ]
+        )
+    assert free > 0
+    physical = torch.stack([s.shard_state.amplitudes[0] for s in workers], dim=1)
+    actual = (
+        physical.reshape([2] * n)
+        .permute([mapping[order[q]] for q in range(n)])
+        .reshape(1, -1)
+    )
+    torch.testing.assert_close(actual, circuit.state(), rtol=1e-12, atol=1e-12)

@@ -11,6 +11,7 @@ import flagquantum as fq
 import flagquantum.runtime.executors.statevector.kernel_dispatch as kernel_dispatch
 from flagquantum.core import OPERATOR_SCHEMAS, CircuitIR, Instruction
 from flagquantum.errors import CapabilityError
+from flagquantum.runtime.executors.statevector import forward_fusion
 from flagquantum.runtime.executors.statevector.control_subspace_dispatch import (
     _triton_control_subspace_pack_decision,
     _triton_control_subspace_unpack_decision,
@@ -348,10 +349,9 @@ def test_transpose_1q_decision_preserves_runtime_policy(
 
 
 def test_cpu_cx_segment_gather_is_single_process_only(monkeypatch):
-    import flagquantum.runtime.executors.statevector.forward_sweep as forward_sweep
 
     monkeypatch.setattr(
-        forward_sweep, "_single_process_cpu_direct_enabled", lambda: True
+        forward_fusion, "_single_process_cpu_direct_enabled", lambda: True
     )
     sweep = object.__new__(_ShardedForwardSweep)
     sweep.local_compilation = True
@@ -360,7 +360,7 @@ def test_cpu_cx_segment_gather_is_single_process_only(monkeypatch):
     sweep.cx_segment_scratch = None
 
     instruction = Instruction(name="cx", wires=(0, 1))
-    assert sweep._cx_segment(0, instruction, touched=False) is None
+    assert forward_fusion._cx_segment(sweep, 0, instruction, touched=False) is None
 
 
 def test_exchange_workspace_classifies_peers_by_its_placement_not_the_environment(
@@ -602,14 +602,12 @@ def test_scratch_accounting_reads_storage_through_forward_ad_wrappers():
     view = owner[:, :4].contiguous()
 
     accounting, _ = torch.func.jvp(
-        lambda value: (
-            torch.tensor(
-                [
-                    _independent_tensor_bytes(value, value),
-                    _independent_tensor_bytes(value.clone(), value),
-                ],
-                dtype=torch.long,
-            )
+        lambda value: torch.tensor(
+            [
+                _independent_tensor_bytes(value, value),
+                _independent_tensor_bytes(value.clone(), value),
+            ],
+            dtype=torch.long,
         ),
         (view,),
         (torch.zeros_like(view),),
@@ -1490,3 +1488,948 @@ def test_apply_swaps_without_persistent_plan_uses_the_legacy_exchange(monkeypatc
 
     assert sweep._apply_swaps(0) == 0
     assert len(fallback_calls) == 2
+
+
+def test_rank_control_requires_proven_block_structure_and_local_target() -> None:
+    sweep = object.__new__(_ShardedForwardSweep)
+    sweep.plan = _pair_exchange_plan(2, 8)
+    matrix = torch.eye(4, dtype=torch.complex64)
+    control, mixing = fq.Circuit(4).cy(3, 0).rxx(3, 0, 0.2).to_ir().instructions
+    carried = replace(control, matrix=matrix)
+    assert not forward_fusion._rank_controlled(sweep, (3, 0), (carried,), matrix)
+    assert not forward_fusion._rank_controlled(sweep, (3, 0), (control, mixing), matrix)
+    assert not forward_fusion._rank_controlled(sweep, (0, 3), (control,), matrix)
+    sweep.plan.sharded_qubits = (2, 3)
+    assert not forward_fusion._rank_controlled(sweep, (3, 2), (control,), matrix)
+
+
+@pytest.mark.parametrize("wires", [(0,), (4,), (2, 0), (3, 4), (4, 1), (0, 3)])
+@pytest.mark.parametrize("compact", [True, False])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_shard_diagonal_broadcast_uses_only_output_storage(
+    wires: tuple[int, ...], compact: bool, dtype: torch.dtype
+) -> None:
+    from flagquantum.runtime.executors.statevector import (
+        initialize_statevector_shard,
+        plan_distributed_statevector,
+    )
+    from flagquantum.runtime.executors.statevector.forward import (
+        _vectorized_local_diagonal_gate,
+    )
+
+    plan = plan_distributed_statevector(fq.Circuit(5), world_size=4, bsz=2)
+    generator = torch.Generator().manual_seed(231)
+    entries = torch.randn(2, 1 << len(wires), dtype=dtype, generator=generator)
+    for rank in range(4):
+        shard = initialize_statevector_shard(
+            plan, rank=rank, compact_global_indices=compact, dtype=dtype, device="cpu"
+        )
+        amplitudes = shard.amplitudes
+        amplitudes.copy_(
+            torch.randn(amplitudes.shape, dtype=dtype, generator=generator)
+        )
+        expected = amplitudes.clone()
+        for local in range(8):
+            bits = f"{4 * local + rank:05b}"
+            column = int("".join(bits[q] for q in wires), 2)
+            expected[:, local] *= entries[:, column]
+        actual, scratch = _vectorized_local_diagonal_gate(
+            shard,
+            torch.diag_embed(entries),
+            wires,
+            plan=plan,
+            chunk_amplitudes=3,
+            output=amplitudes,
+        )
+        torch.testing.assert_close(actual.amplitudes, expected)
+        assert actual.amplitudes is amplitudes
+        assert scratch == amplitudes.numel() * amplitudes.element_size()
+
+
+@pytest.mark.parametrize("rank", (0, 1))
+@pytest.mark.parametrize("chunk", (3, 8))
+def test_pair_exchange_reuses_owned_output_after_wait(
+    monkeypatch: pytest.MonkeyPatch, rank: int, chunk: int
+) -> None:
+    plan = _pair_exchange_plan(world_size=2, local_amplitudes=8)
+    state = torch.arange(8).to(torch.complex64).reshape(1, -1)
+    remote = 3j + state
+    snapshot = state.clone()
+    matrix = torch.tensor([[1j, 2], [3, -2j]], dtype=state.dtype)
+    posted = 0
+
+    def gather(gathered, local, *, group, async_op):
+        nonlocal posted
+        start = posted
+        posted += local.shape[1]
+        stop = posted
+
+        def wait():
+            torch.testing.assert_close(local, snapshot[:, start:stop])
+            gathered[rank].copy_(local[0])
+            gathered[1 - rank].copy_(remote[0, start:stop])
+
+        return SimpleNamespace(wait=wait)
+
+    monkeypatch.setattr(torch.distributed, "all_gather_single", gather, raising=False)
+    workspace = StatevectorExchangeWorkspace()
+    result, count, sent, peak = _vectorized_pair_exchange_gate(
+        replace(_pair_exchange_state(plan, state), rank=rank),
+        matrix,
+        3,
+        plan=plan,
+        chunk_amplitudes=chunk,
+        workspace=workspace,
+        output=state,
+    )
+    assert result.amplitudes is state
+    torch.testing.assert_close(
+        state, snapshot * matrix[rank, rank] + remote * matrix[rank, 1 - rank]
+    )
+    assert count == (8 + chunk - 1) // chunk
+    assert sent == state.nbytes
+    assert workspace.pipeline_prefetch_count == count - 1
+    assert peak == state.nbytes + workspace.reserved_bytes
+
+
+@pytest.mark.parametrize(
+    "case", ["native", "small_chunk", "custom", "gradient", "batched"]
+)
+def test_local_controlled_dispatch_preserves_fallbacks(case: str) -> None:
+    sweep = object.__new__(_ShardedForwardSweep)
+    sweep.world_size = 2
+    sweep.plan = _pair_exchange_plan(2, 8)
+    sweep.kernel_dispatch_evidence = KernelDispatchEvidence()
+    sweep.forward_only = False
+    sweep.local_output_in_place = case != "gradient"
+    sweep.chunk_amplitudes = 1 if case == "small_chunk" else 2
+    sweep.peak_scratch = sweep.local_count = 0
+    sweep.dtype = torch.complex64
+    state = torch.arange(8).to(sweep.dtype).reshape(1, 8)
+    sweep.shard_state = _pair_exchange_state(sweep.plan, state)
+    gate = fq.Circuit(4).cy(2, 0).to_ir().instructions[0]
+    matrix = torch.eye(4, dtype=sweep.dtype)
+    matrix[2:, 2:] = torch.tensor([[0, -1j], [1j, 0]])
+    if case == "custom":
+        matrix[0, 0] = -1
+        gate = replace(gate, matrix=matrix)
+    if case == "batched":
+        matrix = matrix.unsqueeze(0)
+    if case == "gradient":
+        matrix.requires_grad_()
+    expected = _vectorized_local_gate(
+        sweep.shard_state,
+        matrix,
+        gate.wires,
+        plan=sweep.plan,
+        chunk_amplitudes=sweep.chunk_amplitudes,
+    )
+    assert sweep._local(0, gate, matrix, False)
+    torch.testing.assert_close(sweep.shard_state.amplitudes, expected[0].amplitudes)
+    assert sweep.peak_scratch == (
+        state.nbytes * 5 // 4 if case == "native" else expected[1]
+    )
+    assert sweep.local_count == 1
+    if case == "gradient":
+        sweep.shard_state.amplitudes.real.sum().backward()
+        assert matrix.grad is not None
+
+
+@pytest.mark.parametrize("target", [3, 4])
+@pytest.mark.parametrize("control", [0, 1, 2])
+@pytest.mark.parametrize("chunk", [1, 3, 4])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("phase", [False, True])
+def test_packed_controlled_exchange_matches_dense(
+    monkeypatch, target, control, chunk, dtype, phase
+):
+    from flagquantum.runtime.executors.statevector.forward import (
+        _vectorized_subgroup_exchange_gate,
+    )
+    from flagquantum.simulation.statevector.operations import _apply_matrix_layout
+
+    plan = _pair_exchange_plan(4, 8)
+    plan.n_qubits = 5
+    plan.sharded_qubits = (3, 4)
+    gen = torch.Generator().manual_seed(35)
+    state = torch.randn(2, 32, generator=gen, dtype=dtype)
+    matrix = torch.eye(4, dtype=dtype)
+    matrix[2:, 2:] = torch.randn(2, 2, generator=gen, dtype=dtype)
+    if phase:
+        matrix[0, 0], matrix[1, 1] = 1j, -1j
+    wires = (control, target)
+    expected = _apply_matrix_layout(state, matrix, wires, 5)
+    active = torch.arange(8)[torch.arange(8).bitwise_and(1 << (2 - control)) != 0]
+
+    def operation(op, tensor, peer, group, tag):
+        return SimpleNamespace(tensor=tensor, peer=peer, tag=tag)
+
+    def transfer(ops):
+        send, recv = ops
+        peer = rank ^ (1 << (4 - target))
+        assert send.peer == recv.peer == peer
+        first = send.tag * chunk
+        indices = active[first : first + chunk]
+        source = state[:, rank::4][:, indices]
+
+        def finish():
+            torch.testing.assert_close(send.tensor, source)
+            recv.tensor.copy_(state[:, peer::4][:, indices])
+
+        return _FakeCollective(), SimpleNamespace(wait=finish)
+
+    monkeypatch.setattr(torch.distributed, "P2POp", operation)
+    monkeypatch.setattr(torch.distributed, "batch_isend_irecv", transfer)
+    for rank in range(4):
+        amplitudes = state[:, rank::4].contiguous()
+        workspace = StatevectorExchangeWorkspace(local_world_size=2, rank=rank)
+        result, count, sent, peak = _vectorized_subgroup_exchange_gate(
+            replace(_pair_exchange_state(plan, amplitudes), rank=rank),
+            matrix,
+            wires,
+            plan=plan,
+            chunk_amplitudes=chunk,
+            workspace=workspace,
+            output=amplitudes,
+            preserves_control=True,
+            scale_inactive=phase,
+        )
+        assert count == (4 + chunk - 1) // chunk
+        assert sent == amplitudes.nbytes // 2
+        assert workspace.inter_node_bytes == (sent if target == 3 else 0)
+        assert workspace.intra_node_bytes == (sent if target == 4 else 0)
+        assert result.amplitudes is amplitudes
+        if chunk == 4:
+            assert peak == amplitudes.nbytes + 2 * sent
+        torch.testing.assert_close(amplitudes, expected[:, rank::4])
+
+
+@pytest.mark.parametrize("world", [2, 4, 8])
+@pytest.mark.parametrize("fused", [False, True])
+def test_default_sweep_packs_local_control_with_rank_target(monkeypatch, world, fused):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    target = 6 - (world.bit_length() - 1)
+    circuit = fq.Circuit(6).h(0).ry(1, 0.21)
+    before = circuit.state()
+    circuit.gate("cry", (0, target), theta=0.61)
+    if fused:
+        circuit.rzz(0, target, 0.82).cy(0, target)
+    expected = circuit.state()
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: world)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: rank)
+    monkeypatch.setattr(
+        torch.distributed, "P2POp", lambda op, tensor, peer, group, tag: (tensor, peer)
+    )
+
+    def transfer(ops):
+        peer = rank ^ (world // 2)
+        assert ops[0][1] == ops[1][1] == peer
+        torch.testing.assert_close(ops[0][0], before[:, 32 + rank :: world])
+        ops[1][0].copy_(before[:, 32 + peer :: world])
+        return _FakeCollective(), _FakeCollective()
+
+    monkeypatch.setattr(torch.distributed, "batch_isend_irecv", transfer)
+    for rank in range(world):
+        result = execute_torch_distributed_statevector(
+            circuit, device="cpu", local_world_size=world
+        )
+        torch.testing.assert_close(
+            result.shard_state.amplitudes, expected[:, rank::world]
+        )
+        assert result.communication_count == 1
+        assert result.communication_bytes == result.plan.per_rank_state_bytes // 2
+        assert result.fused_cross_shard_regions == int(fused)
+
+
+@pytest.mark.parametrize("wire", [0, 1, 2])
+@pytest.mark.parametrize("chunk", [1, 2, 7])
+@pytest.mark.parametrize("pipeline", [False, True])
+@pytest.mark.parametrize("rank_first", [False, True])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_strided_pair_exchange_bounds_workspace_and_preserves_order(
+    monkeypatch, wire, chunk, pipeline, rank_first, dtype
+):
+    from flagquantum.runtime.executors.statevector.forward import (
+        _vectorized_subgroup_exchange_gate,
+    )
+    from flagquantum.simulation.statevector.operations import _apply_matrix_layout
+
+    plan = _pair_exchange_plan(2, 32)
+    plan.n_qubits = 6
+    plan.sharded_qubits = (5,)
+    plan.distribution = "qubit_address_sharded"
+    gen = torch.Generator().manual_seed(235)
+    dense = torch.randn(2, 64, generator=gen, dtype=dtype)
+    matrix = torch.randn(4, 4, generator=gen, dtype=dtype)
+    wires = (5, wire) if rank_first else (wire, 5)
+    expected = _apply_matrix_layout(dense, matrix, wires, 6)
+    stride = 1 << (4 - wire)
+    inactive = torch.arange(32)[torch.arange(32).bitwise_and(stride) == 0]
+    batches = [
+        torch.cat((index, index + stride))
+        for group in inactive.split(stride)
+        for index in group.split(max(1, chunk // 2))
+    ]
+
+    def transfer(ops):
+        (send, peer, tag), (recv, src, index) = ops
+        assert peer == src == 1 - rank and tag == index
+        columns = batches[tag]
+        assert send.is_contiguous() and recv.is_contiguous()
+        assert send.shape[-1] <= max(2, chunk)
+
+        def finish():
+            torch.testing.assert_close(send, dense[:, rank::2][:, columns])
+            recv.copy_(dense[:, peer::2][:, columns])
+
+        return _FakeCollective(), SimpleNamespace(wait=finish)
+
+    monkeypatch.setattr(
+        torch.distributed,
+        "P2POp",
+        lambda op, tensor, peer, group, tag: (tensor, peer, tag),
+    )
+    monkeypatch.setattr(torch.distributed, "batch_isend_irecv", transfer)
+    for rank in (0, 1):
+        local = dense[:, rank::2].contiguous()
+        workspace = StatevectorExchangeWorkspace(local_world_size=2, rank=rank)
+        result, count, sent, peak = _vectorized_subgroup_exchange_gate(
+            replace(_pair_exchange_state(plan, local), rank=rank),
+            matrix,
+            wires,
+            plan=plan,
+            chunk_amplitudes=chunk,
+            output=local,
+            workspace=workspace,
+            pipeline=pipeline,
+        )
+        assert result.amplitudes is local
+        torch.testing.assert_close(local, expected[:, rank::2])
+        assert sent == local.nbytes == workspace.intra_node_bytes
+        assert count == len(batches)
+        overlap = pipeline and chunk >= 2
+        assert workspace.pipeline_prefetch_count == (count - 1 if overlap else 0)
+        assert workspace.allocation_count == (2 if overlap else 1)
+        assert (
+            workspace.reserved_bytes
+            <= 4 * chunk * local.shape[0] * local.element_size()
+        )
+        assert peak == local.nbytes + workspace.reserved_bytes
+
+
+@pytest.mark.parametrize("kind", ["literal", "fused", "phase", "trainable"])
+def test_inactive_rank_skips_only_literal_identity_blocks(monkeypatch, kind):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    angle = torch.tensor(0.43, requires_grad=True) if kind == "trainable" else 0.43
+    circuit = fq.Circuit(4).gate("cry", (3, 1), theta=angle)
+    if kind == "fused":
+        circuit.cy(3, 1)
+    if kind == "phase":
+        circuit.rzz(3, 1, 0.6)
+    original = forward_fusion._vectorized_local_gate
+    calls = []
+
+    def record(*args, **kwargs):
+        calls.append(args[2])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(forward_fusion, "_vectorized_local_gate", record)
+    result = execute_torch_distributed_statevector(
+        circuit, device="cpu", local_world_size=2
+    )
+    assert len(calls) == int(kind in {"phase", "trainable"})
+    assert result.local_gate_count == len(circuit.to_ir().instructions)
+    assert result.communication_count == 0
+    actual = result.shard_state.amplitudes
+    torch.testing.assert_close(actual, circuit.state()[:, ::2])
+    if kind == "trainable":
+        (grad,) = torch.autograd.grad(actual.real.sum(), angle)
+        assert grad.item() == 0
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("axes", [(), (1, 4, 7)])
+def test_compact_phase_table_preserves_operand_order_and_rank(dtype, axes):
+    from flagquantum.simulation.statevector.operations import _apply_sharded_phase_block
+
+    rng = torch.Generator().manual_seed(15)
+    wires = [(9,), (10, 9), (10,), (9, 10)]
+    if axes:
+        wires.extend([(4, 1), (10, 7), (4, 9)])
+    gates = [
+        (torch.randn(1 << len(pair), generator=rng, dtype=dtype).diag(), pair)
+        for pair in wires
+    ]
+    for rank in range(4):
+        shard = torch.randn((2, 512), generator=rng, dtype=dtype)
+        expected = shard.clone()
+        for matrix, pair in gates:
+            indices = 4 * torch.arange(512) + rank
+            column = sum(
+                ((indices >> (10 - wire)) & 1) << i
+                for i, wire in enumerate(reversed(pair))
+            )
+            expected *= matrix.diagonal()[column]
+        peak = _apply_sharded_phase_block(
+            shard, gates, axes, n_wires=11, rank_bits=2, rank=rank
+        )
+        assert peak == shard.nbytes + shard.element_size() * (1 << len(axes))
+        torch.testing.assert_close(shard, expected)
+
+
+@pytest.mark.parametrize("kind", ["literal", "tensor", "trainable", "disabled"])
+def test_cpu_diagonal_run_stops_at_tensor_and_mixing_gates(monkeypatch, kind):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+    from flagquantum.simulation.statevector import operations
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    sizes = []
+    original = operations._apply_sharded_phase_block
+
+    def record(state, gates, axes, **kwargs):
+        sizes.append(len(gates))
+        return original(state, gates, axes, **kwargs)
+
+    monkeypatch.setattr(operations, "_apply_sharded_phase_block", record)
+    angle = (
+        torch.tensor(0.21, requires_grad=kind == "trainable")
+        if kind in {"tensor", "trainable"}
+        else 0.21
+    )
+    circuit = fq.Circuit(13).h(2).h(4)
+    for _ in range(2):
+        circuit.rz(2, 0.1).rzz(12, 4, 0.16).rz(4, angle).rzz(4, 2, 0.42).rx(2, 0.9)
+    result = execute_torch_distributed_statevector(
+        circuit,
+        device="cpu",
+        local_world_size=2,
+        fuse_cross_shard_gates=kind != "disabled",
+    )
+    assert sizes == ([4, 4] if kind == "literal" else [])
+    assert result.communication_count == 0
+    assert result.local_gate_count == 12
+    torch.testing.assert_close(result.shard_state.amplitudes, circuit.state()[:, ::2])
+
+
+@pytest.mark.parametrize("world", [2, 4, 8])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_initial_product_layer_owns_rank_bits_without_exchange(
+    monkeypatch, world, dtype
+):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: world)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: rank)
+    circuit = fq.Circuit(13, dtype=dtype)
+    for q in reversed(range(13)):
+        if q == 2:
+            circuit.rz(q, 0.23)
+        elif q % 3 == 0:
+            circuit.h(q)
+        elif q % 3 == 1:
+            circuit.rx(q, 0.51 + q)
+        else:
+            circuit.ry(q, 0.42 - q)
+    circuit.cx(0, 8).rzz(12, 3, 0.43).rx(4, 0.12)
+    expected = circuit.state()
+    for rank in range(world):
+        result = execute_torch_distributed_statevector(
+            circuit, device="cpu", dtype=dtype, local_world_size=world
+        )
+        assert result.local_gate_count == 16
+        assert result.local_diagonal_gate_count == 2
+        assert result.distributed_gate_count == result.communication_count == 0
+        assert result.communication_bytes == 0
+        torch.testing.assert_close(
+            result.shard_state.amplitudes,
+            expected[:, rank::world],
+            rtol=2e-5 if dtype == torch.complex64 else 1e-12,
+            atol=1e-6 if dtype == torch.complex64 else 1e-13,
+        )
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "repeat",
+        "partial",
+        "tensor",
+        "trainable",
+        "reverse",
+        "disabled",
+        "budget",
+        "entangled",
+    ],
+)
+def test_initial_product_layer_refuses_unsafe_prefix(monkeypatch, kind):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 1)
+    circuit = fq.Circuit(11)
+    for q in range(11):
+        if q == 5 and kind == "partial":
+            continue
+        if q == 5 and kind == "entangled":
+            circuit.cx(0, 5)
+        elif q == 5 and kind in {"tensor", "trainable"}:
+            circuit.rx(q, torch.tensor(0.34, requires_grad=kind == "trainable"))
+        else:
+            circuit.h(0 if kind == "repeat" and q == 5 else q)
+    executor = _ShardedForwardSweep(
+        circuit,
+        device="cpu",
+        local_world_size=2,
+        infer_literals=kind != "reverse",
+        fuse_cross_shard_gates=kind != "disabled",
+        exchange_buffer_bytes=128 if kind == "budget" else 8192,
+    )
+    before = executor.shard_state.amplitudes.clone()
+    executor._initialize_product_layer()
+    assert executor.index == executor.local_count == 0
+    torch.testing.assert_close(executor.shard_state.amplitudes, before)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("pair", [(0, 3), (3, 0)])
+@pytest.mark.parametrize("fuse", [True, False])
+def test_local_control_run_preserves_active_block_and_counts(
+    monkeypatch, dtype, pair, fuse
+):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+    from flagquantum.simulation.statevector import operations
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    calls = []
+    original = operations._apply_local_controlled_
+
+    def record(state, wires, local_bits, **kwargs):
+        calls.append(tuple(wires))
+        return original(state, wires, local_bits, **kwargs)
+
+    monkeypatch.setattr(operations, "_apply_local_controlled_", record)
+    circuit = fq.Circuit(5, dtype=dtype).h(0).rx(3, 0.4)
+    circuit.cx(*pair).gate("cry", pair, theta=0.51).cz(*pair).cy(*pair)
+    circuit.gate("crx", pair[::-1], theta=-0.29).cz(*pair[::-1])
+    result = execute_torch_distributed_statevector(
+        circuit,
+        device="cpu",
+        dtype=dtype,
+        local_world_size=2,
+        fuse_cross_shard_gates=fuse,
+    )
+    assert calls == [pair] * (1 if fuse else 3) + [pair[::-1]]
+    assert result.local_gate_count == 8
+    assert result.local_diagonal_gate_count == 2
+    assert result.communication_count == result.fused_cross_shard_regions == 0
+    torch.testing.assert_close(result.shard_state.amplitudes, circuit.state()[:, ::2])
+
+
+@pytest.mark.parametrize(
+    "boundary", ["tensor", "metadata", "swap", "matrix", "phase", "reverse"]
+)
+def test_local_control_run_stops_before_unproven_gate(monkeypatch, boundary):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    circuit = fq.Circuit(5).cy(0, 1).cz(0, 1)
+    if boundary == "phase":
+        circuit.rzz(0, 1, 0.23)
+    else:
+        angle = torch.tensor(0.2) if boundary == "tensor" else 0.2
+        circuit.gate("cry", (0, 1), theta=angle)
+    executor = _ShardedForwardSweep(
+        circuit, device="cpu", local_world_size=2, infer_literals=boundary != "reverse"
+    )
+    if boundary in {"metadata", "matrix"}:
+        gates = executor.ir.instructions
+        gate = (
+            replace(gates[2], metadata={"tag": "external"})
+            if boundary == "metadata"
+            else replace(gates[2], matrix=torch.eye(4, dtype=torch.complex64))
+        )
+        executor.ir = replace(executor.ir, instructions=(*gates[:2], gate))
+    if boundary == "swap":
+        executor.swaps_before[2] = [object()]
+    assert executor._local_control_end(0) == (1 if boundary == "reverse" else 2)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("wire", [0, 2, 4])
+@pytest.mark.parametrize("chunk", [1, 3, 7, 19, 32])
+@pytest.mark.parametrize("pipeline", [False, True])
+def test_target_tail_arbitrary_chunks_cover_both_sectors(
+    monkeypatch, dtype, wire, chunk, pipeline
+):
+    from flagquantum.simulation.statevector.operations import (
+        _apply_matrix_layout,
+        _compose_target_tail,
+    )
+
+    plan = _pair_exchange_plan(2, 32)
+    plan.n_qubits = 6
+    plan.sharded_qubits = (5,)
+    gen = torch.Generator().manual_seed(808)
+    dense = torch.randn(2, 64, generator=gen, dtype=dtype)
+    pair = torch.eye(4, dtype=dtype)
+    pair[2:, 2:] = torch.randn(2, 2, generator=gen, dtype=dtype)
+    target = torch.randn(2, 2, generator=gen, dtype=dtype)
+    expected = _apply_matrix_layout(dense, pair, (wire, 5), 6)
+    expected = _apply_matrix_layout(expected, target, (5,), 6)
+    matrix = _compose_target_tail((pair,), (target,))
+
+    def transfer(ops):
+        (send, peer, tag), (recv, src, index) = ops
+        assert peer == src == 1 - rank and tag == index
+        sl = slice(tag * chunk, (tag + 1) * chunk)
+
+        def finish():
+            torch.testing.assert_close(send, dense[:, rank::2][:, sl])
+            recv.copy_(dense[:, peer::2][:, sl])
+
+        return _FakeCollective(), SimpleNamespace(wait=finish)
+
+    monkeypatch.setattr(
+        torch.distributed,
+        "P2POp",
+        lambda op, tensor, peer, group, tag: (tensor, peer, tag),
+    )
+    monkeypatch.setattr(torch.distributed, "batch_isend_irecv", transfer)
+    for rank in (0, 1):
+        local = dense[:, rank::2].contiguous()
+        workspace = StatevectorExchangeWorkspace(local_world_size=2, rank=rank)
+        result, count, sent, peak = _vectorized_pair_exchange_gate(
+            replace(_pair_exchange_state(plan, local), rank=rank),
+            matrix,
+            5,
+            plan=plan,
+            chunk_amplitudes=chunk,
+            output=local,
+            workspace=workspace,
+            pipeline=pipeline,
+            control_stride=1 << (4 - wire),
+        )
+        assert result.amplitudes is local
+        torch.testing.assert_close(local, expected[:, rank::2])
+        assert count == (32 + chunk - 1) // chunk
+        assert sent == workspace.intra_node_bytes == local.nbytes
+        assert (
+            workspace.reserved_bytes
+            <= 2 * chunk * local.shape[0] * local.element_size()
+        )
+        assert peak <= local.nbytes + 4 * chunk * local.shape[0] * local.element_size()
+
+
+@pytest.mark.parametrize(
+    "boundary",
+    [
+        "tensor",
+        "gradient",
+        "reverse",
+        "diagonal",
+        "control",
+        "swap",
+        "phase",
+        "validation",
+        "metadata",
+    ],
+)
+def test_target_tail_falls_back_at_unsafe_boundaries(monkeypatch, boundary):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    circuit = fq.Circuit(5)
+    if boundary == "phase":
+        circuit.rzz(0, 4, 0.6)
+    else:
+        circuit.cy(0, 4)
+    if boundary == "diagonal":
+        circuit.rz(4, 0.3)
+    else:
+        angle = (
+            torch.tensor(0.3, requires_grad=boundary == "gradient")
+            if boundary in {"tensor", "gradient"}
+            else 0.3
+        )
+        circuit.rx(0 if boundary == "control" else 4, angle)
+    executor = _ShardedForwardSweep(
+        circuit, device="cpu", local_world_size=2, infer_literals=boundary != "reverse"
+    )
+    if boundary == "swap":
+        executor.swaps_before[1] = [object()]
+    if boundary == "metadata":
+        gates = executor.ir.instructions
+        executor.ir = replace(
+            executor.ir,
+            instructions=(gates[0], replace(gates[1], metadata={"tag": "external"})),
+        )
+    if boundary == "validation":
+        monkeypatch.setenv("FQ_STATEVECTOR_VALIDATE_INDICES", "1")
+    assert forward_fusion._target_tail(executor, 0, 1, (0, 4)) is None
+
+
+@pytest.mark.parametrize("wires", [(0, 5), (5, 2), (3, 4), (4, 5), (5, 4)])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("chunk", [1, 3, 7, 32])
+@pytest.mark.parametrize("pipeline", [False, True])
+def test_swap_sector_exchange_matches_dense_and_bounds_storage(
+    monkeypatch, wires, dtype, chunk, pipeline
+):
+    from flagquantum.runtime.executors.statevector import forward
+    from flagquantum.simulation.statevector.operations import _apply_matrix_layout
+
+    plan = _pair_exchange_plan(4, 16)
+    plan.n_qubits = 6
+    plan.sharded_qubits = (4, 5)
+    plan.rank_address_bits = 2
+    dense = torch.randn(2, 64, dtype=dtype, generator=torch.Generator().manual_seed(61))
+    matrix = torch.eye(4, dtype=dtype)[[0, 2, 1, 3]]
+    expected = _apply_matrix_layout(dense, matrix, wires, 6)
+    mask_a, mask_b = (1 << (5 - q) for q in wires)
+    monkeypatch.setattr(
+        torch.distributed,
+        "P2POp",
+        lambda op, tensor, peer, group, tag: (tensor, peer, tag),
+    )
+
+    def transfer(ops):
+        nonlocal offset
+        (send, peer, tag), (receive, src, index) = ops
+        assert src == peer and tag == index
+        assert send.is_contiguous() and receive.is_contiguous()
+        width = send.numel() // 2
+        assert 0 < width <= chunk
+        columns = moved[offset : offset + width]
+        offset += width
+        incoming = columns ^ mask_a ^ mask_b
+        assert all(int(i) % 4 == peer for i in incoming)
+
+        def finish():
+            torch.testing.assert_close(send.view(2, -1), dense[:, columns])
+            receive.copy_(dense[:, incoming].view_as(receive))
+
+        return _FakeCollective(), SimpleNamespace(wait=finish)
+
+    monkeypatch.setattr(torch.distributed, "batch_isend_irecv", transfer)
+    for rank in range(4):
+        local = dense[:, rank::4].contiguous()
+        offset = 0
+        moved = [i for i in range(rank, 64, 4) if bool(i & mask_a) != bool(i & mask_b)]
+        moved = torch.tensor(moved, dtype=torch.long)
+        workspace = StatevectorExchangeWorkspace(local_world_size=2, rank=rank)
+        count, sent, peak = forward._exchange_swap_sectors(
+            replace(_pair_exchange_state(plan, local), rank=rank),
+            wires,
+            plan=plan,
+            workspace=workspace,
+            chunk_amplitudes=chunk,
+            process_group=None,
+            pipeline=pipeline,
+        )
+        torch.testing.assert_close(local, expected[:, rank::4], rtol=0, atol=0)
+        assert offset == len(moved)
+        assert sent == 2 * len(moved) * local.element_size()
+        assert workspace.inter_node_bytes == (sent if 4 in wires else 0)
+        assert workspace.intra_node_bytes + workspace.inter_node_bytes == sent
+        assert workspace.reserved_bytes <= 4 * chunk * 2 * local.element_size()
+        assert peak == local.nbytes + workspace.reserved_bytes
+        assert workspace.pipeline_prefetch_count == (
+            max(0, count - 1) if pipeline else 0
+        )
+
+
+@pytest.mark.parametrize(
+    "case", ["matrix", "metadata", "training", "validation", "rank_nccl", "reverse"]
+)
+def test_swap_fast_path_checks_gate_and_transport(monkeypatch, case):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 4)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    circuit = fq.Circuit(6).swap(4 if case == "rank_nccl" else 0, 5)
+    if case == "training":
+        circuit.ry(1, torch.tensor(0.3, requires_grad=True))
+    executor = _ShardedForwardSweep(
+        circuit, device="cpu", local_world_size=4, infer_literals=case != "reverse"
+    )
+    gate = executor.ir.instructions[0]
+    if case == "matrix":
+        gate = replace(gate, matrix=torch.eye(4, dtype=torch.complex64))
+    if case == "metadata":
+        gate = replace(gate, metadata={"tag": "external"})
+    if case == "validation":
+        monkeypatch.setenv("FQ_STATEVECTOR_VALIDATE_INDICES", "1")
+    if case == "rank_nccl":
+        executor.backend = "nccl"
+    assert executor._swap_exchange(gate, executor.matrices[0]) is None
+
+
+@pytest.mark.parametrize("control,target", [(2, 3), (3, 2)])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize(
+    "direct,identity", [(False, True), (True, True), (True, False)]
+)
+def test_rank_pair_skips_only_proven_inactive_gloo_sector(
+    monkeypatch, control, target, dtype, direct, identity
+):
+    from flagquantum.runtime.executors.statevector.forward import (
+        _vectorized_subgroup_exchange_gate,
+    )
+    from flagquantum.simulation.statevector.operations import _apply_matrix_layout
+
+    plan = _pair_exchange_plan(4, 4)
+    plan.sharded_qubits = (2, 3)
+    state = torch.randn(1, 16, generator=torch.Generator().manual_seed(42), dtype=dtype)
+    matrix = torch.eye(4, dtype=dtype)
+    if not identity:
+        matrix[0, 0], matrix[1, 1] = 1j, -1j
+    matrix[2:, 2:] = torch.tensor([[0, -1j], [1j, 0]], dtype=dtype)
+    expected = _apply_matrix_layout(state, matrix, (control, target), 4)
+    posted = []
+
+    def send(tensor, dst, group, tag):
+        assert dst == peer and group is None
+        posted.append(tag)
+        torch.testing.assert_close(tensor, state[:, rank::4][:, tag * 3 : tag * 3 + 3])
+        return _FakeCollective()
+
+    def receive(tensor, src, group, tag):
+        assert src == peer and group is None
+        return SimpleNamespace(
+            wait=lambda: tensor.copy_(state[:, peer::4][:, tag * 3 : tag * 3 + 3])
+        )
+
+    def batch(ops):
+        assert not direct
+        return [op(*args) for op, *args in ops]
+
+    monkeypatch.setattr(torch.distributed, "P2POp", lambda *args: args)
+    monkeypatch.setattr(torch.distributed, "batch_isend_irecv", batch)
+    monkeypatch.setattr(torch.distributed, "isend", send)
+    monkeypatch.setattr(torch.distributed, "irecv", receive)
+    for rank in range(4):
+        peer = rank ^ (1 << (3 - target))
+        posted.clear()
+        local = state[:, rank::4].contiguous()
+        workspace = StatevectorExchangeWorkspace(
+            direct_gloo=direct, rank=rank, local_world_size=4
+        )
+        result, count, sent, peak = _vectorized_subgroup_exchange_gate(
+            replace(_pair_exchange_state(plan, local), rank=rank),
+            matrix,
+            (control, target),
+            plan=plan,
+            chunk_amplitudes=3,
+            output=local,
+            workspace=workspace,
+            preserves_control=True,
+            inactive_identity=identity,
+        )
+        skip = direct and identity and not rank & (1 << (3 - control))
+        assert posted == ([] if skip else [0, 1])
+        assert count == len(posted)
+        assert sent == workspace.intra_node_bytes == (0 if skip else local.nbytes)
+        assert peak == local.nbytes + workspace.reserved_bytes
+        torch.testing.assert_close(result.amplitudes, expected[:, rank::4])
+
+
+@pytest.mark.parametrize("pair", [(0, 3), (3, 0)])
+@pytest.mark.parametrize("operand", [0, 1])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_local_cx_tail_dispatch_and_rollback(monkeypatch, pair, operand, dtype):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+    from flagquantum.simulation.kernels.native_cpu import native_cpu_rotation_available
+
+    if not native_cpu_rotation_available():
+        pytest.skip("native CPU extension is not built in this source checkout")
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    calls = []
+    original = sweep.apply_cx_then_matrix_
+
+    def record(*args, **kwargs):
+        done = original(*args, **kwargs)
+        if done:
+            calls.append(kwargs)
+        return done
+
+    monkeypatch.setattr(sweep, "apply_cx_then_matrix_", record)
+    circuit = (
+        fq.Circuit(5, dtype=dtype).ry(0, 0.65).h(3).cx(*pair).ry(pair[operand], 0.27)
+    )
+    for enabled in (True, False):
+        monkeypatch.setenv("FQ_NATIVE_CPU_ROTATION_FUSION", "1" if enabled else "0")
+        calls.clear()
+        result = execute_torch_distributed_statevector(
+            circuit, device="cpu", local_world_size=2, dtype=dtype
+        )
+        assert calls == (
+            [
+                dict(
+                    control_stride=1 << (3 - pair[0]),
+                    target_stride=1 << (3 - pair[1]),
+                    on_control=operand == 0,
+                )
+            ]
+            if enabled
+            else []
+        )
+        assert result.local_gate_count == 4
+        assert result.communication_count == result.fused_cross_shard_regions == 0
+        assert (
+            result.peak_scratch_bytes
+            == (1 if enabled else 2) * result.plan.per_rank_state_bytes
+        )
+        torch.testing.assert_close(
+            result.shard_state.amplitudes, circuit.state()[:, ::2]
+        )
+
+
+@pytest.mark.parametrize(
+    "boundary",
+    ["tensor", "metadata", "swap", "matrix", "phase", "other", "longer", "validation"],
+)
+def test_local_cx_tail_guards(monkeypatch, boundary):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    circuit = fq.Circuit(5).cx(0, 1)
+    if boundary == "phase":
+        circuit.rz(0, 0.4)
+    else:
+        circuit.rx(
+            2 if boundary == "other" else 0,
+            torch.tensor(0.4) if boundary == "tensor" else 0.4,
+        )
+    if boundary == "longer":
+        circuit.ry(0, 0.3)
+    executor = _ShardedForwardSweep(
+        circuit, device="cpu", local_world_size=2, infer_literals=True
+    )
+    if boundary in ("matrix", "metadata"):
+        first, tail = executor.ir.instructions
+        tail = (
+            replace(tail, matrix=torch.eye(2))
+            if boundary == "matrix"
+            else replace(tail, metadata={"tag": "custom"})
+        )
+        executor.ir = replace(executor.ir, instructions=(first, tail))
+    if boundary == "swap":
+        executor.swaps_before[1] = [object()]
+    if boundary == "validation":
+        monkeypatch.setenv("FQ_STATEVECTOR_VALIDATE_INDICES", "1")
+    monkeypatch.setattr(
+        sweep,
+        "apply_cx_then_matrix_",
+        lambda *a, **kw: pytest.fail("unexpected fusion"),
+    )
+    assert not executor._try_local_cx_tail(0, (0, 1), executor.shard_state.amplitudes)
