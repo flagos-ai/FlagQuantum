@@ -17,7 +17,7 @@ from ....simulation.mps.compiled_layers import (
     contract_mps_two_site_bucket,
 )
 from ....simulation.mps.rank_local import apply_rank_local_mps_instruction
-from ....simulation.mps.reverse import mps_rxx_saved_vjp, mps_vjp
+from ....simulation.mps.reverse import mps_rotation_saved_vjp, mps_vjp
 from .errors import MPSReverseContractError
 from .factorization import mps_qr_forward
 from .records import MPSReverseTapeRecord, TorchDistributedMPSGradientResult
@@ -181,7 +181,7 @@ def build_mps_reverse_backward(
         ) -> tuple[torch.Tensor | None, ...]:
             instructions = tuple(payload.instruction for payload in saved)
             if not compile_site_kernels:
-                direct = mps_rxx_saved_vjp(
+                direct = mps_rotation_saved_vjp(
                     instructions,
                     inputs,
                     active,

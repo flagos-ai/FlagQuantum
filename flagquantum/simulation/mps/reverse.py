@@ -8,6 +8,7 @@ import torch
 
 from flagquantum.core.ir.circuit import Instruction
 
+from .. import matrices
 from ..gate_matrix import parameter_tensor
 from .factorization import _split_pair_matrix, _split_pair_matrix_bucket
 from .models import MPSConfig, MpsSplitInfo
@@ -117,16 +118,36 @@ def project_mps_adjoint(
     return projected
 
 
-def mps_rxx_saved_vjp(
+def _pair_generator(name: str, value: torch.Tensor) -> torch.Tensor:
+    """Apply the two-qubit Pauli generator on the packed physical axis."""
+    if name == "rxx":
+        return value.flip(2)
+    a, b, c, d = value.unbind(2)
+    if name == "ryy":
+        return torch.stack((-d, c, b, -a), dim=2)
+    return torch.stack((a, -b, -c, d), dim=2)
+
+
+def mps_rotation_saved_vjp(
     instructions: Sequence[Instruction],
     inputs: Sequence[torch.Tensor],
     parameters: Sequence[torch.Tensor],
     pairs: Sequence[torch.Tensor],
     pair_adjoints: Sequence[torch.Tensor],
 ) -> tuple[torch.Tensor | None, ...] | None:
-    """Differentiate saved RXX outputs without replaying the bond contraction."""
-    if not parameters or any(
-        gate.name != "rxx" or gate.matrix is not None for gate in instructions
+    """Differentiate saved XX, YY or ZZ rotations without replaying the bond contraction."""
+    if not parameters or not instructions:
+        return None
+    name = instructions[0].name
+    if (
+        name not in {"rxx", "ryy", "rzz"}
+        or matrices.gate_entry(name) is not getattr(matrices, name + "_mat")
+        or any(
+            gate.name != name
+            or gate.matrix is not None
+            or gate.metadata.get("is_channel")
+            for gate in instructions
+        )
     ):
         return None
     first = pairs[0]
@@ -134,7 +155,7 @@ def mps_rxx_saved_vjp(
     angles = []
     for gate in instructions:
         angle = parameter_tensor(
-            "rxx",
+            name,
             gate.params,
             bsz=batch,
             device=first.device,
@@ -151,16 +172,18 @@ def mps_rxx_saved_vjp(
         return tensors[0] if len(tensors) == 1 else torch.cat(tuple(tensors), dim=0)
 
     with torch.no_grad():
-        # Y = exp(-i theta XX/2) L R. XX reverses the four physical
-        # indices while leaving the two external bonds in place.
+        # For Y = exp(-i theta P/2) L R, dY/dtheta = -i P Y / 2.
+        # The input cotangent uses the adjoint rotation on the same axis.
         shape = (-1, rows // 2, 4, cols // 2)
         grad = pack(pair_adjoints).reshape(shape)
         output = pack(pairs).reshape(shape)
-        angle_grad = (grad.conj() * output.flip(2)).imag.sum((1, 2, 3)) * 0.5
+        angle_grad = (grad.conj() * _pair_generator(name, output)).imag.sum(
+            (1, 2, 3)
+        ) * 0.5
         half = theta.reshape(-1, 1, 1, 1) * 0.5
-        contracted = (half.cos() * grad + (1j * half.sin()) * grad.flip(2)).reshape(
-            -1, rows, cols
-        )
+        contracted = (
+            half.cos() * grad + (1j * half.sin()) * _pair_generator(name, grad)
+        ).reshape(-1, rows, cols)
         left = pack(inputs[::2]).reshape(-1, rows, inputs[0].shape[-1])
         right = pack(inputs[1::2]).reshape(-1, inputs[1].shape[1], cols)
         dl = torch.bmm(contracted, right.mH).reshape(-1, *inputs[0].shape)
@@ -209,7 +232,7 @@ def mps_vjp(
 __all__ = (
     "factor_mps_reverse_pair",
     "factor_mps_reverse_pair_bucket",
-    "mps_rxx_saved_vjp",
+    "mps_rotation_saved_vjp",
     "mps_vjp",
     "project_mps_adjoint",
 )
