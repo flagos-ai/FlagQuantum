@@ -6,7 +6,7 @@ import hashlib
 import json
 import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 
 import torch
@@ -154,17 +154,14 @@ class MPSReverseTape:
         saved_tensor_bytes: int,
         checkpoint_policy: MPSReverseCheckpointPolicy,
     ) -> "MPSReverseTape":
+        # Records contain only scalars and immutable tuples. Share their shapes
+        # and serialize the fields directly to avoid two recursive asdict copies.
         normalized = tuple(
-            MPSReverseTapeRecord(
-                **{
-                    **record.summary(),
-                    "reverse_sequence": len(records) - index - 1,
-                }
-            )
+            replace(record, reverse_sequence=len(records) - index - 1)
             for index, record in enumerate(records)
         )
         content = json.dumps(
-            [record.summary() for record in normalized],
+            [vars(record) for record in normalized],
             sort_keys=True,
             separators=(",", ":"),
         ).encode()
