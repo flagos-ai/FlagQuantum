@@ -194,12 +194,53 @@ def _check_replicated_gradients(world_size: int) -> dict[str, object]:
     }
 
 
+def _check_staged_updates() -> None:
+    """Reject a failed step on both ranks and reuse the same process group."""
+    rank = dist.get_rank()
+    for shapes in (((),), ((), (), ()), ((2, 3), (1,), (2,))):
+        for overflow in (False, True):
+            params = tuple(
+                torch.full(shape, float(i + 1), dtype=torch.float32, requires_grad=True)
+                for i, shape in enumerate(shapes)
+            )
+            saved = tuple(p.detach().clone() for p in params)
+            grads = tuple(torch.ones_like(p) for p in params)
+            # With one parameter, rank one reports a NaN from an empty
+            # owner range. Overflow instead occurs on the first owner.
+            if overflow and rank == 0:
+                grads[0].fill_(torch.finfo(torch.float32).max)
+            elif not overflow and rank == 1:
+                grads[-1].fill_(float("nan"))
+            try:
+                execute_rank_owned_tn_sgd_step(
+                    params, grads, learning_rate=2.0, gradient_reduction="owner_reduce"
+                )
+            except (ValueError, RuntimeError) as exc:
+                assert "nonfinite" in str(exc)
+            else:
+                raise AssertionError("Invalid update was accepted")
+            torch.testing.assert_close(params, saved, rtol=0, atol=0)
+
+            # Distinct local gradients make an incorrect owner observable.
+            valid = tuple(torch.full_like(p, rank + 1.0) for p in params)
+            result = execute_rank_owned_tn_sgd_step(
+                params, valid, learning_rate=0.125, gradient_reduction="owner_reduce"
+            )
+            assert result.collective_count == 1
+            owners = plan_tn_parameter_owners(len(params), 2)
+            for i, parameter in enumerate(params):
+                torch.testing.assert_close(
+                    parameter, saved[i] - 0.125 * (owners[i] + 1), rtol=0, atol=0
+                )
+
+
 def main() -> None:
     dist.init_process_group("gloo")
     world_size = dist.get_world_size()
     if world_size != 2:
         raise RuntimeError("sliced TN reverse semantic runtime requires two ranks")
 
+    _check_staged_updates()
     theta = torch.tensor(0.23, dtype=torch.float64, requires_grad=True)
     phi = torch.tensor(-0.37, dtype=torch.float64, requires_grad=True)
     circuit = fq.Circuit(4)
