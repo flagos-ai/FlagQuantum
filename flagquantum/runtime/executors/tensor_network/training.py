@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -529,8 +530,8 @@ def train_distributed_tensor_network(
         # The objective is the expectation value the reverse already produced;
         # no separate forward pass is taken, so the value and the gradients it
         # seeded describe the same contraction.
-        loss = reverse.value.reshape(-1)[0].real
-        if not bool(torch.isfinite(loss)):
+        loss = float(reverse.value.reshape(-1)[0].real.detach())
+        if not math.isfinite(loss):
             raise RuntimeError(f"tensor-network loss became nonfinite at step {step}")
         optimizer = execute_rank_owned_tn_sgd_step(
             parameters,
@@ -539,7 +540,7 @@ def train_distributed_tensor_network(
             gradient_reduction=gradient_reduction,
             process_group=process_group,
         )
-        losses.append(float(loss.detach()))
+        losses.append(loss)
         nonfinite_gradients += reverse.nonfinite_parameter_gradient_count
         communication_bytes += reverse.collective_payload_bytes_per_rank
         peak_local_tape_bytes = max(
@@ -591,9 +592,13 @@ def train_distributed_tensor_network(
         dtype=torch.int64,
         device=device,
     )
-    gathered_memory = [torch.empty_like(local_memory) for _ in range(world_size)]
-    dist.all_gather(gathered_memory, local_memory, group=process_group)
-    gathered_rows = tuple(row for value in gathered_memory for row in value.tolist())
+    # One contiguous receive buffer also gives CUDA a single host transfer
+    # for the entire audit, regardless of the number of participants.
+    gathered_memory = local_memory.new_empty((world_size, 2))
+    dist.all_gather(
+        list(gathered_memory.unsqueeze(1).unbind()), local_memory, group=process_group
+    )
+    gathered_rows = gathered_memory.tolist()
     local_memory_bytes_by_rank = tuple(int(row[0]) for row in gathered_rows)
     owned_parameter_bytes_by_rank = tuple(int(row[1]) for row in gathered_rows)
 

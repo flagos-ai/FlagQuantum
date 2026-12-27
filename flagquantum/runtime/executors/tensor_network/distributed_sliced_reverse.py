@@ -229,25 +229,23 @@ def execute_distributed_sliced_tn_explicit_reverse(
         slice_batch_size=slice_batch_size,
         _task_assignments=tuple(task.assignments for task in local_tasks),
     )
-    if local.value.is_cuda:
-        get_platform_runtime("cuda").synchronize(local.value.device)
-    local_seconds = perf_counter() - local_start
-
     gradients = tuple(
         torch.zeros_like(parameter) if gradient is None else gradient
         for parameter, gradient in zip(
             parameters, local.parameter_gradients, strict=True
         )
     )
-    value = local.value.clone()
-    if value.is_cuda:
-        get_platform_runtime("cuda").synchronize(value.device)
+    if local.value.is_cuda:
+        get_platform_runtime("cuda").synchronize(local.value.device)
     collective_start = perf_counter()
+    local_seconds = collective_start - local_start
     gradient_owners = (
         plan_tn_parameter_owners(len(gradients), world_size) if gradients else ()
     )
+    # Packing creates independent storage. Only the in-place fallback
+    # needs a private copy of the rank-local objective.
     scalars = _reduce_scalars(
-        value,
+        local.value,
         gradients,
         gradient_owners,
         rank,
@@ -258,6 +256,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
         value, gradients = scalars
         gradient_collective_count = 0
     else:
+        value = local.value.clone()
         dist.all_reduce(value, op=dist.ReduceOp.SUM, group=process_group)
         if gradient_reduction == "all_reduce":
             for gradient in gradients:

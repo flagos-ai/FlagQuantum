@@ -55,6 +55,7 @@ def test_scalar_collective(
                 else torch.zeros_like(grads[i])
             )
             torch.testing.assert_close(g, expected)
+    torch.testing.assert_close(value, torch.complex(real, real * 2).conj())
     assert reduce.call_count == world
     torch.testing.assert_close(torch.stack(grads), torch.arange(count, dtype=dtype))
 
