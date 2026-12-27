@@ -65,6 +65,7 @@ ArtifactKind = Literal[
     "shard-sector-unpack3",
     "shard-cx",
     "shard-network",
+    "shard-x-basis",
     "shard-parity",
     "shard-involution",
     "shard-word",
@@ -305,6 +306,7 @@ SHARD_ABI: dict[ArtifactKind, tuple[str, int, int, int, int, int]] = {
     "shard-parity": ("_parity", 0, 256, 0, 1, 2),
     "shard-involution": ("_involution", 0, 256, 2048, 3, 1),
     "shard-network": ("_network", 0, 256, 2048, 4, 1),
+    "shard-x-basis": ("_x_basis", 0, 256, 0, 6, 3),
     **{
         # With the second path empty, Triton removes both lane swaps.
         artifact_kind(f"shard-bridge{mask}"): (
@@ -355,6 +357,7 @@ _SOURCE_FILES: dict[str, tuple[str, ...]] = {
         for mask in BRIDGE_MASKS
     },
     "shard-parity": ("sharding/involution",),
+    "shard-x-basis": ("sharding/x_basis",),
     "shard-involution": ("sharding/involution",),
     "shard-receive-cx": ("sharding/receive", "program", "tiles/inplace"),
     "shard-joint2": ("sharding/joint_receive", "program", "tiles/inplace"),

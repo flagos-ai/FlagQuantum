@@ -765,6 +765,31 @@ incoming qubit and flip the CX target in one pass. Both target values are
 owned by the same lane. The loader falls back to separate gates with older
 artifact sets. Build with `--kind shard` to include the new kernel.
 
+### Local X-basis initialization
+
+The default distributed forward path can combine an initial layer of
+independent RY gates on every local qubit with a long local CX/RX interval.
+The X basis makes RX diagonal and reverses the direction of CX. A backward
+walk computes the input label and rotation signs for each output label.
+A single kernel writes the product and phase directly to the shard. Up to
+four groups of Hadamards restore the computational basis before exchange.
+This preserves the original layout and communication schedule.
+
+This optimization requires literal complex64 inputs, zero-state initialization,
+two or four GPUs on one host, 24 to 29 local bits, and a prepared replay
+with verified shard artifacts. The planner requires enough saved passes to
+cover the phase calculation. Short intervals, unsupported gates, mutable
+angles, gradients, and missing artifacts use the existing execution paths.
+Build the CUDA bundle with the existing shard builder to include the writer.
+No runtime flag is required. To compare against the unfused canonical
+reference, use the strong-scaling benchmark from the repository root.
+
+```bash
+torchrun --standalone --nproc-per-node=2 benchmarks/statevector_strong_scaling.py \
+  --family chain --n-wires 28 --depth 6 --dtype complex64 \
+  --warmup 3 --repetitions 10 --json-output chain-2.json
+```
+
 ### Prepared exchanges and overlap
 
 A warmed two-rank plan stores the physical address bit, pack geometry,
