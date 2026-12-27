@@ -460,7 +460,7 @@ class ReverseTapeBuilder:
         self.precomputed_rxx = precomputed_rxx
         self.precomputed_factorizations = precomputed_factorizations
         self._layer_stop = 0
-        self.adjacent_cuts: list[tuple[int, int]] = []
+        self.cut_layers: list[tuple[int, int, tuple[int, ...]]] = []
         self._layer_returns: list[tuple[int, int, int, tuple[int, ...]]] | None = None
         self._boundary_outputs: dict[int, torch.Tensor] = {}
         self._pending_splits: dict[int, _ReverseRecordMetadata] = {}
@@ -508,10 +508,6 @@ class ReverseTapeBuilder:
             # Each rank participates in at most two cuts. Even left owners
             # return first, then odd ones, independently of the gate order.
             ordered = sorted(self._layer_returns, key=lambda item: item[0] % 2)
-            if len(ordered) == 2:
-                # Each instruction appends one tape record. Save the same
-                # even/odd exchange order for the two disjoint adjoints.
-                self.adjacent_cuts.append((ordered[0][1], ordered[1][1]))
             batch = adjacent_cut_batch(
                 len(ordered), self.resolved_device, self.state.world_size
             )
@@ -607,6 +603,26 @@ class ReverseTapeBuilder:
                         for shard in self.state.ownership[1:-1]
                     ):
                         return
+                    # In reverse, exchange both boundary seeds before the
+                    # independent local work, even on ranks with one cut.
+                    shard = self.state.ownership[self.rank]
+                    cuts = {
+                        left: pos
+                        for pos, _, left in two_site_layer
+                        if left in (shard[0] - 1, shard[-1])
+                    }
+                    if cuts:
+                        # Match the even-owner-first order used for returns.
+                        order = (shard[-1], shard[0] - 1)
+                        if self.rank % 2:
+                            order = order[::-1]
+                        self.cut_layers.append(
+                            (
+                                instruction_index,
+                                self._layer_stop - 1,
+                                tuple(cuts[left] for left in order if left in cuts),
+                            )
+                        )
                     self._layer_returns = []
             layer_prefetch, layer_prefetched_indices = (
                 begin_reverse_layer_halo_prefetch(

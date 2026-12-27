@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import torch
 import torch.distributed as dist
@@ -190,6 +190,65 @@ def check_adjacent_cuts(device: torch.device) -> None:
     torch.testing.assert_close(gradient, reference, atol=1e-11, rtol=1e-10)
 
 
+def check_edge_exchange_order(device: torch.device) -> None:
+    """Bracket disjoint local work with boundary transfers, including fused sites."""
+    n = 8 * dist.get_world_size()
+    rank = dist.get_rank()
+    for descending in (False, True):
+        theta = torch.tensor(
+            0.23, dtype=torch.float64, device=device, requires_grad=True
+        )
+        circuit = Circuit(n, device=device, dtype=torch.complex128)
+        pairs = range(1, n - 1, 2)
+        for left in (reversed(pairs) if descending else pairs):
+            circuit.rxx(left, left + 1, theta)
+        gradients: list[torch.Tensor] = []
+        for prefetch in (False, True):
+            theta.grad = None
+            result = execute_torch_distributed_mps_reverse(
+                circuit,
+                observable={7: "z"},
+                dtype=torch.complex128,
+                device=device,
+                prefetch_layer_halos=prefetch,
+            )
+            trace = Mock()
+            with (
+                patch.object(
+                    reverse_replay,
+                    "send_static_reverse_tensor",
+                    wraps=reverse_replay.send_static_reverse_tensor,
+                ) as send,
+                patch.object(
+                    reverse_replay,
+                    "receive_static_reverse_tensor",
+                    wraps=reverse_replay.receive_static_reverse_tensor,
+                ) as receive,
+                patch.object(
+                    reverse_replay,
+                    "mps_rotation_saved_vjp",
+                    wraps=reverse_replay.mps_rotation_saved_vjp,
+                ) as compute,
+            ):
+                trace.attach_mock(send, "send")
+                trace.attach_mock(receive, "receive")
+                trace.attach_mock(compute, "compute")
+                result.backward()
+            assert theta.grad is not None and theta.grad.abs() > 0
+            gradients.append(theta.grad)
+            if prefetch and dist.get_world_size() >= 3:
+                events = [
+                    call[0]
+                    for call in trace.mock_calls
+                    if call[0] in {"send", "receive", "compute"}
+                ]
+                cuts = int(rank > 0) + int(rank + 1 < dist.get_world_size())
+                assert len(events) > 2 * cuts
+                assert events[cuts:-cuts] == ["compute"] * (len(events) - 2 * cuts)
+                assert all(name != "compute" for name in events[:cuts] + events[-cuts:])
+        torch.testing.assert_close(gradients[0], gradients[1], rtol=1e-11, atol=1e-11)
+
+
 def check_local_pairs(device: torch.device) -> None:
     """Check packed VJPs with shared parameters and independent angles."""
     world = dist.get_world_size()
@@ -321,6 +380,7 @@ def main() -> None:
     try:
         check_mixed_split_layer(device)
         check_adjacent_cuts(device)
+        check_edge_exchange_order(device)
         check_local_pairs(device)
         check_mirrored_sites(device)
         check_rotation_sweep(device)

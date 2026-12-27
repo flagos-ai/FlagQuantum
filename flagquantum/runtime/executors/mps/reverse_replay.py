@@ -174,8 +174,8 @@ def build_mps_reverse_backward(
     compile_site_kernels: bool,
     reverse_delay_seconds: float,
     gradient_owner_ranks: Sequence[int] | None,
-    adjacent_cuts: (
-        Mapping[int, tuple[MPSReverseTapeRecord, MPSReverseTapeRecord]] | None
+    cut_windows: (
+        Mapping[int, tuple[int, tuple[MPSReverseTapeRecord, ...]]] | None
     ) = None,
 ) -> Callable[[TorchDistributedMPSGradientResult], None]:
     """Create the single-use reverse replay closure for a recorded MPS tape."""
@@ -270,7 +270,66 @@ def build_mps_reverse_backward(
         remote: torch.Tensor | None = None
         outgoing: torch.Tensor | None = None
         finish_at = -1
+
+        def finish_exchange() -> None:
+            nonlocal pending, remote, outgoing, finish_at
+            batch = adjacent_cut_batch(len(pending), device, state.world_size)
+            for cut in pending:
+                tag = 3_000_000 + cut.reverse_sequence * 2 + 1
+                if rank == cut.compute_owner:
+                    assert cut.communication_peer is not None and outgoing is not None
+                    send_static_reverse_tensor(
+                        outgoing,
+                        destination=cut.communication_peer,
+                        sequence=tag,
+                        batch=batch,
+                        shape=cut.input_shapes[1],
+                    )
+                else:
+                    adjoints[max(cut.wires)] = receive_static_reverse_tensor(
+                        adjoints[max(cut.wires)],
+                        source=cut.compute_owner,
+                        sequence=tag,
+                        batch=batch,
+                        shape=cut.input_shapes[1],
+                    )
+            if batch is not None:
+                batch.flush()
+            pending = ()
+            remote = outgoing = None
+            finish_at = -1
+
         for segment in reverse_segments:
+            record = segment[0]
+            peer = record.communication_peer
+            window = cut_windows.get(record.forward_sequence) if cut_windows else None
+            if not pending and (
+                window is not None
+                or (peer is not None and rank in (peer, record.compute_owner))
+            ):
+                finish_at, pending = window or (record.forward_sequence, (record,))
+                batch = adjacent_cut_batch(len(pending), device, state.world_size)
+                for cut in pending:
+                    tag = 3_000_000 + cut.reverse_sequence * 2
+                    if rank == cut.compute_owner:
+                        assert cut.communication_peer is not None
+                        remote = receive_static_reverse_tensor(
+                            next(iter(local_tensors.values())),
+                            source=cut.communication_peer,
+                            sequence=tag,
+                            batch=batch,
+                            shape=cut.output_shapes[1],
+                        )
+                    else:
+                        send_static_reverse_tensor(
+                            adjoints[max(cut.wires)],
+                            destination=cut.compute_owner,
+                            sequence=tag,
+                            batch=batch,
+                            shape=cut.output_shapes[1],
+                        )
+                if batch is not None:
+                    batch.flush()
             if len(segment) > 1:
                 owner = segment[0].compute_owner
                 if rank == owner:
@@ -376,43 +435,12 @@ def build_mps_reverse_backward(
                                     checked=checked,
                                 ),
                             )
+                if segment[-1].forward_sequence == finish_at:
+                    finish_exchange()
                 for record in segment:
                     result._last_completed_record = record.reverse_sequence
                 continue
-            record = segment[0]
             left_wire = min(record.wires)
-            peer = record.communication_peer
-            if (
-                not pending
-                and peer is not None
-                and rank in (peer, record.compute_owner)
-            ):
-                pending = (record,)
-                if adjacent_cuts:
-                    pending = adjacent_cuts.get(record.forward_sequence) or pending
-                finish_at = min(cut.forward_sequence for cut in pending)
-                batch = adjacent_cut_batch(len(pending), device, state.world_size)
-                for cut in pending:
-                    tag = 3_000_000 + cut.reverse_sequence * 2
-                    if rank == cut.compute_owner:
-                        assert cut.communication_peer is not None
-                        remote = receive_static_reverse_tensor(
-                            next(iter(local_tensors.values())),
-                            source=cut.communication_peer,
-                            sequence=tag,
-                            batch=batch,
-                            shape=cut.output_shapes[1],
-                        )
-                    else:
-                        send_static_reverse_tensor(
-                            adjoints[max(cut.wires)],
-                            destination=cut.compute_owner,
-                            sequence=tag,
-                            batch=batch,
-                            shape=cut.output_shapes[1],
-                        )
-                if batch is not None:
-                    batch.flush()
             if rank == record.compute_owner:
                 output_adjoints = [adjoints[left_wire]]
                 if peer is not None:
@@ -518,32 +546,7 @@ def build_mps_reverse_backward(
                             ),
                         )
             if record.forward_sequence == finish_at:
-                batch = adjacent_cut_batch(len(pending), device, state.world_size)
-                for cut in pending:
-                    tag = 3_000_000 + cut.reverse_sequence * 2 + 1
-                    if rank == cut.compute_owner:
-                        assert (
-                            cut.communication_peer is not None and outgoing is not None
-                        )
-                        send_static_reverse_tensor(
-                            outgoing,
-                            destination=cut.communication_peer,
-                            sequence=tag,
-                            batch=batch,
-                            shape=cut.input_shapes[1],
-                        )
-                    else:
-                        adjoints[max(cut.wires)] = receive_static_reverse_tensor(
-                            adjoints[max(cut.wires)],
-                            source=cut.compute_owner,
-                            sequence=tag,
-                            batch=batch,
-                            shape=cut.input_shapes[1],
-                        )
-                if batch is not None:
-                    batch.flush()
-                pending = ()
-                remote = outgoing = None
+                finish_exchange()
             result._last_completed_record = record.reverse_sequence
         for bucket_dtype, owner, pieces in gradient_buckets:
             scalar = all(parameters[index].ndim == 0 for index, _, _ in pieces)

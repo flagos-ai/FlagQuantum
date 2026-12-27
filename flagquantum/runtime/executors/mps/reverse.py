@@ -515,6 +515,15 @@ def execute_torch_distributed_mps_reverse(
         for dtype, _, pieces in gradient_buckets
     )
 
+    # A fused segment may straddle two disjoint layers. In that case
+    # start or finish at the cut itself, never across a layer dependency.
+    cut_windows: dict[int, tuple[int, tuple[MPSReverseTapeRecord, ...]]] = {}
+    if builder.cut_layers:
+        starts = {segment[0].forward_sequence for segment in reverse_segments}
+        for low, high, indices in builder.cut_layers:
+            begin = high if high in starts else max(indices)
+            end = low if low == 0 or low - 1 in starts else min(indices)
+            cut_windows[begin] = (end, tuple(tape.records[i] for i in indices))
     backward = build_mps_reverse_backward(
         state=state,
         payloads=payloads,
@@ -523,10 +532,7 @@ def execute_torch_distributed_mps_reverse(
         adjoints=adjoints,
         local_tensors=local_tensors,
         reverse_segments=reverse_segments,
-        adjacent_cuts={
-            max(i, j): (tape.records[i], tape.records[j])
-            for i, j in builder.adjacent_cuts
-        },
+        cut_windows=cut_windows,
         gradient_buckets=gradient_buckets,
         rank=rank,
         batch_size=bsz,
