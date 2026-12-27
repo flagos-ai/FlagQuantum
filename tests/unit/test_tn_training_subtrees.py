@@ -156,3 +156,27 @@ def test_cut_reselection_restores_unsliced_bonds(
     assert not training_cuts._restore_bonds(path, ambiguous, plan.output_labels)
     stale = (replace(path[0], left="missing"), *path[1:])
     assert not training_cuts._restore_bonds(stale, specs, plan.output_labels)
+
+
+def test_unchanged_cut_preserves_existing_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    circuit = fq.Circuit(16, device="cpu", dtype=torch.complex128)
+    for _ in range(6):
+        for wire in range(16):
+            circuit.ry(
+                wire, theta=torch.tensor(0.12, dtype=torch.float64, requires_grad=True)
+            )
+        for wire in range(16):
+            circuit.cx(wire, (wire + 1) % 16)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    initial = plan.slicing_plan(sliced_labels=(17, 18))
+    training_cuts._project_binary_cuts.cache_clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(training_cuts, "_restore_bonds", lambda *_: ())
+        prior = training_cuts.select_training_cuts(plan, initial)
+    training_cuts._project_binary_cuts.cache_clear()
+    updated = training_cuts.select_training_cuts(plan, initial)
+    assert prior.peak_size >= 65536
+    assert prior.contraction_path
+    assert updated == prior

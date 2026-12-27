@@ -221,7 +221,7 @@ def _project_binary_cuts(
             original = candidate
     # Slicing can change the optimal tree, which in turn changes the most
     # useful cuts. Only revisit large intermediates on a cache miss.
-    for _ in range(2):
+    for iteration in range(2):
         labels, projected = original
         score = _path_score(projected)
         if score[0] < 65536:
@@ -230,7 +230,13 @@ def _project_binary_cuts(
         if not restored:
             break
         candidate = _project_cuts(
-            restored, operands_spec, outputs, eligible, count, True
+            restored,
+            operands_spec,
+            outputs,
+            eligible,
+            count,
+            True,
+            skip_cut=frozenset(labels) if iteration == 0 else None,
         )
         if not candidate[1]:
             break
@@ -300,6 +306,8 @@ def _project_cuts(
     eligible: frozenset[int],
     count: int,
     refine: bool,
+    *,
+    skip_cut: frozenset[int] | None = None,
 ) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
     """Project a fixed unsliced topology and optimize its sliced tree."""
     chosen: list[int] = []
@@ -323,6 +331,10 @@ def _project_cuts(
         chosen.append(max(savings, key=lambda label: (savings[label], -label)))
 
     cut = frozenset(chosen)
+    # Preserve an established execution order when reselection found
+    # no new cut. A changed partition may still need a final refinement.
+    if cut == skip_cut:
+        return (), ()
     projected = []
     for step, labels in zip(path, operands, strict=True):
         shape = tuple(
