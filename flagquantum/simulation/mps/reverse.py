@@ -10,8 +10,10 @@ from flagquantum.core.ir.circuit import Instruction
 
 from .. import matrices
 from ..gate_matrix import parameter_tensor
+from .compiled_layers import _scalar_angles
 from .factorization import _split_pair_matrix, _split_pair_matrix_bucket
 from .models import MPSConfig, MpsSplitInfo
+from .site_kernels import apply_ry_bucket
 
 
 def factor_mps_reverse_pair(
@@ -116,6 +118,57 @@ def project_mps_adjoint(
     )
     projected[slices] = value[slices]
     return projected
+
+
+def mps_ry_vjp(
+    instructions: Sequence[Instruction],
+    inputs: Sequence[torch.Tensor],
+    parameters: Sequence[torch.Tensor],
+    output_adjoints: Sequence[torch.Tensor],
+) -> tuple[torch.Tensor | None, ...] | None:
+    """Pull a homogeneous scalar RY layer back through its real rotation."""
+    if (
+        not instructions
+        or not parameters
+        or matrices.gate_entry("ry") is not matrices.ry_mat
+    ):
+        return None
+    if any(
+        gate.name != "ry" or gate.matrix is not None or gate.metadata.get("is_channel")
+        for gate in instructions
+    ):
+        return None
+    first = inputs[0]
+    if first.device.type not in {"cpu", "cuda"} or first.dtype not in {
+        torch.complex64,
+        torch.complex128,
+    }:
+        return None
+    angles = _scalar_angles(instructions, first)
+    if angles is None or not angles.requires_grad:
+        return None
+    with torch.no_grad():
+        # RY is real orthogonal. Its generator commutes with the rotation,
+        # so the angle derivative uses the input adjoint and the original site.
+        rotations = matrices.ry_mat(angles.reshape(-1, 1))
+        incoming = torch.stack(
+            [
+                project_mps_adjoint(value, site)
+                for value, site in zip(output_adjoints, inputs, strict=True)
+            ]
+        )
+        dx = apply_ry_bucket(incoming, rotations.mT, compiled=False)
+        x0, x1 = torch.stack(tuple(inputs)).unbind(3)
+        g0, g1 = dx.unbind(3)
+        dtheta = (g1.conj() * x0 - g0.conj() * x1).real.sum((1, 2, 3)) * 0.5
+    gradients = torch.autograd.grad(
+        angles,
+        tuple(parameters),
+        grad_outputs=dtheta,
+        allow_unused=True,
+        retain_graph=True,
+    )
+    return (*dx.unbind(), *gradients)
 
 
 def _pair_generator(name: str, value: torch.Tensor) -> torch.Tensor:
@@ -233,6 +286,7 @@ __all__ = (
     "factor_mps_reverse_pair",
     "factor_mps_reverse_pair_bucket",
     "mps_rotation_saved_vjp",
+    "mps_ry_vjp",
     "mps_vjp",
     "project_mps_adjoint",
 )

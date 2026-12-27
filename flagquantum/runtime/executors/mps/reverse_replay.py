@@ -17,7 +17,7 @@ from ....simulation.mps.compiled_layers import (
     contract_mps_two_site_bucket,
 )
 from ....simulation.mps.rank_local import apply_rank_local_mps_instruction
-from ....simulation.mps.reverse import mps_rotation_saved_vjp, mps_vjp
+from ....simulation.mps.reverse import mps_rotation_saved_vjp, mps_ry_vjp, mps_vjp
 from .errors import MPSReverseContractError
 from .factorization import mps_qr_forward
 from .records import MPSReverseTapeRecord, TorchDistributedMPSGradientResult
@@ -204,6 +204,29 @@ def build_mps_reverse_backward(
                 value if previous is None else previous + value
             )
 
+        def replay_sites(
+            saved: Sequence[Any],
+            inputs: Sequence[torch.Tensor],
+            active: Sequence[torch.Tensor],
+            incoming: Sequence[torch.Tensor],
+        ) -> tuple[torch.Tensor | None, ...]:
+            instructions = tuple(payload.instruction for payload in saved)
+            if not compile_site_kernels and all(
+                gate is not None for gate in instructions
+            ):
+                direct = mps_ry_vjp(instructions, inputs, active, incoming)
+                if direct is not None:
+                    return direct
+            outputs = apply_mps_one_site_bucket(
+                instructions,
+                inputs,
+                bsz=batch_size,
+                device=device,
+                dtype=dtype,
+                compile_ry=compile_site_kernels,
+            )
+            return mps_vjp(outputs, inputs, active, incoming)
+
         def replay_pairs(
             saved: Sequence[Any],
             inputs: Sequence[torch.Tensor],
@@ -265,9 +288,6 @@ def build_mps_reverse_backward(
                         )
                     )
                     active = tuple(parameters[index] for index in active_indices)
-                    segment_instructions = tuple(
-                        payload.instruction for payload in saved
-                    )
                     paired = segment[0].kind == "two_site"
                     with record_function(
                         "flagquantum::mps::fused_local_reverse_segment"
@@ -290,18 +310,9 @@ def build_mps_reverse_backward(
                                     ),
                                 )
                             else:
-                                outputs = apply_mps_one_site_bucket(
-                                    segment_instructions,
-                                    segment_inputs,
-                                    bsz=batch_size,
-                                    device=device,
-                                    dtype=dtype,
-                                    compile_ry=compile_site_kernels,
+                                derivatives = replay_sites(
+                                    saved, segment_inputs, active, incoming
                                 )
-                                derivatives = mps_vjp(
-                                    outputs, segment_inputs, active, incoming
-                                )
-                                del outputs
                         except (RuntimeError, ValueError) as error:
                             operation_ids = ",".join(
                                 record.operation_id for record in segment
@@ -385,14 +396,14 @@ def build_mps_reverse_backward(
                 active = tuple(parameters[index] for index in record.parameter_indices)
                 derivatives = None
                 if payload.kind == "one_site":
-                    outputs = apply_mps_one_site_bucket(
-                        (payload.instruction,),
-                        (inputs[0],),
-                        bsz=batch_size,
-                        device=device,
-                        dtype=dtype,
-                        compile_ry=compile_site_kernels,
-                    )
+                    try:
+                        derivatives = replay_sites(
+                            (payload,), inputs, active, output_adjoints
+                        )
+                    except (RuntimeError, ValueError) as error:
+                        raise MPSReverseContractError(
+                            f"local MPS VJP failed at {record.operation_id}: {error}"
+                        ) from error
                 elif (
                     payload.kind == "two_site"
                     and payload.factorization_pair is not None
