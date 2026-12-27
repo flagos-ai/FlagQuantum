@@ -108,3 +108,47 @@ def test_mps_p2p_timeout_contains_actionable_context(monkeypatch):
     assert "sequence=19" in message
     assert "tensor_shape=(2, 4)" in message
     assert "process_group=uninitialized" in message
+
+
+@pytest.mark.parametrize(
+    ("cuda", "backend", "seconds", "ready", "sleeps"),
+    [
+        (False, "nccl", 120, False, 0),
+        (True, "gloo", 120, False, 0),
+        (True, "nccl", 0.001, False, 0),
+        (True, "nccl", 120, True, 1),
+        (True, "nccl", 120, False, 2),
+    ],
+)
+def test_short_transfer_probe_retains_timed_wait(
+    monkeypatch: pytest.MonkeyPatch,
+    cuda: bool,
+    backend: str,
+    seconds: float,
+    ready: bool,
+    sleeps: int,
+) -> None:
+    pauses: list[float] = []
+    waits: list[datetime.timedelta] = []
+    group = object()
+
+    class Work:
+        def is_completed(self) -> bool:
+            return ready and bool(pauses)
+
+        def wait(self, *, timeout: datetime.timedelta) -> bool:
+            waits.append(timeout)
+            return True
+
+    monkeypatch.setenv("FLAGQUANTUM_MPS_P2P_TIMEOUT_SECONDS", str(seconds))
+    monkeypatch.setattr(transport, "_MPS_P2P_STATS", transport.mps_p2p_stats())
+    monkeypatch.setattr(transport.dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(
+        transport.dist, "get_backend", lambda g: backend if g is group else "unknown"
+    )
+    monkeypatch.setattr(transport.dist, "batch_isend_irecv", lambda ops: [Work()])
+    monkeypatch.setattr(transport.time, "monotonic", lambda: len(pauses) * 0.001)
+    monkeypatch.setattr(transport.time, "sleep", pauses.append)
+    transport._wait_batched_p2p([], diagnostic="probe", process_group=group, cuda=cuda)
+    assert pauses == [0.00005] * sleeps
+    assert waits == [datetime.timedelta(seconds=seconds)]
