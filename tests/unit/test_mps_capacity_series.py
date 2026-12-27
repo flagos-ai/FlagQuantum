@@ -178,3 +178,51 @@ def test_cleanup_of_an_exited_worker_is_idempotent(
     series.stop_worker(pid_file)
     series.stop_worker(pid_file)
     assert not pid_file.exists()
+
+
+@pytest.mark.parametrize("matches", [True, False])
+def test_staging_checks_revision_before_compilation(tmp_path, monkeypatch, matches):
+    calls = []
+    revision = "a" * 40
+
+    def run(command, *, cwd=None, timeout=60):
+        calls.append((command, cwd, timeout))
+        if command[:2] == ["git", "rev-parse"]:
+            return revision if matches else "b" * 40
+        return ""
+
+    monkeypatch.setattr(series, "_run", run)
+    if matches:
+        series._checkout_staged_source(tmp_path, revision)
+        assert "compileall" in calls[-1][0] and calls[-1][2] == 600
+    else:
+        with pytest.raises(RuntimeError, match="revision mismatch"):
+            series._checkout_staged_source(tmp_path, revision)
+        assert len(calls) == 2
+    assert calls[0][0][-3:] == ["checkout", "--detach", revision]
+    assert calls[0][1:] == (tmp_path, 600)
+    assert calls[1] == (["git", "rev-parse", "HEAD"], tmp_path, 60)
+
+
+def test_staged_benchmark_import_does_not_require_an_editable_install(tmp_path):
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-c",
+            "from flagquantum_benchmarks import contract; print(contract.__file__)",
+        ],
+        cwd=tmp_path,
+        env=dict(os.environ, PYTHONPATH=series._worker_pythonpath(root)),
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert (
+        Path(completed.stdout.strip()).resolve()
+        == root / "benchmarks/src/flagquantum_benchmarks/contract.py"
+    )

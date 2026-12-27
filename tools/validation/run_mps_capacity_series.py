@@ -134,6 +134,11 @@ def point_command(
     ]
 
 
+def _worker_pythonpath(staging: Path) -> str:
+    """Resolve both the package and benchmark contract from this revision."""
+    return os.pathsep.join((str(staging), str(staging / "benchmarks" / "src")))
+
+
 def worker(args: argparse.Namespace) -> int:
     command = point_command(
         args.world,
@@ -147,7 +152,7 @@ def worker(args: argparse.Namespace) -> int:
     )
     env = dict(
         os.environ,
-        PYTHONPATH=str(args.staging),
+        PYTHONPATH=_worker_pythonpath(args.staging),
         PYTHONDONTWRITEBYTECODE="1",
         OMP_NUM_THREADS="1",
         OPENBLAS_NUM_THREADS="1",
@@ -199,6 +204,19 @@ def _inventory(peer: str | None = None) -> list[dict[str, str]]:
     ]
 
 
+def _checkout_staged_source(staging: Path, revision: str) -> None:
+    # Creating the full tree on shared storage can take longer than a probe.
+    # Keep the longer deadline local to setup, before any workers are started.
+    _run(
+        ["git", "-c", "checkout.workers=4", "checkout", "--detach", revision],
+        cwd=staging,
+        timeout=600,
+    )
+    if _run(["git", "rev-parse", "HEAD"], cwd=staging) != revision:
+        raise RuntimeError("staged MPS source revision mismatch")
+    _run([sys.executable, "-m", "compileall", "-q", str(staging)], timeout=600)
+
+
 def campaign(args: argparse.Namespace) -> int:
     if not args.staging.name.startswith("fq-mps-capacity-") or args.staging.exists():
         raise SystemExit(
@@ -231,8 +249,7 @@ def campaign(args: argparse.Namespace) -> int:
         timeout=60,
     )
     (args.staging / ".git/shallow").write_text(revision + "\n")
-    _run(["git", "checkout", "--detach", revision], cwd=args.staging)
-    _run([sys.executable, "-m", "compileall", "-q", str(args.staging)], timeout=180)
+    _checkout_staged_source(args.staging, revision)
     for peer in (None, args.peer):
         check = import_check(
             node=peer or "launch",
