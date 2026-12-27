@@ -66,7 +66,18 @@ def check_mixed_split_layer(device: torch.device) -> None:
         return result
 
     parameter = torch.tensor(0.39, device=device, requires_grad=True)
-    actual = evaluate(parameter)
+    with patch.object(
+        reverse_tape,
+        "packed_rotation_matrices",
+        wraps=reverse_tape.packed_rotation_matrices,
+    ) as pack:
+        actual = evaluate(parameter)
+    # Rank zero owns at least two RXX left sites in this 12-site workload.
+    if dist.get_rank() == 0 and dist.get_world_size() <= 4:
+        assert any(
+            len(call.args[0]) >= 2 and call.args[0][0].name == "rxx"
+            for call in pack.call_args_list
+        )
     collect = reverse_tape.collect_compiled_mps_layer
     reference_parameter = parameter.detach().clone().requires_grad_()
     with patch.object(
