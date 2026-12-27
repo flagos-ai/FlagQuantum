@@ -67,6 +67,13 @@ def stop_worker(pid_file: Path) -> None:
     pid_file.unlink(missing_ok=True)
 
 
+_TRAINING_PROFILES = {
+    "recovery": "mps_training_recovery_v1.json",
+    "defaults": "mps_training_defaults_v1.json",
+    "exact": "mps_training_exact_v1.json",
+}
+
+
 def point_command(
     world: int,
     node: int,
@@ -77,7 +84,7 @@ def point_command(
     *,
     transport_check: bool = False,
     training_series: bool = False,
-    training_defaults: bool = False,
+    training_profile: str = "recovery",
 ) -> list[str]:
     """Keep circuit geometry fixed while varying only deployment topology."""
     if world not in (1, 2, 4, 8, 16) or node not in range(2 if world == 16 else 1):
@@ -106,11 +113,7 @@ def point_command(
             "nccl",
         ]
     if training_series:
-        manifest = (
-            "mps_training_defaults_v1.json"
-            if training_defaults
-            else "mps_training_recovery_v1.json"
-        )
+        manifest = _TRAINING_PROFILES[training_profile]
         return [
             *launch,
             str(staging / "benchmarks/internal/evidence/mps_training_acceptance.py"),
@@ -155,7 +158,7 @@ def worker(args: argparse.Namespace) -> int:
         args.port,
         transport_check=args.transport_check,
         training_series=args.training_series,
-        training_defaults=args.training_defaults,
+        training_profile=args.training_profile,
     )
     env = dict(
         os.environ,
@@ -282,9 +285,9 @@ def campaign(args: argparse.Namespace) -> int:
                     else "explicit_compiled_from_frozen_workload_body"
                 ),
                 "campaign": (
-                    "training_defaults"
-                    if args.training_defaults
-                    else "training_recovery" if args.training_series else "capacity"
+                    f"training_{args.training_profile}"
+                    if args.training_series
+                    else "capacity"
                 ),
                 "topology": [
                     _run(["nvidia-smi", "topo", "-m"]),
@@ -362,8 +365,11 @@ def campaign(args: argparse.Namespace) -> int:
                 "--infiniband-hcas",
                 args.infiniband_hcas,
                 *(["--transport-check"] if transport_check else []),
-                *(["--training-series"] if args.training_series else []),
-                *(["--training-defaults"] if args.training_defaults else []),
+                *(
+                    ["--training-series", "--training-profile", args.training_profile]
+                    if args.training_series
+                    else []
+                ),
             ]
             cleanup = [*base, "--stop-worker", "--pid-file", str(pid_file)]
             if node:
@@ -459,7 +465,9 @@ def main() -> int:
     )
     parser.add_argument("--transport-check", action="store_true")
     parser.add_argument("--training-series", action="store_true")
-    parser.add_argument("--training-defaults", action="store_true")
+    parser.add_argument(
+        "--training-profile", choices=tuple(_TRAINING_PROFILES), default="recovery"
+    )
     parser.add_argument("--timeout", type=int, default=1200)
     parser.add_argument("--worker", action="store_true")
     parser.add_argument("--stop-worker", action="store_true")
@@ -467,8 +475,8 @@ def main() -> int:
     parser.add_argument("--world", type=int)
     parser.add_argument("--node", type=int)
     args = parser.parse_args()
-    if args.training_defaults and not args.training_series:
-        parser.error("--training-defaults requires --training-series")
+    if args.training_profile != "recovery" and not args.training_series:
+        parser.error("--training-profile requires --training-series")
     if (args.worker or args.stop_worker) and args.pid_file is None:
         parser.error("workers require --pid-file")
     if not args.stop_worker and (args.staging is None or args.output is None):

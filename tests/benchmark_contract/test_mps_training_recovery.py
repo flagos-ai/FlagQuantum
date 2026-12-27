@@ -217,9 +217,9 @@ def test_critical_path_snapshot_hashes_current_profiling_owner() -> None:
     )
 
 
-@pytest.mark.parametrize("defaults", [False, True])
+@pytest.mark.parametrize("profile", ["recovery", "defaults", "exact"])
 def test_training_execution_options_and_workload(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, defaults: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, profile: str
 ) -> None:
     from benchmarks.internal.evidence import mps_training_recovery as recovery
 
@@ -232,7 +232,7 @@ def test_training_execution_options_and_workload(
         "localhost",
         29660,
         training_series=True,
-        training_defaults=defaults,
+        training_profile=profile,
     )
     path = Path(command[command.index("--recovery-protocol") + 1])
     protocol = json.loads(path.read_text())
@@ -243,7 +243,14 @@ def test_training_execution_options_and_workload(
         "prefetch_layer_halos",
         "fuse_local_reverse",
     }
+    defaults = profile != "recovery"
     excluded = options | {"protocol_id", "execution_policy"}
+    if profile == "exact":
+        options.update(("max_bond", "gradient_policy", "gradient_tolerance", "cutoff"))
+        excluded.update(options | {"layers", "gradient_semantics"})
+        assert protocol["layers"] == 6
+        assert protocol["gradient_policy"] == "exact"
+        assert protocol["max_bond"] is None
     assert {k: v for k, v in protocol.items() if k not in excluded} == {
         k: v for k, v in fixed.items() if k not in excluded
     }
@@ -258,3 +265,21 @@ def test_training_execution_options_and_workload(
     for resume in (False, True):
         execute(protocol, torch.device("cpu"), tmp_path, 4, resume=resume)
     assert calls == [{} if defaults else {k: fixed[k] for k in options}] * 2
+
+
+def test_exact_profile_rejects_truncation_in_replay(measured_recovery: dict) -> None:
+    point = copy.deepcopy(measured_recovery)
+    point["protocol"].update(
+        gradient_policy="exact", gradient_tolerance=0.0, max_bond=None
+    )
+    encoded = json.dumps(
+        point["protocol"], sort_keys=True, separators=(",", ":")
+    ).encode()
+    point["protocol_canonical_sha256"] = hashlib.sha256(encoded).hexdigest()
+    for record in point["ranks"]:
+        for phase in ("uninterrupted", "restarted_prefix", "resumed"):
+            for step in record[phase]["step_metrics"]:
+                step["discarded_weight"] = 0.0
+    point["ranks"][0]["resumed"]["step_metrics"][0]["discarded_weight"] = 1.0e-12
+    with pytest.raises(ValueError, match="exact recovery cannot discard"):
+        validate(point, 2)
