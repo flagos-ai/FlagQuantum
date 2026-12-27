@@ -141,10 +141,17 @@ def _four_workers(rank: int, url: str) -> None:
         assert row["requested_slice_count"] == 1
         assert len(row["slice_labels"]) == 2
         assert row["reverse_collective_counts"] == [1] * 7
+        controls = measure_distributed_autograd(torch.device("cpu"), row)
+        control = controls["torch_einsum"]
+        assert control["task_plan_identity"] == row["task_plan_identity"]
+        assert control["slice_indices"] == [rank]
+        assert max(control["max_abs_error"].values()) < 1e-9
         assert "two_rank_speedup" not in row
         assert max(row["max_abs_error"].values()) < 1e-9
         if rank == 0:
             single = row["single_rank"]
+            assert control["single_rank"]["slice_indices"] == list(range(4))
+            assert control["rank_efficiency"] == control["rank_speedup"] / 4
             assert single["requested_slice_count"] == 2
             assert single["slice_labels"] == row["slice_labels"]
             assert single["tasks_by_rank"] == {0: 4}

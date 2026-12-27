@@ -1,4 +1,4 @@
-"""Matched two-rank PyTorch autograd controls for the default TN training job."""
+"""Matched single-node PyTorch autograd controls for the default TN training job."""
 
 from __future__ import annotations
 
@@ -146,7 +146,9 @@ def _trajectory(
         plan = build_tensor_network_expectation(
             ensure_local_tensor_network_plan(circuit, training=True), z=[0]
         )
-        cuts = _default_sliced_labels(plan, slice_count=2, world_size=world)
+        cuts = _default_sliced_labels(
+            plan, slice_count=native["requested_slice_count"], world_size=world
+        )
         slicing = automatic_training_cuts(plan, cuts)
         tasks = plan_distributed_tn_slice_tasks(
             slicing, world_size=world, local_world_size=world
@@ -156,10 +158,10 @@ def _trajectory(
             tasks.identity != native["task_plan_identity"]
             or slicing.sliced_labels != native["slice_labels"]
             or not slicing.contraction_path
-            or len(owned) * world != 4
+            or len(owned) * world != slicing.n_slices
         ):
             raise RuntimeError(
-                "matched training needs the same projected four-slice plan"
+                "matched training needs the same evenly distributed projected plan"
             )
         packed = _pack_local_slices(plan.nodes, [t.assignments for t in owned])
         payload = packed.detach()
@@ -175,11 +177,14 @@ def _trajectory(
             del sample
         output = run(payload).to(packed.dtype)
         replays += int(payload.is_cuda)
-        if not bool(torch.isfinite(output).all()):
-            raise RuntimeError("nonfinite autograd control")
+        # Match the native stream ordering. Queue the gate VJP before
+        # reading the finite flag but still fail before any SGD update.
+        finite = torch.isfinite(output).all()
         local = torch.autograd.grad(
             torch.vdot(output[1:], packed.flatten()).real, params
         )
+        if not bool(finite):
+            raise RuntimeError("nonfinite autograd control")
         owners = plan_tn_parameter_owners(len(params), world)
         reduced = _reduce_scalars(
             output[0], local, owners, rank, group, owner_only=True
@@ -262,8 +267,8 @@ def measure_distributed_autograd(
 ) -> dict[str, Any]:
     """Replay the same training trajectory with an independent contraction VJP."""
 
-    if native["node_count"] != 1 or native["world_size"] != 2:
-        raise ValueError("expected two local ranks")
+    if native["node_count"] != 1 or native["world_size"] not in (2, 4, 8):
+        raise ValueError("expected two, four or eight local ranks")
 
     def measure(cotengra: bool) -> dict[str, Any]:
         def trajectory(group: Any) -> dict[str, Any]:
