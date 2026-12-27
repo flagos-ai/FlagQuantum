@@ -1,0 +1,139 @@
+"""Verify scalar packing, empty owners and real-valued sliced contractions."""
+
+from unittest.mock import Mock
+
+import pytest
+import torch
+
+import flagquantum as fq
+from flagquantum.runtime.executors.tensor_network import (
+    distributed_sliced_reverse as ds,
+)
+from flagquantum.runtime.executors.tensor_network.distributed_optimizer import (
+    plan_tn_parameter_owners,
+)
+from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+    execute_sliced_tn_explicit_reverse,
+)
+from flagquantum.runtime.executors.tensor_network.training_cuts import (
+    automatic_training_cuts,
+)
+from flagquantum.simulation.tensor_network.observables import (
+    build_tensor_network_expectation,
+)
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+@pytest.mark.parametrize("owner_only", [True, False])
+@pytest.mark.parametrize("count,world", [(5, 3), (2, 4)])
+def test_scalar_collective(
+    dtype: torch.dtype,
+    owner_only: bool,
+    count: int,
+    world: int,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = torch.tensor([[0.25]], dtype=dtype)
+    value = torch.complex(real, real * 2).conj()
+    grads = torch.arange(count, dtype=dtype).unbind()
+    owners = plan_tn_parameter_owners(count, world)
+    reduce = Mock(side_effect=lambda buf, **kw: buf.add_(1))
+    monkeypatch.setattr(torch.distributed, "all_reduce", reduce)
+    for rank in range(world):
+        result = ds._reduce_scalars(
+            value, grads, owners, rank, None, owner_only=owner_only
+        )
+        assert result is not None
+        output, gradients = result
+        torch.testing.assert_close(output, value + (1 + 1j))
+        for i, g in enumerate(gradients):
+            expected = (
+                grads[i] + 1
+                if not owner_only or owners[i] == rank
+                else torch.zeros_like(grads[i])
+            )
+            torch.testing.assert_close(g, expected)
+    assert reduce.call_count == world
+    torch.testing.assert_close(torch.stack(grads), torch.arange(count, dtype=dtype))
+
+
+def test_non_scalar_or_mixed_payload_retains_original_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reduce = Mock()
+    monkeypatch.setattr(torch.distributed, "all_reduce", reduce)
+    scalar = torch.ones((), dtype=torch.float32)
+    for value, grads in (
+        (scalar, (scalar.double(),)),
+        (scalar, (scalar.reshape(1),)),
+        (scalar.expand(2), (scalar,)),
+        (scalar, (scalar.to(torch.complex64),)),
+        (scalar, ()),
+    ):
+        assert (
+            ds._reduce_scalars(
+                value, grads, (0,) * len(grads), 0, None, owner_only=True
+            )
+            is None
+        )
+    reduce.assert_not_called()
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_real_gate_path_checks_fresh_values(dtype: torch.dtype) -> None:
+    n = 12
+    real = torch.float32 if dtype == torch.complex64 else torch.float64
+    angles = [
+        torch.tensor(0.08 + i * 0.011, dtype=real, requires_grad=True) for i in range(n)
+    ]
+    phase = torch.tensor(0.0, dtype=real, requires_grad=True)
+    params = [*angles, phase]
+    for theta in (0.0, 0.17):
+        with torch.no_grad():
+            phase.fill_(theta)
+        circuit = fq.Circuit(n, device="cpu", dtype=dtype)
+        for layer in range(6):
+            for i, a in enumerate(angles):
+                if layer == 2 and i == 1:
+                    circuit.rx(i, theta=phase)
+                else:
+                    circuit.ry(i, theta=a)
+            for i in range(n):
+                circuit.cx(i, (i + 1) % n)
+        expected = circuit.expectation_ps(z=[0]).real.sum()
+        gradients = torch.autograd.grad(expected, params)
+        plan = build_tensor_network_expectation(circuit, z=[0])
+        slicing = automatic_training_cuts(plan, (13, 14))
+        result = execute_sliced_tn_explicit_reverse(
+            plan, slicing, params, compiled_reverse=True, slice_batch_size=4
+        )
+        assert result.value.dtype == dtype
+        assert result.real_batches == int(theta == 0.0)
+        torch.testing.assert_close(result.value.real.sum(), expected)
+        torch.testing.assert_close(result.parameter_gradients, gradients)
+        if theta == 0:
+            seeded = execute_sliced_tn_explicit_reverse(
+                plan,
+                slicing,
+                params,
+                compiled_reverse=True,
+                slice_batch_size=1,
+                output_cotangent=torch.ones_like(result.value) * 1j,
+            )
+            assert seeded.real_batches == 0
+
+
+def test_matched_pullback_checks_complete_trajectory() -> None:
+    pytest.importorskip("cotengra")
+    from benchmarks.runners.tn.training_pullback import measure_pullback
+
+    row = measure_pullback(torch.device("cpu"), qubits=10, layers=5)
+    assert row["status"] == "verified"
+    assert row["tasks_by_rank"] == {0: 4}
+    assert row["collective_count"] == 0
+    assert row["scalability_claim_allowed"] is False
+    assert set(row["samples_ms"]) == {"native", "cotengra_torch"}
+    assert all(len(samples) == 7 for samples in row["samples_ms"].values())
+    assert max(row["max_abs_error"].values()) < 1e-9

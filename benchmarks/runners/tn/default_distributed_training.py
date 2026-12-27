@@ -85,6 +85,8 @@ def _trajectory(
     timings = []
     replays = []
     widths = []
+    real_batches = []
+    reductions = []
     errors = {"loss": 0.0, "gradient": 0.0, "parameter": 0.0}
     allocated = []
     peaks = []
@@ -116,6 +118,8 @@ def _trajectory(
         reverse = result.step_records[0]["reverse"]
         replays.append(reverse["local_cuda_graph_replays"])
         widths.append(reverse["local_slice_batch_size"])
+        real_batches.append(reverse["local_real_batches"])
+        reductions.append(reverse["collective_count"])
         if (
             min(result.tasks_by_rank.values()) < 1
             or result.nonfinite_parameter_gradient_count
@@ -164,6 +168,8 @@ def _trajectory(
         slowest_rank_ms=timings,
         local_cuda_graph_replays=replays,
         local_slice_batch_sizes=widths,
+        local_real_batches=real_batches,
+        reverse_collective_counts=reductions,
         median_step_ms=statistics.median(timings[2:]),
         max_abs_error=errors,
     )

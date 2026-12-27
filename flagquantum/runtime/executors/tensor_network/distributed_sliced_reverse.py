@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
 from time import perf_counter
@@ -55,6 +56,7 @@ class DistributedSlicedTNReverseResult:
     gradient_aggregation_semantics: str
     parameter_gradient_owner_ranks: tuple[int, ...]
     local_cuda_graph_replays: int = 0
+    local_real_batches: int = 0
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -73,6 +75,7 @@ class DistributedSlicedTNReverseResult:
             },
             "local_task_count": self.local_task_count,
             "local_cuda_graph_replays": self.local_cuda_graph_replays,
+            "local_real_batches": self.local_real_batches,
             "local_slice_batch_size": self.local_slice_batch_size,
             "local_slice_batch_count": self.local_task_count
             // self.local_slice_batch_size,
@@ -110,6 +113,50 @@ class DistributedSlicedTNReverseResult:
                 "production_benchmark_audit_pending",
             ),
         }
+
+
+def _reduce_scalars(
+    value: torch.Tensor,
+    gradients: tuple[torch.Tensor, ...],
+    owners: tuple[int, ...],
+    rank: int,
+    process_group: Any,
+    *,
+    owner_only: bool,
+) -> tuple[torch.Tensor, tuple[torch.Tensor, ...]] | None:
+    """Reduce the scalar expectation and real angles with one collective."""
+    if (
+        not gradients
+        or value.numel() != 1
+        or value.real.dtype not in (torch.float32, torch.float64)
+    ):
+        return None
+    dtype = value.real.dtype
+    if not all(
+        g.ndim == 0
+        and g.dtype == dtype
+        and g.device == value.device
+        and g.layout == torch.strided
+        for g in gradients
+    ):
+        return None
+    # Both complex lanes are reduced, including for non-Hermitian outputs.
+    lanes = torch.view_as_real(value.resolve_conj()) if value.is_complex() else value
+    parts = lanes.reshape(-1).unbind()
+    packed = torch.stack((*parts, *gradients))
+    dist.all_reduce(packed, op=dist.ReduceOp.SUM, group=process_group)
+    result = packed[: len(parts)].view_as(lanes)
+    reduced = packed[len(parts) :]
+    if owner_only:
+        # The ownership plan assigns monotonically increasing contiguous ranges.
+        start = bisect_left(owners, rank)
+        stop = bisect_left(owners, rank + 1)
+        if start:
+            reduced[:start].zero_()
+        if stop < len(owners):
+            reduced[stop:].zero_()
+    output = torch.view_as_complex(result) if value.is_complex() else result
+    return output, reduced.unbind()
 
 
 def execute_distributed_sliced_tn_explicit_reverse(
@@ -194,54 +241,66 @@ def execute_distributed_sliced_tn_explicit_reverse(
     if value.is_cuda:
         get_platform_runtime("cuda").synchronize(value.device)
     collective_start = perf_counter()
-    dist.all_reduce(value, op=dist.ReduceOp.SUM, group=process_group)
     gradient_owners = (
         plan_tn_parameter_owners(len(gradients), world_size) if gradients else ()
     )
-    if gradient_reduction == "all_reduce":
-        for gradient in gradients:
-            dist.all_reduce(gradient, op=dist.ReduceOp.SUM, group=process_group)
-        gradient_collective_count = len(gradients)
-    elif gradients:
-        reference = gradients[0]
-        if any(
-            item.device != reference.device or item.dtype != reference.dtype
-            for item in gradients
-        ):
-            raise ValueError(
-                "packed owner gradient reduction requires one dtype and device"
-            )
-        chunk_size, offsets = _packed_owner_layout(
-            gradients, gradient_owners, world_size
-        )
-        packed = torch.zeros(
-            world_size * chunk_size,
-            dtype=reference.dtype,
-            device=reference.device,
-        )
-        for index, (gradient, owner) in enumerate(
-            zip(gradients, gradient_owners, strict=True)
-        ):
-            start = owner * chunk_size + offsets[index]
-            packed[start : start + gradient.numel()].copy_(gradient.reshape(-1))
-        # One packed all-reduce is supported consistently by both the NCCL
-        # production path and the Gloo semantic-test path.  Only owner chunks
-        # are materialized back into gradient tensors below.
-        dist.all_reduce(packed, op=dist.ReduceOp.SUM, group=process_group)
-        owned_chunk = packed[rank * chunk_size : (rank + 1) * chunk_size]
-        for index, (gradient, owner) in enumerate(
-            zip(gradients, gradient_owners, strict=True)
-        ):
-            if owner == rank:
-                start = offsets[index]
-                gradient.copy_(
-                    owned_chunk[start : start + gradient.numel()].view_as(gradient)
-                )
-            else:
-                gradient.zero_()
-        gradient_collective_count = 1
-    else:
+    scalars = _reduce_scalars(
+        value,
+        gradients,
+        gradient_owners,
+        rank,
+        process_group,
+        owner_only=gradient_reduction == "owner_reduce",
+    )
+    if scalars is not None:
+        value, gradients = scalars
         gradient_collective_count = 0
+    else:
+        dist.all_reduce(value, op=dist.ReduceOp.SUM, group=process_group)
+        if gradient_reduction == "all_reduce":
+            for gradient in gradients:
+                dist.all_reduce(gradient, op=dist.ReduceOp.SUM, group=process_group)
+            gradient_collective_count = len(gradients)
+        elif gradients:
+            reference = gradients[0]
+            if any(
+                item.device != reference.device or item.dtype != reference.dtype
+                for item in gradients
+            ):
+                raise ValueError(
+                    "packed owner gradient reduction requires one dtype and device"
+                )
+            chunk_size, offsets = _packed_owner_layout(
+                gradients, gradient_owners, world_size
+            )
+            packed = torch.zeros(
+                world_size * chunk_size,
+                dtype=reference.dtype,
+                device=reference.device,
+            )
+            for index, (gradient, owner) in enumerate(
+                zip(gradients, gradient_owners, strict=True)
+            ):
+                start = owner * chunk_size + offsets[index]
+                packed[start : start + gradient.numel()].copy_(gradient.reshape(-1))
+            # One packed all-reduce is supported consistently by both the NCCL
+            # production path and the Gloo semantic-test path.  Only owner chunks
+            # are materialized back into gradient tensors below.
+            dist.all_reduce(packed, op=dist.ReduceOp.SUM, group=process_group)
+            owned_chunk = packed[rank * chunk_size : (rank + 1) * chunk_size]
+            for index, (gradient, owner) in enumerate(
+                zip(gradients, gradient_owners, strict=True)
+            ):
+                if owner == rank:
+                    start = offsets[index]
+                    gradient.copy_(
+                        owned_chunk[start : start + gradient.numel()].view_as(gradient)
+                    )
+                else:
+                    gradient.zero_()
+            gradient_collective_count = 1
+        else:
+            gradient_collective_count = 0
     if value.is_cuda:
         get_platform_runtime("cuda").synchronize(value.device)
     collective_seconds = perf_counter() - collective_start
@@ -258,6 +317,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
         node_count=tasks.node_count,
         local_task_count=len(local_tasks),
         local_cuda_graph_replays=local.cuda_graph_replays,
+        local_real_batches=local.real_batches,
         local_slice_batch_size=int(slice_batch_size),
         local_forward_operation_count=local.forward_operation_count,
         local_reverse_operation_count=local.reverse_operation_count,

@@ -67,11 +67,13 @@ class SlicedTNExplicitReverseResult:
     execution_semantics: str = "single_device_sliced_reverse"
     scalability_claim_allowed: bool = False
     cuda_graph_replays: int = 0
+    real_batches: int = 0
 
     def summary(self) -> dict[str, object]:
         return {
             "slice_count": self.slice_count,
             "cuda_graph_replays": self.cuda_graph_replays,
+            "real_batches": self.real_batches,
             "forward_operation_count": self.forward_operation_count,
             "reverse_operation_count": self.reverse_operation_count,
             "nonfinite_cotangent_count": self.nonfinite_cotangent_count,
@@ -340,6 +342,21 @@ def _slice_schedule(
     return dag, reverse
 
 
+def _real_cpu_inputs(inputs: dict[str, torch.Tensor]) -> dict[str, torch.Tensor] | None:
+    """Check every fresh CPU operand before dropping imaginary zero lanes."""
+    dtype = inputs["input:0"].dtype
+    if (
+        (dtype == torch.complex64 and torch.get_float32_matmul_precision() != "highest")
+        or any(t.dtype != dtype for t in inputs.values())
+        or sum(t.numel() for t in inputs.values()) > 65536
+    ):
+        return None
+    flat = torch.cat([t.reshape(-1) for t in inputs.values()])
+    if torch.count_nonzero(flat.imag) or not torch.isfinite(flat.real).all():
+        return None
+    return {key: t.real for key, t in inputs.items()}
+
+
 def _gate_pullback(
     nodes: Sequence[torch.Tensor],
     parameters: Sequence[torch.Tensor],
@@ -558,6 +575,7 @@ def execute_sliced_tn_explicit_reverse(
     template_labels = tuple(node.labels for node in template_subnodes)
     peak_slice_tensor_bytes = 0
     cuda_graph_replays = 0
+    real_batches = 0
     for batch_index, assignment_batch in enumerate(assignment_batches):
         assignments = dict(assignment_batch[0])
         subnodes = (
@@ -579,6 +597,19 @@ def execute_sliced_tn_explicit_reverse(
             f"input:{index}": node.tensor.detach()
             for index, node in enumerate(subnodes)
         }
+        # A real multilinear contraction with an implicit unit seed has
+        # real leaf cotangents. Keep the original complex gate graph intact.
+        real_inputs = (
+            _real_cpu_inputs(detached_inputs)
+            if cpu_bmm
+            and output_cotangent is None
+            and checkpoint_budget_bytes is None
+            and full_tape_bytes >= 1024**2
+            else None
+        )
+        if real_inputs is not None:
+            detached_inputs = real_inputs
+            real_batches += 1
         replay = None
         if (
             _task_assignments is not None
@@ -632,6 +663,8 @@ def execute_sliced_tn_explicit_reverse(
             )
             # Drop the previous tape before allocating the next slice.
             del tape
+        if real_inputs is not None:
+            output = output.to(subnodes[0].tensor.dtype)
         reduced_output = output if batch_size == 1 else output.sum(dim=0)
         value_total, value_compensation = kahan_add(
             value_total, value_compensation, reduced_output
@@ -642,7 +675,10 @@ def execute_sliced_tn_explicit_reverse(
             value_id = f"input:{index}"
             if node.tensor.requires_grad and value_id in explicit.input_cotangents:
                 differentiable_nodes.append(node.tensor)
-                node_cotangents.append(explicit.input_cotangents[value_id])
+                seed = explicit.input_cotangents[value_id]
+                node_cotangents.append(
+                    seed.to(node.tensor.dtype) if real_inputs is not None else seed
+                )
         if deferred_parameter_pullback:
             for node_index, node_cotangent in zip(
                 (
@@ -732,6 +768,7 @@ def execute_sliced_tn_explicit_reverse(
         parameter_gradients=tuple(gradient_totals),
         slice_count=len(assignment_records),
         cuda_graph_replays=cuda_graph_replays,
+        real_batches=real_batches,
         forward_operation_count=forward_operations,
         reverse_operation_count=reverse_operations,
         nonfinite_cotangent_count=nonfinite_cotangents,

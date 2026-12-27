@@ -23,6 +23,8 @@ def _worker(rank: int, url: str) -> None:
         assert row["rank"] == rank
         assert row["cut_selection"] == "automatic"
         assert row["local_slice_batch_sizes"] == [2] * 7
+        assert row["local_real_batches"] == [1] * 7
+        assert row["reverse_collective_counts"] == [1] * 7
         assert row["local_cuda_peak_bytes"] == []
         assert row["local_cuda_allocated_before_bytes"] == []
         pinned = measure_default_training(
@@ -33,6 +35,7 @@ def _worker(rank: int, url: str) -> None:
         assert tuple(pinned["slice_labels"]) == (7, 8)
         assert pinned["cut_selection"] == "explicit"
         assert pinned["local_slice_batch_sizes"] == [1] * 7
+        assert pinned["local_real_batches"] == [0] * 7
         assert max(pinned["max_abs_error"].values()) < 1e-9
         assert row["tasks_by_rank"] == {0: 2, 1: 2}
         assert set(row["parameter_owner_ranks"]) == {0, 1}
