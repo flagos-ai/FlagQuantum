@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 import torch
 
-from flagquantum.core.ir.circuit import ensure_circuit_ir
+from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
 from flagquantum.simulation.kernels.complex_bmm import _layout_complex_bmm_declared_for
 
-from ..gate_matrix import gate_matrix
+from ..gate_matrix import _PARAMETER_BATCH_WINDOW, gate_matrix
 from .models import (
     CompiledTNProgram,
     ContractionPathStep,
@@ -41,6 +42,45 @@ def _initial_state_tensors(
     return tuple(zero for _ in range(n_qubits)), False
 
 
+def _training_rotations(
+    instructions: Sequence[Instruction], device: torch.device, dtype: torch.dtype
+) -> dict[int, torch.Tensor]:
+    """Share one matrix evaluation and one backward pass per scalar rotation family."""
+    if _PARAMETER_BATCH_WINDOW.get() is not None:
+        return {}
+    real_dtype = torch.float64 if dtype == torch.complex128 else torch.float32
+    groups: dict[str, list[int]] = {}
+    for index, op in enumerate(instructions):
+        if (
+            op.name not in ("rx", "ry", "rz")
+            or op.matrix is not None
+            or op.metadata
+            or set(op.params) != {"theta"}
+        ):
+            continue
+        angle = op.params["theta"]
+        if (
+            type(angle) in (torch.Tensor, torch.nn.Parameter)
+            and angle.ndim == 0
+            and angle.requires_grad
+            and angle.dtype == real_dtype
+            and angle.device == device
+            and angle.layout == torch.strided
+        ):
+            groups.setdefault(op.name, []).append(index)
+
+    matrices: dict[int, torch.Tensor] = {}
+    for indices in groups.values():
+        if len(indices) < 4:
+            continue
+        angles = torch.stack([instructions[i].params["theta"] for i in indices])
+        batched = replace(instructions[indices[0]], params={"theta": angles})
+        values = gate_matrix(batched, bsz=len(indices), device=device, dtype=dtype)
+        # Retain the batch dimension of each original scalar instruction.
+        matrices.update(zip(indices, values.unsqueeze(1).unbind(0), strict=True))
+    return matrices
+
+
 def _build_tensor_network_plan(
     circuit_or_ir: Any,
     *,
@@ -48,6 +88,7 @@ def _build_tensor_network_plan(
     device: torch.device | str,
     dtype: torch.dtype | None,
     write_cache: bool,
+    training: bool = False,
 ) -> TensorNetworkContractionPlan:
     """Walk the program once, materializing node tensors on ``device``."""
 
@@ -107,18 +148,25 @@ def _build_tensor_network_plan(
                 for qubit, tensor in enumerate(initial_tensors)
             )
 
+    rotations = (
+        _training_rotations(ir.instructions, initial_tensors[0].device, dtype)
+        if training and bsz == 1 and initial_tensors and parameter_bindings is None
+        else {}
+    )
     for index, instruction in enumerate(ir.instructions):
         if instruction.metadata.get("is_channel"):
             raise NotImplementedError(
                 "Tensor network mode currently supports unitary circuit instructions."
             )
-        matrix = gate_matrix(
-            instruction,
-            bsz=bsz,
-            device=device,
-            dtype=dtype,
-            parameter_bindings=parameter_bindings,
-        )
+        matrix = rotations.get(index)
+        if matrix is None:
+            matrix = gate_matrix(
+                instruction,
+                bsz=bsz,
+                device=device,
+                dtype=dtype,
+                parameter_bindings=parameter_bindings,
+            )
         if matrix.ndim == 2:
             tensor = matrix.reshape((2,) * len(instruction.wires) * 2)
             input_labels = tuple(current_labels[qubit] for qubit in instruction.wires)
@@ -261,14 +309,18 @@ def tensor_network_contraction_peak_bytes(
 
 def ensure_local_tensor_network_plan(
     plan_or_circuit: TensorNetworkContractionPlan | Any,
+    *,
+    training: bool = False,
 ) -> TensorNetworkContractionPlan:
     """Return an existing plan or build one with the caller's local settings."""
 
     if isinstance(plan_or_circuit, TensorNetworkContractionPlan):
         return plan_or_circuit
     if hasattr(plan_or_circuit, "to_ir"):
-        return build_local_tensor_network(
+        return _build_tensor_network_plan(
             plan_or_circuit,
+            write_cache=True,
+            training=training,
             bsz=plan_or_circuit.bsz,
             device=plan_or_circuit.device,
             dtype=plan_or_circuit.dtype,

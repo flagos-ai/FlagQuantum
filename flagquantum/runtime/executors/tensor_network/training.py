@@ -32,6 +32,7 @@ from flagquantum.runtime.distributed.scope_state import (
     _collective_enabled,
     _resolve_process_group,
 )
+from flagquantum.simulation.tensor_network.local import ensure_local_tensor_network_plan
 from flagquantum.simulation.tensor_network.observables import (
     build_tensor_network_expectation,
 )
@@ -410,7 +411,9 @@ def train_distributed_tensor_network(
     node_count = _placement.resolve_node_count(world_size, local_world_size)
 
     x, y, z = _observable_axes(observable)
-    expectation = build_tensor_network_expectation(circuit_or_ir, x=x, y=y, z=z)
+    expectation = build_tensor_network_expectation(
+        ensure_local_tensor_network_plan(circuit_or_ir, training=True), x=x, y=y, z=z
+    )
     labels = (
         tuple(int(label) for label in sliced_labels)
         if sliced_labels is not None
@@ -463,7 +466,12 @@ def train_distributed_tensor_network(
         # update is what makes the next forward value describe the current
         # parameters; the label topology is parameter-independent, so the
         # slicing plan and the rank-owned task plan stay valid across steps.
-        expectation = build_tensor_network_expectation(circuit_or_ir, x=x, y=y, z=z)
+        expectation = build_tensor_network_expectation(
+            ensure_local_tensor_network_plan(circuit_or_ir, training=True),
+            x=x,
+            y=y,
+            z=z,
+        )
         reverse = execute_distributed_sliced_tn_explicit_reverse(
             expectation,
             slicing,
