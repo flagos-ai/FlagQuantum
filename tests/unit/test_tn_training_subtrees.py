@@ -187,3 +187,25 @@ def test_unchanged_cut_preserves_existing_order(
     assert prior.peak_size >= 65536
     assert prior.contraction_path
     assert updated == prior
+
+
+def test_cached_frontier_rechecks_branch_cost_and_peak() -> None:
+    from flagquantum.runtime.executors.tensor_network.training_subtrees import (
+        _rebuild,
+        _solve_frontier,
+    )
+
+    frontier = (0xF00F, 0x0FF0, 0x00FF, 0xFF00)
+    _solve_frontier.cache_clear()
+    links = [(-1, -1)] * 4 + [(0, 1), (2, 3), (4, 5)]
+    masks = [*frontier, 65535, 65535, 0]
+    original = links.copy()
+    leaves, branch = list(range(4)), [6, 4, 5]
+    assert not _rebuild(links, masks, leaves, branch, 255, 196608, 131073)
+    assert not _rebuild(links, masks, leaves, branch, 256, 1, 131073)
+    assert not _rebuild(links, masks, leaves, branch, 256, 196608, 1)
+    assert links == original
+    assert _rebuild(links, masks, leaves, branch, 256, 196608, 131073)
+    assert _solve_frontier.cache_info().hits == 2
+    assert links != original
+    assert all(masks[i] == masks[x] ^ masks[y] for i, (x, y) in enumerate(links[4:], 4))

@@ -18,23 +18,20 @@ def _splits(subset: int) -> tuple[tuple[int, int], ...]:
     return tuple(parts)
 
 
-def _rebuild(
-    links: _Links,
-    masks: list[int],
-    leaves: list[int],
-    branch: list[int],
-    peak: int,
-    old_work: int,
-    old_writes: int,
-) -> bool:
-    """Solve one frontier exactly for weighted cost under the peak bound."""
-    full = (1 << len(leaves)) - 1
+@lru_cache(maxsize=512)
+def _solve_frontier(frontier: tuple[int, ...], peak: int) -> tuple[int, int, bytes]:
+    """Cache the optimum for ordered boundary masks, independent of tree IDs.
+
+    Seven leaves give at most 127 nonempty subsets. A byte per split
+    preserves tie order without retaining the full cost and boundary tables.
+    """
+    full = (1 << len(frontier)) - 1
     boundary = [0] * (full + 1)
     cost = [-1] * (full + 1)
     work = [0] * (full + 1)
     split = [0] * (full + 1)
-    for i, leaf in enumerate(leaves):
-        boundary[1 << i] = masks[leaf]
+    for i, mask in enumerate(frontier):
+        boundary[1 << i] = mask
         cost[1 << i] = 0
 
     # A binary bond crossing the subset occurs once, an internal bond
@@ -57,11 +54,28 @@ def _rebuild(
                 work[group] = work[a] + work[b] + products
                 split[group] = a
 
+    return cost[full], work[full], bytes(split)
+
+
+def _rebuild(
+    links: _Links,
+    masks: list[int],
+    leaves: list[int],
+    branch: list[int],
+    peak: int,
+    old_work: int,
+    old_writes: int,
+) -> bool:
+    """Solve one frontier exactly for weighted cost under the peak bound."""
+    frontier = tuple(masks[i] for i in leaves)
+    cost, work, split = _solve_frontier(frontier, peak)
+    # Different branches with the same frontier have different incumbent
+    # costs. Recheck all three limits even when reusing a solution.
     if (
-        cost[full] < 0
-        or cost[full] >= old_work + DEFAULT_WRITE_WEIGHT * old_writes
-        or work[full] > old_work
-        or cost[full] - work[full] > DEFAULT_WRITE_WEIGHT * old_writes
+        cost < 0
+        or cost >= old_work + DEFAULT_WRITE_WEIGHT * old_writes
+        or work > old_work
+        or cost - work > DEFAULT_WRITE_WEIGHT * old_writes
     ):
         return False
 
@@ -73,11 +87,12 @@ def _rebuild(
         if not left:
             return leaves[group.bit_length() - 1]
         index = next(available)
-        links[index] = (emit(left), emit(group ^ left))
-        masks[index] = boundary[group]
+        x, y = emit(left), emit(group ^ left)
+        links[index] = (x, y)
+        masks[index] = masks[x] ^ masks[y]
         return index
 
-    emit(full)
+    emit(len(split) - 1)
     return True
 
 

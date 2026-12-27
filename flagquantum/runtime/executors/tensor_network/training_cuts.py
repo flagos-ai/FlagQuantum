@@ -5,7 +5,6 @@ from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from functools import lru_cache
-from math import prod
 from types import MappingProxyType
 
 import torch
@@ -363,23 +362,37 @@ def _project_cuts(
     """Project a fixed unsliced topology and optimize its sliced tree."""
     chosen: list[int] = []
     operands = [set(step.left_labels + step.right_labels) for step in path]
+    # Index the steps touched by each bond. Cutting it halves the products
+    # of those steps, and halves writes only where it survives in the output.
+    # Update just these contributions instead of rescanning the entire tree.
+    uses: dict[int, list[int]] = {}
+    savings: dict[int, int] = {}
+    products = [step.estimated_cost for step in path]
+    writes = [step.intermediate_size for step in path]
+    for i, labels in enumerate(operands):
+        for label in labels & eligible:
+            uses.setdefault(label, []).append(i)
+            value = products[i]
+            if label in path[i].output_labels:
+                value += DEFAULT_WRITE_WEIGHT * writes[i]
+            savings[label] = savings.get(label, 0) + value
+    if len(savings) < count:
+        return (), ()
     for _ in range(count):
-        savings: Counter[int] = Counter()
-        for step, labels in zip(path, operands, strict=True):
-            # A binary cut halves the products of every pair using it and
-            # halves writes only where it survives in the output.
-            products = step.estimated_cost >> len(labels.intersection(chosen))
-            writes = step.intermediate_size >> sum(
-                x in chosen for x in step.output_labels
-            )
-            for label in labels & eligible:
-                if label not in chosen:
-                    savings[label] += products
-                    if label in step.output_labels:
-                        savings[label] += DEFAULT_WRITE_WEIGHT * writes
-        if not savings:
-            return (), ()
-        chosen.append(max(savings, key=lambda label: (savings[label], -label)))
+        bond = max(savings, key=lambda label: (savings[label], -label))
+        chosen.append(bond)
+        del savings[bond]
+        for i in uses[bond]:
+            products[i] >>= 1
+            out = path[i].output_labels
+            written = bond in out
+            if written:
+                writes[i] >>= 1
+            for label in operands[i]:
+                if label in savings:
+                    savings[label] -= products[i]
+                    if written and label in out:
+                        savings[label] -= DEFAULT_WRITE_WEIGHT * writes[i]
 
     cut = frozenset(chosen)
     # Preserve an established execution order when reselection found
@@ -387,7 +400,10 @@ def _project_cuts(
     if cut == skip_cut:
         return (), ()
     projected = []
-    for step, labels in zip(path, operands, strict=True):
+    for i, step in enumerate(path):
+        if products[i] == step.estimated_cost:
+            projected.append(step)
+            continue
         shape = tuple(
             dim
             for label, dim in zip(step.output_labels, step.output_shape, strict=True)
@@ -400,8 +416,8 @@ def _project_cuts(
                 right_labels=tuple(x for x in step.right_labels if x not in cut),
                 output_labels=tuple(x for x in step.output_labels if x not in cut),
                 output_shape=shape,
-                estimated_cost=step.estimated_cost >> len(labels & cut),
-                intermediate_size=prod(shape),
+                estimated_cost=products[i],
+                intermediate_size=writes[i],
             )
         )
     return tuple(chosen), _rotate_binary_path(

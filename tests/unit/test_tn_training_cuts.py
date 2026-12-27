@@ -339,3 +339,50 @@ def test_native_schedule_rebinds_values_and_rechecks_source(
     alternate = replace(swapped, contraction_path=())
     execute_sliced_tn_explicit_reverse(fresh, alternate, params)
     assert build.call_count == 3
+
+
+def test_incremental_savings_match_full_rescoring(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from math import prod
+
+    from flagquantum.runtime.executors.tensor_network import training_cuts
+    from flagquantum.simulation.tensor_network.models import DEFAULT_WRITE_WEIGHT
+
+    circuit, _ = _ring()
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    path = plan.quality_multistart_path()
+    specs = tuple((v.name, v.labels, tuple(v.tensor.shape)) for v in plan.nodes)
+    eligible = frozenset(
+        k
+        for _, labels, shape in specs
+        for k, d in zip(labels, shape, strict=True)
+        if d == 2
+    )
+    # Inspect the projection before any subsequent tree rotations.
+    monkeypatch.setattr(training_cuts, "_rotate_binary_path", lambda steps, *_: steps)
+    chosen, projected = training_cuts._project_cuts(
+        path, specs, plan.output_labels, eligible, 8, False
+    )
+    assert len(chosen) == 8
+    removed: set[int] = set()
+    for selected in chosen:
+        score: dict[int, int] = {}
+        for step in path:
+            used = set(step.left_labels + step.right_labels)
+            out = set(step.output_labels)
+            products = step.estimated_cost >> len(used & removed)
+            writes = step.intermediate_size >> len(out & removed)
+            for label in (used & eligible) - removed:
+                score[label] = score.get(label, 0) + products
+                if label in out:
+                    score[label] += DEFAULT_WRITE_WEIGHT * writes
+        assert selected == max(score, key=lambda label: (score[label], -label))
+        removed.add(selected)
+    for before, after in zip(path, projected, strict=True):
+        used = set(before.left_labels + before.right_labels)
+        assert after.estimated_cost == before.estimated_cost >> len(used & removed)
+        assert after.intermediate_size == prod(after.output_shape)
+        assert removed.isdisjoint(
+            after.left_labels + after.right_labels + after.output_labels
+        )
