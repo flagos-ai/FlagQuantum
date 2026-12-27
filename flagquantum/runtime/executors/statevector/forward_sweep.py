@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from flagquantum.compute.local import resolve_platform_device
-from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
+from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.distributed.scope_state import (
     _collective_backend,
@@ -281,8 +281,19 @@ class _ShardedForwardSweep:
                 )
             )
         self.product_order = (
-            product_rank_order(self.ir, self.ir.n_wires - local_bits)
-            if product_eligible and self.auto_layout and self.dtype == torch.complex128
+            product_rank_order(
+                self.ir,
+                self.ir.n_wires - local_bits,
+                # On one host, large FP32 tiles can cost less than a separate
+                # shard pass for each rank control. Preserve the tiled plan
+                # unless the suffix leaves every chosen rank wire idle.
+                idle_only=(
+                    self.dtype == torch.complex64
+                    and self.world_size == self.local_world_size
+                    and local_bits >= 26
+                ),
+            )
+            if product_eligible and self.auto_layout
             else None
         )
         if self._literal_inference:

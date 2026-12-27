@@ -1882,9 +1882,10 @@ def test_compact_phase_table_preserves_operand_order_and_rank(dtype, axes):
 
 
 @pytest.mark.parametrize(
-    "kind", ["eligible", "single", "tensor", "reverse", "budget", "explicit", "graph"]
+    "kind", ["eligible", "tensor", "reverse", "budget", "explicit", "graph"]
 )
-def test_product_layout_requires_default_literal_double_sweep(monkeypatch, kind):
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_product_layout_requires_default_literal_sweep(monkeypatch, kind, dtype):
     from flagquantum.runtime.executors.statevector import forward_sweep as sweep
 
     monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 8)
@@ -1895,7 +1896,6 @@ def test_product_layout_requires_default_literal_double_sweep(monkeypatch, kind)
     )
     monkeypatch.delenv("FQ_STATEVECTOR_AUTO_LAYOUT", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", raising=False)
-    dtype = torch.complex64 if kind == "single" else torch.complex128
     circuit = fq.Circuit(26, dtype=dtype)
     for q in range(26):
         circuit.ry(q, 0.3)
@@ -1915,9 +1915,12 @@ def test_product_layout_requires_default_literal_double_sweep(monkeypatch, kind)
 
 @pytest.mark.parametrize("world", [2, 4, 8])
 @pytest.mark.parametrize("controls", [False, True])
-@pytest.mark.parametrize("routed", [False, True])
+@pytest.mark.parametrize(
+    "routed,dtype",
+    [(False, torch.complex64), (False, torch.complex128), (True, torch.complex128)],
+)
 def test_product_layout_runs_local_suffix_in_logical_order(
-    monkeypatch, world, controls, routed
+    monkeypatch, world, controls, routed, dtype
 ):
     from flagquantum.runtime.executors.statevector import forward_sweep as sweep
 
@@ -1925,7 +1928,7 @@ def test_product_layout_runs_local_suffix_in_logical_order(
     monkeypatch.setattr(sweep, "_collective_rank", lambda group: rank)
     bits = world.bit_length() - 1
     n = 13
-    circuit = fq.Circuit(n, dtype=torch.complex128)
+    circuit = fq.Circuit(n, dtype=dtype)
     for q in reversed(range(n)):
         circuit.ry(q, 0.21 + q)
     # Exactly the lowest numbered wires are stationary after preparation.
@@ -1967,7 +1970,7 @@ def test_product_layout_runs_local_suffix_in_logical_order(
     monkeypatch.setenv("FQ_STATEVECTOR_AUTO_CUT", "0")
     for rank in range(world):
         result = execute_torch_distributed_statevector(
-            circuit, device="cpu", dtype=torch.complex128, local_world_size=world
+            circuit, device="cpu", dtype=dtype, local_world_size=world
         )
         assert result.communication_count == result.communication_bytes == 0
         assert result.logical_to_physical_qubits == order
@@ -1977,7 +1980,7 @@ def test_product_layout_runs_local_suffix_in_logical_order(
         torch.testing.assert_close(
             result.shard_state.amplitudes,
             physical[:, rank::world],
-            rtol=1e-12,
+            rtol=1e-5 if dtype == torch.complex64 else 1e-12,
             atol=1e-13,
         )
 
@@ -2779,3 +2782,47 @@ def test_fp64_local_pair_bounds_composition(monkeypatch, length):
     monkeypatch.setattr(sweep, "try_fp64", launch)
     assert executor._local_pair_block(0, (1, 0)) == 32
     assert executor.local_diagonal_count == int(length == 31)
+
+
+@pytest.mark.parametrize(
+    "local_bits,world,local,dtype,idle,expected",
+    [
+        (25, 4, 4, torch.complex64, 0, True),
+        (26, 4, 4, torch.complex64, 1, False),
+        (26, 4, 4, torch.complex64, 2, True),
+        (28, 4, 4, torch.complex64, 0, False),
+        (26, 8, 4, torch.complex64, 0, True),
+        (26, 8, 8, torch.complex64, 2, False),
+        (26, 4, 4, torch.complex128, 0, True),
+    ],
+)
+def test_product_layout_large_local_shards(
+    monkeypatch, local_bits, world, local, dtype, idle, expected
+):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: world)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    monkeypatch.setattr(sweep, "_collective_backend", lambda group: "nccl")
+    monkeypatch.setattr(
+        _ShardedForwardSweep, "_initialize_execution", lambda self, full: None
+    )
+    monkeypatch.delenv("FQ_STATEVECTOR_AUTO_LAYOUT", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", raising=False)
+    n = local_bits + world.bit_length() - 1
+    circuit = fq.Circuit(n, dtype=dtype)
+    for q in range(n):
+        circuit.ry(q, 0.17)
+    for q in range(1, n - idle):
+        circuit.cx(q, 0)
+    executor = _ShardedForwardSweep(
+        circuit,
+        device="cuda",
+        dtype=dtype,
+        local_world_size=local,
+        infer_literals=True,
+        exchange_buffer_bytes=1 << 24,
+    )
+    assert (executor.product_order is not None) == expected
+    if expected and idle:
+        assert executor.product_order[-idle:] == tuple(range(n - idle, n))

@@ -83,7 +83,9 @@ def _local_phase_program(ir: CircuitIR) -> bool:
     return True
 
 
-def product_rank_order(ir: CircuitIR, bits: int) -> tuple[int, ...] | None:
+def product_rank_order(
+    ir: CircuitIR, bits: int, *, idle_only: bool = False
+) -> tuple[int, ...] | None:
     """Reserve rank bits whose value is fixed after a complete product layer."""
     n = ir.n_wires
     if (
@@ -116,6 +118,8 @@ def product_rank_order(ir: CircuitIR, bits: int) -> tuple[int, ...] | None:
                 return None
     # Prefer idle qubits, then keep high-index rank qubits on equal activity.
     ranks = set(sorted(available, key=lambda w: (activity[w], -w))[:bits])
+    if idle_only and any(activity[w] for w in ranks):
+        return None
     physical = sorted(range(n), key=lambda w: w in ranks)
     return tuple(physical.index(w) for w in range(n))
 
