@@ -375,6 +375,44 @@ def _write_short(
 
 
 @jit
+def _write_fp64_compact_short(
+    x_ptr: tl.tensor,
+    y_ptr: tl.tensor,
+    out_ptr: tl.tensor,
+    m: tl.constexpr,
+    n: tl.constexpr,
+    paths: tl.constexpr,
+    streaming: tl.constexpr,
+) -> None:
+    # Keep the outer product in a flat 64x16 tile so the compiler reuses each
+    # row and column factor. A separate contiguous address vector places the
+    # interleaved pairs in the store layout with fewer shared-memory layout
+    # conversions than interleaving the pointers.
+    out_ptr = tl.load(out_ptr).to(tl.pointer_type(tl.float64))
+    tile_rows: tl.constexpr = 64
+    tile_cols: tl.constexpr = 16
+    tile_size: tl.constexpr = tile_rows * tile_cols
+    index = tl.arange(0, tile_size)
+    row = tl.program_id(0) * tile_rows + index // tile_cols
+    col = tl.program_id(1) * tile_cols + index % tile_cols
+    value = tl.full((tile_size,), 0.0, tl.float64)
+    for k in tl.static_range(paths):
+        a = tl.load(x_ptr + k * m + row)
+        b = tl.load(y_ptr + k * n + col)
+        value = tl.fma(a, b, value)
+    pair = tl.interleave(value, tl.zeros((tile_size,), tl.float64))
+    j = tl.arange(0, tile_size * 2)
+    row = tl.program_id(0) * tile_rows + j // (tile_cols * 2)
+    col = tl.program_id(1) * tile_cols + (j // 2) % tile_cols
+    parity = j & 1
+    pointers = out_ptr + (row * n + col) * 2 + parity
+    if streaming:
+        tl.store(pointers, pair, cache_modifier=".cs")
+    else:
+        tl.store(pointers, pair)
+
+
+@jit
 def _sector_index(index: tl.tensor, sector: tl.tensor, mask: tl.constexpr) -> tl.tensor:
     # Insert one missing pivot bit so parity(index & mask) equals sector.
     pivot: tl.constexpr = mask & (-mask)
@@ -520,6 +558,18 @@ def write_product(
             and n >= 64
             and n % 64 == m % 8 == 0
         ):
+            if fp64 and m % 64 == 0:
+                _write_fp64_compact_short[(m // 64, n // 16)](
+                    storage,
+                    y,
+                    out,
+                    m,
+                    n,
+                    paths,
+                    streaming,
+                    num_warps=4,
+                )
+                return
             _write_short[(m * n // 512,)](
                 storage,
                 y,
