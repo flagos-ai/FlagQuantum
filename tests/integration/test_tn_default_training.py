@@ -21,6 +21,17 @@ def _worker(rank: int, url: str) -> None:
     try:
         row = measure_default_training(torch.device("cpu"))
         assert row["rank"] == rank
+        assert row["cut_selection"] == "automatic"
+        assert row["local_cuda_peak_bytes"] == []
+        assert row["local_cuda_allocated_before_bytes"] == []
+        pinned = measure_default_training(
+            torch.device("cpu"), qubits=6, layers=3, sliced_labels=(7, 8)
+        )
+        assert pinned["qubits"] == 6 and pinned["layers"] == 3
+        assert pinned["parameters"] == 18
+        assert tuple(pinned["slice_labels"]) == (7, 8)
+        assert pinned["cut_selection"] == "explicit"
+        assert max(pinned["max_abs_error"].values()) < 1e-9
         assert row["tasks_by_rank"] == {0: 2, 1: 2}
         assert set(row["parameter_owner_ranks"]) == {0, 1}
         assert row["local_peak_cuda_allocated_bytes"] is None

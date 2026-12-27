@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import statistics
 import time
+from contextvars import copy_context
 from typing import Any
 
 import torch
@@ -15,10 +16,12 @@ from flagquantum.experimental.distributed import train_distributed_tensor_networ
 
 def _reference(
     angles: torch.Tensor,
+    qubits: int,
+    layers: int,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Use the statevector path with the previous reference update."""
     circuit, parameters = _speed_circuit(
-        10, 5, device=torch.device("cpu"), dtype=torch.complex128
+        qubits, layers, device=torch.device("cpu"), dtype=torch.complex128
     )
     with torch.no_grad():
         for parameter, angle in zip(parameters, angles, strict=True):
@@ -27,17 +30,33 @@ def _reference(
     return loss.detach(), torch.stack(torch.autograd.grad(loss, parameters))
 
 
-def measure_default_training(device: torch.device) -> dict[str, Any]:
+def measure_default_training(
+    device: torch.device,
+    *,
+    qubits: int = 10,
+    layers: int = 5,
+    sliced_labels: tuple[int, ...] | None = None,
+) -> dict[str, Any]:
+    """Keep the per-context schedule and replay buffers local to one case."""
+    return copy_context().run(_measure_case, device, qubits, layers, sliced_labels)
+
+
+def _measure_case(
+    device: torch.device,
+    qubits: int,
+    layers: int,
+    sliced_labels: tuple[int, ...] | None,
+) -> dict[str, Any]:
     """Time synchronized one-step calls, including default planning and SGD."""
     if dist.get_world_size() != 2:
         raise ValueError("the default training check requires two ranks")
-    paired = _trajectory(device, None)
+    paired = _trajectory(device, None, qubits, layers, sliced_labels)
     # Keep the two-rank measurement first so its cold sample includes setup.
     # Rank 1 waits outside the singleton run and performs no contractions.
     group = dist.new_group(ranks=[0])
     if dist.get_rank() == 0:
         try:
-            single = _trajectory(device, group)
+            single = _trajectory(device, group, qubits, layers, sliced_labels)
         finally:
             dist.destroy_process_group(group)
         if single["slice_labels"] != paired["slice_labels"] or single[
@@ -52,29 +71,44 @@ def measure_default_training(device: torch.device) -> dict[str, Any]:
     return paired
 
 
-def _trajectory(device: torch.device, group: Any) -> dict[str, Any]:
-    circuit, parameters = _speed_circuit(10, 5, device=device, dtype=torch.complex128)
+def _trajectory(
+    device: torch.device,
+    group: Any,
+    qubits: int,
+    layers: int,
+    sliced_labels: tuple[int, ...] | None,
+) -> dict[str, Any]:
+    circuit, parameters = _speed_circuit(
+        qubits, layers, device=device, dtype=torch.complex128
+    )
     reference = torch.stack(parameters).detach().cpu()
     timings = []
     replays = []
     errors = {"loss": 0.0, "gradient": 0.0, "parameter": 0.0}
-    peak = 0
+    allocated = []
+    peaks = []
     for _ in range(7):
-        expected, gradient = _reference(reference)
+        expected, gradient = _reference(reference, qubits, layers)
         before = torch.stack(parameters).detach().cpu()
         dist.barrier(group=group)
         if device.type == "cuda":
             torch.cuda.synchronize(device)
+            allocated.append(torch.cuda.memory_allocated(device))
             torch.cuda.reset_peak_memory_stats(device)
         start = time.perf_counter()
         result = train_distributed_tensor_network(
-            circuit, parameters, steps=1, observable={0: "z"}, process_group=group
+            circuit,
+            parameters,
+            steps=1,
+            observable={0: "z"},
+            process_group=group,
+            sliced_labels=sliced_labels,
         )
         if device.type == "cuda":
             torch.cuda.synchronize(device)
         elapsed = time.perf_counter() - start
         if device.type == "cuda":
-            peak = max(peak, torch.cuda.max_memory_allocated(device))
+            peaks.append(torch.cuda.max_memory_allocated(device))
         duration = torch.tensor(elapsed * 1000, device=device, dtype=torch.float64)
         dist.all_reduce(duration, op=dist.ReduceOp.MAX, group=group)
         timings.append(duration.item())
@@ -99,7 +133,9 @@ def _trajectory(device: torch.device, group: Any) -> dict[str, Any]:
         device=str(device),
         torch_version=str(torch.__version__),
         dtype="complex128",
-        qubits=10,
+        qubits=qubits,
+        layers=layers,
+        cut_selection="automatic" if sliced_labels is None else "explicit",
         parameters=len(parameters),
         world_size=result.world_size,
         local_world_size=result.local_world_size,
@@ -109,7 +145,9 @@ def _trajectory(device: torch.device, group: Any) -> dict[str, Any]:
         tasks_by_rank=result.tasks_by_rank,
         parameter_owner_ranks=result.parameter_owner_ranks,
         local_memory_bytes_by_rank=result.local_memory_bytes_by_rank,
-        local_peak_cuda_allocated_bytes=peak if device.type == "cuda" else None,
+        local_peak_cuda_allocated_bytes=max(peaks) if peaks else None,
+        local_cuda_allocated_before_bytes=allocated,
+        local_cuda_peak_bytes=peaks,
         reverse_payload_bytes_per_rank_last_step=result.communication_bytes,
         distribution_semantics=(
             summary["distribution_semantics"]

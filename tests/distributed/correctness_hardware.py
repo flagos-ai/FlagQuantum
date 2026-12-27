@@ -61,6 +61,13 @@ def main() -> None:
             payload["tn_training"] = measure_distributed_training(reduced.device)
             payload["tn_slices"] = measure_slices(reduced.device, distributed=True)
             payload["tn_default_training"] = measure_default_training(reduced.device)
+            payload["tn_ring_14"] = measure_default_training(
+                reduced.device, qubits=14, layers=6
+            )
+            # The original default chose the first two internal bonds.
+            payload["tn_ring_14_pinned"] = measure_default_training(
+                reduced.device, qubits=14, layers=6, sliced_labels=(15, 16)
+            )
     finally:
         if world > 1 and dist.is_initialized():
             dist.destroy_process_group()
