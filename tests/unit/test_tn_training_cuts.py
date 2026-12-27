@@ -1,6 +1,7 @@
 """Automatic training cuts preserve the sliced expectation and its pullback."""
 
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 import torch
@@ -159,7 +160,7 @@ def test_shared_angle_batch_matches_serial(dtype: torch.dtype) -> None:
     slicing = automatic_training_cuts(plan, (11, 12))
     assert slicing.contraction_path_source == "native_training"
     serial = execute_sliced_tn_explicit_reverse(plan, slicing, params)
-    for width in (2, 4):
+    for width in (1, 2, 4):
         batched = execute_sliced_tn_explicit_reverse(
             plan, slicing, params, slice_batch_size=width, compiled_reverse=True
         )
@@ -168,3 +169,65 @@ def test_shared_angle_batch_matches_serial(dtype: torch.dtype) -> None:
             batched.parameter_gradients, serial.parameter_gradients
         )
         assert batched.nonfinite_parameter_gradient_count == 0
+
+
+@pytest.mark.parametrize("local_count", [2, 4])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_rank_local_gate_pullback(
+    local_count: int, dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    circuit = fq.Circuit(10, device="cpu", dtype=dtype)
+    real = torch.float32 if dtype == torch.complex64 else torch.float64
+    angle = torch.tensor(0.18, dtype=real, requires_grad=True)
+    unused = torch.tensor(0.31, dtype=real, requires_grad=True)
+    for _ in range(5):
+        for wire in range(10):
+            circuit.rx(wire, theta=angle)
+        for wire in range(10):
+            circuit.cx(wire, (wire + 1) % 10)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    slicing = automatic_training_cuts(plan, (11, 12))
+    a, b = slicing.sliced_labels
+    tasks = [((a, i % 2), (b, i // 2)) for i in range(local_count)]
+    params = [angle, unused]
+    singles = [
+        execute_sliced_tn_explicit_reverse(
+            plan, slicing, params, _task_assignments=[task]
+        )
+        for task in tasks
+    ]
+
+    grad = Mock(wraps=torch.autograd.grad)
+    monkeypatch.setattr(torch.autograd, "grad", grad)
+    result = execute_sliced_tn_explicit_reverse(
+        plan, slicing, params, _task_assignments=tasks
+    )
+    assert grad.call_count == 1
+    torch.testing.assert_close(
+        result.value, torch.stack([x.value for x in singles]).sum(dim=0)
+    )
+    gradients = [x.parameter_gradients[0] for x in singles]
+    torch.testing.assert_close(
+        result.parameter_gradients[0],
+        torch.stack([g for g in gradients if g is not None]).sum(dim=0),
+    )
+    assert result.parameter_gradients[1] is None
+
+
+def test_rank_local_pullback_preserves_deterministic_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    circuit, params = _ring()
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    slicing = automatic_training_cuts(plan, (11, 12))
+    a, b = slicing.sliced_labels
+    tasks = [((a, 0), (b, i)) for i in range(2)]
+    grad = Mock(wraps=torch.autograd.grad)
+    monkeypatch.setattr(torch.autograd, "grad", grad)
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: True)
+    assert training_batch_width(plan, slicing, {0: 2, 1: 2}) == 1
+    result = execute_sliced_tn_explicit_reverse(
+        plan, slicing, params, _task_assignments=tasks
+    )
+    assert grad.call_count == len(tasks)
+    assert result.nonfinite_parameter_gradient_count == 0

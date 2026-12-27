@@ -451,6 +451,12 @@ def train_distributed_tensor_network(
             "every rank must own at least one tensor-network slice, got "
             f"{tasks_by_rank}; increase slice_count or reduce world_size"
         )
+    automatic_cpu = (
+        slice_batch_size is None
+        and expectation.nodes[0].tensor.device.type == "cpu"
+        and not torch.is_autocast_enabled("cpu")
+        and not torch.are_deterministic_algorithms_enabled()
+    )
     if slice_batch_size is None:
         slice_batch_size = training_batch_width(expectation, slicing, tasks_by_rank)
     owners = plan_tn_parameter_owners(len(parameters), world_size)
@@ -499,7 +505,7 @@ def train_distributed_tensor_network(
             process_group=process_group,
             gradient_reduction=gradient_reduction,
             slice_batch_size=slice_batch_size,
-            compiled_reverse=slice_batch_size > 1
+            compiled_reverse=(automatic_cpu or slice_batch_size > 1)
             and slicing.contraction_path_source == "native_training",
             checkpoint_budget_bytes=checkpoint_budget_bytes,
         )

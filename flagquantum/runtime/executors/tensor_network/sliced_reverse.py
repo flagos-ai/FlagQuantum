@@ -345,7 +345,7 @@ def _gate_pullback(
     parameters: Sequence[torch.Tensor],
     cotangents: Sequence[torch.Tensor],
     *,
-    batched_cpu: bool,
+    use_cpu_pair: bool,
 ) -> tuple[torch.Tensor | None, ...]:
     """For small CPU gates, seed the VJP with a single real inner product.
 
@@ -355,7 +355,7 @@ def _gate_pullback(
     """
     first = nodes[0]
     if (
-        batched_cpu
+        use_cpu_pair
         and torch.is_grad_enabled()
         and not torch.is_autocast_enabled("cpu")
         and sum(node.numel() for node in nodes) <= 65536
@@ -527,7 +527,6 @@ def execute_sliced_tn_explicit_reverse(
     )
     cpu_bmm = (
         compiled_reverse
-        and batch_size > 1
         and slicing.contraction_path_source == "native_training"
         and not torch.is_autocast_enabled("cpu")
         and not torch.are_deterministic_algorithms_enabled()
@@ -538,6 +537,24 @@ def execute_sliced_tn_explicit_reverse(
             for n in template_subnodes
         )
     )
+    # Gate tensors share the same parameter graph across local slices.
+    # Retain only small leaf seeds until one joint VJP. Each CUDA replay
+    # returns a fresh packed result, so include all its leaves in the bound.
+    joint_pullback = (
+        _task_assignments is not None
+        and slicing.contraction_path_source == "native_training"
+        and batch_size == 1
+        and 1 < len(assignment_batches) <= 4
+        and not deferred_parameter_pullback
+        and checkpoint_budget_bytes is None
+        and output_cotangent is None
+        and not torch.are_deterministic_algorithms_enabled()
+        and len(assignment_batches)
+        * sum(node.tensor.numel() for node in template_subnodes)
+        <= 262144
+    )
+    joint_nodes: list[torch.Tensor] = []
+    joint_seeds: list[torch.Tensor] = []
     template_labels = tuple(node.labels for node in template_subnodes)
     peak_slice_tensor_bytes = 0
     cuda_graph_replays = 0
@@ -649,13 +666,16 @@ def execute_sliced_tn_explicit_reverse(
                     deferred_node_compensations[node_index],
                     source_cotangent,
                 )
+        elif joint_pullback:
+            joint_nodes.extend(differentiable_nodes)
+            joint_seeds.extend(node_cotangents)
         else:
             slice_gradients = (
                 _gate_pullback(
                     differentiable_nodes,
                     parameters,
                     node_cotangents,
-                    batched_cpu=cpu_bmm,
+                    use_cpu_pair=cpu_bmm,
                 )
                 if differentiable_nodes and parameters
                 else (None,) * len(parameters)
@@ -676,6 +696,10 @@ def execute_sliced_tn_explicit_reverse(
 
     if value_total is None:
         raise ValueError("sliced TN reverse did not execute any slices")
+    if joint_nodes and parameters:
+        gradient_totals = list(
+            _gate_pullback(joint_nodes, parameters, joint_seeds, use_cpu_pair=cpu_bmm)
+        )
     if deferred_parameter_pullback:
         deferred_nodes = tuple(
             node.tensor
