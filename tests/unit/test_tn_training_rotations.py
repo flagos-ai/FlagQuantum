@@ -1,5 +1,6 @@
 """Scalar rotations may share arithmetic only in the training plan."""
 
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
@@ -8,6 +9,10 @@ import torch
 import flagquantum as fq
 from flagquantum.simulation.gate_matrix import _parameter_batch_window, gate_matrix
 from flagquantum.simulation.tensor_network import local
+from flagquantum.simulation.tensor_network.models import TensorNetworkContractionPlan
+from flagquantum.simulation.tensor_network.observables import (
+    build_tensor_network_expectation,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -31,7 +36,8 @@ def test_training_rotation_groups_preserve_inputs_and_shared_gradient(
         with patch.object(local, "gate_matrix", wraps=gate_matrix) as gate:
             grouped = local.ensure_local_tensor_network_plan(circuit, training=True)
         assert [call.kwargs["bsz"] for call in gate.call_args_list].count(4) == 3
-        assert gate.call_count == 3 + 4 + 2
+        assert gate.call_count == 3 + 1 + 2
+        assert sum(call.args[0].name == "cx" for call in gate.call_args_list) == 1
         assert grouped.path == eager.path
         assert grouped.output_labels == eager.output_labels
         for old, new in zip(eager.nodes, grouped.nodes, strict=True):
@@ -62,3 +68,44 @@ def test_training_rotation_groups_do_not_consume_circuit_batch_windows() -> None
         actual = local.ensure_local_tensor_network_plan(circuit, training=True)
     for old, new in zip(expected.nodes, actual.nodes, strict=True):
         torch.testing.assert_close(old.tensor, new.tensor)
+
+
+def test_cached_expectation_rebinds_current_operands_and_metadata() -> None:
+    def build(angle: torch.Tensor) -> TensorNetworkContractionPlan:
+        circuit = fq.Circuit(2, device="cpu", dtype=torch.complex128)
+        circuit.rx(0, theta=angle).cx(0, 1)
+        return local.ensure_local_tensor_network_plan(circuit, training=True)
+
+    old = torch.tensor(0.12, dtype=torch.float64, requires_grad=True)
+    new = torch.tensor(0.47, dtype=torch.float64, requires_grad=True)
+    first = build_tensor_network_expectation(build(old), x=[0])
+    ket = build(new)
+    marker = {"current": True}
+    ket = replace(ket, nodes=(replace(ket.nodes[0], metadata=marker), *ket.nodes[1:]))
+    actual = build_tensor_network_expectation(ket, z=[1])
+    expected = build_tensor_network_expectation(replace(ket, program_cache=None), z=[1])
+    assert first.path[0] is actual.path[0]
+    assert actual.path == expected.path
+    assert actual.nodes[0].metadata is actual.nodes[len(ket.nodes)].metadata is marker
+    for a, b in zip(actual.nodes, expected.nodes, strict=True):
+        assert a.labels == b.labels and a.name == b.name
+        torch.testing.assert_close(a.tensor, b.tensor)
+    previous, current = torch.autograd.grad(
+        actual.contract().real.sum(), (old, new), allow_unused=True
+    )
+    assert previous is None
+    torch.testing.assert_close(current, -new.sin())
+
+
+def test_expectation_layout_changes_with_wiring_and_batch() -> None:
+    for size, target in ((1, 1), (1, 2), (2, 2)):
+        circuit = fq.Circuit(3, bsz=size, device="cpu")
+        circuit.cx(0, target)
+        plan = local.ensure_local_tensor_network_plan(circuit, training=True)
+        cached = build_tensor_network_expectation(plan, y=[target])
+        eager = build_tensor_network_expectation(
+            replace(plan, program_cache=None), y=[target]
+        )
+        assert cached.path == eager.path
+        assert cached.output_labels == eager.output_labels
+        torch.testing.assert_close(cached.contract(), eager.contract())

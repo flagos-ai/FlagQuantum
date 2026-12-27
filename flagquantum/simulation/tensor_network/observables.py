@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Iterable, Mapping, Sequence
+from functools import lru_cache
 from typing import Any
 
 import torch
@@ -136,7 +137,9 @@ def _cached_pauli_sum_mpo(
     return cores
 
 
-def _path(nodes: Sequence[TensorNetworkNode]) -> tuple[ContractionPathStep, ...]:
+def _path(
+    nodes: Sequence[TensorNetworkNode], *, start: int = 0
+) -> tuple[ContractionPathStep, ...]:
     return tuple(
         ContractionPathStep(
             node_index=index,
@@ -144,7 +147,7 @@ def _path(nodes: Sequence[TensorNetworkNode]) -> tuple[ContractionPathStep, ...]
             labels=node.labels,
             shape=tuple(node.tensor.shape),
         )
-        for index, node in enumerate(nodes)
+        for index, node in enumerate(nodes, start)
     )
 
 
@@ -163,6 +166,25 @@ def _require_observable_qubits(qubits: Iterable[int], n_qubits: int) -> None:
         raise ValueError("observable qubit index out of range")
 
 
+@lru_cache(maxsize=4)
+def _expectation_prefix(
+    layout: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+) -> tuple[int, tuple[ContractionPathStep, ...]]:
+    """Cache only immutable ket and bra descriptors, never tensors or metadata."""
+    offset = 1 + max((label for _, labels, _ in layout for label in labels), default=0)
+    ket = tuple(
+        ContractionPathStep(i, "ket:" + name, labels, shape)
+        for i, (name, labels, shape) in enumerate(layout)
+    )
+    bra = tuple(
+        ContractionPathStep(
+            len(layout) + i, "bra:" + name, tuple(k + offset for k in labels), shape
+        )
+        for i, (name, labels, shape) in enumerate(layout)
+    )
+    return offset, ket + bra
+
+
 def build_tensor_network_expectation(
     plan_or_circuit: TensorNetworkContractionPlan | Any,
     *,
@@ -178,16 +200,33 @@ def build_tensor_network_expectation(
         raise ValueError("A qubit can appear in only one of x, y, or z.")
     _require_observable_qubits(x_set | y_set | z_set, ket_plan.n_qubits)
 
-    max_label = max(
-        (label for node in ket_plan.nodes for label in node.labels), default=0
-    )
-    offset = max_label + 1
-    ket_nodes = _clone_nodes_with_offset(ket_plan.nodes, offset=0, conjugate=False)
-    bra_nodes = _clone_nodes_with_offset(ket_plan.nodes, offset=offset, conjugate=True)
+    source = ket_plan.nodes
+    # Bind each call's tensors and metadata, including fresh conjugate views.
+    # Avoid caching large or shape-polymorphic plans.
+    prefix: tuple[ContractionPathStep, ...] = ()
+    if (
+        ket_plan.program_cache is not None
+        and 0 < len(source) <= 1024
+        and not torch.compiler.is_compiling()
+    ):
+        offset, prefix = _expectation_prefix(
+            tuple((n.name, tuple(n.labels), tuple(n.tensor.shape)) for n in source)
+        )
+        nodes = [
+            TensorNetworkNode(n.tensor, step.labels, step.name, n.metadata)
+            for n, step in zip(source, prefix[: len(source)], strict=True)
+        ]
+        nodes.extend(
+            TensorNetworkNode(torch.conj(n.tensor), step.labels, step.name, n.metadata)
+            for n, step in zip(source, prefix[len(source) :], strict=True)
+        )
+    else:
+        offset = 1 + max((label for n in source for label in n.labels), default=0)
+        nodes = list(_clone_nodes_with_offset(source, offset=0, conjugate=False))
+        nodes.extend(_clone_nodes_with_offset(source, offset=offset, conjugate=True))
     ket_outputs = ket_plan.output_labels
     bra_outputs = tuple(label + offset for label in ket_outputs)
     batch_label = ket_outputs[0]
-    nodes: list[TensorNetworkNode] = list(ket_nodes) + list(bra_nodes)
     reference = (
         ket_plan.nodes[0].tensor
         if ket_plan.nodes
@@ -226,7 +265,7 @@ def build_tensor_network_expectation(
         nodes=tuple(nodes),
         output_labels=(batch_label,),
         observable_qubits=observable_qubits,
-        path=_path(nodes),
+        path=prefix + _path(nodes[len(prefix) :], start=len(prefix)),
     )
 
 

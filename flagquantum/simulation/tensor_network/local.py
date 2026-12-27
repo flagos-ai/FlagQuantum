@@ -153,12 +153,25 @@ def _build_tensor_network_plan(
         if training and bsz == 1 and initial_tensors and parameter_bindings is None
         else {}
     )
+    # Fixed gates in a layer often differ only in wire placement. Reuse
+    # their resolved matrices within this build, never across parameter steps.
+    fixed: dict[str, torch.Tensor] = {}
     for index, instruction in enumerate(ir.instructions):
         if instruction.metadata.get("is_channel"):
             raise NotImplementedError(
                 "Tensor network mode currently supports unitary circuit instructions."
             )
         matrix = rotations.get(index)
+        reusable = (
+            training
+            and matrix is None
+            and instruction.matrix is None
+            and not instruction.params
+            and not instruction.metadata
+            and parameter_bindings is None
+        )
+        if reusable:
+            matrix = fixed.get(instruction.name)
         if matrix is None:
             matrix = gate_matrix(
                 instruction,
@@ -167,6 +180,8 @@ def _build_tensor_network_plan(
                 dtype=dtype,
                 parameter_bindings=parameter_bindings,
             )
+            if reusable and not matrix.requires_grad and matrix.ndim == 2:
+                fixed[instruction.name] = matrix
         if matrix.ndim == 2:
             tensor = matrix.reshape((2,) * len(instruction.wires) * 2)
             input_labels = tuple(current_labels[qubit] for qubit in instruction.wires)
