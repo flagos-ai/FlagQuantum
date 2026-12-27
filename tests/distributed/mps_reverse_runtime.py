@@ -9,7 +9,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.circuit import Circuit
-from flagquantum.runtime.executors.mps import reverse_tape
+from flagquantum.runtime.executors.mps import reverse_replay, reverse_tape
 from flagquantum.runtime.executors.mps.reverse import (
     execute_torch_distributed_mps_reverse,
 )
@@ -120,7 +120,33 @@ def check_adjacent_cuts(device: torch.device) -> None:
             dtype=torch.complex128,
             prefetch_layer_halos=prefetch,
         )
-        result.backward()
+        # Incoming adjoints have even tags, returns have odd tags.
+        tags = []
+        send = reverse_replay.send_static_reverse_tensor
+        receive = reverse_replay.receive_static_reverse_tensor
+
+        def trace(fn):
+            def wrapped(*args, **kwargs):
+                tags.append(kwargs["sequence"])
+                return fn(*args, **kwargs)
+
+            return wrapped
+
+        with (
+            patch.object(reverse_replay, "send_static_reverse_tensor", trace(send)),
+            patch.object(
+                reverse_replay, "receive_static_reverse_tensor", trace(receive)
+            ),
+        ):
+            result.backward()
+        if 0 < rank < world - 1:
+            gates = {
+                3_000_000 + 2 * r.reverse_sequence
+                for r in result.tape.records
+                if r.kind == "two_site" and r.communication_peer is not None
+            }
+            order = [tag % 2 for tag in tags if tag - tag % 2 in gates]
+            assert order == ([0, 0, 1, 1] if prefetch else [0, 1, 0, 1]) * 2
         return result, angle.grad
 
     actual, gradient = evaluate(True)

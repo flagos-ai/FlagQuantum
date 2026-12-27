@@ -441,6 +441,10 @@ def execute_torch_distributed_mps_reverse(
         adjoints=adjoints,
         local_tensors=local_tensors,
         reverse_segments=reverse_segments,
+        adjacent_cuts={
+            max(i, j): (tape.records[i], tape.records[j])
+            for i, j in builder.adjacent_cuts
+        },
         gradient_buckets=gradient_buckets,
         rank=rank,
         batch_size=bsz,
