@@ -263,16 +263,17 @@ def test_compiled_two_site_bucket_matches_independent_rank_local_steps() -> None
 
 @pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
 @pytest.mark.parametrize("count,batch", [(1, 1), (1, 3), (3, 3)])
-def test_saved_rxx_vjp_matches_replay(dtype, count, batch):
+@pytest.mark.parametrize("name", ["rxx", "ryy", "rzz"])
+def test_saved_rotation_vjp_matches_replay(dtype, count, batch, name):
     from flagquantum.simulation.mps.compiled_layers import contract_mps_two_site_bucket
-    from flagquantum.simulation.mps.reverse import mps_rxx_saved_vjp
+    from flagquantum.simulation.mps.reverse import mps_rotation_saved_vjp
 
     real = torch.float64 if dtype == torch.complex128 else torch.float32
     theta = torch.tensor(0.43, dtype=real, requires_grad=True)
     angles = torch.linspace(-0.9, 0.3, batch, dtype=real, requires_grad=True)
     params = (theta, angles)
     gates = tuple(
-        Instruction("rxx", (2 * i, 2 * i + 1), params={"theta": v})
+        Instruction(name, (2 * i, 2 * i + 1), params={"theta": v})
         for i, v in enumerate((theta * angles, theta, angles + theta)[:count])
     )
     rng = torch.Generator().manual_seed(8931)
@@ -293,7 +294,7 @@ def test_saved_rxx_vjp_matches_replay(dtype, count, batch):
     expected = torch.autograd.grad(
         pairs, inputs + params, grad_outputs=incoming, retain_graph=True
     )
-    actual = mps_rxx_saved_vjp(
+    actual = mps_rotation_saved_vjp(
         gates, inputs, params, pairs.detach().unbind(), incoming.unbind()
     )
     assert actual is not None
@@ -305,8 +306,8 @@ def test_saved_rxx_vjp_matches_replay(dtype, count, batch):
             rtol=2e-5 if dtype == torch.complex64 else 1e-12,
             atol=2e-5 if dtype == torch.complex64 else 1e-12,
         )
-    custom = Instruction("rxx", (0, 1), params={"theta": theta}, matrix=torch.eye(4))
-    assert mps_rxx_saved_vjp((custom,), inputs, params, (), ()) is None
+    custom = Instruction(name, (0, 1), params={"theta": theta}, matrix=torch.eye(4))
+    assert mps_rotation_saved_vjp((custom,), inputs, params, (), ()) is None
 
 
 @pytest.mark.parametrize("name", ["rx", "ry", "rz", "rxx", "ryy", "rzz"])
@@ -490,3 +491,15 @@ def test_product_run_owned_sides_and_gradients(name, dtype, vector):
     expected = torch.autograd.grad(reference, inputs, grad)
     for x, y in zip(actual, expected, strict=True):
         torch.testing.assert_close(x, y)
+
+
+def test_saved_rotation_vjp_declines_mixed_and_overridden_gates(monkeypatch):
+    from flagquantum.simulation import matrices
+    from flagquantum.simulation.mps.reverse import mps_rotation_saved_vjp
+
+    theta = torch.tensor(0.42, requires_grad=True)
+    yy = Instruction("ryy", (0, 1), params={"theta": theta})
+    zz = Instruction("rzz", (2, 3), params={"theta": theta})
+    assert mps_rotation_saved_vjp((yy, zz), (), (theta,), (), ()) is None
+    monkeypatch.setattr(matrices, "gate_entry", lambda name: matrices.rxx_mat)
+    assert mps_rotation_saved_vjp((zz,), (), (theta,), (), ()) is None
