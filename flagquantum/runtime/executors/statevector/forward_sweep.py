@@ -289,7 +289,7 @@ class _ShardedForwardSweep:
                 self.ir.n_wires - local_bits,
                 # On one host, large FP32 tiles can cost less than a separate
                 # shard pass for each rank control. Preserve the tiled plan
-                # unless the suffix leaves every chosen rank wire idle.
+                # unless the suffix leaves every chosen rank qubit idle.
                 idle_only=(
                     self.dtype == torch.complex64
                     and self.world_size == self.local_world_size
@@ -665,64 +665,7 @@ class _ShardedForwardSweep:
         return self._result()
 
     def _initialize_product_layer(self) -> None:
-        """Consume an independent first layer only on a fresh eager shard."""
-        width = self.ir.n_wires
-        bits = len(self.plan.sharded_qubits)
-        local = width - bits
-        if (
-            not self.forward_only
-            or (not self.fuse_cross_shard_gates and not self.product_prefix)
-            or not self.local_output_in_place
-            or self.index
-            or not bits
-            or local < 10
-            or len(self.ir.instructions) < width
-            or self.resolved_device.type not in {"cpu", "cuda"}
-            or self.dtype not in (torch.complex64, torch.complex128)
-            or (1 << ((local + 1) // 2)) > self.chunk_amplitudes
-        ):
-            return
-        columns: dict[int, torch.Tensor] = {}
-        diagonal = 0
-        consumed = 0
-        for i, gate in enumerate(self.ir.instructions):
-            if self.product_prefix and i == width:
-                break
-            matrix = self.matrices[i]
-            if (
-                len(gate.wires) != 1
-                or gate.matrix is not None
-                or gate.metadata
-                or not all(type(v) in (int, float) for v in gate.params.values())
-                or matrix.shape != (2, 2)
-                or matrix.dtype != self.dtype
-            ):
-                break
-            wire = gate.wires[0]
-            if wire in columns:
-                if i < width:
-                    return
-                # The state is still separable. Even a rank-bit rotation can
-                # be composed before selecting this rank's product factors.
-                matrix = _statevector_operations._compose_gate_matrices(
-                    (columns[wire], matrix)
-                )
-            columns[wire] = matrix
-            diagonal += int(_is_diagonal_instruction(gate))
-            consumed += 1
-        if consumed < width:
-            return
-        scratch = _statevector_operations._initialize_sharded_product(
-            self.shard_state.amplitudes,
-            [columns[i] for i in range(width)],
-            rank_bits=bits,
-            rank=self.rank,
-        )
-        composed_bytes = min(width, consumed - width) * columns[0].nbytes
-        self.peak_scratch = max(self.peak_scratch, scratch + composed_bytes)
-        self.local_diagonal_count += diagonal
-        self.local_count += consumed
-        self.index = consumed
+        product.initialize_product_layer(self)
 
     def _apply_swaps(self, index: int) -> int:
         instruction_swaps = self.swaps_before.get(index, ())

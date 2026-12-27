@@ -7,6 +7,9 @@ from typing import TYPE_CHECKING, cast
 
 import torch
 
+from flagquantum.simulation.statevector import operations as _statevector_operations
+from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
+
 from ...environment import (
     DEFAULT_AUTO_CUT,
     DEFAULT_COMPLEX_CUT,
@@ -413,3 +416,64 @@ def run_with_replay(self: _ShardedForwardSweep) -> None:
     run(self)
     if getattr(self.layers, "cut_origin", None) is not None:
         product_graph.bind_cut_replay(self)
+
+
+def initialize_product_layer(sweep: _ShardedForwardSweep) -> None:
+    """Consume an independent first layer only on a fresh eager shard."""
+    width = sweep.ir.n_wires
+    bits = len(sweep.plan.sharded_qubits)
+    local = width - bits
+    if (
+        not sweep.forward_only
+        or (not sweep.fuse_cross_shard_gates and not sweep.product_prefix)
+        or not sweep.local_output_in_place
+        or sweep.index
+        or not bits
+        or local < 10
+        or len(sweep.ir.instructions) < width
+        or sweep.resolved_device.type not in {"cpu", "cuda"}
+        or sweep.dtype not in (torch.complex64, torch.complex128)
+        or (1 << ((local + 1) // 2)) > sweep.chunk_amplitudes
+    ):
+        return
+    columns: dict[int, torch.Tensor] = {}
+    diagonal = 0
+    consumed = 0
+    for i, gate in enumerate(sweep.ir.instructions):
+        if sweep.product_prefix and i == width:
+            break
+        matrix = sweep.matrices[i]
+        if (
+            len(gate.wires) != 1
+            or gate.matrix is not None
+            or gate.metadata
+            or not all(type(v) in (int, float) for v in gate.params.values())
+            or matrix.shape != (2, 2)
+            or matrix.dtype != sweep.dtype
+        ):
+            break
+        wire = gate.wires[0]
+        if wire in columns:
+            if i < width:
+                return
+            # The state is still separable. Even a rank-bit rotation can
+            # be composed before selecting this rank's product factors.
+            matrix = _statevector_operations._compose_gate_matrices(
+                (columns[wire], matrix)
+            )
+        columns[wire] = matrix
+        diagonal += int(_is_diagonal_instruction(gate))
+        consumed += 1
+    if consumed < width:
+        return
+    scratch = _statevector_operations._initialize_sharded_product(
+        sweep.shard_state.amplitudes,
+        [columns[i] for i in range(width)],
+        rank_bits=bits,
+        rank=sweep.rank,
+    )
+    composed_bytes = min(width, consumed - width) * columns[0].nbytes
+    sweep.peak_scratch = max(sweep.peak_scratch, scratch + composed_bytes)
+    sweep.local_diagonal_count += diagonal
+    sweep.local_count += consumed
+    sweep.index = consumed
