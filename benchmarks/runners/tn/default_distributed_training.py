@@ -84,6 +84,7 @@ def _trajectory(
     reference = torch.stack(parameters).detach().cpu()
     timings = []
     replays = []
+    widths = []
     errors = {"loss": 0.0, "gradient": 0.0, "parameter": 0.0}
     allocated = []
     peaks = []
@@ -112,7 +113,9 @@ def _trajectory(
         duration = torch.tensor(elapsed * 1000, device=device, dtype=torch.float64)
         dist.all_reduce(duration, op=dist.ReduceOp.MAX, group=group)
         timings.append(duration.item())
-        replays.append(result.step_records[0]["reverse"]["local_cuda_graph_replays"])
+        reverse = result.step_records[0]["reverse"]
+        replays.append(reverse["local_cuda_graph_replays"])
+        widths.append(reverse["local_slice_batch_size"])
         if (
             min(result.tasks_by_rank.values()) < 1
             or result.nonfinite_parameter_gradient_count
@@ -160,6 +163,7 @@ def _trajectory(
         timed_updates=5,
         slowest_rank_ms=timings,
         local_cuda_graph_replays=replays,
+        local_slice_batch_sizes=widths,
         median_step_ms=statistics.median(timings[2:]),
         max_abs_error=errors,
     )

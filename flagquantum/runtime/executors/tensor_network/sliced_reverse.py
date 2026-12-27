@@ -340,6 +340,48 @@ def _slice_schedule(
     return dag, reverse
 
 
+def _gate_pullback(
+    nodes: Sequence[torch.Tensor],
+    parameters: Sequence[torch.Tensor],
+    cotangents: Sequence[torch.Tensor],
+    *,
+    batched_cpu: bool,
+) -> tuple[torch.Tensor | None, ...]:
+    """For small CPU gates, seed the VJP with a single real inner product.
+
+    The gradient of Re(sum(conj(cotangent) * gate)) with respect to each
+    gate is its original cotangent. Treat the seeds as constants. One
+    implicit scalar seed avoids per-output symbolic shape validation.
+    """
+    first = nodes[0]
+    if (
+        batched_cpu
+        and torch.is_grad_enabled()
+        and not torch.is_autocast_enabled("cpu")
+        and sum(node.numel() for node in nodes) <= 65536
+        and all(
+            node.device == seed.device == first.device
+            and node.dtype == seed.dtype == first.dtype
+            and node.layout == seed.layout == torch.strided
+            and node.shape == seed.shape
+            for node, seed in zip(nodes, cotangents, strict=True)
+        )
+    ):
+        gates = torch.cat([node.reshape(-1) for node in nodes])
+        seeds = torch.cat([seed.detach().reshape(-1) for seed in cotangents])
+        loss = torch.vdot(seeds, gates).real
+        return torch.autograd.grad(
+            loss, parameters, allow_unused=True, retain_graph=True
+        )
+    return torch.autograd.grad(
+        tuple(nodes),
+        parameters,
+        grad_outputs=tuple(cotangents),
+        allow_unused=True,
+        retain_graph=True,
+    )
+
+
 def execute_sliced_tn_explicit_reverse(
     plan: TensorNetworkContractionPlan | TensorNetworkExpectationPlan,
     slicing: TensorNetworkSlicingPlan,
@@ -419,6 +461,34 @@ def execute_sliced_tn_explicit_reverse(
     def sliced_batch(
         records: Sequence[Sequence[tuple[int, int]]],
     ) -> tuple[TensorNetworkNode, ...]:
+        if (
+            len(records) > 1
+            and slicing.contraction_path_source == "native_training"
+            and source_nodes[0].tensor.device.type == "cpu"
+        ):
+            # The projected path cuts few bonds. Share every untouched gate
+            # through a batch view and materialize only the selected operands.
+            cuts = set(slicing.sliced_labels)
+            batched = []
+            for node in source_nodes:
+                if cuts.isdisjoint(node.labels):
+                    tensor = node.tensor.expand(len(records), *node.tensor.shape)
+                    labels = node.labels
+                else:
+                    selected = [
+                        _slice_nodes((node,), dict(record))[0] for record in records
+                    ]
+                    tensor = torch.stack([n.tensor for n in selected])
+                    labels = selected[0].labels
+                batched.append(
+                    TensorNetworkNode(
+                        tensor=tensor,
+                        labels=(batch_label, *labels),
+                        name=node.name,
+                        metadata=node.metadata,
+                    )
+                )
+            return tuple(batched)
         members = tuple(_slice_nodes(source_nodes, dict(record)) for record in records)
         if len(members) == 1:
             return members[0]
@@ -453,6 +523,19 @@ def execute_sliced_tn_explicit_reverse(
         else plan_tn_checkpoints(
             dag,
             budget_bytes=checkpoint_budget_bytes,
+        )
+    )
+    cpu_bmm = (
+        compiled_reverse
+        and batch_size > 1
+        and slicing.contraction_path_source == "native_training"
+        and not torch.is_autocast_enabled("cpu")
+        and not torch.are_deterministic_algorithms_enabled()
+        and all(
+            n.tensor.device.type == "cpu"
+            and n.tensor.dtype in (torch.complex64, torch.complex128)
+            and n.tensor.layout == torch.strided
+            for n in template_subnodes
         )
     )
     template_labels = tuple(node.labels for node in template_subnodes)
@@ -495,7 +578,7 @@ def execute_sliced_tn_explicit_reverse(
             cuda_graph_replays += 1
         else:
             tape = (
-                _execute_validated_forward(dag, detached_inputs)
+                _execute_validated_forward(dag, detached_inputs, cpu_bmm=cpu_bmm)
                 if checkpoints is None
                 else execute_tn_forward_with_checkpoint_tape(
                     dag,
@@ -511,6 +594,7 @@ def execute_sliced_tn_explicit_reverse(
                         reverse,
                         tape,
                         output_cotangent=output_cotangent,
+                        cpu_bmm=cpu_bmm,
                     )
                     if compiled_reverse
                     else _execute_validated_reverse(
@@ -567,12 +651,11 @@ def execute_sliced_tn_explicit_reverse(
                 )
         else:
             slice_gradients = (
-                torch.autograd.grad(
-                    tuple(differentiable_nodes),
+                _gate_pullback(
+                    differentiable_nodes,
                     parameters,
-                    grad_outputs=tuple(node_cotangents),
-                    allow_unused=True,
-                    retain_graph=True,
+                    node_cotangents,
+                    batched_cpu=cpu_bmm,
                 )
                 if differentiable_nodes and parameters
                 else (None,) * len(parameters)

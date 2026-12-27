@@ -1,6 +1,7 @@
 """Select internal bonds by the work they remove from a training contraction."""
 
 from collections import Counter
+from contextvars import ContextVar
 from dataclasses import replace
 from functools import lru_cache
 from math import prod
@@ -266,3 +267,64 @@ def select_training_cuts(
         ),
         contraction_path_source="native_training",
     )
+
+
+# Only immutable layout metadata survives between training calls.
+_last_cuts: ContextVar[tuple[tuple[object, ...], TensorNetworkSlicingPlan] | None] = (
+    ContextVar("tn_training_cuts", default=None)
+)
+
+
+def automatic_training_cuts(
+    plan: TensorNetworkExpectationPlan, labels: tuple[int, ...]
+) -> TensorNetworkSlicingPlan:
+    """Reuse the last projected path without retaining the gate tensors."""
+    key = (
+        plan.bsz,
+        plan.output_labels,
+        labels,
+        tuple(
+            (
+                node.name,
+                node.labels,
+                node.tensor.shape,
+                node.tensor.dtype,
+                node.tensor.device,
+            )
+            for node in plan.nodes
+        ),
+    )
+    cached = _last_cuts.get()
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    selected = select_training_cuts(plan, plan.slicing_plan(sliced_labels=labels))
+    _last_cuts.set((key, selected))
+    return selected
+
+
+def training_batch_width(
+    plan: TensorNetworkExpectationPlan,
+    slicing: TensorNetworkSlicingPlan,
+    tasks: dict[int, int],
+) -> int:
+    """Batch small projected CPU tapes when every rank has complete batches."""
+    if (
+        slicing.contraction_path_source != "native_training"
+        or not slicing.contraction_path
+        or plan.nodes[0].tensor.device.type != "cpu"
+        or torch.is_autocast_enabled("cpu")
+        or torch.are_deterministic_algorithms_enabled()
+    ):
+        return 1
+    # This bounds logical inputs and forward tape, excluding solver workspace.
+    inputs = sum(
+        node.tensor.numel() * node.tensor.element_size() for node in plan.nodes
+    )
+    outputs = sum(pair.intermediate_size for pair in slicing.contraction_path)
+    member_bytes = inputs + outputs * slicing.element_size_bytes
+    for width in (8, 4, 2):
+        if width * member_bytes <= 96 * 1024**2 and all(
+            count % width == 0 for count in tasks.values()
+        ):
+            return width
+    return 1

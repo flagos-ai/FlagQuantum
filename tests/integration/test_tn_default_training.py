@@ -22,6 +22,7 @@ def _worker(rank: int, url: str) -> None:
         row = measure_default_training(torch.device("cpu"))
         assert row["rank"] == rank
         assert row["cut_selection"] == "automatic"
+        assert row["local_slice_batch_sizes"] == [2] * 7
         assert row["local_cuda_peak_bytes"] == []
         assert row["local_cuda_allocated_before_bytes"] == []
         pinned = measure_default_training(
@@ -31,6 +32,7 @@ def _worker(rank: int, url: str) -> None:
         assert pinned["parameters"] == 18
         assert tuple(pinned["slice_labels"]) == (7, 8)
         assert pinned["cut_selection"] == "explicit"
+        assert pinned["local_slice_batch_sizes"] == [1] * 7
         assert max(pinned["max_abs_error"].values()) < 1e-9
         assert row["tasks_by_rank"] == {0: 2, 1: 2}
         assert set(row["parameter_owner_ranks"]) == {0, 1}
@@ -44,6 +46,7 @@ def _worker(rank: int, url: str) -> None:
         if rank == 0:
             single = row["single_rank"]
             assert single["world_size"] == 1
+            assert single["local_slice_batch_sizes"] == [4] * 7
             assert single["distribution_semantics"] == "single_rank"
             assert single["tasks_by_rank"] == {0: 4}
             assert single["slice_labels"] == row["slice_labels"]

@@ -13,7 +13,9 @@ from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
     execute_sliced_tn_explicit_reverse,
 )
 from flagquantum.runtime.executors.tensor_network.training_cuts import (
+    automatic_training_cuts,
     select_training_cuts,
+    training_batch_width,
 )
 from flagquantum.simulation.tensor_network.observables import (
     build_tensor_network_expectation,
@@ -98,7 +100,7 @@ def test_explicit_controls_keep_original_cuts(
     monkeypatch.setattr(training, "_resolve_process_group", lambda group: group)
     monkeypatch.setattr(
         training,
-        "select_training_cuts",
+        "automatic_training_cuts",
         lambda *_: pytest.fail("unexpected replanning"),
     )
 
@@ -122,3 +124,47 @@ def test_explicit_controls_keep_original_cuts(
             ),
             slice_batch_size=2 if option == "slice_batch_size" else 1,
         )
+
+
+def test_automatic_schedule_reuse_and_width_limits() -> None:
+    circuit, parameters = _ring()
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    labels = (11, 12)
+    first = automatic_training_cuts(plan, labels)
+    with torch.no_grad():
+        parameters[0].add_(0.125)
+    fresh = build_tensor_network_expectation(circuit, z=[0])
+    assert automatic_training_cuts(fresh, labels) is first
+    assert automatic_training_cuts(fresh, (12, 13)) is not first
+    assert training_batch_width(plan, first, {0: 2, 1: 2}) == 2
+    assert training_batch_width(plan, first, {0: 1, 1: 3}) == 1
+    large = replace(first, element_size_bytes=96 * 1024**2)
+    assert training_batch_width(plan, large, {0: 2, 1: 2}) == 1
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_shared_angle_batch_matches_serial(dtype: torch.dtype) -> None:
+    circuit = fq.Circuit(10, device="cpu", dtype=dtype)
+    real = torch.float32 if dtype == torch.complex64 else torch.float64
+    params = [
+        torch.tensor(0.15 + i * 0.025, dtype=real, requires_grad=True)
+        for i in range(10)
+    ]
+    for _ in range(5):
+        for i, angle in enumerate(params):
+            circuit.rx(i, theta=angle)
+        for i in range(10):
+            circuit.cx(i, (i + 1) % 10)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    slicing = automatic_training_cuts(plan, (11, 12))
+    assert slicing.contraction_path_source == "native_training"
+    serial = execute_sliced_tn_explicit_reverse(plan, slicing, params)
+    for width in (2, 4):
+        batched = execute_sliced_tn_explicit_reverse(
+            plan, slicing, params, slice_batch_size=width, compiled_reverse=True
+        )
+        torch.testing.assert_close(batched.value, serial.value)
+        torch.testing.assert_close(
+            batched.parameter_gradients, serial.parameter_gradients
+        )
+        assert batched.nonfinite_parameter_gradient_count == 0

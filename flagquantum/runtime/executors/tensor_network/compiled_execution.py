@@ -15,6 +15,7 @@ from ....simulation.tensor_network.stages import (
     einsum_pair_pullback_by_equations,
     pair_equation,
 )
+from .cpu_pair import cpu_pair, cpu_pullback
 from .distributed_dag import DistributedTNContractionDAG
 from .finite_checks import _count_nonfinite_tensors
 from .reverse_dag import (
@@ -152,6 +153,8 @@ def _execute_validated_forward(
     dag: DistributedTNContractionDAG,
     inputs: Mapping[str, torch.Tensor],
     schedule: CompiledTNForwardSchedule | None = None,
+    *,
+    cpu_bmm: bool = False,
 ) -> dict[str, torch.Tensor]:
     """Run a planner-validated DAG, checking the new inputs on every call."""
     schedule = schedule or _compile_validated_forward(dag)
@@ -161,6 +164,7 @@ def _execute_validated_forward(
     if {str(value_id) for value_id in inputs} != expected:
         raise ValueError("compiled TN forward requires exactly all raw DAG inputs")
     operations = {operation.operation_id: operation for operation in dag.operations}
+    contract = cpu_pair if cpu_bmm else complex_einsum_pair
     tape = dict(inputs)
     for stage in schedule.stages:
         for bucket in stage:
@@ -170,7 +174,7 @@ def _execute_validated_forward(
             if len(bucket_operations) == 1:
                 operation = bucket_operations[0]
                 left_id, right_id = operation.input_value_ids
-                tape[operation.output_value_id] = complex_einsum_pair(
+                tape[operation.output_value_id] = contract(
                     bucket.equation,
                     tape[left_id],
                     tape[right_id],
@@ -183,7 +187,7 @@ def _execute_validated_forward(
             right = torch.stack(
                 [tape[operation.input_value_ids[1]] for operation in bucket_operations]
             )
-            outputs = complex_einsum_pair(bucket.batched_equation, left, right)
+            outputs = contract(bucket.batched_equation, left, right)
             for position, operation in enumerate(bucket_operations):
                 tape[operation.output_value_id] = outputs[position]
     return tape
@@ -284,6 +288,7 @@ def _execute_validated_compiled_reverse(
     *,
     output_cotangent: torch.Tensor | None = None,
     schedule: CompiledTNReverseSchedule | None = None,
+    cpu_bmm: bool = False,
 ) -> DistributedTNReverseResult:
     schedule = schedule or _compile_validated_reverse(forward, reverse)
     if (
@@ -291,6 +296,7 @@ def _execute_validated_compiled_reverse(
         or schedule.reverse_dag_identity != reverse.identity
     ):
         raise ValueError("compiled TN reverse schedule does not match the DAG")
+    pullback = cpu_pullback if cpu_bmm else einsum_pair_pullback_by_equations
     records = {record.reverse_id: record for record in reverse.records}
     output = tape.get(forward.output_value_id)
     if output is None:
@@ -314,7 +320,7 @@ def _execute_validated_compiled_reverse(
                 record = active[0]
                 output_cot = cotangents.pop(record.output_value_id)
                 left_id, right_id = record.input_value_ids
-                left_cot, right_cot = einsum_pair_pullback_by_equations(
+                left_cot, right_cot = pullback(
                     bucket.left_equation,
                     bucket.right_equation,
                     output_cot,
@@ -335,7 +341,7 @@ def _execute_validated_compiled_reverse(
             left_values = torch.stack(
                 [tape[record.input_value_ids[0]] for record in active]
             )
-            left_cots, right_cots = einsum_pair_pullback_by_equations(
+            left_cots, right_cots = pullback(
                 bucket.left_batched_equation,
                 bucket.right_batched_equation,
                 output_cots,

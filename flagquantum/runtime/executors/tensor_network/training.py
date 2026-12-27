@@ -45,7 +45,7 @@ from .distributed_optimizer import (
 from .distributed_sliced_reverse import execute_distributed_sliced_tn_explicit_reverse
 from .sliced_tasks import plan_distributed_tn_slice_tasks
 from .state import _claim_evidence_type, _communication_tiers
-from .training_cuts import select_training_cuts
+from .training_cuts import automatic_training_cuts, training_batch_width
 
 TN_TRAINING_CHECKPOINT_SCHEMA = "flagquantum.tn_training_checkpoint.v1"
 
@@ -355,7 +355,7 @@ def train_distributed_tensor_network(
     learning_rate: float = 0.05,
     sliced_labels: Sequence[int] | None = None,
     slice_count: int = 2,
-    slice_batch_size: int = 1,
+    slice_batch_size: int | None = None,
     gradient_reduction: str = "owner_reduce",
     checkpoint_directory: str | Path | None = None,
     checkpoint_interval: int = 1,
@@ -378,6 +378,9 @@ def train_distributed_tensor_network(
 
     Automatic slicing can move the requested number of cuts to cheaper
     internal bonds. Supply ``sliced_labels`` to pin the exact assignments.
+
+    Small projected CPU contractions can share a batch when
+    ``slice_batch_size`` is omitted. Pass 1 to process one slice at a time.
 
     Returns the run's losses together with the placement, ownership, memory,
     communication and checkpoint evidence the run actually produced.
@@ -423,16 +426,17 @@ def train_distributed_tensor_network(
         if sliced_labels is not None
         else _default_sliced_labels(expectation, slice_count=slice_count)
     )
-    slicing = expectation.slicing_plan(sliced_labels=labels)
     # Persisted checkpoints identify their original task plan. Preserve
     # that identity and all explicit slicing and memory controls.
     if (
         sliced_labels is None
         and checkpoint_directory is None
         and checkpoint_budget_bytes is None
-        and slice_batch_size == 1
+        and slice_batch_size in (None, 1)
     ):
-        slicing = select_training_cuts(expectation, slicing)
+        slicing = automatic_training_cuts(expectation, labels)
+    else:
+        slicing = expectation.slicing_plan(sliced_labels=labels)
     tasks = plan_distributed_tn_slice_tasks(
         slicing,
         world_size=world_size,
@@ -447,6 +451,8 @@ def train_distributed_tensor_network(
             "every rank must own at least one tensor-network slice, got "
             f"{tasks_by_rank}; increase slice_count or reduce world_size"
         )
+    if slice_batch_size is None:
+        slice_batch_size = training_batch_width(expectation, slicing, tasks_by_rank)
     owners = plan_tn_parameter_owners(len(parameters), world_size)
     ownership = plan_tn_parameter_ownership(len(parameters), world_size)
 
@@ -493,6 +499,8 @@ def train_distributed_tensor_network(
             process_group=process_group,
             gradient_reduction=gradient_reduction,
             slice_batch_size=slice_batch_size,
+            compiled_reverse=slice_batch_size > 1
+            and slicing.contraction_path_source == "native_training",
             checkpoint_budget_bytes=checkpoint_budget_bytes,
         )
         # The objective is the expectation value the reverse already produced;
