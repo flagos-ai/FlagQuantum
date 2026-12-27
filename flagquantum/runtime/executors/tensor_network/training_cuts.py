@@ -218,8 +218,66 @@ def _project_binary_cuts(
         if current != previous and all(
             x <= y for x, y in zip(current, previous, strict=True)
         ):
-            return candidate
+            original = candidate
+    # Slicing can change the optimal tree, which in turn changes the most
+    # useful cuts. Only revisit large intermediates on a cache miss.
+    for _ in range(2):
+        labels, projected = original
+        score = _path_score(projected)
+        if score[0] < 65536:
+            break
+        restored = _restore_bonds(projected, operands_spec, outputs)
+        if not restored:
+            break
+        candidate = _project_cuts(
+            restored, operands_spec, outputs, eligible, count, True
+        )
+        if not candidate[1]:
+            break
+        updated = _path_score(candidate[1])
+        if any(x > y for x, y in zip(updated, score, strict=True)) or updated == score:
+            break
+        original = candidate
+        if set(labels) == set(candidate[0]):
+            break
     return original
+
+
+def _restore_bonds(
+    projected: tuple[PairContractionStep, ...],
+    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+) -> tuple[PairContractionStep, ...]:
+    """Replay the projected tree on uncut leaves before scoring new cuts.
+
+    The projected labels and sizes no longer contain the sliced bonds. Only
+    the tree topology may be reused. Ambiguous names cannot identify it.
+    """
+    leaves = [
+        _SearchNode(
+            tensor=_DryRunTensor(shape, torch.float32), labels=labels, name=name
+        )
+        for name, labels, shape in operands
+    ]
+    active = [node.name for node in leaves]
+    known = set(active)
+    if len(known) != len(active) or len(projected) != len(active) - 1:
+        return ()
+    dynamic = []
+    for step in projected:
+        name = f"({step.left},{step.right})"
+        if name in known or step.left == step.right:
+            return ()
+        try:
+            i, j = active.index(step.left), active.index(step.right)
+        except ValueError:
+            return ()
+        dynamic.append((i, j))
+        active.pop(max(i, j))
+        active.pop(min(i, j))
+        active.append(name)
+        known.add(name)
+    return _pair_steps_from_dynamic_path(leaves, outputs, dynamic)
 
 
 def _choose_cuts(
@@ -232,6 +290,18 @@ def _choose_cuts(
 ) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
     """Score cuts on immutable path metadata without retaining gate tensors."""
     path = _rotate_binary_path(path, operands_spec, outputs, frozenset(), refine)
+    return _project_cuts(path, operands_spec, outputs, eligible, count, refine)
+
+
+def _project_cuts(
+    path: tuple[PairContractionStep, ...],
+    operands_spec: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    eligible: frozenset[int],
+    count: int,
+    refine: bool,
+) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
+    """Project a fixed unsliced topology and optimize its sliced tree."""
     chosen: list[int] = []
     operands = [set(step.left_labels + step.right_labels) for step in path]
     for _ in range(count):

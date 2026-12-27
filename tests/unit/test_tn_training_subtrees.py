@@ -102,3 +102,57 @@ def test_cycle_reconfiguration_preserves_boundary_and_peak() -> None:
     assert all(masks[i] == masks[a] ^ masks[b] for i, (a, b) in enumerate(links[4:], 4))
     assert [m.bit_count() for m in masks[4:]] == [8, 8, 0]
     assert not refine_subtrees(links, masks, 4, 256)
+
+
+def test_cut_reselection_restores_unsliced_bonds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    n = 14
+    circuit = fq.Circuit(n, device="cpu", dtype=torch.complex128)
+    angles = [
+        torch.tensor(0.05 + i * 0.013, dtype=torch.float64, requires_grad=True)
+        for i in range(n)
+    ]
+    for layer in range(7):
+        for wire, angle in enumerate(angles):
+            if layer == 6:
+                circuit.rx(wire, theta=angle)
+            else:
+                circuit.ry(wire, theta=angle)
+        for wire in range(n):
+            circuit.cx(wire, (wire + 1) % n)
+    expected = circuit.expectation_ps(z=[0]).real.sum()
+    gradients = torch.autograd.grad(expected, angles)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    initial = plan.slicing_plan(sliced_labels=(n + 1, n + 2))
+    training_cuts._project_binary_cuts.cache_clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(training_cuts, "_restore_bonds", lambda *_: ())
+        prior = training_cuts.select_training_cuts(plan, initial)
+    training_cuts._project_binary_cuts.cache_clear()
+    updated = training_cuts.select_training_cuts(plan, initial)
+    assert updated.slice_shape == prior.slice_shape == (2, 2)
+    assert set(updated.sliced_labels) != set(prior.sliced_labels)
+    before = _path_score(prior.contraction_path)
+    after = _path_score(updated.contraction_path)
+    assert all(a <= b for a, b in zip(after, before, strict=True))
+    assert after[1] < before[1]
+    result = execute_sliced_tn_explicit_reverse(
+        plan, updated, angles, compiled_reverse=True, slice_batch_size=2
+    )
+    torch.testing.assert_close(result.value.real.sum(), expected)
+    torch.testing.assert_close(result.parameter_gradients, gradients)
+
+    specs = tuple((v.name, v.labels, tuple(v.tensor.shape)) for v in plan.nodes)
+    path = updated.contraction_path
+    restored = training_cuts._restore_bonds(path, specs, plan.output_labels)
+    assert len(restored) == len(path)
+    assert set(updated.sliced_labels).issubset(
+        {k for step in restored for k in step.left_labels + step.right_labels}
+    )
+    ambiguous = (specs[1], *specs[1:])
+    assert not training_cuts._restore_bonds(path, ambiguous, plan.output_labels)
+    stale = (replace(path[0], left="missing"), *path[1:])
+    assert not training_cuts._restore_bonds(stale, specs, plan.output_labels)
