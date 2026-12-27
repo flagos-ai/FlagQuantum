@@ -56,6 +56,7 @@ FAMILIES = (
     "mixed",
     "product-idle",
     "product-control",
+    "product-simple-control",
     "product-mixing",
 )
 
@@ -79,9 +80,9 @@ def build_workload(
         rng = random.Random(618)
         if family.startswith("product-"):
             for q in range(n_wires):
-                circuit.ry(q, rng.uniform(-2, 2)).rz(q, rng.random()).rx(
-                    q, rng.random()
-                )
+                circuit.ry(q, rng.uniform(-2, 2))
+                if family != "product-simple-control":
+                    circuit.rz(q, rng.random()).rx(q, rng.random())
             active = n_wires - 3
             for layer in range(depth):
                 for q in range(3, n_wires - 1):

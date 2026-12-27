@@ -1929,6 +1929,45 @@ def test_product_layout_requires_default_literal_sweep(monkeypatch, kind, dtype)
     assert partial._consider_suffix == (kind == "eligible")
 
 
+@pytest.mark.parametrize(
+    "local,dtype,disabled,expected",
+    [
+        (4, torch.complex64, None, True),
+        (8, torch.complex64, None, False),
+        (4, torch.complex128, None, False),
+        (4, torch.complex64, "FQ_STATEVECTOR_TRITON_LOCAL_1Q", False),
+        (4, torch.complex64, "FQ_STATEVECTOR_CROSS_SHARD_CX_PACK", False),
+    ],
+)
+def test_repeated_rotation_control_placement(
+    monkeypatch, local, dtype, disabled, expected
+):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 8)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    monkeypatch.setattr(sweep, "_collective_backend", lambda group: "nccl")
+    monkeypatch.setattr(
+        _ShardedForwardSweep, "_initialize_execution", lambda self, full: None
+    )
+    for key in ("FQ_STATEVECTOR_TRITON_LOCAL_1Q", "FQ_STATEVECTOR_CROSS_SHARD_CX_PACK"):
+        monkeypatch.delenv(key, raising=False)
+    if disabled:
+        monkeypatch.setenv(disabled, "0")
+    circuit = fq.Circuit(26, dtype=dtype)
+    for q in range(26):
+        circuit.ry(q, 0.3).rx(q, 0.2)
+    for q in range(3, 26):
+        circuit.cx(q % 3, q).rx(q, 0.4)
+    options = dict(
+        device="cuda", dtype=dtype, local_world_size=local, infer_literals=True
+    )
+    executor = _ShardedForwardSweep(circuit, **options)
+    assert (executor.product_order is not None) == expected
+    circuit.rx(1, 0.123)
+    assert _ShardedForwardSweep(circuit, **options).product_order is None
+
+
 @pytest.mark.parametrize("world", [2, 4, 8])
 @pytest.mark.parametrize("controls", [False, True])
 @pytest.mark.parametrize(
@@ -1940,6 +1979,9 @@ def test_product_layout_runs_local_suffix_in_logical_order(
     monkeypatch, world, controls, routed, dtype, paired
 ):
     from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+    from flagquantum.runtime.executors.statevector.sharding.planning.policy import (
+        product_rank_order,
+    )
 
     monkeypatch.setattr(sweep, "_collective_world_size", lambda group: world)
     monkeypatch.setattr(sweep, "_collective_rank", lambda group: rank)
@@ -1961,15 +2003,19 @@ def test_product_layout_runs_local_suffix_in_logical_order(
         for q in range(bits):
             circuit.gate("cry", (q, n - 1), theta=0.32).cz(q, n - 1)
             circuit.rzz(n - 2, q, 0.13).cx(q, bits)
-    order = sweep.product_rank_order(circuit.to_ir(), bits)
+    order = product_rank_order(circuit.to_ir(), bits)
     if paired and controls:
         assert order is None
-        return
+        order = product_rank_order(circuit.to_ir(), bits, repeated_controls=True)
+        assert (
+            product_rank_order(
+                circuit.to_ir(), bits, repeated_controls=True, idle_only=True
+            )
+            is None
+        )
     assert order == tuple(range(n - bits, n)) + tuple(range(n - bits))
     if paired:
-        assert (
-            sweep.product_rank_order(circuit.to_ir(), bits, allow_repeats=False) is None
-        )
+        assert product_rank_order(circuit.to_ir(), bits, allow_repeats=False) is None
     expected = circuit.state().reshape((2,) * n)
     physical = expected.permute(tuple(order.index(w) for w in range(n))).reshape(1, -1)
     initialize = _ShardedForwardSweep._initialize_execution
@@ -1995,6 +2041,11 @@ def test_product_layout_runs_local_suffix_in_logical_order(
         initialize(self, full)
 
     monkeypatch.setattr(_ShardedForwardSweep, "_initialize_execution", use_order)
+
+    def unexpected_exchange(*args, **kwargs):
+        pytest.fail("a local CX block should reuse the prepared matrix")
+
+    monkeypatch.setattr(sweep, "_vectorized_cross_shard_cx", unexpected_exchange)
     monkeypatch.setenv("FQ_STATEVECTOR_AUTO_CUT", "0")
     for rank in range(world):
         result = execute_torch_distributed_statevector(

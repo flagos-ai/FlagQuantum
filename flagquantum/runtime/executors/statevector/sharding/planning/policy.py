@@ -83,8 +83,39 @@ def _local_phase_program(ir: CircuitIR) -> bool:
     return True
 
 
+def select_product_order(
+    ir: CircuitIR, dtype: torch.dtype, world_size: int, local_world_size: int
+) -> tuple[int, ...] | None:
+    """Keep local tiles when rank control passes cost more than a local swap."""
+    from ...forward import _cross_shard_cx_packing_enabled
+    from ...local_gate_dispatch import _triton_local_1q_requested
+
+    bits = world_size.bit_length() - 1
+    local_bits = ir.n_wires - bits
+    return product_rank_order(
+        ir,
+        bits,
+        repeated_controls=(
+            world_size == 2 * local_world_size
+            and dtype == torch.complex64
+            and _cross_shard_cx_packing_enabled()
+            and _triton_local_1q_requested((1, 1 << local_bits), sharded_forward=True)
+        ),
+        idle_only=(
+            dtype == torch.complex64
+            and world_size == local_world_size
+            and local_bits >= 26
+        ),
+    )
+
+
 def product_rank_order(
-    ir: CircuitIR, bits: int, *, idle_only: bool = False, allow_repeats: bool = True
+    ir: CircuitIR,
+    bits: int,
+    *,
+    idle_only: bool = False,
+    allow_repeats: bool = True,
+    repeated_controls: bool = False,
 ) -> tuple[int, ...] | None:
     """Reserve rank bits whose value is fixed after a complete product layer."""
     n = ir.n_wires
@@ -129,9 +160,9 @@ def product_rank_order(
         return None
     # Prefer idle qubits, then keep high-index rank qubits on equal activity.
     ranks = set(sorted(available, key=lambda w: (activity[w], -w))[:bits])
-    # Repeated preparation can expose costly per-control shard passes.
-    # Only replace the tiled plan when these rank qubits stay idle.
-    if (idle_only or repeated) and any(activity[w] for w in ranks):
+    if (idle_only or (repeated and not repeated_controls)) and any(
+        activity[w] for w in ranks
+    ):
         return None
     physical = sorted(range(n), key=lambda w: w in ranks)
     return tuple(physical.index(w) for w in range(n))

@@ -315,8 +315,13 @@ For eligible complex64 and complex128 forward calls, an initial layer of
 single-qubit gates covering every qubit can also eliminate shard exchanges.
 If a qubit occurs twice before full coverage, the static layout considers
 all rotations up to the first multi-qubit gate. Each rank composes them
-in circuit order before selecting its initial amplitudes. This extended
-path requires every selected rank qubit to remain idle afterwards.
+in circuit order before selecting its initial amplitudes. For repeated
+rotations on one host, every selected rank qubit must remain idle
+afterwards. On two hosts, complex64 execution with CX packing and local
+single-qubit acceleration enabled can also keep controls and diagonal
+operands on rank bits. A rank-controlled CX with a local target reuses
+the prepared matrix block and the sweep's local kernel selection.
+The inactive rank can skip the amplitude pass.
 
 For an initial layer of one gate per qubit, the planner can also use
 qubits that only participate in diagonal gates or act as controls of
@@ -345,7 +350,9 @@ network performance.
 To compare repeated rotations on eight ranks, run
 `benchmarks/statevector_strong_scaling.py` under torchrun with
 `--n-wires 26 --depth 5 --family product-control --repetitions 20`.
-Use `product-idle` to leave three qubits untouched after preparation.
+Use `product-simple-control` for a single RY per qubit before the same
+control pattern, or `product-idle` to leave three qubits untouched after
+repeated rotations.
 Use `product-mixing` to rotate the controls between entangling layers
 and exercise the ordinary planner. No layout options are required.
 

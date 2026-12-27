@@ -89,8 +89,8 @@ from .sharding.planning.policy import (
     is_controlled_pair,
     literal_control_pair,
     plan_product_suffix,
-    product_rank_order,
     select_forward_layout,
+    select_product_order,
 )
 from .transpose_dispatch import _triton_transpose_1q_tensor_decision
 
@@ -293,17 +293,8 @@ class _ShardedForwardSweep:
                 self.auto_layout = literal
             self._literal_inference = literal and torch.is_grad_enabled()
         self.product_order = (
-            product_rank_order(
-                self.ir,
-                self.ir.n_wires - local_bits,
-                # On one host, large FP32 tiles can cost less than a separate
-                # shard pass for each rank control. Preserve the tiled plan
-                # unless the suffix leaves every chosen rank qubit idle.
-                idle_only=(
-                    self.dtype == torch.complex64
-                    and self.world_size == self.local_world_size
-                    and local_bits >= 26
-                ),
+            select_product_order(
+                self.ir, self.dtype, self.world_size, self.local_world_size
             )
             if product_eligible and self.auto_layout
             else None
@@ -896,7 +887,12 @@ class _ShardedForwardSweep:
         consumed = self._local(index, instruction, matrix, touched)
         if consumed:
             return index + consumed
-        if instruction.name != "cx" and forward_fusion._rank_controlled(
+        # A static product layout already owns the control bit. Reuse
+        # the prepared CX block and the sweep's sharded 1q dispatch.
+        if (
+            instruction.name != "cx"
+            or (self.product_order is not None and _cross_shard_cx_packing_enabled())
+        ) and forward_fusion._rank_controlled(
             self, instruction.wires, (instruction,), matrix
         ):
             return index + 1
