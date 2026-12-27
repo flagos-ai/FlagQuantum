@@ -1149,7 +1149,7 @@ def _apply_local_gate_eager(
         and not validate_indices
         and not (amplitudes.requires_grad or matrix.requires_grad)
     ):
-        # Rank bits occupy the suffix, so local wire numbers are unchanged.
+        # Rank bits occupy the suffix, so local qubit numbers are unchanged.
         local_bits = n_wires - rank_bits
         if (
             output is amplitudes

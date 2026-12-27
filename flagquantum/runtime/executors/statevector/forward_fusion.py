@@ -415,22 +415,22 @@ def _local_block_fusion(
 
 def _rank_controlled(
     sweep: _ShardedForwardSweep,
-    wires: tuple[int, ...],
+    qubits: tuple[int, ...],
     group: Sequence[Instruction],
     matrix: torch.Tensor,
 ) -> bool:
     """Apply a block diagonal in the rank bit to its local target."""
     sharded = sweep.plan.sharded_qubits
     if (
-        len(wires) != 2
-        or wires[0] not in sharded
-        or wires[1] in sharded
+        len(qubits) != 2
+        or qubits[0] not in sharded
+        or qubits[1] in sharded
         or not all(
             is_controlled_pair(gate) or _is_diagonal_instruction(gate) for gate in group
         )
     ):
         return False
-    shift = len(sharded) - 1 - sharded.index(wires[0])
+    shift = len(sharded) - 1 - sharded.index(qubits[0])
     offset = 2 * ((sweep.rank >> shift) & 1)
     if (
         offset == 0
@@ -452,7 +452,7 @@ def _rank_controlled(
     sweep.shard_state, scratch = _vectorized_local_gate(
         sweep.shard_state,
         block,
-        (wires[1],),
+        (qubits[1],),
         plan=sweep.plan,
         chunk_amplitudes=sweep.chunk_amplitudes,
         output=sweep.shard_state.amplitudes if sweep.local_output_in_place else None,
@@ -465,7 +465,7 @@ def _rank_controlled(
 
 
 def _target_tail(
-    sweep: _ShardedForwardSweep, index: int, cursor: int, wires: tuple[int, ...]
+    sweep: _ShardedForwardSweep, index: int, cursor: int, qubits: tuple[int, ...]
 ) -> int | None:
     """Fold a target-only rotation into an adjacent controlled exchange."""
     gates = sweep.ir.instructions
@@ -510,7 +510,7 @@ def _target_tail(
         sweep.matrices[index:cursor], sweep.matrices[cursor:stop]
     )
     sharded = sweep.plan.sharded_qubits
-    control, rank_target = wires
+    control, rank_target = qubits
     stride = 0
     if control in sharded:
         bit = len(sharded) - 1 - sharded.index(control)
@@ -678,7 +678,7 @@ def _phase_block(sweep: _ShardedForwardSweep, index: int) -> int | None:
         sweep.shard_state.amplitudes,
         gates,
         sorted(axes),
-        n_wires=sweep.plan.n_qubits,
+        n_qubits=sweep.plan.n_qubits,
         rank_bits=len(sweep.plan.sharded_qubits),
         rank=sweep.shard_state.rank,
     )

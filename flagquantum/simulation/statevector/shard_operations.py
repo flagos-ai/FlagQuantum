@@ -23,13 +23,13 @@ def _compose_gate_matrices(matrices: Sequence[torch.Tensor]) -> torch.Tensor:
 
 def _apply_local_controlled_(
     amplitudes: torch.Tensor,
-    wires: Sequence[int],
+    qubits: Sequence[int],
     local_bits: int,
     *,
     target_matrix: torch.Tensor | None = None,
 ) -> int:
     """Apply a target block in the active sector. None denotes a direct CX swap."""
-    control, target = wires
+    control, target = qubits
     tensor = amplitudes.view((amplitudes.shape[0],) + (2,) * local_bits)
     active = tensor.select(control + 1, 1)
     axis = target + 1 - int(control < target)
@@ -41,7 +41,7 @@ def _apply_local_controlled_(
         one.copy_(saved)
     else:
         # Form row zero before overwriting either input. Row one then
-        # consumes the original zero sector directly, even for reversed wires.
+        # consumes the original zero sector directly, even for reversed qubits.
         saved = zero * target_matrix[0, 0]
         saved.addcmul_(one, target_matrix[0, 1])
         one.mul_(target_matrix[1, 1])
@@ -81,25 +81,25 @@ def _initialize_sharded_product(
 def _apply_sharded_phase_block(
     amplitudes: torch.Tensor,
     gates: Sequence[tuple[torch.Tensor, tuple[int, ...]]],
-    local_wires: Sequence[int],
+    local_qubits: Sequence[int],
     *,
-    n_wires: int,
+    n_qubits: int,
     rank_bits: int,
     rank: int,
 ) -> int:
     """Compose scalar diagonals on a compact subspace before one shard pass."""
-    local = n_wires - rank_bits
-    width = len(local_wires)
-    mapping = {wire: axis for axis, wire in enumerate(local_wires)}
+    local = n_qubits - rank_bits
+    width = len(local_qubits)
+    mapping = {wire: axis for axis, wire in enumerate(local_qubits)}
     # Preserve the low rank bits in the compact address.
     mapping.update((local + i, width + i) for i in range(rank_bits))
     phases = amplitudes.new_ones((1, 1 << width))
-    for matrix, wires in gates:
+    for matrix, qubits in gates:
         _apply_sharded_diagonal(
             phases,
             matrix.diagonal(),
-            tuple(mapping[q] for q in wires),
-            n_wires=width + rank_bits,
+            tuple(mapping[q] for q in qubits),
+            n_qubits=width + rank_bits,
             rank_bits=rank_bits,
             rank=rank,
             output=phases,
@@ -107,8 +107,8 @@ def _apply_sharded_phase_block(
     _apply_sharded_diagonal(
         amplitudes,
         phases,
-        local_wires,
-        n_wires=n_wires,
+        local_qubits,
+        n_qubits=n_qubits,
         rank_bits=rank_bits,
         rank=rank,
         output=amplitudes,
@@ -119,23 +119,23 @@ def _apply_sharded_phase_block(
 def _apply_sharded_diagonal(
     amplitudes: torch.Tensor,
     diagonal: torch.Tensor,
-    wires: Sequence[int],
+    qubits: Sequence[int],
     *,
-    n_wires: int,
+    n_qubits: int,
     rank_bits: int,
     rank: int,
     output: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Broadcast a gate over a contiguous shard whose low address bits are fixed."""
-    local = n_wires - rank_bits
-    # Gate axes are in operand order, including for reversed wire pairs.
-    factors = diagonal.view((-1,) + (2,) * len(wires))
-    for axis in reversed(range(len(wires))):
-        wire = wires[axis]
+    local = n_qubits - rank_bits
+    # Gate axes are in operand order, including for reversed qubit pairs.
+    factors = diagonal.view((-1,) + (2,) * len(qubits))
+    for axis in reversed(range(len(qubits))):
+        wire = qubits[axis]
         if wire >= local:
-            bit = (rank >> (n_wires - 1 - wire)) & 1
+            bit = (rank >> (n_qubits - 1 - wire)) & 1
             factors = factors.select(axis + 1, bit)
-    targets = tuple(wire + 1 for wire in wires if wire < local)
+    targets = tuple(wire + 1 for wire in qubits if wire < local)
     factors = factors.view(factors.shape + (1,) * (local - len(targets)))
     if targets:
         factors = factors.movedim(tuple(range(1, len(targets) + 1)), targets)

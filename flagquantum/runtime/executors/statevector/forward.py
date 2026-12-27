@@ -394,7 +394,7 @@ def _vectorized_local_diagonal_gate(
             shard_state.amplitudes,
             diagonal,
             qubits,
-            n_wires=plan.n_qubits,
+            n_qubits=plan.n_qubits,
             rank_bits=len(plan.sharded_qubits),
             rank=shard_state.rank,
             output=output,
@@ -466,7 +466,7 @@ def _post_peer_pair(
 
 def _exchange_swap_sectors(
     state: StatevectorShardState,
-    wires: tuple[int, ...],
+    qubits: tuple[int, ...],
     *,
     plan: DistributedStatevectorPlan,
     workspace: StatevectorExchangeWorkspace,
@@ -478,7 +478,7 @@ def _exchange_swap_sectors(
     from .layout import _local_bit_view
 
     amplitudes = state.amplitudes
-    first, second = sorted(wires)
+    first, second = sorted(qubits)
     rank_mask = 1 << (plan.n_qubits - 1 - second)
     bit = int(bool(state.rank & rank_mask))
     peer = state.rank ^ rank_mask

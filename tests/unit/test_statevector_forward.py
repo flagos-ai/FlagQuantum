@@ -1875,7 +1875,7 @@ def test_compact_phase_table_preserves_operand_order_and_rank(dtype, axes):
             )
             expected *= matrix.diagonal()[column]
         peak = _apply_sharded_phase_block(
-            shard, gates, axes, n_wires=11, rank_bits=2, rank=rank
+            shard, gates, axes, n_qubits=11, rank_bits=2, rank=rank
         )
         assert peak == shard.nbytes + shard.element_size() * (1 << len(axes))
         torch.testing.assert_close(shard, expected)

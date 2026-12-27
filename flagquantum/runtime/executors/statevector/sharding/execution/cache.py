@@ -57,7 +57,7 @@ class CPUPreparation:
         if old[:-1] != new[:-1]:
             return ()
         # The caller already checked the same frozen plan, so gate names
-        # and physical wire order match. Compare signed literal values.
+        # and physical qubit order match. Compare signed literal values.
         changed = {
             gate[0]
             for previous, gate in zip(old[-1], new[-1], strict=True)

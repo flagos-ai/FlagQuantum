@@ -2643,7 +2643,7 @@ def test_sharded_diagonal_derivatives_match_indexed_kernel(
 
     def broadcast(x: torch.Tensor, d: torch.Tensor) -> torch.Tensor:
         return statevector_ops._apply_sharded_diagonal(
-            x, d, wires, n_wires=5, rank_bits=2, rank=rank
+            x, d, wires, n_qubits=5, rank_bits=2, rank=rank
         )
 
     def indexed(x: torch.Tensor, d: torch.Tensor) -> torch.Tensor:

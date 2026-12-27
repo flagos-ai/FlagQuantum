@@ -862,7 +862,7 @@ class _ShardedForwardSweep:
         return self._local_decision(cx=True)
 
     def _try_local_cx_tail(
-        self, index: int, wires: tuple[int, ...], state: torch.Tensor
+        self, index: int, qubits: tuple[int, ...], state: torch.Tensor
     ) -> bool:
         """Fuse a literal CX with one local gate on either operand."""
         gates = self.ir.instructions
@@ -888,14 +888,14 @@ class _ShardedForwardSweep:
         matrix = self.matrices[tail]
         if not _statevector_operations._can_update_pair_in_place(state, matrix):
             return False
-        # The gate is identified by logical wire. Address the same operand
+        # The gate is identified by logical qubit. Address the same operand
         # through the current physical mapping, without crossing a layout swap.
         local_bits = self.plan.n_qubits - len(self.plan.sharded_qubits)
         return apply_cx_then_matrix_(
             state,
             matrix,
-            control_stride=1 << (local_bits - 1 - wires[0]),
-            target_stride=1 << (local_bits - 1 - wires[1]),
+            control_stride=1 << (local_bits - 1 - qubits[0]),
+            target_stride=1 << (local_bits - 1 - qubits[1]),
             on_control=gate.wires[0] == gates[index].wires[0],
         )
 
@@ -1020,7 +1020,7 @@ class _ShardedForwardSweep:
     def _swap_exchange(
         self, instruction: Instruction, matrix: torch.Tensor
     ) -> tuple[int, int, int] | None:
-        """Use the physical SWAP permutation without changing the wire layout."""
+        """Use the physical SWAP permutation without changing the qubit layout."""
         state = self.shard_state.amplitudes
         if (
             not self.forward_only
