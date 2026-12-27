@@ -9,7 +9,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.circuit import Circuit
-from flagquantum.runtime.executors.mps import reverse_replay, reverse_tape
+from flagquantum.runtime.executors.mps import reverse_replay, reverse_tape, transport
 from flagquantum.runtime.executors.mps.reverse import (
     execute_torch_distributed_mps_reverse,
 )
@@ -149,7 +149,34 @@ def check_adjacent_cuts(device: torch.device) -> None:
             assert order == ([0, 0, 1, 1] if prefetch else [0, 1, 0, 1]) * 2
         return result, angle.grad
 
-    actual, gradient = evaluate(True)
+    cold, cold_gradient = evaluate(True)
+    with patch.object(
+        transport, "_run_batched_p2p", wraps=transport._run_batched_p2p
+    ) as trace_batch:
+        actual, gradient = evaluate(True)
+    batches = [
+        tuple(op.op for op in call.args[0])
+        for call in trace_batch.call_args_list
+        if len(call.args[0]) == 2 and "direction=static_" in call.kwargs["diagnostic"]
+    ]
+    # Each interior rank has two layers with one forward and two reverse
+    # exchanges per layer. Edges retain single-message exchanges.
+    assert len(batches) == (6 if 0 < rank < world - 1 else 0)
+    assert all(set(ops) == {dist.isend, dist.irecv} for ops in batches)
+    assert actual.tape == cold.tape
+    torch.testing.assert_close(gradient, cold_gradient, atol=1e-11, rtol=1e-10)
+    if world >= 3:
+        # Invalidate both ends of odd cuts. The first cached operation must
+        # finish before the second cut starts its descriptor handshake.
+        cache = transport._MPS_STATIC_DESCRIPTOR_CACHE
+        for key in tuple(cache):
+            if min(rank, key[0]) % 2:
+                del cache[key]
+        mixed, mixed_gradient = evaluate(True)
+        assert mixed.tape == cold.tape
+        torch.testing.assert_close(
+            mixed_gradient, cold_gradient, atol=1e-11, rtol=1e-10
+        )
     serial, reference = evaluate(False)
     cuts = int(rank > 0) + int(rank + 1 < world)
     assert actual.layer_halo_message_count == (2 * cuts if world >= 3 else 0)

@@ -25,6 +25,7 @@ from flagquantum.runtime.distributed.scope_state import (
 from .records import MPSReverseContractError
 from .state import RankOwnedMPSState
 from .transport import (
+    StaticP2PBatch,
     _p2p_timeout,
     _recv_tensor_batch_p2p,
     _recv_tensor_p2p,
@@ -356,7 +357,12 @@ def static_shape_generation(shape: Sequence[int]) -> int:
 
 
 def send_static_reverse_tensor(
-    tensor: torch.Tensor, *, destination: int, sequence: int, shape: Sequence[int]
+    tensor: torch.Tensor,
+    *,
+    destination: int,
+    sequence: int,
+    shape: Sequence[int],
+    batch: StaticP2PBatch | None = None,
 ) -> None:
     with record_function("flagquantum::mps::p2p_static_send"):
         _send_tensor_static_p2p(
@@ -366,11 +372,17 @@ def send_static_reverse_tensor(
             expected_shape=shape,
             shape_generation=static_shape_generation(shape),
             process_group=_resolve_process_group(),
+            batch=batch,
         )
 
 
 def receive_static_reverse_tensor(
-    reference: torch.Tensor, *, source: int, sequence: int, shape: Sequence[int]
+    reference: torch.Tensor,
+    *,
+    source: int,
+    sequence: int,
+    shape: Sequence[int],
+    batch: StaticP2PBatch | None = None,
 ) -> torch.Tensor:
     try:
         with record_function("flagquantum::mps::p2p_static_recv"):
@@ -381,6 +393,7 @@ def receive_static_reverse_tensor(
                 expected_shape=shape,
                 shape_generation=static_shape_generation(shape),
                 process_group=_resolve_process_group(),
+                batch=batch,
             )
     except RuntimeError as exc:
         raise MPSReverseContractError(str(exc)) from exc

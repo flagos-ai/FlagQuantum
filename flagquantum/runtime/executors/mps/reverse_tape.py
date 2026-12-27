@@ -51,6 +51,7 @@ from .reverse_transport import (
     send_static_reverse_tensor,
 )
 from .state import RankOwnedMPSState
+from .transport import StaticP2PBatch
 
 _PreparedTwoSite = tuple[
     torch.Tensor,
@@ -510,8 +511,11 @@ class ReverseTapeBuilder:
                 # Each instruction appends one tape record. Save the same
                 # even/odd exchange order for the two disjoint adjoints.
                 self.adjacent_cuts.append((ordered[0][1], ordered[1][1]))
+            batch = StaticP2PBatch() if len(ordered) == 2 else None
             for entry in ordered:
-                self._return_site(*entry)
+                self._return_site(*entry, batch=batch)
+            if batch is not None:
+                batch.flush()
             self._layer_returns = None
 
     def _reserve_one_site_run(self, start: int) -> None:
@@ -948,6 +952,8 @@ class ReverseTapeBuilder:
         instruction_index: int,
         left_qubit: int,
         shape: tuple[int, ...],
+        *,
+        batch: StaticP2PBatch | None = None,
     ) -> None:
         """Return a right site across one contiguous partition boundary."""
         right_owner = left_owner + 1
@@ -958,6 +964,7 @@ class ReverseTapeBuilder:
                 destination=right_owner,
                 sequence=sequence,
                 shape=shape,
+                batch=batch,
             )
         else:
             self.local_tensors[left_qubit + 1] = receive_static_reverse_tensor(
@@ -965,6 +972,7 @@ class ReverseTapeBuilder:
                 source=left_owner,
                 sequence=sequence,
                 shape=shape,
+                batch=batch,
             )
 
     def _append_split(

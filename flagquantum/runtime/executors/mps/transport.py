@@ -18,6 +18,8 @@ from flagquantum.runtime.distributed.scope_state import (
     has_active_distributed_context,
 )
 
+from .errors import MPSReverseContractError
+
 
 def _p2p_timeout() -> datetime.timedelta:
     seconds = env_positive_float("FLAGQUANTUM_MPS_P2P_TIMEOUT_SECONDS", 120.0)
@@ -397,6 +399,47 @@ def _static_descriptor_key(
     return (int(peer), int(sequence), int(direction), id(process_group))
 
 
+class StaticP2PBatch:
+    """Join independent cached payloads. Flush before any descriptor handshake."""
+
+    def __init__(self) -> None:
+        self.operations: list[dist.P2POp] = []
+        self.diagnostics: list[str] = []
+        self.group: object | None = None
+        self.device: torch.device | None = None
+
+    def append(
+        self,
+        operation: dist.P2POp,
+        device: torch.device,
+        group: object | None,
+        diagnostic: str,
+    ) -> None:
+        if self.operations and (self.group is not group or self.device != device):
+            raise RuntimeError(
+                "MPS static P2P batch requires one device and process group"
+            )
+        self.group, self.device = group, device
+        self.operations.append(operation)
+        self.diagnostics.append(diagnostic)
+
+    def flush(self) -> None:
+        if not self.operations:
+            return
+        assert self.device is not None
+        try:
+            _run_batched_p2p(
+                self.operations,
+                self.device,
+                diagnostic=" | ".join(self.diagnostics),
+                **_p2p_group_kwargs(self.group),
+            )
+        except RuntimeError as exc:
+            raise MPSReverseContractError(str(exc)) from exc
+        self.operations = []
+        self.diagnostics.clear()
+
+
 def _send_tensor_static_p2p(
     tensor: torch.Tensor,
     *,
@@ -405,6 +448,7 @@ def _send_tensor_static_p2p(
     expected_shape: Sequence[int],
     shape_generation: int,
     process_group: object | None = None,
+    batch: StaticP2PBatch | None = None,
 ) -> None:
     """Send payload-only after one descriptor validation for a shape generation."""
     group = _resolve_process_group(process_group)
@@ -418,6 +462,8 @@ def _send_tensor_static_p2p(
     signature = (int(shape_generation), shape, tensor.dtype)
     cached = _MPS_STATIC_DESCRIPTOR_CACHE.get(key)
     if cached != signature:
+        if batch is not None:
+            batch.flush()
         if cached is not None:
             _MPS_P2P_STATS["descriptor_cache_invalidations"] += 1
         _MPS_P2P_STATS["descriptor_cache_misses"] += 1
@@ -433,12 +479,19 @@ def _send_tensor_static_p2p(
     _MPS_P2P_STATS["logical_tensor_count"] += 1
     _MPS_P2P_STATS["logical_payload_bytes"] += tensor.numel() * tensor.element_size()
     _MPS_P2P_STATS["static_payload_message_count"] += 1
-    _run_batched_p2p(
-        [dist.P2POp(dist.isend, tensor.contiguous().reshape(-1), global_dst, group)],
-        tensor.device,
-        diagnostic=f"direction=static_send,peer={dst},sequence={sequence},generation={shape_generation}",
-        **_p2p_group_kwargs(group),
+    operation = dist.P2POp(
+        dist.isend, tensor.contiguous().reshape(-1), global_dst, group
     )
+    diagnostic = f"direction=static_send,peer={dst},sequence={sequence},generation={shape_generation}"
+    if batch is None:
+        _run_batched_p2p(
+            [operation],
+            tensor.device,
+            diagnostic=diagnostic,
+            **_p2p_group_kwargs(group),
+        )
+    else:
+        batch.append(operation, tensor.device, group, diagnostic)
 
 
 def _recv_tensor_static_p2p(
@@ -449,6 +502,7 @@ def _recv_tensor_static_p2p(
     expected_shape: Sequence[int],
     shape_generation: int,
     process_group: object | None = None,
+    batch: StaticP2PBatch | None = None,
 ) -> torch.Tensor:
     group = _resolve_process_group(process_group)
     global_src = _peer_global_rank(group, src)
@@ -457,6 +511,8 @@ def _recv_tensor_static_p2p(
     signature = (int(shape_generation), shape, reference.dtype)
     cached = _MPS_STATIC_DESCRIPTOR_CACHE.get(key)
     if cached != signature:
+        if batch is not None:
+            batch.flush()
         if cached is not None:
             _MPS_P2P_STATS["descriptor_cache_invalidations"] += 1
         _MPS_P2P_STATS["descriptor_cache_misses"] += 1
@@ -507,12 +563,17 @@ def _recv_tensor_static_p2p(
     _MPS_P2P_STATS["descriptor_cache_hits"] += 1
     flat = torch.empty(math.prod(shape), dtype=reference.dtype, device=reference.device)
     _MPS_P2P_STATS["static_payload_message_count"] += 1
-    _run_batched_p2p(
-        [dist.P2POp(dist.irecv, flat, global_src, group)],
-        reference.device,
-        diagnostic=f"direction=static_receive,peer={src},sequence={sequence},generation={shape_generation}",
-        **_p2p_group_kwargs(group),
-    )
+    operation = dist.P2POp(dist.irecv, flat, global_src, group)
+    diagnostic = f"direction=static_receive,peer={src},sequence={sequence},generation={shape_generation}"
+    if batch is None:
+        _run_batched_p2p(
+            [operation],
+            reference.device,
+            diagnostic=diagnostic,
+            **_p2p_group_kwargs(group),
+        )
+    else:
+        batch.append(operation, reference.device, group, diagnostic)
     return flat.reshape(shape)
 
 
