@@ -7,7 +7,7 @@ from dataclasses import replace
 import torch
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
-from flagquantum.core.operators.schema import get_operator_schema
+from flagquantum.core.operators.schema import CONTROL_PARTNERS, get_operator_schema
 from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
 
 from ...environment import get_bool
@@ -18,6 +18,27 @@ from ...layout import (
 )
 from ...program_cache import remap_instruction_qubits
 from .cost import ShardCost
+
+_CONTROLLED_GATES = frozenset(CONTROL_PARTNERS.values())
+
+
+def is_controlled_pair(gate: Instruction) -> bool:
+    """Only a built-in controlled pair guarantees two independent target blocks."""
+    return (
+        len(gate.wires) == 2 and gate.matrix is None and gate.name in _CONTROLLED_GATES
+    )
+
+
+def literal_control_pair(gate: Instruction) -> bool:
+    """Prove the inactive block is identity without inspecting device tensors."""
+    return (
+        is_controlled_pair(gate)
+        and not gate.metadata
+        and all(
+            type(value) in (int, float) and abs(value) <= 3.4e38
+            for value in gate.params.values()
+        )
+    )
 
 
 def is_matrix_gate(gate: Instruction, *, capacity: int = 2) -> bool:
@@ -31,7 +52,126 @@ def is_matrix_gate(gate: Instruction, *, capacity: int = 2) -> bool:
 def _place(ir: CircuitIR, rank_qubit: int) -> tuple[CircuitIR, tuple[int, ...]]:
     mapping = list(range(ir.n_wires))
     mapping[rank_qubit], mapping[-1] = mapping[-1], mapping[rank_qubit]
-    order = tuple(mapping)
+    return apply_order(ir, tuple(mapping))
+
+
+def _local_phase_program(ir: CircuitIR) -> bool:
+    """A full product layer followed only by scalar diagonal gates."""
+    n = ir.n_wires
+    gates = ir.instructions
+    if (
+        not n + 4 <= len(gates) <= 4096
+        or ir.measurements
+        or ir.observables
+        or not _is_diagonal_instruction(gates[-1])
+    ):
+        return False
+    seen: set[int] = set()
+    for i, gate in enumerate(gates):
+        if (
+            gate.matrix is not None
+            or gate.metadata
+            or not all(type(v) in (int, float) for v in gate.params.values())
+        ):
+            return False
+        if i < n:
+            if len(gate.wires) != 1 or gate.wires[0] in seen:
+                return False
+            seen.add(gate.wires[0])
+        elif not 1 <= len(gate.wires) <= 2 or not _is_diagonal_instruction(gate):
+            return False
+    return True
+
+
+def select_product_order(
+    ir: CircuitIR, dtype: torch.dtype, world_size: int, local_world_size: int
+) -> tuple[int, ...] | None:
+    """Keep local tiles when rank control passes cost more than a local swap."""
+    from ...forward import _cross_shard_cx_packing_enabled
+    from ...local_gate_dispatch import _triton_local_1q_requested
+
+    bits = world_size.bit_length() - 1
+    local_bits = ir.n_wires - bits
+    return product_rank_order(
+        ir,
+        bits,
+        repeated_controls=(
+            world_size == 2 * local_world_size
+            and dtype == torch.complex64
+            and _cross_shard_cx_packing_enabled()
+            and _triton_local_1q_requested((1, 1 << local_bits), sharded_forward=True)
+        ),
+        idle_only=(
+            dtype == torch.complex64
+            and world_size == local_world_size
+            and local_bits >= 26
+        ),
+    )
+
+
+def product_rank_order(
+    ir: CircuitIR,
+    bits: int,
+    *,
+    idle_only: bool = False,
+    allow_repeats: bool = True,
+    repeated_controls: bool = False,
+) -> tuple[int, ...] | None:
+    """Reserve rank bits whose value is fixed after a complete product layer."""
+    n = ir.n_wires
+    if (
+        not 0 < bits < n
+        or not n < len(ir.instructions) <= 4096
+        or ir.measurements
+        or ir.observables
+    ):
+        return None
+    available: set[int] = set()
+    preparing = True
+    repeated = False
+    activity = [0] * n
+    for gate in ir.instructions:
+        wires = gate.wires
+        if not is_matrix_gate(gate) or not all(
+            type(v) in (float, int) for v in gate.params.values()
+        ):
+            return None
+        if preparing and len(wires) == 1:
+            repeated |= wires[0] in available
+            if repeated and not allow_repeats:
+                return None
+            available.add(wires[0])
+            # Static execution composes the entire single-qubit prefix.
+            # Preserve the original boundary for a simple one-gate layer.
+            preparing = repeated or len(available) < n
+            continue
+        if preparing and len(available) != n:
+            return None
+        preparing = False
+        for w in wires:
+            activity[w] += 1
+        if not _is_diagonal_instruction(gate):
+            available.difference_update(
+                wires[1:] if is_controlled_pair(gate) else wires
+            )
+            if len(available) < bits:
+                return None
+    if preparing and len(available) != n:
+        return None
+    # Prefer idle qubits, then keep high-index rank qubits on equal activity.
+    ranks = set(sorted(available, key=lambda w: (activity[w], -w))[:bits])
+    if (idle_only or (repeated and not repeated_controls)) and any(
+        activity[w] for w in ranks
+    ):
+        return None
+    physical = sorted(range(n), key=lambda w: w in ranks)
+    return tuple(physical.index(w) for w in range(n))
+
+
+def apply_order(
+    ir: CircuitIR, order: tuple[int, ...]
+) -> tuple[CircuitIR, tuple[int, ...]]:
+    """Remap operands while retaining the inverse interpretation of the result."""
     return (
         replace(
             ir,
@@ -41,6 +181,66 @@ def _place(ir: CircuitIR, rank_qubit: int) -> tuple[CircuitIR, tuple[int, ...]]:
             metadata={**ir.metadata, "statevector_logical_to_physical_wires": order},
         ),
         order,
+    )
+
+
+def plan_product_suffix(
+    ir: CircuitIR,
+    baseline: PersistentStatevectorLayoutPlan | None,
+    world_size: int,
+    local_world_size: int,
+) -> tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan] | None:
+    """Keep the host bit stationary while permitting swaps inside each host."""
+    n = ir.n_wires
+    host = n - (world_size.bit_length() - 1)
+    if (
+        world_size != 2 * local_world_size
+        or baseline is None
+        or not any(s.sharded_physical_qubit == host for s in baseline.swaps)
+        or product_rank_order(ir, 1, allow_repeats=False) is None
+    ):
+        return None
+
+    suffix, order, plan = select_forward_layout(
+        replace(ir, instructions=ir.instructions[n:]),
+        merge=True,
+        world_size=world_size,
+        local_world_size=local_world_size,
+    )
+    if (
+        plan is None
+        or not plan.swaps
+        or len(plan.swaps) >= len(baseline.swaps)
+        or any(s.sharded_physical_qubit == host for s in plan.swaps)
+    ):
+        return None
+    # Product preparation uses the suffix's initial permutation. Restore
+    # instruction offsets so no swap can cut through the product layer.
+    prefix = tuple(remap_instruction_qubits(g, order) for g in ir.instructions[:n])
+    swaps = tuple(
+        replace(s, before_instruction=n + s.before_instruction) for s in plan.swaps
+    )
+    segments = tuple(
+        replace(
+            s,
+            start_instruction=n + s.start_instruction,
+            stop_instruction=n + s.stop_instruction,
+        )
+        for s in plan.segments
+    )
+    from ...layout import StatevectorLayoutSegment
+
+    initial = StatevectorLayoutSegment(0, n, plan.initial_logical_to_physical)
+    return (
+        replace(suffix, instructions=prefix + suffix.instructions),
+        order,
+        replace(
+            plan,
+            swaps=swaps,
+            segments=(initial, *segments),
+            baseline_communication_gate_count=plan.baseline_communication_gate_count
+            + plan.rank_bits,
+        ),
     )
 
 
@@ -68,21 +268,25 @@ def select_forward_layout(
     activity = [0] * ir.n_wires
     cost = 0
     previous: tuple[int, ...] = ()
+    region_cost = 0
     for gate in ir.instructions:
         if not is_matrix_gate(gate, capacity=ir.n_wires - 1):
             return baseline
         for wire in gate.wires:
             activity[wire] += 1
-        if ir.n_wires - 1 in gate.wires and not _is_diagonal_instruction(gate):
-            # Credit contiguous same-qubit composition in the canonical executor.
-            if gate.wires != previous:
-                if gate.name == "cx":
-                    cost += int(gate.wires[-1] == ir.n_wires - 1)
-                else:
-                    cost += 2
+        if gate.wires != previous:
             previous = gate.wires
-        else:
-            previous = ()
+            region_cost = 0
+        if ir.n_wires - 1 not in gate.wires or _is_diagonal_instruction(gate):
+            continue
+        controlled = is_controlled_pair(gate)
+        if controlled and gate.wires[0] == ir.n_wires - 1:
+            continue
+        # A later mixing gate can widen a packed half-shard to a full exchange.
+        required = 1 if controlled else 2
+        if required > region_cost:
+            cost += required - region_cost
+            region_cost = required
     if not cost:
         return baseline
     cold = min(range(ir.n_wires), key=lambda w: (activity[w], -w))

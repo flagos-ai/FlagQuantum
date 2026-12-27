@@ -85,7 +85,7 @@ def _local_kernel_decision(sweep: _ShardedForwardSweep, *, cx: bool) -> KernelDe
         addressable=_flat_local_address_supported(state),
         shape=(int(state.shape[0]), int(state.shape[1])),
         sharded_forward=(
-            sweep.world_size > 1
+            (sweep.world_size > 1 or sweep._single_rank_tiles)
             and sweep.local_output_in_place
             and state.device.type == "cuda"
             and state.dtype == torch.complex64

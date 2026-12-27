@@ -38,7 +38,11 @@ from .distributed.execution_options import (
 )
 from .distributed.scope_state import _resolve_process_group
 from .execution_plan import ExecutionPlan
-from .planner import build_noisy_execution_plan, select_execution_mode
+from .planner import (
+    build_noisy_execution_plan,
+    carries_noise_channels,
+    select_execution_mode,
+)
 from .planner import plan_advanced as build_plan
 
 if TYPE_CHECKING:
@@ -179,6 +183,7 @@ def run_distributed(
     )
     if "world_size" in device_options and "world_sz" not in device_options:
         device_options["world_sz"] = device_options.pop("world_size")
+    explicit_policy = device_options.get("distributed_backend_policy") is not None
     backend_policy = _resolve_policy_from_options(device_options)
     if device is None:
         device = device_options.pop("device", None)
@@ -190,17 +195,24 @@ def run_distributed(
     )
     device_options["world_sz"] = world_size
     batch_size = int(device_options.get("bsz", 1))
-    local_world_size = _distributed_local_world_size(
-        world_size=world_size,
-        backend_policy=backend_policy,
-    )
-    execution_plan = provided_execution_plan or build_plan(
-        execution_ir,
-        bsz=batch_size,
-        world_size=world_size,
-        complex_bytes=execution_precision.itemsize,
-        optimize=False,
-    )
+    # The production executor builds its own shard plan. Only construct
+    # the separate backend-selection report on request. Keep the general
+    # planner's validation for channels, batches and development backends.
+    execution_plan = provided_execution_plan
+    if execution_plan is None and (
+        return_plan
+        or backend_policy.profile != "production"
+        or backend_policy.torch_backend != "torch_distributed"
+        or batch_size != 1
+        or carries_noise_channels(execution_ir)
+    ):
+        execution_plan = build_plan(
+            execution_ir,
+            bsz=batch_size,
+            world_size=world_size,
+            complex_bytes=execution_precision.itemsize,
+            optimize=False,
+        )
     if (
         backend_policy.profile == "development"
         and backend_policy.torch_backend == "local_tensor"
@@ -236,7 +248,12 @@ def run_distributed(
             execution_ir,
             device=device,
             dtype=execution_precision,
-            local_world_size=local_world_size,
+            local_world_size=_distributed_local_world_size(
+                world_size=world_size,
+                backend_policy=backend_policy,
+                explicit_policy=explicit_policy,
+                process_group=executor_options.get("process_group"),
+            ),
             **executor_options,
         )
     else:

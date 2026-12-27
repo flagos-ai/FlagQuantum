@@ -103,6 +103,26 @@ def _collective_world_size(process_group: Any | None = None) -> int:
     return int(dist.get_world_size(group=group))
 
 
+def _collective_local_world_size(world_size: int, process_group: Any | None) -> int:
+    """Recognize full-world groups without guessing a subgroup's host layout."""
+    import torch.distributed as dist
+
+    from .placement import resolve_local_world_size
+
+    group = _resolve_process_group(process_group)
+    scope = active_distributed_context()
+    if (
+        scope is not None
+        and scope.initialized_by_flagquantum
+        and group is scope.process_group
+    ):
+        # An owned scope creates a new group containing all ranks in order.
+        return max(1, min(world_size, scope.local_world_size))
+    return resolve_local_world_size(
+        world_size, subgroup=group is not None and group is not dist.group.WORLD
+    )
+
+
 def _group_global_rank(process_group: Any | None, rank: int) -> int:
     """Translate a group-local rank to the global rank expected by collectives."""
 

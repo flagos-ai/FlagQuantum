@@ -604,6 +604,131 @@ inline void rotation_pair_gradients(
        adjoint_one.imag() * ket_one.real()));
 }
 
+// Each pair belongs to one worker even when a parallel range cuts a run.
+// Both inputs are loaded before either result is stored.
+torch::stable::Tensor apply_qubit_matrix_cpu(
+    torch::stable::Tensor state,
+    const torch::stable::Tensor& matrix,
+    int64_t stride) {
+  STD_TORCH_CHECK(
+      state.device().is_cpu() && matrix.device().is_cpu() &&
+          state.is_contiguous() && matrix.is_contiguous(),
+      "expected contiguous CPU tensors");
+  STD_TORCH_CHECK(
+      state.dim() == 2 && matrix.dim() == 2 && matrix.size(0) == 2 &&
+          matrix.size(1) == 2 && state.scalar_type() == matrix.scalar_type(),
+      "expected a state batch and a shared 2 by 2 matrix of the same dtype");
+  STD_TORCH_CHECK(
+      stride > 0 && (stride & (stride - 1)) == 0 &&
+          stride <= state.size(1) / 2 && state.size(1) % (2 * stride) == 0,
+      "invalid amplitude pair stride");
+  FQ_DISPATCH_COMPLEX_TYPES(state.scalar_type(), "apply_qubit_matrix_cpu", [&] {
+    scalar_t* data = state.mutable_data_ptr<scalar_t>();
+    const scalar_t* m = matrix.const_data_ptr<scalar_t>();
+    const scalar_t a = m[0], b = m[1], c = m[2], d = m[3];
+    const bool symmetric = a == d && b == c && a.imag() == 0 && b.real() == 0;
+    torch::stable::parallel_for(
+        int64_t{0}, state.numel() / 2, int64_t{8192},
+        [&](int64_t begin, int64_t end) {
+          while (begin < end) {
+            const int64_t offset = begin & (stride - 1);
+            const int64_t count = std::min(end - begin, stride - offset);
+            scalar_t* zero = data + (2 * begin - offset);
+            scalar_t* one = zero + stride;
+            if (symmetric) {
+              const auto r = a.real(), t = b.imag();
+              for (int64_t j = 0; j < count; ++j) {
+                const scalar_t x = zero[j], y = one[j];
+                zero[j] = scalar_t(r * x.real() - t * y.imag(),
+                                   r * x.imag() + t * y.real());
+                one[j] = scalar_t(r * y.real() - t * x.imag(),
+                                  r * y.imag() + t * x.real());
+              }
+            } else {
+              for (int64_t j = 0; j < count; ++j) {
+                const scalar_t x = zero[j], y = one[j];
+                zero[j] = a * x + b * y;
+                one[j] = c * x + d * y;
+              }
+            }
+            begin += count;
+          }
+        });
+  });
+  return state;
+}
+
+// A CX exchanges the last two inputs in control-major order. Read each
+// quartet once and apply the following matrix across the selected axis.
+torch::stable::Tensor apply_cx_then_matrix_cpu(
+    torch::stable::Tensor state,
+    const torch::stable::Tensor& matrix,
+    int64_t control,
+    int64_t target,
+    bool on_control) {
+  STD_TORCH_CHECK(
+      state.device().is_cpu() && matrix.device().is_cpu() &&
+          state.is_contiguous() && matrix.is_contiguous(),
+      "expected contiguous CPU tensors");
+  STD_TORCH_CHECK(
+      state.dim() == 2 && matrix.dim() == 2 && matrix.size(0) == 2 &&
+          matrix.size(1) == 2 && state.scalar_type() == matrix.scalar_type(),
+      "expected a state batch and a shared 2 by 2 matrix of the same dtype");
+  const int64_t low = std::min(control, target);
+  const int64_t high = std::max(control, target);
+  STD_TORCH_CHECK(
+      low > 0 && low != high && (low & (low - 1)) == 0 &&
+          (high & (high - 1)) == 0 && high <= state.size(1) / 2 &&
+          state.size(1) % (2 * high) == 0,
+      "invalid CX amplitude strides");
+  FQ_DISPATCH_COMPLEX_TYPES(state.scalar_type(), "apply_cx_then_matrix_cpu", [&] {
+    scalar_t* data = state.mutable_data_ptr<scalar_t>();
+    const scalar_t* m = matrix.const_data_ptr<scalar_t>();
+    const scalar_t a = m[0], b = m[1], c = m[2], d = m[3];
+    const bool symmetric = a == d && b == c && a.imag() == 0 && b.real() == 0;
+    const int64_t row = on_control ? control : target;
+    const int64_t column = on_control ? target : control;
+    torch::stable::parallel_for(
+        int64_t{0}, state.numel() / 4, int64_t{4096},
+        [&](int64_t begin, int64_t end) {
+          while (begin < end) {
+            // Insert the two zero bits into the compact quartet index.
+            const int64_t offset = begin & (low - 1);
+            const int64_t split = 2 * begin - offset;
+            const int64_t base = 2 * split - (split & (high - 1));
+            const int64_t count = std::min(end - begin, low - offset);
+            scalar_t* x0 = data + base;
+            scalar_t* x1 = x0 + column;
+            scalar_t* y0 = x0 + row;
+            scalar_t* y1 = y0 + column;
+            for (int64_t j = 0; j < count; ++j) {
+              const scalar_t u = x0[j], v = on_control ? y1[j] : y0[j];
+              const scalar_t w = on_control ? x1[j] : y1[j];
+              const scalar_t z = on_control ? y0[j] : x1[j];
+              if (symmetric) {
+                const auto r = a.real(), t = b.imag();
+                auto mix = [=](scalar_t x, scalar_t y) {
+                  return scalar_t(r * x.real() - t * y.imag(),
+                                  r * x.imag() + t * y.real());
+                };
+                x0[j] = mix(u, v);
+                y0[j] = mix(v, u);
+                x1[j] = mix(w, z);
+                y1[j] = mix(z, w);
+              } else {
+                x0[j] = a * u + b * v;
+                y0[j] = c * u + d * v;
+                x1[j] = a * w + b * z;
+                y1[j] = c * w + d * z;
+              }
+            }
+            begin += count;
+          }
+        });
+  });
+  return state;
+}
+
 torch::stable::Tensor fused_rotation_block_forward_cpu(
     torch::stable::Tensor state,
     const torch::stable::Tensor& matrices,
@@ -2335,6 +2460,11 @@ STABLE_TORCH_LIBRARY(flagquantum_native, library) {
   library.def(
       "fused_observable_adjoint_seed(Tensor ket, Tensor weights) -> Tensor");
   library.def(
+      "apply_cx_then_matrix_(Tensor(a!) state, Tensor matrix, int control, "
+      "int target, bool on_control) -> Tensor(a!)");
+  library.def(
+      "apply_qubit_matrix_(Tensor(a!) state, Tensor matrix, int stride) -> Tensor(a!)");
+  library.def(
       "fused_rotation_block_forward_(Tensor(a!) state, Tensor matrices, "
       "Tensor wires, int n_wires, Tensor? rzz_angles=None, "
       "Tensor? rzz_first_wires=None, Tensor? rzz_second_wires=None, "
@@ -2389,6 +2519,8 @@ STABLE_TORCH_LIBRARY_IMPL(flagquantum_native, CPU, library) {
   library.impl(
       "fused_observable_adjoint_seed",
       TORCH_BOX(&fused_observable_adjoint_seed_cpu));
+  library.impl("apply_cx_then_matrix_", TORCH_BOX(&apply_cx_then_matrix_cpu));
+  library.impl("apply_qubit_matrix_", TORCH_BOX(&apply_qubit_matrix_cpu));
   library.impl(
       "fused_rotation_block_forward_",
       TORCH_BOX(&fused_rotation_block_forward_cpu));

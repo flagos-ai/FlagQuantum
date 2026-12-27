@@ -156,3 +156,16 @@ def test_report_accepts_correctness_at_tolerance_boundary(tolerance: float) -> N
     report = MODULE.build_report([baseline, candidate])
 
     assert report["points"][1]["speedup"]["speedup"] == pytest.approx(10.0 / 6.0)
+
+
+def test_report_rejects_mixed_execution_profiles_and_blocked_runs():
+    base = _artifact(1, [1.0, 1.1, 1.2])
+    candidate = _artifact(2, [0.6, 0.7, 0.8])
+    base["execution"] = {"profile": "default"}
+    candidate["execution"] = {"profile": "serial"}
+    with pytest.raises(ValueError, match="execution settings"):
+        MODULE.build_report([base, candidate])
+    candidate["execution"] = base["execution"]
+    candidate["validation_blockers"] = ["rank_workload_mismatch"]
+    with pytest.raises(ValueError, match="validation blockers"):
+        MODULE.build_report([base, candidate])

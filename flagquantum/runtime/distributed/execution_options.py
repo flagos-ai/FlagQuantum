@@ -6,11 +6,13 @@ from typing import Any
 
 import torch
 
+from flagquantum.core._qubit_aliases import warn_qubit_alias
 from flagquantum.errors import ExecutionError, ValidationError
 from flagquantum.runtime._env import env_int
 
 from .backend_policy import DistributedBackendPolicy
 from .scope_state import (
+    _collective_local_world_size,
     _resolve_process_group,
     active_distributed_context,
     active_world_size,
@@ -61,10 +63,17 @@ def _distributed_local_world_size(
     *,
     world_size: int,
     backend_policy: DistributedBackendPolicy,
+    explicit_policy: bool,
+    process_group: Any | None,
 ) -> int:
-    if backend_policy.local_world_size > 1:
-        return max(1, min(int(world_size), int(backend_policy.local_world_size)))
-    return max(1, int(world_size))
+    # An inferred policy defaults to WORLD_SIZE, which spans all hosts.
+    override = backend_policy.source.get("FQ_LOCAL_WORLD_SIZE")
+    if explicit_policy or (override and override.strip()):
+        return max(1, min(world_size, backend_policy.local_world_size))
+    scope = active_distributed_context()
+    if scope is not None and process_group is scope.process_group:
+        return max(1, min(world_size, scope.local_world_size))
+    return _collective_local_world_size(world_size, process_group)
 
 
 def _production_statevector_options(
@@ -112,13 +121,24 @@ def _production_statevector_options(
         "process_group",
         "fuse_cross_shard_gates",
         "pipeline_pair_exchange",
-        "wire_layout",
-        "preferred_local_wires",
-        "persistent_wire_layout",
     }
     resolved = {
         name: device_options[name] for name in option_names if name in device_options
     }
+    # Runtime owns these production SV aliases through the 0.3.x migration.
+    # Remove the legacy branches in 0.4.0 once the migration window closes.
+    for option, legacy in (
+        ("qubit_layout", "wire_layout"),
+        ("preferred_local_qubits", "preferred_local_wires"),
+        ("persistent_qubit_layout", "persistent_wire_layout"),
+    ):
+        if option in device_options and legacy in device_options:
+            raise ExecutionError(f"Specify only one of {option} and {legacy}")
+        if option in device_options:
+            resolved[option] = device_options[option]
+        elif legacy in device_options:
+            warn_qubit_alias(legacy, option, stacklevel=5)
+            resolved[option] = device_options[legacy]
     if process_group is not None:
         resolved["process_group"] = process_group
     return resolved

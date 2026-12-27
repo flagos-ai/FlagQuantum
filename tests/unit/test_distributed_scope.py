@@ -517,3 +517,33 @@ def test_training_runs_inside_single_rank_scope() -> None:
         )
         assert result.completed_steps == 2
         assert len(result.losses) == 2
+
+
+def test_owned_full_group_uses_bound_placement_only_for_its_own_ranks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.distributed.scope_state import _collective_local_world_size
+
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")
+    group = object()
+    context = TorchDistributedContext(
+        rank=0,
+        world_size=8,
+        local_rank=0,
+        backend="nccl",
+        device=torch.device("cuda", 0),
+        initialized=True,
+        initialized_by_flagquantum=True,
+        local_world_size=4,
+        node_count=2,
+        process_group=group,
+    )
+    token = _bind_active_distributed_context(context)
+    try:
+        assert _collective_local_world_size(8, None) == 4
+        assert _collective_local_world_size(8, group) == 4
+        assert _collective_local_world_size(8, object()) == 8
+    finally:
+        _reset_active_distributed_context(token)
+    assert _collective_local_world_size(8, group) == 8
+    assert _collective_local_world_size(8, None) == 2

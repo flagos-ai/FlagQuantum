@@ -418,3 +418,79 @@ def test_replay_keeps_captured_schedule(monkeypatch, paired: bool) -> None:
     assert layers.paired_stages is stages
     assert layers.cut_replays == 1
     assert launches == [(graph, layers.cut_destination, state)]
+
+
+@pytest.mark.parametrize("world", [2, 4, 8, 16])
+@pytest.mark.parametrize("kind", ["literal", "tensor", "trainable", "explicit", "off"])
+def test_default_executor_scopes_literal_inference(monkeypatch, world, kind):
+    from flagquantum.runtime.executors.statevector.forward_executor import (
+        execute_torch_distributed_statevector,
+    )
+
+    _clear_cut_flags(monkeypatch)
+    _patch_distributed(monkeypatch, world=world)
+    if kind == "off":
+        monkeypatch.setenv("FQ_STATEVECTOR_AUTO_LAYOUT", "0")
+    angle = (
+        torch.tensor(0.3, requires_grad=kind == "trainable")
+        if kind in {"tensor", "trainable"}
+        else 0.3
+    )
+    program = fq.Circuit(24).rx(0, angle).cx(0, 23)
+    observed = []
+
+    def stop(self, *args):
+        observed.append((self.auto_layout, torch.is_grad_enabled()))
+        raise ReachedCacheError
+
+    monkeypatch.setattr(sweep.product, "configure", stop)
+    with torch.enable_grad():
+        with pytest.raises(ReachedCacheError):
+            execute_torch_distributed_statevector(
+                program,
+                device="cuda:0",
+                local_world_size=min(world, 8),
+                persistent_qubit_layout=False if kind == "explicit" else None,
+            )
+        assert torch.is_grad_enabled()
+    assert observed == [(kind == "literal", kind != "literal")]
+
+
+@pytest.mark.parametrize(
+    ("world", "local", "enabled"), [(16, 8, True), (8, 4, True), (8, 2, False)]
+)
+def test_native_default_layout_uses_launcher_topology_and_restores_grad(
+    monkeypatch, world, local, enabled
+):
+    import flagquantum.runtime as fqr
+
+    _clear_cut_flags(monkeypatch)
+    _patch_distributed(monkeypatch, world=world)
+    monkeypatch.setenv("WORLD_SIZE", str(world))
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", str(local))
+    monkeypatch.delenv("FQ_LOCAL_WORLD_SIZE", raising=False)
+    monkeypatch.delenv("FQ_DISTRIBUTED_PROFILE", raising=False)
+    observed = []
+
+    def initialize(self, full_requested):
+        observed.append(
+            (self.auto_layout, self.local_world_size, torch.is_grad_enabled())
+        )
+
+    def execute(self):
+        observed.append(
+            (self.auto_layout, self.local_world_size, torch.is_grad_enabled())
+        )
+        return "shard"
+
+    monkeypatch.setattr(sweep._ShardedForwardSweep, "_initialize_execution", initialize)
+    monkeypatch.setattr(sweep._ShardedForwardSweep, "_execute", execute)
+    with torch.enable_grad():
+        result = fqr.run_native(
+            fq.Circuit(24).ry(0, 0.3).cx(0, 23),
+            mode="distributed_statevector",
+            device="cuda:0",
+        )
+        assert torch.is_grad_enabled()
+    assert result == "shard"
+    assert observed == [(enabled, local, not enabled)] * 2
