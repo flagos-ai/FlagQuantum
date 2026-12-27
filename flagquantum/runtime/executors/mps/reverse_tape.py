@@ -19,6 +19,7 @@ from ....simulation.mps.compiled_layers import (
 from ....simulation.mps.rank_local import (
     apply_one_mps_tensor,
     apply_rank_local_mps_instruction,
+    apply_two_mps_tensors_with_info,
     instruction_matrix_for_mps,
     tensor_nbytes,
 )
@@ -497,7 +498,7 @@ class ReverseTapeBuilder:
         self._record_two_site(instruction_index, instruction, qubits)
 
     def _reserve_one_site_run(self, start: int) -> None:
-        """One-site gates preserve all site shapes, even on repeated wires."""
+        """One-site gates preserve all site shapes, even on repeated qubits."""
         counts: list[int] = []
         for index in range(start, len(self.ir.instructions)):
             wires = self.ir.instructions[index].wires
@@ -646,7 +647,6 @@ class ReverseTapeBuilder:
                     or gate.matrix is not None
                     or gate.metadata.get("is_channel")
                     or self.state.owner(int(gate.wires[0])) != self.rank
-                    or (not one and pos not in self.selected_factorizations)
                 ):
                     break
                 run.append(gate)
@@ -815,18 +815,15 @@ class ReverseTapeBuilder:
                     saved_factorization = (pair_leaf, after_left, after_right)
                 else:
                     with torch.enable_grad():
-                        outputs, info = apply_rank_local_mps_instruction(
-                            instruction,
-                            (
-                                before_left.detach().requires_grad_(True),
-                                before_right.detach().requires_grad_(True),
-                            ),
+                        # Replay rebuilds the differentiable gate. Only the
+                        # site inputs need gradients to select the AD split.
+                        after_left, after_right, info = apply_two_mps_tensors_with_info(
+                            before_left.detach().requires_grad_(True),
+                            before_right.detach().requires_grad_(True),
+                            self._forward_matrix(instruction_index, instruction),
                             self.state.config,
-                            bsz=self.bsz,
-                            device=self.resolved_device,
-                            dtype=self.resolved_dtype,
+                            reverse=qubits[0] > qubits[1],
                         )
-                        after_left, after_right = outputs
                 after_left = after_left.detach()
                 after_right = after_right.detach()
             self.state.local_tensors[left_qubit] = after_left
