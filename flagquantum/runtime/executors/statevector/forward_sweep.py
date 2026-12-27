@@ -130,6 +130,11 @@ def _local_phase_program(ir: CircuitIR) -> bool:
     return True
 
 
+def _small_product(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+    """Multiply tiny gate blocks without reserving a CUDA BLAS workspace."""
+    return (left.unsqueeze(-1) * right.unsqueeze(-3)).sum(dim=-2)
+
+
 class _ShardedForwardSweep:
     """Execute a validated IR, keeping only this rank's shard."""
 
@@ -146,6 +151,7 @@ class _ShardedForwardSweep:
     pair_layers: bool
     chain_directions: tuple[bool, ...]
     product_order: tuple[int, ...] | None = None
+    _literal_inference: bool = False
     product_plan: Cut | None
     cut_runs: Runs
     complex_cut: bool
@@ -1005,6 +1011,50 @@ class _ShardedForwardSweep:
             end += 1
         return end
 
+    def _local_pair_block(self, index: int, physical: tuple[int, ...]) -> int:
+        """Compose a local ordered pair and one trailing rotation before a swap."""
+        gates = self.ir.instructions
+        logical = gates[index].wires
+        stop = index + 1
+        limit = min(len(gates), index + 32)
+        while (
+            stop < limit
+            and not self.swaps_before.get(stop)
+            and gates[stop].wires == logical
+        ):
+            stop += 1
+        tail = (
+            stop < limit
+            and not self.swaps_before.get(stop)
+            and len(gates[stop].wires) == 1
+            and gates[stop].wires[0] in logical
+            and self.matrices[stop].shape == (2, 2)
+        )
+        if not tail and stop == index + 1:
+            return 0
+        matrices = self.matrices[index:stop]
+        if any(m.shape != (4, 4) for m in matrices):
+            return 0
+        block = matrices[0]
+        for gate in matrices[1:]:
+            block = _small_product(gate, block)
+        if tail:
+            # Rows are output bits in logical operand order. The first operand
+            # selects a row half, the second selects a row within each half.
+            rows = (
+                block.reshape(2, 8)
+                if gates[stop].wires[0] == logical[0]
+                else block.reshape(2, 2, 4)
+            )
+            block = _small_product(self.matrices[stop], rows).reshape(4, 4)
+            stop += 1
+        if not try_fp64(self, physical, block, stop - index):
+            return 0
+        self.local_diagonal_count += sum(
+            _is_diagonal_instruction(g) for g in gates[index:stop]
+        )
+        return stop - index
+
     def _local(
         self,
         index: int,
@@ -1020,31 +1070,17 @@ class _ShardedForwardSweep:
                 self.shard_state.amplitudes if self.local_output_in_place else None
             )
             if (
-                self.product_order is not None
+                self.dtype == torch.complex128
                 and len(instruction.wires) == 2
+                and (
+                    self.product_order is not None
+                    or (self._literal_inference and self.auto_layout)
+                )
                 and self._fp64_routes
+                and not _runtime_index_validation_enabled()
             ):
-                # No swaps interrupt a static layout. Compose only identical
-                # ordered operands before scanning the entire local shard.
-                stop = index + 1
-                gates = self.ir.instructions
-                while (
-                    stop < min(len(gates), index + 32)
-                    and gates[stop].wires == instruction.wires
-                ):
-                    stop += 1
-                if stop > index + 1 and try_fp64(
-                    self,
-                    instruction.wires,
-                    _statevector_operations._compose_gate_matrices(
-                        self.matrices[index:stop]
-                    ),
-                    stop - index,
-                ):
-                    self.local_diagonal_count += sum(
-                        _is_diagonal_instruction(g) for g in gates[index:stop]
-                    )
-                    return stop - index
+                if count := self._local_pair_block(index, instruction.wires):
+                    return count
             if try_fp64(self, instruction.wires, matrix):
                 return 1
             cx_decision = self._local_cx if instruction.name == "cx" else None

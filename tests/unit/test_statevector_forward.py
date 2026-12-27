@@ -2690,3 +2690,92 @@ def test_local_cx_tail_guards(monkeypatch, boundary):
         lambda *a, **kw: pytest.fail("unexpected fusion"),
     )
     assert not executor._try_local_cx_tail(0, (0, 1), executor.shard_state.amplitudes)
+
+
+@pytest.mark.parametrize("operand", [0, 1, 2])
+@pytest.mark.parametrize("boundary", ["none", "pair", "tail", "validation", "fallback"])
+def test_fp64_local_pair_tracks_swaps_and_operand_order(monkeypatch, operand, boundary):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    circuit = fq.Circuit(5, dtype=torch.complex128)
+    circuit.gate("cry", (0, 1), theta=0.43).cz(0, 1).rx(operand, 0.72)
+    executor = _ShardedForwardSweep(
+        circuit,
+        device="cpu",
+        local_world_size=2,
+        dtype=torch.complex128,
+        infer_literals=True,
+    )
+    executor.auto_layout = executor._literal_inference = True
+    executor._fp64_routes = {2: object()}
+    executor.persistent_mapping = [3, 0, 2, 1, 4]
+    if boundary in {"pair", "tail"}:
+        executor.swaps_before[1 if boundary == "pair" else 2] = [object()]
+    if boundary == "validation":
+        monkeypatch.setenv("FQ_STATEVECTOR_VALIDATE_INDICES", "1")
+    launches = []
+
+    def launch(owner, wires, matrix, count=1):
+        assert wires == (3, 0)
+        launches.append((matrix, count))
+        return boundary != "fallback" or count == 1
+
+    monkeypatch.setattr(sweep, "try_fp64", launch)
+    first = executor.ir.instructions[0]
+    consumed = executor._local(
+        0, replace(first, wires=(3, 0)), executor.matrices[0], False
+    )
+    gate, phase, rotation = executor.matrices
+    expected = phase @ gate
+    if operand != 2 and boundary != "tail":
+        identity = torch.eye(2, dtype=rotation.dtype)
+        expected = (
+            torch.kron(rotation, identity)
+            if operand == 0
+            else torch.kron(identity, rotation)
+        ) @ expected
+    if boundary in {"pair", "validation"}:
+        assert len(launches) == 1
+    else:
+        torch.testing.assert_close(launches[0][0], expected)
+        assert launches[0][1] == (2 if operand == 2 or boundary == "tail" else 3)
+    if boundary in {"pair", "validation", "fallback"}:
+        assert consumed == 1 and executor.local_diagonal_count == 0
+        torch.testing.assert_close(launches[-1][0], gate)
+    else:
+        assert consumed == launches[0][1] and executor.local_diagonal_count == 1
+
+
+@pytest.mark.parametrize("length", [31, 32, 33])
+def test_fp64_local_pair_bounds_composition(monkeypatch, length):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 2)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    circuit = fq.Circuit(5, dtype=torch.complex128)
+    for i in range(length):
+        circuit.rxx(1, 0, i * 0.14)
+    circuit.rz(1, 0.1)
+    executor = _ShardedForwardSweep(
+        circuit,
+        device="cpu",
+        dtype=torch.complex128,
+        local_world_size=2,
+        infer_literals=True,
+    )
+    expected = torch.eye(4, dtype=torch.complex128)
+    for matrix in executor.matrices[:32]:
+        if matrix.shape == (2, 2):
+            matrix = torch.kron(matrix, torch.eye(2, dtype=matrix.dtype))
+        expected = matrix @ expected
+
+    def launch(owner, wires, matrix, count):
+        assert count == 32 and wires == (1, 0)
+        torch.testing.assert_close(matrix, expected, atol=1e-13, rtol=1e-13)
+        return True
+
+    monkeypatch.setattr(sweep, "try_fp64", launch)
+    assert executor._local_pair_block(0, (1, 0)) == 32
+    assert executor.local_diagonal_count == int(length == 31)

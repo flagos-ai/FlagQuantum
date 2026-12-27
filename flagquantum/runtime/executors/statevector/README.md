@@ -295,6 +295,14 @@ support product initialization or too few wires qualify, the usual
 planner remains in use. Check peer bytes before interpreting a run
 as a measurement of network performance.
 
+For literal complex128 circuits the automatic planner can also reduce
+memory traffic inside a shard. The local FP64 route combines consecutive
+gates on the same ordered pair and at most one following single-qubit
+gate on either operand, up to 32 gates total. The group stops before a
+planned layout swap. This leaves the peer transfers unchanged and uses
+the current physical mapping for the fused launch. Small matrix products
+use a direct reduction to avoid reserving a BLAS workspace.
+
 For example, inside each initialized torchrun worker with the local CUDA
 device already selected, the following uses the default placement policy.
 
