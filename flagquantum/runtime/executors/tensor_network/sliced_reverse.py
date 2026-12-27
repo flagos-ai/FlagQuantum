@@ -559,11 +559,11 @@ def execute_sliced_tn_explicit_reverse(
     # Gate tensors share the same parameter graph across local slices.
     # Retain only small leaf seeds until one joint VJP. Each CUDA replay
     # returns a fresh packed result, so include all its leaves in the bound.
-    joint_pullback = (
+    packed_candidate = (
         _task_assignments is not None
         and slicing.contraction_path_source == "native_training"
         and batch_size == 1
-        and 1 < len(assignment_batches) <= 4
+        and 1 <= len(assignment_batches) <= 4
         and not deferred_parameter_pullback
         and checkpoint_budget_bytes is None
         and output_cotangent is None
@@ -572,7 +572,14 @@ def execute_sliced_tn_explicit_reverse(
         * sum(node.tensor.numel() for node in template_subnodes)
         <= 262144
     )
-    if joint_pullback and not compiled_reverse and template_subnodes[0].tensor.is_cuda:
+    # One slice can use packed CUDA replay too. Keep the original
+    # per-slice fallback if graph capture is unavailable.
+    joint_pullback = packed_candidate and len(assignment_batches) > 1
+    if (
+        packed_candidate
+        and not compiled_reverse
+        and template_subnodes[0].tensor.is_cuda
+    ):
         packed_replay = _replay_local_slices(
             dag,
             reverse,

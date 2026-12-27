@@ -150,7 +150,7 @@ def test_replay_replaces_real_capture_on_complex_inputs() -> None:
 
 
 @pytest.mark.parametrize("gate", ["rx", "ry"])
-@pytest.mark.parametrize("count", [2, 4])
+@pytest.mark.parametrize("count", [1, 2, 3, 4])
 @pytest.mark.parametrize("share", [False, True])
 def test_shared_slice_blocks_match_independent_pullbacks(
     gate: str, count: int, share: bool
@@ -210,14 +210,11 @@ def test_shared_slice_blocks_match_independent_pullbacks(
         slice_axis=True,
         shared_inputs=snapshot.shared_inputs,
     )
-    assert (
-        any(
-            value.stride(0) == 0
-            for key, value in tape.items()
-            if key not in snapshot.shared_inputs
-        )
-        == share
-    )
+    assert any(
+        value.stride(0) == 0
+        for key, value in tape.items()
+        if key not in snapshot.shared_inputs
+    ) == (share and count > 1)
     assert payload.is_complex() == (gate == "rx")
     results = [snapshot.execute(dag, reverse, row) for row in payload.unbind()]
     grouped = [

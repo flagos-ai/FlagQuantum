@@ -56,10 +56,11 @@ def measure_default_training(
     layers: int = 5,
     sliced_labels: tuple[int, ...] | None = None,
     rx_readout: bool = False,
+    slice_count: int = 2,
 ) -> dict[str, Any]:
     """Keep the per-context schedule and replay buffers local to one case."""
     return copy_context().run(
-        _measure_case, device, qubits, layers, sliced_labels, rx_readout
+        _measure_case, device, qubits, layers, sliced_labels, rx_readout, slice_count
     )
 
 
@@ -69,22 +70,31 @@ def _measure_case(
     layers: int,
     sliced_labels: tuple[int, ...] | None,
     rx_readout: bool,
+    slice_count: int,
 ) -> dict[str, Any]:
     """Time synchronized one-step calls, including default planning and SGD."""
 
+    # For a binary ring, the default planner increases the cut count
+    # until every rank owns work. Keep that same workload on rank zero.
+    minimum = (dist.get_world_size() - 1).bit_length()
+
     def trajectory(group: Any) -> dict[str, Any]:
-        return _trajectory(device, group, qubits, layers, sliced_labels, rx_readout)
+        count = slice_count if group is None else max(slice_count, minimum)
+        return _trajectory(
+            device, group, qubits, layers, sliced_labels, rx_readout, count
+        )
 
     return _measure_pair(trajectory)
 
 
 def _measure_pair(trajectory: Callable[[Any], dict[str, Any]]) -> dict[str, Any]:
-    """Measure the same four tasks on two ranks and then on rank zero."""
-    if dist.get_world_size() != 2:
-        raise ValueError("the default training check requires two ranks")
+    """Measure the same slices on the worker group and then on rank zero."""
+    world = dist.get_world_size()
+    if world < 2:
+        raise ValueError("the default training check requires at least two ranks")
     paired = trajectory(None)
-    # Keep the two-rank measurement first so its cold sample includes setup.
-    # Rank 1 waits outside the singleton run and performs no contractions.
+    # Keep the distributed measurement first so its cold sample includes setup.
+    # Other ranks wait outside the singleton run.
     group = dist.new_group(ranks=[0])
     if dist.get_rank() == 0:
         try:
@@ -97,8 +107,11 @@ def _measure_pair(trajectory: Callable[[Any], dict[str, Any]]) -> dict[str, Any]
             raise RuntimeError("single and paired training partitions differ")
         paired["single_rank"] = single
         speedup = single["median_step_ms"] / paired["median_step_ms"]
-        paired["two_rank_speedup"] = speedup
-        paired["two_rank_efficiency"] = speedup / 2
+        paired["rank_speedup"] = speedup
+        paired["rank_efficiency"] = speedup / world
+        if world == 2:
+            paired["two_rank_speedup"] = speedup
+            paired["two_rank_efficiency"] = speedup / world
     dist.barrier()
     return paired
 
@@ -110,6 +123,7 @@ def _trajectory(
     layers: int,
     sliced_labels: tuple[int, ...] | None,
     rx_readout: bool,
+    slice_count: int,
 ) -> dict[str, Any]:
     circuit, parameters = _training_case(qubits, layers, device, rx_readout)
     local_ms = []
@@ -141,6 +155,7 @@ def _trajectory(
             observable={0: "z"},
             process_group=group,
             sliced_labels=sliced_labels,
+            slice_count=slice_count,
         )
         if device.type == "cuda":
             torch.cuda.synchronize(device)
@@ -183,6 +198,7 @@ def _trajectory(
         dtype="complex128",
         qubits=qubits,
         layers=layers,
+        requested_slice_count=slice_count,
         cut_selection="automatic" if sliced_labels is None else "explicit",
         parameters=len(parameters),
         world_size=result.world_size,

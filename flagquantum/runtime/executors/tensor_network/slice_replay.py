@@ -371,6 +371,8 @@ def _pack_local_slices(
             selected = _slice_nodes((node,), selection)[0]
             row.append(selected.tensor.reshape(-1))
     flush()
+    if len(rows) == 1:
+        return torch.cat(rows[0]).unsqueeze(0)
     return torch.stack([torch.cat(row) for row in rows])
 
 
@@ -382,25 +384,38 @@ def _packed_pullback(
 ) -> tuple[torch.Tensor, tuple[torch.Tensor | None, ...], int]:
     """Consume one flat cotangent per replay without splitting every leaf."""
     width = snapshot.output_shape.numel()
-    total = compensation = None
-    for result in results:
-        value = result[:width].view(snapshot.output_shape).to(packed.dtype)
-        total, compensation = kahan_add(total, compensation, value)
-    assert total is not None
-    seeds = torch.stack([result[width:] for result in results]).to(packed.dtype)
-    nonfinite = 0
-    if not bool(torch.isfinite(seeds).all()):
-        nonfinite = sum(
-            int(not bool(torch.isfinite(g).all()))
-            for row in seeds.unbind()
-            for g in snapshot.inputs(row).values()
-        )
+    total = results[0][:width].view(snapshot.output_shape).to(packed.dtype)
+    if len(results) == 1:
+        seeds = results[0][width:].unsqueeze(0).to(packed.dtype)
+    else:
+        # The second Kahan add starts with zero compensation. Its
+        # correction is only needed when a third value follows.
+        if len(results) == 2:
+            total = total + results[1][:width].view(snapshot.output_shape).to(
+                packed.dtype
+            )
+        else:
+            compensation = torch.zeros_like(total)
+            for result in results[1:]:
+                value = result[:width].view(snapshot.output_shape).to(packed.dtype)
+                total, compensation = kahan_add(total, compensation, value)
+        seeds = torch.stack([result[width:] for result in results]).to(packed.dtype)
+    # Enqueue the gate VJP before reading the device flag. This keeps
+    # replay and backward on the same stream without a host wait between.
+    finite = torch.isfinite(seeds).all()
     gradients = torch.autograd.grad(
         torch.vdot(seeds.flatten(), packed.flatten()).real,
         parameters,
         allow_unused=True,
         retain_graph=True,
     )
+    nonfinite = 0
+    if not bool(finite):
+        nonfinite = sum(
+            int(not bool(torch.isfinite(g).all()))
+            for row in seeds.unbind()
+            for g in snapshot.inputs(row).values()
+        )
     return total, gradients, nonfinite
 
 

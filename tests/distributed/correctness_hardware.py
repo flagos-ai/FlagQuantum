@@ -43,7 +43,7 @@ def main() -> None:
             ),
             "cleanup_verified": False,
         }
-        if world == 2:
+        if world >= 2:
             # torchrun invokes this file directly. Benchmarks live in the checkout.
             import sys
             from pathlib import Path
@@ -53,34 +53,47 @@ def main() -> None:
                 from benchmarks.runners.tn.default_distributed_training import (
                     measure_default_training,
                 )
-                from benchmarks.runners.tn.distributed_autograd import (
-                    measure_distributed_autograd,
-                )
-                from benchmarks.runners.tn.distributed_graph_training import (
-                    measure_distributed_training,
-                )
-                from benchmarks.runners.tn.slice_comparison import measure_slices
+
+                if world == 2:
+                    from benchmarks.runners.tn.distributed_autograd import (
+                        measure_distributed_autograd,
+                    )
+                    from benchmarks.runners.tn.distributed_graph_training import (
+                        measure_distributed_training,
+                    )
+                    from benchmarks.runners.tn.slice_comparison import measure_slices
             finally:
                 sys.path.pop(0)
-            payload["tn_training"] = measure_distributed_training(reduced.device)
-            payload["tn_slices"] = measure_slices(reduced.device, distributed=True)
-            payload["tn_default_training"] = measure_default_training(reduced.device)
-            payload["tn_ring_14"] = measure_default_training(
-                reduced.device, qubits=14, layers=6
-            )
-            # The original default chose the first two internal bonds.
-            payload["tn_ring_14_pinned"] = measure_default_training(
-                reduced.device, qubits=14, layers=6, sliced_labels=(15, 16)
-            )
-            payload["tn_ring_16"] = measure_default_training(
-                reduced.device, qubits=16, layers=6
-            )
-            payload["tn_ring_14_rx"] = measure_default_training(
-                reduced.device, qubits=14, layers=6, rx_readout=True
-            )
-            for case in ("tn_ring_14", "tn_ring_16", "tn_ring_14_rx"):
-                payload[case + "_autograd"] = measure_distributed_autograd(
-                    reduced.device, payload[case]
+            if world > 2:
+                payload["tn_ring_14"] = measure_default_training(
+                    reduced.device, qubits=14, layers=6
+                )
+            else:
+                payload["tn_training"] = measure_distributed_training(reduced.device)
+                payload["tn_slices"] = measure_slices(reduced.device, distributed=True)
+                payload["tn_default_training"] = measure_default_training(
+                    reduced.device
+                )
+                payload["tn_ring_14"] = measure_default_training(
+                    reduced.device, qubits=14, layers=6
+                )
+                # The original default chose the first two internal bonds.
+                payload["tn_ring_14_pinned"] = measure_default_training(
+                    reduced.device, qubits=14, layers=6, sliced_labels=(15, 16)
+                )
+                payload["tn_ring_16"] = measure_default_training(
+                    reduced.device, qubits=16, layers=6
+                )
+                payload["tn_ring_14_rx"] = measure_default_training(
+                    reduced.device, qubits=14, layers=6, rx_readout=True
+                )
+                for case in ("tn_ring_14", "tn_ring_16", "tn_ring_14_rx"):
+                    payload[case + "_autograd"] = measure_distributed_autograd(
+                        reduced.device, payload[case]
+                    )
+                # Exercise one local slice per rank on two-device runners.
+                payload["tn_single_slice"] = measure_default_training(
+                    reduced.device, qubits=14, layers=6, slice_count=1
                 )
     finally:
         if world > 1 and dist.is_initialized():

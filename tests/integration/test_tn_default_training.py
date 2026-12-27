@@ -28,6 +28,12 @@ def _worker(rank: int, url: str) -> None:
         assert row["reverse_collective_counts"] == [1] * 7
         assert row["local_cuda_peak_bytes"] == []
         assert row["local_cuda_allocated_before_bytes"] == []
+        one = measure_default_training(torch.device("cpu"), slice_count=1)
+        assert one["tasks_by_rank"] == {0: 1, 1: 1}
+        assert len(one["slice_labels"]) == 1
+        if rank == 0:
+            assert one["rank_efficiency"] == one["two_rank_efficiency"]
+            assert one["single_rank"]["tasks_by_rank"] == {0: 2}
         mixed = measure_default_training(torch.device("cpu"), rx_readout=True)
         assert mixed["rx_readout"] and not row["rx_readout"]
         assert mixed["local_real_batches"] == [0] * 7
@@ -122,3 +128,44 @@ def test_public_training_defaults(
         spawn
     )
     launch(_worker, ((tmp_path / "group").as_uri(),), 2, True)
+
+
+def _four_workers(rank: int, url: str) -> None:
+    dist.init_process_group(
+        "gloo", init_method=url, rank=rank, world_size=4, timeout=timedelta(seconds=90)
+    )
+    try:
+        row = measure_default_training(torch.device("cpu"), slice_count=1)
+        assert row["rank"] == rank
+        assert row["tasks_by_rank"] == dict.fromkeys(range(4), 1)
+        assert row["requested_slice_count"] == 1
+        assert len(row["slice_labels"]) == 2
+        assert row["reverse_collective_counts"] == [1] * 7
+        assert "two_rank_speedup" not in row
+        assert max(row["max_abs_error"].values()) < 1e-9
+        if rank == 0:
+            single = row["single_rank"]
+            assert single["requested_slice_count"] == 2
+            assert single["slice_labels"] == row["slice_labels"]
+            assert single["tasks_by_rank"] == {0: 4}
+            assert (
+                row["rank_speedup"] == single["median_step_ms"] / row["median_step_ms"]
+            )
+            assert row["rank_efficiency"] == row["rank_speedup"] / 4
+        else:
+            assert "single_rank" not in row
+    finally:
+        dist.destroy_process_group()
+
+
+@pytest.mark.skipif(
+    not dist.is_available() or not dist.is_gloo_available(), reason="Gloo required"
+)
+def test_singleton_matches_expanded_partition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "4")
+    launch: Callable[[Callable[[int, str], None], tuple[str], int, bool], object] = (
+        spawn
+    )
+    launch(_four_workers, ((tmp_path / "group").as_uri(),), 4, True)
