@@ -47,10 +47,29 @@ def _p2p_group_kwargs(group: object | None) -> dict[str, object]:
     return {} if group is None else {"process_group": group}
 
 
+def _probe_short_nccl_transfer(
+    request: dist.Work, timeout: datetime.timedelta, process_group: object | None
+) -> None:
+    # PyTorch 2.13 WorkNCCL::wait(timeout) sleeps 1 ms between checks.
+    # Probe briefly for small messages, then always enter the original timed
+    # wait for stream ordering, timeout accounting from launch and errors.
+    if timeout.total_seconds() < 0.01 or not dist.is_initialized():
+        return
+    group = _resolve_process_group(process_group)
+    if dist.get_backend(group) != "nccl":
+        return
+    deadline = time.monotonic() + 0.002
+    while time.monotonic() < deadline:
+        if request.is_completed():
+            return
+        time.sleep(0.00005)
+
+
 def _wait_batched_p2p(
     operations: list[dist.P2POp],
     *,
     diagnostic: str,
+    cuda: bool = False,
     process_group: object | None = None,
 ) -> None:
     timeout = _p2p_timeout()
@@ -58,6 +77,8 @@ def _wait_batched_p2p(
     _MPS_P2P_STATS["physical_message_count"] += len(operations)
     for request in dist.batch_isend_irecv(operations):
         try:
+            if cuda:
+                _probe_short_nccl_transfer(request, timeout, process_group)
             completed = request.wait(timeout=timeout)
         except Exception as exc:
             raise RuntimeError(
@@ -153,6 +174,7 @@ def _run_batched_p2p(
             operations,
             diagnostic=diagnostic,
             process_group=process_group,
+            cuda=True,
         )
     current.wait_stream(stream)
 
@@ -196,6 +218,7 @@ def _run_batched_p2p_with_overlap(
         try:
             for request in requests:
                 try:
+                    _probe_short_nccl_transfer(request, timeout, process_group)
                     completed = request.wait(timeout=timeout)
                 except Exception as exc:
                     raise RuntimeError(
