@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 import torch
@@ -13,10 +14,12 @@ from flagquantum.runtime.distributed.scope_state import _group_global_rank
 
 from ....simulation.matrices import gate_entry
 from ....simulation.mps.observables import (
+    ZFieldTransfer,
     join_heisenberg_environments,
     mps_heisenberg_local_scan,
     mps_local_observable_adjoint,
     mps_z_field_local_scan,
+    mps_z_field_pullback,
     transfer_mps_operator_environment,
     transfer_mps_operator_right_environment,
 )
@@ -213,6 +216,12 @@ def mps_expectation_and_adjoints(
     return value, adjoints
 
 
+def _use_direct_field_pullback(device: torch.device) -> bool:
+    # The direct scan reduces CUDA launches. CPU training with several
+    # ranks can be slower overall even when the isolated scan is faster.
+    return device.type == "cuda"
+
+
 def mps_heisenberg_energy_and_adjoints(
     state: RankOwnedMPSState,
     coefficients: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
@@ -250,17 +259,21 @@ def mps_heisenberg_energy_and_adjoints(
             )
             inputs = tuple(item.requires_grad_(True) for item in inputs)
         outputs: tuple[torch.Tensor, ...]
+        direct = fields_only and _use_direct_field_pullback(reference.device)
+        transfers: list[ZFieldTransfer] = []
         if fields_only:
-            outputs = mps_z_field_local_scan(
-                inputs,
-                (
-                    tuple(t.transpose(1, 3) for t in reversed(variables))
-                    if mirrored
-                    else variables
-                ),
-                wires[::-1] if mirrored else wires,
-                coefficients[0],
-            )
+            with torch.no_grad() if direct else nullcontext():
+                outputs = mps_z_field_local_scan(
+                    inputs,
+                    (
+                        tuple(t.transpose(1, 3) for t in reversed(variables))
+                        if mirrored
+                        else variables
+                    ),
+                    wires[::-1] if mirrored else wires,
+                    coefficients[0],
+                    transfers=transfers if direct else None,
+                )
         elif mirrored:
             # Reflect the bond axes only. The physical basis, including Y,
             # is unchanged. Keep the original variables as the VJP targets.
@@ -301,11 +314,7 @@ def mps_heisenberg_energy_and_adjoints(
             )
 
     with record_function("flagquantum::mps::heisenberg_mpo_reverse"):
-        if world == 1:
-            derivatives = mps_vjp(
-                (objective,), inputs, variables, (torch.ones_like(objective),)
-            )
-        else:
+        if world > 1:
             if rank == center:
                 send_static_reverse_tensor(
                     other_seed.detach(),
@@ -320,6 +329,22 @@ def mps_heisenberg_energy_and_adjoints(
                     sequence=2_800_000 + min(rank, inner),
                     shape=payload.shape,
                 )
+        derivatives: tuple[torch.Tensor | None, ...]
+        if direct:
+            if world == 1:
+                seed = reference.new_zeros((2, state.bsz, 1, 1))
+                seed[1].fill_(1 / state.bsz)
+            gradients_in_order = mps_z_field_pullback(transfers, seed)
+            derivatives = gradients_in_order
+            if mirrored:
+                derivatives = gradients_in_order[:2] + tuple(
+                    t.transpose(1, 3) for t in reversed(gradients_in_order[2:])
+                )
+        elif world == 1:
+            derivatives = mps_vjp(
+                (objective,), inputs, variables, (torch.ones_like(objective),)
+            )
+        else:
             derivatives = mps_vjp(outputs, inputs, variables, seed.unbind(0))
         if 0 <= outer < world:
             gradients = torch.stack(
