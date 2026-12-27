@@ -209,3 +209,17 @@ def test_real_search_preserves_operand_gradients(strategy: str) -> None:
     )
     for actual_gradient, expected_gradient in zip(actual, expected, strict=True):
         torch.testing.assert_close(actual_gradient, expected_gradient)
+
+
+def test_multistart_named_steps_are_isolated_across_identical_shapes() -> None:
+    nodes = _nodes()
+    renamed = tuple(
+        TensorNetworkNode(v.tensor, v.labels, name=f"next_{i}")
+        for i, v in enumerate(nodes)
+    )
+    original = path_search._contract_nodes_quality_multistart(nodes, (0, 2))
+    second = path_search._contract_nodes_quality_multistart(renamed, (0, 2))
+    assert second != original
+    assert {second[0].left, second[0].right} == {"next_0", "next_1"}
+    assert path_search._contract_nodes_quality_multistart(nodes, (0, 2)) is original
+    assert contraction._dynamic_path_from_pair_steps(renamed, second) == ((0, 1),)

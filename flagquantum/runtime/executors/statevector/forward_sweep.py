@@ -84,6 +84,7 @@ from .sharding.execution.layers import (
 from .sharding.execution.replay import literal_matrices, run_steps
 from .sharding.planning.partition import partition_width, try_partition
 from .sharding.planning.policy import (
+    _local_phase_program,
     apply_order,
     is_controlled_pair,
     literal_control_pair,
@@ -100,34 +101,6 @@ if TYPE_CHECKING:
     from .sharding.communication.hierarchical import HierarchicalExchange
     from .sharding.communication.joint import JointExchange
     from .sharding.execution.auto_cut import Cut, Runs
-
-
-def _local_phase_program(ir: CircuitIR) -> bool:
-    """A full product layer followed only by scalar diagonal gates."""
-    n = ir.n_wires
-    gates = ir.instructions
-    if (
-        not n + 4 <= len(gates) <= 4096
-        or ir.measurements
-        or ir.observables
-        or not _is_diagonal_instruction(gates[-1])
-    ):
-        return False
-    seen: set[int] = set()
-    for i, gate in enumerate(gates):
-        if (
-            gate.matrix is not None
-            or gate.metadata
-            or not all(type(v) in (int, float) for v in gate.params.values())
-        ):
-            return False
-        if i < n:
-            if len(gate.wires) != 1 or gate.wires[0] in seen:
-                return False
-            seen.add(gate.wires[0])
-        elif not 1 <= len(gate.wires) <= 2 or not _is_diagonal_instruction(gate):
-            return False
-    return True
 
 
 def _small_product(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:

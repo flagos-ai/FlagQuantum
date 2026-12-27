@@ -1,0 +1,268 @@
+"""Select internal bonds by the work they remove from a training contraction."""
+
+from collections import Counter
+from dataclasses import replace
+from functools import lru_cache
+from math import prod
+
+import torch
+
+from flagquantum.simulation.tensor_network.contraction import (
+    _pair_steps_from_dynamic_path,
+    _slice_nodes,
+)
+from flagquantum.simulation.tensor_network.models import (
+    DEFAULT_WRITE_WEIGHT,
+    PairContractionStep,
+    TensorNetworkExpectationPlan,
+    TensorNetworkSlicingPlan,
+)
+from flagquantum.simulation.tensor_network.path_search import (
+    _contract_nodes_quality_multistart,
+    _DryRunTensor,
+    _path_score,
+    _SearchNode,
+)
+
+
+def _rotate_binary_path(
+    path: tuple[PairContractionStep, ...],
+    operands: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    cut: frozenset[int],
+) -> tuple[PairContractionStep, ...]:
+    """Regroup adjacent pairs on an already sliced binary network.
+
+    A bit represents an internal dimension of size two. Since every such
+    edge has two endpoints, XOR gives the open edges of a subtree. Singleton
+    axes do not affect the score but must be restored for the reverse DAG.
+    """
+    n = len(operands)
+    if n > 2048 or len(path) != n - 1 or not path:
+        return path
+    leaves = [
+        _SearchNode(
+            tensor=_DryRunTensor(
+                tuple(d for k, d in zip(labels, shape, strict=True) if k not in cut),
+                torch.float32,
+            ),
+            labels=tuple(k for k in labels if k not in cut),
+            name=name,
+        )
+        for name, labels, shape in operands
+    ]
+    bits: dict[int, int] = {}
+    for node in leaves:
+        for label, dim in zip(node.labels, node.tensor.shape, strict=True):
+            if dim == 2 and label not in bits:
+                bits[label] = 1 << len(bits)
+    ids = {node.name: i for i, node in enumerate(leaves)}
+    if len(ids) != n or any(
+        len(set(node.labels)) != len(node.labels) for node in leaves
+    ):
+        return path
+    initial = [sum(bits.get(k, 0) for k in node.labels) for node in leaves]
+    tree = [(-1, -1)] * n
+    for step in path:
+        name = f"({step.left},{step.right})"
+        if name in ids or step.left not in ids or step.right not in ids:
+            return path
+        x, y = ids[step.left], ids[step.right]
+        ids[name] = len(tree)
+        tree.append((x, y))
+        initial.append(initial[x] ^ initial[y])
+
+    peak, cost, writes = _path_score(path)
+    best = tree
+    best_score = cost + DEFAULT_WRITE_WEIGHT * writes
+
+    def score(a: int, b: int, c: int, weight: int) -> int:
+        return (
+            (1 << (a | b).bit_count())
+            + (1 << ((a ^ b) | c).bit_count())
+            + weight * (1 << (a ^ b).bit_count())
+        )
+
+    # Try stronger write penalties if a lower product count would grow
+    # the tape. The original peak is a hard limit at every rotation.
+    for weight in (DEFAULT_WRITE_WEIGHT, 32, 64, 128):
+        links = tree.copy()
+        masks = initial.copy()
+
+        for _ in range(12):
+            changed = False
+            for root in range(len(links) - 1, n - 1, -1):
+                i, j = links[root]
+                for child, z in ((i, j), (j, i)):
+                    if child < n:
+                        continue
+                    a, b = links[child]
+                    current = score(masks[a], masks[b], masks[z], weight)
+                    choice = None
+                    for x, y in ((a, b), (b, a)):
+                        if (1 << (masks[x] ^ masks[z]).bit_count()) > peak:
+                            continue
+                        value = score(masks[x], masks[z], masks[y], weight)
+                        if value < current:
+                            current = value
+                            choice = (x, y)
+                    if choice is not None:
+                        x, y = choice
+                        links[child] = (x, z)
+                        links[root] = (child, y)
+                        masks[child] = masks[x] ^ masks[z]
+                        changed = True
+                        break
+            if not changed:
+                break
+        products = sum(1 << (masks[x] | masks[y]).bit_count() for x, y in links[n:])
+        volume = sum(1 << mask.bit_count() for mask in masks[n:])
+        total = products + DEFAULT_WRITE_WEIGHT * volume
+        if products <= cost and volume <= writes and total < best_score:
+            best = links
+            break
+    if best is tree:
+        return path
+
+    # Rotations can move a later operand below an earlier one. Emit a fresh
+    # postorder iteratively, including the original unit and batch axes.
+    pending = [len(best) - 1]
+    order: list[int] = []
+    while pending:
+        index = pending.pop()
+        if index >= n:
+            order.append(index)
+            pending.extend(best[index])
+    active = list(range(n))
+    dynamic = []
+    for index in reversed(order):
+        x, y = best[index]
+        dynamic.append((active.index(x), active.index(y)))
+        active.remove(x)
+        active.remove(y)
+        active.append(index)
+    return _pair_steps_from_dynamic_path(leaves, outputs, dynamic)
+
+
+@lru_cache(maxsize=8)
+def _project_binary_cuts(
+    path: tuple[PairContractionStep, ...],
+    operands_spec: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    eligible: frozenset[int],
+    count: int,
+) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
+    """Score cuts on immutable path metadata without retaining gate tensors."""
+    path = _rotate_binary_path(path, operands_spec, outputs, frozenset())
+    chosen: list[int] = []
+    operands = [set(step.left_labels + step.right_labels) for step in path]
+    for _ in range(count):
+        savings: Counter[int] = Counter()
+        for step, labels in zip(path, operands, strict=True):
+            # A binary cut halves the products of every pair using it and
+            # halves writes only where it survives in the output.
+            products = step.estimated_cost >> len(labels.intersection(chosen))
+            writes = step.intermediate_size >> sum(
+                x in chosen for x in step.output_labels
+            )
+            for label in labels & eligible:
+                if label not in chosen:
+                    savings[label] += products
+                    if label in step.output_labels:
+                        savings[label] += DEFAULT_WRITE_WEIGHT * writes
+        if not savings:
+            return (), ()
+        chosen.append(max(savings, key=lambda label: (savings[label], -label)))
+
+    cut = frozenset(chosen)
+    projected = []
+    for step, labels in zip(path, operands, strict=True):
+        shape = tuple(
+            dim
+            for label, dim in zip(step.output_labels, step.output_shape, strict=True)
+            if label not in cut
+        )
+        projected.append(
+            replace(
+                step,
+                left_labels=tuple(x for x in step.left_labels if x not in cut),
+                right_labels=tuple(x for x in step.right_labels if x not in cut),
+                output_labels=tuple(x for x in step.output_labels if x not in cut),
+                output_shape=shape,
+                estimated_cost=step.estimated_cost >> len(labels & cut),
+                intermediate_size=prod(shape),
+            )
+        )
+    return tuple(chosen), _rotate_binary_path(
+        tuple(projected), operands_spec, outputs, cut
+    )
+
+
+def select_training_cuts(
+    plan: TensorNetworkExpectationPlan, slicing: TensorNetworkSlicingPlan
+) -> TensorNetworkSlicingPlan:
+    """Keep the existing cut unless work drops without increasing peak or tape."""
+    count = len(slicing.sliced_labels)
+    if (
+        plan.bsz != 1
+        or len(plan.nodes) > 2048
+        or not 1 <= count <= 8
+        or slicing.slice_shape != (2,) * count
+        or not slicing.budget_satisfied
+        or slicing.canonicalize_unit_extent_labels
+        or slicing.contraction_path
+        or slicing.peak_size < 16384
+    ):
+        return slicing
+    counts: Counter[int] = Counter()
+    excluded = set(plan.output_labels)
+    binary: set[int] = set()
+    for node in plan.nodes:
+        if len(set(node.labels)) != len(node.labels):
+            return slicing
+        counts.update(node.labels)
+        if sum(dim > 1 for dim in node.tensor.shape) < 2:
+            excluded.update(node.labels)
+        for label, dim in zip(node.labels, node.tensor.shape, strict=True):
+            if dim == 2:
+                binary.add(label)
+            elif dim != 1:
+                return slicing
+    if binary.intersection(plan.output_labels) or any(
+        counts[label] != 2 for label in binary
+    ):
+        return slicing
+    eligible = frozenset(binary - excluded)
+    if len(eligible) < count:
+        return slicing
+    specs = tuple(
+        (node.name, node.labels, tuple(node.tensor.shape)) for node in plan.nodes
+    )
+    labels, path = _project_binary_cuts(
+        plan.quality_multistart_path(), specs, plan.output_labels, eligible, count
+    )
+    if not path:
+        return slicing
+    peak, cost, writes = _path_score(path)
+    if peak > slicing.peak_size or cost >= slicing.per_slice_cost:
+        return slicing
+    sample = _slice_nodes(plan.nodes, dict.fromkeys(slicing.sliced_labels, 0))
+    previous = _contract_nodes_quality_multistart(sample, plan.output_labels)
+    if writes > _path_score(previous)[2]:
+        return slicing
+    total = cost * slicing.n_slices
+    return replace(
+        slicing,
+        sliced_labels=labels,
+        contraction_path=path,
+        peak_size=peak,
+        peak_bytes=peak * slicing.element_size_bytes,
+        per_slice_cost=cost,
+        total_estimated_cost=total,
+        recomputation_factor=(
+            total / slicing.baseline_estimated_cost
+            if slicing.baseline_estimated_cost
+            else 1.0
+        ),
+        contraction_path_source="native_training",
+    )

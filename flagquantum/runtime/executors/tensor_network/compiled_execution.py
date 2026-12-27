@@ -16,6 +16,7 @@ from ....simulation.tensor_network.stages import (
     pair_equation,
 )
 from .distributed_dag import DistributedTNContractionDAG
+from .finite_checks import _count_nonfinite_tensors
 from .reverse_dag import (
     DistributedTNReverseDAG,
     DistributedTNReverseRecord,
@@ -71,6 +72,12 @@ def compile_tn_forward_schedule(
     """Group independent same-shape DAG operations into batched stages."""
 
     dag.validate()
+    return _compile_validated_forward(dag)
+
+
+def _compile_validated_forward(
+    dag: DistributedTNContractionDAG,
+) -> CompiledTNForwardSchedule:
     cached = _FORWARD_SCHEDULE_CACHE.get(dag.identity)
     if cached is not None:
         return cached
@@ -138,7 +145,16 @@ def execute_compiled_tn_forward_with_tape(
     """Execute a dependency-staged forward while retaining the exact tape."""
 
     dag.validate()
-    schedule = schedule or compile_tn_forward_schedule(dag)
+    return _execute_validated_forward(dag, inputs, schedule)
+
+
+def _execute_validated_forward(
+    dag: DistributedTNContractionDAG,
+    inputs: Mapping[str, torch.Tensor],
+    schedule: CompiledTNForwardSchedule | None = None,
+) -> dict[str, torch.Tensor]:
+    """Run a planner-validated DAG, checking the new inputs on every call."""
+    schedule = schedule or _compile_validated_forward(dag)
     if schedule.forward_dag_identity != dag.identity:
         raise ValueError("compiled TN forward schedule does not match the DAG")
     expected = {value.value_id for value in dag.values if value.producer_id is None}
@@ -180,6 +196,13 @@ def compile_tn_reverse_schedule(
     """Group independent reverse records into same-shape batched stages."""
 
     reverse.validate(forward)
+    return _compile_validated_reverse(forward, reverse)
+
+
+def _compile_validated_reverse(
+    forward: DistributedTNContractionDAG,
+    reverse: DistributedTNReverseDAG,
+) -> CompiledTNReverseSchedule:
     cache_key = (forward.identity, reverse.identity)
     cached = _REVERSE_SCHEDULE_CACHE.get(cache_key)
     if cached is not None:
@@ -249,7 +272,20 @@ def execute_compiled_tn_reverse_dag(
     """Execute exact explicit reverse using dependency-staged batched kernels."""
 
     reverse.validate(forward)
-    schedule = schedule or compile_tn_reverse_schedule(forward, reverse)
+    return _execute_validated_compiled_reverse(
+        forward, reverse, tape, output_cotangent=output_cotangent, schedule=schedule
+    )
+
+
+def _execute_validated_compiled_reverse(
+    forward: DistributedTNContractionDAG,
+    reverse: DistributedTNReverseDAG,
+    tape: Mapping[str, torch.Tensor],
+    *,
+    output_cotangent: torch.Tensor | None = None,
+    schedule: CompiledTNReverseSchedule | None = None,
+) -> DistributedTNReverseResult:
+    schedule = schedule or _compile_validated_reverse(forward, reverse)
     if (
         schedule.forward_dag_identity != forward.identity
         or schedule.reverse_dag_identity != reverse.identity
@@ -328,10 +364,7 @@ def execute_compiled_tn_reverse_dag(
         reverse_dag_identity=reverse.identity,
         executed_reverse_ids=tuple(executed),
         accumulated_cotangent_count=accumulated,
-        nonfinite_cotangent_count=sum(
-            int(not bool(torch.isfinite(value).all()))
-            for value in input_cotangents.values()
-        ),
+        nonfinite_cotangent_count=_count_nonfinite_tensors(input_cotangents.values()),
     )
 
 

@@ -198,7 +198,10 @@ class TrainingPairGraph:
 
     def run(self, nodes: Sequence[TensorNetworkNode]) -> torch.Tensor:
         """Keep packing in eager autograd to propagate shared parameter gradients."""
-        packed = self._layout.pack(nodes, training=True)
+        return self._run_packed(self._layout.pack(nodes, training=True))
+
+    def _run_packed(self, packed: torch.Tensor) -> torch.Tensor:
+        """Replay a snapshot already in this graph's captured slot order."""
         apply = cast(
             Callable[[torch.Tensor, TrainingPairGraph], torch.Tensor], _Replay.apply
         )
