@@ -156,6 +156,7 @@ def _execute_validated_forward(
     *,
     cpu_bmm: bool = False,
     slice_axis: bool = False,
+    shared_inputs: frozenset[str] = frozenset(),
 ) -> dict[str, torch.Tensor]:
     """Run a planner-validated DAG, checking the new inputs on every call."""
     schedule = schedule or _compile_validated_forward(dag)
@@ -167,38 +168,53 @@ def _execute_validated_forward(
     operations = {operation.operation_id: operation for operation in dag.operations}
     contract = cpu_pair if cpu_bmm else complex_einsum_pair
     tape = dict(inputs)
+    # Share only subtrees whose leaves never touch a cut. Keep a leading
+    # slice dimension on the tape so each reverse seed remains independent.
+    shared = {key: inputs[key][0] for key in shared_inputs} if slice_axis else {}
     for stage in schedule.stages:
         for bucket in stage:
             bucket_operations = tuple(
                 operations[operation_id] for operation_id in bucket.operation_ids
             )
+            reuse = slice_axis and all(
+                key in shared
+                for operation in bucket_operations
+                for key in operation.input_value_ids
+            )
+            values = shared if reuse else tape
+            batched = slice_axis and not reuse
             if len(bucket_operations) == 1:
                 operation = bucket_operations[0]
                 left_id, right_id = operation.input_value_ids
-                tape[operation.output_value_id] = contract(
-                    bucket.batched_equation if slice_axis else bucket.equation,
-                    tape[left_id],
-                    tape[right_id],
+                values[operation.output_value_id] = contract(
+                    bucket.batched_equation if batched else bucket.equation,
+                    values[left_id],
+                    values[right_id],
                     compile_cuda=False,
                 )
-                continue
-            left = torch.stack(
-                [tape[operation.input_value_ids[0]] for operation in bucket_operations]
-            )
-            right = torch.stack(
-                [tape[operation.input_value_ids[1]] for operation in bucket_operations]
-            )
-            outputs = contract(
-                (
-                    batched_pair_equation(bucket.batched_equation)
-                    if slice_axis
-                    else bucket.batched_equation
-                ),
-                left,
-                right,
-            )
-            for position, operation in enumerate(bucket_operations):
-                tape[operation.output_value_id] = outputs[position]
+            else:
+                left = torch.stack(
+                    [values[op.input_value_ids[0]] for op in bucket_operations]
+                )
+                right = torch.stack(
+                    [values[op.input_value_ids[1]] for op in bucket_operations]
+                )
+                outputs = contract(
+                    (
+                        batched_pair_equation(bucket.batched_equation)
+                        if batched
+                        else bucket.batched_equation
+                    ),
+                    left,
+                    right,
+                )
+                for position, operation in enumerate(bucket_operations):
+                    values[operation.output_value_id] = outputs[position]
+            if reuse:
+                for op in bucket_operations:
+                    value = shared[op.output_value_id]
+                    width = tape[op.input_value_ids[0]].shape[0]
+                    tape[op.output_value_id] = value.expand(width, *value.shape)
     return tape
 
 

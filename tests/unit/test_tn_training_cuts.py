@@ -129,7 +129,10 @@ def test_explicit_controls_keep_original_cuts(
         )
 
 
-def test_automatic_schedule_reuse_and_width_limits() -> None:
+def test_automatic_schedule_reuse_and_width_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
     circuit, parameters = _ring()
     plan = build_tensor_network_expectation(circuit, z=[0])
     labels = (11, 12)

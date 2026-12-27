@@ -151,8 +151,12 @@ def test_replay_replaces_real_capture_on_complex_inputs() -> None:
 
 @pytest.mark.parametrize("gate", ["rx", "ry"])
 @pytest.mark.parametrize("count", [2, 4])
-def test_shared_slice_blocks_match_independent_pullbacks(gate: str, count: int) -> None:
+@pytest.mark.parametrize("share", [False, True])
+def test_shared_slice_blocks_match_independent_pullbacks(
+    gate: str, count: int, share: bool
+) -> None:
     from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        _execute_validated_forward,
         compile_tn_reverse_schedule,
     )
     from flagquantum.runtime.executors.tensor_network.slice_replay import (
@@ -193,8 +197,27 @@ def test_shared_slice_blocks_match_independent_pullbacks(gate: str, count: int) 
         tuple(n.tensor.shape for n in nodes),
         torch.Size(dag.values[-1].shape),
         schedule,
+        frozenset(
+            f"input:{i}"
+            for i, node in enumerate(plan.nodes)
+            if share and {7, 8}.isdisjoint(node.labels)
+        ),
     )
     payload = _replay_payload(packed.detach(), dag)
+    tape = _execute_validated_forward(
+        dag,
+        snapshot.inputs(payload[:2]),
+        slice_axis=True,
+        shared_inputs=snapshot.shared_inputs,
+    )
+    assert (
+        any(
+            value.stride(0) == 0
+            for key, value in tape.items()
+            if key not in snapshot.shared_inputs
+        )
+        == share
+    )
     assert payload.is_complex() == (gate == "rx")
     results = [snapshot.execute(dag, reverse, row) for row in payload.unbind()]
     grouped = [
@@ -259,3 +282,25 @@ def test_capture_width_bounds_combined_tape(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: 0)
     assert width(rows, 33 * mib) == 0
     assert width(rows.to(torch.complex128), 17 * mib) == 1
+
+
+def test_warmup_stream_is_thread_and_device_local(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import slice_replay
+
+    runtime = Mock()
+    runtime.stream.side_effect = lambda device: Mock(device=device)
+    monkeypatch.setattr(slice_replay, "CUDAPlatformRuntime", lambda: runtime)
+    cache = slice_replay._Warmup()
+    first = torch.device("cuda", 0)
+    other = torch.device("cuda", 1)
+    stream = cache.for_device(first)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        assert pool.submit(cache.for_device, first).result() is not stream
+    assert cache.for_device(first) is stream
+    assert cache.for_device(other).device == other
+    assert runtime.stream.call_count == 3

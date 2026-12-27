@@ -5,12 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
+from threading import local
 
 import torch
 
 from flagquantum.compute.local.pytorch import (
     CUDAGraphReplay,
     CUDAPlatformRuntime,
+    CUDAStream,
     capture_cuda_graph,
     cuda_free_bytes,
     cuda_graph_device,
@@ -43,6 +45,7 @@ class _Snapshot:
     shapes: tuple[torch.Size, ...]
     output_shape: torch.Size
     schedule: CompiledTNReverseSchedule | None = None
+    shared_inputs: frozenset[str] = frozenset()
 
     def _execution_order(self, reverse: DistributedTNReverseDAG) -> tuple[str, ...]:
         if self.schedule is None:
@@ -73,7 +76,12 @@ class _Snapshot:
         # operation buckets stack on a separate axis before the slice axis.
         batched = packed.ndim == 2
         prefix = packed.shape[:-1]
-        tape = _execute_validated_forward(dag, self.inputs(packed), slice_axis=batched)
+        tape = _execute_validated_forward(
+            dag,
+            self.inputs(packed),
+            slice_axis=batched,
+            shared_inputs=self.shared_inputs,
+        )
         output = tape[dag.output_value_id]
         if self.schedule is None:
             gradients, executed, accumulated = _propagate_cotangents(
@@ -145,6 +153,21 @@ class _Entry:
 _last: ContextVar[_Entry | None] = ContextVar("tn_local_slice_graph", default=None)
 
 
+class _Warmup(local):
+    """Reuse one synchronized side stream per thread to bound BLAS workspaces."""
+
+    def __init__(self) -> None:
+        self.stream: CUDAStream | None = None
+
+    def for_device(self, device: torch.device) -> CUDAStream:
+        if self.stream is None or self.stream.device != device:
+            self.stream = CUDAPlatformRuntime().stream(device)
+        return self.stream
+
+
+_warmup = _Warmup()
+
+
 def _capture_fits(device: torch.device, tape_bytes: int) -> bool:
     """Allow larger local tapes only with ample space for graph temporaries."""
     return tape_bytes <= 32 * 1024**2 or (
@@ -166,6 +189,7 @@ def _capture_slice(
     reverse: DistributedTNReverseDAG,
     inputs: Mapping[str, torch.Tensor],
     packed: torch.Tensor,
+    shared_inputs: frozenset[str],
 ) -> _Entry | None:
     device = packed.device
     # Query driver memory on a cache miss only. Replays reuse the pool.
@@ -181,6 +205,7 @@ def _capture_slice(
         tuple(t.shape for t in inputs.values()),
         torch.Size(dag.values[-1].shape),
         schedule if schedule.kernel_launch_count < 2 * len(reverse.records) else None,
+        shared_inputs,
     )
     if snapshot.schedule is None:
         width = 1
@@ -189,7 +214,7 @@ def _capture_slice(
     def execute() -> torch.Tensor:
         return snapshot.execute_rows(dag, reverse, buffer)
 
-    warm = CUDAPlatformRuntime().stream(device)
+    warm = _warmup.for_device(device)
     with cuda_warmup_stream(warm):
         execute()
     warm.synchronize()
@@ -248,6 +273,7 @@ def _run_packed(
     reverse: DistributedTNReverseDAG,
     inputs: Mapping[str, torch.Tensor],
     packed: torch.Tensor,
+    shared_inputs: frozenset[str] = frozenset(),
 ) -> tuple[_Snapshot, list[torch.Tensor], bool, int] | None:
     """Share one layout check and one real-input decision across local rows."""
     device = packed.device
@@ -258,6 +284,7 @@ def _run_packed(
             or entry.key != (dag.identity, reverse.identity, device)
             or entry.buffer.dtype not in (packed.dtype, packed.real.dtype)
             or len(packed) % len(entry.buffer) != 0
+            or shared_inputs != entry.snapshot.shared_inputs
             or tuple(inputs) != entry.snapshot.keys
             or tuple(t.shape for t in inputs.values()) != entry.snapshot.shapes
         ):
@@ -269,7 +296,7 @@ def _run_packed(
         if entry is None or entry.buffer.dtype != packed.dtype:
             entry = None
             _last.set(None)
-            entry = _capture_slice(dag, reverse, inputs, packed)
+            entry = _capture_slice(dag, reverse, inputs, packed, shared_inputs)
             if entry is None:
                 return None
             _last.set(entry)
@@ -389,7 +416,13 @@ def _replay_local_slices(
     ):
         return None
     packed = _pack_local_slices(nodes, assignments)
-    replay = _run_packed(dag, reverse, inputs, packed.detach())
+    cuts = {label for label, _ in assignments[0]}
+    shared = frozenset(
+        key
+        for key, node in zip(inputs, nodes, strict=True)
+        if cuts.isdisjoint(node.labels)
+    )
+    replay = _run_packed(dag, reverse, inputs, packed.detach(), shared)
     if replay is None:
         return None
     snapshot, results, real, width = replay
