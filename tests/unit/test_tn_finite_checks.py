@@ -53,6 +53,8 @@ def test_nonfinite_counts_large_views_and_repeated_references() -> None:
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.gpu
+@pytest.mark.distributed_accel
 def test_nonfinite_counts_mixed_devices_and_dtypes() -> None:
     values = [
         torch.tensor(float("nan")),
