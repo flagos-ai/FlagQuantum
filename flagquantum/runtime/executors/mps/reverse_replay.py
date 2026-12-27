@@ -23,6 +23,7 @@ from .factorization import mps_qr_forward
 from .records import MPSReverseTapeRecord, TorchDistributedMPSGradientResult
 from .reverse_transport import receive_static_reverse_tensor, send_static_reverse_tensor
 from .state import RankOwnedMPSState
+from .transport import StaticP2PBatch
 
 
 def _saved_pair_adjoint(
@@ -365,6 +366,7 @@ def build_mps_reverse_backward(
                 if adjacent_cuts:
                     pending = adjacent_cuts.get(record.forward_sequence) or pending
                 finish_at = min(cut.forward_sequence for cut in pending)
+                batch = StaticP2PBatch() if len(pending) == 2 else None
                 for cut in pending:
                     tag = 3_000_000 + cut.reverse_sequence * 2
                     if rank == cut.compute_owner:
@@ -373,6 +375,7 @@ def build_mps_reverse_backward(
                             next(iter(local_tensors.values())),
                             source=cut.communication_peer,
                             sequence=tag,
+                            batch=batch,
                             shape=cut.output_shapes[1],
                         )
                     else:
@@ -380,8 +383,11 @@ def build_mps_reverse_backward(
                             adjoints[max(cut.wires)],
                             destination=cut.compute_owner,
                             sequence=tag,
+                            batch=batch,
                             shape=cut.output_shapes[1],
                         )
+                if batch is not None:
+                    batch.flush()
             if rank == record.compute_owner:
                 output_adjoints = [adjoints[left_wire]]
                 if peer is not None:
@@ -487,6 +493,7 @@ def build_mps_reverse_backward(
                             ),
                         )
             if record.forward_sequence == finish_at:
+                batch = StaticP2PBatch() if len(pending) == 2 else None
                 for cut in pending:
                     tag = 3_000_000 + cut.reverse_sequence * 2 + 1
                     if rank == cut.compute_owner:
@@ -497,6 +504,7 @@ def build_mps_reverse_backward(
                             outgoing,
                             destination=cut.communication_peer,
                             sequence=tag,
+                            batch=batch,
                             shape=cut.input_shapes[1],
                         )
                     else:
@@ -504,8 +512,11 @@ def build_mps_reverse_backward(
                             adjoints[max(cut.wires)],
                             source=cut.compute_owner,
                             sequence=tag,
+                            batch=batch,
                             shape=cut.input_shapes[1],
                         )
+                if batch is not None:
+                    batch.flush()
                 pending = ()
                 remote = outgoing = None
             result._last_completed_record = record.reverse_sequence
