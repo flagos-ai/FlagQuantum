@@ -139,6 +139,8 @@ def test_x_basis_constants_bind_without_retaining_the_shard(width):
     assert batch.launch_grid("shard-tile8", 128) == 128
 
 
+@pytest.mark.gpu
+@pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires a CUDA device")
 @pytest.mark.parametrize("width", [12, 13])
 def test_x_basis_installed_writer_matches_every_amplitude(width):
