@@ -92,6 +92,7 @@ def test_reserved_pair_restores_exact_source_and_reruns_the_same_artifact(
         ("config", "user.email", "liuwei.chem.phys@gmail.com"),
     ):
         run(["git", *args], source)
+    run(["git", "commit", "--allow-empty", "-m", "unpacked ancestor"], source)
     (source / "workload.txt").write_text("frozen circuit\n")
     (source / "binary.dat").write_bytes(bytes(range(256)))
     run(["git", "add", "."], source)
@@ -108,6 +109,26 @@ def test_reserved_pair_restores_exact_source_and_reruns_the_same_artifact(
         assert (restored / "binary.dat").read_bytes() == bytes(range(256))
         assert (restored / "workload.txt").read_text() == "frozen circuit\n"
         (restored / "workload.txt").write_text("dirty\n")
+    # A new campaign reuses a detached checkout. Its previous HEAD has
+    # parents absent from both of the single-revision source packs.
+    (source / "workload.txt").write_text("next circuit\n")
+    run(["git", "commit", "-am", "next"], source)
+    env["GITHUB_SHA"] = run(["git", "rev-parse", "HEAD"], source).stdout.strip()
+    env["RUNNER_TEMP"] = str(tmp_path / "next-artifact")
+    Path(env["RUNNER_TEMP"]).mkdir()
+    run(["bash", "-eo", "pipefail", "-c", pack], source)
+    shallow = restored / ".git" / "shallow"
+    if inherited_index:
+        # Simulate a previous interrupted restore losing the old boundary.
+        shallow.write_text("")
+    run(["bash", "-eo", "pipefail", "-c", restore], target)
+    assert sorted(shallow.read_text().splitlines()) == sorted([sha, env["GITHUB_SHA"]])
+    assert (
+        run(["git", "rev-parse", "HEAD"], restored).stdout.strip() == env["GITHUB_SHA"]
+    )
+    assert (restored / "workload.txt").read_text() == "next circuit\n"
+    assert not run(["git", "status", "--porcelain"], restored).stdout
+    temporary = Path(env["RUNNER_TEMP"])
     (temporary / "mps-source/source.sha").write_text("0" * 40 + "\n")
     assert (
         run(["bash", "-eo", "pipefail", "-c", restore], target, False).returncode != 0

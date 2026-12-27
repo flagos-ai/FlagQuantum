@@ -91,7 +91,13 @@ jobs:
           cd capacity-series-source
           if [ ! -d .git ]; then git init .; fi
           git index-pack --stdin < "$RUNNER_TEMP/mps-source/source.pack"
-          printf '%s\n' "$sha" > .git/shallow
+          # Checkout also walks the old detached HEAD. Repair its boundary
+          # if an interrupted restore replaced the shallow file too early.
+          if previous="$(git rev-parse --verify --quiet HEAD)"; then
+            printf '%s\n' "$previous" >> .git/shallow
+          fi
+          printf '%s\n' "$sha" >> .git/shallow
+          sort -u .git/shallow -o .git/shallow
           git config --worktree core.sparseCheckout false
           git config --worktree core.sparseCheckoutCone false
           rm -f .git/info/sparse-checkout
