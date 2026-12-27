@@ -1924,3 +1924,66 @@ def test_cached_slice_rechecks_path_and_seed(compiled: bool) -> None:
     first, second = result.parameter_gradients[0], again.parameter_gradients[0]
     assert first is not None and second is not None
     torch.testing.assert_close(second, 2 * first)
+
+
+@pytest.mark.parametrize("external", [False, True])
+@pytest.mark.parametrize("budget", [None, 0])
+def test_slice_batch_uses_one_member_path(
+    monkeypatch: pytest.MonkeyPatch, external: bool, budget: int | None
+) -> None:
+    from contextvars import ContextVar
+
+    from flagquantum.runtime.executors.tensor_network import sliced_reverse
+    from flagquantum.simulation.tensor_network.contraction import _slice_nodes
+    from flagquantum.simulation.tensor_network.models import (
+        PairContractionStep,
+        TensorNetworkExpectationPlan,
+    )
+
+    monkeypatch.setattr(
+        sliced_reverse,
+        "_last_schedule",
+        ContextVar("test_batch_schedule", default=None),
+    )
+    theta = torch.tensor(0.31, dtype=torch.float64, requires_grad=True)
+    phi = torch.tensor(-0.47, dtype=torch.float64, requires_grad=True)
+    circuit = fq.Circuit(4, dtype=torch.complex128)
+    circuit.ry(0, theta=theta).cx(0, 1).rz(1, theta=phi).cx(1, 2).ry(1, theta=0.2)
+    plan = build_tensor_network_expectation(circuit, z=[1, 2])
+    slicing = plan.slicing_plan(sliced_labels=(5, 6))
+    member = replace(plan, nodes=_slice_nodes(plan.nodes, {5: 0, 6: 0}), path=())
+    path = (
+        member.quality_greedy_path() if external else member.quality_multistart_path()
+    )
+    if external:
+        slicing = replace(slicing, contraction_path=path)
+    searches = 0
+    original = TensorNetworkExpectationPlan.quality_multistart_path
+
+    def search(self: TensorNetworkExpectationPlan) -> tuple[PairContractionStep, ...]:
+        nonlocal searches
+        searches += 1
+        assert self.output_labels == member.output_labels
+        assert [n.labels for n in self.nodes] == [n.labels for n in member.nodes]
+        return original(self)
+
+    monkeypatch.setattr(TensorNetworkExpectationPlan, "quality_multistart_path", search)
+    expected = plan.contract(strategy="greedy")
+    gradients = torch.autograd.grad(expected.real, (theta, phi), retain_graph=True)
+    for batch in (2, 2, 4):
+        result = execute_sliced_tn_explicit_reverse(
+            plan,
+            slicing,
+            (theta, phi),
+            slice_batch_size=batch,
+            checkpoint_budget_bytes=budget,
+            compiled_reverse=True,
+        )
+        torch.testing.assert_close(result.value, expected)
+        torch.testing.assert_close(result.parameter_gradients, gradients)
+        schedule = sliced_reverse._last_schedule.get()
+        assert schedule is not None
+        for op, step in zip(schedule.dag.operations, path, strict=True):
+            assert op.estimated_cost == batch * step.estimated_cost
+            assert op.intermediate_elements == batch * step.intermediate_size
+    assert searches == (0 if external else 2)

@@ -248,6 +248,7 @@ def _predict_checkpoint_forward_peak(
 
 @dataclass(frozen=True)
 class _SliceSchedule:
+    batch_size: int
     inputs: tuple[tuple[str, tuple[int, ...], torch.Size, torch.dtype], ...]
     outputs: tuple[int, ...]
     path: tuple[PairContractionStep, ...] | None
@@ -265,6 +266,7 @@ _last_schedule: ContextVar[_SliceSchedule | None] = ContextVar(
 def _slice_schedule(
     plan: TensorNetworkContractionPlan | TensorNetworkExpectationPlan,
     path: tuple[PairContractionStep, ...] | None,
+    batch_size: int,
 ) -> tuple[DistributedTNContractionDAG, DistributedTNReverseDAG]:
     """Reuse the immutable DAGs for identical sliced layouts and pair paths."""
     inputs = tuple(
@@ -274,20 +276,51 @@ def _slice_schedule(
     cached = _last_schedule.get()
     if (
         cached is not None
+        and cached.batch_size == batch_size
         and cached.inputs == inputs
         and cached.outputs == plan.output_labels
         and cached.path == path
     ):
         return cached.dag, cached.reverse
+    pair_steps = path
+    if batch_size > 1:
+        # The leading axis indexes independent replicas. Searching with this
+        # shared label makes every pair look connected. Search a single slice
+        # and carry the batch label through each contraction instead.
+        batch_label = plan.output_labels[0]
+        if pair_steps is None:
+            member = replace(
+                plan,
+                nodes=tuple(
+                    replace(node, tensor=node.tensor[0], labels=node.labels[1:])
+                    for node in plan.nodes
+                ),
+                output_labels=plan.output_labels[1:],
+            )
+            pair_steps = member.quality_multistart_path()
+        pair_steps = tuple(
+            replace(
+                step,
+                left_labels=(batch_label, *step.left_labels),
+                right_labels=(batch_label, *step.right_labels),
+                output_labels=(batch_label, *step.output_labels),
+                output_shape=(batch_size, *step.output_shape),
+                estimated_cost=batch_size * step.estimated_cost,
+                intermediate_size=batch_size * step.intermediate_size,
+            )
+            for step in pair_steps
+        )
     dag = plan_distributed_tn_contraction_dag(
         plan,
         world_size=1,
         objective="external_cotengra" if path else "quality_multistart",
         small_tensor_replication_bytes=1 << 62,
-        pair_steps=path,
+        pair_steps=pair_steps,
     )
     reverse = plan_explicit_tn_reverse_dag(dag)
-    _last_schedule.set(_SliceSchedule(inputs, plan.output_labels, path, dag, reverse))
+    _last_schedule.set(
+        _SliceSchedule(batch_size, inputs, plan.output_labels, path, dag, reverse)
+    )
     return dag, reverse
 
 
@@ -388,25 +421,13 @@ def execute_sliced_tn_explicit_reverse(
         source_outputs if batch_size == 1 else (batch_label, *source_outputs)
     )
     pair_steps = slicing.contraction_path or None
-    if batch_size != 1 and pair_steps is not None:
-        pair_steps = tuple(
-            replace(
-                step,
-                left_labels=(batch_label, *step.left_labels),
-                right_labels=(batch_label, *step.right_labels),
-                output_labels=(batch_label, *step.output_labels),
-                output_shape=(batch_size, *step.output_shape),
-                intermediate_size=batch_size * step.intermediate_size,
-            )
-            for step in pair_steps
-        )
     template_plan = replace(
         plan,
         nodes=template_subnodes,
         output_labels=batched_outputs,
         path=(),
     )
-    dag, reverse = _slice_schedule(template_plan, pair_steps)
+    dag, reverse = _slice_schedule(template_plan, pair_steps, batch_size)
     full_tape_bytes = sum(value.nbytes for value in dag.values)
     checkpoints = (
         None
