@@ -53,6 +53,7 @@ def _training_rotations(
     for index, op in enumerate(instructions):
         if (
             op.name not in ("rx", "ry", "rz")
+            or len(op.wires) != 1
             or op.matrix is not None
             or op.metadata
             or set(op.params) != {"theta"}
@@ -155,61 +156,58 @@ def _build_tensor_network_plan(
     )
     # Fixed gates in a layer often differ only in qubit placement. Reuse
     # their resolved matrices within this build, never across parameter steps.
-    fixed: dict[str, torch.Tensor] = {}
+    fixed: dict[tuple[str, int], torch.Tensor] = {}
     for index, instruction in enumerate(ir.instructions):
         if instruction.metadata.get("is_channel"):
             raise NotImplementedError(
                 "Tensor network mode currently supports unitary circuit instructions."
             )
-        matrix = rotations.get(index)
-        reusable = (
-            training
-            and matrix is None
-            and instruction.matrix is None
-            and not instruction.params
-            and not instruction.metadata
-            and parameter_bindings is None
-        )
-        if reusable:
-            matrix = fixed.get(instruction.name)
-        if matrix is None:
-            matrix = gate_matrix(
-                instruction,
-                bsz=bsz,
-                device=device,
-                dtype=dtype,
-                parameter_bindings=parameter_bindings,
+        # Grouped scalar rotations already have the batch and qubit axes.
+        tensor = rotations.get(index)
+        arity = len(instruction.wires)
+        if tensor is None:
+            reusable = (
+                training
+                and instruction.matrix is None
+                and not instruction.params
+                and not instruction.metadata
+                and parameter_bindings is None
             )
-            if reusable and not matrix.requires_grad and matrix.ndim == 2:
-                fixed[instruction.name] = matrix
-        if matrix.ndim == 2:
-            tensor = matrix.reshape((2,) * len(instruction.wires) * 2)
-            input_labels = tuple(current_labels[qubit] for qubit in instruction.wires)
-            output_labels = tuple(
-                range(next_label, next_label + len(instruction.wires))
-            )
-            next_label += len(instruction.wires)
-            labels = output_labels + input_labels
-        else:
-            tensor = matrix.reshape((bsz,) + (2,) * len(instruction.wires) * 2)
-            input_labels = tuple(current_labels[qubit] for qubit in instruction.wires)
-            output_labels = tuple(
-                range(next_label, next_label + len(instruction.wires))
-            )
-            next_label += len(instruction.wires)
-            labels = (batch_label,) + output_labels + input_labels
+            key = (instruction.name, arity)
+            if reusable:
+                tensor = fixed.get(key)
+            if tensor is None:
+                matrix = gate_matrix(
+                    instruction,
+                    bsz=bsz,
+                    device=device,
+                    dtype=dtype,
+                    parameter_bindings=parameter_bindings,
+                )
+                axes = (2,) * (2 * arity)
+                tensor = matrix.reshape(axes if matrix.ndim == 2 else (bsz,) + axes)
+                if reusable and not matrix.requires_grad and matrix.ndim == 2:
+                    fixed[key] = tensor
+        dynamic_tensors.append(tensor)
+        # The compiled program supplies all labels and output slots.
+        if active_structure is not None:
+            continue
+        input_labels = tuple(current_labels[qubit] for qubit in instruction.wires)
+        output_labels = tuple(range(next_label, next_label + arity))
+        next_label += arity
+        labels = output_labels + input_labels
+        if tensor.ndim != 2 * arity:
+            labels = (batch_label,) + labels
         for qubit, label in zip(instruction.wires, output_labels, strict=True):
             current_labels[qubit] = label
-        dynamic_tensors.append(tensor)
-        if active_structure is None:
-            nodes.append(
-                TensorNetworkNode(
-                    tensor=tensor,
-                    labels=labels,
-                    name=f"{index}:{instruction.name}",
-                    metadata={"qubits": instruction.wires},
-                )
+        nodes.append(
+            TensorNetworkNode(
+                tensor=tensor,
+                labels=labels,
+                name=f"{index}:{instruction.name}",
+                metadata={"qubits": instruction.wires},
             )
+        )
 
     if active_structure is not None:
         return active_structure.bind(dynamic_tensors, program_cache=program_cache)

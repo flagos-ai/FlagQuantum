@@ -109,3 +109,34 @@ def test_expectation_layout_changes_with_wiring_and_batch() -> None:
         assert cached.path == eager.path
         assert cached.output_labels == eager.output_labels
         torch.testing.assert_close(cached.contract(), eager.contract())
+
+
+def test_training_binds_fresh_operands_to_compiled_slots(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    circuit = fq.Circuit(4, device="cpu", dtype=torch.complex128)
+    angle = torch.tensor(0.21, dtype=torch.float64, requires_grad=True)
+    for i in range(4):
+        circuit.ry(i, theta=angle)
+        circuit.cx(i, (i + 1) % 4)
+    first = local.ensure_local_tensor_network_plan(circuit, training=True)
+    with torch.no_grad():
+        angle.add_(0.5)
+    expected = local.ensure_local_tensor_network_plan(circuit)
+    monkeypatch.setattr(local, "_layout_complex_bmm_declared_for", lambda **_: True)
+    actual = local.ensure_local_tensor_network_plan(circuit, training=True)
+    assert actual.path is first.path
+    assert actual.output_labels == expected.output_labels
+    assert not torch.equal(actual.nodes[4].tensor, first.nodes[4].tensor)
+    for a, b in zip(actual.nodes, expected.nodes, strict=True):
+        assert (a.name, a.labels, a.metadata) == (b.name, b.labels, b.metadata)
+        torch.testing.assert_close(a.tensor, b.tensor)
+    fixed = actual.nodes[5::2]
+    assert len(fixed) == 4 and all(node.tensor is fixed[0].tensor for node in fixed)
+    assert fixed[0].tensor is not first.nodes[5].tensor
+
+    def gradient(plan: TensorNetworkContractionPlan) -> torch.Tensor:
+        loss = torch.stack([n.tensor.real.sum() for n in plan.nodes]).sum()
+        return torch.autograd.grad(loss, angle)[0]
+
+    torch.testing.assert_close(gradient(actual), gradient(expected))
