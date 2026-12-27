@@ -4,6 +4,7 @@ import json
 from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import torch
@@ -15,6 +16,8 @@ from flagquantum.runtime.executors.mps.records import (
     MPSReverseTape,
     MPSReverseTapeRecord,
     ReverseCheckpointBudget,
+    _StaticTapeCache,
+    build_mps_reverse_tape_record,
 )
 from flagquantum.runtime.executors.mps.reverse_planning import (
     cached_mps_reverse_segments,
@@ -219,6 +222,101 @@ def test_reverse_tape_preserves_canonical_digest_and_input_records() -> None:
     assert tape.identity == hashlib.sha256(encoded).hexdigest()
     assert [record.summary() for record in tape.records] == expected
     assert [asdict(record) for record in records] == original
+
+
+def _static_record(
+    cache: _StaticTapeCache, index: int, **changes: Any
+) -> MPSReverseTapeRecord:
+    fields: dict[str, Any] = dict(
+        kind="two_site",
+        qubits=(0, 1),
+        compute_owner=0,
+        owner_ranks=(0, 1),
+        input_shapes=((1, 1, 2, 1), (1, 1, 2, 1)),
+        output_shapes=((1, 1, 2, 2), (1, 2, 2, 1)),
+        parameter_indices=(0,),
+        split_info={"rank": 2, "original_rank": 2, "method": "qr"},
+    )
+    fields.update(changes)
+    return build_mps_reverse_tape_record(
+        index=index, previous_records=cache.records, **fields
+    )
+
+
+def test_static_tape_reuses_only_complete_sequences_and_refreshes_accounting() -> None:
+    cache = _StaticTapeCache()
+    policy = MPSReverseCheckpointPolicy()
+    original = cache.build(
+        [_static_record(cache, i) for i in range(2)],
+        saved_tensor_bytes=64,
+        checkpoint_policy=policy,
+    )
+    updated = replace(policy, max_saved_bytes=1024)
+    hit = cache.build(
+        [_static_record(cache, i) for i in range(2)],
+        saved_tensor_bytes=32,
+        checkpoint_policy=updated,
+    )
+    assert hit.records is original.records
+    assert hit.identity == original.identity
+    assert hit.saved_tensor_bytes == 32
+    assert hit.checkpoint_policy is updated
+    assert original.saved_tensor_bytes == 64
+    shorter = cache.build(
+        [_static_record(cache, 0)], saved_tensor_bytes=16, checkpoint_policy=updated
+    )
+    assert shorter.identity != original.identity
+    assert shorter.records[0].reverse_sequence == 0
+    longer = cache.build(
+        [_static_record(cache, i) for i in range(2)],
+        saved_tensor_bytes=64,
+        checkpoint_policy=policy,
+    )
+    assert longer == original
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"kind": "canonicalize_left"},
+        {"qubits": (1, 0)},
+        {"compute_owner": 1},
+        {"owner_ranks": (0,)},
+        {"input_shapes": ((1, 1, 2, 2), (1, 2, 2, 1))},
+        {"output_shapes": ((1, 1, 2, 1), (1, 1, 2, 1))},
+        {"parameter_indices": (1,)},
+        *[
+            {"split_info": {"rank": 2, "original_rank": 2, "method": "qr", **field}}
+            for field in (
+                {"method": "svd"},
+                {"rank": 1},
+                {"original_rank": 3},
+                {"discarded_weight": 1e-12},
+                {"singular_value_gap": 0.125},
+            )
+        ],
+    ],
+)
+def test_static_tape_rebuilds_changed_record_and_digest(change: dict[str, Any]) -> None:
+    cache = _StaticTapeCache()
+    policy = MPSReverseCheckpointPolicy()
+    first = cache.build(
+        [_static_record(cache, i) for i in range(2)],
+        saved_tensor_bytes=64,
+        checkpoint_policy=policy,
+    )
+    records = [_static_record(cache, 0), _static_record(cache, 1, **change)]
+    assert records[0] is first.records[0]
+    assert records[1] is not first.records[1]
+    current = cache.build(records, saved_tensor_bytes=64, checkpoint_policy=policy)
+    fresh = _StaticTapeCache()
+    expected = MPSReverseTape.build(
+        [_static_record(fresh, 0), _static_record(fresh, 1, **change)],
+        saved_tensor_bytes=64,
+        checkpoint_policy=policy,
+    )
+    assert current == expected
+    assert current.identity != first.identity
 
 
 def test_checkpoint_policy_is_bounded_and_versioned():

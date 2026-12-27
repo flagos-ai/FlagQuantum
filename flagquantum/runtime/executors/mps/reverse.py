@@ -23,6 +23,7 @@ from .records import (
     MPSReverseTapeRecord,
     ReverseCheckpointBudget,
     TorchDistributedMPSGradientResult,
+    _StaticTapeCache,
 )
 from .reverse_observables import (
     SiteShardedZZScanResult,
@@ -223,6 +224,7 @@ def execute_torch_distributed_mps_reverse(
     canonicalization_policy: str = "dirty",
     svd_driver: str | None = "gesvd",
     process_group: Any | None = None,
+    _tape_cache: _StaticTapeCache | None = None,
 ) -> TorchDistributedMPSGradientResult:
     """Build an explicit rank-owned tape; call ``result.backward()`` on all ranks."""
 
@@ -327,6 +329,10 @@ def execute_torch_distributed_mps_reverse(
         prefetched_rxx_indices=prefetched_rxx_indices,
         prefetched_rxx_halos=prefetched_rxx_halos,
     )
+    if gradient_policy != "exact" or max_bond is not None or cutoff != 0:
+        _tape_cache = None
+    if _tape_cache is not None:
+        builder.previous_records = _tape_cache.records
     for instruction_index, instruction in enumerate(ir.instructions):
         builder.record(instruction_index, instruction)
 
@@ -353,7 +359,8 @@ def execute_torch_distributed_mps_reverse(
     )
     builder.canonicalize(canonical_wires)
 
-    tape = MPSReverseTape.build(
+    build_tape = MPSReverseTape.build if _tape_cache is None else _tape_cache.build
+    tape = build_tape(
         records,
         saved_tensor_bytes=checkpoint_budget.saved_bytes,
         checkpoint_policy=policy,

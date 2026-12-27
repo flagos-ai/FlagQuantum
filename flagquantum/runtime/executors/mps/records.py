@@ -193,6 +193,47 @@ class MPSReverseTape:
                 )
 
 
+class _StaticTapeCache:
+    """Keep one immutable record sequence within a fixed training call."""
+
+    def __init__(self) -> None:
+        self._tape: MPSReverseTape | None = None
+
+    @property
+    def records(self) -> tuple[MPSReverseTapeRecord, ...]:
+        return self._tape.records if self._tape is not None else ()
+
+    def build(
+        self,
+        records: list[MPSReverseTapeRecord],
+        *,
+        saved_tensor_bytes: int,
+        checkpoint_policy: MPSReverseCheckpointPolicy,
+    ) -> MPSReverseTape:
+        previous = self._tape
+        if (
+            previous is not None
+            and len(records) == len(previous.records)
+            and all(
+                current is prior
+                for current, prior in zip(records, previous.records, strict=True)
+            )
+        ):
+            # The digest covers only normalized records. Always refresh
+            # accounting and policy, even when the entire sequence matches.
+            return replace(
+                previous,
+                saved_tensor_bytes=saved_tensor_bytes,
+                checkpoint_policy=checkpoint_policy,
+            )
+        self._tape = MPSReverseTape.build(
+            records,
+            saved_tensor_bytes=saved_tensor_bytes,
+            checkpoint_policy=checkpoint_policy,
+        )
+        return self._tape
+
+
 @dataclass(frozen=True)
 class MPSParameterGradientOwnership:
     parameter_index: int
@@ -530,8 +571,33 @@ def build_mps_reverse_tape_record(
     output_shapes: Sequence[Sequence[int]],
     parameter_indices: tuple[int, ...] = (),
     split_info: Mapping[str, Any] | None = None,
+    previous_records: tuple[MPSReverseTapeRecord, ...] = (),
 ) -> MPSReverseTapeRecord:
     """Build one deterministic reverse-tape record and operation identity."""
+    # Only uncapped exact training supplies a prior tape. A static QR split
+    # has no numerical diagnostics, and the operation ID and communication
+    # fields are deterministic functions of the index, sites and owners.
+    if 0 <= index < len(previous_records):
+        prior = previous_records[index]
+        split = split_info or {}
+        if (
+            prior.forward_sequence == index
+            and prior.kind == kind
+            and prior.wires == qubits
+            and prior.compute_owner == compute_owner
+            and prior.owner_ranks == owner_ranks
+            and prior.parameter_indices == parameter_indices
+            and prior.input_shapes == input_shapes
+            and prior.output_shapes == output_shapes
+            and prior.factorization_method == split.get("method")
+            and prior.factorization_method in (None, "qr")
+            and prior.kept_rank == split.get("rank")
+            and prior.original_rank == split.get("original_rank")
+            and prior.singular_value_gap is None
+            and "singular_value_gap" not in split
+            and prior.discarded_weight == split.get("discarded_weight", 0.0) == 0.0
+        ):
+            return prior
     content = f"{index}:{kind}:{qubits}:{compute_owner}".encode()
     peer = next((rank for rank in owner_ranks if rank != compute_owner), None)
     info = dict(split_info or {})

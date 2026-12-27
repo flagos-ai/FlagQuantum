@@ -448,6 +448,7 @@ class ReverseTapeBuilder:
         self.cutoff = cutoff
         self.instruction_parameter_indices = instruction_parameter_indices
         self.records = records
+        self.previous_records: tuple[MPSReverseTapeRecord, ...] = ()
         self.payloads = payloads
         self.dirty_bonds = dirty_bonds
         self.reserved_ry = reserved_ry
@@ -720,6 +721,7 @@ class ReverseTapeBuilder:
                 )
             self.records.append(
                 build_mps_reverse_tape_record(
+                    previous_records=self.previous_records,
                     index=len(self.records),
                     kind="one_site",
                     qubits=qubits,
@@ -1018,6 +1020,7 @@ class ReverseTapeBuilder:
             )
         self.records.append(
             build_mps_reverse_tape_record(
+                previous_records=self.previous_records,
                 index=len(self.records),
                 kind="two_site",
                 qubits=qubits,
@@ -1120,6 +1123,7 @@ class ReverseTapeBuilder:
         )
         self.records.append(
             build_mps_reverse_tape_record(
+                previous_records=self.previous_records,
                 index=len(self.records),
                 kind="canonicalize_left",
                 qubits=(left_qubit, left_qubit + 1),
