@@ -43,7 +43,7 @@ from .reverse_planning import (
 )
 from .reverse_replay import build_mps_reverse_backward
 from .reverse_tape import ReverseTapeBuilder, _ReversePayload
-from .reverse_transport import ReverseLayerHaloPrefetch
+from .reverse_transport import ReverseLayerHaloPrefetch, prefer_ordered_cuda_layers
 from .reverse_z_observables import (
     mps_multi_observable_mse_and_adjoints,
     site_sharded_z_zz_objective_pipeline,
@@ -370,11 +370,14 @@ def execute_torch_distributed_mps_reverse(
     if _tape_cache is not None:
         builder.previous_records = _tape_cache.records
         if policy.max_saved_factorization_bytes is None:
-            checkpoint_budget.preflight_forward(
-                _exact_forward_checkpoint_bound(
+            # Placement is a local hint. Vote even when declining so that a
+            # missing launcher variable cannot change collective ordering.
+            bound = None
+            if not prefer_ordered_cuda_layers(resolved_device, world):
+                bound = _exact_forward_checkpoint_bound(
                     ir.instructions, state, global_shapes, policy.max_saved_bytes
                 )
-            )
+            checkpoint_budget.preflight_forward(bound)
     for instruction_index, instruction in enumerate(ir.instructions):
         builder.record(instruction_index, instruction)
     checkpoint_budget.finish_forward()
