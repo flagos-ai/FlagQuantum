@@ -9,6 +9,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.circuit import Circuit
+from flagquantum.runtime.distributed.placement import resolve_local_world_size
 from flagquantum.runtime.executors.mps import reverse_replay, reverse_tape, transport
 from flagquantum.runtime.executors.mps.reverse import (
     execute_torch_distributed_mps_reverse,
@@ -161,7 +162,10 @@ def check_adjacent_cuts(device: torch.device) -> None:
     ]
     # Each interior rank has two layers with one forward and two reverse
     # exchanges per layer. Edges retain single-message exchanges.
-    assert len(batches) == (6 if 0 < rank < world - 1 else 0)
+    single_host_cuda = (
+        device.type == "cuda" and resolve_local_world_size(world) == world
+    )
+    assert len(batches) == (6 if 0 < rank < world - 1 and not single_host_cuda else 0)
     assert all(set(ops) == {dist.isend, dist.irecv} for ops in batches)
     assert actual.tape == cold.tape
     torch.testing.assert_close(gradient, cold_gradient, atol=1e-11, rtol=1e-10)

@@ -152,3 +152,17 @@ def test_short_transfer_probe_retains_timed_wait(
     transport._wait_batched_p2p([], diagnostic="probe", process_group=group, cuda=cuda)
     assert pauses == [0.00005] * sleeps
     assert waits == [datetime.timedelta(seconds=seconds)]
+
+
+def test_adjacent_cut_batch_uses_cuda_placement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cuda = torch.device("cuda")
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "8")
+    assert reverse_transport.adjacent_cut_batch(2, cuda, 8) is None
+    assert reverse_transport.adjacent_cut_batch(2, cuda, 16) is not None
+    assert reverse_transport.adjacent_cut_batch(1, cuda, 16) is None
+    monkeypatch.delenv("LOCAL_WORLD_SIZE")
+    monkeypatch.delenv("NPROC_PER_NODE", raising=False)
+    assert reverse_transport.adjacent_cut_batch(2, cuda, 16) is None
+    assert reverse_transport.adjacent_cut_batch(2, torch.device("cpu"), 4) is not None

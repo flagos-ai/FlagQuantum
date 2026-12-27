@@ -43,6 +43,7 @@ from .records import (
 from .reverse_transport import (
     ReverseLayerHaloPrefetch,
     _ReverseRecordMetadata,
+    adjacent_cut_batch,
     all_reduce_reverse_layer_records,
     begin_reverse_layer_halo_prefetch,
     broadcast_reverse_record,
@@ -511,7 +512,9 @@ class ReverseTapeBuilder:
                 # Each instruction appends one tape record. Save the same
                 # even/odd exchange order for the two disjoint adjoints.
                 self.adjacent_cuts.append((ordered[0][1], ordered[1][1]))
-            batch = StaticP2PBatch() if len(ordered) == 2 else None
+            batch = adjacent_cut_batch(
+                len(ordered), self.resolved_device, self.state.world_size
+            )
             for entry in ordered:
                 self._return_site(*entry, batch=batch)
             if batch is not None:
