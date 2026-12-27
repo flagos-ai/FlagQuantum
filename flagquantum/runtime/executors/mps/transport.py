@@ -204,8 +204,7 @@ def _run_batched_p2p_with_overlap(
                     ) from exc
                 if completed is False:
                     raise RuntimeError(
-                        f"MPS P2P timeout: {diagnostic}; "
-                        f"{_p2p_state(process_group)}"
+                        f"MPS P2P timeout: {diagnostic}; {_p2p_state(process_group)}"
                     )
         finally:
             current.wait_stream(stream)
@@ -259,6 +258,35 @@ def warmup_mps_neighbor_communicators(
         get_platform_runtime(device.type).synchronize(device)
     _WARMED_MPS_NEIGHBORS.add(key)
     return time.perf_counter() - started
+
+
+def _known_shape_p2p(
+    tensor: torch.Tensor,
+    *,
+    peer: int,
+    sending: bool,
+    process_group: object | None,
+    logical_count: int = 1,
+) -> None:
+    """Send or receive a contiguous payload whose shape is known at both ends."""
+    group = _resolve_process_group(process_group)
+    global_peer = _peer_global_rank(group, peer)
+    if sending:
+        _MPS_P2P_STATS["logical_tensor_count"] += logical_count
+        _MPS_P2P_STATS["logical_payload_bytes"] += (
+            tensor.numel() * tensor.element_size()
+        )
+    _MPS_P2P_STATS["static_payload_message_count"] += 1
+    op = dist.isend if sending else dist.irecv
+    _run_batched_p2p(
+        [dist.P2POp(op, tensor.view(-1), global_peer, group)],
+        tensor.device,
+        diagnostic=(
+            f"direction={'send' if sending else 'receive'}_known_shape,"
+            f"peer={peer},tensor_shape={tuple(tensor.shape)}"
+        ),
+        **_p2p_group_kwargs(group),
+    )
 
 
 def _send_tensor_p2p(

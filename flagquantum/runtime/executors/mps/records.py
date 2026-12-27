@@ -72,6 +72,20 @@ class ReverseCheckpointBudget:
             )
         self.saved_bytes = candidate
 
+    def reserve_run(self, counts: Sequence[int]) -> None:
+        """Check a run of nonnegative checkpoint sizes in one collective."""
+        if len(counts) == 1:
+            self.reserve(counts[0])
+            return
+        candidate = self.saved_bytes + sum(counts)
+        if self._collective_max(candidate) <= self.policy.max_saved_bytes:
+            self.saved_bytes = candidate
+            return
+        # Recheck in instruction order only on failure. This preserves the
+        # first over-budget request and its exact cross-rank diagnostic.
+        for size in counts:
+            self.reserve(size)
+
     def reserve_factorization(self, byte_count: int) -> bool:
         """Reserve an optional factorization without exceeding its pool."""
 

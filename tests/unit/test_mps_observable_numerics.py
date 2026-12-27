@@ -1,6 +1,11 @@
 import pytest
 import torch
 
+from flagquantum.runtime.executors.mps.reverse_observables import (
+    parse_mps_heisenberg_terms,
+)
+from flagquantum.runtime.executors.mps.state import RankOwnedMPSState
+from flagquantum.simulation.mps.models import MPSConfig
 from flagquantum.simulation.mps.observables import (
     mps_heisenberg_local_scan,
     mps_z_zz_local_scan,
@@ -262,3 +267,91 @@ def test_left_and_right_transfers_are_adjoint_on_the_same_site(
     # over this many terms) while a mismatched ``B`` differs by 1.6e1, so this
     # bound sits four orders of magnitude below the failure signal.
     torch.testing.assert_close(left_inner, right_inner, rtol=1e-4, atol=1e-3)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("wire", [0, 2])
+def test_heisenberg_block_transfer_matches_all_channels_and_vjps(
+    dtype: torch.dtype, wire: int
+) -> None:
+    """Check both physical legs on a batched, asymmetric, noncontiguous site."""
+    generator = torch.Generator().manual_seed(701)
+
+    def random(*shape: int) -> torch.Tensor:
+        return torch.randn(*shape, dtype=dtype, generator=generator, requires_grad=True)
+
+    tensor = random(2, 3, 5, 2).transpose(2, 3)
+    inputs = tuple(random(2, 3, 3) for _ in range(5))
+    coefficients = tuple(random(4).real for _ in range(4))
+    norm, x, y, z, energy = inputs
+    field, jx, jy, jz = coefficients
+    identity = torch.eye(2, dtype=dtype)
+    px = torch.tensor([[0, 1], [1, 0]], dtype=dtype)
+    py = torch.tensor([[0, -1j], [1j, 0]], dtype=dtype)
+    pz = torch.diag(torch.tensor([1, -1], dtype=dtype))
+
+    def transfer(env: torch.Tensor, op: torch.Tensor) -> torch.Tensor:
+        return torch.einsum("bij,bipr,pq,bjqs->brs", env, tensor.conj(), op, tensor)
+
+    channels = tuple(transfer(norm, op) for op in (identity, px, py, pz))
+    total = transfer(energy, identity) + field[wire] * channels[3]
+    if wire:
+        total = total + jx[wire - 1] * transfer(x, px)
+        total = total + jy[wire - 1] * transfer(y, py)
+        total = total + jz[wire - 1] * transfer(z, pz)
+    expected = (*channels, total)
+    actual = mps_heisenberg_local_scan(inputs, (tensor,), (wire,), coefficients)
+    seeds = tuple(random(2, 5, 5).detach() for _ in expected)
+    variables = (tensor, *inputs, *coefficients)
+    reference = torch.autograd.grad(expected, variables, seeds, allow_unused=True)
+    gradients = torch.autograd.grad(actual, variables, seeds, allow_unused=True)
+    tolerance = 5e-5 if dtype == torch.complex64 else 1e-11
+    torch.testing.assert_close(actual, expected, atol=tolerance, rtol=tolerance)
+    torch.testing.assert_close(gradients, reference, atol=tolerance, rtol=tolerance)
+
+
+def _coefficient_state(n, dtype):
+    return RankOwnedMPSState(
+        n,
+        1,
+        0,
+        1,
+        MPSConfig(),
+        {i: _site(0).to(dtype) for i in range(n)},
+        (tuple(range(n)),),
+    )
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("n", [1, 2, 7])
+def test_heisenberg_packed_scalars_match_tensor_terms(n, dtype):
+    state = _coefficient_state(n, dtype)
+    terms = [({n - 1: "Z"}, -0.37)]
+    if n > 1:
+        terms.extend(
+            [
+                ({n - 1: "X", n - 2: "x"}, 2),
+                ({1: "Y", 0: "y"}, -0.4),
+                ({0: "z", 1: "z", n: "i"}, 0.13),
+            ]
+        )
+    actual = parse_mps_heisenberg_terms(state, terms)
+    expected = parse_mps_heisenberg_terms(
+        state, [(ops, torch.tensor(v, dtype=torch.float64)) for ops, v in terms]
+    )
+    for a, b in zip(actual, expected, strict=True):
+        assert a.dtype == b.dtype and torch.equal(a, b)
+
+
+def test_heisenberg_duplicate_coefficient_accumulation_and_gradients():
+    state = _coefficient_state(2, torch.complex64)
+    terms = [({0: "z"}, v) for v in (2.0**24, 1.0, -(2.0**24))]
+    assert parse_mps_heisenberg_terms(state, terms)[0][0].item() == 0
+    value = torch.tensor([0.5], requires_grad=True)
+    result = parse_mps_heisenberg_terms(
+        state, terms + [({1: "z"}, value), ({0: "y", 1: "y"}, value)]
+    )
+    (result[0].sum() + 2 * result[2].sum()).backward()
+    assert value.grad.item() == 3
+    assert parse_mps_heisenberg_terms(state, [({0: "z"}, torch.ones(2))]) is None
+    assert parse_mps_heisenberg_terms(state, [({1: "z", 2: "z"}, 1.0)]) is None

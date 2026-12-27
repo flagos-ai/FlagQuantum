@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 import torch
 import torch.distributed as dist
@@ -17,12 +17,112 @@ from ....simulation.mps.compiled_layers import (
     contract_mps_two_site_bucket,
 )
 from ....simulation.mps.rank_local import apply_rank_local_mps_instruction
-from ....simulation.mps.reverse import mps_vjp
+from ....simulation.mps.reverse import mps_rxx_saved_vjp, mps_vjp
 from .errors import MPSReverseContractError
 from .factorization import mps_qr_forward
 from .records import MPSReverseTapeRecord, TorchDistributedMPSGradientResult
 from .reverse_transport import receive_static_reverse_tensor, send_static_reverse_tensor
 from .state import RankOwnedMPSState
+
+
+def _saved_pair_adjoint(
+    payload: Any, output_adjoints: Sequence[torch.Tensor], operation_id: str
+) -> torch.Tensor:
+    """Pull an adjoint through a saved split, including projected SVDs."""
+    if payload.exact_view_split:
+        # _split_pair_matrix_exact_autograd exposes a view on the larger
+        # side and a constant identity on the other. The view VJP only
+        # restores the matrix shape, including for noncontiguous cotangents.
+        pair = payload.factorization_pair
+        index = 1 if pair.shape[-2] <= pair.shape[-1] else 0
+        return output_adjoints[index].reshape_as(pair).detach()
+    saved_differentiable = tuple(
+        (output, output_adjoint)
+        for output, output_adjoint in zip(
+            payload.factorization_outputs, output_adjoints, strict=True
+        )
+        if output.requires_grad
+    )
+    if not saved_differentiable:
+        raise MPSReverseContractError(
+            f"saved factorization has no differentiable output at {operation_id}"
+        )
+    return torch.autograd.grad(
+        tuple(value[0] for value in saved_differentiable),
+        (payload.factorization_pair,),
+        grad_outputs=tuple(value[1] for value in saved_differentiable),
+        allow_unused=False,
+    )[0]
+
+
+_FINITE_PACK_BYTES = 256 * 1024
+
+
+def _segment_is_finite(derivatives: Sequence[torch.Tensor | None]) -> bool:
+    """Read one status per local VJP segment, without casting derivatives."""
+    groups: dict[tuple[torch.device, torch.dtype, torch.Size], list[torch.Tensor]] = {}
+    for value in derivatives:
+        if value is not None:
+            groups.setdefault((value.device, value.dtype, value.shape), []).append(
+                value
+            )
+
+    checks = []
+    for tensors in groups.values():
+        first = tensors[0]
+        size = first.numel() * first.element_size()
+        # Bound the additional packed input even for very long single-site
+        # layers. Large derivatives are checked directly without copying.
+        width = max(1, _FINITE_PACK_BYTES // max(size, 1))
+        for start in range(0, len(tensors), width):
+            items = tensors[start : start + width]
+            block = items[0] if len(items) == 1 else torch.stack(items)
+            checks.append(torch.isfinite(block).all())
+            del block
+    if not checks:
+        return True
+    if len(checks) == 1:
+        return bool(checks[0])
+    if any(check.device != checks[0].device for check in checks):
+        return all(checks)
+    return bool(torch.stack(checks).all())
+
+
+def _pack_scalar_gradients(
+    gradients: Sequence[torch.Tensor | None],
+    pieces: Sequence[tuple[int, int, int]],
+    dtype: torch.dtype,
+    device: torch.device,
+) -> torch.Tensor:
+    """Pack one independent scalar per parameter in collective order."""
+    values = [gradients[index] for index, _, _ in pieces]
+    missing = sum(value is None for value in values)
+    if missing == len(values):
+        return torch.zeros(len(values), dtype=dtype, device=device)
+    if missing:
+        zero = torch.zeros((), dtype=dtype, device=device)
+        return torch.stack([zero if value is None else value for value in values])
+    return torch.stack(cast(list[torch.Tensor], values))
+
+
+def _write_scalar_gradients(
+    parameters: Sequence[torch.Tensor],
+    pieces: Sequence[tuple[int, int, int]],
+    flat: torch.Tensor,
+) -> None:
+    """Preserve independent gradient storage and existing accumulation buffers."""
+    targets = [parameters[index] for index, _, _ in pieces]
+    values = flat.unbind()
+    if all(parameter.grad is None for parameter in targets):
+        # Out-of-place addition matches zero-initialized accumulation. Never
+        # expose views into the collective buffer as optimizer gradients.
+        for parameter, grad in zip(targets, torch._foreach_add(values, 0), strict=True):
+            parameter.grad = grad
+        return
+    for parameter, value in zip(targets, values, strict=True):
+        if parameter.grad is None:
+            parameter.grad = torch.zeros_like(parameter)
+        parameter.grad.add_(value)
 
 
 def build_mps_reverse_backward(
@@ -51,6 +151,7 @@ def build_mps_reverse_backward(
             *,
             operation: str,
             like: torch.Tensor | None = None,
+            checked: bool = False,
         ) -> torch.Tensor:
             if value is None:
                 if like is None:
@@ -58,7 +159,7 @@ def build_mps_reverse_backward(
                         f"missing MPS reverse VJP at {operation}"
                     )
                 return torch.zeros_like(like)
-            if not torch.isfinite(value).all():
+            if not checked and not torch.isfinite(value).all():
                 raise MPSReverseContractError(
                     f"non-finite MPS reverse VJP at {operation}"
                 )
@@ -66,28 +167,57 @@ def build_mps_reverse_backward(
 
         local_gradients: list[torch.Tensor | None] = [None] * len(parameters)
 
-        def accumulate(
-            parameter_index: int, derivative: torch.Tensor, operation: str
-        ) -> None:
-            value = finite(derivative, operation=operation)
+        def accumulate(parameter_index: int, value: torch.Tensor) -> None:
             previous = local_gradients[parameter_index]
             local_gradients[parameter_index] = (
                 value if previous is None else previous + value
             )
 
+        def replay_pairs(
+            saved: Sequence[Any],
+            inputs: Sequence[torch.Tensor],
+            active: Sequence[torch.Tensor],
+            incoming: Sequence[torch.Tensor],
+        ) -> tuple[torch.Tensor | None, ...]:
+            instructions = tuple(payload.instruction for payload in saved)
+            if not compile_site_kernels:
+                direct = mps_rxx_saved_vjp(
+                    instructions,
+                    inputs,
+                    active,
+                    tuple(payload.factorization_pair for payload in saved),
+                    incoming,
+                )
+                if direct is not None:
+                    return direct
+            pairs = contract_mps_two_site_bucket(
+                instructions,
+                inputs[::2],
+                inputs[1::2],
+                bsz=batch_size,
+                device=device,
+                dtype=dtype,
+                compiled=compile_site_kernels,
+            )
+            return mps_vjp((pairs,), inputs, active, (torch.stack(tuple(incoming)),))
+
         if reverse_delay_seconds > 0:
             time.sleep(float(reverse_delay_seconds) * rank)
+        derivatives: tuple[torch.Tensor | None, ...] | None
         for segment in reverse_segments:
             if len(segment) > 1:
                 owner = segment[0].compute_owner
                 if rank == owner:
-                    segment_inputs = tuple(
-                        payloads[record.forward_sequence]
-                        .inputs[0]
-                        .detach()
-                        .requires_grad_(True)
-                        for record in segment
+                    saved = tuple(
+                        payloads[record.forward_sequence] for record in segment
                     )
+                    segment_inputs = tuple(
+                        tensor.detach().requires_grad_(True)
+                        for payload in saved
+                        for tensor in payload.inputs
+                    )
+                    wires = tuple(wire for record in segment for wire in record.wires)
+                    incoming = tuple(adjoints[wire] for wire in wires)
                     active_indices = tuple(
                         dict.fromkeys(
                             index
@@ -97,27 +227,42 @@ def build_mps_reverse_backward(
                     )
                     active = tuple(parameters[index] for index in active_indices)
                     segment_instructions = tuple(
-                        payloads[record.forward_sequence].instruction
-                        for record in segment
+                        payload.instruction for payload in saved
                     )
+                    paired = segment[0].kind == "two_site"
                     with record_function(
                         "flagquantum::mps::fused_local_reverse_segment"
                     ):
-                        outputs = apply_mps_one_site_bucket(
-                            segment_instructions,
-                            segment_inputs,
-                            bsz=batch_size,
-                            device=device,
-                            dtype=dtype,
-                            compile_ry=compile_site_kernels,
-                        )
                         try:
-                            derivatives = mps_vjp(
-                                outputs,
-                                segment_inputs,
-                                active,
-                                tuple(adjoints[record.wires[0]] for record in segment),
-                            )
+                            if paired:
+                                derivatives = replay_pairs(
+                                    saved,
+                                    segment_inputs,
+                                    active,
+                                    tuple(
+                                        _saved_pair_adjoint(
+                                            payload,
+                                            incoming[2 * i : 2 * i + 2],
+                                            record.operation_id,
+                                        )
+                                        for i, (payload, record) in enumerate(
+                                            zip(saved, segment, strict=True)
+                                        )
+                                    ),
+                                )
+                            else:
+                                outputs = apply_mps_one_site_bucket(
+                                    segment_instructions,
+                                    segment_inputs,
+                                    bsz=batch_size,
+                                    device=device,
+                                    dtype=dtype,
+                                    compile_ry=compile_site_kernels,
+                                )
+                                derivatives = mps_vjp(
+                                    outputs, segment_inputs, active, incoming
+                                )
+                                del outputs
                         except (RuntimeError, ValueError) as error:
                             operation_ids = ",".join(
                                 record.operation_id for record in segment
@@ -125,20 +270,35 @@ def build_mps_reverse_backward(
                             raise MPSReverseContractError(
                                 f"fused local MPS VJP failed at segment [{operation_ids}]: {error}"
                             ) from error
-                    for input_index, (record, derivative) in enumerate(
-                        zip(segment, derivatives[: len(segment)], strict=True)
-                    ):
-                        adjoints[record.wires[0]] = finite(
-                            derivative,
-                            operation=record.operation_id,
-                            like=segment_inputs[input_index],
+                    for record, payload in zip(segment, saved, strict=True):
+                        if paired:
+                            payloads[record.forward_sequence] = payload_factory(
+                                payload.kind, payload.inputs, payload.instruction
+                            )
+                    # On failure repeat the individual checks in tape order
+                    # to preserve the original operation-specific error.
+                    checked = _segment_is_finite(derivatives)
+                    for index, wire in enumerate(wires):
+                        adjoints[wire] = finite(
+                            derivatives[index],
+                            operation=segment[
+                                index // 2 if paired else index
+                            ].operation_id,
+                            like=segment_inputs[index],
+                            checked=checked,
                         )
+                    del saved, incoming
                     for parameter_index, derivative in zip(
-                        active_indices, derivatives[len(segment) :], strict=True
+                        active_indices, derivatives[len(segment_inputs) :], strict=True
                     ):
                         if derivative is not None:
                             accumulate(
-                                parameter_index, derivative, segment[0].operation_id
+                                parameter_index,
+                                finite(
+                                    derivative,
+                                    operation=segment[0].operation_id,
+                                    checked=checked,
+                                ),
                             )
                 for record in segment:
                     result._last_completed_record = record.reverse_sequence
@@ -172,6 +332,7 @@ def build_mps_reverse_backward(
                     value.detach().requires_grad_(True) for value in payload.inputs
                 )
                 active = tuple(parameters[index] for index in record.parameter_indices)
+                derivatives = None
                 if payload.kind == "one_site":
                     outputs = apply_mps_one_site_bucket(
                         (payload.instruction,),
@@ -186,35 +347,17 @@ def build_mps_reverse_backward(
                     and payload.factorization_pair is not None
                     and payload.factorization_outputs is not None
                 ):
-                    saved_differentiable = tuple(
-                        (output, output_adjoint)
-                        for output, output_adjoint in zip(
-                            payload.factorization_outputs, output_adjoints, strict=True
-                        )
-                        if output.requires_grad
+                    pair_adjoint = _saved_pair_adjoint(
+                        payload, output_adjoints, record.operation_id
                     )
-                    if not saved_differentiable:
-                        raise MPSReverseContractError(
-                            f"saved factorization has no differentiable output at "
-                            f"{record.operation_id}"
+                    try:
+                        derivatives = replay_pairs(
+                            (payload,), inputs, active, (pair_adjoint,)
                         )
-                    pair_adjoint = torch.autograd.grad(
-                        tuple(value[0] for value in saved_differentiable),
-                        (payload.factorization_pair,),
-                        grad_outputs=tuple(value[1] for value in saved_differentiable),
-                        allow_unused=False,
-                    )[0]
-                    pair = contract_mps_two_site_bucket(
-                        (payload.instruction,),
-                        (inputs[0],),
-                        (inputs[1],),
-                        bsz=batch_size,
-                        device=device,
-                        dtype=dtype,
-                        compiled=compile_site_kernels,
-                    )[0]
-                    outputs = (pair,)
-                    output_adjoints = [pair_adjoint]
+                    except (RuntimeError, ValueError) as error:
+                        raise MPSReverseContractError(
+                            f"local MPS VJP failed at {record.operation_id}: {error}"
+                        ) from error
                 elif payload.kind == "two_site":
                     output_tensors, _ = apply_rank_local_mps_instruction(
                         payload.instruction,
@@ -227,17 +370,18 @@ def build_mps_reverse_backward(
                     outputs = output_tensors
                 else:
                     outputs = mps_qr_forward(inputs[0], inputs[1])
-                try:
-                    derivatives = mps_vjp(
-                        outputs,
-                        inputs,
-                        active,
-                        output_adjoints,
-                    )
-                except (RuntimeError, ValueError) as error:
-                    raise MPSReverseContractError(
-                        f"local MPS VJP failed at {record.operation_id}: {error}"
-                    ) from error
+                if derivatives is None:
+                    try:
+                        derivatives = mps_vjp(
+                            outputs,
+                            inputs,
+                            active,
+                            output_adjoints,
+                        )
+                    except (RuntimeError, ValueError) as error:
+                        raise MPSReverseContractError(
+                            f"local MPS VJP failed at {record.operation_id}: {error}"
+                        ) from error
                 if payload.factorization_pair is not None:
                     # The result is single-use. Drop the saved split graph as
                     # soon as its pair adjoint has been consumed so the next
@@ -271,7 +415,10 @@ def build_mps_reverse_backward(
                     record.parameter_indices, derivatives[len(inputs) :], strict=True
                 ):
                     if derivative is not None:
-                        accumulate(parameter_index, derivative, record.operation_id)
+                        accumulate(
+                            parameter_index,
+                            finite(derivative, operation=record.operation_id),
+                        )
             if peer is not None and rank == peer:
                 adjoints[left_wire + 1] = receive_static_reverse_tensor(
                     adjoints[left_wire + 1],
@@ -281,16 +428,22 @@ def build_mps_reverse_backward(
                 )
             result._last_completed_record = record.reverse_sequence
         for bucket_dtype, owner, pieces in gradient_buckets:
-            flat = torch.cat(
-                [
-                    (
-                        torch.zeros(end - start, dtype=bucket_dtype, device=device)
-                        if local_gradients[index] is None
-                        else local_gradients[index].reshape(-1)[start:end]
-                    )
-                    for index, start, end in pieces
-                ]
-            )
+            scalar = all(parameters[index].ndim == 0 for index, _, _ in pieces)
+            if scalar:
+                flat = _pack_scalar_gradients(
+                    local_gradients, pieces, bucket_dtype, device
+                )
+            else:
+                flat = torch.cat(
+                    [
+                        (
+                            torch.zeros(end - start, dtype=bucket_dtype, device=device)
+                            if local_gradients[index] is None
+                            else local_gradients[index].reshape(-1)[start:end]
+                        )
+                        for index, start, end in pieces
+                    ]
+                )
             with record_function("flagquantum::mps::gradient_collective"):
                 if owner is None:
                     dist.all_reduce(
@@ -304,6 +457,9 @@ def build_mps_reverse_backward(
                         group=state.process_group,
                     )
             if owner is None or rank == owner:
+                if scalar:
+                    _write_scalar_gradients(parameters, pieces, flat)
+                    continue
                 offset = 0
                 for index, start, end in pieces:
                     count = end - start

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import math
+import threading
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
+from types import MappingProxyType
 from typing import Any
 
 import torch
@@ -13,18 +16,23 @@ from flagquantum.core.ir.circuit import ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
+from ....simulation import matrices
 from ....simulation.mps.compiled_layers import (
     apply_compiled_mps_two_site_bucket,
+    apply_local_product_run,
+    apply_local_rotation_run,
     apply_mps_one_site_bucket,
 )
 from ....simulation.mps.models import MPSConfig
 from ....simulation.mps.rank_local import (
-    apply_rank_local_mps_instruction as _apply_rank_local_instruction,
-)
-from ....simulation.mps.rank_local import (
+    apply_pauli_product_site,
     instruction_matrix_for_mps,
     tensor_nbytes,
 )
+from ....simulation.mps.rank_local import (
+    apply_rank_local_mps_instruction as _apply_rank_local_instruction,
+)
+from ....simulation.mps.site_kernels import site_kernel_cache_policy
 from ....simulation.mps.state import MPSState
 from ....simulation.mps.training_policy import mps_svd_driver
 from .canonicalization import canonicalize_rank_owned_mps
@@ -35,11 +43,17 @@ from .compiled_layers import (
     require_layer_cache_drained,
 )
 from .distribution import (
+    _ForwardReport,
+    _global_mps_layout,
+    _migrate_exact_batches,
+    _MigrationBatch,
+    _mps_owner_lookup,
+    _plan_migration_batches,
     _plan_mps_rebalance,
     apply_rank_boundary_gate,
     apply_rank_boundary_gate_batch,
-    global_mps_bond_dimensions,
     migrate_mps_partitions,
+    plan_pauli_product_splits,
     rebalance_mps_if_needed,
 )
 from .errors import (
@@ -58,204 +72,104 @@ from .p2p_transport import (
     TORCH_DISTRIBUTED_P2P,
     MPSTensorTransport,
     TorchDistributedMPSTensorTransport,
+    _SquareTransferTransport,
 )
 from .records import TorchDistributedMPSForwardResult
 from .scheduling import (
     MPSForwardInstructionSchedule,
+    _rank_boundary_gate_batches,
+    _rank_local_one_site_batches,
+    _rank_local_two_site_batches,
+    _same_host_pipeline_boundary_gate_batches,
     plan_mps_forward_schedule,
 )
 from .state import (
     MPSPartition,
     RankOwnedMPSState,
-    _owner,
     initial_mps_ownership,
 )
 
 _prepare_compiled_layer = prepare_compiled_mps_layer
 
 
-def _rank_local_one_site_batches(
+_ROTATION_NAMES = frozenset(("rx", "ry", "rz", "rxx", "ryy", "rzz"))
+_Migration = tuple[int, tuple[tuple[int, ...], ...]]
+_Plan = tuple[Mapping[int, int], _Migration | None, tuple[_MigrationBatch, ...]]
+_PlanKey = tuple[int, int, int, int, float, tuple[tuple[int, int], ...]]
+_ROTATION_PLANS: OrderedDict[_PlanKey, _Plan] = OrderedDict()
+_PLAN_LOCK = threading.Lock()
+
+
+def _ordered_plan(
     instructions: tuple[Any, ...],
-    ownership: tuple[tuple[int, ...], ...],
-    schedule: MPSForwardInstructionSchedule,
-    rank: int,
-) -> dict[int, tuple[int, ...]]:
-    """Pack disjoint, same-wave, same-rank one-site gates into batches.
-
-    Metadata-bearing operations and channels are execution barriers. Within a
-    barrier-delimited dependency-wave segment, greedy qubit-disjoint packing
-    keeps every site's gate order intact while exposing independent sites to
-    one batched contraction.
-    """
-
-    if len(schedule.instruction_waves) != len(instructions):
-        return {}
-    owner_by_wire = {
-        int(wire): owner
-        for owner, owned_wires in enumerate(ownership)
-        for wire in owned_wires
-    }
-    by_segment_wave: dict[tuple[int, int], list[int]] = {}
-    segment = 0
-    for index in schedule.instruction_order:
-        instruction = instructions[index]
-        if instruction.metadata:
-            # Channels and metadata-bearing custom operations keep their
-            # scheduling role and are never reordered across by this packing.
-            segment += 1
-            continue
-        wires = tuple(int(wire) for wire in instruction.wires)
-        if len(wires) != 1 or owner_by_wire.get(wires[0]) != rank:
-            continue
-        wave = int(schedule.instruction_waves[index])
-        by_segment_wave.setdefault((segment, wave), []).append(index)
-
-    batches: dict[int, tuple[int, ...]] = {}
-    for key in sorted(by_segment_wave):
-        packed: list[list[int]] = []
-        used_wires: list[set[int]] = []
-        for index in by_segment_wave[key]:
-            wire_set = {int(instructions[index].wires[0])}
-            for position, occupied in enumerate(used_wires):
-                if occupied.isdisjoint(wire_set):
-                    packed[position].append(index)
-                    occupied.update(wire_set)
-                    break
-            else:
-                packed.append([index])
-                used_wires.append(wire_set)
-        for group in packed:
-            if len(group) > 1:
-                batches[group[0]] = tuple(group)
-    return batches
-
-
-def _rank_local_two_site_batches(
-    instructions: tuple[Any, ...],
-    ownership: tuple[tuple[int, ...], ...],
-    schedule: MPSForwardInstructionSchedule,
-    rank: int,
-) -> dict[int, tuple[int, ...]]:
-    """Pack disjoint, same-wave, same-rank adjacent gates into batches."""
-
-    if len(schedule.instruction_waves) != len(instructions):
-        return {}
-    owner_by_wire = {
-        int(wire): owner
-        for owner, owned_wires in enumerate(ownership)
-        for wire in owned_wires
-    }
-    by_wave: dict[int, list[int]] = {}
-    for index in schedule.instruction_order:
-        instruction = instructions[index]
-        wires = tuple(int(wire) for wire in instruction.wires)
-        if (
-            len(wires) != 2
-            or wires[0] + 1 != wires[1]
-            or instruction.metadata.get("is_channel")
-            or owner_by_wire.get(wires[0]) != rank
-            or owner_by_wire.get(wires[1]) != rank
-        ):
-            continue
-        by_wave.setdefault(schedule.instruction_waves[index], []).append(index)
-
-    batches: dict[int, tuple[int, ...]] = {}
-    for wave in sorted(by_wave):
-        packed: list[list[int]] = []
-        used_wires: list[set[int]] = []
-        for index in by_wave[wave]:
-            wire_set = {int(wire) for wire in instructions[index].wires}
-            for position, occupied in enumerate(used_wires):
-                if occupied.isdisjoint(wire_set):
-                    packed[position].append(index)
-                    occupied.update(wire_set)
-                    break
-            else:
-                packed.append([index])
-                used_wires.append(wire_set)
-        for group in packed:
-            if len(group) > 1:
-                batches[group[0]] = tuple(group)
-    return batches
-
-
-def _rank_boundary_gate_batches(
-    instructions: tuple[Any, ...],
-    ownership: tuple[tuple[int, ...], ...],
-    schedule: MPSForwardInstructionSchedule,
-) -> dict[int, tuple[int, ...]]:
-    """Pack consecutive, same-wave boundaries on disjoint sites.
-
-    Unlike the scheduler's matching rounds, a batch may reuse a rank on
-    different sites. That lets an interior rank exchange both boundaries of
-    its block in one pipelined phase while keeping every factorization on a
-    disjoint tensor pair. Any non-boundary instruction, dependency-wave
-    boundary, overlapping site, or repeated directed rank pair flushes the
-    current batch, so overlapping factorization order is never changed.
-    """
-
-    if len(schedule.instruction_waves) != len(instructions):
-        return {}
-    owner_by_wire = {
-        int(wire): owner
-        for owner, owned_wires in enumerate(ownership)
-        for wire in owned_wires
-    }
-    batches: dict[int, tuple[int, ...]] = {}
-    group: list[int] = []
-    used_wires: set[int] = set()
-    used_pairs: set[tuple[int, int]] = set()
-    group_wave: int | None = None
-
-    def flush() -> None:
-        nonlocal group_wave
-        if len(group) > 1:
-            batches[group[0]] = tuple(group)
-        group.clear()
-        used_wires.clear()
-        used_pairs.clear()
-        group_wave = None
-
-    for index in schedule.instruction_order:
-        instruction = instructions[index]
-        wires = tuple(int(wire) for wire in instruction.wires)
-        left_wire, right_wire = sorted(wires) if len(wires) == 2 else (None, None)
-        left_rank = owner_by_wire.get(left_wire) if left_wire is not None else None
-        right_rank = owner_by_wire.get(right_wire) if right_wire is not None else None
-        eligible = (
-            len(wires) == 2
-            and left_wire is not None
-            and right_wire is not None
-            and left_wire + 1 == right_wire
-            and not instruction.metadata.get("is_channel")
-            and left_rank is not None
-            and right_rank is not None
-            and left_rank != right_rank
+    *,
+    n_qubits: int,
+    world_size: int,
+    batch_size: int,
+    element_size: int,
+    max_bond: int | None,
+    threshold: float,
+    rotation_bonds: list[tuple[int, int]] | None,
+) -> _Plan:
+    """Reuse shape decisions only. No circuit, parameter or device is retained."""
+    key = None
+    if (
+        rotation_bonds
+        and max_bond is None
+        and len(rotation_bonds) <= 4096
+        and type(threshold) in (int, float)
+        and n_qubits <= 8192
+    ):
+        # All eligible rotations have identical shape rules, including
+        # reversed operands. Positions preserve the original split indices.
+        key = (
+            n_qubits,
+            world_size,
+            batch_size,
+            element_size,
+            threshold,
+            tuple(rotation_bonds),
         )
-        if not eligible:
-            flush()
-            continue
-        assert (
-            left_wire is not None
-            and right_wire is not None
-            and left_rank is not None
-            and right_rank is not None
+        with _PLAN_LOCK:
+            cached = _ROTATION_PLANS.get(key)
+            if cached is not None:
+                _ROTATION_PLANS.move_to_end(key)
+                return cached
+    splits = (
+        plan_pauli_product_splits(instructions, n_qubits) if max_bond is None else {}
+    )
+    migration = _plan_mps_rebalance(
+        instructions,
+        n_qubits=n_qubits,
+        world_size=world_size,
+        batch_size=batch_size,
+        element_size=element_size,
+        max_bond=max_bond,
+        cutoff=0.0,
+        threshold=threshold,
+        product_splits=splits,
+    )
+    batches = (
+        _plan_migration_batches(
+            rotation_bonds,
+            splits,
+            migration[0],
+            migration[1],
+            n_qubits,
+            batch_size,
+            element_size,
         )
-        wave = int(schedule.instruction_waves[index])
-        wire_set: set[int] = {left_wire, right_wire}
-        pair = (left_rank, right_rank)
-        if group_wave is not None and (
-            wave != group_wave
-            or not used_wires.isdisjoint(wire_set)
-            or pair in used_pairs
-        ):
-            flush()
-        group_wave = wave
-        group.append(index)
-        used_wires.update(wire_set)
-        used_pairs.add(pair)
-    flush()
-    return batches
+        if rotation_bonds and max_bond is None and migration is not None
+        else ()
+    )
+    result = (MappingProxyType(splits), migration, batches)
+    if key is not None:
+        with _PLAN_LOCK:
+            _ROTATION_PLANS[key] = result
+            _ROTATION_PLANS.move_to_end(key)
+            if len(_ROTATION_PLANS) > 8:
+                _ROTATION_PLANS.popitem(last=False)
+    return result
 
 
 def _can_pipeline_boundary_batches(
@@ -335,51 +249,6 @@ def _can_pipeline_boundary_batches(
         return False
 
 
-def _same_host_pipeline_boundary_gate_batches(
-    instructions: tuple[Any, ...],
-    ownership: tuple[tuple[int, ...], ...],
-    schedule: MPSForwardInstructionSchedule,
-    *,
-    local_world_size: int,
-) -> dict[int, tuple[int, ...]]:
-    """Drop cross-host gates from otherwise pipeline-eligible boundary groups.
-
-    Boundary batches contain pairwise-disjoint gates from one dependency
-    wave. Splitting a group preserves both properties. Same-host members keep
-    their nonblocking CUDA IPC pipeline while a cross-host member remains on
-    the explicit blocking distributed fallback. Every rank uses the same
-    contiguous local-rank partition and therefore makes the same split.
-    """
-
-    if (
-        isinstance(local_world_size, bool)
-        or not isinstance(local_world_size, int)
-        or local_world_size <= 0
-    ):
-        return {}
-    owner_by_wire = {
-        int(wire): owner
-        for owner, owned_wires in enumerate(ownership)
-        for wire in owned_wires
-    }
-    eligible: dict[int, tuple[int, ...]] = {}
-    for group in _rank_boundary_gate_batches(
-        instructions,
-        ownership,
-        schedule,
-    ).values():
-        same_host: list[int] = []
-        for member in group:
-            wires = tuple(int(wire) for wire in instructions[member].wires)
-            left_rank = owner_by_wire[wires[0]]
-            right_rank = owner_by_wire[wires[1]]
-            if left_rank // local_world_size == right_rank // local_world_size:
-                same_host.append(member)
-        if len(same_host) > 1:
-            eligible[same_host[0]] = tuple(same_host)
-    return eligible
-
-
 def execute_torch_distributed_mps_forward(
     circuit_or_ir: Any,
     *,
@@ -432,8 +301,26 @@ def execute_torch_distributed_mps_forward(
         resolved_device = torch.device(device or "cpu")
         resolved_dtype = dtype or getattr(torch, ir.dtype)
         bsz = int(ir.metadata.get("batch_size", 1))
+        plan_rebalances = cutoff == 0 and rebalance_threshold != float("inf")
+        rotation_bonds: list[tuple[int, int]] | None = (
+            [] if plan_rebalances and max_bond is None else None
+        )
+        names: set[str] = set()
+        two_site_count = 0
         for index, instruction in enumerate(ir.instructions):
-            wires = tuple(int(wire) for wire in instruction.wires)
+            wires = instruction.wires
+            two_site_count += len(wires) == 2
+            if rotation_bonds is not None:
+                if (
+                    instruction.name not in _ROTATION_NAMES
+                    or instruction.matrix is not None
+                    or instruction.metadata
+                ):
+                    rotation_bonds = None
+                else:
+                    names.add(instruction.name)
+                    if len(wires) == 2:
+                        rotation_bonds.append((index, min(wires)))
             if (
                 compile_site_kernels
                 and instruction.name in {"rxx", "ryy", "rzz"}
@@ -452,7 +339,11 @@ def execute_torch_distributed_mps_forward(
                     "not one-site or adjacent two-site; route it before MPS execution"
                 )
         ownership = initial_mps_ownership(ir.n_wires, world_size)
-        plan_rebalances = cutoff == 0 and rebalance_threshold != float("inf")
+        if rotation_bonds is not None and any(
+            matrices.gate_entry(name) is not getattr(matrices, name + "_mat")
+            for name in names
+        ):
+            rotation_bonds = None
         if compile_site_kernels:
             # Compiled layers own instruction-indexed caches and must execute in
             # their prepared order. The ordinary executor can reorder gates only
@@ -479,17 +370,19 @@ def execute_torch_distributed_mps_forward(
                 ir.instructions,
                 ownership=ownership,
             )
+        product_splits: Mapping[int, int] = {}
         planned_rebalance = None
+        migration_batches: tuple[_MigrationBatch, ...] = ()
         if plan_rebalances:
-            planned_rebalance = _plan_mps_rebalance(
+            product_splits, planned_rebalance, migration_batches = _ordered_plan(
                 ir.instructions,
                 n_qubits=ir.n_wires,
                 world_size=world_size,
                 batch_size=bsz,
-                element_size=torch.empty((), dtype=resolved_dtype).element_size(),
+                element_size=resolved_dtype.itemsize,
                 max_bond=max_bond,
-                cutoff=cutoff,
                 threshold=rebalance_threshold,
+                rotation_bonds=rotation_bonds,
             )
         # |0> is written as a device-side comparison rather than by assigning the
         # integer 1 into a slice: assigning a host scalar lifts one fresh device
@@ -610,7 +503,12 @@ def execute_torch_distributed_mps_forward(
         local_count = boundary_count = messages = byte_count = rebalances = 0
         rebalance_messages = rebalance_bytes = 0
         local_truncation_records: list[dict[str, Any]] = []
+        # The ordered product plan is shared by all ranks. Preserve the old
+        # rank-major order using the left owner at each gate, before migration.
+        planned_records: list[list[dict[str, Any]]] = [[] for _ in range(world_size)]
+        measured_slots: list[list[int]] = [[] for _ in range(world_size)]
         history = [ownership]
+        owner_by_wire = _mps_owner_lookup(ownership, ir.n_wires)
         precomputed: dict[int, _PreparedMPSOutput] = {}
         prepared: set[int] = set()
         layer_ends: dict[int, tuple[int, int, str, int]] = {}
@@ -620,7 +518,46 @@ def execute_torch_distributed_mps_forward(
         outputs: tuple[torch.Tensor, ...]
         split_info: Mapping[str, Any] | None
         two_site_gate_index = 0
+        # The ordered schedule keeps migration checkpoints in input order.
+        # A local rotation run never crosses a two-site gate, so ownership
+        # stays fixed throughout the run even after an earlier migration.
+        pack_rotations = (
+            plan_rebalances
+            and factorization_workspace_policy.memory_budget_bytes is None
+        )
+        rotation_limit = min(
+            8 * 1024 * 1024, site_kernel_cache_policy().max_accounted_input_bytes
+        )
+        product_stop = 0
+        rotation_stop = 0
+        packed_rotations = False
         for instruction_index in instruction_schedule.instruction_order:
+            if pack_rotations:
+                if instruction_index < rotation_stop:
+                    continue
+                rotation_stop = instruction_index
+                for pos in range(
+                    instruction_index,
+                    min(instruction_index + 256, len(ir.instructions)),
+                ):
+                    gate = ir.instructions[pos]
+                    if (
+                        len(gate.wires) != 1
+                        or gate.name not in {"rx", "ry", "rz"}
+                        or gate.matrix is not None
+                        or gate.metadata
+                    ):
+                        break
+                    rotation_stop = pos + 1
+                if rotation_stop > instruction_index + 1:
+                    applied, packed = apply_local_rotation_run(
+                        ir.instructions[instruction_index:rotation_stop],
+                        state.local_tensors,
+                        max_bytes=rotation_limit,
+                    )
+                    local_count += applied
+                    packed_rotations |= packed
+                    continue
             if instruction_index in batched_one_site_members:
                 continue
             if instruction_index in batched_two_site_members:
@@ -826,8 +763,8 @@ def execute_torch_distributed_mps_forward(
                     len(prepared_outputs),
                 )
                 layer_sequence += 1
-            wires = tuple(int(wire) for wire in instruction.wires)
-            owners = {_owner(state.ownership, wire) for wire in wires}
+            wires = instruction.wires
+            owners = {owner_by_wire[wire] for wire in wires}
             if len(wires) == 1:
                 if rank in owners:
                     if instruction_index in precomputed:
@@ -848,6 +785,60 @@ def execute_torch_distributed_mps_forward(
                         )
                     state.local_tensors[wires[0]] = outputs[0]
                     local_count += 1
+            elif instruction_index in product_splits:
+                # A shared two-term index across the cut lets both owners
+                # construct their factors without exchanging either site.
+                if pack_rotations and instruction_index >= product_stop:
+                    # A migration occurs after its ordinal gate. No later
+                    # factor may touch the old owner's tensors before that.
+                    limit = 256
+                    if planned_rebalance and two_site_gate_index < planned_rebalance[0]:
+                        limit = min(limit, planned_rebalance[0] - two_site_gate_index)
+                    used: set[int] = set()
+                    stop = instruction_index
+                    while stop in product_splits and stop - instruction_index < limit:
+                        candidate = ir.instructions[stop]
+                        if candidate.metadata or not used.isdisjoint(candidate.wires):
+                            break
+                        used.update(candidate.wires)
+                        stop += 1
+                    if stop - instruction_index >= 2:
+                        apply_local_product_run(
+                            ir.instructions[instruction_index:stop],
+                            state.local_tensors,
+                            max_bytes=rotation_limit,
+                        )
+                        product_stop = stop
+                if rank in owners:
+                    if instruction_index >= product_stop:
+                        left_wire = min(wires)
+                        for wire in (left_wire, left_wire + 1):
+                            if wire in state.local_tensors:
+                                state.local_tensors[wire] = apply_pauli_product_site(
+                                    state.local_tensors[wire],
+                                    instruction,
+                                    left=wire == left_wire,
+                                )
+                    if len(owners) == 1:
+                        local_count += 1
+                if len(owners) > 1:
+                    boundary_count += 1
+                left_wire = min(wires)
+                inner = product_splits[instruction_index]
+                planned_records[owner_by_wire[left_wire]].append(
+                    {
+                        "bond": left_wire,
+                        "discarded_weight": 0.0,
+                        "method": "pauli_product",
+                        "original_rank": inner,
+                        "rank": inner,
+                        "source": (
+                            "rank_local_gate"
+                            if len(owners) == 1
+                            else "rank_boundary_gate"
+                        ),
+                    }
+                )
             elif len(owners) == 1:
                 owner = next(iter(owners))
                 if rank == owner:
@@ -901,6 +892,10 @@ def execute_torch_distributed_mps_forward(
                 if record is not None:
                     local_truncation_records.append(record)
             if len(wires) == 2:
+                if product_splits and instruction_index not in product_splits:
+                    reporter = owner_by_wire[min(wires)]
+                    measured_slots[reporter].append(len(planned_records[reporter]))
+                    planned_records[reporter].append({})
                 two_site_gate_index += 1
                 if plan_rebalances:
                     if (
@@ -908,15 +903,28 @@ def execute_torch_distributed_mps_forward(
                         and two_site_gate_index == planned_rebalance[0]
                         and state.ownership != planned_rebalance[1]
                     ):
-                        event_messages, event_bytes = migrate_mps_partitions(
-                            state,
-                            planned_rebalance[1],
-                            transport=p2p_transport,
-                        )
+                        if (
+                            migration_batches
+                            and type(p2p_transport)
+                            is TorchDistributedMPSTensorTransport
+                        ):
+                            event_messages, event_bytes = _migrate_exact_batches(
+                                state,
+                                planned_rebalance[1],
+                                migration_batches,
+                                p2p_transport.process_group,
+                            )
+                        else:
+                            event_messages, event_bytes = migrate_mps_partitions(
+                                state,
+                                planned_rebalance[1],
+                                transport=p2p_transport,
+                            )
                         rebalance_messages += event_messages
                         rebalance_bytes += event_bytes
                         rebalances += 1
                         history.append(state.ownership)
+                        owner_by_wire = _mps_owner_lookup(state.ownership, ir.n_wires)
                 elif rebalance_threshold != float("inf"):
                     rebalanced, event_messages, event_bytes = rebalance_mps_if_needed(
                         state,
@@ -928,6 +936,7 @@ def execute_torch_distributed_mps_forward(
                     if rebalanced:
                         rebalances += 1
                         history.append(state.ownership)
+                        owner_by_wire = _mps_owner_lookup(state.ownership, ir.n_wires)
             if instruction_index in layer_ends:
                 sequence, layer_start, kind, prepared_entries = layer_ends.pop(
                     instruction_index
@@ -961,15 +970,72 @@ def execute_torch_distributed_mps_forward(
             layer_start=len(ir.instructions),
             layer_end=len(ir.instructions),
         )
+        report = (
+            _ForwardReport.prepare(
+                state, measured_slots, local_truncation_records, backend=backend
+            )
+            if world_size > 1 and product_splits
+            else None
+        )
+        # Only commute scalar factors for unitary product components.
+        # General nonunitary input may have arbitrarily large intermediate scales.
+        independent = (
+            pack_rotations
+            and max_bond is None
+            and len(product_splits) == two_site_count
+            and len(state.local_tensors) >= 5
+            and rotation_bonds is not None
+        )
+        options: dict[str, Any] = {}
+        if independent:
+            options["independent_components"] = True
+        if report is not None:
+            options["report"] = report
+        # Starting at unit bonds, every cut D obeys D <= 2*min(L,R).
+        # An exact split sets D to that bound or doubles D without exceeding
+        # it. Neither update shrinks D, so both neighbors keep their bounds.
+        # Consequently neither QR sweep reduces a bond and the receiver
+        # knows the square transfer shape from its own site, even after moves.
+        sweep_transport = p2p_transport
+        if (
+            world_size > 1
+            and plan_rebalances
+            and max_bond is None
+            and type(p2p_transport) is TorchDistributedMPSTensorTransport
+        ):
+            sweep_transport = _SquareTransferTransport(
+                rank, p2p_transport.process_group
+            )
         canonicalization = canonicalize_rank_owned_mps(
-            state, center=canonical_center, transport=p2p_transport
+            state, center=canonical_center, transport=sweep_transport, **options
         )
-        bond_dimensions = global_mps_bond_dimensions(state)
-        gathered_records = (
-            all_gather_json(local_truncation_records)
-            if group is None
-            else all_gather_json(local_truncation_records, process_group=group)
+        bond_dimensions, rank_tensor_bytes = (
+            report.layout
+            if report is not None and report.layout is not None
+            else _global_mps_layout(state)
         )
+        if len(product_splits) == two_site_count:
+            gathered_records = tuple(planned_records)
+        else:
+            if report is not None and report.measured is not None:
+                measured = report.measured
+            elif world_size == 1:
+                measured = (local_truncation_records,)
+            elif group is None:
+                measured = all_gather_json(local_truncation_records)
+            else:
+                measured = all_gather_json(
+                    local_truncation_records, process_group=group
+                )
+            if product_splits:
+                for planned, slots, readings in zip(
+                    planned_records, measured_slots, measured, strict=True
+                ):
+                    for slot, reading in zip(slots, readings, strict=True):
+                        planned[slot] = reading
+                gathered_records = tuple(planned_records)
+            else:
+                gathered_records = measured
         truncation_records = tuple(
             record for rank_records in gathered_records for record in rank_records
         )
@@ -1008,25 +1074,6 @@ def execute_torch_distributed_mps_forward(
             raise RuntimeError(
                 "exact truncation-gradient policy cannot describe a truncated forward"
             )
-        # The footprint is a host-known integer, so it is scaled onto the device
-        # rather than written into a device vector element by element: writing it
-        # would lift one fresh device scalar inside the region the caller may be
-        # timing, and the exchange below is the only interchange this accounting
-        # needs. The gathered vector is read back once, not once per rank.
-        footprint = sum(
-            tensor_nbytes(tensor) for tensor in state.local_tensors.values()
-        )
-        local_bytes = (
-            torch.ones((), dtype=torch.int64, device=resolved_device) * footprint
-        )
-        gathered_bytes = [torch.zeros_like(local_bytes) for _ in range(world_size)]
-        if group is None:
-            dist.all_gather(gathered_bytes, local_bytes)
-        else:
-            dist.all_gather(gathered_bytes, local_bytes, group=group)
-        rank_tensor_bytes = tuple(
-            int(value) for value in torch.stack(gathered_bytes).tolist()
-        )
         return TorchDistributedMPSForwardResult(
             shard_state=state,
             local_gate_count=local_count,
@@ -1049,7 +1096,11 @@ def execute_torch_distributed_mps_forward(
             layer_lifecycle_records=tuple(layer_lifecycle_records),
             factorization_records=tuple(factorization_records),
             layer_cache_empty_at_return=True,
-            gate_matrix_materialization="per_instruction_last_use",
+            gate_matrix_materialization=(
+                "per_instruction_last_use"
+                if not packed_rotations
+                else "bounded_local_rotation_columns"
+            ),
             point_to_point_transport=p2p_transport.communication_primitive,
             instruction_schedule_policy=instruction_schedule.policy,
             instruction_schedule_wave_count=instruction_schedule.wave_count,

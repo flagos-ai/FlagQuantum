@@ -12,6 +12,94 @@ from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_ter
 from flagquantum.runtime.executors.mps.reverse import (
     execute_torch_distributed_mps_reverse,
 )
+from flagquantum.runtime.executors.mps.reverse_observables import (
+    mps_expectation_and_adjoints,
+    mps_heisenberg_energy_and_adjoints,
+)
+from flagquantum.runtime.executors.mps.state import (
+    RankOwnedMPSState,
+    initial_mps_ownership,
+)
+from flagquantum.simulation.mps.models import MPSConfig
+from flagquantum.simulation.mps.observables import mps_heisenberg_local_scan
+
+
+def _check_asymmetric_scan(device: torch.device) -> None:
+    """Compare every local VJP with one serial sweep on a small test chain."""
+    rank, world = dist.get_rank(), dist.get_world_size()
+    bonds = (1, 2, 3, 5, 4, 6, 3, 2, 1)
+    n = len(bonds) - 1
+    ownership = initial_mps_ownership(n, world)
+    generator = torch.Generator().manual_seed(927)
+    tensors = tuple(
+        (
+            torch.randn(
+                2,
+                bonds[i],
+                2,
+                bonds[i + 1],
+                dtype=torch.complex128,
+                generator=generator,
+            )
+            / (2 * bonds[i]) ** 0.5
+        )
+        .to(device)
+        .requires_grad_()
+        for i in range(n)
+    )
+    coefficients = tuple(
+        torch.randn(size, dtype=torch.float64, generator=generator).to(device)
+        for size in (n, n - 1, n - 1, n - 1)
+    )
+    identity = tensors[0].new_ones((2, 1, 1))
+    inputs = (identity,) + tuple(torch.zeros_like(identity) for _ in range(4))
+    serial = mps_heisenberg_local_scan(inputs, tensors, range(n), coefficients)
+    expected = serial[-1].real.mean()
+    expected_grads = torch.autograd.grad(expected, tensors)
+    state = RankOwnedMPSState(
+        n_qubits=n,
+        bsz=2,
+        rank=rank,
+        world_size=world,
+        config=MPSConfig(),
+        local_tensors={i: tensors[i].detach() for i in reversed(ownership[rank])},
+        ownership=ownership,
+    )
+    value, adjoints = mps_heisenberg_energy_and_adjoints(state, coefficients)
+    torch.testing.assert_close(value, expected.detach(), rtol=1e-10, atol=1e-11)
+    assert set(adjoints) == set(ownership[rank])
+    for wire, gradient in adjoints.items():
+        torch.testing.assert_close(
+            gradient, expected_grads[wire], rtol=1e-10, atol=1e-11
+        )
+
+    # A dense reference makes the Pauli test independent of both scan orders.
+    psi = tensors[0].flatten(1, 2)
+    for site in tensors[1:]:
+        psi = torch.bmm(psi, site.flatten(2)).reshape(2, -1, site.shape[-1])
+    psi = psi.squeeze(-1)
+    matrices = {
+        "i": psi.new_tensor([[1, 0], [0, 1]]),
+        "x": psi.new_tensor([[0, 1], [1, 0]]),
+        "y": psi.new_tensor([[0, -1j], [1j, 0]]),
+        "z": psi.new_tensor([[1, 0], [0, -1]]),
+    }
+    observable = {0: "x", 3: "y", 7: "z"}
+    operator = psi.new_ones(1, 1)
+    for i in range(n):
+        operator = torch.kron(operator, matrices[observable.get(i, "i")])
+    means = (psi.conj() * (psi @ operator.T)).sum(1).real
+    requested = (0, 2, 3, 7)
+    for target in (None, 0.15, means.new_tensor([-0.1, 0.27])):
+        loss = means.mean() if target is None else (means - target).square().mean()
+        grads = torch.autograd.grad(loss, tensors, retain_graph=True)
+        value, adjoints = mps_expectation_and_adjoints(
+            state, observable, target, adjoint_qubits=requested
+        )
+        torch.testing.assert_close(value, loss.detach(), rtol=1e-10, atol=1e-11)
+        assert set(adjoints) == set(requested).intersection(ownership[rank])
+        for wire, gradient in adjoints.items():
+            torch.testing.assert_close(gradient, grads[wire], rtol=1e-10, atol=1e-11)
 
 
 def _circuit(theta: torch.Tensor) -> fq.Circuit:
@@ -67,6 +155,7 @@ def main() -> None:
     if device.type == "cuda":
         torch.cuda.set_device(device)
     dist.init_process_group(backend)
+    _check_asymmetric_scan(device)
     theta = torch.tensor(0.17, device=device, requires_grad=True)
     fused = execute_torch_distributed_mps_reverse(
         _circuit(theta),

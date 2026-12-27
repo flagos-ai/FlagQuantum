@@ -6,6 +6,9 @@ from collections.abc import Sequence
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
+
+from ..gate_matrix import parameter_tensor
 from .factorization import _split_pair_matrix, _split_pair_matrix_bucket
 from .models import MPSConfig, MpsSplitInfo
 
@@ -114,6 +117,69 @@ def project_mps_adjoint(
     return projected
 
 
+def mps_rxx_saved_vjp(
+    instructions: Sequence[Instruction],
+    inputs: Sequence[torch.Tensor],
+    parameters: Sequence[torch.Tensor],
+    pairs: Sequence[torch.Tensor],
+    pair_adjoints: Sequence[torch.Tensor],
+) -> tuple[torch.Tensor | None, ...] | None:
+    """Differentiate saved RXX outputs without replaying the bond contraction."""
+    if not parameters or any(
+        gate.name != "rxx" or gate.matrix is not None for gate in instructions
+    ):
+        return None
+    first = pairs[0]
+    batch, rows, cols = first.shape
+    angles = []
+    for gate in instructions:
+        angle = parameter_tensor(
+            "rxx",
+            gate.params,
+            bsz=batch,
+            device=first.device,
+            complex_dtype=first.dtype,
+        )
+        if angle is None:
+            return None
+        angles.append(angle)
+    theta = torch.stack(angles)
+    if not theta.requires_grad:
+        return None
+
+    def pack(tensors: Sequence[torch.Tensor]) -> torch.Tensor:
+        return tensors[0] if len(tensors) == 1 else torch.cat(tuple(tensors), dim=0)
+
+    with torch.no_grad():
+        # Y = exp(-i theta XX/2) L R. XX reverses the four physical
+        # indices while leaving the two external bonds in place.
+        shape = (-1, rows // 2, 4, cols // 2)
+        grad = pack(pair_adjoints).reshape(shape)
+        output = pack(pairs).reshape(shape)
+        angle_grad = (grad.conj() * output.flip(2)).imag.sum((1, 2, 3)) * 0.5
+        half = theta.reshape(-1, 1, 1, 1) * 0.5
+        contracted = (half.cos() * grad + (1j * half.sin()) * grad.flip(2)).reshape(
+            -1, rows, cols
+        )
+        left = pack(inputs[::2]).reshape(-1, rows, inputs[0].shape[-1])
+        right = pack(inputs[1::2]).reshape(-1, inputs[1].shape[1], cols)
+        dl = torch.bmm(contracted, right.mH).reshape(-1, *inputs[0].shape)
+        dr = torch.bmm(left.mH, contracted).reshape(-1, *inputs[1].shape)
+    # Preserve shared parameters, differentiable expressions and broadcast
+    # reductions through the same parameter conversion as forward execution.
+    parameter_grads = torch.autograd.grad(
+        theta,
+        tuple(parameters),
+        grad_outputs=angle_grad.reshape_as(theta),
+        allow_unused=True,
+        retain_graph=True,
+    )
+    return (
+        tuple(t for pair in zip(dl.unbind(), dr.unbind(), strict=True) for t in pair)
+        + parameter_grads
+    )
+
+
 def mps_vjp(
     outputs: Sequence[torch.Tensor],
     inputs: Sequence[torch.Tensor],
@@ -143,6 +209,7 @@ def mps_vjp(
 __all__ = (
     "factor_mps_reverse_pair",
     "factor_mps_reverse_pair_bucket",
+    "mps_rxx_saved_vjp",
     "mps_vjp",
     "project_mps_adjoint",
 )

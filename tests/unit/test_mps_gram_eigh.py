@@ -493,7 +493,7 @@ def test_rank_owned_forward_propagates_policy_driver(
     monkeypatch.setattr(
         forward, "canonicalize_rank_owned_mps", capture_canonicalization
     )
-    monkeypatch.setattr(forward, "global_mps_bond_dimensions", lambda _: ())
+    monkeypatch.setattr(forward, "_global_mps_layout", lambda _: ((), (0,)))
 
     forward.execute_torch_distributed_mps_forward(
         fq.Circuit(1),
@@ -526,7 +526,7 @@ def test_rank_owned_forward_uses_environment_driver_without_policy(
     monkeypatch.setattr(
         forward, "canonicalize_rank_owned_mps", capture_canonicalization
     )
-    monkeypatch.setattr(forward, "global_mps_bond_dimensions", lambda _: ())
+    monkeypatch.setattr(forward, "_global_mps_layout", lambda _: ((), (0,)))
     monkeypatch.setattr(forward, "mps_svd_driver", lambda _device: "auto")
 
     forward.execute_torch_distributed_mps_forward(

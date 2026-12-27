@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from math import prod
 from typing import Any
 
 import torch
@@ -11,6 +12,7 @@ import torch.distributed as dist
 
 from flagquantum.core.ir.circuit import Instruction
 
+from ....simulation import matrices
 from ....simulation.mps.rank_local import (
     apply_two_mps_tensors_with_info as _apply_two_mps_tensors_with_info,
 )
@@ -18,7 +20,8 @@ from ....simulation.mps.rank_local import (
     tensor_nbytes as _tensor_nbytes,
 )
 from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
-from .state import RankOwnedMPSState, _owner, _weighted_ownership
+from .state import RankOwnedMPSState, _owner, _weighted_ownership, initial_mps_ownership
+from .transport import _known_shape_p2p
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,29 +216,145 @@ def apply_rank_boundary_gate_batch(
     return messages, byte_count, tuple(records)
 
 
+def _reduce_accounting(state: RankOwnedMPSState, values: list[int]) -> tuple[int, ...]:
+    """Stage host-known shape counters once, independent of the site count."""
+    device = next(iter(state.local_tensors.values())).device
+    counters = torch.tensor(values, dtype=torch.int64, device="cpu").to(
+        device, non_blocking=True
+    )
+    dist.all_reduce(counters, group=state.process_group)
+    return tuple(counters.tolist())
+
+
 def global_mps_tensor_bytes(state: RankOwnedMPSState) -> tuple[int, ...]:
     """Collect the current per-site tensor footprint on every rank."""
-    reference = next(iter(state.local_tensors.values()))
-    sizes = torch.zeros((state.n_qubits,), dtype=torch.int64, device=reference.device)
-    one = torch.ones((), dtype=torch.int64, device=reference.device)
+    sizes = [0] * state.n_qubits
     for qubit, tensor in state.local_tensors.items():
-        sizes[qubit] = one * _tensor_nbytes(tensor)
-    dist.all_reduce(sizes, group=state.process_group)
-    return tuple(int(value) for value in sizes.tolist())
+        sizes[qubit] = _tensor_nbytes(tensor)
+    return _reduce_accounting(state, sizes)
+
+
+def _local_bond_dimensions(state: RankOwnedMPSState) -> list[int]:
+    dimensions = [0] * (state.n_qubits - 1)
+    for qubit, tensor in state.local_tensors.items():
+        if qubit < state.n_qubits - 1:
+            dimensions[qubit] = int(tensor.shape[3])
+    return dimensions
 
 
 def global_mps_bond_dimensions(state: RankOwnedMPSState) -> tuple[int, ...]:
     """Collect the current internal bond dimensions on every rank."""
-    reference = next(iter(state.local_tensors.values()))
-    dimensions = torch.zeros(
-        (max(0, state.n_qubits - 1),), dtype=torch.int64, device=reference.device
+    return _reduce_accounting(state, _local_bond_dimensions(state))
+
+
+_EXACT_METHODS = ("qr", "exact_autograd")
+_EXACT_SOURCES = ("rank_local_gate", "rank_boundary_gate")
+_EXACT_KEYS = {"rank", "original_rank", "bond", "source", "method", "discarded_weight"}
+
+
+@dataclass
+class _ForwardReport:
+    """Bounded layout and exact-split rows carried by the metrics collective."""
+
+    width: int
+    counts: tuple[int, ...]
+    records: list[dict[str, Any]]
+    layout: tuple[tuple[int, ...], tuple[int, ...]] | None = None
+    measured: tuple[list[dict[str, Any]], ...] | None = None
+
+    @classmethod
+    def prepare(
+        cls,
+        state: RankOwnedMPSState,
+        slots: list[list[int]],
+        records: list[dict[str, Any]],
+        *,
+        backend: str,
+    ) -> _ForwardReport | None:
+        # Both the partition and slot counts are shared before the sweep.
+        # Never choose a collective based on rank-local record contents.
+        counts = tuple(map(len, slots))
+        width = max(
+            len(sites) + 2 + 3 * count
+            for sites, count in zip(state.ownership, counts, strict=True)
+        )
+        # Large layout-only rows regressed on Gloo. Retain the separate
+        # reduction beyond 4 KiB of extra input per rank on that backend.
+        if backend == "gloo" and not any(counts) and width * 8 > 4096:
+            return None
+        if width * state.world_size > 8192:
+            return None
+        return cls(width, counts, records)
+
+    def pack(self, state: RankOwnedMPSState) -> list[int]:
+        tensors = state.local_tensors
+        sites = state.ownership[state.rank]
+        row = [sum(_tensor_nbytes(tensors[q]) for q in sites), 1]
+        row.extend(tensors[q].shape[-1] for q in sites)
+        if len(self.records) != self.counts[state.rank]:
+            row[1] = 0
+        else:
+            for record in self.records:
+                if (
+                    record.keys() != _EXACT_KEYS
+                    or record["method"] not in _EXACT_METHODS
+                    or record["source"] not in _EXACT_SOURCES
+                    or record["discarded_weight"] != 0.0
+                    or record["rank"] != record["original_rank"]
+                ):
+                    # A zero in any rank's flag requests the lossless JSON
+                    # path on every rank, including for non-finite weights.
+                    row[1] = 0
+                    break
+                tag = 2 * _EXACT_METHODS.index(record["method"]) + _EXACT_SOURCES.index(
+                    record["source"]
+                )
+                row.extend((record["bond"], record["rank"], tag))
+        return row + [0] * (self.width - len(row))
+
+    def unpack(self, state: RankOwnedMPSState, rows: list[list[int]]) -> None:
+        bonds = []
+        for sites, row in zip(state.ownership, rows, strict=True):
+            bonds.extend(row[2 : 2 + len(sites)])
+        self.layout = tuple(bonds[:-1]), tuple(row[0] for row in rows)
+        if not all(row[1] for row in rows):
+            return
+        groups = []
+        for sites, row, count in zip(state.ownership, rows, self.counts, strict=True):
+            group = []
+            offset = 2 + len(sites)
+            for i in range(offset, offset + 3 * count, 3):
+                bond, rank, tag = row[i : i + 3]
+                group.append(
+                    {
+                        "bond": bond,
+                        "discarded_weight": 0.0,
+                        "method": _EXACT_METHODS[tag // 2],
+                        "original_rank": rank,
+                        "rank": rank,
+                        "source": _EXACT_SOURCES[tag % 2],
+                    }
+                )
+            groups.append(group)
+        self.measured = tuple(groups)
+
+
+def _global_mps_layout(
+    state: RankOwnedMPSState,
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Reduce bond dimensions and rank footprints in one collective.
+
+    Each bond belongs to its left site. Each rank also owns exactly one
+    trailing counter, so summing the zero-filled slots gathers both tables.
+    """
+    counters = _local_bond_dimensions(state)
+    split = len(counters)
+    counters.extend([0] * state.world_size)
+    counters[split + state.rank] = sum(
+        _tensor_nbytes(tensor) for tensor in state.local_tensors.values()
     )
-    one = torch.ones((), dtype=torch.int64, device=reference.device)
-    for qubit, tensor in state.local_tensors.items():
-        if qubit < state.n_qubits - 1:
-            dimensions[qubit] = one * int(tensor.shape[3])
-    dist.all_reduce(dimensions, group=state.process_group)
-    return tuple(int(value) for value in dimensions.tolist())
+    layout = _reduce_accounting(state, counters)
+    return layout[:split], layout[split:]
 
 
 def _mps_owner_lookup(
@@ -248,32 +367,24 @@ def _mps_owner_lookup(
     return tuple(owners)
 
 
-def _mps_gate_rank_work(
+def _remaining_rank_work(
     ownership: tuple[tuple[int, ...], ...],
-    bond: int,
-    site_bytes: tuple[int, ...],
-    *,
-    boundary_byte_cost: int = 1,
+    gate_bytes: list[int],
+    transfer_bytes: list[int],
 ) -> tuple[int, ...]:
-    """Estimate one two-site gate's work from the rank that owns each site."""
-    owners = _mps_owner_lookup(ownership, len(site_bytes))
-    work = [0] * len(ownership)
-    left_rank = owners[bond]
-    right_rank = owners[bond + 1]
-    gate_work = int(site_bytes[bond]) + int(site_bytes[bond + 1])
-    if left_rank == right_rank:
-        work[left_rank] = gate_work
-        return tuple(work)
-    boundary_work = boundary_byte_cost * 2 * int(site_bytes[bond + 1])
-    work[left_rank] = gate_work + boundary_work
-    work[right_rank] = boundary_work
+    """Charge each gate to its left site and each cut to both neighbors."""
+    work = [sum(gate_bytes[sites[0] : sites[-1] + 1]) for sites in ownership]
+    for rank, sites in enumerate(ownership[:-1]):
+        transfer = transfer_bytes[sites[-1]]
+        work[rank] += transfer
+        work[rank + 1] += transfer
     return tuple(work)
 
 
 def _mps_migration_rank_work(
     old: tuple[tuple[int, ...], ...],
     new: tuple[tuple[int, ...], ...],
-    site_bytes: tuple[int, ...],
+    site_bytes: Sequence[int],
     *,
     byte_cost: int = 1,
 ) -> tuple[int, ...]:
@@ -294,6 +405,30 @@ def _add_rank_work(left: tuple[int, ...], right: tuple[int, ...]) -> tuple[int, 
     return tuple(before + delta for before, delta in zip(left, right, strict=True))
 
 
+def plan_pauli_product_splits(
+    instructions: Sequence[Instruction], n_qubits: int
+) -> dict[int, int]:
+    """Select two-term rotations only when no wider than a thin exact QR."""
+    dims = [1] * (n_qubits + 1)
+    splits = {}
+    for index, gate in enumerate(instructions):
+        if len(gate.wires) != 2:
+            continue
+        cut = min(gate.wires) + 1
+        outer = min(dims[cut - 1], dims[cut + 1])
+        if (
+            dims[cut] <= outer
+            and gate.name in {"rxx", "ryy", "rzz"}
+            and gate.matrix is None
+            and matrices.gate_entry(gate.name) is getattr(matrices, gate.name + "_mat")
+        ):
+            dims[cut] *= 2
+            splits[index] = dims[cut]
+        else:
+            dims[cut] = 2 * outer
+    return splits
+
+
 def _plan_mps_rebalance(
     instructions: Sequence[Instruction],
     *,
@@ -304,11 +439,12 @@ def _plan_mps_rebalance(
     max_bond: int | None,
     cutoff: float,
     threshold: float,
+    product_splits: Mapping[int, int] | None = None,
 ) -> tuple[int, tuple[tuple[int, ...], ...]] | None:
     """Plan the best single migration from exact structural MPS shapes.
 
-    With an untruncated split, every adjacent two-site gate sets the inner bond
-    to ``min(2 * left_bond, 2 * right_bond, max_bond)``. The resulting tensor
+    A product split doubles the existing bond and charges each owner for
+    its own output. Other gates use the thin split bound. The resulting tensor
     shapes are therefore known before execution and do not require a device
     collective or a host readback. The planner sums each rank's contraction
     and boundary work over the whole remaining circuit, adds the migration
@@ -317,77 +453,88 @@ def _plan_mps_rebalance(
     if world_size <= 1 or cutoff != 0 or threshold == float("inf"):
         return None
     bonds = [
-        min(int(wire) for wire in instruction.wires)
-        for instruction in instructions
+        (index, min(int(wire) for wire in instruction.wires))
+        for index, instruction in enumerate(instructions)
         if len(instruction.wires) == 2
     ]
     if len(bonds) < 2:
         return None
-    initial_ownership = tuple(
-        tuple(range(rank * n_qubits // world_size, (rank + 1) * n_qubits // world_size))
-        for rank in range(world_size)
-    )
-    boundary_dimensions = [1] * (n_qubits + 1)
-    gate_site_bytes: list[tuple[int, ...]] = []
-    gate_bonds: list[int] = []
-    for bond in bonds:
-        inner = min(
-            2 * boundary_dimensions[bond],
-            2 * boundary_dimensions[bond + 2],
+    initial_ownership = initial_mps_ownership(n_qubits, world_size)
+    owners = _mps_owner_lookup(initial_ownership, n_qubits)
+    unit = int(batch_size) * 2 * int(element_size)
+    dimensions = [1] * (n_qubits + 1)
+    gate_bytes = [0] * n_qubits
+    transfer_bytes = [0] * n_qubits
+    # A split changes just two sites. Retain those deltas instead of a full
+    # site table per gate. The last slot in each bond table stays zero.
+    updates: list[tuple[int, int, int, bool]] = []
+    for index, bond in bonds:
+        product = product_splits is not None and index in product_splits
+        inner = (
+            product_splits[index]
+            if product_splits is not None and product
+            else 2 * min(dimensions[bond], dimensions[bond + 2])
         )
         if max_bond is not None:
             inner = min(inner, int(max_bond))
-        boundary_dimensions[bond + 1] = max(1, inner)
-        gate_bonds.append(bond)
-        gate_site_bytes.append(
-            tuple(
-                int(batch_size)
-                * 2
-                * int(element_size)
-                * boundary_dimensions[site]
-                * boundary_dimensions[site + 1]
-                for site in range(n_qubits)
-            )
-        )
+        dimensions[bond + 1] = max(1, inner)
+        left = unit * dimensions[bond] * dimensions[bond + 1]
+        right = unit * dimensions[bond + 1] * dimensions[bond + 2]
+        updates.append((bond, left, right, product))
+        if product:
+            gate_bytes[bond] += left
+            gate_bytes[bond + 1] += right
+        else:
+            gate_bytes[bond] += left + right
+            transfer_bytes[bond] += 2 * right
 
-    initial_gate_work = tuple(
-        _mps_gate_rank_work(initial_ownership, bond, sizes)
-        for bond, sizes in zip(gate_bonds, gate_site_bytes, strict=True)
+    baseline_peak = max(
+        _remaining_rank_work(initial_ownership, gate_bytes, transfer_bytes)
     )
-    zero_work = tuple(0 for _ in range(world_size))
-    prefix: list[tuple[int, ...]] = [zero_work]
-    for work in initial_gate_work:
-        prefix.append(_add_rank_work(prefix[-1], work))
-    baseline_peak = max(prefix[-1])
+    # Every plan must pay all local gate work. Transfers and migration
+    # only add nonnegative costs. A tie keeps the original partition.
+    lower_bound = (sum(gate_bytes) + world_size - 1) // world_size
+    if baseline_peak <= lower_bound:
+        return None
+    site_bytes = [unit] * n_qubits
+    rank_bytes = [unit * len(sites) for sites in initial_ownership]
+    prefix = [0] * world_size
     best: tuple[int, int, tuple[tuple[int, ...], ...]] | None = None
-    for gate_index in range(1, len(gate_site_bytes)):
-        site_bytes = gate_site_bytes[gate_index - 1]
-        rank_bytes = tuple(
-            sum(site_bytes[site] for site in owned) for owned in initial_ownership
-        )
+    for gate_index, (bond, left, right, product) in enumerate(updates[:-1], start=1):
+        left_rank, right_rank = owners[bond], owners[bond + 1]
+        rank_bytes[left_rank] += left - site_bytes[bond]
+        rank_bytes[right_rank] += right - site_bytes[bond + 1]
+        site_bytes[bond], site_bytes[bond + 1] = left, right
+        if product:
+            gate_bytes[bond] -= left
+            gate_bytes[bond + 1] -= right
+            prefix[left_rank] += left
+            prefix[right_rank] += right
+        else:
+            gate_bytes[bond] -= left + right
+            transfer_bytes[bond] -= 2 * right
+            prefix[left_rank] += left + right
+            if left_rank != right_rank:
+                prefix[left_rank] += 2 * right
+                prefix[right_rank] += 2 * right
+        # Executed work cannot move at a later checkpoint. Ties retain
+        # the earliest checkpoint because the scan is in gate order.
+        if max(prefix) >= (best[0] if best else baseline_peak):
+            break
         positive = [value for value in rank_bytes if value > 0]
         if not positive or max(positive) / min(positive) < threshold:
             continue
         candidate = _weighted_ownership(site_bytes, world_size)
         if candidate == initial_ownership:
             continue
-        suffix = zero_work
-        for suffix_index in range(gate_index, len(gate_site_bytes)):
-            suffix = _add_rank_work(
-                suffix,
-                _mps_gate_rank_work(
-                    candidate,
-                    gate_bonds[suffix_index],
-                    gate_site_bytes[suffix_index],
-                ),
-            )
+        suffix = _remaining_rank_work(candidate, gate_bytes, transfer_bytes)
         migration = _mps_migration_rank_work(
             initial_ownership,
             candidate,
             site_bytes,
         )
         total = _add_rank_work(
-            _add_rank_work(prefix[gate_index], suffix),
+            _add_rank_work(tuple(prefix), suffix),
             migration,
         )
         peak = max(total)
@@ -398,6 +545,123 @@ def _plan_mps_rebalance(
     if best is None:
         return None
     return best[1], best[2]
+
+
+@dataclass(frozen=True, slots=True)
+class _MigrationBatch:
+    source: int
+    target: int
+    wires: tuple[int, ...]
+    shapes: tuple[tuple[int, int, int, int], ...]
+    sizes: tuple[int, ...]
+
+
+def _plan_migration_batches(
+    bonds: Sequence[tuple[int, int]],
+    splits: Mapping[int, int],
+    checkpoint: int,
+    ownership: tuple[tuple[int, ...], ...],
+    n_qubits: int,
+    batch_size: int,
+    element_size: int,
+) -> tuple[_MigrationBatch, ...]:
+    """Recover exact shapes at the checkpoint without reading device tensors."""
+    dims = [1] * (n_qubits + 1)
+    for index, wire in bonds[:checkpoint]:
+        dims[wire + 1] = splits.get(index, 2 * min(dims[wire], dims[wire + 2]))
+    old = initial_mps_ownership(n_qubits, len(ownership))
+    sources = _mps_owner_lookup(old, n_qubits)
+    batches = []
+    for target, sites in enumerate(ownership):
+        start = 0
+        while start < len(sites):
+            source = sources[sites[start]]
+            if source == target:
+                start += 1
+                continue
+            # Keep global wire order, including when a site crosses several
+            # ranks. Oversized sites travel alone without a packing copy.
+            end = start
+            shapes = []
+            sizes: list[int] = []
+            total = 0
+            while end < len(sites) and end - start < 64:
+                q = sites[end]
+                if sources[q] != source:
+                    break
+                shape = (batch_size, dims[q], 2, dims[q + 1])
+                size = prod(shape)
+                if sizes and (total + size) * element_size > 1024 * 1024:
+                    break
+                shapes.append(shape)
+                sizes.append(size)
+                total += size
+                end += 1
+            batches.append(
+                _MigrationBatch(
+                    source, target, sites[start:end], tuple(shapes), tuple(sizes)
+                )
+            )
+            start = end
+    return tuple(batches)
+
+
+def _migrate_exact_batches(
+    state: RankOwnedMPSState,
+    ownership: tuple[tuple[int, ...], ...],
+    batches: tuple[_MigrationBatch, ...],
+    process_group: object | None,
+) -> tuple[int, int]:
+    """Keep logical site counters while transferring one payload per batch."""
+    local = state.local_tensors
+    reference = next(iter(local.values()))
+    messages = byte_count = 0
+    for batch in batches:
+        sending = state.rank == batch.source
+        if not sending and state.rank != batch.target:
+            continue
+        count = len(batch.wires)
+        if sending:
+            tensors = [local[q] for q in batch.wires]
+            if any(
+                t.shape != shape for t, shape in zip(tensors, batch.shapes, strict=True)
+            ):
+                raise RuntimeError(
+                    "MPS migration tensor differs from its planned shape"
+                )
+            payload = (
+                tensors[0].contiguous()
+                if count == 1
+                else torch.cat([t.reshape(-1) for t in tensors])
+            )
+        else:
+            payload = reference.new_empty(sum(batch.sizes))
+        _known_shape_p2p(
+            payload,
+            peer=batch.target if sending else batch.source,
+            sending=sending,
+            process_group=process_group,
+            logical_count=count,
+        )
+        messages += count
+        byte_count += _tensor_nbytes(payload)
+        if sending:
+            for wire in batch.wires:
+                del local[wire]
+            del tensors
+        elif count == 1:
+            local[batch.wires[0]] = payload.view(batch.shapes[0])
+        else:
+            for q, shape, part in zip(
+                batch.wires,
+                batch.shapes,
+                torch.split(payload, list(batch.sizes)),
+                strict=True,
+            ):
+                local[q] = part.view(shape)
+        del payload
+    state.ownership = ownership
+    return messages, byte_count
 
 
 def migrate_mps_partitions(

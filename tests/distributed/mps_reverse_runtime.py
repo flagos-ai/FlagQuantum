@@ -3,14 +3,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from unittest.mock import patch
 
 import torch
 import torch.distributed as dist
 
 from flagquantum.circuit import Circuit
+from flagquantum.runtime.executors.mps import reverse_tape
 from flagquantum.runtime.executors.mps.reverse import (
     execute_torch_distributed_mps_reverse,
 )
+from flagquantum.runtime.executors.mps.state import initial_mps_ownership
 from flagquantum.simulation.mps.entrypoints import run_mps
 
 
@@ -37,6 +40,134 @@ def dense_z(circuit: Circuit, wires: tuple[int, ...]) -> torch.Tensor:
     return torch.sum(state.abs().square() * sign, dim=-1).mean()
 
 
+def check_mixed_split_layer(device: torch.device) -> None:
+    """Check disjoint SVD and QR records against gate-at-a-time exchange."""
+
+    def evaluate(theta: torch.Tensor):
+        circuit = Circuit(12, device=device)
+        for wire in range(12):
+            circuit.ry(wire, theta)
+        for left in (0, 2, 4, 6):
+            circuit.rxx(left, left + 1, theta)
+        # Three truncated pairs, then two static pairs. The middle split
+        # crosses a rank boundary for both two and four processes.
+        for left in (1, 3, 5, 7, 9):
+            circuit.rzz(left, left + 1, theta)
+        circuit.ry(6, theta)
+        result = execute_torch_distributed_mps_reverse(
+            circuit,
+            device=device,
+            max_bond=2,
+            observable={5: "z", 6: "z"},
+            gradient_policy="approximate",
+            gradient_tolerance=10.0,
+        )
+        result.backward()
+        return result
+
+    parameter = torch.tensor(0.39, device=device, requires_grad=True)
+    actual = evaluate(parameter)
+    collect = reverse_tape.collect_compiled_mps_layer
+    reference_parameter = parameter.detach().clone().requires_grad_()
+    with patch.object(
+        reverse_tape,
+        "collect_compiled_mps_layer",
+        side_effect=lambda instructions, start: collect(instructions, start)[:1],
+    ):
+        expected = evaluate(reference_parameter)
+    assert actual.dynamic_metadata_broadcasts == 1
+    assert expected.dynamic_metadata_broadcasts == 3
+    assert actual.discarded_weight > 0
+    assert actual.tape == expected.tape
+    assert parameter.grad is not None and torch.isfinite(parameter.grad)
+    torch.testing.assert_close(actual.value, expected.value)
+    torch.testing.assert_close(parameter.grad, reference_parameter.grad)
+
+
+def check_local_pairs(device: torch.device) -> None:
+    """Check packed VJPs with shared parameters and independent angles."""
+    world = dist.get_world_size()
+    n = 6 * world
+
+    def run(fuse: bool):
+        theta = torch.tensor(0.22, device=device, requires_grad=True)
+        phi = torch.tensor(-0.31, device=device, requires_grad=True)
+        circuit = Circuit(n, device=device)
+        for wire in range(0, n, 2):
+            circuit.rxx(wire, wire + 1, theta if wire % 6 else phi)
+        result = execute_torch_distributed_mps_reverse(
+            circuit,
+            observable={0: "z", 2: "z"},
+            device=device,
+            fuse_local_reverse=fuse,
+        )
+        result.backward()
+        return result, theta.grad, phi.grad
+
+    fused, tx, px = run(True)
+    serial, ty, py = run(False)
+    assert (
+        fused.reverse_autograd_grad_invocations
+        < serial.reverse_autograd_grad_invocations
+    )
+    torch.testing.assert_close(fused.value, serial.value)
+    torch.testing.assert_close(tx, ty)
+    torch.testing.assert_close(px, py)
+    assert fused.planned_canonicalization_bonds == ()
+    assert tx.abs() > 0 and px.abs() > 0
+
+
+def check_rotation_sweep(device: torch.device) -> None:
+    """Compare the reduced tail sweep with a full QR on the same state."""
+    dims = (1, 2, 3, 4, 4, 4, 3, 2, 1)
+    n = len(dims) - 1
+    owner = initial_mps_ownership(n, dist.get_world_size())[dist.get_rank()]
+    sites = {}
+    for wire in owner:
+        x = torch.randn(
+            2 * dims[wire],
+            dims[wire + 1],
+            generator=torch.Generator().manual_seed(751 + wire),
+            dtype=torch.complex128,
+        )
+        sites[wire] = (
+            torch.linalg.qr(x)
+            .Q.reshape(1, dims[wire], 2, dims[wire + 1])
+            .contiguous()
+            .to(device)
+        )
+
+    def run(policy, certified):
+        t = torch.tensor(0.31, device=device, dtype=torch.float64, requires_grad=True)
+        circuit = Circuit(n, device=device)
+        for wire in range(n):
+            circuit.ry(wire, t)
+        circuit.rxx(1, 2, t).ryy(3, 4, t).rzz(5, 6, t)
+        result = execute_torch_distributed_mps_reverse(
+            circuit,
+            observable={1: "x", 3: "y", 6: "z"},
+            device=device,
+            dtype=torch.complex128,
+            initial_mps_tensors={k: v.clone() for k, v in sites.items()},
+            initial_mps_left_canonical=certified,
+            canonicalization_policy=policy,
+        )
+        result.backward()
+        return result, t.grad
+
+    shortened, grad = run("dirty", True)
+    full, expected = run("full", True)
+    uncertified, _ = run("dirty", False)
+    assert shortened.planned_canonicalization_bonds == (5, 6)
+    assert (
+        full.planned_canonicalization_bonds
+        == uncertified.planned_canonicalization_bonds
+        == tuple(range(7))
+    )
+    torch.testing.assert_close(shortened.value, full.value, atol=1e-10, rtol=1e-9)
+    torch.testing.assert_close(grad, expected, atol=1e-10, rtol=1e-9)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -50,6 +181,9 @@ def main() -> None:
     dist.init_process_group(args.backend)
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
+        check_mixed_split_layer(device)
+        check_local_pairs(device)
+        check_rotation_sweep(device)
         theta = torch.tensor(0.23, device=device, requires_grad=True)
         circuit = workload(world, theta)
         wires = (1, circuit.n_wires - 2)

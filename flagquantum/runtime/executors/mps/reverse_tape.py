@@ -14,6 +14,7 @@ from flagquantum.core.ir.circuit import CircuitIR, Instruction
 from ....simulation.mps.compiled_layers import (
     apply_compiled_mps_one_site_bucket,
     contract_mps_two_site_bucket,
+    packed_rotation_matrices,
 )
 from ....simulation.mps.rank_local import (
     apply_one_mps_tensor,
@@ -25,7 +26,10 @@ from ....simulation.mps.reverse import (
     factor_mps_reverse_pair,
     factor_mps_reverse_pair_bucket,
 )
-from ....simulation.mps.site_kernels import site_kernel_bucket_capacity
+from ....simulation.mps.site_kernels import (
+    apply_two_site_gate_contraction_bucket,
+    site_kernel_bucket_capacity,
+)
 from .compiled_layers import collect_compiled_mps_layer
 from .errors import NonlocalMPSCompilationError
 from .factorization import mps_qr_forward
@@ -42,9 +46,7 @@ from .reverse_transport import (
     begin_reverse_layer_halo_prefetch,
     broadcast_reverse_record,
     finish_reverse_layer_halo_prefetch,
-    receive_reverse_tensor,
     receive_static_reverse_tensor,
-    send_reverse_tensor,
     send_static_reverse_tensor,
 )
 from .state import RankOwnedMPSState
@@ -66,23 +68,17 @@ class _ReversePayload:
     instruction: Instruction | None
     factorization_pair: torch.Tensor | None = None
     factorization_outputs: tuple[torch.Tensor, torch.Tensor] | None = None
+    exact_view_split: bool = False
 
 
 def _prepare_reverse_one_site_layer(
     layer: Sequence[tuple[int, Instruction, tuple[int, ...]]],
     *,
     state: RankOwnedMPSState,
-    checkpoint_budget: ReverseCheckpointBudget,
     bsz: int,
     device: torch.device,
     dtype: torch.dtype,
 ) -> dict[int, tuple[torch.Tensor, torch.Tensor]]:
-    for _, _, qubits in layer:
-        qubit = qubits[0]
-        owner = state.owner(qubit)
-        checkpoint_budget.reserve(
-            tensor_nbytes(state.local_tensors[qubit]) if state.rank == owner else 0
-        )
     buckets: dict[
         tuple[tuple[int, ...], tuple[int, ...]],
         list[tuple[int, Instruction, int]],
@@ -158,6 +154,21 @@ def _reserve_reverse_two_site_layer(
             optional = 4 * pair_bytes
         reservations.append((index, required, optional))
     selected: set[int] = set()
+    if (
+        checkpoint_budget.policy.max_saved_factorization_bytes is None
+        and state.config.svd_driver != "gesvda"
+    ):
+        # A disjoint layer cannot change the input shapes of later gates.
+        # Keep required and optional charges in their original order so an
+        # overflow still identifies the same first failing allocation.
+        counts = []
+        for index, required, optional in reservations:
+            counts.append(required)
+            if save_exact_factorizations:
+                counts.append(optional)
+                selected.add(index)
+        checkpoint_budget.reserve_run(counts)
+        return selected
     if state.config.svd_driver == "gesvda":
         checkpoint_budget.reserve(sum(item[1] for item in reservations))
         if save_exact_factorizations:
@@ -338,33 +349,6 @@ def _prepare_prefetched_reverse_two_site_layer(
     return prepared, saved
 
 
-def _collect_reverse_layer_metadata(
-    layer: Sequence[tuple[int, Instruction, int]],
-    prepared: Mapping[int, _PreparedTwoSite],
-    *,
-    state: RankOwnedMPSState,
-    template: torch.Tensor,
-) -> tuple[dict[int, _ReverseRecordMetadata], int]:
-    entries = tuple(
-        (index, state.owner(left_qubit))
-        for index, _, left_qubit in layer
-        if state.owner(left_qubit) != state.owner(left_qubit + 1)
-    )
-    indices = {index for index, _ in entries}
-    local_metadata: dict[int, _ReverseRecordMetadata] = {
-        index: {
-            "input_shapes": (values[0].shape, values[1].shape),
-            "output_shapes": (values[2].shape, values[3].shape),
-            "split_info": dict(values[4]),
-        }
-        for index, values in prepared.items()
-        if index in indices
-    }
-    return all_reduce_reverse_layer_records(local_metadata, entries, template), int(
-        bool(entries)
-    )
-
-
 def _static_exact_qr_record(
     left_shape: Sequence[int],
     right_shape: Sequence[int],
@@ -399,6 +383,18 @@ def _static_exact_qr_record(
     }
 
 
+_SiteShape = tuple[int, int, int, int]
+
+
+def _canonical_qr_shapes(
+    left: _SiteShape, right: _SiteShape
+) -> tuple[_SiteShape, _SiteShape]:
+    """A thin QR factors the left site alone, unlike a two-site gate split."""
+    batch, incoming, physical, outgoing = left
+    rank = min(incoming * physical, outgoing)
+    return (batch, incoming, physical, rank), (batch, rank, right[2], right[3])
+
+
 class ReverseTapeBuilder:
     """Record one reverse-mode tape entry per instruction, and canonicalize."""
 
@@ -429,7 +425,6 @@ class ReverseTapeBuilder:
         precomputed_ry: dict[int, tuple[torch.Tensor, torch.Tensor]],
         precomputed_rxx: dict[int, _PreparedTwoSite],
         precomputed_factorizations: dict[int, _SavedFactorization],
-        precomputed_layer_metadata: dict[int, _ReverseRecordMetadata],
         prefetched_rxx_indices: set[int],
         prefetched_rxx_halos: dict[int, torch.Tensor],
     ) -> None:
@@ -442,6 +437,9 @@ class ReverseTapeBuilder:
         self.resolved_device = resolved_device
         self.resolved_dtype = resolved_dtype
         self.checkpoint_budget = checkpoint_budget
+        self._rotation_matrices: dict[int, torch.Tensor] = {}
+        self._one_site_stop = 0
+        self._unbatched_stop = 0
         self.save_exact_factorizations = save_exact_factorizations
         self.compile_site_kernels = compile_site_kernels
         self.prefetch_layer_halos = prefetch_layer_halos
@@ -457,7 +455,10 @@ class ReverseTapeBuilder:
         self.precomputed_ry = precomputed_ry
         self.precomputed_rxx = precomputed_rxx
         self.precomputed_factorizations = precomputed_factorizations
-        self.precomputed_layer_metadata = precomputed_layer_metadata
+        self._layer_stop = 0
+        self._boundary_outputs: dict[int, torch.Tensor] = {}
+        self._pending_splits: dict[int, _ReverseRecordMetadata] = {}
+        self._dynamic_entries: list[tuple[int, int]] = []
         self.prefetched_rxx_indices = prefetched_rxx_indices
         self.prefetched_rxx_halos = prefetched_rxx_halos
         self.static_qr_metadata_records: int = 0
@@ -480,7 +481,6 @@ class ReverseTapeBuilder:
     def record(self, instruction_index: int, instruction: Instruction) -> None:
         """Replay one instruction forward and append the entry it needs."""
 
-        self._capture_compiled_layer(instruction_index, instruction)
         qubits = tuple(int(qubit) for qubit in instruction.wires)
         if len(qubits) not in {1, 2} or (
             len(qubits) == 2 and abs(qubits[0] - qubits[1]) != 1
@@ -488,17 +488,33 @@ class ReverseTapeBuilder:
             raise NonlocalMPSCompilationError(
                 f"instruction {instruction_index}:{instruction.name} requires MPS routing"
             )
+        if len(qubits) == 1 and instruction_index >= self._one_site_stop:
+            self._reserve_one_site_run(instruction_index)
+        self._prepare_site_layer(instruction_index, instruction)
         if len(qubits) == 1:
             self._record_one_site(instruction_index, instruction, qubits)
             return
         self._record_two_site(instruction_index, instruction, qubits)
 
-    def _capture_compiled_layer(
+    def _reserve_one_site_run(self, start: int) -> None:
+        """One-site gates preserve all site shapes, even on repeated wires."""
+        counts: list[int] = []
+        for index in range(start, len(self.ir.instructions)):
+            wires = self.ir.instructions[index].wires
+            if len(wires) != 1:
+                break
+            wire = int(wires[0])
+            local = self.state.owner(wire) == self.rank
+            counts.append(tensor_nbytes(self.local_tensors[wire]) if local else 0)
+        self.checkpoint_budget.reserve_run(counts)
+        self._one_site_stop = start + len(counts)
+
+    def _prepare_site_layer(
         self,
         instruction_index: int,
         instruction: Instruction,
     ) -> None:
-        """Precompute the compiled site layer this instruction begins, if any."""
+        """Reserve checkpoint space and optionally precompute a disjoint layer."""
 
         if (
             self.compile_site_kernels
@@ -511,23 +527,34 @@ class ReverseTapeBuilder:
                 _prepare_reverse_one_site_layer(
                     layer,
                     state=self.state,
-                    checkpoint_budget=self.checkpoint_budget,
                     bsz=self.bsz,
                     device=self.resolved_device,
                     dtype=self.resolved_dtype,
                 )
             )
         if (
-            self.compile_site_kernels
-            and instruction.name in {"rxx", "ryy", "rzz"}
+            instruction.name in {"rxx", "ryy", "rzz"}
             and instruction_index not in self.reserved_rxx
         ):
+            if not self.compile_site_kernels and (
+                instruction_index < self._unbatched_stop
+                or self.state.config.svd_driver == "gesvda"
+                or self.checkpoint_budget.policy.max_saved_factorization_bytes
+                is not None
+            ):
+                return
+            layer = collect_compiled_mps_layer(self.ir.instructions, instruction_index)
+            if not self.compile_site_kernels and any(
+                len(wires) != 2 or wires[1] != wires[0] + 1 for _, _, wires in layer
+            ):
+                # Keep the original per-gate policy for reversed operands,
+                # without rescanning the same rejected layer at every gate.
+                self._unbatched_stop = instruction_index + len(layer)
+                return
             two_site_layer = tuple(
-                (index, candidate, min(qubits))
-                for index, candidate, qubits in collect_compiled_mps_layer(
-                    self.ir.instructions, instruction_index
-                )
+                (index, candidate, min(qubits)) for index, candidate, qubits in layer
             )
+            self._layer_stop = instruction_index + len(two_site_layer)
             self.reserved_rxx.update(index for index, _, _ in two_site_layer)
             self.selected_factorizations.update(
                 _reserve_reverse_two_site_layer(
@@ -540,6 +567,15 @@ class ReverseTapeBuilder:
                     save_exact_factorizations=self.save_exact_factorizations,
                 )
             )
+            # Eager QR already knows its ranks and can return each boundary
+            # immediately. Only prefetch in eager mode for potentially
+            # dynamic layers, where we defer the return until metadata sync.
+            if not self.compile_site_kernels and (
+                not self.prefetch_layer_halos
+                or len(two_site_layer) == 1
+                or (self.max_bond is None and self.cutoff <= 0)
+            ):
+                return
             layer_prefetch, layer_prefetched_indices = (
                 begin_reverse_layer_halo_prefetch(
                     two_site_layer, self.state, self.global_shapes
@@ -548,23 +584,9 @@ class ReverseTapeBuilder:
                 else (None, frozenset())
             )
             self.prefetched_rxx_indices.update(layer_prefetched_indices)
-            prepared, saved = _prepare_local_reverse_two_site_layer(
-                two_site_layer,
-                state=self.state,
-                selected_factorizations=self.selected_factorizations,
-                bsz=self.bsz,
-                device=self.resolved_device,
-                dtype=self.resolved_dtype,
-            )
-            self.precomputed_rxx.update(prepared)
-            self.precomputed_factorizations.update(saved)
-            self.layer_halo_wait_seconds += finish_reverse_layer_halo_prefetch(
-                layer_prefetch
-            )
-            if layer_prefetch is not None:
-                prepared, saved = _prepare_prefetched_reverse_two_site_layer(
+            if self.compile_site_kernels:
+                prepared, saved = _prepare_local_reverse_two_site_layer(
                     two_site_layer,
-                    layer_prefetch,
                     state=self.state,
                     selected_factorizations=self.selected_factorizations,
                     bsz=self.bsz,
@@ -573,14 +595,22 @@ class ReverseTapeBuilder:
                 )
                 self.precomputed_rxx.update(prepared)
                 self.precomputed_factorizations.update(saved)
-                layer_metadata, metadata_broadcasts = _collect_reverse_layer_metadata(
-                    two_site_layer,
-                    prepared,
-                    state=self.state,
-                    template=next(iter(self.local_tensors.values())),
-                )
-                self.precomputed_layer_metadata.update(layer_metadata)
-                self.dynamic_metadata_broadcasts += metadata_broadcasts
+            self.layer_halo_wait_seconds += finish_reverse_layer_halo_prefetch(
+                layer_prefetch
+            )
+            if layer_prefetch is not None:
+                if self.compile_site_kernels:
+                    prepared, saved = _prepare_prefetched_reverse_two_site_layer(
+                        two_site_layer,
+                        layer_prefetch,
+                        state=self.state,
+                        selected_factorizations=self.selected_factorizations,
+                        bsz=self.bsz,
+                        device=self.resolved_device,
+                        dtype=self.resolved_dtype,
+                    )
+                    self.precomputed_rxx.update(prepared)
+                    self.precomputed_factorizations.update(saved)
                 self.layer_halo_message_count += layer_prefetch.message_count
                 self.layer_halo_payload_bytes += layer_prefetch.payload_bytes
                 self.layer_halo_intra_node_bytes += (
@@ -590,6 +620,51 @@ class ReverseTapeBuilder:
                     layer_prefetch.inter_node_payload_bytes
                 )
                 self.prefetched_rxx_halos.update(layer_prefetch.received)
+
+    @torch.no_grad()
+    def _forward_matrix(self, index: int, instruction: Instruction) -> torch.Tensor:
+        """Pack a bounded run of local rotations without reordering gates."""
+        cached = self._rotation_matrices.pop(index, None)
+        if cached is not None:
+            return cached
+        one = len(instruction.wires) == 1
+        stop = self._one_site_stop if one else self._layer_stop
+        if (
+            not self.compile_site_kernels
+            and index + 1 < stop
+            and instruction.name in {"rx", "ry", "rz", "rxx", "ryy", "rzz"}
+        ):
+            # Limit each packed matrix batch to 1 MiB and 64 instructions.
+            element_size = self.local_tensors[int(instruction.wires[0])].element_size()
+            size = self.bsz * (4 if one else 16) * element_size
+            limit = min(64, (1024 * 1024) // size)
+            run = []
+            for pos in range(index, min(stop, index + limit)):
+                gate = self.ir.instructions[pos]
+                if (
+                    gate.name != instruction.name
+                    or gate.matrix is not None
+                    or gate.metadata.get("is_channel")
+                    or self.state.owner(int(gate.wires[0])) != self.rank
+                    or (not one and pos not in self.selected_factorizations)
+                ):
+                    break
+                run.append(gate)
+            packed = packed_rotation_matrices(
+                run,
+                bsz=self.bsz,
+                device=self.resolved_device,
+                dtype=self.resolved_dtype,
+            )
+            if packed is not None:
+                self._rotation_matrices.update(enumerate(packed.unbind(), index))
+                return self._rotation_matrices.pop(index)
+        return instruction_matrix_for_mps(
+            instruction,
+            bsz=self.bsz,
+            device=self.resolved_device,
+            dtype=self.resolved_dtype,
+        )
 
     def _record_one_site(
         self,
@@ -607,20 +682,13 @@ class ReverseTapeBuilder:
                 if self.rank == owner
                 else 0
             )
-            if instruction_index not in self.reserved_ry:
-                self.checkpoint_budget.reserve(prospective)
             self.forward_tensor_bytes += prospective
             if self.rank == owner:
                 if instruction_index in self.precomputed_ry:
                     before, after = self.precomputed_ry.pop(instruction_index)
                 else:
                     before = self.state.local_tensors[qubits[0]].detach().clone()
-                    matrix = instruction_matrix_for_mps(
-                        instruction,
-                        bsz=self.bsz,
-                        device=self.resolved_device,
-                        dtype=self.resolved_dtype,
-                    )
+                    matrix = self._forward_matrix(instruction_index, instruction)
                     with torch.no_grad():
                         after = apply_one_mps_tensor(before, matrix)
                     self.state.local_tensors[qubits[0]] = after
@@ -654,10 +722,13 @@ class ReverseTapeBuilder:
         info: Mapping[str, Any] | None
         metadata: _ReverseRecordMetadata | None
         left_qubit = min(qubits)
-        left_owner, right_owner = self.state.owner(left_qubit), self.state.owner(
-            left_qubit + 1
+        left_owner, right_owner = (
+            self.state.owner(left_qubit),
+            self.state.owner(left_qubit + 1),
         )
-        sequence = 10_000 + len(self.records) * 2
+        # Dynamic records can be pending until the disjoint layer ends. The
+        # instruction index remains the sequence and payload key throughout.
+        sequence = 10_000 + instruction_index * 2
         if instruction_index in self.prefetched_rxx_indices:
             self.prefetched_rxx_indices.remove(instruction_index)
             if self.rank == left_owner:
@@ -728,13 +799,11 @@ class ReverseTapeBuilder:
                     and qubits == tuple(sorted(qubits))
                 ):
                     with torch.no_grad():
-                        contracted = contract_mps_two_site_bucket(
-                            (instruction,),
-                            (before_left,),
-                            (before_right,),
-                            bsz=self.bsz,
-                            device=self.resolved_device,
-                            dtype=self.resolved_dtype,
+                        matrix = self._forward_matrix(instruction_index, instruction)
+                        contracted = apply_two_site_gate_contraction_bucket(
+                            before_left.unsqueeze(0),
+                            before_right.unsqueeze(0),
+                            matrix.unsqueeze(0),
                             compiled=self.compile_site_kernels,
                         )[0]
                     pair_leaf, after_left, after_right, info = factor_mps_reverse_pair(
@@ -763,15 +832,18 @@ class ReverseTapeBuilder:
             self.state.local_tensors[left_qubit] = after_left
             if left_owner == right_owner:
                 self.state.local_tensors[left_qubit + 1] = after_right
-            self.payloads[len(self.records)] = _ReversePayload(
+            self.payloads[instruction_index] = _ReversePayload(
                 "two_site",
                 (before_left, before_right),
                 instruction,
-                *(
-                    (saved_factorization[0], saved_factorization[1:])
-                    if saved_factorization is not None
-                    else (None, None)
+                factorization_pair=(
+                    saved_factorization[0] if saved_factorization is not None else None
                 ),
+                factorization_outputs=(
+                    saved_factorization[1:] if saved_factorization is not None else None
+                ),
+                exact_view_split=info is not None
+                and info.get("method") == "exact_autograd",
             )
             if info is None:
                 raise MPSReverseContractError(
@@ -782,17 +854,8 @@ class ReverseTapeBuilder:
                 "output_shapes": (after_left.shape, after_right.shape),
                 "split_info": dict(info),
             }
-        if left_owner != right_owner:
-            if self.rank == left_owner:
-                send_reverse_tensor(
-                    after_right, destination=right_owner, sequence=sequence + 1
-                )
-            elif self.rank == right_owner:
-                self.state.local_tensors[left_qubit + 1] = receive_reverse_tensor(
-                    self.state.local_tensors[left_qubit + 1],
-                    source=left_owner,
-                    sequence=sequence + 1,
-                )
+        if left_owner != right_owner and self.rank == left_owner:
+            self._boundary_outputs[instruction_index] = after_right
         static_metadata = _static_exact_qr_record(
             self.global_shapes[left_qubit],
             self.global_shapes[left_qubit + 1],
@@ -800,13 +863,7 @@ class ReverseTapeBuilder:
             cutoff=self.cutoff,
         )
         if static_metadata is None:
-            if instruction_index in self.precomputed_layer_metadata:
-                metadata = self.precomputed_layer_metadata.pop(instruction_index)
-            else:
-                self.dynamic_metadata_broadcasts += 1
-                metadata = broadcast_reverse_record(
-                    metadata, left_owner, next(iter(self.local_tensors.values()))
-                )
+            self._dynamic_entries.append((instruction_index, left_owner))
         else:
             self.static_qr_metadata_records += 1
             if self.rank == left_owner:
@@ -822,6 +879,76 @@ class ReverseTapeBuilder:
                         "owner-local exact QR shapes differ from the static MPS plan"
                     )
             metadata = static_metadata
+        if not self._dynamic_entries:
+            assert metadata is not None
+            self._append_split(
+                instruction_index, qubits, left_owner, right_owner, metadata
+            )
+            return
+
+        # The sites are disjoint until _layer_stop. Keep static entries that
+        # follow a dynamic split in order too, so the tape and dirty bonds
+        # reflect the original instruction order on every rank.
+        if metadata is not None:
+            self._pending_splits[instruction_index] = metadata
+        if instruction_index + 1 >= self._layer_stop:
+            self._flush_splits(instruction_index + 1)
+
+    def _flush_splits(self, stop: int) -> None:
+        reference = next(iter(self.local_tensors.values()))
+        if len(self._dynamic_entries) == 1:
+            index, owner = self._dynamic_entries[0]
+            self._pending_splits[index] = broadcast_reverse_record(
+                self._pending_splits.get(index), owner, reference
+            )
+        else:
+            self._pending_splits.update(
+                all_reduce_reverse_layer_records(
+                    self._pending_splits, self._dynamic_entries, reference
+                )
+            )
+        self.dynamic_metadata_broadcasts += 1
+        for index in range(self._dynamic_entries[0][0], stop):
+            wires = tuple(int(wire) for wire in self.ir.instructions[index].wires)
+            left = min(wires)
+            self._append_split(
+                index,
+                wires,
+                self.state.owner(left),
+                self.state.owner(left + 1),
+                self._pending_splits.pop(index),
+            )
+        self._dynamic_entries.clear()
+
+    def _append_split(
+        self,
+        instruction_index: int,
+        qubits: tuple[int, ...],
+        left_owner: int,
+        right_owner: int,
+        metadata: _ReverseRecordMetadata,
+    ) -> None:
+        left_qubit = min(qubits)
+        # All ranks now know the measured output shape, even for truncated
+        # bonds. Delay returning the right site until the rank has completed
+        # its independent splits, then reuse the validated shape descriptor.
+        if left_owner != right_owner:
+            sequence = 10_000 + instruction_index * 2 + 1
+            shape = metadata["output_shapes"][1]
+            if self.rank == left_owner:
+                send_static_reverse_tensor(
+                    self._boundary_outputs.pop(instruction_index),
+                    destination=right_owner,
+                    sequence=sequence,
+                    shape=shape,
+                )
+            elif self.rank == right_owner:
+                self.local_tensors[left_qubit + 1] = receive_static_reverse_tensor(
+                    self.local_tensors[left_qubit + 1],
+                    source=left_owner,
+                    sequence=sequence,
+                    shape=shape,
+                )
         split = metadata["split_info"]
         full_rank = int(split.get("original_rank", split.get("rank", 0)))
         split["method"] = (
@@ -864,12 +991,34 @@ class ReverseTapeBuilder:
             )
         )
 
-    def canonicalize_bond(self, left_qubit: int) -> None:
+    def canonicalize(self, bonds: Sequence[int]) -> None:
+        """Reserve and execute a reduced-QR sweep with known output shapes."""
+        if not bonds:
+            return
+        shapes = self.global_shapes.copy()
+        element_size = next(iter(self.local_tensors.values())).element_size()
+        counts: list[int] = []
+        for wire in bonds:
+            left, right = shapes[wire], shapes[wire + 1]
+            counts.append(
+                element_size * (math.prod(left) + math.prod(right))
+                if self.state.owner(wire) == self.rank
+                else 0
+            )
+            shapes[wire], shapes[wire + 1] = _canonical_qr_shapes(left, right)
+        self.checkpoint_budget.reserve_run(counts)
+        for wire in bonds:
+            self._canonicalize_bond(wire)
+
+    def _canonicalize_bond(self, left_qubit: int) -> None:
         """Sweep one planned bond, leaving the pair left-canonical."""
 
-        metadata: _ReverseRecordMetadata | None
-        left_owner, right_owner = self.state.owner(left_qubit), self.state.owner(
-            left_qubit + 1
+        left = self.global_shapes[left_qubit]
+        right = self.global_shapes[left_qubit + 1]
+        output_shapes = _canonical_qr_shapes(left, right)
+        left_owner, right_owner = (
+            self.state.owner(left_qubit),
+            self.state.owner(left_qubit + 1),
         )
         sequence = 1_000_000 + len(self.records) * 2
         if left_owner != right_owner:
@@ -889,13 +1038,11 @@ class ReverseTapeBuilder:
                 )
         elif self.rank == left_owner:
             halo = self.state.local_tensors[left_qubit + 1]
-        metadata = None
         prospective = 0
         if self.rank == left_owner:
             prospective = tensor_nbytes(
                 self.state.local_tensors[left_qubit]
             ) + tensor_nbytes(halo)
-        self.checkpoint_budget.reserve(prospective)
         # The QR sweep on a boundary bond is computed on its left owner and both
         # operands live only for the duration of the sweep.
         self.canonicalization_temporary_bytes += prospective
@@ -910,31 +1057,30 @@ class ReverseTapeBuilder:
             self.payloads[len(self.records)] = _ReversePayload(
                 "canonicalize_left", (before_left, before_right), None
             )
-            metadata = {
-                "input_shapes": (before_left.shape, before_right.shape),
-                "output_shapes": (after_left.shape, after_right.shape),
-                "split_info": {},
-            }
+            if (after_left.shape, after_right.shape) != output_shapes:
+                raise MPSReverseContractError(
+                    "owner-local canonical QR shapes differ from the static MPS plan"
+                )
         if left_owner != right_owner:
             if self.rank == left_owner:
-                send_reverse_tensor(
-                    after_right, destination=right_owner, sequence=sequence + 1
+                send_static_reverse_tensor(
+                    after_right,
+                    destination=right_owner,
+                    sequence=sequence + 1,
+                    shape=output_shapes[1],
                 )
             elif self.rank == right_owner:
-                self.state.local_tensors[left_qubit + 1] = receive_reverse_tensor(
-                    self.state.local_tensors[left_qubit + 1],
-                    source=left_owner,
-                    sequence=sequence + 1,
+                self.state.local_tensors[left_qubit + 1] = (
+                    receive_static_reverse_tensor(
+                        self.state.local_tensors[left_qubit + 1],
+                        source=left_owner,
+                        sequence=sequence + 1,
+                        shape=output_shapes[1],
+                    )
                 )
-        metadata = broadcast_reverse_record(
-            metadata, left_owner, next(iter(self.local_tensors.values()))
+        self.global_shapes[left_qubit], self.global_shapes[left_qubit + 1] = (
+            output_shapes
         )
-        metadata["split_info"]["method"] = "qr"
-        for qubit, output_shape in zip(
-            (left_qubit, left_qubit + 1), metadata["output_shapes"], strict=True
-        ):
-            batch, left_bond, physical, right_bond = output_shape
-            self.global_shapes[qubit] = (batch, left_bond, physical, right_bond)
         self.records.append(
             build_mps_reverse_tape_record(
                 index=len(self.records),
@@ -942,7 +1088,9 @@ class ReverseTapeBuilder:
                 qubits=(left_qubit, left_qubit + 1),
                 compute_owner=left_owner,
                 owner_ranks=tuple(sorted({left_owner, right_owner})),
-                **metadata,
+                input_shapes=(left, right),
+                output_shapes=output_shapes,
+                split_info={"method": "qr", "discarded_weight": 0.0},
             )
         )
 

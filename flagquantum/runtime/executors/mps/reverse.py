@@ -13,7 +13,9 @@ from flagquantum.core.ir.circuit import Instruction, ensure_circuit_ir
 from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
+from ....simulation import matrices
 from ....simulation.mps.rank_local import tensor_nbytes
+from ....simulation.mps.site_kernels import site_kernel_cache_policy
 from .records import (
     MPSReverseCheckpointPolicy,
     MPSReverseContractError,
@@ -39,7 +41,7 @@ from .reverse_planning import (
 )
 from .reverse_replay import build_mps_reverse_backward
 from .reverse_tape import ReverseTapeBuilder, _ReversePayload
-from .reverse_transport import ReverseLayerHaloPrefetch, _ReverseRecordMetadata
+from .reverse_transport import ReverseLayerHaloPrefetch
 from .reverse_z_observables import (
     mps_multi_observable_mse_and_adjoints,
     site_sharded_z_zz_objective_pipeline,
@@ -138,6 +140,46 @@ def _evaluate_reverse_objective(
     )
     execution = "fused_z_zz_channel_scan" if fused else "single_observable_scan"
     return value, adjoints, execution
+
+
+def _rotation_dirty_bonds(
+    instructions: Sequence[Instruction],
+    records: Sequence[MPSReverseTapeRecord],
+    n_sites: int,
+) -> set[int] | None:
+    """Track sites whose left isometry is unproven after exact rotations.
+
+    Two left isometries form an isometry from the right bond to the
+    left and both physical legs. A unitary on the physical legs preserves
+    it. When rows <= columns, the exact differentiable split is (I, pair),
+    so the first site is an identity and the second is that same isometry.
+    The final site need not be normalized for this argument.
+    """
+    uncertain: set[int] = set()
+    for gate, record in zip(instructions, records, strict=True):
+        if (
+            gate.name not in {"rx", "ry", "rz", "rxx", "ryy", "rzz"}
+            or gate.matrix is not None
+            or matrices.gate_entry(gate.name)
+            is not getattr(matrices, gate.name + "_mat")
+        ):
+            return None
+        if record.kind == "one_site":
+            continue
+        left, right = record.wires
+        if right != left + 1 or record.factorization_method != "qr":
+            return None
+        left_shape, right_shape = record.input_shapes
+        if left_shape[1] <= right_shape[3]:
+            if left in uncertain and right < n_sites - 1:
+                uncertain.add(right)
+            uncertain.discard(left)
+        else:
+            # The complementary (pair, I) split gives no such guarantee.
+            uncertain.add(left)
+            if right < n_sites - 1:
+                uncertain.add(right)
+    return uncertain
 
 
 def execute_torch_distributed_mps_reverse(
@@ -243,7 +285,6 @@ def execute_torch_distributed_mps_reverse(
     precomputed_factorizations: dict[
         int, tuple[torch.Tensor, torch.Tensor, torch.Tensor]
     ] = {}
-    precomputed_layer_metadata: dict[int, _ReverseRecordMetadata] = {}
     prefetched_rxx_indices: set[int] = set()
     prefetched_rxx_halos: dict[int, torch.Tensor] = {}
     reserved_ry: set[int] = set()
@@ -275,7 +316,6 @@ def execute_torch_distributed_mps_reverse(
         precomputed_ry=precomputed_ry,
         precomputed_rxx=precomputed_rxx,
         precomputed_factorizations=precomputed_factorizations,
-        precomputed_layer_metadata=precomputed_layer_metadata,
         prefetched_rxx_indices=prefetched_rxx_indices,
         prefetched_rxx_halos=prefetched_rxx_halos,
     )
@@ -286,12 +326,24 @@ def execute_torch_distributed_mps_reverse(
     # recorded explicitly.  A full-chain QR sweep is therefore optional when
     # the supplied initial state is certified left-canonical; expectation and
     # reverse contractions do not require the final state to remain canonical.
+    if (
+        canonicalization_policy == "dirty"
+        and dirty_bonds
+        and initial_mps_canonical
+        and (initial_mps_tensors is not None or initial_bond_dimension == 1)
+        and gradient_policy == "exact"
+        and cutoff <= 0
+        and policy.max_saved_factorization_bytes is None
+        and not compile_site_kernels
+    ):
+        tracked = _rotation_dirty_bonds(ir.instructions, records, ir.n_wires)
+        if tracked is not None:
+            dirty_bonds = tracked
     dirty_bonds_before_canonicalization = tuple(sorted(dirty_bonds))
     canonical_wires = plan_mps_canonicalization_bonds(
         ir.n_wires, dirty_bonds_before_canonicalization, canonicalization_policy
     )
-    for left_wire in canonical_wires:
-        builder.canonicalize_bond(left_wire)
+    builder.canonicalize(canonical_wires)
 
     tape = MPSReverseTape.build(
         records,
@@ -340,8 +392,16 @@ def execute_torch_distributed_mps_reverse(
         world_size=world,
         optimizer_owner_ranks=gradient_owner_ranks,
     )
+    # A finite optional pool can select only a subset of the QR checkpoints.
+    # In that case keep the individual rematerialization decisions intact.
+    pair_element_limit = 0
+    if save_exact_factorizations and policy.max_saved_factorization_bytes is None:
+        pair_element_limit = (
+            min(site_kernel_cache_policy().max_accounted_input_bytes, 16 * 1024 * 1024)
+            // element_bytes
+        )
     reverse_segments, reverse_segment_cache_hit = cached_mps_reverse_segments(
-        tape, fuse_owner_local=fuse_local_reverse
+        tape, fuse_owner_local=fuse_local_reverse, pair_element_limit=pair_element_limit
     )
     fused_segment_count = sum(len(segment) > 1 for segment in reverse_segments)
     reverse_autograd_calls = sum(

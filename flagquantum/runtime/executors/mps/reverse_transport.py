@@ -59,11 +59,9 @@ def begin_reverse_layer_halo_prefetch(
 
     The result describes the *layer*, not this rank: a rank that owns neither
     qubit of a cut still receives a prefetch object (with no transfers) for as
-    long as the layer cuts anything. The caller follows a non-``None`` prefetch
-    with a full-group split-metadata collective, so returning ``None`` merely
-    because this rank has nothing to send would leave that collective short of
-    participants. Only a layer with no cut qubit at all returns ``None``, which
-    every rank decides identically.
+    long as the layer cuts anything. All ranks must follow the same layer
+    schedule, including any collective needed for dynamic splits. Only a
+    layer with no cut qubit at all returns ``None``.
     """
     boundary = tuple(
         (index, left_wire, state.owner(left_wire), state.owner(left_wire + 1))
@@ -243,9 +241,7 @@ def _require_positive_dimensions(dimensions: Iterable[object]) -> None:
             )
 
 
-def encode_reverse_record(
-    payload: Mapping[str, Any], reference: torch.Tensor
-) -> torch.Tensor:
+def _reverse_record_values(payload: Mapping[str, Any]) -> list[float]:
     inputs = tuple(tuple(shape) for shape in payload["input_shapes"])
     outputs = tuple(tuple(shape) for shape in payload["output_shapes"])
     if (
@@ -269,7 +265,15 @@ def encode_reverse_record(
         float(info.get("discarded_weight", 0.0)),
         float(info.get("singular_value_gap", "nan")),
     ]
-    return torch.tensor(values, dtype=torch.float64, device=reference.device)
+    return values
+
+
+def encode_reverse_record(
+    payload: Mapping[str, Any], reference: torch.Tensor
+) -> torch.Tensor:
+    return torch.tensor(
+        _reverse_record_values(payload), dtype=torch.float64, device=reference.device
+    )
 
 
 def _decode_reverse_values(values: Sequence[float]) -> _ReverseRecordMetadata:
@@ -326,16 +330,18 @@ def all_reduce_reverse_layer_records(
     """Exchange one disjoint layer's dynamic metadata in one collective."""
     if not entries:
         return {}
-    schemas = torch.zeros(
-        (len(entries), 21), dtype=torch.float64, device=reference.device
-    )
     group = _resolve_process_group()
     rank = dist.get_rank(group)
-    for position, (instruction_index, owner) in enumerate(entries):
-        if rank == owner:
-            schemas[position].copy_(
-                encode_reverse_record(payloads[instruction_index], reference)
-            )
+    # Stage the entire host-known schema once, including zero rows for
+    # splits owned elsewhere, rather than enqueueing a copy per gate.
+    zero = [0.0] * 21
+    local_rows = [
+        _reverse_record_values(payloads[index]) if rank == owner else zero
+        for index, owner in entries
+    ]
+    schemas = torch.tensor(local_rows, dtype=torch.float64, device="cpu").to(
+        reference.device, non_blocking=True
+    )
     dist.all_reduce(schemas, op=dist.ReduceOp.SUM, group=group)
     rows = schemas.detach().cpu().tolist()
     return {
