@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import random
 import struct
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-from math import prod
-from typing import Any, Literal, SupportsInt, overload
+from typing import Any, Literal, overload
 
 import torch
 
@@ -23,6 +22,9 @@ from .models import (
     PairContractionStep,
     TensorNetworkNode,
 )
+from .pair_search import _choose_greedy_pair as _choose_greedy_pair
+from .pair_search import _ConnectedPairs, _estimate_pair
+from .pair_search import _product as _product
 from .stages import compile_contraction_stages as _compile_contraction_stages
 from .stages import einsum_pair_by_labels as _einsum_pair_by_labels
 from .stages import einsum_reorder_by_labels as _einsum_reorder_by_labels
@@ -134,10 +136,6 @@ def _reorder_final_tensor(
     )
 
 
-def _product(values: Iterable[SupportsInt]) -> int:
-    return prod(int(value) for value in values)
-
-
 def _require_label_dims(node: _Node, dims: dict[int, int]) -> None:
     """Fold one node's labels into ``dims``, refusing an inconsistent shape."""
 
@@ -182,144 +180,6 @@ def _acquire_labels(counts: dict[int, int], labels: Sequence[int]) -> None:
 
     for label in labels:
         counts[label] = counts.get(label, 0) + 1
-
-
-def _pair_output_labels(
-    left: _Node,
-    right: _Node,
-    *,
-    label_counts: Mapping[int, int],
-    final_outputs: set[int],
-) -> tuple[int, ...]:
-    labels = tuple(dict.fromkeys(left.labels + right.labels))
-    return tuple(
-        label
-        for label in labels
-        if not (
-            label not in final_outputs
-            and (
-                label_counts.get(label, 0) == 1
-                or (
-                    label in left.labels
-                    and label in right.labels
-                    and label_counts.get(label, 0) == 2
-                )
-            )
-        )
-    )
-
-
-def _estimate_pair(
-    left: _Node,
-    right: _Node,
-    *,
-    dims: Mapping[int, int],
-    label_counts: Mapping[int, int],
-    final_outputs: set[int],
-) -> tuple[int, int, tuple[int, ...], tuple[int, ...]]:
-    output_labels = _pair_output_labels(
-        left,
-        right,
-        label_counts=label_counts,
-        final_outputs=final_outputs,
-    )
-    union_labels = tuple(dict.fromkeys(left.labels + right.labels))
-    cost = _product(dims[label] for label in union_labels)
-    intermediate_size = _product(dims[label] for label in output_labels)
-    contracted = tuple(label for label in union_labels if label not in output_labels)
-    return cost, intermediate_size, output_labels, contracted
-
-
-def _choose_greedy_pair(
-    nodes: Sequence[_Node],
-    *,
-    dims: Mapping[int, int],
-    label_counts: Mapping[int, int],
-    final_outputs: set[int],
-    objective: str = "balanced",
-    random_state: random.Random | None = None,
-    random_pool_size: int = 1,
-) -> tuple[int, int, int, int, tuple[int, ...]]:
-    candidates: list[
-        tuple[
-            tuple[int, int, int, int, int, int, tuple[int, ...]],
-            tuple[int, int, int, int, tuple[int, ...]],
-        ]
-    ] = []
-    candidate_pairs: Iterable[tuple[int, int]] = (
-        (left_idx, right_idx)
-        for left_idx in range(len(nodes))
-        for right_idx in range(left_idx + 1, len(nodes))
-    )
-    if objective in {"quality", "treewidth"}:
-        label_nodes: dict[int, list[int]] = {}
-        for node_index, node in enumerate(nodes):
-            for label in node.labels:
-                if dims[label] <= 1:
-                    continue
-                label_nodes.setdefault(int(label), []).append(node_index)
-        connected_pairs = {
-            (left_idx, right_idx)
-            for node_indices in label_nodes.values()
-            for position, left_idx in enumerate(node_indices)
-            for right_idx in node_indices[position + 1 :]
-            if left_idx != right_idx
-        }
-        if connected_pairs:
-            candidate_pairs = sorted(
-                (min(left_idx, right_idx), max(left_idx, right_idx))
-                for left_idx, right_idx in connected_pairs
-            )
-    for left_idx, right_idx in candidate_pairs:
-        cost, intermediate, output_labels, contracted = _estimate_pair(
-            nodes[left_idx],
-            nodes[right_idx],
-            dims=dims,
-            label_counts=label_counts,
-            final_outputs=final_outputs,
-        )
-        shared = sum(
-            dims[label] > 1
-            for label in set(nodes[left_idx].labels) & set(nodes[right_idx].labels)
-        )
-        contracted_count = len(contracted)
-        if objective in {"memory", "treewidth"}:
-            score = (
-                intermediate,
-                cost,
-                -contracted_count,
-                -shared,
-                left_idx,
-                right_idx,
-                output_labels,
-            )
-        else:
-            score = (
-                -contracted_count,
-                intermediate,
-                cost,
-                -shared,
-                left_idx,
-                right_idx,
-                output_labels,
-            )
-        candidates.append(
-            (
-                score,
-                (left_idx, right_idx, cost, intermediate, output_labels),
-            )
-        )
-    if not candidates:
-        raise ValueError("Tensor network requires at least two nodes to contract.")
-    if random_state is None or random_pool_size <= 1:
-        return min(candidates, key=lambda item: item[0])[1]
-    candidates.sort(key=lambda item: item[0])
-    pool_size = min(int(random_pool_size), len(candidates))
-    rank = min(
-        pool_size - 1,
-        int((random_state.random() ** 2) * pool_size),
-    )
-    return candidates[rank][1]
 
 
 def _validate_beam_width(beam_width: int) -> None:
@@ -451,9 +311,27 @@ def _contract_nodes_greedy(
     # contraction, which makes an already-planned path quadratic in the node count.
     dims = _label_dims(active)
     counts = _label_counts(active)
+    frontier = None
+    if (
+        dry_run
+        and cached_path is None
+        and replay_pairs is None
+        and objective in {"quality", "treewidth"}
+        and len(active) >= 32
+        and all(len(node.labels) == len(set(node.labels)) for node in active)
+        and all(dims[k] == 1 or n <= 8 for k, n in counts.items())
+    ):
+        frontier = _ConnectedPairs(active, dims, counts, final_outputs, objective)
     while len(active) > 1:
-        if cached_path is not None or replay_pairs is not None:
-            if replay_pairs is not None:
+        selected = (
+            frontier.choose(random_state, random_pool_size)
+            if frontier is not None
+            else None
+        )
+        if cached_path is not None or replay_pairs is not None or selected is not None:
+            if selected is not None:
+                left_idx, right_idx = selected
+            elif replay_pairs is not None:
                 left_idx, right_idx = replay_pairs[step_index]
                 if not 0 <= left_idx < right_idx < len(active):
                     raise ValueError("invalid replay pair")
@@ -483,6 +361,7 @@ def _contract_nodes_greedy(
                 random_state=random_state,
                 random_pool_size=random_pool_size,
             )
+        if cached_path is None and replay_pairs is None:
             planned_path.append((left_idx, right_idx, pair_outputs))
         left = active[left_idx]
         right = active[right_idx]
@@ -538,6 +417,8 @@ def _contract_nodes_greedy(
         _release_labels(counts, left.labels)
         _release_labels(counts, right.labels)
         _acquire_labels(counts, pair_outputs)
+        if frontier is not None:
+            frontier.update(left_idx, right_idx, new_node)
         step_index += 1
     if cached_path is None and random_state is None and replay_pairs is None:
         _CONTRACTION_PATH_CACHE[path_key] = tuple(planned_path)
