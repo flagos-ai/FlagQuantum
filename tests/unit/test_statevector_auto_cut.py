@@ -175,6 +175,43 @@ def test_shard_writer(world, paths, dtype, rtol, atol):
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("m", [64, 192, 72])
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.gpu
+@pytest.mark.triton
+def test_fp64_compact_short_writer_gpu(m, streaming):
+    """Compact complex128 writes honor the indirect slot and tiled fast path."""
+    from flagquantum.simulation.kernels.triton.statevector.sharding.chain_cut import (
+        write_product,
+    )
+
+    n, world, paths = 1024, 8, 4
+    rank = world - 1
+    storage = torch.randn(paths * (m + n), device="cuda", dtype=torch.float64)
+    left = storage[: paths * m].reshape(paths, m)
+    right = storage[paths * m :].reshape(paths, n)[:, rank::world]
+    expected = left.T @ right
+    state = torch.empty(m * (n // world), device="cuda", dtype=torch.complex128)
+    slot = torch.tensor([state.data_ptr()], dtype=torch.int64, device="cuda")
+    write_product(
+        storage,
+        None,
+        rank,
+        m,
+        n,
+        world,
+        paths,
+        True,
+        slot=slot,
+        compact=True,
+        streaming=streaming,
+    )
+    actual = state.reshape(m, n // world)
+    torch.testing.assert_close(actual.real, expected, rtol=2e-12, atol=2e-14)
+    assert torch.count_nonzero(actual.imag) == 0
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.parametrize("crossings", [0, 1, 4])
 @pytest.mark.parametrize("full", [False, True])
 @pytest.mark.gpu
