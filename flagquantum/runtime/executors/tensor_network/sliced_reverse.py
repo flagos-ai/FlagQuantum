@@ -113,6 +113,15 @@ class SlicedTNCheckpointMemoryPlan:
         return summary
 
 
+def _slice_objective(slicing: TensorNetworkSlicingPlan) -> str:
+    if (
+        slicing.contraction_path
+        and slicing.contraction_path_source != "native_training"
+    ):
+        return "external_cotengra"
+    return "quality_multistart"
+
+
 def _sliced_tn_dag(
     plan: TensorNetworkContractionPlan | TensorNetworkExpectationPlan,
     slicing: TensorNetworkSlicingPlan,
@@ -141,9 +150,7 @@ def _sliced_tn_dag(
     return plan_distributed_tn_contraction_dag(
         subplan,
         world_size=1,
-        objective=(
-            "external_cotengra" if slicing.contraction_path else "quality_multistart"
-        ),
+        objective=_slice_objective(slicing),
         small_tensor_replication_bytes=1 << 62,
         pair_steps=slicing.contraction_path or None,
     )
@@ -361,9 +368,7 @@ def execute_sliced_tn_explicit_reverse(
     dag = plan_distributed_tn_contraction_dag(
         template_plan,
         world_size=1,
-        objective=(
-            "external_cotengra" if slicing.contraction_path else "quality_multistart"
-        ),
+        objective=_slice_objective(slicing),
         small_tensor_replication_bytes=1 << 62,
         pair_steps=pair_steps,
     )
