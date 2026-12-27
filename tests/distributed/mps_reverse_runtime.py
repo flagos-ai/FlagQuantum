@@ -223,6 +223,38 @@ def check_local_pairs(device: torch.device) -> None:
     assert tx.abs() > 0 and px.abs() > 0
 
 
+def check_mirrored_sites(device: torch.device) -> None:
+    """Exercise reversed bond dimensions with shared angles and mixed gates."""
+    n = 4 * dist.get_world_size()
+    for mixed in (False, True):
+        gradients: list[torch.Tensor] = []
+        for fuse in (False, True):
+            theta = torch.tensor(
+                0.31, dtype=torch.float64, device=device, requires_grad=True
+            )
+            circuit = Circuit(n, device=device)
+            for i in range(0, n, 2):
+                circuit.rxx(i, i + 1, theta)
+            for i in range(1, n - 1, 2):
+                circuit.rzz(i, i + 1, theta)
+            for i in range(n):
+                if mixed and i % 2:
+                    circuit.rx(i, theta)
+                else:
+                    circuit.ry(i, theta)
+            result = execute_torch_distributed_mps_reverse(
+                circuit,
+                observable={1: "z", 2: "z"},
+                device=device,
+                dtype=torch.complex128,
+                fuse_local_reverse=fuse,
+            )
+            result.backward()
+            assert theta.grad is not None and theta.grad.abs() > 0
+            gradients.append(theta.grad)
+        torch.testing.assert_close(*gradients, atol=1e-11, rtol=1e-11)
+
+
 def check_rotation_sweep(device: torch.device) -> None:
     """Compare the reduced tail sweep with a full QR on the same state."""
     dims = (1, 2, 3, 4, 4, 4, 3, 2, 1)
@@ -290,6 +322,7 @@ def main() -> None:
         check_mixed_split_layer(device)
         check_adjacent_cuts(device)
         check_local_pairs(device)
+        check_mirrored_sites(device)
         check_rotation_sweep(device)
         theta = torch.tensor(0.23, device=device, requires_grad=True)
         circuit = workload(world, theta)
