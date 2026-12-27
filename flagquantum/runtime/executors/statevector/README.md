@@ -323,6 +323,14 @@ operands on rank bits. A rank-controlled CX with a local target reuses
 the prepared matrix block and the sweep's local kernel selection.
 The inactive rank can skip the amplitude pass.
 
+With the literal plan cache enabled, a prepared product layer can keep
+two small vectors for the most recent rank on its CUDA stream. For a
+shard with L local address bits the vectors contain 2^floor(L/2) and
+2^ceil(L/2) complex values. Each run writes their outer product into
+its own shard. Changing rank recomputes the factors. A different
+literal circuit or stream replaces the preparation. Set
+`FQ_STATEVECTOR_PLAN_CACHE=0` to bypass preparation reuse entirely.
+
 For an initial layer of one gate per qubit, the planner can also use
 qubits that only participate in diagonal gates or act as controls of
 supported gates. It assigns eligible qubits to rank bits, preferring

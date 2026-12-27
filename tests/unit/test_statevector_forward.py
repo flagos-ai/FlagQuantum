@@ -3120,3 +3120,59 @@ def test_single_rank_local_tiles_require_automatic_literal_inference(monkeypatch
     assert executor._single_rank_tiles == eligible
     assert initialized == [not eligible]
     assert not executor.auto_layout and executor.product_order is None
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@torch.no_grad()
+def test_product_factors_follow_preparation_and_rank(monkeypatch, dtype):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+    from flagquantum.runtime.executors.statevector.sharding.execution import (
+        cache,
+        product,
+    )
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 4)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: rank)
+    monkeypatch.setattr(cache.recent, "entry", None)
+    monkeypatch.setenv("FQ_STATEVECTOR_AUTO_CUT", "0")
+    # Exercise the literal preparation cache on small CPU shards.
+    monkeypatch.setattr(
+        product,
+        "preparation_key",
+        lambda ir, *args, **kwargs: (cache.static_program_key(ir),),
+    )
+    original = _ShardedForwardSweep._initialize_execution
+
+    def use_order(self, full):
+        self.auto_layout = True
+        self.product_order = tuple(range(13))
+        original(self, full)
+
+    monkeypatch.setattr(_ShardedForwardSweep, "_initialize_execution", use_order)
+    previous = None
+    held = []
+    for rank, angle, reuse in [
+        (0, 0.1, False),
+        (0, 0.1, True),
+        (3, 0.1, False),
+        (3, 0.2, False),
+        (3, 0.2, True),
+    ]:
+        circuit = fq.Circuit(13, dtype=dtype)
+        for q in range(13):
+            circuit.ry(q, angle + q).rz(q, 0.14)
+        circuit.cx(1, 5)
+        expected = circuit.state()[:, rank::4]
+        executor = _ShardedForwardSweep(
+            circuit, device="cpu", dtype=dtype, local_world_size=4, infer_literals=True
+        )
+        result = executor.run()
+        saved = executor.layers.initial_product
+        assert saved is not None and saved[0] == rank
+        assert (saved is previous) == reuse
+        assert (saved[-2].numel(), saved[-1].numel()) == (32, 64)
+        assert result.local_gate_count == 27 and result.local_diagonal_gate_count == 13
+        torch.testing.assert_close(result.shard_state.amplitudes, expected)
+        assert all(torch.count_nonzero(other) == 0 for other in held)
+        held.append(result.shard_state.amplitudes.zero_())
+        previous = saved

@@ -50,14 +50,13 @@ def _apply_local_controlled_(
     return amplitudes.nbytes + saved.nbytes
 
 
-def _initialize_sharded_product(
-    amplitudes: torch.Tensor,
+def _sharded_product_factors(
     matrices: Sequence[torch.Tensor],
     *,
     rank_bits: int,
     rank: int,
-) -> int:
-    """Write a product of first columns directly into a zero-state shard."""
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Split the initial product into two small factors for this rank."""
     local = len(matrices) - rank_bits
     split = local // 2
 
@@ -74,6 +73,13 @@ def _initialize_sharded_product(
         bit = (rank >> (len(matrices) - 1 - i)) & 1
         left.mul_(matrices[i][bit, 0])
     right = column_product(split, local)
+    return left, right
+
+
+def _initialize_sharded_product(
+    amplitudes: torch.Tensor, left: torch.Tensor, right: torch.Tensor
+) -> int:
+    """Materialize an independent shard without changing its input factors."""
     torch.outer(left, right, out=amplitudes.view(left.numel(), right.numel()))
     return amplitudes.nbytes + 2 * (left.nbytes + right.nbytes)
 

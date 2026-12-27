@@ -9,6 +9,7 @@ import torch
 
 from flagquantum.simulation.statevector import operations as _statevector_operations
 from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
+from flagquantum.simulation.statevector.shard_operations import _sharded_product_factors
 
 from ...environment import (
     DEFAULT_AUTO_CUT,
@@ -436,6 +437,38 @@ def initialize_product_layer(sweep: _ShardedForwardSweep) -> None:
         or (1 << ((local + 1) // 2)) > sweep.chunk_amplitudes
     ):
         return
+    # Only the immutable stream-local preparation can share factors.
+    # A new rank must reselect its own first-column entries.
+    cacheable = (
+        recent.entry is not None
+        and recent.entry[1].layers is sweep.layers
+        and (
+            sweep.product_order is not None
+            or sweep.product_prefix
+            or sweep.local_phases
+        )
+    )
+    saved = sweep.layers.initial_product if cacheable else None
+    if saved is None or saved[0] != sweep.rank:
+        saved = _prepare_product(sweep, width, bits)
+        if saved is None:
+            return
+        if cacheable:
+            sweep.layers.initial_product = saved
+    _, consumed, diagonal, left, right = saved
+    scratch = _statevector_operations._initialize_sharded_product(
+        sweep.shard_state.amplitudes, left, right
+    )
+    composed_bytes = min(width, consumed - width) * sweep.matrices[0].nbytes
+    sweep.peak_scratch = max(sweep.peak_scratch, scratch + composed_bytes)
+    sweep.local_diagonal_count += diagonal
+    sweep.local_count += consumed
+    sweep.index = consumed
+
+
+def _prepare_product(
+    sweep: _ShardedForwardSweep, width: int, bits: int
+) -> tuple[int, int, int, torch.Tensor, torch.Tensor] | None:
     columns: dict[int, torch.Tensor] = {}
     diagonal = 0
     consumed = 0
@@ -455,7 +488,7 @@ def initialize_product_layer(sweep: _ShardedForwardSweep) -> None:
         wire = gate.wires[0]
         if wire in columns:
             if i < width and sweep.product_order is None:
-                return
+                return None
             # The state is still separable. Even a rank-bit rotation can
             # be composed before selecting this rank's product factors.
             matrix = _statevector_operations._compose_gate_matrices(
@@ -465,15 +498,8 @@ def initialize_product_layer(sweep: _ShardedForwardSweep) -> None:
         diagonal += int(_is_diagonal_instruction(gate))
         consumed += 1
     if len(columns) != width:
-        return
-    scratch = _statevector_operations._initialize_sharded_product(
-        sweep.shard_state.amplitudes,
-        [columns[i] for i in range(width)],
-        rank_bits=bits,
-        rank=sweep.rank,
+        return None
+    left, right = _sharded_product_factors(
+        [columns[i] for i in range(width)], rank_bits=bits, rank=sweep.rank
     )
-    composed_bytes = min(width, consumed - width) * columns[0].nbytes
-    sweep.peak_scratch = max(sweep.peak_scratch, scratch + composed_bytes)
-    sweep.local_diagonal_count += diagonal
-    sweep.local_count += consumed
-    sweep.index = consumed
+    return sweep.rank, consumed, diagonal, left, right

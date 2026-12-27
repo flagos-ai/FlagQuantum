@@ -49,6 +49,8 @@ class LayerCache:
     phase_tables: dict[
         tuple[int, int, int], tuple[int, tuple[int, ...], torch.Tensor]
     ] = field(default_factory=dict)
+    # At most one rank's factors per stream-local literal preparation.
+    initial_product: tuple[int, int, int, torch.Tensor, torch.Tensor] | None = None
     product_policy: ProductPolicy | None = None
     cut_snapshot: ProductSnapshot | None = None
     paired_stages: tuple[tuple[int, int, int, int, int], ...] | None = None
