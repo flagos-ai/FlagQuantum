@@ -735,3 +735,33 @@ def test_single_vjp_checks_components_and_fallbacks(dtype, monkeypatch):
         angle.fill_(float("-inf"))
         assert not check(values)
         angle.fill_(1.0)
+
+
+def test_mirrored_sites_respect_budget_and_cache_identity() -> None:
+    clear_mps_reverse_segment_cache()
+    records = [
+        replace(
+            _record(i),
+            kind="one_site",
+            wires=(i,),
+            owner_ranks=(0,),
+            communication_peer=None,
+            input_shapes=(shape,),
+            output_shapes=(shape,),
+        )
+        for i, shape in enumerate(((1, 2, 2, 4), (1, 4, 2, 2), (1, 1, 2, 8)))
+    ]
+    tape = MPSReverseTape.build(
+        records, saved_tensor_bytes=64, checkpoint_policy=MPSReverseCheckpointPolicy()
+    )
+    for limit, sizes, expected_hit in (
+        (0, [1, 1, 1], False),
+        (64, [1, 2], False),
+        (63, [1, 1, 1], False),
+        (64, [1, 2], True),
+    ):
+        segments, hit = cached_mps_reverse_segments(
+            tape, fuse_owner_local=True, site_element_limit=limit
+        )
+        assert hit is expected_hit
+        assert list(map(len, segments)) == sizes

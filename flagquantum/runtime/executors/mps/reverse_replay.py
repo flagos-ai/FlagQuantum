@@ -314,9 +314,31 @@ def build_mps_reverse_backward(
                                     ),
                                 )
                             else:
-                                derivatives = replay_sites(
-                                    saved, segment_inputs, active, incoming
+                                # Align bond axes by view before stacking. Undo
+                                # the permutation only on site gradients.
+                                flipped = tuple(
+                                    i
+                                    for i, site in enumerate(segment_inputs)
+                                    if site.shape != segment_inputs[0].shape
                                 )
+                                if flipped:
+                                    sites = list(segment_inputs)
+                                    seeds = list(incoming)
+                                    for i in flipped:
+                                        sites[i] = sites[i].transpose(1, 3)
+                                        seeds[i] = seeds[i].transpose(1, 3)
+                                    restored = list(
+                                        replay_sites(saved, sites, active, seeds)
+                                    )
+                                    for i in flipped:
+                                        grad = restored[i]
+                                        if grad is not None:
+                                            restored[i] = grad.transpose(1, 3)
+                                    derivatives = tuple(restored)
+                                else:
+                                    derivatives = replay_sites(
+                                        saved, segment_inputs, active, incoming
+                                    )
                         except (RuntimeError, ValueError) as error:
                             operation_ids = ",".join(
                                 record.operation_id for record in segment

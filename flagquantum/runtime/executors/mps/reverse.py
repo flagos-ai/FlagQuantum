@@ -493,7 +493,14 @@ def execute_torch_distributed_mps_reverse(
             // element_bytes
         )
     reverse_segments, reverse_segment_cache_hit = cached_mps_reverse_segments(
-        tape, fuse_owner_local=fuse_local_reverse, pair_element_limit=pair_element_limit
+        tape,
+        fuse_owner_local=fuse_local_reverse,
+        pair_element_limit=pair_element_limit,
+        site_element_limit=(
+            pair_element_limit
+            if gradient_policy == "exact" and not compile_site_kernels
+            else 0
+        ),
     )
     fused_segment_count = sum(len(segment) > 1 for segment in reverse_segments)
     reverse_autograd_calls = sum(
