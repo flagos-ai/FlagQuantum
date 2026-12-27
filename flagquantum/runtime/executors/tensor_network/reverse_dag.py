@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Any
 
 import torch
@@ -67,7 +67,7 @@ class DistributedTNReverseDAG:
         return {
             "version": self.version,
             "forward_dag_identity": self.forward_dag_identity,
-            "records": tuple(asdict(record) for record in self.records),
+            "records": tuple(vars(record).copy() for record in self.records),
             "checkpoint_value_ids": self.checkpoint_value_ids,
         }
 
@@ -128,7 +128,7 @@ def plan_explicit_tn_reverse_dag(
     payload = {
         "version": TN_REVERSE_DAG_VERSION,
         "forward_dag_identity": forward.identity,
-        "records": tuple(asdict(record) for record in records),
+        "records": tuple(vars(record).copy() for record in records),
         "checkpoint_value_ids": checkpoints,
     }
     reverse = DistributedTNReverseDAG(

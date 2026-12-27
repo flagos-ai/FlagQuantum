@@ -102,6 +102,11 @@ class DistributedTNValueLayout:
             raise ValueError("non-sharded TN values cannot contain shard metadata")
 
 
+def _layout_payload(value: DistributedTNValueLayout) -> dict[str, Any]:
+    """Only shard records need recursive expansion. Other fields are immutable."""
+    return asdict(value) if value.shards else vars(value).copy()
+
+
 @dataclass(frozen=True)
 class DistributedTNCommunicationEdge:
     """A required value transfer across operation ownership boundaries."""
@@ -215,10 +220,12 @@ class DistributedTNContractionDAG:
             "world_size": self.world_size,
             "objective": self.objective,
             "small_tensor_replication_bytes": self.small_tensor_replication_bytes,
-            "values": tuple(asdict(value) for value in self.values),
-            "operations": tuple(asdict(operation) for operation in self.operations),
+            "values": tuple(_layout_payload(value) for value in self.values),
+            "operations": tuple(
+                vars(operation).copy() for operation in self.operations
+            ),
             "communication_edges": tuple(
-                asdict(edge) for edge in self.communication_edges
+                vars(edge).copy() for edge in self.communication_edges
             ),
             "output_value_id": self.output_value_id,
             "planning_only": self.planning_only,
@@ -428,9 +435,9 @@ def plan_distributed_tn_contraction_dag(
         "world_size": int(world_size),
         "objective": str(objective),
         "small_tensor_replication_bytes": int(small_tensor_replication_bytes),
-        "values": tuple(asdict(value) for value in values),
-        "operations": tuple(asdict(operation) for operation in operations),
-        "communication_edges": tuple(asdict(edge) for edge in edges),
+        "values": tuple(_layout_payload(value) for value in values),
+        "operations": tuple(vars(operation).copy() for operation in operations),
+        "communication_edges": tuple(vars(edge).copy() for edge in edges),
         "output_value_id": active[0].value_id,
         "planning_only": True,
     }
