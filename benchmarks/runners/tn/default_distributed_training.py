@@ -1,0 +1,98 @@
+"""Check the public TN training defaults against a dense CPU trajectory."""
+
+from __future__ import annotations
+
+import statistics
+import time
+from typing import Any
+
+import torch
+import torch.distributed as dist
+
+from benchmarks.tensor_network_release_evidence import _speed_circuit
+from flagquantum.experimental.distributed import train_distributed_tensor_network
+
+
+def _reference(
+    angles: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Use the statevector path with the previous reference update."""
+    circuit, parameters = _speed_circuit(
+        10, 5, device=torch.device("cpu"), dtype=torch.complex128
+    )
+    with torch.no_grad():
+        for parameter, angle in zip(parameters, angles, strict=True):
+            parameter.copy_(angle)
+    loss = circuit.expectation_ps(z=[0]).real.sum()
+    return loss.detach(), torch.stack(torch.autograd.grad(loss, parameters))
+
+
+def measure_default_training(device: torch.device) -> dict[str, Any]:
+    """Time synchronized one-step calls, including default planning and SGD."""
+    if dist.get_world_size() != 2:
+        raise ValueError("the default training check requires two ranks")
+    circuit, parameters = _speed_circuit(10, 5, device=device, dtype=torch.complex128)
+    reference = torch.stack(parameters).detach().cpu()
+    timings = []
+    errors = {"loss": 0.0, "gradient": 0.0, "parameter": 0.0}
+    peak = 0
+    for _ in range(7):
+        expected, gradient = _reference(reference)
+        before = torch.stack(parameters).detach().cpu()
+        dist.barrier()
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+            torch.cuda.reset_peak_memory_stats(device)
+        start = time.perf_counter()
+        result = train_distributed_tensor_network(
+            circuit, parameters, steps=1, observable={0: "z"}
+        )
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        elapsed = time.perf_counter() - start
+        if device.type == "cuda":
+            peak = max(peak, torch.cuda.max_memory_allocated(device))
+        duration = torch.tensor(elapsed * 1000, device=device, dtype=torch.float64)
+        dist.all_reduce(duration, op=dist.ReduceOp.MAX)
+        timings.append(duration.item())
+        if (
+            min(result.tasks_by_rank.values()) < 1
+            or result.nonfinite_parameter_gradient_count
+        ):
+            raise RuntimeError("missing rank work or nonfinite TN gradient")
+        after = torch.stack(parameters).detach().cpu()
+        reference = reference - result.learning_rate * gradient
+        observed = (before - after) / result.learning_rate
+        for key, actual, target in (
+            ("loss", expected.new_tensor(result.final_loss), expected),
+            ("gradient", observed, gradient),
+            ("parameter", after, reference),
+        ):
+            torch.testing.assert_close(actual, target, rtol=1e-8, atol=1e-10)
+            errors[key] = max(errors[key], (actual - target).abs().max().item())
+    summary = result.summary()
+    return dict(
+        device=str(device),
+        torch_version=str(torch.__version__),
+        dtype="complex128",
+        qubits=10,
+        parameters=len(parameters),
+        world_size=result.world_size,
+        local_world_size=result.local_world_size,
+        node_count=result.node_count,
+        rank=result.rank,
+        slice_labels=result.slice_labels,
+        tasks_by_rank=result.tasks_by_rank,
+        parameter_owner_ranks=result.parameter_owner_ranks,
+        local_memory_bytes_by_rank=result.local_memory_bytes_by_rank,
+        local_peak_cuda_allocated_bytes=peak if device.type == "cuda" else None,
+        reverse_payload_bytes_per_rank_last_step=result.communication_bytes,
+        distribution_semantics=summary["distribution_semantics"],
+        scalability_claim_allowed=summary["scalability_claim_allowed"],
+        scalability_blockers=result.scalability_blockers,
+        warmup_updates=2,
+        timed_updates=5,
+        slowest_rank_ms=timings,
+        median_step_ms=statistics.median(timings[2:]),
+        max_abs_error=errors,
+    )

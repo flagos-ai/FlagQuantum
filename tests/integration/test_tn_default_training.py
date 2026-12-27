@@ -1,0 +1,47 @@
+"""Exercise default training diagnostics on two CPU ranks."""
+
+from collections.abc import Callable
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+import torch
+import torch.distributed as dist
+from torch.multiprocessing.spawn import spawn
+
+from benchmarks.runners.tn.default_distributed_training import measure_default_training
+
+pytestmark = pytest.mark.integration
+
+
+def _worker(rank: int, url: str) -> None:
+    dist.init_process_group(
+        "gloo", init_method=url, rank=rank, world_size=2, timeout=timedelta(seconds=90)
+    )
+    try:
+        row = measure_default_training(torch.device("cpu"))
+        assert row["rank"] == rank
+        assert row["tasks_by_rank"] == {0: 2, 1: 2}
+        assert set(row["parameter_owner_ranks"]) == {0, 1}
+        assert row["local_peak_cuda_allocated_bytes"] is None
+        assert row["reverse_payload_bytes_per_rank_last_step"] > 0
+        assert row["scalability_claim_allowed"] is False
+        assert row["scalability_blockers"]
+        assert len(row["slowest_rank_ms"]) == 7
+        assert row["median_step_ms"] > 0
+        assert max(row["max_abs_error"].values()) < 1e-9
+    finally:
+        dist.destroy_process_group()
+
+
+@pytest.mark.skipif(
+    not dist.is_available() or not dist.is_gloo_available(), reason="Gloo required"
+)
+def test_public_training_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LOCAL_WORLD_SIZE", "2")
+    launch: Callable[[Callable[[int, str], None], tuple[str], int, bool], object] = (
+        spawn
+    )
+    launch(_worker, ((tmp_path / "group").as_uri(),), 2, True)

@@ -49,6 +49,9 @@ def main() -> None:
 
             sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
             try:
+                from benchmarks.runners.tn.default_distributed_training import (
+                    measure_default_training,
+                )
                 from benchmarks.runners.tn.distributed_graph_training import (
                     measure_distributed_training,
                 )
@@ -57,6 +60,7 @@ def main() -> None:
                 sys.path.pop(0)
             payload["tn_training"] = measure_distributed_training(reduced.device)
             payload["tn_slices"] = measure_slices(reduced.device, distributed=True)
+            payload["tn_default_training"] = measure_default_training(reduced.device)
     finally:
         if world > 1 and dist.is_initialized():
             dist.destroy_process_group()
