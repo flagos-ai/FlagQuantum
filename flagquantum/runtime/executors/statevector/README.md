@@ -284,6 +284,17 @@ matrices, measurements or observables, and no CUDA autocast or parameter
 batch window. Tensor parameters keep the caller's gradient mode, even
 when requires_grad is false. Explicit layout choices retain their behavior.
 
+For eligible complex128 forward calls, a complete initial layer of
+one single-qubit gate per wire can also eliminate shard exchanges.
+If enough wires remain idle, diagonal or exclusively controls of
+supported controlled gates after that layer, the planner assigns them
+to rank bits. It prefers less active wires. Each rank selects its own
+initial factors and executes the remaining gates locally. Existing
+phase and cut shortcuts take priority. If the buffer budget cannot
+support product initialization or too few wires qualify, the usual
+planner remains in use. Check peer bytes before interpreting a run
+as a measurement of network performance.
+
 For example, inside each initialized torchrun worker with the local CUDA
 device already selected, the following uses the default placement policy.
 

@@ -1881,6 +1881,131 @@ def test_compact_phase_table_preserves_operand_order_and_rank(dtype, axes):
         torch.testing.assert_close(shard, expected)
 
 
+@pytest.mark.parametrize(
+    "kind", ["eligible", "single", "tensor", "reverse", "budget", "explicit", "graph"]
+)
+def test_product_layout_requires_default_literal_double_sweep(monkeypatch, kind):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: 8)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: 0)
+    monkeypatch.setattr(sweep, "_collective_backend", lambda group: "nccl")
+    monkeypatch.setattr(
+        _ShardedForwardSweep, "_initialize_execution", lambda self, full: None
+    )
+    monkeypatch.delenv("FQ_STATEVECTOR_AUTO_LAYOUT", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", raising=False)
+    dtype = torch.complex64 if kind == "single" else torch.complex128
+    circuit = fq.Circuit(26, dtype=dtype)
+    for q in range(26):
+        circuit.ry(q, 0.3)
+    circuit.cx(25, 22).rx(25, torch.tensor(0.1) if kind == "tensor" else 0.1)
+    executor = _ShardedForwardSweep(
+        circuit,
+        device="cuda",
+        dtype=dtype,
+        local_world_size=4,
+        infer_literals=kind != "reverse",
+        persistent_wire_layout=False if kind == "explicit" else None,
+        require_product_graph=kind == "graph",
+        exchange_buffer_bytes=128 if kind == "budget" else 1 << 24,
+    )
+    assert (executor.product_order is not None) == (kind == "eligible")
+
+
+@pytest.mark.parametrize("world", [2, 4, 8])
+@pytest.mark.parametrize("controls", [False, True])
+@pytest.mark.parametrize("routed", [False, True])
+def test_product_layout_runs_local_suffix_in_logical_order(
+    monkeypatch, world, controls, routed
+):
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: world)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: rank)
+    bits = world.bit_length() - 1
+    n = 13
+    circuit = fq.Circuit(n, dtype=torch.complex128)
+    for q in reversed(range(n)):
+        circuit.ry(q, 0.21 + q)
+    # Exactly the lowest numbered wires are stationary after preparation.
+    for q in range(bits, n):
+        circuit.rx(q, 0.12 * q)
+    circuit.rxx(n - 1, bits, 0.28).cz(n - 1, bits).swap(bits, bits + 1)
+    circuit.cy(bits + 1, bits).cz(bits + 1, bits)
+    if controls:
+        for q in range(bits):
+            circuit.gate("cry", (q, n - 1), theta=0.32).cz(q, n - 1)
+            circuit.rzz(n - 2, q, 0.13).cx(q, bits)
+    order = sweep.product_rank_order(circuit.to_ir(), bits)
+    assert order == tuple(range(n - bits, n)) + tuple(range(n - bits))
+    expected = circuit.state().reshape((2,) * n)
+    physical = expected.permute(tuple(order.index(w) for w in range(n))).reshape(1, -1)
+    initialize = _ShardedForwardSweep._initialize_execution
+    if routed:
+        from flagquantum.runtime.executors.statevector import sharded_fp64
+
+        def launch(state, matrix, positions, routes, evidence):
+            # Model a contiguous FP64 launch without requiring CUDA.
+            axes = tuple(n - bits - 1 - position for position in positions)
+            destinations = tuple(range(len(axes)))
+            view = state.view((2,) * (n - bits)).movedim(axes, destinations)
+            result = matrix @ view.reshape(matrix.shape[1], -1)
+            return result.reshape_as(view).movedim(destinations, axes).reshape_as(state)
+
+        monkeypatch.setattr(sharded_fp64, "apply_local", launch)
+
+    def use_order(self, full):
+        # Exercise the same placement and result accounting on small CPU shards.
+        self.product_order = order
+        if routed:
+            self._fp64_routes = {1: object(), 2: object()}
+        self.auto_layout = True
+        initialize(self, full)
+
+    monkeypatch.setattr(_ShardedForwardSweep, "_initialize_execution", use_order)
+    monkeypatch.setenv("FQ_STATEVECTOR_AUTO_CUT", "0")
+    for rank in range(world):
+        result = execute_torch_distributed_statevector(
+            circuit, device="cpu", dtype=torch.complex128, local_world_size=world
+        )
+        assert result.communication_count == result.communication_bytes == 0
+        assert result.logical_to_physical_qubits == order
+        assert result.local_gate_count == len(circuit.to_ir().instructions)
+        assert result.local_diagonal_gate_count == 2 + (2 * bits if controls else 0)
+        assert result.qubit_layout == "communication_aware"
+        torch.testing.assert_close(
+            result.shard_state.amplitudes,
+            physical[:, rank::world],
+            rtol=1e-12,
+            atol=1e-13,
+        )
+
+
+@pytest.mark.parametrize("kind", ["tensor", "repeat", "mixed", "matrix", "metadata"])
+def test_product_layout_rejects_unsupported_or_mixing_programs(kind):
+    from flagquantum.runtime.executors.statevector.sharding.planning.policy import (
+        product_rank_order,
+    )
+
+    circuit = fq.Circuit(6)
+    for q in range(6):
+        circuit.ry(0 if kind == "repeat" and q == 1 else q, 0.13)
+    circuit.cx(0, 1).rx(2, torch.tensor(0.1) if kind == "tensor" else 0.1)
+    circuit.ry(3, 0.2).swap(4, 5)
+    if kind == "mixed":
+        circuit.cx(1, 0)
+    ir = circuit.to_ir()
+    if kind in {"matrix", "metadata"}:
+        change = (
+            {"matrix": torch.eye(4)} if kind == "matrix" else {"metadata": {"x": 1}}
+        )
+        gates = list(ir.instructions)
+        gates[6] = replace(gates[6], **change)
+        ir = replace(ir, instructions=tuple(gates))
+    assert product_rank_order(ir, 1) is None
+
+
 @pytest.mark.parametrize("local_size", [4, 8])
 @pytest.mark.parametrize(
     "kind",

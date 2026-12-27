@@ -84,8 +84,10 @@ from .sharding.execution.layers import (
 from .sharding.execution.replay import literal_matrices, run_steps
 from .sharding.planning.partition import partition_width, try_partition
 from .sharding.planning.policy import (
+    apply_order,
     is_controlled_pair,
     literal_control_pair,
+    product_rank_order,
     select_forward_layout,
 )
 from .transpose_dispatch import _triton_transpose_1q_tensor_decision
@@ -143,6 +145,7 @@ class _ShardedForwardSweep:
     fuse_complex: bool
     pair_layers: bool
     chain_directions: tuple[bool, ...]
+    product_order: tuple[int, ...] | None = None
     product_plan: Cut | None
     cut_runs: Runs
     complex_cut: bool
@@ -255,7 +258,7 @@ class _ShardedForwardSweep:
         )
         # All rank factors can be selected before the first entangling
         # phase. Moving a rank bit cannot save a subsequent exchange.
-        self.local_phases = (
+        product_eligible = (
             automatic
             and self.world_size > 1
             and infer_literals
@@ -264,8 +267,8 @@ class _ShardedForwardSweep:
             and _PARAMETER_BATCH_WINDOW.get() is None
             and exchange_buffer_bytes
             >= 4 * self.dtype.itemsize * (1 << ((local_bits + 1) // 2))
-            and _local_phase_program(self.ir)
         )
+        self.local_phases = product_eligible and _local_phase_program(self.ir)
         self.auto_layout = (
             automatic
             and not self.local_phases
@@ -298,6 +301,11 @@ class _ShardedForwardSweep:
                     for gate in self.ir.instructions
                 )
             )
+        self.product_order = (
+            product_rank_order(self.ir, self.ir.n_wires - local_bits)
+            if product_eligible and self.auto_layout and self.dtype == torch.complex128
+            else None
+        )
         if self._literal_inference:
             with torch.no_grad():
                 self._initialize_execution(full_requested)
@@ -310,6 +318,15 @@ class _ShardedForwardSweep:
         key, fast_cut, checked_program = product.configure(
             self, full_requested, require_product_graph
         )
+        # Existing cut plans take precedence. A static product layout needs
+        # neither rank swaps nor graph buffers for their replay.
+        if self.auto_layout and self.product_order is not None:
+            self.auto_layout = False
+            self.wire_layout = "communication_aware"
+            if key is not None:
+                key += (self.product_order,)
+        else:
+            self.product_order = None
         factors = get_bool("FQ_STATEVECTOR_CUT_CACHE_FACTORS", False)
         eligible = self.cut_graph and self.full_cut and not require_product_graph
         self.factor_cache_enabled = bool(eligible and factors)
@@ -471,7 +488,9 @@ class _ShardedForwardSweep:
 
     def _prepare(self) -> None:
         self.logical_to_physical = tuple(range(self.ir.n_wires))
-        if self.wire_layout == "communication_aware":
+        if self.product_order is not None:
+            self.ir, self.logical_to_physical = apply_order(self.ir, self.product_order)
+        elif self.wire_layout == "communication_aware":
             self.ir, self.logical_to_physical = communication_aware_qubit_layout(
                 self.ir,
                 world_size=self.world_size,
@@ -1000,6 +1019,32 @@ class _ShardedForwardSweep:
             local_output = (
                 self.shard_state.amplitudes if self.local_output_in_place else None
             )
+            if (
+                self.product_order is not None
+                and len(instruction.wires) == 2
+                and self._fp64_routes
+            ):
+                # No swaps interrupt a static layout. Compose only identical
+                # ordered operands before scanning the entire local shard.
+                stop = index + 1
+                gates = self.ir.instructions
+                while (
+                    stop < min(len(gates), index + 32)
+                    and gates[stop].wires == instruction.wires
+                ):
+                    stop += 1
+                if stop > index + 1 and try_fp64(
+                    self,
+                    instruction.wires,
+                    _statevector_operations._compose_gate_matrices(
+                        self.matrices[index:stop]
+                    ),
+                    stop - index,
+                ):
+                    self.local_diagonal_count += sum(
+                        _is_diagonal_instruction(g) for g in gates[index:stop]
+                    )
+                    return stop - index
             if try_fp64(self, instruction.wires, matrix):
                 return 1
             cx_decision = self._local_cx if instruction.name == "cx" else None

@@ -52,7 +52,50 @@ def is_matrix_gate(gate: Instruction, *, capacity: int = 2) -> bool:
 def _place(ir: CircuitIR, rank_qubit: int) -> tuple[CircuitIR, tuple[int, ...]]:
     mapping = list(range(ir.n_wires))
     mapping[rank_qubit], mapping[-1] = mapping[-1], mapping[rank_qubit]
-    order = tuple(mapping)
+    return apply_order(ir, tuple(mapping))
+
+
+def product_rank_order(ir: CircuitIR, bits: int) -> tuple[int, ...] | None:
+    """Reserve rank bits whose value is fixed after a complete product layer."""
+    n = ir.n_wires
+    if (
+        not 0 < bits < n
+        or not n < len(ir.instructions) <= 4096
+        or ir.measurements
+        or ir.observables
+    ):
+        return None
+    available: set[int] = set()
+    activity = [0] * n
+    for i, gate in enumerate(ir.instructions):
+        wires = gate.wires
+        if not is_matrix_gate(gate) or not all(
+            type(v) in (float, int) for v in gate.params.values()
+        ):
+            return None
+        if i < n:
+            if len(wires) != 1 or wires[0] in available:
+                return None
+            available.add(wires[0])
+            continue
+        for w in wires:
+            activity[w] += 1
+        if not _is_diagonal_instruction(gate):
+            available.difference_update(
+                wires[1:] if is_controlled_pair(gate) else wires
+            )
+            if len(available) < bits:
+                return None
+    # Prefer idle wires, then keep high-index rank wires on equal activity.
+    ranks = set(sorted(available, key=lambda w: (activity[w], -w))[:bits])
+    physical = sorted(range(n), key=lambda w: w in ranks)
+    return tuple(physical.index(w) for w in range(n))
+
+
+def apply_order(
+    ir: CircuitIR, order: tuple[int, ...]
+) -> tuple[CircuitIR, tuple[int, ...]]:
+    """Remap operands while retaining the inverse interpretation of the result."""
     return (
         replace(
             ir,

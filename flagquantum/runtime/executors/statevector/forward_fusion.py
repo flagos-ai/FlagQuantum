@@ -449,6 +449,10 @@ def _rank_controlled(
         return True
     # A strided view into a 4x4 gate is unsafe for flat kernel loads.
     block = matrix[offset : offset + 2, offset : offset + 2].contiguous()
+    if sweep.product_order is not None and try_fp64(
+        sweep, (qubits[1],), block, len(group)
+    ):
+        return True
     sweep.shard_state, scratch = _vectorized_local_gate(
         sweep.shard_state,
         block,
