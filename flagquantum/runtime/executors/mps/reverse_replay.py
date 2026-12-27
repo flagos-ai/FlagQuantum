@@ -21,9 +21,12 @@ from ....simulation.mps.reverse import mps_rotation_saved_vjp, mps_ry_vjp, mps_v
 from .errors import MPSReverseContractError
 from .factorization import mps_qr_forward
 from .records import MPSReverseTapeRecord, TorchDistributedMPSGradientResult
-from .reverse_transport import receive_static_reverse_tensor, send_static_reverse_tensor
+from .reverse_transport import (
+    adjacent_cut_batch,
+    receive_static_reverse_tensor,
+    send_static_reverse_tensor,
+)
 from .state import RankOwnedMPSState
-from .transport import StaticP2PBatch
 
 
 def _saved_pair_adjoint(
@@ -366,7 +369,7 @@ def build_mps_reverse_backward(
                 if adjacent_cuts:
                     pending = adjacent_cuts.get(record.forward_sequence) or pending
                 finish_at = min(cut.forward_sequence for cut in pending)
-                batch = StaticP2PBatch() if len(pending) == 2 else None
+                batch = adjacent_cut_batch(len(pending), device, state.world_size)
                 for cut in pending:
                     tag = 3_000_000 + cut.reverse_sequence * 2
                     if rank == cut.compute_owner:
@@ -493,7 +496,7 @@ def build_mps_reverse_backward(
                             ),
                         )
             if record.forward_sequence == finish_at:
-                batch = StaticP2PBatch() if len(pending) == 2 else None
+                batch = adjacent_cut_batch(len(pending), device, state.world_size)
                 for cut in pending:
                     tag = 3_000_000 + cut.reverse_sequence * 2 + 1
                     if rank == cut.compute_owner:
