@@ -261,6 +261,58 @@ def native_cpu_hadamard_block_adjoint_available() -> bool:
     )
 
 
+def _supports_pair_matrix(state: torch.Tensor, matrix: torch.Tensor) -> bool:
+    return not (
+        state.device.type != "cpu"
+        or matrix.device.type != "cpu"
+        or state.ndim != 2
+        or matrix.shape != (2, 2)
+        or state.dtype not in (torch.complex64, torch.complex128)
+        or matrix.dtype != state.dtype
+        or state.requires_grad
+        or matrix.requires_grad
+        or not state.is_contiguous()
+        or not matrix.is_contiguous()
+        or state.is_conj()
+        or matrix.is_conj()
+        or state.is_neg()
+        or matrix.is_neg()
+        or not native_cpu_rotation_available()
+    )
+
+
+def apply_cx_then_matrix_(
+    state: torch.Tensor,
+    matrix: torch.Tensor,
+    *,
+    control_stride: int,
+    target_stride: int,
+    on_control: bool,
+) -> bool:
+    """Consume an owned quartet before storing either transformed pair."""
+    if not _supports_pair_matrix(state, matrix):
+        return False
+    operator = getattr(torch.ops.flagquantum_native, "apply_cx_then_matrix_", None)
+    if operator is None:
+        return False
+    operator(state, matrix, control_stride, target_stride, on_control)
+    return True
+
+
+def apply_qubit_matrix_(
+    state: torch.Tensor, matrix: torch.Tensor, *, stride: int
+) -> bool:
+    """Update an owned, tangent-free state using a shared CPU matrix."""
+    if not _supports_pair_matrix(state, matrix):
+        return False
+    # An editable checkout can still have the previous binary installed.
+    operator = getattr(torch.ops.flagquantum_native, "apply_qubit_matrix_", None)
+    if operator is None:
+        return False
+    operator(state, matrix, stride)
+    return True
+
+
 def fused_rotation_block_forward_(
     state: torch.Tensor,
     matrices: torch.Tensor,

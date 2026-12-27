@@ -11,8 +11,8 @@ import torch
 
 from flagquantum.compute.local import get_platform_runtime
 from flagquantum.core.ir.circuit import CircuitIR, Instruction
-from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.distributed.scope_state import (
+    _collective_local_world_size,
     _collective_rank,
     _collective_world_size,
 )
@@ -261,8 +261,8 @@ class _ReversibleAdjointSweep:
             value.detach().to(self.device) for value in self.saved_parameters
         )
         self.bound = _bind_saved_parameters(self.ir, self.slots, self.base_parameters)
-        self.local_world_size = _placement.resolve_local_world_size(
-            self.world_size, subgroup=self.process_group is not None
+        self.local_world_size = _collective_local_world_size(
+            self.world_size, self.process_group
         )
         self.plan = plan_distributed_statevector(
             self.bound,

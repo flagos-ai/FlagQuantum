@@ -13,10 +13,10 @@ import torch.distributed as dist
 
 from flagquantum.compute.local import resolve_platform_device
 from flagquantum.core.ir.circuit import CircuitIR, ensure_circuit_ir
-from flagquantum.runtime.distributed import placement as _placement
 from flagquantum.runtime.distributed.scope_state import (
     _collective_backend,
     _collective_enabled,
+    _collective_local_world_size,
     _collective_rank,
     _collective_world_size,
     _resolve_process_group,
@@ -797,9 +797,7 @@ def execute_torch_distributed_statevector_reverse(
     requested_policy = checkpoint_policy or StatevectorCheckpointPolicy()
     world_size = _collective_world_size(process_group)
     rank = _collective_rank(process_group)
-    local_world_size = _placement.resolve_local_world_size(
-        world_size, subgroup=process_group is not None
-    )
+    local_world_size = _collective_local_world_size(world_size, process_group)
     (
         execution_ir,
         _,

@@ -3,7 +3,11 @@
 import pytest
 import torch
 
-from flagquantum.runtime.executors.statevector import kernel_dispatch, sharded_fp64
+from flagquantum.runtime.executors.statevector import (
+    forward_fusion,
+    kernel_dispatch,
+    sharded_fp64,
+)
 from flagquantum.runtime.executors.statevector.kernel_dispatch import (
     KernelDispatchEvidence,
 )
@@ -174,7 +178,7 @@ def test_local_fp64_diagonal_uses_matrix_kernel(monkeypatch, name, wires, width,
     monkeypatch.setattr(sharded_fp64, "apply_local", launch)
     instruction = SimpleNamespace(name=name, wires=wires, matrix=None)
     matrix = torch.eye(width, dtype=x.dtype)
-    assert sweep._diagonal(0, instruction, matrix)
+    assert forward_fusion._diagonal(sweep, 0, instruction, matrix)
     assert sweep.local_count == 1
     assert sweep.local_diagonal_count == 1
     assert sweep.peak_scratch == x.nbytes
@@ -204,11 +208,13 @@ def test_sharded_diagonal_stays_on_diagonal_path(monkeypatch):
         seen.append((tuple(wires), kwargs["output"]))
         return state, 7
 
-    monkeypatch.setattr(forward_sweep, "_vectorized_local_diagonal_gate", diagonal)
+    monkeypatch.setattr(forward_fusion, "_vectorized_local_diagonal_gate", diagonal)
     monkeypatch.setattr(
         sharded_fp64, "apply_local", lambda *args: pytest.fail("local FP64 route")
     )
-    assert sweep._diagonal(0, instruction, torch.eye(2, dtype=sweep.dtype))
+    assert forward_fusion._diagonal(
+        sweep, 0, instruction, torch.eye(2, dtype=sweep.dtype)
+    )
     assert seen == [((6,), None)]
     assert sweep.local_count == 1 and sweep.local_diagonal_count == 1
 
@@ -245,6 +251,11 @@ def test_cross_wire_block_fuses_a_local_double_pair(monkeypatch):
 
     monkeypatch.setattr(sharded_fp64, "apply_local", launch)
     monkeypatch.delenv("FQ_STATEVECTOR_LOCAL_BLOCK_FUSION", raising=False)
-    assert sweep._local_block_fusion(0, instructions[0], sweep.matrices[0], False) == 2
+    assert (
+        forward_fusion._local_block_fusion(
+            sweep, 0, instructions[0], sweep.matrices[0], False
+        )
+        == 2
+    )
     assert seen == [((4, 4), (3, 0))]
     assert sweep.local_count == 2

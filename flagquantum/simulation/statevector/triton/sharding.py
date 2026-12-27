@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 
 __all__ = [
     "Batch",
+    "launch_x_basis",
+    "x_basis_available",
     "codec_runtime",
     "Functions",
     "resolve_shard_kernel",
@@ -72,3 +74,34 @@ def replay_identity(device: torch.device) -> tuple[Path, int] | None:
     if context is None:
         return None
     return directory, context
+
+
+def launch_x_basis(
+    state: torch.Tensor,
+    factors: tuple[
+        torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor
+    ],
+    rank: int,
+    cache: Functions,
+) -> bool:
+    """Bind a whole-shard writer to the same replay as the basis change."""
+    return shard_aot.launch(
+        "shard-x-basis",
+        (state, *factors),
+        (factors[4].numel(), factors[2].numel().bit_length() - 1, rank),
+        state.numel() // 256,
+        cache,
+    )
+
+
+def x_basis_available(
+    device: torch.device, groups: tuple[tuple[int, ...], ...], cache: Functions
+) -> bool:
+    """Resolve the writer and every basis-change tile before any writes."""
+    from ...kernels.triton.statevector.aot.catalog import artifact_kind
+
+    return resolve_shard_kernel(device, "shard-x-basis", cache) is not None and all(
+        resolve_shard_kernel(device, artifact_kind(f"shard-tile{len(group)}"), cache)
+        is not None
+        for group in groups
+    )

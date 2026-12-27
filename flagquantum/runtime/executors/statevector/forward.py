@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import math
 import os
-from collections.abc import Sequence
-from dataclasses import dataclass, field, replace
-from itertools import combinations
+from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from typing import Any
 
 import torch
 import torch.distributed as dist
 
-from flagquantum.core.ir.circuit import CircuitIR
 from flagquantum.runtime._env import env_int
 from flagquantum.runtime.distributed.scope_state import (
     _group_global_rank,
@@ -35,24 +32,33 @@ from ....simulation.statevector.operations import (
     _apply_diagonal_gate_eager,
     _apply_local_gate_eager,
     _apply_matrix,
+    _apply_sharded_diagonal,
+    _can_update_pair_in_place,
+    _combine_controlled_target_,
     _combine_gate_basis_blocks_eager,
     _combine_rank_pair_gate_eager,
+    _combine_rank_pair_in_place,
+    _combine_target_sectors_,
+    _scale_inactive_control_,
 )
-from ...distributed.identity import DistributedIdentity
 from .control_subspace_dispatch import _triton_control_subspace_tensor_decisions
 from .environment import mode
-from .errors import FullStateMaterializationError
+from .errors import FullStateMaterializationError as FullStateMaterializationError
+from .forward_layout import (
+    communication_aware_qubit_layout as communication_aware_qubit_layout,
+)
+from .forward_models import (
+    StatevectorExchangeWorkspace as StatevectorExchangeWorkspace,
+)
+from .forward_models import (
+    TorchDistributedStatevectorResult as TorchDistributedStatevectorResult,
+)
 from .kernel_dispatch import KernelDecision, KernelDispatchEvidence
 from .local_gate_dispatch import (
     _flat_local_address_supported,
     _triton_local_1q_decision,
 )
-from .measurement import _DistributedMeasurementMixin
 from .models import DistributedStatevectorPlan, StatevectorShardState
-from .program_cache import remapped_program
-
-_COMMUNICATION_LAYOUT_CACHE: dict[tuple[Any, ...], tuple[int, ...]] = {}
-_COMMUNICATION_LAYOUT_CACHE_LIMIT = 128
 
 
 def _runtime_index_validation_enabled() -> bool:
@@ -101,17 +107,6 @@ def _cross_shard_cx_packing_enabled() -> bool:
     }
 
 
-def _topology_aware_rank_bits_enabled() -> bool:
-    return os.getenv(
-        "FQ_STATEVECTOR_TOPOLOGY_AWARE_RANK_BITS", "1"
-    ).strip().lower() not in {
-        "0",
-        "false",
-        "off",
-        "no",
-    }
-
-
 def _ket_checkpoint_mode() -> str:
     value = (
         os.getenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", "inter_node")
@@ -123,159 +118,6 @@ def _ket_checkpoint_mode() -> str:
     if value in {"all", "inter_node"}:
         return value
     return "inter_node"
-
-
-def communication_aware_qubit_layout(
-    ir: CircuitIR,
-    *,
-    world_size: int,
-    local_world_size: int | None = None,
-    preferred_local_qubits: Sequence[int] = (),
-    optimization_target: str = "forward",
-) -> tuple[CircuitIR, tuple[int, ...]]:
-    """Relabel qubits to minimize forward or full-training-step communication.
-
-    ``local_world_size`` is the placement the plan resolved, passed rather than
-    read from ``LOCAL_WORLD_SIZE``: that variable describes the world torchrun
-    was handed, so a subgroup run reports a two-node world as single-node, and an
-    unlaunched process would let ambient environment decide which qubit carries
-    the rank bit. Omitting it assumes one node, the placement-free choice.
-    """
-
-    rank_bits = int(world_size).bit_length() - 1
-    identity = tuple(range(ir.n_wires))
-    if optimization_target not in {"forward", "training_step"}:
-        raise ValueError("optimization_target must be forward or training_step")
-    if world_size <= 1 or world_size & (world_size - 1) or rank_bits >= ir.n_wires:
-        return ir, identity
-    preferred = {int(qubit) for qubit in preferred_local_qubits}
-    if local_world_size is None:
-        local_world_size = int(world_size)
-    else:
-        local_world_size = int(local_world_size)
-    if local_world_size < 1:
-        raise ValueError("local_world_size must be a positive rank count")
-    topology_aware = (
-        _topology_aware_rank_bits_enabled() and world_size > local_world_size
-    )
-    cache_key = (
-        ir.n_wires,
-        int(world_size),
-        local_world_size,
-        topology_aware,
-        optimization_target,
-        tuple(sorted(preferred)),
-        tuple(
-            (
-                instruction.name,
-                tuple(map(int, instruction.wires)),
-                tuple(
-                    isinstance(value, torch.Tensor) and value.requires_grad
-                    for value in instruction.params.values()
-                ),
-            )
-            for instruction in ir.instructions
-        ),
-    )
-    permutation = _COMMUNICATION_LAYOUT_CACHE.get(cache_key)
-
-    if permutation is None:
-
-        def candidate_cost(candidate: tuple[int, ...]) -> tuple[int, tuple[int, ...]]:
-            sharded = set(candidate)
-            local = [qubit for qubit in range(ir.n_wires) if qubit not in sharded]
-            physical = {logical: index for index, logical in enumerate(local)}
-            cost = 0
-            for instruction in ir.instructions:
-                if not any(int(qubit) in sharded for qubit in instruction.wires):
-                    continue
-                width_weight = 2 ** max(0, len(instruction.wires) - 1)
-                trainable = any(
-                    isinstance(value, torch.Tensor) and value.requires_grad
-                    for value in instruction.params.values()
-                )
-                execution_weight = (
-                    (4 if trainable else 3)
-                    if optimization_target == "training_step"
-                    else 1
-                )
-                local_qubits = [
-                    int(qubit)
-                    for qubit in instruction.wires
-                    if int(qubit) not in sharded
-                ]
-                # Subgroup exchange chunks must align to twice the largest local
-                # qubit mask.  Account for that directly: moving a sharded endpoint
-                # can otherwise turn a bounded chunk into a complete local shard.
-                alignment = 1
-                if local_qubits:
-                    highest_position = max(
-                        ir.n_wires - physical[qubit] - 1 - rank_bits
-                        for qubit in local_qubits
-                    )
-                    alignment = 1 << (highest_position + 1)
-                cost += width_weight * execution_weight * alignment
-            if sharded & preferred:
-                cost += 1 << (ir.n_wires + rank_bits + 4)
-            return cost, candidate
-
-        selected_sharded_qubits = min(
-            combinations(range(ir.n_wires), rank_bits), key=candidate_cost
-        )
-        sharded_logical = set(selected_sharded_qubits)
-        qubit_activity = [0] * ir.n_wires
-        for instruction in ir.instructions:
-            width_weight = 2 ** max(0, len(instruction.wires) - 1)
-            trainable = any(
-                isinstance(value, torch.Tensor) and value.requires_grad
-                for value in instruction.params.values()
-            )
-            execution_weight = (
-                (4 if trainable else 3) if optimization_target == "training_step" else 1
-            )
-            for qubit in instruction.wires:
-                qubit_activity[int(qubit)] += width_weight * execution_weight
-        local_logical = [
-            qubit for qubit in range(ir.n_wires) if qubit not in sharded_logical
-        ]
-        mapping = [0] * ir.n_wires
-        for physical, logical in enumerate(local_logical):
-            mapping[logical] = physical
-        if topology_aware:
-            ordered_sharded = sorted(
-                sharded_logical, key=lambda qubit: (qubit_activity[qubit], qubit)
-            )
-        else:
-            ordered_sharded = sorted(sharded_logical)
-        for offset, logical in enumerate(ordered_sharded):
-            mapping[logical] = ir.n_wires - rank_bits + offset
-        permutation = tuple(mapping)
-        if len(_COMMUNICATION_LAYOUT_CACHE) >= _COMMUNICATION_LAYOUT_CACHE_LIMIT:
-            _COMMUNICATION_LAYOUT_CACHE.pop(next(iter(_COMMUNICATION_LAYOUT_CACHE)))
-        _COMMUNICATION_LAYOUT_CACHE[cache_key] = permutation
-    if permutation == identity:
-        return ir, permutation
-
-    instructions, observables, measurements = remapped_program(
-        ir, cache_key, permutation
-    )
-    return (
-        # The IR object itself is rebuilt rather than shared: its metadata is a
-        # plain mapping, and a caller that edited one would otherwise edit every
-        # later execution's copy of it.
-        replace(
-            ir,
-            instructions=instructions,
-            observables=observables,
-            measurements=measurements,
-            metadata={
-                **ir.metadata,
-                "statevector_logical_to_physical_wires": permutation,
-                "statevector_layout_optimization_target": optimization_target,
-            },
-        ),
-        permutation,
-    )
 
 
 def _basis_owner_rank(
@@ -298,185 +140,6 @@ def _basis_owner_rank(
         bit = (int(basis) >> (width - position - 1)) & 1
         owner = (owner & ~rank_mask) | (bit * rank_mask)
     return owner
-
-
-@dataclass
-class StatevectorExchangeWorkspace:
-    """Reusable receive buffers for graph-free production forward execution.
-
-    `local_world_size` and `rank` are the placement the plan resolved for the
-    sweeping rank. Deriving them again from the environment here disagreed with
-    the plan whenever the executor ran a subgroup `process_group`, because
-    torchrun's `LOCAL_WORLD_SIZE` describes the default world only -- and these
-    two counters are what a multi-node claim is read from.
-
-    The defaults describe the narrowest placement a bare workspace can stand
-    for: one rank on one host, so a peer at any other global rank counts as a
-    network hop. Every executor passes its plan's placement explicitly.
-    """
-
-    local_world_size: int = 1
-    rank: int = 0
-    node_count: int | None = None
-    buffers: dict[tuple[int, str, torch.dtype], torch.Tensor] = field(
-        default_factory=dict
-    )
-    allocation_count: int = 0
-    reuse_count: int = 0
-    reserved_bytes: int = 0
-    pipeline_prefetch_count: int = 0
-    pipelined_gate_count: int = 0
-    subgroup_pipelined_gate_count: int = 0
-    intra_node_message_count: int = 0
-    intra_node_bytes: int = 0
-    inter_node_message_count: int = 0
-    inter_node_bytes: int = 0
-
-    def record_peer_exchange(self, global_peer: int, byte_count: int) -> None:
-        """Classify one rank's logical send bytes by the plan's node placement."""
-
-        local_world_size = max(1, int(self.local_world_size))
-        if self.node_count == 1 or (
-            int(self.rank) // local_world_size == int(global_peer) // local_world_size
-        ):
-            self.intra_node_message_count += 1
-            self.intra_node_bytes += int(byte_count)
-        else:
-            self.inter_node_message_count += 1
-            self.inter_node_bytes += int(byte_count)
-
-    def acquire(
-        self, like: torch.Tensor, *, slot: int = 0, leading_factor: int = 1
-    ) -> torch.Tensor:
-        shape = (like.shape[0] * int(leading_factor), *like.shape[1:])
-        required = math.prod(shape)
-        key = (int(slot), str(like.device), like.dtype)
-        buffer = self.buffers.get(key)
-        if buffer is None or buffer.numel() < required:
-            previous_bytes = (
-                buffer.numel() * buffer.element_size() if buffer is not None else 0
-            )
-            buffer = torch.empty(required, dtype=like.dtype, device=like.device)
-            self.buffers[key] = buffer
-            self.allocation_count += 1
-            self.reserved_bytes += (
-                buffer.numel() * buffer.element_size() - previous_bytes
-            )
-        else:
-            self.reuse_count += 1
-        return buffer[:required].view(shape)
-
-
-@dataclass(frozen=True)
-class TorchDistributedStatevectorResult(_DistributedMeasurementMixin):
-    """Rank-local result from the PyTorch-native numerical executor."""
-
-    shard_state: StatevectorShardState
-    plan: DistributedStatevectorPlan
-    backend: str
-    local_gate_count: int
-    distributed_gate_count: int
-    communication_count: int
-    communication_bytes: int
-    peak_scratch_bytes: int
-    local_diagonal_gate_count: int
-    executed_distributed_segment_count: int
-    fused_cross_shard_regions: int
-    fused_cross_shard_gate_count: int
-    cross_shard_fusion_enabled: bool
-    exchange_workspace_allocation_count: int
-    exchange_workspace_reuse_count: int
-    exchange_workspace_reserved_bytes: int
-    exchange_pipeline_prefetch_count: int
-    exchange_pipelined_gate_count: int
-    exchange_pipeline_enabled: bool
-    exchange_subgroup_pipelined_gate_count: int
-    intra_node_communication_count: int
-    intra_node_communication_bytes: int
-    inter_node_communication_count: int
-    inter_node_communication_bytes: int
-    qubit_layout: str
-    logical_to_physical_qubits: tuple[int, ...]
-    distributed_identity: DistributedIdentity
-    kernel_dispatch_evidence: KernelDispatchEvidence = field(
-        default_factory=KernelDispatchEvidence
-    )
-    persistent_inter_node_ket_checkpoints: tuple[
-        tuple[int, int, torch.Tensor], ...
-    ] = ()
-
-    def full_state(self) -> torch.Tensor:
-        raise FullStateMaterializationError(
-            "distributed statevector results are rank-local; full-state "
-            "materialization is forbidden on the production executor"
-        )
-
-    def summary(self) -> dict[str, Any]:
-        accelerator = self.backend in {"nccl", "flagos"}
-        sharded = self.plan.world_size > 1
-        return {
-            "executor": "pytorch_native_distributed_statevector_v1",
-            "backend": self.backend,
-            "distributed_identity": self.distributed_identity.to_dict(),
-            "claim_evidence_type": (
-                "accelerator_semantics" if accelerator else "development_semantics"
-            ),
-            "distribution_semantics": (
-                "sharded_across_ranks" if sharded else "single_device_fast_path"
-            ),
-            "world_size": self.plan.world_size,
-            "local_world_size": self.plan.local_world_size,
-            "node_count": self.plan.node_count,
-            "rank": self.shard_state.rank,
-            "wire_layout": self.qubit_layout,
-            "logical_to_physical_wires": self.logical_to_physical_qubits,
-            "amplitude_basis_order": (
-                "canonical_logical"
-                if self.logical_to_physical_qubits
-                == tuple(range(len(self.logical_to_physical_qubits)))
-                else "internal_physical_requires_mapping"
-            ),
-            "rank_ownership": self.shard_state.summary(),
-            "local_state_bytes": int(
-                self.shard_state.amplitudes.numel()
-                * self.shard_state.amplitudes.element_size()
-            ),
-            "peak_scratch_bytes": self.peak_scratch_bytes,
-            "scratch_accounting": "peak_live_amplitude_tensors_including_output_buffer",
-            "kernel_dispatch": self.kernel_dispatch_evidence.summary(),
-            "local_gate_count": self.local_gate_count,
-            "local_diagonal_gate_count": self.local_diagonal_gate_count,
-            "distributed_gate_count": self.distributed_gate_count,
-            "executed_distributed_segment_count": self.executed_distributed_segment_count,
-            "fused_cross_shard_regions": self.fused_cross_shard_regions,
-            "fused_cross_shard_gate_count": self.fused_cross_shard_gate_count,
-            "cross_shard_fusion_enabled": self.cross_shard_fusion_enabled,
-            "exchange_workspace_allocation_count": self.exchange_workspace_allocation_count,
-            "exchange_workspace_reuse_count": self.exchange_workspace_reuse_count,
-            "exchange_workspace_reserved_bytes": self.exchange_workspace_reserved_bytes,
-            "exchange_pipeline_prefetch_count": self.exchange_pipeline_prefetch_count,
-            "exchange_pipelined_gate_count": self.exchange_pipelined_gate_count,
-            "exchange_pipeline_enabled": self.exchange_pipeline_enabled,
-            "exchange_subgroup_pipelined_gate_count": self.exchange_subgroup_pipelined_gate_count,
-            "communication_count": self.communication_count,
-            "communication_bytes": self.communication_bytes,
-            "intra_node_communication_count": self.intra_node_communication_count,
-            "intra_node_communication_bytes": self.intra_node_communication_bytes,
-            "inter_node_communication_count": self.inter_node_communication_count,
-            "inter_node_communication_bytes": self.inter_node_communication_bytes,
-            "communication_primitive": "torch.distributed.collective",
-            "full_state_materialization": False,
-            "scalability_claim_allowed": False,
-            "release_gate_allowed": False,
-            "blockers": tuple(
-                dict.fromkeys(
-                    (
-                        "forward_only_no_sharded_backward_or_optimizer",
-                        *self.distributed_identity.claim_blockers_for(self.backend),
-                    )
-                )
-            ),
-        }
 
 
 def _storage_global_indices(
@@ -720,6 +383,26 @@ def _vectorized_local_diagonal_gate(
         )
 
     diagonal = torch.diagonal(matrix.to(shard_state.amplitudes), dim1=-2, dim2=-1)
+    if (
+        plan.distribution == "qubit_address_sharded"
+        and shard_state.amplitudes.device.type in {"cpu", "cuda"}
+        and shard_state.amplitudes.is_contiguous()
+        and (output is None or output.is_contiguous())
+        and len(qubits) == len(set(qubits))
+    ):
+        amplitudes = _apply_sharded_diagonal(
+            shard_state.amplitudes,
+            diagonal,
+            qubits,
+            n_qubits=plan.n_qubits,
+            rank_bits=len(plan.sharded_qubits),
+            rank=shard_state.rank,
+            output=output,
+        )
+        return (
+            replace(shard_state, amplitudes=amplitudes),
+            amplitudes.numel() * amplitudes.element_size(),
+        )
     out = torch.empty_like(shard_state.amplitudes) if output is None else output
     output_bytes = out.numel() * out.element_size()
     peak = output_bytes
@@ -747,6 +430,107 @@ def _vectorized_local_diagonal_gate(
     )
 
 
+def _swap_tiles(view: torch.Tensor, limit: int) -> Iterator[torch.Tensor]:
+    """Partition the selected sector into disjoint send/receive views."""
+    stride = view.shape[-1]
+    if stride <= limit:
+        rows = limit // stride
+        for start in range(0, view.shape[1], rows):
+            yield view[:, start : start + rows]
+    else:
+        for row in range(view.shape[1]):
+            for start in range(0, stride, limit):
+                yield view[:, row : row + 1, start : start + limit]
+
+
+def _post_peer_pair(
+    send: torch.Tensor,
+    receive: torch.Tensor,
+    peer: int,
+    group: Any | None,
+    tag: int,
+    workspace: StatevectorExchangeWorkspace | None,
+) -> list[Any]:
+    """Post a matched pair, including when only a subset of Gloo ranks participates."""
+    if workspace is not None and workspace.direct_gloo:
+        return [
+            dist.isend(send, dst=peer, group=group, tag=tag),
+            dist.irecv(receive, src=peer, group=group, tag=tag),
+        ]
+    operations = [
+        dist.P2POp(dist.isend, send, peer, group, tag),
+        dist.P2POp(dist.irecv, receive, peer, group, tag),
+    ]
+    return list(dist.batch_isend_irecv(operations))
+
+
+def _exchange_swap_sectors(
+    state: StatevectorShardState,
+    qubits: tuple[int, ...],
+    *,
+    plan: DistributedStatevectorPlan,
+    workspace: StatevectorExchangeWorkspace,
+    chunk_amplitudes: int,
+    process_group: Any | None,
+    pipeline: bool,
+) -> tuple[int, int, int]:
+    """Exchange only SWAP entries whose two address bits disagree."""
+    from .layout import _local_bit_view
+
+    amplitudes = state.amplitudes
+    first, second = sorted(qubits)
+    rank_mask = 1 << (plan.n_qubits - 1 - second)
+    bit = int(bool(state.rank & rank_mask))
+    peer = state.rank ^ rank_mask
+    if first in plan.sharded_qubits:
+        # Only called on Gloo. Equal-bit ranks have no point-to-point work.
+        other_mask = 1 << (plan.n_qubits - 1 - first)
+        if int(bool(state.rank & other_mask)) == bit:
+            return 0, 0, amplitudes.nbytes + workspace.reserved_bytes
+        peer ^= other_mask
+        selected = amplitudes.unsqueeze(1)
+    else:
+        selected = _local_bit_view(
+            amplitudes,
+            bit_position=plan.n_qubits - 1 - plan.rank_address_bits - first,
+            bit_value=1 - bit,
+        )
+    global_peer = _group_global_rank(process_group, peer)
+    pending: list[tuple[torch.Tensor, torch.Tensor, list[Any]]] = []
+
+    def finish() -> None:
+        target, incoming, requests = pending.pop(0)
+        for request in requests:
+            _wait_for_exchange(request, amplitudes.device)
+        target.copy_(incoming)
+
+    count = 0
+    for index, tile in enumerate(_swap_tiles(selected, chunk_amplitudes)):
+        slot = index % 2 if pipeline else 0
+        if tile.is_contiguous():
+            send = tile
+            receive = workspace.acquire(tile, slot=slot)
+        else:
+            buffers = workspace.acquire(tile, slot=slot, leading_factor=2)
+            send, receive = buffers.chunk(2)
+            send.copy_(tile)
+        requests = _post_peer_pair(
+            send, receive, global_peer, process_group, index, workspace
+        )
+        pending.append((tile, receive, requests))
+        workspace.record_peer_exchange(global_peer, tile.nbytes)
+        count += 1
+        if not pipeline or len(pending) == 2:
+            finish()
+    if pending:
+        finish()
+    if pipeline and count > 1:
+        workspace.pipeline_prefetch_count += count - 1
+        workspace.pipelined_gate_count += 1
+        workspace.subgroup_pipelined_gate_count += 1
+    return count, selected.nbytes, amplitudes.nbytes + workspace.reserved_bytes
+
+
 def _vectorized_pair_exchange_gate(
     shard_state: StatevectorShardState,
     matrix: torch.Tensor,
@@ -758,8 +542,11 @@ def _vectorized_pair_exchange_gate(
     workspace: StatevectorExchangeWorkspace | None = None,
     pipeline: bool = True,
     output: torch.Tensor | None = None,
+    mixed: tuple[int, bool] | None = None,
+    control_stride: int = 0,
+    preserves_parity: bool = False,
 ) -> tuple[StatevectorShardState, int, int, int]:
-    """Apply a one-sharded-qubit gate through chunked rank-pair exchange."""
+    """Exchange one rank bit, optionally paired with an aligned local axis."""
 
     position = plan.sharded_qubits.index(int(qubit))
     rank_mask = 1 << (len(plan.sharded_qubits) - position - 1)
@@ -767,25 +554,55 @@ def _vectorized_pair_exchange_gate(
     global_peer = _group_global_rank(process_group, peer)
     rank_basis = (shard_state.rank >> (len(plan.sharded_qubits) - position - 1)) & 1
     matrix = matrix.to(shard_state.amplitudes)
+    reuse_local = output is shard_state.amplitudes and _can_update_pair_in_place(
+        shard_state.amplitudes, matrix
+    )
+    if control_stride and (not reuse_local or mixed is not None):
+        raise ValueError("target-sector exchange requires owned, unmixed storage")
+    if mixed is not None and not reuse_local:
+        raise ValueError("mixed pair exchange requires an owned inference buffer")
     out = torch.empty_like(shard_state.amplitudes) if output is None else output
     output_bytes = out.numel() * out.element_size()
     local_count = shard_state.shard.local_amplitudes
     communication_count = communication_bytes = peak = 0
-    chunks = tuple(
-        (start, min(local_count, start + chunk_amplitudes))
-        for start in range(0, local_count, chunk_amplitudes)
-    )
+    # A high local bit can separate paired inputs by half a shard. Pack
+    # matching runs in one slot instead of rounding the chunk up to a shard.
+    stride = mixed[0] if mixed and 2 * mixed[0] > chunk_amplitudes else 0
+    if stride:
+        # The smallest viable tile holds one pair in each direction.
+        pipeline = pipeline and workspace is not None and chunk_amplitudes >= 2
+        if workspace is None:
+            workspace = StatevectorExchangeWorkspace()
+        width = max(1, chunk_amplitudes // 2)
+        runs = (stride + width - 1) // width
+        chunk_count = (local_count // (2 * stride)) * runs
+    else:
+        chunk_count = (local_count + chunk_amplitudes - 1) // chunk_amplitudes
 
     def post(
         chunk_index: int,
     ) -> tuple[int, int, torch.Tensor, torch.Tensor, list[Any], int]:
-        start, end = chunks[chunk_index]
-        local = shard_state.amplitudes[:, start:end].contiguous()
-        if plan.world_size == 2:
+        slot = chunk_index % 2 if pipeline else 0
+        if stride:
+            pair, run = divmod(chunk_index, runs)
+            base = pair * 2 * stride
+            start = base + run * width
+            end = min(start + width, base + stride)
+            zero = out[:, start:end]
+            assert workspace is not None
+            buffers = workspace.acquire(zero, slot=slot, leading_factor=4)
+            local, remote = buffers.view(2, zero.shape[0], -1).unbind(0)
+            local[:, : end - start].copy_(zero)
+            local[:, end - start :].copy_(out[:, start + stride : end + stride])
+        else:
+            start = chunk_index * chunk_amplitudes
+            end = min(start + chunk_amplitudes, local_count)
+            local = shard_state.amplitudes[:, start:end].contiguous()
+        if plan.world_size == 2 and mixed is None and not control_stride:
             gathered = (
                 workspace.acquire(
                     local,
-                    slot=chunk_index % 2 if pipeline else 0,
+                    slot=slot,
                     leading_factor=2,
                 )
                 if workspace is not None
@@ -808,40 +625,86 @@ def _vectorized_pair_exchange_gate(
                 [request],
                 gathered.numel() * gathered.element_size(),
             )
-        remote = (
-            workspace.acquire(local, slot=chunk_index % 2 if pipeline else 0)
-            if workspace is not None
-            else torch.empty_like(local)
-        )
-        operations = [
-            dist.P2POp(dist.isend, local, global_peer, process_group, chunk_index),
-            dist.P2POp(dist.irecv, remote, global_peer, process_group, chunk_index),
-        ]
+        if not stride:
+            remote = (
+                workspace.acquire(local, slot=slot)
+                if workspace is not None
+                else torch.empty_like(local)
+            )
         return (
             start,
             end,
             local,
             remote,
-            list(dist.batch_isend_irecv(operations)),
-            remote.numel() * remote.element_size(),
+            _post_peer_pair(
+                local, remote, global_peer, process_group, chunk_index, workspace
+            ),
+            remote.nbytes * (2 if stride else 1),
         )
 
     current = post(0)
-    pipelined = pipeline and workspace is not None and len(chunks) > 1
+    pipelined = pipeline and workspace is not None and chunk_count > 1
     if pipelined and workspace is not None:
         workspace.pipelined_gate_count += 1
-    for chunk_index in range(len(chunks)):
+        if mixed is not None:
+            workspace.subgroup_pipelined_gate_count += 1
+    for chunk_index in range(chunk_count):
         start, end, local, remote, requests, exchange_storage_bytes = current
         for request in requests:
             _wait_for_exchange(request, local.device)
         following = None
-        if pipelined and workspace is not None and chunk_index + 1 < len(chunks):
+        if pipelined and workspace is not None and chunk_index + 1 < chunk_count:
             following = post(chunk_index + 1)
             workspace.pipeline_prefetch_count += 1
-        updated, numeric_scratch_bytes = _combine_rank_pair_gate_eager(
-            local, remote, matrix, rank_basis=rank_basis
+        # Both send and receive have completed for this disjoint chunk.
+        packed_bytes = (
+            0 if stride else _independent_tensor_bytes(local, shard_state.amplitudes)
         )
-        out[:, start:end] = updated
+        if stride and mixed is not None:
+            numeric_scratch_bytes = _combine_rank_pair_in_place(
+                local,
+                remote,
+                matrix,
+                rank_basis=rank_basis,
+                mixed=(end - start, mixed[1]),
+                preserves_parity=preserves_parity,
+                destinations=(out[:, start:end], out[:, start + stride : end + stride]),
+            )
+        elif control_stride:
+            _combine_target_sectors_(
+                local,
+                remote,
+                matrix,
+                rank_basis=rank_basis,
+                start=start,
+                stride=control_stride,
+            )
+            numeric_scratch_bytes = 0
+            if packed_bytes:
+                out[:, start:end].copy_(local)
+        elif reuse_local:
+            numeric_scratch_bytes = _combine_rank_pair_in_place(
+                local,
+                remote,
+                matrix,
+                rank_basis=rank_basis,
+                mixed=mixed,
+                preserves_parity=preserves_parity,
+            )
+            if packed_bytes:
+                out[:, start:end].copy_(local)
+        else:
+            updated, numeric_scratch_bytes = _combine_rank_pair_gate_eager(
+                local, remote, matrix, rank_basis=rank_basis
+            )
+            out[:, start:end] = updated
+            del updated
+        if following is not None and not stride:
+            packed_bytes += _independent_tensor_bytes(
+                following[2], shard_state.amplitudes
+            )
+        if workspace is not None:
+            exchange_storage_bytes = workspace.reserved_bytes
         communication_count += 1
         sent_bytes = local.numel() * local.element_size()
         communication_bytes += sent_bytes
@@ -850,11 +713,11 @@ def _vectorized_pair_exchange_gate(
         peak = max(
             peak,
             output_bytes
-            + _independent_tensor_bytes(local, shard_state.amplitudes)
+            + packed_bytes
             + exchange_storage_bytes
             + numeric_scratch_bytes,
         )
-        if chunk_index + 1 < len(chunks):
+        if chunk_index + 1 < chunk_count:
             current = following if following is not None else post(chunk_index + 1)
     return (
         StatevectorShardState(
@@ -874,13 +737,15 @@ def _vectorized_cross_shard_cx(
     qubits: Sequence[int],
     *,
     plan: DistributedStatevectorPlan,
+    controlled_matrix: torch.Tensor | None = None,
+    scale_inactive: bool = False,
     chunk_amplitudes: int,
     process_group: Any | None = None,
     workspace: StatevectorExchangeWorkspace | None = None,
     output: torch.Tensor | None = None,
     kernel_dispatch_evidence: KernelDispatchEvidence | None = None,
 ) -> tuple[StatevectorShardState, int, int, int]:
-    """Apply a CX touching exactly one rank bit with minimal communication."""
+    """Exchange the active half for CX or a controlled rank-target block."""
 
     control, target = (int(qubit) for qubit in qubits)
     control_sharded = control in plan.sharded_qubits
@@ -889,6 +754,8 @@ def _vectorized_cross_shard_cx(
         raise ValueError("cross-shard CX requires exactly one sharded qubit")
 
     if control_sharded:
+        if controlled_matrix is not None:
+            raise ValueError("packed controlled matrix requires a sharded target")
         position = plan.sharded_qubits.index(control)
         rank_shift = len(plan.sharded_qubits) - position - 1
         rank_control = (shard_state.rank >> rank_shift) & 1
@@ -925,6 +792,11 @@ def _vectorized_cross_shard_cx(
     rank_bits = len(plan.sharded_qubits)
     control_position = plan.n_qubits - control - 1 - rank_bits
     control_mask = 1 << control_position
+    target_bit = (shard_state.rank >> rank_shift) & 1
+    if controlled_matrix is not None and scale_inactive:
+        _scale_inactive_control_(
+            out, control_mask, controlled_matrix[target_bit, target_bit]
+        )
     active_count = shard_state.shard.local_amplitudes // 2
     active_chunk = max(1, chunk_amplitudes)
     communication_count = communication_bytes = 0
@@ -945,6 +817,7 @@ def _vectorized_cross_shard_cx(
     )
     for chunk_index, start in enumerate(range(0, active_count, active_chunk)):
         end = min(active_count, start + active_chunk)
+        sector = None
         if pack_control_one is not None:
             local = pack_control_one(
                 shard_state.amplitudes,
@@ -955,6 +828,22 @@ def _vectorized_cross_shard_cx(
             if kernel_dispatch_evidence is not None:
                 kernel_dispatch_evidence.record(pack_decision)
             indices = None
+        elif (
+            unpack_control_one is None
+            and out.is_contiguous()
+            and out is shard_state.amplitudes
+            and start % control_mask == 0
+            and end % control_mask == 0
+        ):
+            # Aligned compressed intervals cover complete control-one runs.
+            # A view avoids allocating an integer index for each amplitude.
+            sector = out.view(out.shape[0], -1, 2, control_mask)[
+                :, start // control_mask : end // control_mask, 1, :
+            ]
+            local = sector.contiguous().view(out.shape[0], -1)
+            indices = None
+            if kernel_dispatch_evidence is not None:
+                kernel_dispatch_evidence.record(pack_decision)
         else:
             indices = _zero_basis_local_indices(
                 start,
@@ -973,15 +862,18 @@ def _vectorized_cross_shard_cx(
             if workspace is not None
             else torch.empty_like(local)
         )
-        requests = dist.batch_isend_irecv(
-            [
-                dist.P2POp(dist.isend, local, global_peer, process_group, chunk_index),
-                dist.P2POp(dist.irecv, remote, global_peer, process_group, chunk_index),
-            ]
+        requests = _post_peer_pair(
+            local, remote, global_peer, process_group, chunk_index, workspace
         )
         for request in requests:
             _wait_for_exchange(request, local.device)
-        if unpack_control_one is not None:
+        if controlled_matrix is not None:
+            _combine_controlled_target_(remote, local, controlled_matrix, target_bit)
+        if sector is not None:
+            sector.copy_(remote.view_as(sector))
+            if kernel_dispatch_evidence is not None:
+                kernel_dispatch_evidence.record(unpack_decision)
+        elif unpack_control_one is not None:
             unpack_control_one(
                 remote,
                 out,
@@ -1012,8 +904,8 @@ def _vectorized_cross_shard_cx(
         peak = max(
             peak,
             output_bytes
-            + local.numel() * local.element_size()
-            + remote.numel() * remote.element_size()
+            + _independent_tensor_bytes(local, out)
+            + (workspace.reserved_bytes if workspace is not None else remote.nbytes)
             + (0 if indices is None else indices.numel() * indices.element_size()),
         )
     return (
@@ -1035,8 +927,13 @@ def _vectorized_subgroup_exchange_gate(
     workspace: StatevectorExchangeWorkspace | None = None,
     pipeline: bool = True,
     output: torch.Tensor | None = None,
+    preserves_control: bool = False,
+    preserves_parity: bool = False,
+    inactive_identity: bool = False,
+    scale_inactive: bool = False,
+    kernel_dispatch_evidence: KernelDispatchEvidence | None = None,
 ) -> tuple[StatevectorShardState, int, int, int]:
-    """Apply a cross-shard gate using chunked subgroup all-to-all exchange."""
+    """Apply a cross-shard gate using chunked subgroup exchange."""
 
     qubits = tuple(int(qubit) for qubit in qubits)
     sharded = tuple(qubit for qubit in qubits if qubit in plan.sharded_qubits)
@@ -1045,6 +942,54 @@ def _vectorized_subgroup_exchange_gate(
         1 << (len(plan.sharded_qubits) - plan.sharded_qubits.index(qubit) - 1)
         for qubit in sharded
     )
+    if (
+        preserves_control
+        and len(qubits) == 2
+        and sharded == (qubits[1],)
+        and output is shard_state.amplitudes
+        and output.is_contiguous()
+        and matrix.shape == (4, 4)
+        and _can_update_pair_in_place(output, matrix)
+        and _cross_shard_cx_packing_enabled()
+        and not _runtime_index_validation_enabled()
+    ):
+        return _vectorized_cross_shard_cx(
+            shard_state,
+            qubits,
+            plan=plan,
+            controlled_matrix=matrix,
+            scale_inactive=scale_inactive,
+            chunk_amplitudes=chunk_amplitudes,
+            process_group=process_group,
+            workspace=workspace,
+            output=output,
+            kernel_dispatch_evidence=kernel_dispatch_evidence,
+        )
+    if preserves_control and len(sharded) == len(qubits) == 2:
+        # Peers differ only in the target bit, so both skip or both post.
+        # Keep full participation for batched transports, including NCCL.
+        offset = 2 if shard_state.rank & rank_masks[0] else 0
+        if (
+            not offset
+            and inactive_identity
+            and workspace is not None
+            and workspace.direct_gloo
+            and output is shard_state.amplitudes
+            and _can_update_pair_in_place(output, matrix)
+        ):
+            return shard_state, 0, 0, output.nbytes + workspace.reserved_bytes
+        block = matrix[offset : offset + 2, offset : offset + 2]
+        return _vectorized_pair_exchange_gate(
+            shard_state,
+            block,
+            sharded[1],
+            plan=plan,
+            chunk_amplitudes=chunk_amplitudes,
+            process_group=process_group,
+            workspace=workspace,
+            pipeline=pipeline,
+            output=output,
+        )
     peers = tuple(
         shard_state.rank
         ^ sum(mask for bit, mask in enumerate(rank_masks) if code & (1 << bit))
@@ -1060,7 +1005,28 @@ def _vectorized_subgroup_exchange_gate(
     scratch_terms = len(peers) + gate_dim
     max_substate_chunk = max(1, (local_count * plan.world_size - 1) // scratch_terms)
     requested = min(chunk_amplitudes, max_substate_chunk)
-    chunk_amplitudes = max(alignment, (requested // alignment) * alignment)
+    aligned = max(alignment, (requested // alignment) * alignment)
+    if (
+        len(sharded) == len(local_qubits) == 1
+        and output is shard_state.amplitudes
+        and plan.distribution == "qubit_address_sharded"
+        and not _runtime_index_validation_enabled()
+        and _can_update_pair_in_place(output, matrix)
+    ):
+        return _vectorized_pair_exchange_gate(
+            shard_state,
+            matrix,
+            sharded[0],
+            plan=plan,
+            chunk_amplitudes=min(aligned, chunk_amplitudes),
+            process_group=process_group,
+            workspace=workspace,
+            pipeline=pipeline,
+            output=output,
+            mixed=(local_masks[0], qubits[0] == sharded[0]),
+            preserves_parity=preserves_parity,
+        )
+    chunk_amplitudes = aligned
     offsets = torch.tensor(
         [_basis_offset(plan.n_qubits, qubits, basis) for basis in range(gate_dim)],
         dtype=torch.long,

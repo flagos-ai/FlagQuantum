@@ -115,6 +115,12 @@ def build_report(artifacts: list[dict[str, Any]]) -> dict[str, Any]:
     hashes = {item.get("workload_sha256") for item in artifacts}
     if len(hashes) != 1 or None in hashes:
         raise ValueError("all artifacts must have the same workload_sha256")
+    if any(item.get("validation_blockers") for item in artifacts):
+        raise ValueError("source artifacts have validation blockers")
+    if any(
+        item.get("execution") != artifacts[0].get("execution") for item in artifacts
+    ):
+        raise ValueError("all artifacts must use the same execution settings")
     worlds = [int(item.get("world_size", 0)) for item in artifacts]
     if len(set(worlds)) != len(worlds) or 1 not in worlds:
         raise ValueError("artifacts require unique world sizes including world_size=1")

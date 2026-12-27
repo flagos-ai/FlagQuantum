@@ -2615,3 +2615,212 @@ def test_batched_disjoint_one_wire_regions_preserve_state_and_gradients(
         )
         results.append((value, gradients))
     torch.testing.assert_close(*results)
+
+
+@pytest.mark.parametrize("wires", [(0, 2), (2, 0), (1, 2), (2, 1)])
+def test_local_cx_sector_swap_preserves_control_zero(wires: tuple[int, int]) -> None:
+    state = torch.arange(16).to(torch.complex128).reshape(2, 8)
+    original = state.clone()
+    control, target = wires
+    indices = torch.arange(8)
+    mask = ((indices >> (2 - control)) & 1) << (2 - target)
+    peak = statevector_ops._apply_local_controlled_(state, wires, 3)
+    assert peak == state.nbytes + state.nbytes // 4
+    assert torch.equal(state, original[:, indices ^ mask])
+    statevector_ops._apply_local_controlled_(state, wires, 3)
+    assert torch.equal(state, original)
+
+
+@pytest.mark.parametrize("rank", range(4))
+@pytest.mark.parametrize("wires", [(4, 1), (3, 4), (2, 0), (1, 4, 0)])
+def test_sharded_diagonal_derivatives_match_indexed_kernel(
+    rank: int, wires: tuple[int, ...]
+) -> None:
+    generator = torch.Generator().manual_seed(509)
+    state = torch.randn(2, 8, generator=generator, dtype=torch.complex128)
+    diagonal = torch.randn(1 << len(wires), generator=generator, dtype=torch.complex128)
+    indices = torch.arange(rank, 32, 4)
+
+    def broadcast(x: torch.Tensor, d: torch.Tensor) -> torch.Tensor:
+        return statevector_ops._apply_sharded_diagonal(
+            x, d, wires, n_qubits=5, rank_bits=2, rank=rank
+        )
+
+    def indexed(x: torch.Tensor, d: torch.Tensor) -> torch.Tensor:
+        return _apply_diagonal_gate_eager(x, d, indices, wires, n_wires=5)[0]
+
+    inputs = (state, diagonal)
+    tangents = (torch.ones_like(state), torch.ones_like(diagonal))
+    torch.testing.assert_close(
+        torch.func.jvp(broadcast, inputs, tangents),
+        torch.func.jvp(indexed, inputs, tangents),
+    )
+    _, actual = torch.func.vjp(broadcast, *inputs)
+    _, expected = torch.func.vjp(indexed, *inputs)
+    torch.testing.assert_close(actual(state), expected(state))
+
+
+@pytest.mark.parametrize("rank_basis", [0, 1])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("stride", [1, 4, 16])
+@pytest.mark.parametrize("rank_first", [False, True])
+def test_pair_update_matches_dense_for_both_wire_orders(
+    rank_basis: int, dtype: torch.dtype, stride: int, rank_first: bool
+) -> None:
+    generator = torch.Generator().manual_seed(408)
+    dense = torch.randn(2, 64, generator=generator, dtype=dtype)
+    matrix = torch.randn(4, 4, generator=generator, dtype=dtype)
+    local = dense[:, rank_basis::2].clone()
+    remote = dense[:, 1 - rank_basis :: 2].clone()
+    wire = 5 - stride.bit_length()
+    wires = (5, wire) if rank_first else (wire, 5)
+    expected = _apply_matrix_layout(dense, matrix, wires, 6)
+    scratch = statevector_ops._combine_rank_pair_in_place(
+        local, remote, matrix, rank_basis=rank_basis, mixed=(stride, rank_first)
+    )
+    assert scratch == local.nbytes // 2
+    torch.testing.assert_close(local, expected[:, rank_basis::2])
+    assert torch.equal(remote, dense[:, 1 - rank_basis :: 2])
+
+
+@pytest.mark.parametrize("rank_basis", [0, 1])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("stride", [1, 4, 16])
+@pytest.mark.parametrize("rank_first", [False, True])
+@pytest.mark.parametrize("packed", [False, True])
+def test_parity_pair_update_uses_no_numeric_scratch(
+    rank_basis: int, dtype: torch.dtype, stride: int, rank_first: bool, packed: bool
+) -> None:
+    generator = torch.Generator().manual_seed(628)
+    dense = torch.randn(2, 64, generator=generator, dtype=dtype)
+    matrix = torch.randn(4, 4, generator=generator, dtype=dtype)
+    parity = torch.tensor([0, 1, 1, 0])
+    matrix[parity[:, None] != parity] = 0
+    local = dense[:, rank_basis::2].clone()
+    remote = dense[:, 1 - rank_basis :: 2].clone()
+    wire = 5 - stride.bit_length()
+    wires = (5, wire) if rank_first else (wire, 5)
+    expected = _apply_matrix_layout(dense, matrix, wires, 6)
+    out = torch.empty_like(local) if packed else local
+    sectors = out.view(2, -1, 2, stride)
+    scratch = statevector_ops._combine_rank_pair_in_place(
+        local,
+        remote,
+        matrix,
+        rank_basis=rank_basis,
+        mixed=(stride, rank_first),
+        preserves_parity=True,
+        destinations=(sectors[:, :, 0], sectors[:, :, 1]) if packed else None,
+    )
+    assert scratch == 0
+    torch.testing.assert_close(out, expected[:, rank_basis::2])
+    assert torch.equal(remote, dense[:, 1 - rank_basis :: 2])
+    if packed:
+        assert torch.equal(local, dense[:, rank_basis::2])
+
+
+def test_pair_update_rejects_reverse_and_forward_tangents() -> None:
+    state = torch.ones((1, 16), dtype=torch.complex64)
+    matrix = torch.eye(2, dtype=state.dtype)
+    assert statevector_ops._can_update_pair_in_place(state, matrix)
+    assert not statevector_ops._can_update_pair_in_place(
+        state, matrix.clone().requires_grad_()
+    )
+    with torch.autograd.forward_ad.dual_level():
+        dual = torch.autograd.forward_ad.make_dual(matrix, torch.ones_like(matrix))
+        assert not statevector_ops._can_update_pair_in_place(state, dual)
+
+
+@pytest.mark.parametrize("wires", [(0, 3), (3, 0), (1, 2), (2, 1)])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_local_controlled_block_matches_dense(
+    wires: tuple[int, int], dtype: torch.dtype
+) -> None:
+    generator = torch.Generator().manual_seed(119)
+    state = torch.randn(3, 16, dtype=dtype, generator=generator)
+    matrix = torch.eye(4, dtype=dtype)
+    matrix[2:, 2:] = torch.randn(2, 2, dtype=dtype, generator=generator)
+    expected = _apply_matrix_layout(state, matrix, wires, 4)
+    inactive = (torch.arange(16) & (1 << (3 - wires[0]))) == 0
+    unchanged = state[:, inactive].clone()
+    peak = statevector_ops._apply_local_controlled_(
+        state, wires, 4, target_matrix=matrix[2:, 2:]
+    )
+    assert peak == state.nbytes + state.nbytes // 4
+    assert torch.equal(state[:, inactive], unchanged)
+    torch.testing.assert_close(state, expected)
+
+
+@pytest.mark.parametrize("dtype", (torch.complex64, torch.complex128))
+@pytest.mark.parametrize("wire", (0, 3, 15))
+@pytest.mark.parametrize("symmetric", (False, True))
+def test_owned_shard_matrix_updates_both_rows_without_scratch(
+    dtype, wire, symmetric, monkeypatch
+):
+    from flagquantum.simulation.kernels.native_cpu import native_cpu_rotation_available
+
+    if not native_cpu_rotation_available():
+        pytest.skip("native CPU extension is not built in this source checkout")
+    generator = torch.Generator().manual_seed(2500 + wire)
+    state = torch.randn((3, 1 << 16), generator=generator, dtype=dtype)
+    matrix = (
+        torch.tensor([[0.8, -0.6j], [-0.6j, 0.8]], dtype=dtype)
+        if symmetric
+        else torch.randn((2, 2), generator=generator, dtype=dtype)
+    )
+    expected = _apply_matrix_layout(state, matrix, (wire,), 16)
+    old = state.clone()
+    result, scratch = _apply_local_gate_eager(
+        state,
+        matrix,
+        (wire,),
+        n_wires=19,
+        rank_bits=3,
+        chunk_amplitudes=3,
+        output=state,
+    )
+    assert result is state and scratch == state.nbytes
+    torch.testing.assert_close(result, expected)
+    monkeypatch.setenv("FQ_NATIVE_CPU_ROTATION_FUSION", "0")
+    fallback, scratch = _apply_local_gate_eager(
+        old,
+        matrix,
+        (wire,),
+        n_wires=19,
+        rank_bits=3,
+        chunk_amplitudes=1 << 16,
+        output=old,
+    )
+    assert scratch == 2 * old.nbytes
+    torch.testing.assert_close(fallback, expected)
+
+
+@pytest.mark.parametrize(
+    "case", ("batched", "conjugate", "transposed", "separate", "dual")
+)
+def test_shard_matrix_preserves_tensor_fallback(case):
+    generator = torch.Generator().manual_seed(2519)
+    x = torch.randn((2, 32), generator=generator, dtype=torch.complex128)
+    m = torch.randn((2, 2), generator=generator, dtype=x.dtype)
+    if case == "batched":
+        m = torch.stack((m, m.conj()))
+    if case == "conjugate":
+        m = m.conj()
+    if case == "transposed":
+        m = m.T
+    expected = _apply_matrix_layout(x, m, (1,), 5)
+    with torch.autograd.forward_ad.dual_level():
+        if case == "dual":
+            tangent = torch.ones_like(m)
+            expected_tangent = _apply_matrix_layout(x, tangent, (1,), 5)
+            m = torch.autograd.forward_ad.make_dual(m, tangent)
+        out = x.clone() if case == "separate" else x
+        result, scratch = _apply_local_gate_eager(
+            x, m, (1,), n_wires=7, rank_bits=2, chunk_amplitudes=32, output=out
+        )
+        assert result is out and scratch == 2 * x.nbytes
+        torch.testing.assert_close(result, expected)
+        if case == "dual":
+            torch.testing.assert_close(
+                torch.autograd.forward_ad.unpack_dual(result).tangent, expected_tangent
+            )

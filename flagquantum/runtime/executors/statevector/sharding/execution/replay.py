@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from ..communication.hierarchical import HierarchicalExchange
     from ..communication.joint import JointExchange
     from .graph import ShardGraph
+    from .prefix import InitialSectors
     from .regions import Regions
 
 
@@ -66,7 +67,7 @@ def literal_matrices(
     groups: dict[tuple[str, str], list[int]] = {}
     for i, gate in enumerate(instructions):
         if (
-            gate.name in {"rx", "ry", "rz"}
+            gate.name in {"rx", "ry", "rz", "crx", "cry", "crz", "rxx", "ryy", "rzz"}
             and gate.matrix is None
             and not gate.metadata
             and len(gate.params) == 1
@@ -134,6 +135,7 @@ class Replay:
     complete: bool = False
     incomplete: list[tuple[int, str]] = field(default_factory=list)
     count_checks: dict[str, int] = field(default_factory=dict)
+    initial_sectors: InitialSectors | None = None
 
 
 def reuse_segment(sweep: _ShardedForwardSweep, length: int) -> bool:
@@ -157,6 +159,13 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
         if plan is not None and plan.key != key:
             plan = None
         from .graph import prepare_storage, try_graph
+        from .prefix import initial_sectors
+
+        # A local replay miss must make the same communication decision
+        # as a cache hit on a peer. Select before voting for graph reuse.
+        sectors = initial_sectors(sweep) if plan is None else plan.initial_sectors
+        if sectors is not None:
+            del sweep.swaps_before[sectors.stop]
 
         if try_graph(sweep, plan):
             return
@@ -165,7 +174,7 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
             prepare_storage(sweep, fresh=True)
         if key is not None:
             if plan is None:
-                plan = Replay(key, rank=sweep.rank)
+                plan = Replay(key, rank=sweep.rank, initial_sectors=sectors)
                 _record(sweep, plan)
                 expected_communication = sum(
                     map(len, sweep.swaps_before.values())
@@ -210,6 +219,8 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
                 with aot.active_context(device, initialize=False):
                     _execute(sweep, plan, cuda_current_stream(device).cuda_stream)
             return
+        if sectors is not None:
+            sectors.write(sweep)
     while sweep.index < len(sweep.ir.instructions):
         sweep.index = sweep.step(sweep.index)
 
@@ -280,8 +291,8 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
     )
 
 
-def _is_sharded_control_cx_noop(sweep: _ShardedForwardSweep, index: int) -> bool:
-    """Whether a zero-command CX is the owned-control branch of packing."""
+def _is_sharded_control_noop(sweep: _ShardedForwardSweep, index: int) -> bool:
+    """Whether a zero-command gate is identity on this rank."""
     if os.getenv("FQ_STATEVECTOR_CROSS_SHARD_CX_PACK", "1").strip().lower() not in {
         "1",
         "true",
@@ -300,10 +311,13 @@ def _is_sharded_control_cx_noop(sweep: _ShardedForwardSweep, index: int) -> bool
         return False
     if any(not 0 <= int(wire) < len(mapping) for wire in instructions[index].wires):
         return False
+    from flagquantum.simulation.statevector.adjoint import _is_diagonal_instruction
+
     from ...program_cache import remap_instruction_qubits
+    from ..planning.policy import literal_control_pair
 
     instruction = remap_instruction_qubits(instructions[index], mapping)
-    if instruction.name != "cx" or len(instruction.wires) != 2:
+    if not literal_control_pair(instruction) or _is_diagonal_instruction(instruction):
         return False
     control, target = (int(wire) for wire in instruction.wires)
     if control not in sharded or target in sharded:
@@ -321,6 +335,8 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
     )
 
     plan.complete = True
+    if plan.initial_sectors is not None:
+        plan.initial_sectors.write(sweep)
     evidence = sweep.kernel_dispatch_evidence.decisions
     while sweep.index < len(sweep.ir.instructions):
         start = sweep.index
@@ -371,7 +387,7 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
             and getattr(sweep, "communication_count", 0) == communication_before
             and local_delta == index_delta == 1
             and not delta
-            and _is_sharded_control_cx_noop(sweep, start)
+            and _is_sharded_control_noop(sweep, start)
         )
         if (not batch.commands and not sharded_control_noop) or (
             not batch.valid or local_delta != index_delta
@@ -416,6 +432,8 @@ def _execute(
     from ..communication.hierarchical import HierarchicalExchange
     from ..communication.joint import JointExchange
 
+    if plan.initial_sectors is not None:
+        plan.initial_sectors.write(sweep)
     while sweep.index < len(sweep.ir.instructions):
         if (
             regions is not None

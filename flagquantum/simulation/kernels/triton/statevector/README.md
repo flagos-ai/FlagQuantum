@@ -11,6 +11,15 @@ stream lifetimes. These modules implement rank-local computation.
 | Factored gates | [factors](factors/) | Disjoint factor combinations and connected paths |
 | Shard transport kernels | [sharding](sharding/) | Sector movement, receive fusion and replay batches |
 
+## FP64 batched matrices
+
+Native complex128 and complex64 with FP64 accumulation share a Triton
+kernel across ordered target bit positions for each input type, row size
+and gate width. The runtime inserts gaps in increasing bit order and uses
+the original operand order for matrix rows and columns. Strides and state
+indices are 64-bit. Changing the target alone does not require a new JIT
+specialization.
+
 ## Offline CUDA artifacts
 
 1. [catalog.py](aot/catalog.py) declares symbols, launch geometry and the

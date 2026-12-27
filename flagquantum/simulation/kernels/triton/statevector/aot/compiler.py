@@ -164,6 +164,20 @@ def _shard_kernel(
         if symbol == "_parity":
             return _parity, (torch.uint64, 3, 3)
         return _involution, (torch.uint64, torch.int32, torch.int32, 3)
+    if symbol == "_x_basis":
+        from ..sharding.x_basis import _x_basis
+
+        return _x_basis, (
+            torch.float32,
+            torch.float32,
+            torch.float32,
+            torch.float32,
+            torch.int32,
+            torch.float32,
+            3,
+            3,
+            3,
+        )
     if symbol == "_network":
         return pre._network, (torch.uint64, torch.uint64, torch.int32, torch.int32, 3)
     pointer = torch.uint64 if symbol == "_dense_word" else torch.float32

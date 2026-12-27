@@ -7,8 +7,8 @@ import torch
 
 import flagquantum as fq
 from flagquantum.runtime.executors.statevector import (
+    forward_fusion,
     forward_rzz_segment,
-    forward_sweep,
     reverse_adjoint,
     reverse_adjoint_cx,
     reverse_adjoint_rotation_segment,
@@ -376,7 +376,7 @@ def test_forward_sweep_reuses_native_cx_gather_workspace(
         circuit, dtype=torch.complex128
     ).shard_state.amplitudes
     calls: list[tuple[int, int]] = []
-    native = forward_sweep.fused_cx_gather_out
+    native = forward_fusion.fused_cx_gather_out
 
     def counted(
         state: torch.Tensor,
@@ -386,7 +386,7 @@ def test_forward_sweep_reuses_native_cx_gather_workspace(
         calls.append((state.data_ptr(), output.data_ptr()))
         return native(state, index, output)
 
-    monkeypatch.setattr(forward_sweep, "fused_cx_gather_out", counted)
+    monkeypatch.setattr(forward_fusion, "fused_cx_gather_out", counted)
     monkeypatch.setenv("FQ_NATIVE_CPU_CX_GATHER", "1")
     actual = execute_torch_distributed_statevector(
         circuit, dtype=torch.complex128
@@ -408,7 +408,7 @@ def test_forward_sweep_compact_cx_avoids_full_index(
         circuit, dtype=torch.complex128
     ).shard_state.amplitudes
     calls = 0
-    native = forward_sweep.fused_compact_cx_gather_out
+    native = forward_fusion.fused_compact_cx_gather_out
 
     def counted(*args: object, **kwargs: object) -> bool:
         nonlocal calls
@@ -420,13 +420,13 @@ def test_forward_sweep_compact_cx_avoids_full_index(
 
     monkeypatch.setenv("FQ_NATIVE_CPU_COMPACT_CX_INDEX", "1")
     monkeypatch.setattr(
-        forward_sweep,
+        forward_fusion,
         "use_compact_cpu_cx_mapping",
         lambda n_wires: True,
     )
-    monkeypatch.setattr(forward_sweep, "fused_compact_cx_gather_out", counted)
+    monkeypatch.setattr(forward_fusion, "fused_compact_cx_gather_out", counted)
     monkeypatch.setattr(
-        forward_sweep,
+        forward_fusion,
         "_cx_sequence_permutation_index",
         reject_full_index,
     )
@@ -949,7 +949,7 @@ def test_forward_sweep_fuses_composed_rotation_groups(
         circuit, dtype=torch.complex128
     ).shard_state.amplitudes
     calls = 0
-    native = forward_sweep.fused_rotation_block_forward_
+    native = forward_fusion.fused_rotation_block_forward_
 
     def counted(
         state: torch.Tensor,
@@ -962,7 +962,7 @@ def test_forward_sweep_fuses_composed_rotation_groups(
         calls += 1
         return native(state, matrices, qubits, n_qubits=n_qubits)
 
-    monkeypatch.setattr(forward_sweep, "fused_rotation_block_forward_", counted)
+    monkeypatch.setattr(forward_fusion, "fused_rotation_block_forward_", counted)
     monkeypatch.setenv("FQ_NATIVE_CPU_ROTATION_FUSION", "1")
 
     actual = execute_torch_distributed_statevector(
@@ -986,7 +986,7 @@ def test_forward_sweep_fuses_single_rotation_layer_with_explicit_rollback(
         circuit, dtype=torch.complex128
     ).shard_state.amplitudes
     calls = 0
-    native = forward_sweep.fused_rotation_block_forward_
+    native = forward_fusion.fused_rotation_block_forward_
 
     def counted(
         state: torch.Tensor,
@@ -999,7 +999,7 @@ def test_forward_sweep_fuses_single_rotation_layer_with_explicit_rollback(
         calls += 1
         return native(state, matrices, qubits, n_qubits=n_qubits)
 
-    monkeypatch.setattr(forward_sweep, "fused_rotation_block_forward_", counted)
+    monkeypatch.setattr(forward_fusion, "fused_rotation_block_forward_", counted)
     monkeypatch.setenv("FQ_NATIVE_CPU_ONE_QUBIT_LAYER", "1")
     actual = execute_torch_distributed_statevector(
         circuit, dtype=torch.complex128
@@ -2196,3 +2196,65 @@ def test_native_rotation_adjoint_rejects_unsupported_gates(name: str) -> None:
         fused_rotation_adjoint_(ket, adjoint, matrix, name=name, qubit=0, n_qubits=2)
         is None
     )
+
+
+@pytest.mark.parametrize("stride", (0, -1, 3, 16, 2**62))
+def test_native_qubit_matrix_rejects_invalid_stride_before_write(stride):
+    if not native_cpu_rotation_available():
+        pytest.skip("native CPU extension is not built in this source checkout")
+    state = torch.ones((2, 16), dtype=torch.complex64)
+    with pytest.raises(RuntimeError, match="invalid amplitude pair stride"):
+        torch.ops.flagquantum_native.apply_qubit_matrix_(
+            state, torch.zeros(2, 2, dtype=state.dtype), stride
+        )
+    torch.testing.assert_close(state, torch.ones_like(state))
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("on_control", [True, False])
+@pytest.mark.parametrize("symmetric", [True, False])
+@pytest.mark.parametrize(
+    "strides", [(1, 2), (4, 1), (8, 16), (32768, 1), (1, 32768), (16384, 32768)]
+)
+def test_native_cx_tail_matches_permutation_then_matrix(
+    dtype, on_control, symmetric, strides
+):
+    from flagquantum.simulation.kernels.native_cpu.rotation import apply_cx_then_matrix_
+
+    if not native_cpu_rotation_available():
+        pytest.skip("native CPU extension is not built in this source checkout")
+    rng = torch.Generator().manual_seed(2600 + sum(strides))
+    width = max(64, 2 * max(strides))
+    state = torch.randn(3, width, dtype=dtype, generator=rng)
+    matrix = (
+        torch.tensor([[0.8, -0.6j], [-0.6j, 0.8]], dtype=dtype)
+        if symmetric
+        else torch.randn(2, 2, dtype=dtype, generator=rng)
+    )
+    control, target = strides
+    indices = torch.arange(width)
+    flipped = indices ^ (((indices & control) != 0).long() * target)
+    stride = control if on_control else target
+    expected = (matrix @ state[:, flipped].reshape(-1, 2, stride)).reshape_as(state)
+    assert apply_cx_then_matrix_(
+        state,
+        matrix,
+        control_stride=control,
+        target_stride=target,
+        on_control=on_control,
+    )
+    torch.testing.assert_close(state, expected)
+
+
+@pytest.mark.parametrize(
+    "strides", [(0, 2), (4, 4), (3, 8), (1, 16), (-1, 2), (2**62, 1)]
+)
+def test_native_cx_tail_rejects_invalid_strides_before_write(strides):
+    if not native_cpu_rotation_available():
+        pytest.skip("native CPU extension is not built in this source checkout")
+    state = torch.ones((2, 16), dtype=torch.complex64)
+    with pytest.raises(RuntimeError, match="invalid CX amplitude strides"):
+        torch.ops.flagquantum_native.apply_cx_then_matrix_(
+            state, torch.zeros(2, 2, dtype=state.dtype), *strides, True
+        )
+    torch.testing.assert_close(state, torch.ones_like(state))

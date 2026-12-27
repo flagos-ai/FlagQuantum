@@ -26,7 +26,7 @@ from ...layout import (
 from ...program_cache import remap_instruction_qubits
 from ..communication.topology import joint_cost
 from .cost import ShardCost
-from .policy import is_matrix_gate
+from .policy import is_controlled_pair, is_matrix_gate
 
 if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR, Instruction
@@ -93,7 +93,7 @@ def _dependencies(
         # but do not let those operands block a layout interval.
         if cross_node and not _is_diagonal_instruction(instruction):
             for position, w in enumerate(instruction.wires):
-                if instruction.name == "cx" and position == 0:
+                if position == 0 and is_controlled_pair(instruction):
                     continue
                 blocking_uses[w] |= 1 << i
         cones[i] = cone
@@ -502,7 +502,7 @@ def multi_layout(
     # runs without traffic in canonical order.
     if all(
         _is_diagonal_instruction(g)
-        or (g.wires[-1] < local if g.name == "cx" else max(g.wires) < local)
+        or (g.wires[-1] < local if is_controlled_pair(g) else max(g.wires) < local)
         for g in ir.instructions
     ):
         return ir, identity, None
