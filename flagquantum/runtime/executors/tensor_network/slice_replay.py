@@ -76,9 +76,12 @@ class _Snapshot:
         # operation buckets stack on a separate axis before the slice axis.
         batched = packed.ndim == 2
         prefix = packed.shape[:-1]
-        matrix_tape = self.schedule is not None and packed.dtype in (
-            torch.float64,
-            torch.complex128,
+        # Keep paired real slices on the staged einsum path. Only the
+        # single complex128 replay benefits from saving the bmm layout.
+        matrix_tape = (
+            self.schedule is not None
+            and not batched
+            and packed.dtype == torch.complex128
         )
         tape = _execute_validated_forward(
             dag,
@@ -269,10 +272,7 @@ def _can_replay(
         or torch.are_deterministic_algorithms_enabled()
         or cuda_stream_is_capturing(device)
         or any(
-            t.device != device
-            or t.dtype != first.dtype
-            or t.layout != torch.strided
-            or t.requires_grad
+            t.device != device or t.dtype != first.dtype or t.layout != torch.strided
             for t in inputs.values()
         )
     )
@@ -325,7 +325,7 @@ def _replay_slice(
     inputs: Mapping[str, torch.Tensor],
 ) -> tuple[torch.Tensor, DistributedTNReverseResult, bool] | None:
     """Cache only a bounded, static local contraction. Never capture collectives."""
-    if not _can_replay(dag, inputs):
+    if not _can_replay(dag, inputs) or any(t.requires_grad for t in inputs.values()):
         return None
     packed = torch.cat([t.reshape(-1) for t in inputs.values()])
     replay = _run_packed(dag, reverse, inputs, packed.unsqueeze(0))
@@ -413,7 +413,9 @@ def _replay_local_slices(
     parameters: Sequence[torch.Tensor],
 ) -> tuple[torch.Tensor, tuple[torch.Tensor | None, ...], int, bool, int] | None:
     """Replay a bounded set of slices and seed a single gate pullback."""
-    inputs = {f"input:{i}": node.tensor.detach() for i, node in enumerate(template)}
+    # The template supplies layout metadata only. Detach the packed
+    # upload once below and keep the original graph for the gate VJP.
+    inputs = {f"input:{i}": node.tensor for i, node in enumerate(template)}
     if (
         not torch.is_grad_enabled()
         or not parameters

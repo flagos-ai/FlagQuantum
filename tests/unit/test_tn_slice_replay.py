@@ -304,3 +304,24 @@ def test_warmup_stream_is_thread_and_device_local(
     assert cache.for_device(first) is stream
     assert cache.for_device(other).device == other
     assert runtime.stream.call_count == 3
+
+
+def test_single_replay_rejects_differentiable_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import slice_replay
+
+    circuit = fq.Circuit(3, device="cpu", dtype=torch.complex128)
+    circuit.ry(0, theta=torch.tensor(0.2, requires_grad=True))
+    circuit.cx(0, 1)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    slicing = plan.slicing_plan(sliced_labels=(4,))
+    dag = _sliced_tn_dag(plan, slicing, None)
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    inputs = {
+        f"input:{i}": node.tensor
+        for i, node in enumerate(_slice_nodes(plan.nodes, {4: 0}))
+    }
+    assert any(t.requires_grad for t in inputs.values())
+    monkeypatch.setattr(slice_replay, "_can_replay", lambda dag, inputs: True)
+    assert _replay_slice(dag, reverse, inputs) is None
