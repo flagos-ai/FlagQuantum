@@ -71,6 +71,9 @@ def main() -> None:
             payload["tn_ring_16"] = measure_default_training(
                 reduced.device, qubits=16, layers=6
             )
+            payload["tn_ring_14_rx"] = measure_default_training(
+                reduced.device, qubits=14, layers=6, rx_readout=True
+            )
     finally:
         if world > 1 and dist.is_initialized():
             dist.destroy_process_group()

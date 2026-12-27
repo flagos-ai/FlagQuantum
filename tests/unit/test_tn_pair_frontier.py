@@ -82,3 +82,16 @@ def test_shared_empty_axis_uses_full_scoring() -> None:
     assert len(steps) == len(nodes) - 1
     assert steps[0].estimated_cost == 0
     assert steps[0].intermediate_size == 1
+
+
+def test_ordered_pair_cost_with_singletons_and_persistent_labels() -> None:
+    # 7 is shared and contracted, 5 has another owner, 2 is a final output,
+    # and the diagonal 9 is repeated on just the left operand.
+    score = _estimate_pair(
+        _Node((7, 9, 5, 9, 2, 3)),
+        _Node((2, 7, 5, 8)),
+        dims={7: 4, 9: 3, 5: 2, 2: 5, 3: 6, 8: 7},
+        label_counts={7: 2, 9: 2, 5: 3, 2: 2, 3: 1, 8: 1},
+        final_outputs={2, 8},
+    )
+    assert score == (4 * 3 * 2 * 5 * 6 * 7, 3 * 2 * 5 * 7, (9, 5, 2, 8), (7, 3))

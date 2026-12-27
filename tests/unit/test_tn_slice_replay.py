@@ -205,3 +205,33 @@ def test_shared_slice_blocks_match_independent_pullbacks(gate: str, count: int) 
         row[-1] = float("nan")
         row[snapshot.output_shape.numel()] = float("inf")
     assert _packed_pullback(snapshot, results, packed, params)[2] == 2 * count
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_mixed_conjugate_runs_preserve_values_and_gradients(dtype: torch.dtype) -> None:
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _pack_local_slices,
+    )
+    from flagquantum.simulation.tensor_network.models import TensorNetworkNode
+
+    source = torch.randn(8, 3, 2, dtype=dtype, requires_grad=True)
+    nodes = tuple(
+        TensorNetworkNode(
+            tensor=(t.conj() if i in {0, 1, 3, 4, 5, 7} else t).T,
+            labels=(0 if i == 4 else 1, 2),
+        )
+        for i, t in enumerate(source.unbind())
+    )
+    tasks = (((0, 0),), ((0, 1),))
+    packed = _pack_local_slices(nodes, tasks)
+    expected = torch.stack(
+        [
+            torch.cat([n.tensor.reshape(-1) for n in _slice_nodes(nodes, dict(task))])
+            for task in tasks
+        ]
+    )
+    torch.testing.assert_close(packed, expected)
+    seed = torch.randn_like(expected)
+    reference = torch.autograd.grad(expected, source, seed, retain_graph=True)
+    actual = torch.autograd.grad(packed, source, seed)
+    torch.testing.assert_close(actual, reference)

@@ -19,31 +19,6 @@ def _product(values: Iterable[SupportsInt]) -> int:
     return prod(int(value) for value in values)
 
 
-def _pair_output_labels(
-    left: _Labeled,
-    right: _Labeled,
-    *,
-    label_counts: Mapping[int, int],
-    final_outputs: set[int],
-) -> tuple[int, ...]:
-    labels = tuple(dict.fromkeys(left.labels + right.labels))
-    return tuple(
-        label
-        for label in labels
-        if not (
-            label not in final_outputs
-            and (
-                label_counts.get(label, 0) == 1
-                or (
-                    label in left.labels
-                    and label in right.labels
-                    and label_counts.get(label, 0) == 2
-                )
-            )
-        )
-    )
-
-
 def _estimate_pair(
     left: _Labeled,
     right: _Labeled,
@@ -52,17 +27,23 @@ def _estimate_pair(
     label_counts: Mapping[int, int],
     final_outputs: set[int],
 ) -> tuple[int, int, tuple[int, ...], tuple[int, ...]]:
-    output_labels = _pair_output_labels(
-        left,
-        right,
-        label_counts=label_counts,
-        final_outputs=final_outputs,
-    )
-    union_labels = tuple(dict.fromkeys(left.labels + right.labels))
-    cost = _product(dims[label] for label in union_labels)
-    intermediate_size = _product(dims[label] for label in output_labels)
-    contracted = tuple(label for label in union_labels if label not in output_labels)
-    return cost, intermediate_size, output_labels, contracted
+    """Score and partition the ordered union in one pass."""
+    outputs: list[int] = []
+    contracted: list[int] = []
+    cost = size = 1
+    shared = set(left.labels).intersection(right.labels)
+    for label in dict.fromkeys(left.labels + right.labels):
+        dim = int(dims[label])
+        cost *= dim
+        count = label_counts.get(label, 0)
+        if label not in final_outputs and (
+            count == 1 or (count == 2 and label in shared)
+        ):
+            contracted.append(label)
+        else:
+            outputs.append(label)
+            size *= dim
+    return cost, size, tuple(outputs), tuple(contracted)
 
 
 _Priority = tuple[int, int, int, int, int, int]

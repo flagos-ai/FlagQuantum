@@ -27,6 +27,17 @@ def _worker(rank: int, url: str) -> None:
         assert row["reverse_collective_counts"] == [1] * 7
         assert row["local_cuda_peak_bytes"] == []
         assert row["local_cuda_allocated_before_bytes"] == []
+        mixed = measure_default_training(torch.device("cpu"), rx_readout=True)
+        assert mixed["rx_readout"] and not row["rx_readout"]
+        assert mixed["local_real_batches"] == [0] * 7
+        assert mixed["reverse_collective_counts"] == [1] * 7
+        assert max(mixed["max_abs_error"].values()) < 1e-9
+        for key in ("rank_reverse_ms", "rank_reduction_ms", "rank_optimizer_ms"):
+            assert len(mixed[key]) == 7
+            assert all(
+                0 <= t <= whole
+                for t, whole in zip(mixed[key], mixed["slowest_rank_ms"], strict=True)
+            )
         pinned = measure_default_training(
             torch.device("cpu"), qubits=6, layers=3, sliced_labels=(7, 8)
         )

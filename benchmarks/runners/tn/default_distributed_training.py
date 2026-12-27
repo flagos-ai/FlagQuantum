@@ -11,17 +11,35 @@ import torch
 import torch.distributed as dist
 
 from benchmarks.tensor_network_release_evidence import _speed_circuit
+from flagquantum import Circuit
 from flagquantum.experimental.distributed import train_distributed_tensor_network
+
+
+def _training_case(
+    qubits: int, layers: int, device: torch.device, rx_readout: bool
+) -> tuple[Circuit, list[torch.Tensor]]:
+    circuit, parameters = _speed_circuit(
+        qubits, layers, device=device, dtype=torch.complex128
+    )
+    if rx_readout:
+        # Reuse the first layer's parameters to test both complex amplitudes
+        # and accumulation from two gate families at the same leaf.
+        for wire in range(qubits):
+            circuit.rx(wire, theta=parameters[wire])
+        for wire in range(qubits):
+            circuit.cx(wire, (wire + 1) % qubits)
+    return circuit, parameters
 
 
 def _reference(
     angles: torch.Tensor,
     qubits: int,
     layers: int,
+    rx_readout: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Use the statevector path with the previous reference update."""
-    circuit, parameters = _speed_circuit(
-        qubits, layers, device=torch.device("cpu"), dtype=torch.complex128
+    circuit, parameters = _training_case(
+        qubits, layers, torch.device("cpu"), rx_readout
     )
     with torch.no_grad():
         for parameter, angle in zip(parameters, angles, strict=True):
@@ -36,9 +54,12 @@ def measure_default_training(
     qubits: int = 10,
     layers: int = 5,
     sliced_labels: tuple[int, ...] | None = None,
+    rx_readout: bool = False,
 ) -> dict[str, Any]:
     """Keep the per-context schedule and replay buffers local to one case."""
-    return copy_context().run(_measure_case, device, qubits, layers, sliced_labels)
+    return copy_context().run(
+        _measure_case, device, qubits, layers, sliced_labels, rx_readout
+    )
 
 
 def _measure_case(
@@ -46,17 +67,20 @@ def _measure_case(
     qubits: int,
     layers: int,
     sliced_labels: tuple[int, ...] | None,
+    rx_readout: bool,
 ) -> dict[str, Any]:
     """Time synchronized one-step calls, including default planning and SGD."""
     if dist.get_world_size() != 2:
         raise ValueError("the default training check requires two ranks")
-    paired = _trajectory(device, None, qubits, layers, sliced_labels)
+    paired = _trajectory(device, None, qubits, layers, sliced_labels, rx_readout)
     # Keep the two-rank measurement first so its cold sample includes setup.
     # Rank 1 waits outside the singleton run and performs no contractions.
     group = dist.new_group(ranks=[0])
     if dist.get_rank() == 0:
         try:
-            single = _trajectory(device, group, qubits, layers, sliced_labels)
+            single = _trajectory(
+                device, group, qubits, layers, sliced_labels, rx_readout
+            )
         finally:
             dist.destroy_process_group(group)
         if single["slice_labels"] != paired["slice_labels"] or single[
@@ -77,10 +101,12 @@ def _trajectory(
     qubits: int,
     layers: int,
     sliced_labels: tuple[int, ...] | None,
+    rx_readout: bool,
 ) -> dict[str, Any]:
-    circuit, parameters = _speed_circuit(
-        qubits, layers, device=device, dtype=torch.complex128
-    )
+    circuit, parameters = _training_case(qubits, layers, device, rx_readout)
+    local_ms = []
+    reduction_ms = []
+    optimizer_ms = []
     reference = torch.stack(parameters).detach().cpu()
     timings = []
     replays = []
@@ -92,7 +118,7 @@ def _trajectory(
     allocated = []
     peaks = []
     for _ in range(7):
-        expected, gradient = _reference(reference, qubits, layers)
+        expected, gradient = _reference(reference, qubits, layers, rx_readout)
         before = torch.stack(parameters).detach().cpu()
         dist.barrier(group=group)
         if device.type == "cuda":
@@ -117,6 +143,11 @@ def _trajectory(
         dist.all_reduce(duration, op=dist.ReduceOp.MAX, group=group)
         timings.append(duration.item())
         reverse = result.step_records[0]["reverse"]
+        local_ms.append(1000 * reverse["local_execution_seconds"])
+        reduction_ms.append(1000 * reverse["collective_seconds"])
+        optimizer_ms.append(
+            1000 * result.step_records[0]["optimizer"]["execution_seconds"]
+        )
         replays.append(reverse["local_cuda_graph_replays"])
         widths.append(reverse["local_slice_batch_size"])
         real_batches.append(reverse["local_real_batches"])
@@ -168,6 +199,10 @@ def _trajectory(
         warmup_updates=2,
         timed_updates=5,
         slowest_rank_ms=timings,
+        rx_readout=rx_readout,
+        rank_reverse_ms=local_ms,
+        rank_reduction_ms=reduction_ms,
+        rank_optimizer_ms=optimizer_ms,
         local_cuda_graph_replays=replays,
         local_slice_batch_sizes=widths,
         local_real_batches=real_batches,

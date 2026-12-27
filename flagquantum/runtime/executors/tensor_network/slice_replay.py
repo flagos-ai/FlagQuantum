@@ -265,17 +265,26 @@ def _pack_local_slices(
     cuts = set(selections[0])
     rows: list[list[torch.Tensor]] = [[] for _ in selections]
     shared: list[torch.Tensor] = []
+    conjugated = False
 
     def flush() -> None:
         if shared:
             block = torch.cat(shared)
+            if conjugated:
+                block = block.conj_physical()
             for row in rows:
                 row.append(block)
             shared.clear()
 
     for node in nodes:
         if cuts.isdisjoint(node.labels):
-            shared.append(node.tensor.reshape(-1))
+            # Concatenating lazy conjugate views would materialize one
+            # copy per gate. Conjugate a whole run after packing instead.
+            tensor = node.tensor
+            if tensor.is_conj() != conjugated:
+                flush()
+                conjugated = tensor.is_conj()
+            shared.append((tensor.conj() if conjugated else tensor).reshape(-1))
             continue
         flush()
         for row, selection in zip(rows, selections, strict=True):
