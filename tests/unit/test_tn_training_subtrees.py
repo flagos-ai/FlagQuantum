@@ -104,8 +104,10 @@ def test_cycle_reconfiguration_preserves_boundary_and_peak() -> None:
     assert not refine_subtrees(links, masks, 4, 256)
 
 
+@pytest.mark.parametrize("count", [2, 3])
 def test_cut_reselection_restores_unsliced_bonds(
     monkeypatch: pytest.MonkeyPatch,
+    count: int,
 ) -> None:
     from dataclasses import replace
 
@@ -126,14 +128,19 @@ def test_cut_reselection_restores_unsliced_bonds(
     expected = circuit.expectation_ps(z=[0]).real.sum()
     gradients = torch.autograd.grad(expected, angles)
     plan = build_tensor_network_expectation(circuit, z=[0])
-    initial = plan.slicing_plan(sliced_labels=(n + 1, n + 2))
+    initial = plan.slicing_plan(sliced_labels=tuple(range(n + 1, n + 1 + count)))
     training_cuts._project_binary_cuts.cache_clear()
     with monkeypatch.context() as patch:
-        patch.setattr(training_cuts, "_restore_bonds", lambda *_: ())
+        if count == 2:
+            patch.setattr(training_cuts, "_restore_bonds", lambda *_: ())
+        else:
+            patch.setattr(
+                training_cuts, "_project_binary_cuts", training_cuts._direct_binary_cuts
+            )
         prior = training_cuts.select_training_cuts(plan, initial)
     training_cuts._project_binary_cuts.cache_clear()
     updated = training_cuts.select_training_cuts(plan, initial)
-    assert updated.slice_shape == prior.slice_shape == (2, 2)
+    assert updated.slice_shape == prior.slice_shape == (2,) * count
     assert set(updated.sliced_labels) != set(prior.sliced_labels)
     before = _path_score(prior.contraction_path)
     after = _path_score(updated.contraction_path)

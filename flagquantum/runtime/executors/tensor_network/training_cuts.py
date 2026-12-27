@@ -208,6 +208,46 @@ def _project_binary_cuts(
     count: int,
 ) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
     """Score cuts on immutable path metadata without retaining gate tensors."""
+    original = _direct_binary_cuts(path, operands_spec, outputs, eligible, count)
+    if count <= 2 or not original[1]:
+        return original
+    previous = _path_score(original[1])
+    if previous[0] < 65536:
+        return original
+
+    # Wider partitions can lock in an expensive early cut. Try the refined
+    # four-slice tree once, restoring all bonds before selecting wider cuts.
+    _, seed = _project_binary_cuts(path, operands_spec, outputs, eligible, 2)
+    restored = _restore_bonds(seed, operands_spec, outputs)
+    if not restored:
+        return original
+    candidate = _project_cuts(
+        restored,
+        operands_spec,
+        outputs,
+        eligible,
+        count,
+        True,
+        skip_cut=frozenset(original[0]),
+    )
+    if not candidate[1]:
+        return original
+    current = _path_score(candidate[1])
+    if any(x > y for x, y in zip(current, previous, strict=True)):
+        return original
+    # Keep the existing order for estimated savings below five percent.
+    old_cost = previous[1] + DEFAULT_WRITE_WEIGHT * previous[2]
+    new_cost = current[1] + DEFAULT_WRITE_WEIGHT * current[2]
+    return candidate if new_cost * 100 <= old_cost * 95 else original
+
+
+def _direct_binary_cuts(
+    path: tuple[PairContractionStep, ...],
+    operands_spec: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    eligible: frozenset[int],
+    count: int,
+) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
     original = _choose_cuts(path, operands_spec, outputs, eligible, count, False)
     if not original[1] or _path_score(original[1])[0] < 8192:
         return original
@@ -286,6 +326,17 @@ def _restore_bonds(
     return _pair_steps_from_dynamic_path(leaves, outputs, dynamic)
 
 
+@lru_cache(maxsize=2)
+def _unsliced_path(
+    path: tuple[PairContractionStep, ...],
+    operands_spec: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
+    outputs: tuple[int, ...],
+    refine: bool,
+) -> tuple[PairContractionStep, ...]:
+    """Share the two initial trees across cut counts without caching tensors."""
+    return _rotate_binary_path(path, operands_spec, outputs, frozenset(), refine)
+
+
 def _choose_cuts(
     path: tuple[PairContractionStep, ...],
     operands_spec: tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...],
@@ -295,7 +346,7 @@ def _choose_cuts(
     refine: bool,
 ) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
     """Score cuts on immutable path metadata without retaining gate tensors."""
-    path = _rotate_binary_path(path, operands_spec, outputs, frozenset(), refine)
+    path = _unsliced_path(path, operands_spec, outputs, refine)
     return _project_cuts(path, operands_spec, outputs, eligible, count, refine)
 
 

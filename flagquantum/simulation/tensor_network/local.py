@@ -153,7 +153,7 @@ def _build_tensor_network_plan(
         if training and bsz == 1 and initial_tensors and parameter_bindings is None
         else {}
     )
-    # Fixed gates in a layer often differ only in wire placement. Reuse
+    # Fixed gates in a layer often differ only in qubit placement. Reuse
     # their resolved matrices within this build, never across parameter steps.
     fixed: dict[str, torch.Tensor] = {}
     for index, instruction in enumerate(ir.instructions):
