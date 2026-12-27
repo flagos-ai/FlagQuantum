@@ -1900,8 +1900,7 @@ def test_product_layout_requires_default_literal_sweep(monkeypatch, kind, dtype)
     for q in range(26):
         circuit.ry(q, 0.3)
     circuit.cx(25, 22).rx(25, torch.tensor(0.1) if kind == "tensor" else 0.1)
-    executor = _ShardedForwardSweep(
-        circuit,
+    options = dict(
         device="cuda",
         dtype=dtype,
         local_world_size=4,
@@ -1910,7 +1909,14 @@ def test_product_layout_requires_default_literal_sweep(monkeypatch, kind, dtype)
         require_product_graph=kind == "graph",
         exchange_buffer_bytes=128 if kind == "budget" else 1 << 24,
     )
+    executor = _ShardedForwardSweep(circuit, **options)
     assert (executor.product_order is not None) == (kind == "eligible")
+    assert not executor._consider_suffix
+    for wire in range(24):
+        circuit.rx(wire, 0.27)
+    partial = _ShardedForwardSweep(circuit, **options)
+    assert partial.product_order is None
+    assert partial._consider_suffix == (kind == "eligible")
 
 
 @pytest.mark.parametrize("world", [2, 4, 8])
@@ -2826,3 +2832,83 @@ def test_product_layout_large_local_shards(
     assert (executor.product_order is not None) == expected
     if expected and idle:
         assert executor.product_order[-idle:] == tuple(range(n - idle, n))
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@torch.no_grad()
+def test_host_stationary_suffix_preserves_every_amplitude(monkeypatch, dtype):
+    from random import Random
+
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
+    n, world = 13, 8
+    rng = Random(618)
+    circuit = fq.Circuit(n, dtype=dtype)
+    for wire in range(n):
+        circuit.ry(wire, rng.uniform(-2, 2))
+    for _ in range(4):
+        wires = list(range(n))
+        rng.shuffle(wires)
+        for target, control in zip(wires[:-1:2], wires[1::2], strict=True):
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+    expected = circuit.state().reshape((2,) * n)
+    initialize = _ShardedForwardSweep._initialize_execution
+
+    def enable_cpu(self, full):
+        self.auto_layout = self._consider_suffix = self.merge_layout = True
+        initialize(self, full)
+
+    monkeypatch.setattr(_ShardedForwardSweep, "_initialize_execution", enable_cpu)
+    monkeypatch.setattr(sweep, "_collective_world_size", lambda group: world)
+    monkeypatch.setattr(sweep, "_collective_rank", lambda group: rank)
+    monkeypatch.setenv("FQ_STATEVECTOR_AUTO_CUT", "0")
+    shards = []
+    for rank in range(world):
+        executor = _ShardedForwardSweep(
+            circuit, device="cpu", dtype=dtype, local_world_size=4, infer_literals=True
+        )
+        assert executor.product_prefix
+        executor._initialize_product_layer()
+        assert executor.index == n
+        shards.append(executor)
+    plan = shards[0].persistent_plan
+    assert len(plan.swaps) == 2
+    assert plan.segments[0].stop_instruction == n
+    assert sweep.plan_product_suffix(circuit.to_ir(), plan, world, world) is None
+    assert sweep.plan_product_suffix(circuit.to_ir(), plan, world, 4) is None
+
+    # Emulate only the collective. Run the actual local dispatch on all ranks.
+    for boundary, swaps in sorted(shards[0].swaps_before.items()):
+        for s in shards:
+            while s.index < boundary:
+                s.index = s.step(s.index)
+            assert s.index == boundary
+        state = torch.stack([s.shard_state.amplitudes for s in shards], -1).reshape(
+            (2,) * n
+        )
+        for swap in swaps:
+            assert swap.sharded_physical_qubit > n - 3
+            state = state.transpose(
+                swap.local_physical_qubit, swap.sharded_physical_qubit
+            )
+            for s in shards:
+                a, b = swap.local_logical_qubit, swap.sharded_logical_qubit
+                m = s.persistent_mapping
+                m[a], m[b] = m[b], m[a]
+        for rank, s in enumerate(shards):
+            s.shard_state.amplitudes.copy_(state.reshape(1, -1)[:, rank::world])
+            s.index = s.after_swap(boundary)
+    for rank, s in enumerate(shards):
+        while s.index < len(s.ir.instructions):
+            s.index = s.step(s.index)
+        order = s._result().logical_to_physical_qubits
+        physical = expected.permute(tuple(order.index(w) for w in range(n))).reshape(
+            1, -1
+        )
+        torch.testing.assert_close(
+            s.shard_state.amplitudes,
+            physical[:, rank::world],
+            atol=1e-6 if dtype == torch.complex64 else 1e-13,
+            rtol=1e-5 if dtype == torch.complex64 else 1e-12,
+        )

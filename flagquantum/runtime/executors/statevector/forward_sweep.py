@@ -88,6 +88,7 @@ from .sharding.planning.policy import (
     apply_order,
     is_controlled_pair,
     literal_control_pair,
+    plan_product_suffix,
     product_rank_order,
     select_forward_layout,
 )
@@ -124,6 +125,8 @@ class _ShardedForwardSweep:
     pair_layers: bool
     chain_directions: tuple[bool, ...]
     product_order: tuple[int, ...] | None = None
+    product_prefix: bool = False
+    _consider_suffix: bool = False
     _literal_inference: bool = False
     product_plan: Cut | None
     cut_runs: Runs
@@ -296,6 +299,13 @@ class _ShardedForwardSweep:
             if product_eligible and self.auto_layout
             else None
         )
+        self._consider_suffix = (
+            product_eligible
+            and self.auto_layout
+            and self.product_order is None
+            and self.world_size == 2 * self.local_world_size
+            and _ket_checkpoint_mode() != "all"
+        )
         if self._literal_inference:
             with torch.no_grad():
                 self._initialize_execution(full_requested)
@@ -317,6 +327,13 @@ class _ShardedForwardSweep:
                 key += (self.product_order,)
         else:
             self.product_order = None
+        if (
+            key is not None
+            and self._consider_suffix
+            and self.auto_layout
+            and self.merge_layout
+        ):
+            key += ("product_suffix",)
         factors = get_bool("FQ_STATEVECTOR_CUT_CACHE_FACTORS", False)
         eligible = self.cut_graph and self.full_cut and not require_product_graph
         self.factor_cache_enabled = bool(eligible and factors)
@@ -330,6 +347,7 @@ class _ShardedForwardSweep:
             self.validation = prepared.validation
             self.matrices = prepared.matrices
             self.layers = prepared.layers
+            self.product_prefix = prepared.product_prefix
         else:
             if key is not None:
                 # Isolate the cached instruction dictionaries from source edits.
@@ -350,6 +368,7 @@ class _ShardedForwardSweep:
                         self.validation,
                         self.matrices,
                         self.layers,
+                        self.product_prefix,
                     ),
                 )
         if (
@@ -375,6 +394,9 @@ class _ShardedForwardSweep:
             product.allocate(self)
             self._reset_counts()
             return
+        if self.product_prefix:
+            # Cached replay assumes instruction zero starts from the zero state.
+            self.auto_layout = False
         self.persistent_mapping = list(range(self.ir.n_wires))
         self.local_compilation = (
             self.persistent_plan is not None or self.world_size == 1
@@ -497,6 +519,7 @@ class _ShardedForwardSweep:
             else None
         )
         if self.auto_layout:
+            source = self.ir
             self.ir, self.logical_to_physical, self.persistent_plan = (
                 select_forward_layout(
                     self.ir,
@@ -505,6 +528,13 @@ class _ShardedForwardSweep:
                     local_world_size=self.local_world_size,
                 )
             )
+            if self._consider_suffix and self.merge_layout:
+                candidate = plan_product_suffix(
+                    source, self.persistent_plan, self.world_size, self.local_world_size
+                )
+                if candidate is not None:
+                    self.ir, self.logical_to_physical, self.persistent_plan = candidate
+                    self.product_prefix = True
         cpu_key = None
         if (
             self.forward_only
@@ -627,7 +657,9 @@ class _ShardedForwardSweep:
         if self.chain_directions or self.product_plan:
             product.run_with_replay(self)
         else:
-            if not self.auto_layout and self.persistent_plan is None:
+            if self.product_prefix or (
+                not self.auto_layout and self.persistent_plan is None
+            ):
                 self._initialize_product_layer()
             run_steps(self)
         return self._result()
@@ -639,7 +671,7 @@ class _ShardedForwardSweep:
         local = width - bits
         if (
             not self.forward_only
-            or not self.fuse_cross_shard_gates
+            or (not self.fuse_cross_shard_gates and not self.product_prefix)
             or not self.local_output_in_place
             or self.index
             or not bits
@@ -654,6 +686,8 @@ class _ShardedForwardSweep:
         diagonal = 0
         consumed = 0
         for i, gate in enumerate(self.ir.instructions):
+            if self.product_prefix and i == width:
+                break
             matrix = self.matrices[i]
             if (
                 len(gate.wires) != 1
@@ -1058,6 +1092,7 @@ class _ShardedForwardSweep:
                 and len(instruction.wires) == 2
                 and (
                     self.product_order is not None
+                    or self.product_prefix
                     or (self._literal_inference and self.auto_layout)
                 )
                 and self._fp64_routes

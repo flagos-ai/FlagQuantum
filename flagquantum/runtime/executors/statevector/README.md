@@ -295,10 +295,18 @@ separately can cost more than the tiled local execution it replaces.
 Across hosts the planner still considers control-only and diagonal wires
 to avoid network transfers. Each rank selects its own
 initial factors and executes the remaining gates locally. Existing
-phase and cut shortcuts take priority. If the buffer budget cannot
-support product initialization or too few wires qualify, the usual
-planner remains in use. Check peer bytes before interpreting a run
-as a measurement of network performance.
+phase and cut shortcuts take priority.
+
+On two hosts with four or eight ranks each, even a single stationary
+wire can suffice to keep exchanges within each host. When the ordinary
+plan swaps the host bit, the planner also considers the gates after the
+initial layer. It adopts that layout only if it needs fewer swaps and
+all remaining swaps are within a host. Each rank prepares the initial
+layer in the new order before following the swap schedule. This path
+uses eager execution and requires enough exchange buffer space for the
+initial factors. If the checks fail the ordinary plan stays in effect.
+Inspect inter-node bytes separately from total peer bytes when measuring
+network performance.
 
 For literal complex128 circuits the automatic planner can also reduce
 memory traffic inside a shard. The local FP64 route combines consecutive

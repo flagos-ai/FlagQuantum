@@ -140,6 +140,66 @@ def apply_order(
     )
 
 
+def plan_product_suffix(
+    ir: CircuitIR,
+    baseline: PersistentStatevectorLayoutPlan | None,
+    world_size: int,
+    local_world_size: int,
+) -> tuple[CircuitIR, tuple[int, ...], PersistentStatevectorLayoutPlan] | None:
+    """Keep the host bit stationary while permitting swaps inside each host."""
+    n = ir.n_wires
+    host = n - (world_size.bit_length() - 1)
+    if (
+        world_size != 2 * local_world_size
+        or baseline is None
+        or not any(s.sharded_physical_qubit == host for s in baseline.swaps)
+        or product_rank_order(ir, 1) is None
+    ):
+        return None
+
+    suffix, order, plan = select_forward_layout(
+        replace(ir, instructions=ir.instructions[n:]),
+        merge=True,
+        world_size=world_size,
+        local_world_size=local_world_size,
+    )
+    if (
+        plan is None
+        or not plan.swaps
+        or len(plan.swaps) >= len(baseline.swaps)
+        or any(s.sharded_physical_qubit == host for s in plan.swaps)
+    ):
+        return None
+    # Product preparation uses the suffix's initial permutation. Restore
+    # instruction offsets so no swap can cut through the product layer.
+    prefix = tuple(remap_instruction_qubits(g, order) for g in ir.instructions[:n])
+    swaps = tuple(
+        replace(s, before_instruction=n + s.before_instruction) for s in plan.swaps
+    )
+    segments = tuple(
+        replace(
+            s,
+            start_instruction=n + s.start_instruction,
+            stop_instruction=n + s.stop_instruction,
+        )
+        for s in plan.segments
+    )
+    from ...layout import StatevectorLayoutSegment
+
+    initial = StatevectorLayoutSegment(0, n, plan.initial_logical_to_physical)
+    return (
+        replace(suffix, instructions=prefix + suffix.instructions),
+        order,
+        replace(
+            plan,
+            swaps=swaps,
+            segments=(initial, *segments),
+            baseline_communication_gate_count=plan.baseline_communication_gate_count
+            + plan.rank_bits,
+        ),
+    )
+
+
 def select_forward_layout(
     ir: CircuitIR,
     *,

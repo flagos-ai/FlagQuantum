@@ -37,6 +37,7 @@ class PreparedForward:
     validation: StatevectorTraceReport
     matrices: tuple[torch.Tensor, ...]
     layers: LayerCache
+    product_prefix: bool = False
 
 
 @dataclass(frozen=True)
