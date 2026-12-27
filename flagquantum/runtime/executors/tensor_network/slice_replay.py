@@ -28,6 +28,7 @@ from .compiled_execution import (
     CompiledTNReverseSchedule,
     _compile_validated_reverse,
     _execute_validated_forward,
+    _OperandStacks,
     _propagate_compiled_cotangents,
 )
 from .distributed_dag import DistributedTNContractionDAG
@@ -138,10 +139,20 @@ class _Snapshot:
             and not batched
             and packed.dtype == torch.complex128
         )
+        stacks: _OperandStacks = {}
+        if self.schedule is not None:
+            outputs = {r.reverse_id: r.output_value_id for r in reverse.records}
+            stacks = {
+                tuple(outputs[r] for r in bucket.reverse_ids): None
+                for stage in self.schedule.stages
+                for bucket in stage
+                if len(bucket.reverse_ids) > 1
+            }
         tape = _execute_validated_forward(
             dag,
             self.inputs(packed),
             matrix_tape=matrix_tape,
+            stacks=stacks,
             slice_axis=batched,
             shared_inputs=self.shared_inputs,
         )
@@ -158,6 +169,7 @@ class _Snapshot:
                 schedule=self.schedule,
                 slice_axis=batched,
                 cpu_bmm=matrix_tape,
+                stacks=stacks,
             )
         if (
             accumulated

@@ -148,6 +148,11 @@ def execute_compiled_tn_forward_with_tape(
     return _execute_validated_forward(dag, inputs, schedule)
 
 
+# Private to one replay capture. Bound the extra lifetime of forward stacks.
+_OperandStacks = dict[tuple[str, ...], tuple[torch.Tensor, torch.Tensor] | None]
+_STACK_BYTES = 256 * 1024
+
+
 def _execute_validated_forward(
     dag: DistributedTNContractionDAG,
     inputs: Mapping[str, torch.Tensor],
@@ -157,6 +162,7 @@ def _execute_validated_forward(
     slice_axis: bool = False,
     shared_inputs: frozenset[str] = frozenset(),
     matrix_tape: bool = False,
+    stacks: _OperandStacks | None = None,
 ) -> dict[str, torch.Tensor]:
     """Run a planner-validated DAG, checking the new inputs on every call."""
     schedule = schedule or _compile_validated_forward(dag)
@@ -168,6 +174,7 @@ def _execute_validated_forward(
     operations = {operation.operation_id: operation for operation in dag.operations}
     contract = cpu_pair if cpu_bmm else complex_einsum_pair
     tape = dict(inputs)
+    remaining = _STACK_BYTES
     # Share only subtrees whose leaves never touch a cut. Keep a leading
     # slice dimension on the tape so each reverse seed remains independent.
     shared = {key: inputs[key][0] for key in shared_inputs} if slice_axis else {}
@@ -200,12 +207,31 @@ def _execute_validated_forward(
                     compile_cuda=False,
                 )
             else:
+                # Independent operations normally appear in reverse order in
+                # the pullback. Map outputs using the same order as the stack.
+                key: tuple[str, ...] = ()
+                if stacks and remaining:
+                    key = tuple(op.output_value_id for op in bucket_operations)
+                    if key not in stacks and key[::-1] in stacks:
+                        key = key[::-1]
+                        bucket_operations = bucket_operations[::-1]
                 left = torch.stack(
                     [values[op.input_value_ids[0]] for op in bucket_operations]
                 )
                 right = torch.stack(
                     [values[op.input_value_ids[1]] for op in bucket_operations]
                 )
+                if stacks and key in stacks and left.nbytes + right.nbytes <= remaining:
+                    remaining -= left.nbytes + right.nbytes
+                    if reuse:
+                        # Restore the slice axis for the independent reverse seeds.
+                        width = tape[bucket_operations[0].input_value_ids[0]].shape[0]
+                        stacks[key] = (
+                            left.unsqueeze(1).expand(-1, width, *left.shape[1:]),
+                            right.unsqueeze(1).expand(-1, width, *right.shape[1:]),
+                        )
+                    else:
+                        stacks[key] = (left, right)
                 outputs = contract(
                     (
                         batched_pair_equation(bucket.batched_equation)
@@ -384,6 +410,7 @@ def _propagate_compiled_cotangents(
     schedule: CompiledTNReverseSchedule | None = None,
     cpu_bmm: bool = False,
     slice_axis: bool = False,
+    stacks: _OperandStacks | None = None,
 ) -> tuple[dict[str, torch.Tensor], list[str], int]:
     """Run the staged reverse without reading device scalars during graph capture."""
     schedule = schedule or _compile_validated_reverse(forward, reverse)
@@ -439,12 +466,21 @@ def _propagate_compiled_cotangents(
             output_cots = torch.stack(
                 [cotangents.pop(record.output_value_id) for record in active]
             )
-            right_values = torch.stack(
-                [tape[record.input_value_ids[1]] for record in active]
+            # Fall back for partial, differently ordered or over-budget buckets.
+            operands = (
+                stacks.pop(tuple(r.output_value_id for r in active), None)
+                if stacks
+                else None
             )
-            left_values = torch.stack(
-                [tape[record.input_value_ids[0]] for record in active]
-            )
+            if operands is not None:
+                left_values, right_values = operands
+            else:
+                right_values = torch.stack(
+                    [tape[record.input_value_ids[1]] for record in active]
+                )
+                left_values = torch.stack(
+                    [tape[record.input_value_ids[0]] for record in active]
+                )
             left_cots, right_cots = pullback(
                 (
                     batched_pair_equation(bucket.left_batched_equation)

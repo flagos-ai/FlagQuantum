@@ -210,12 +210,34 @@ def test_shared_slice_blocks_match_independent_pullbacks(
         ),
     )
     payload = _replay_payload(packed.detach(), dag)
+    from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        _compile_validated_forward,
+        _OperandStacks,
+    )
+
+    outputs = {op.operation_id: op.output_value_id for op in dag.operations}
+    stacks: _OperandStacks = {
+        tuple(outputs[k] for k in reversed(bucket.operation_ids)): None
+        for stage in _compile_validated_forward(dag).stages
+        for bucket in stage
+        if len(bucket.operation_ids) > 1
+    }
     tape = _execute_validated_forward(
         dag,
         snapshot.inputs(payload[:2]),
         slice_axis=True,
         shared_inputs=snapshot.shared_inputs,
+        stacks=stacks,
     )
+    assert stacks
+    for ids, operands in stacks.items():
+        assert operands is not None
+        operations = {op.output_value_id: op for op in dag.operations}
+        for side, operand in enumerate(operands):
+            torch.testing.assert_close(
+                operand,
+                torch.stack([tape[operations[k].input_value_ids[side]] for k in ids]),
+            )
     assert any(
         value.stride(0) == 0
         for key, value in tape.items()
