@@ -410,12 +410,12 @@ def test_projection_dispatches_later_exchange(monkeypatch):
     assert calls == [sweep.local_projection.mapping]
 
 
-def _random_program(n, depth):
+def _random_program(n, depth, seed=618):
     import random
 
     import flagquantum as fq
 
-    rng = random.Random(618)
+    rng = random.Random(seed)
     circuit = fq.Circuit(n, device="cpu", dtype=torch.complex64)
     for q in range(n):
         circuit.ry(q, rng.uniform(-2, 2))
@@ -553,9 +553,12 @@ def test_two_host_four_rank_default_admits_literal_layout(monkeypatch):
     assert not automatic()
 
 
-@pytest.mark.parametrize("n, depth", [(27, 18), (28, 24)])
+@pytest.mark.parametrize(
+    "n, depth, seed, crossings",
+    [(27, 18, 618, 1), (28, 24, 618, 1), (26, 28, 47, 2), (28, 40, 618, 3)],
+)
 def test_host_residency_reduces_crossings_and_preserves_dependencies(
-    monkeypatch, n, depth
+    monkeypatch, n, depth, seed, crossings
 ):
     from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
         local_projection,
@@ -568,9 +571,12 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
 
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
-    original = _random_program(n, depth)
+    original = _random_program(n, depth, seed)
     graph = _dependencies(original, 3, cross_node=True)
-    assert _host_route(graph, 1) is None
+    assert _host_route(graph, 1, allow_replacement=True) is None
+    if crossings > 1:
+        assert _host_route(graph, 24) is None
+        assert _host_route(graph, 24, allow_replacement=True) is not None
     for _ in range(2):
         program, order, plan = multi_layout(original, 8, merge=True, local_world_size=4)
         groups = {
@@ -593,7 +599,7 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
                 for s in plan.swaps
                 if s.before_instruction != projection.stop
             )
-            == 1
+            == crossings
         )
         for q in range(n):
             expected = [

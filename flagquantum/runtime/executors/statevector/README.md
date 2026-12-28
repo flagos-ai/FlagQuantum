@@ -832,7 +832,11 @@ On two hosts with four ranks each, the default complex64 planner tries
 one additional route when the selected exchanges still send at least a
 shard per rank across hosts. It reserves a rank slot for a qubit whose
 next blocking gate can wait until another qubit finishes. In the meantime
-the other slots may change within each host. The planner keeps this route
+the other slots may change within each host. If the incumbent needs
+at least three cross-host boundaries, the search can also use a temporary
+replacement. When all remaining gates depend on bringing the host qubit
+back and no finished qubit is available, the planner tries the local
+qubit that blocks the fewest remaining gates. It keeps the new route
 only when the placed schedule sends fewer bytes across hosts. This can
 increase local traffic. The search uses the existing swap budget and
 stops after eight boundaries. The same checkpoint and rank-cost exclusions
