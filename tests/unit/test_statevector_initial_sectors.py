@@ -403,11 +403,28 @@ def test_projection_dispatches_later_exchange(monkeypatch):
     assert calls == [sweep.local_projection.mapping]
 
 
-def test_projected_placement_tracks_checkpoint_and_gate_eligibility(monkeypatch):
+def _random_program(n, depth):
     import random
-    from dataclasses import replace
 
     import flagquantum as fq
+
+    rng = random.Random(618)
+    circuit = fq.Circuit(n, device="cpu", dtype=torch.complex64)
+    for q in range(n):
+        circuit.ry(q, rng.uniform(-2, 2))
+    for _ in range(depth):
+        order = list(range(n))
+        rng.shuffle(order)
+        for i in range(0, n, 2):
+            target, control = order[i : i + 2]
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+    return circuit.to_ir()
+
+
+def test_projected_placement_tracks_checkpoint_and_gate_eligibility(monkeypatch):
+    from dataclasses import replace
+
     from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
         _placement_key,
         multi_layout,
@@ -415,18 +432,7 @@ def test_projected_placement_tracks_checkpoint_and_gate_eligibility(monkeypatch)
 
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
-    rng = random.Random(618)
-    circuit = fq.Circuit(30, device="cpu", dtype=torch.complex64)
-    for q in range(30):
-        circuit.ry(q, rng.uniform(-2, 2))
-    for _ in range(7):
-        order = list(range(30))
-        rng.shuffle(order)
-        for i in range(0, 30, 2):
-            target, control = order[i : i + 2]
-            circuit.gate("cry", (control, target), theta=rng.random())
-            circuit.cz(control, target).rx(target, rng.random())
-    ir = circuit.to_ir()
+    ir = _random_program(30, 7)
 
     def key(theta):
         first = replace(ir.instructions[0], params={"theta": theta})
@@ -450,3 +456,36 @@ def test_projected_placement_tracks_checkpoint_and_gate_eligibility(monkeypatch)
     monkeypatch.setenv("FQ_STATEVECTOR_RANK_COSTS", "[[28,180],[28,180],[28,45]]")
     assert key(0.25) is None
     assert len(boundaries()) > 1
+
+
+@pytest.mark.parametrize("depth, expected", [(7, 0), (14, 1)])
+def test_rank_traffic_excludes_only_the_projected_change(monkeypatch, depth, expected):
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        boundary_transport,
+        link_times,
+        place,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.cost import (
+        ShardCost,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        multi_layout,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    model = ShardCost.for_topology(23, world_size=8, local_world_size=4)
+    links = link_times(model, 3)
+    candidate = multi_layout(
+        _random_program(26, depth), 8, merge=True, local_world_size=4
+    )
+    key, (_, _, plan) = place(candidate, model, links)
+    groups = [
+        tuple(group)
+        for _, group in itertools.groupby(plan.swaps, lambda s: s.before_instruction)
+    ]
+    assert len(groups) == 1 + expected
+    transfers = [boundary_transport(model, 3, g, links=links) for g in groups[1:]]
+    assert key[0] == sum(t.inter_node_bytes for t in transfers) == expected * (1 << 25)
+    assert key[3] == sum(t.sent_bytes for t in transfers)
+    assert key[1] > sum(t.cost for t in transfers)

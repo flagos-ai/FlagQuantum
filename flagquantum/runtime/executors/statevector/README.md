@@ -818,10 +818,11 @@ last, no exchange buffers are needed. Unsupported prefixes and requests
 for all intermediate checkpoints retain the ordinary path throughout.
 No extra option or artifact is needed.
 
-The default topology planner scores a layout with one eligible change
-using local copy and clear costs. It can prefer that layout over a route
-that exchanges fewer qubit pairs but transfers data between hosts.
-Multi-boundary plans retain the ordinary placement estimate. Explicit
+For each rank assignment the default topology planner scores an eligible
+first change using local copy and clear costs. It charges the full transport
+cost of subsequent changes. This can place the inter-host rank bit in the
+first change and keep later exchanges within each host. A route requiring
+no state transfers takes priority to avoid exchange buffers. Explicit
 `FQ_STATEVECTOR_RANK_COSTS` and full checkpoint requests disable this
 scoring adjustment. The placement cache distinguishes prefix eligibility
 without storing rotation angles.
