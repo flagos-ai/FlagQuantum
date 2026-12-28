@@ -9,7 +9,6 @@ never selects another campaign by a process-name pattern.
 from __future__ import annotations
 
 import sys as _entry_sys
-from contextlib import contextmanager
 from pathlib import Path as _EntryPath
 
 if __package__ in (None, ""):
@@ -28,6 +27,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -315,6 +315,9 @@ def _comparison_python() -> Iterator[str]:
             timeout=90,
         )
         python = str(Path(tmp) / "bin" / "python")
+        install_env = os.environ.copy()
+        if index := os.getenv("FORWARD_PYPI_INDEX"):
+            install_env["PIP_INDEX_URL"] = index
         subprocess.run(
             [
                 python,
@@ -330,7 +333,8 @@ def _comparison_python() -> Iterator[str]:
                 "cuquantum-python-cu13==26.12.0",
             ],
             check=True,
-            timeout=420,
+            env=install_env,
+            timeout=600,
         )
         yield python
 

@@ -136,6 +136,7 @@ jobs:
           PAIRED_CONTROL: ${{ inputs.mps_paired_control }}
           TRAINING_SERIES: ${{ inputs.run_mps_training_series }}
           FORWARD_SERIES: ${{ inputs.run_mps_forward_series }}
+          FORWARD_PYPI_INDEX: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://mirrors.aliyun.com/pypi/simple' }}
           CAPACITY_SERIES: ${{ inputs.run_capacity_series }}
         run: |
           selected=0

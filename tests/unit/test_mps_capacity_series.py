@@ -377,9 +377,13 @@ def test_busy_pair_is_rechecked_before_launch(
     assert clock == [65.0]
 
 
-def test_forward_install_is_confined_to_temporary_interpreter() -> None:
+def test_forward_install_is_confined_to_temporary_interpreter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from unittest.mock import patch
 
+    monkeypatch.setenv("FORWARD_PYPI_INDEX", "https://example.org/simple")
+    original = os.environ.get("PIP_INDEX_URL")
     with patch.object(series.subprocess, "run") as run:
         with series._comparison_python() as python:
             folder = Path(python).parent.parent
@@ -396,4 +400,8 @@ def test_forward_install_is_confined_to_temporary_interpreter() -> None:
             assert "--only-binary=:all:" in install.args[0]
             assert install.args[0][-1] == "cuquantum-python-cu13==26.12.0"
             assert create.kwargs["check"] and install.kwargs["check"]
+            assert (
+                install.kwargs["env"]["PIP_INDEX_URL"] == "https://example.org/simple"
+            )
+            assert os.environ.get("PIP_INDEX_URL") == original
         assert not folder.exists()
