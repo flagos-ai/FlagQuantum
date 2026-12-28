@@ -766,10 +766,10 @@ def execute_torch_distributed_mps_forward(
             wires = instruction.wires
             owners = {owner_by_wire[wire] for wire in wires}
             if capped_transport is not None and len(wires) == 2:
-                left = min(wires)
+                left_site = min(wires)
                 if capped_counts is not None:
-                    capped_counts[owner_by_wire[left]] += 1
-                capped_transport.advance(left, boundary=len(owners) == 2)
+                    capped_counts[owner_by_wire[left_site]] += 1
+                capped_transport.advance(left_site, boundary=len(owners) == 2)
             if len(wires) == 1:
                 if rank in owners:
                     if instruction_index in precomputed:
