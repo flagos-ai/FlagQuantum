@@ -894,7 +894,15 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
     bound = batch.bind(cone)
     assert bound is not None
     fresh, _, angles = bound
+    # RY packing can share the real ket and bra. The ordinary binder and
+    # traced target products retain the original complex arithmetic.
+    blocks, traces = grid.blocks(cone.program, cone.device, angles, packing=True)
+    dtype = torch.float64 if family == "ry" else torch.complex128
+    assert all(t.dtype == dtype for t in blocks)
+    assert traces.dtype == torch.complex128
+    assert all(n.tensor.dtype == torch.complex128 for n in fresh.nodes)
     actual = packing.pack(grid, cone, angles)
+    assert actual.dtype == torch.complex128
     expected = _pack_expectation_slices(fresh.nodes, rows, k)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
     t = torch.arange(actual.numel(), dtype=torch.float64)

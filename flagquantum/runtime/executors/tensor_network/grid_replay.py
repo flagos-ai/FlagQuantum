@@ -88,9 +88,10 @@ class _GridPacking:
     def pack(
         self, grid: _GridLayout, cone: TrainingCone, angles: torch.Tensor
     ) -> torch.Tensor:
-        blocks, targets = grid.blocks(cone.program, cone.device, angles)
+        blocks, targets = grid.blocks(cone.program, cone.device, angles, packing=True)
         ket = torch.cat([t.flatten() for t in blocks])
-        flat = torch.cat((self.constants, ket, ket.conj_physical(), targets.flatten()))
+        bra = ket.conj_physical() if ket.is_complex() else ket
+        flat = torch.cat((self.constants, ket, bra, targets.flatten()))
         # Gather each assignment separately so repeated source indices
         # across rows do not contend in one scatter-add during backward.
         if len(self.indices) == 1:

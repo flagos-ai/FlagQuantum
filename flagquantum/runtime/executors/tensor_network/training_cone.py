@@ -716,8 +716,22 @@ class _GridLayout:
         program: CircuitIR,
         device: torch.device,
         angles: torch.Tensor | None = None,
+        *,
+        packing: bool = False,
     ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor]:
-        matrices = _rotation_batch(program, self.order, device, angles)
+        # The layout compiler only admits a single rotation family.
+        # Keep RY batches real until the packed complex upload. No
+        # imaginary derivative is needed for a real angle and RY matrix.
+        if (
+            packing
+            and angles is not None
+            and program.instructions[self.order[0]].name == "ry"
+        ):
+            half = angles / 2
+            c, s = half.cos(), half.sin()
+            matrices = torch.stack((c, -s, s, c), dim=-1).view(-1, 2, 2)
+        else:
+            matrices = _rotation_batch(program, self.order, device, angles)
         pairs = sum(self.groups)
         single, a, b = matrices.split_with_sizes(
             (len(self.order) - 2 * pairs, pairs, pairs)
@@ -731,7 +745,7 @@ class _GridLayout:
             _control_bonds(torch.cat((trace, cross))),
             torch.stack((right, right.flip(1)), dim=-1),
         )
-        return blocks, _target_traces(target)
+        return blocks, _target_traces(target.to(torch.complex128))
 
     def bind(
         self,
