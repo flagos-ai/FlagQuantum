@@ -1411,8 +1411,29 @@ capability makes no performance, threshold, full-parity or scalability claim.
 
 ## Bosonic DQME-SQ evolution
 
-Build a static model once, then select an initial state, time grid and
-observables for each trajectory.
+For one bath, pass the system Hamiltonian, coupling operator and bath directly.
+
+```python
+import flagquantum as fq
+
+d = fq.dynamics
+system = d.OpenQuantumSystem(
+    hamiltonian=fq.X(0),
+    coupling=fq.Z(0),
+    bath=d.BosonicBath(eta=[0.1], gamma=[1.0]),
+)
+result = fq.run(
+    system, solver=d.DQME(max_tier=3),
+    initial_state="0", times=[0., .01, .02],
+    outputs=fq.expectation(fq.Z(0)),
+)
+print(result.expectation())
+```
+
+`result.plan` holds the same plan as an explicit call to `fq.plan`.
+Use `DQME(integrator="krylov-exponential", solve_tolerance=1e-10, max_tier=3)`
+to configure a direct solve. The default is Runge-Kutta. For multiple
+independent baths use interactions and optionally inspect the plan before running.
 
 ```python
 import flagquantum as fq

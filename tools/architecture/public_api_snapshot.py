@@ -500,6 +500,12 @@ def _initial_state_run_signature(signature: str) -> str:
 def _dynamics_run_signature(signature: str) -> str:
     """Layer DQME admission over the historical circuit input contracts."""
     contract = json.loads((ROOT / "contracts/dynamics-dqme-v1.json").read_text())
+    signature = signature.replace(
+        "initial_state: 'Tensor | None'",
+        f"initial_state: '{contract['run_initial_state']}'",
+    ).replace(
+        ") -> 'ExecutionResult'", f", {contract['run_keywords']}) -> 'ExecutionResult'"
+    )
     return signature.replace(
         " | SynthesisProgram'", f" | SynthesisProgram | {contract['run_admission']}'"
     ).replace(

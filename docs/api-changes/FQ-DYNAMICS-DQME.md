@@ -45,3 +45,15 @@ The solver owns the shared total tier, the optional Drude expansion order and
 the execution path. An explicit order is required for DrudeLorentzBath.
 Legacy DQME programs with all three physical inputs retain their string solver
 selection. Mixed or incomplete calls are rejected. Result types are unchanged.
+
+## Single interaction and one-call execution
+
+OpenQuantumSystem accepts either coupling and bath together or an explicit
+sequence of interactions. Both produce the same immutable interaction tuple.
+DQME owns integrator and solve_tolerance. Existing plan keywords remain valid
+when the corresponding solver field is unset. Duplicate settings are errors.
+
+The new run overload takes an OpenQuantumSystem, solver, initial_state and
+times. Optional outputs, options and noise_model go through the same planner.
+Prepared plans remain sealed. Circuit requests reject solver and times.
+The DQMEResult retains its plan for inspection and replay.

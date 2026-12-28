@@ -8,10 +8,19 @@ at the stated finite cutoff. Run the reference checks with
 
 ## Workflow
 
-Use `import flagquantum as fq`. Core owns `fq.dynamics.DQME` and the bath
-record. Runtime binds `fq.plan(model, initial_state=..., times=...)` and
-executes `fq.run(plan)`. This package owns bath coefficients, hierarchy
-actions and numerical propagation. It never selects hardware or submits jobs.
+Use `fq.dynamics.OpenQuantumSystem(hamiltonian=h, coupling=q, bath=b)`
+for one interaction. Use `interactions=[...]` instead for several.
+Call `fq.run(system, solver=solver, initial_state="0", times=times)` to
+plan and run a trajectory. Use `result.plan.to_dict()` to inspect it.
+For a memory preflight, pass the same arguments to `fq.plan` and then
+execute `fq.run(plan)` without overrides.
+
+Use `fq.dynamics.DQME(max_tier=3, integrator="runge-kutta")` for direct
+evolution. The solver also accepts `solve_tolerance` for iterative methods.
+The explicit plan keywords `method` and `solve_tolerance` remain available
+when the corresponding solver setting is absent. ExecutionOptions.method
+selects the state representation. The circuit path uses `integrator="trotter"`
+by default.
 
 - Start from a factorized state with zero auxiliary occupations at the first
   grid point. Supply one Hermitian operator per independent bath and a static system Hamiltonian using
@@ -112,7 +121,7 @@ block by its trace. The final conditional register without ancilla is
 `final_encoded_density_matrix`. Clean runs track one pivot amplitude to
 restore global phase and use the same unnormalized vacuum as statevector.
 
-Pass `noise_model` to `fq.plan` only with circuit DM. Native NoiseModel rules
+Pass `noise_model` with circuit DM when planning or running a system. Native NoiseModel rules
 apply to `unitary` on wire 0 and to controlled `cx`, `cy`, `cz` gates.
 Device timing restarts per block. Preparation of the initial vector,
 postselection and reset are ideal. Classical readout rules are refused.

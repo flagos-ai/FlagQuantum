@@ -204,6 +204,19 @@ def compile(
 
 
 @overload
+def run(
+    program_or_plan: OpenQuantumSystem,
+    *,
+    solver: DQME,
+    initial_state: Tensor | str,
+    times: Any,
+    outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    options: ExecutionOptions | None = None,
+    noise_model: NoiseModel | None = None,
+) -> DQMEResult: ...
+
+
+@overload
 def run(program_or_plan: DQMEPlan) -> DQMEResult: ...
 
 
@@ -240,6 +253,7 @@ def run(
         | LindbladPlan
         | SynthesisProgram
         | DQMEPlan
+        | OpenQuantumSystem
     ),
     *,
     options: ExecutionOptions | None = None,
@@ -250,16 +264,23 @@ def run(
     target_qubits: Sequence[int] | None = None,
     shots: int | None = None,
     name: str | None = None,
-    initial_state: Tensor | None = None,
+    initial_state: Tensor | str | None = None,
     inputs: Mapping[str, float | Tensor] | None = None,
+    solver: DQME | None = None,
+    times: Any = None,
 ) -> ExecutionResult | DQMEResult:
     """Execute locally, or compile and execute on one named remote target.
 
+    For an OpenQuantumSystem, supply a DQME solver, initial_state and times.
+    This plans and executes once. Inspect the bound plan on the result.
     Pass a DQMEPlan with no overrides to return a DQMEResult. Its initial
     state and time grid are already bound by plan.
 
     Args:
-        initial_state: Per-execution normalized CPU statevector for an ordinary
+        solver: Dynamics configuration for an OpenQuantumSystem.
+        times: Output grid for an OpenQuantumSystem.
+        initial_state: A bit string or state tensor for an OpenQuantumSystem.
+            Per-execution normalized CPU statevector for an ordinary
             static Circuit or an input-compatible ExecutionPlan. Shape and
             precision must match the program. Plans retain the requirement,
             not the input amplitudes; supply an input again on replay.
@@ -313,10 +334,44 @@ def run(
                 name,
                 initial_state,
                 inputs,
+                solver,
+                times,
             )
         ):
             raise TypeError("a DQMEPlan does not accept execution overrides")
         return dqme.run(program_or_plan)
+
+    # A system instance implies that its Core module is already loaded.
+    dynamics_model = sys.modules.get("flagquantum.core.dynamics")
+    if dynamics_model is not None and isinstance(
+        program_or_plan, dynamics_model.OpenQuantumSystem
+    ):
+        if not isinstance(solver, dynamics_model.DQME):
+            raise TypeError(
+                "OpenQuantumSystem requires solver=fq.dynamics.DQME(max_tier=...)"
+            )
+        for key, value in (
+            ("compiler", compiler),
+            ("target", target),
+            ("target_qubits", target_qubits),
+            ("shots", shots),
+            ("name", name),
+            ("inputs", inputs),
+        ):
+            if value is not None:
+                raise TypeError(f"OpenQuantumSystem does not accept {key}")
+        prepared = plan(
+            program_or_plan,
+            solver=solver,
+            initial_state=initial_state,
+            times=times,
+            options=options,
+            outputs=outputs,
+            noise_model=noise_model,
+        )
+        return run(prepared)
+    if solver is not None or times is not None:
+        raise TypeError("solver and times in run require an OpenQuantumSystem")
 
     if inputs is not None:
         from .circuit import Circuit

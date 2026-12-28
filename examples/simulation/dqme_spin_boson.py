@@ -12,9 +12,10 @@ def main() -> None:
     )
     model = fq.dynamics.OpenQuantumSystem(
         hamiltonian=fq.X(0) + 0.3 * fq.Z(0),
-        interactions=[fq.dynamics.Interaction(operator=fq.Z(0), bath=bath)],
+        coupling=fq.Z(0),
+        bath=bath,
     )
-    plan = fq.plan(
+    result = fq.run(
         model,
         solver=fq.dynamics.DQME(max_tier=5, matsubara=2),
         initial_state="0",
@@ -22,8 +23,7 @@ def main() -> None:
         outputs=fq.expectation(fq.Z(0), name="spin"),
         options=fq.ExecutionOptions(device="cpu", require_gradients=True),
     )
-    print(plan.to_dict())
-    result = fq.run(plan)
+    print(result.plan.to_dict())
     final = result.expectation("spin")[-1]
     final.backward()
     print("Final Z", final.item(), "dZ/dlambda", energy.grad)

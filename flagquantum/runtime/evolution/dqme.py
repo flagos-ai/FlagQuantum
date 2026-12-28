@@ -12,7 +12,6 @@ import torch
 from flagquantum.core.dynamics import (
     DQME,
     BosonicBath,
-    Interaction,
     OpenQuantumSystem,
 )
 from flagquantum.core.measurement import OutputRequest
@@ -264,8 +263,17 @@ def plan_model(
         model = OpenQuantumSystem(
             hamiltonian=model.hamiltonian,
             dimensions=model.dimensions,
-            interactions=(Interaction(operator=model.coupling, bath=model.bath),),
+            coupling=model.coupling,
+            bath=model.bath,
         )
+    if config.integrator is not None:
+        if method is not None:
+            raise TypeError("choose DQME(integrator=...) or plan(method=...), not both")
+        method = config.integrator
+    if config.solve_tolerance is not None:
+        if solve_tolerance is not None:
+            raise TypeError("set solve_tolerance only once on DQME or plan")
+        solve_tolerance = config.solve_tolerance
     dimensions = model.dimensions
     if solver not in ("direct", "circuit"):
         raise ValueError("solver must be direct or circuit")
@@ -277,7 +285,9 @@ def plan_model(
         representation = "statevector"
     method = DEFAULT_INTEGRATOR if method is None else method
     if solver == "direct" and method not in INTEGRATOR_NAMES:
-        raise ValueError(f"unsupported method {method!r}")
+        raise ValueError(
+            f"unsupported method {method!r}. Choose from {INTEGRATOR_NAMES}"
+        )
     budget = None
     if options is not None:
         if not isinstance(options, ExecutionOptions):

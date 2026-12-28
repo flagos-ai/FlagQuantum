@@ -43,7 +43,7 @@ class Interaction:
             raise TypeError("expected a BosonicBath or DrudeLorentzBath")
 
 
-@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
+@dataclass(frozen=True, slots=True, kw_only=True, eq=False, init=False)
 class OpenQuantumSystem:
     """Static system Hamiltonian and independent reservoir interactions."""
 
@@ -51,15 +51,37 @@ class OpenQuantumSystem:
     interactions: Sequence[Interaction]
     dimensions: Sequence[int] | None = None
 
-    def __post_init__(self) -> None:
-        items = tuple(self.interactions)
+    def __init__(
+        self,
+        *,
+        hamiltonian: Any,
+        coupling: Any = None,
+        bath: BosonicBath | DrudeLorentzBath | None = None,
+        interactions: Sequence[Interaction] | None = None,
+        dimensions: Sequence[int] | None = None,
+    ) -> None:
+        """Use coupling and bath together, or interactions for independent baths."""
+        if interactions is not None:
+            if coupling is not None or bath is not None:
+                raise TypeError(
+                    "choose either interactions or the coupling and bath pair"
+                )
+            items = tuple(interactions)
+        else:
+            if coupling is None or bath is None:
+                raise TypeError(
+                    "provide coupling and bath together, or supply interactions"
+                )
+            items = (Interaction(operator=coupling, bath=bath),)
         if not items:
             raise ValueError("at least one interaction is required")
         if not all(isinstance(item, Interaction) for item in items):
             raise TypeError("interactions must contain Interaction objects")
+        object.__setattr__(self, "hamiltonian", hamiltonian)
         object.__setattr__(self, "interactions", items)
-        if self.dimensions is not None:
-            object.__setattr__(self, "dimensions", tuple(self.dimensions))
+        object.__setattr__(
+            self, "dimensions", None if dimensions is None else tuple(dimensions)
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
@@ -73,6 +95,8 @@ class DQME:
     max_tier: int
     matsubara: int | None = None
     path: str = "direct"
+    integrator: str | None = None
+    solve_tolerance: float | None = None
     hamiltonian: Any = None
     coupling: Any = None
     bath: BosonicBath | None = None
