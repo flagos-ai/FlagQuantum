@@ -86,3 +86,25 @@ def test_deep_ring_limits_projected_peak_without_more_tasks() -> None:
     assert (
         sum(x.intermediate_size for x in selected.contraction_path) * 16 < 2 * 1024**3
     )
+
+
+def test_wide_sweep_keeps_single_assignment_within_replay_budget() -> None:
+    circuit, _ = _ring(100, 6, False)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    labels = _default_sliced_labels(plan, slice_count=2, world_size=8)
+    selected = automatic_training_cuts(plan, labels)
+    assert selected.n_slices == 8
+    assert len(selected.contraction_path) == len(plan.nodes) - 1 > 2048
+    assert selected.peak_bytes <= 64 * 1024**2
+    assert (
+        sum(x.intermediate_size for x in selected.contraction_path)
+        * selected.element_size_bytes
+        < 12 * 1024**3
+    )
+    nodes = list(plan.nodes)
+    nodes[201], nodes[205] = nodes[205], nodes[201]
+    irregular = replace(plan, nodes=tuple(nodes))
+    assert not diagonal_sweep(irregular)
+    assert automatic_training_cuts(irregular, labels) == irregular.slicing_plan(
+        sliced_labels=labels
+    )

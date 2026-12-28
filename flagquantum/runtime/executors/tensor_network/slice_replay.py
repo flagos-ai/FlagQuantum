@@ -421,7 +421,7 @@ def _replay_enabled(
     return not (
         device.type != "cuda"
         or dtype not in (torch.complex64, torch.complex128)
-        or not 32 <= len(dag.operations) <= (1024 if tape_bytes is None else 2048)
+        or not 32 <= len(dag.operations) <= (1024 if tape_bytes is None else 3072)
         or (sum(v.nbytes for v in dag.values) if tape_bytes is None else tape_bytes)
         > (_SMALL_TAPE_LIMIT if tape_bytes is None else _SINGLE_REAL_TAPE_LIMIT)
         or torch.is_inference_mode_enabled()

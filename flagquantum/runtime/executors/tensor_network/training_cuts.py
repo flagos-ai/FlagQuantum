@@ -31,6 +31,9 @@ from flagquantum.simulation.tensor_network.path_search import (
 from .training_subtrees import refine_subtrees
 from .training_sweep import diagonal_sweep
 
+_GENERAL_NODE_LIMIT = 2048
+_SWEEP_NODE_LIMIT = 3072
+
 
 @dataclass(frozen=True)
 class _TrainingLayout:
@@ -68,7 +71,7 @@ def _training_layout(nodes: Sequence[TensorNetworkNode]) -> _TrainingLayout:
         tuple(k for k, count in counts.items() if count >= 2 and k not in fixed),
         max(dims, default=-1) + 1,
     )
-    if len(nodes) <= 2048:
+    if len(nodes) <= _SWEEP_NODE_LIMIT:
         _last_layout.set(layout)
     return layout
 
@@ -88,7 +91,7 @@ def _rotate_binary_path(
     axes do not affect the score but must be restored for the reverse DAG.
     """
     n = len(operands)
-    if n > 2048 or len(path) != n - 1 or not path:
+    if n > _SWEEP_NODE_LIMIT or len(path) != n - 1 or not path:
         return path
     leaves = [
         _SearchNode(
@@ -435,7 +438,7 @@ def select_training_cuts(
     count = len(slicing.sliced_labels)
     if (
         plan.bsz != 1
-        or len(plan.nodes) > 2048
+        or len(plan.nodes) > _SWEEP_NODE_LIMIT
         or not 1 <= count <= 8
         or slicing.slice_shape != (2,) * count
         or not slicing.budget_satisfied
@@ -468,39 +471,51 @@ def select_training_cuts(
     specs = tuple(
         (node.name, node.labels, tuple(node.tensor.shape)) for node in plan.nodes
     )
-    labels, path = _project_binary_cuts(
-        plan.quality_multistart_path(), specs, plan.output_labels, eligible, count
-    )
-    if path and _path_score(path)[0] >= 65536:
+    # Above the general search limit only project a recognized sweep.
+    # Keep the same peak, work and intermediate-write checks below.
+    wide = len(plan.nodes) > _GENERAL_NODE_LIMIT
+    labels: tuple[int, ...]
+    path: tuple[PairContractionStep, ...]
+    if wide:
         sweep = diagonal_sweep(plan)
-        if sweep:
-            # For wide sweeps the reverse needs each intermediate again.
-            # Favor larger matrix products over writing a long chain of
-            # nearly identical frontiers. Each binary cut can reduce each
-            # write by at most half. Use the strongest rotation penalty if
-            # even that optimistic estimate exceeds two GiB per slice.
-            weight = (
-                128
-                if _path_score(sweep)[2] * slicing.element_size_bytes
-                > (2 << 30) * slicing.n_slices
-                else DEFAULT_WRITE_WEIGHT
-            )
-            alternative, candidate = _project_cuts(
-                sweep,
-                specs,
-                plan.output_labels,
-                eligible,
-                count,
-                True,
-                write_weight=weight,
-            )
-            if candidate:
-                current = _path_score(path)
-                proposed = _path_score(candidate)
-                if proposed != current and all(
-                    x <= y for x, y in zip(proposed, current, strict=True)
-                ):
-                    labels, path = alternative, candidate
+        if not sweep:
+            return slicing
+        labels, path = (), ()
+    else:
+        labels, path = _project_binary_cuts(
+            plan.quality_multistart_path(), specs, plan.output_labels, eligible, count
+        )
+        sweep = diagonal_sweep(plan) if path and _path_score(path)[0] >= 65536 else ()
+    if sweep:
+        # For wide sweeps the reverse needs each intermediate again.
+        # Favor larger matrix products over writing a long chain of
+        # nearly identical frontiers. Each binary cut can reduce each
+        # write by at most half. Use the strongest rotation penalty if
+        # even that optimistic estimate exceeds two GiB per slice.
+        weight = (
+            128
+            if _path_score(sweep)[2] * slicing.element_size_bytes
+            > (2 << 30) * slicing.n_slices
+            else DEFAULT_WRITE_WEIGHT
+        )
+        alternative, candidate = _project_cuts(
+            sweep,
+            specs,
+            plan.output_labels,
+            eligible,
+            count,
+            True,
+            write_weight=weight,
+        )
+        if wide:
+            labels, path = alternative, candidate
+        elif candidate:
+            current = _path_score(path)
+            proposed = _path_score(candidate)
+            if proposed != current and all(
+                x <= y for x, y in zip(proposed, current, strict=True)
+            ):
+                labels, path = alternative, candidate
     if not path:
         return slicing
     peak, cost, writes = _path_score(path)
