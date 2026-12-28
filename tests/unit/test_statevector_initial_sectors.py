@@ -131,3 +131,322 @@ def test_cache_miss_enters_suffix_without_exchange(monkeypatch, rank):
 def test_retain_all_checkpoints(monkeypatch):
     monkeypatch.setenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", "all")
     assert initial_sectors(_sweep(6, range(3))) is None
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(range(3))))
+def test_project_dense_local_state_in_place(order):
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, order)
+    projection = local_projection(sweep)
+    assert projection is not None
+    # Compare to a full transpose including all three old zero rank qubits.
+    gen = torch.Generator().manual_seed(31)
+    dense = torch.randn(512, dtype=sweep.dtype, generator=gen)
+    state = torch.zeros(512, 8, dtype=sweep.dtype)
+    state[:, 0] = dense
+    full = state.view((2,) * 12)
+    for b, a in enumerate(order, 9):
+        full = full.transpose(a, b)
+    expected = full.reshape(512, 8).T
+    for rank in range(8):
+        sweep.rank = rank
+        data = dense.clone()
+        sweep.shard_state = SimpleNamespace(amplitudes=data[None, :])
+        assert not projection.submit(sweep)
+        assert projection.parts == projection.consumed == 0
+        assert sweep.shard_state.amplitudes.data_ptr() == data.data_ptr()
+        torch.testing.assert_close(data, expected[rank], rtol=0, atol=0)
+        for b, a in enumerate(order, 9):
+            assert sweep.persistent_mapping[b] == a and sweep.persistent_mapping[a] == b
+
+
+def test_local_projection_guard(monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(13, range(3), 20)
+    tail = sweep.ir.instructions[1:]
+    for gate in (
+        Instruction("cry", (0, 12), {"theta": 0.2}),
+        Instruction("cz", (2, 5)),
+    ):
+        sweep.ir.instructions = (gate, *tail)
+        assert local_projection(sweep) is not None
+        assert initial_sectors(sweep) is None
+    for gate in (
+        Instruction("cry", (0, 17), {"theta": 0.2}),
+        Instruction("ry", (1,), {"theta": torch.tensor(0.3)}),
+        Instruction("x", (0,)),
+    ):
+        sweep.ir.instructions = (gate, *tail)
+        assert local_projection(sweep) is None
+    sweep = _sweep(9, range(3))
+    sweep.forward_only = False
+    assert local_projection(sweep) is None
+    sweep.forward_only = True
+    sweep.swaps_before[3] = []
+    assert local_projection(sweep) is None
+    monkeypatch.setenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", "all")
+    assert local_projection(_sweep(9, range(3))) is None
+
+
+@pytest.mark.parametrize("rank", [0, 1, 7])
+def test_replicate_on_cache_miss(monkeypatch, rank):
+    from flagquantum.runtime.executors.statevector.sharding.execution import (
+        graph,
+        replay,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(13, range(3), 16)
+    sweep.auto_layout = True
+    sweep.borrowed_graph = False
+    sweep.index = sweep.local_count = 0
+    sweep.layers = SimpleNamespace(replay=None)
+    sweep.rank = rank
+    sweep.local_projection = local_projection(sweep)
+    assert sweep.local_projection is not None
+    dest = torch.zeros(1, 8192, dtype=sweep.dtype)
+    dest[0, 0] = int(rank == 0)
+    sweep.shard_state = SimpleNamespace(amplitudes=dest)
+
+    def step(index):
+        assert index == 0 and dest[0, 0] == 1 and torch.count_nonzero(dest) == 1
+        return len(sweep.ir.instructions)
+
+    sweep.step = step
+    monkeypatch.setattr(replay, "_key", lambda s: None)
+    monkeypatch.setattr(graph, "try_graph", lambda s, p: False)
+    replay.run_steps(sweep)
+
+
+def test_projection_replay_matches_complete_circuit():
+    from flagquantum.runtime.executors.statevector.sharding.execution import replay
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, [2, 0, 1])
+    (stop,) = sweep.swaps_before
+    gates = list(sweep.ir.instructions)
+    gates[10] = Instruction("cry", (0, 5), {"theta": -1.13})
+    gates[stop] = Instruction("cx", (9, 11))
+    sweep.ir.instructions = tuple(gates)
+    sweep.local_projection = local_projection(sweep)
+    assert sweep.local_projection is not None and initial_sectors(sweep) is None
+    matrices = [
+        _instruction_matrix(g, device=torch.device("cpu"), dtype=sweep.dtype)
+        for g in gates
+    ]
+
+    def apply(state, index, axes):
+        matrix = matrices[index]
+        front = tuple(range(len(axes)))
+        block = state.movedim(axes, front)
+        return (
+            (matrix @ block.reshape(len(matrix), -1))
+            .view(block.shape)
+            .movedim(front, axes)
+        )
+
+    reference = torch.zeros((2,) * 12, dtype=sweep.dtype)
+    reference.flatten()[0] = 1
+    for i, g in enumerate(gates):
+        reference = apply(reference, i, g.wires)
+    for swap in sweep.swaps_before[stop]:
+        reference = reference.transpose(
+            swap.local_physical_qubit, swap.sharded_physical_qubit
+        )
+
+    def step(index):
+        axes = tuple(sweep.persistent_mapping[w] for w in gates[index].wires)
+        data = sweep.shard_state.amplitudes
+        data.copy_(apply(data.view((2,) * 9), index, axes).reshape_as(data))
+        return index + 1
+
+    plan = replay.Replay(key=(), exchanges={stop: sweep.local_projection})
+    sweep.step = sweep.after_swap = step
+    for rank in range(8):
+        sweep.rank = rank
+        sweep.index = 0
+        sweep.persistent_mapping = list(range(12))
+        sweep.shard_state = SimpleNamespace(
+            amplitudes=torch.zeros(1, 512, dtype=sweep.dtype)
+        )
+        replay._execute(sweep, plan, stream=0)
+        assert sweep.index == len(gates)
+        torch.testing.assert_close(
+            sweep.shard_state.amplitudes.flatten(),
+            reference.reshape(-1, 8)[:, rank],
+            atol=1e-6,
+            rtol=1e-6,
+        )
+
+
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        [(0, 9)],
+        [(8, 11)],
+        [(3, 10)],
+        [(1, 11), (8, 9)],
+        [(0, 9), (4, 10), (6, 11)],
+        [(7, 10), (0, 11), (2, 9)],
+    ],
+)
+def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs):
+    from flagquantum.runtime.executors.statevector.forward_sweep import (
+        _ShardedForwardSweep,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.graph import (
+        _projection_only,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, range(3))
+    (stop,) = sweep.swaps_before
+    sweep.ir.instructions += (Instruction("cx", (4, 5)),)
+    # Put the later boundary first in the dictionary.
+    later = StatevectorLayoutSwap(stop + 1, 5, 9, 5, 9)
+    sweep.swaps_before = {
+        stop + 1: [later],
+        stop: [StatevectorLayoutSwap(stop, a, b, a, b) for a, b in pairs],
+    }
+    projection = local_projection(sweep)
+    assert projection is not None and projection.stop == stop
+    sweep.local_projection = projection
+    assert not _projection_only(sweep)
+    assert initial_sectors(sweep) is None
+    source = torch.randn(
+        512, dtype=sweep.dtype, generator=torch.Generator().manual_seed(17)
+    )
+    dense = torch.zeros(512, 8, dtype=sweep.dtype)
+    dense[:, 0] = source
+    expected = dense.view((2,) * 12)
+    for a, b in pairs:
+        expected = expected.transpose(a, b)
+    for rank in range(8):
+        sweep.rank = rank
+        data = source.clone()
+        sweep.shard_state = SimpleNamespace(amplitudes=data[None, :])
+        assert _ShardedForwardSweep._apply_swaps(sweep, stop) == 0
+        assert sweep.last_exchange is projection
+        assert sweep.shard_state.amplitudes.data_ptr() == data.data_ptr()
+        torch.testing.assert_close(
+            data, expected.reshape(-1, 8)[:, rank], rtol=0, atol=0
+        )
+        for a, b in pairs:
+            assert sweep.persistent_mapping[a] == b and sweep.persistent_mapping[b] == a
+
+
+@pytest.mark.parametrize(
+    "pairs", [[(0, 9), (0, 10)], [(0, 10), (1, 10)], [(0, 8)], [(9, 10)], [(2, 12)], []]
+)
+def test_projection_rejects_invalid_first_boundary(pairs):
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, range(3))
+    (stop,) = sweep.swaps_before
+    sweep.swaps_before[stop] = [
+        StatevectorLayoutSwap(stop, a, b, a, b) for a, b in pairs
+    ]
+    assert local_projection(sweep) is None
+
+
+def test_projection_dispatches_later_exchange(monkeypatch):
+    from flagquantum.runtime.executors.statevector.forward_sweep import (
+        _ShardedForwardSweep,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.communication import (
+        exchange,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, range(3))
+    (stop,) = sweep.swaps_before
+    sweep.ir.instructions += (Instruction("cx", (4, 5)),)
+    later = StatevectorLayoutSwap(stop + 1, 4, 2, 4, 11)
+    sweep.swaps_before[stop + 1] = [later]
+    sweep.local_projection = local_projection(sweep)
+    assert sweep.local_projection is not None
+    sweep.rank = 0
+    sweep.local_compilation = False
+    sweep.shard_state = SimpleNamespace(
+        amplitudes=torch.zeros(1, 512, dtype=sweep.dtype)
+    )
+    sweep.matrices += (torch.eye(4), torch.eye(4))
+    sweep.persistent_plan = object()
+    calls = []
+
+    def bind(bound, swap, decision):
+        assert bound is sweep and swap is later
+        return SimpleNamespace(
+            consumed=1, submit=lambda s: calls.append(tuple(s.persistent_mapping))
+        )
+
+    monkeypatch.setattr(exchange, "bind", bind)
+    assert _ShardedForwardSweep._apply_swaps(sweep, stop) == 0
+    assert not calls
+    assert _ShardedForwardSweep._apply_swaps(sweep, stop + 1) == 1
+    assert calls == [sweep.local_projection.mapping]
+
+
+def test_projected_placement_tracks_checkpoint_and_gate_eligibility(monkeypatch):
+    import random
+    from dataclasses import replace
+
+    import flagquantum as fq
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _placement_key,
+        multi_layout,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    rng = random.Random(618)
+    circuit = fq.Circuit(30, device="cpu", dtype=torch.complex64)
+    for q in range(30):
+        circuit.ry(q, rng.uniform(-2, 2))
+    for _ in range(7):
+        order = list(range(30))
+        rng.shuffle(order)
+        for i in range(0, 30, 2):
+            target, control = order[i : i + 2]
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+    ir = circuit.to_ir()
+
+    def key(theta):
+        first = replace(ir.instructions[0], params={"theta": theta})
+        program = replace(ir, instructions=(first, *ir.instructions[1:]))
+        return _placement_key(program, 3, local_world_size=4)
+
+    def boundaries():
+        _, _, plan = multi_layout(ir, 8, merge=True, local_world_size=4)
+        return {s.before_instruction for s in plan.swaps}
+
+    default = key(0.25)
+    assert default is not None and default == key(-8.0)
+    assert default != key(8.1)
+    chosen = boundaries()
+    assert len(chosen) == 1
+    monkeypatch.setenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", "all")
+    assert key(0.25) != default
+    assert len(boundaries()) > 1
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS")
+    assert boundaries() == chosen
+    monkeypatch.setenv("FQ_STATEVECTOR_RANK_COSTS", "[[28,180],[28,180],[28,45]]")
+    assert key(0.25) is None
+    assert len(boundaries()) > 1
