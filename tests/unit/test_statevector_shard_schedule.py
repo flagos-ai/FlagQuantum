@@ -202,6 +202,29 @@ def test_local_search_combines_two_paths_without_a_tail_pass() -> None:
     assert model.schedule(groups, bits + pads) < model.schedule(prior, bits)
 
 
+@pytest.mark.parametrize(
+    "local, spectators", [(25, (10, 11)), (12, (10, 3)), (11, (3, 0))]
+)
+def test_partial_bridge_prefers_high_spectators_but_reserves_split_bit(
+    local, spectators
+):
+    from flagquantum.runtime.executors.statevector.sharding.planning.schedule import (
+        _connectors,
+        _path_group,
+        factor_frontier,
+    )
+
+    bits = ((6, 5), (7, 6), (8, 9), (9, 4))
+    graph = factor_frontier(bits)
+    choices = _connectors(bits, graph, graph.indegree, [0, 2])
+    pads = []
+    group = _path_group(bits, choices, [0, 2], pads, local)
+    assert group == (4, 0, 2, 5, 1, 3)
+    assert pads == [(spectators[0], 7), (4, spectators[1])]
+    used = {b for i in group[:4] for b in (bits + tuple(pads))[i]}
+    assert len(used) == 8 and local - 1 not in used
+
+
 def test_ready_connectors_are_independent_of_pair_priority() -> None:
     from flagquantum.runtime.executors.statevector.sharding.planning.schedule import (
         _connectors,
