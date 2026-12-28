@@ -13,9 +13,15 @@ from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
 from flagquantum.core.parameters import Parameter, ParameterExpression
 
 
-def _shifted(
+def shift_jobs(
     circuit: Circuit, values: torch.Tensor
 ) -> Iterator[tuple[Circuit, torch.Tensor]]:
+    """Yield bound circuits and parameter weights for external measurement.
+
+    For every job, multiply its expectation by its weight vector and sum over
+    jobs. A measured vector can be combined by taking an outer product. Weights
+    follow circuit.parameter_names and include classical chain factors.
+    """
     names = circuit.parameter_names
     if (
         type(circuit) is not Circuit
@@ -85,7 +91,7 @@ def shift_jacobian(
     expressions need autograd. This is a first-order estimator.
     """
     total = None
-    for job, weights in _shifted(circuit, values):
+    for job, weights in shift_jobs(circuit, values):
         result = evaluate(job)
         if (
             not isinstance(result, torch.Tensor)

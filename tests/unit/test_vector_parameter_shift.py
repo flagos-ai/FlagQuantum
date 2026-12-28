@@ -91,3 +91,15 @@ def test_plain_circuit_with_mid_measurement_is_dynamic() -> None:
         shift_jacobian(
             fq.Circuit(1).rx(0, fq.Parameter("x")).measure(0), torch.ones(1), _measure
         )
+
+
+def test_shift_jobs_are_bound_and_reconstruct_the_derivative() -> None:
+    from flagquantum.algorithms.parameter_shift import shift_jobs
+
+    theta = fq.Parameter("theta")
+    c = fq.Circuit(1).ry(0, 2 * theta).ry(0, -theta)
+    jobs = list(shift_jobs(c, torch.tensor([0.3])))
+    assert len(jobs) == 4
+    assert all(not job.is_parameterized() for job, _ in jobs)
+    total = sum(_measure(job)[1] * weights for job, weights in jobs)
+    torch.testing.assert_close(total, -torch.tensor([0.3]).sin())
