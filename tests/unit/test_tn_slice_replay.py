@@ -927,6 +927,12 @@ def test_staged_real_tape_requires_full_capture_headroom(
     assert width(rows, 16 * gib, staged=True) == 0
     assert width(rows[0], 16 * gib, staged=True) == 0
     assert width(rows[:1].to(torch.complex128), 16 * gib, staged=True) == 0
+    complex_rows = rows.to(torch.complex128)
+    assert width(complex_rows[:1], 6 * gib, staged=True) == 1
+    assert width(complex_rows[:1], 6 * gib) == 0
+    assert width(complex_rows, 6 * gib, staged=True) == 0
+    assert width(complex_rows[:1], 6 * gib + 1, staged=True) == 0
     available -= 1
+    assert width(complex_rows[:1], 6 * gib, staged=True) == 0
     assert width(rows[:1], 12 * gib + 1, staged=True) == 0
     assert width(rows[:1], 16 * gib, staged=True) == 0

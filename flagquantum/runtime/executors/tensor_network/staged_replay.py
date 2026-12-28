@@ -163,10 +163,11 @@ def prepare_staged_grid(
         or batch is None
         or not torch.is_grad_enabled()
         or not batch.grid.order
-        or cone.program.instructions[batch.grid.order[0]].name != "ry"
+        or cone.program.instructions[batch.grid.order[0]].name not in ("rx", "ry")
     ):
         _agree("", device, world, group)
         return None
+    real = cone.program.instructions[batch.grid.order[0]].name == "ry"
     # automatic_training_cuts validates all leaf metadata and output labels
     # before returning the same slicing object. The grid fixes the producer
     # permutation. Only gather offsets depend on the local rank.
@@ -204,8 +205,9 @@ def prepare_staged_grid(
         packing = _GridPacking.build(batch.grid, plan, (assignment,))
         packing = replace(packing, selectors=selectors)
         dag = (schedule.compact or schedule).dag
+        identity = (dag.identity, cuts.groups, cuts.reductions)
         token = sha256(
-            repr((dag.identity, cuts.groups, cuts.reductions)).encode()
+            repr(identity if real else (*identity, "complex128")).encode()
         ).hexdigest()
         graphs = None
     sch = schedule.compact or schedule
@@ -232,11 +234,14 @@ def prepare_staged_grid(
         return stage.execute_rows(sch.dag, sch.reverse, buffer)
 
     with cuda_graph_device(device, "cannot nest TN stage replay"), torch.no_grad():
-        packed = _replay_payload(
-            packing.pack(batch.grid, cone, angles), sch.dag if graphs is None else None
-        )
+        packed = packing.pack(batch.grid, cone, angles)
+        # Even at zero angles an RX capture must retain imaginary lanes
+        # for subsequent uploads. Only the RY family is structurally real.
+        if real:
+            packed = _replay_payload(packed, sch.dag if graphs is None else None)
         ready = (
-            packed.dtype == torch.float64
+            packed.dtype == (torch.float64 if real else torch.complex128)
+            and (real or bool(torch.isfinite(packed).all()))
             and packed.numel() == layout.elements
             and (
                 graphs is not None

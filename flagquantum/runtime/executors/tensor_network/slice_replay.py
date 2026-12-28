@@ -273,6 +273,15 @@ def _capture_width(
     packed: torch.Tensor, tape_bytes: int, *, staged: bool = False
 ) -> int:
     """Bound the combined tape and preserve the single-slice memory guard."""
+    if staged and packed.dtype == torch.complex128:
+        # The DAG already accounts for both lanes. Reserve the same
+        # twelve physical tapes as for ordinary single-row FP64 replay.
+        return int(
+            packed.ndim == 2
+            and len(packed) == 1
+            and tape_bytes <= _SINGLE_REAL_TAPE_LIMIT // 2
+            and cuda_free_bytes(packed.device) >= 12 * tape_bytes
+        )
     if staged and tape_bytes > _SINGLE_REAL_TAPE_LIMIT:
         # A single staged FP64 row stores at most 8 GiB, half the
         # complex128 DAG estimate. Reserve at least eight further tapes

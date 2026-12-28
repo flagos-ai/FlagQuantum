@@ -28,7 +28,10 @@ from flagquantum.simulation.tensor_network.models import (
 pytestmark = pytest.mark.unit
 
 
-def test_rank_bits_are_reused_only_after_reducing_the_previous_pair() -> None:
+@pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
+def test_rank_bits_are_reused_only_after_reducing_the_previous_pair(
+    dtype: torch.dtype,
+) -> None:
     # Three independent binary cuts on an open chain. Each rank uses the
     # same bit three times, so either missing sum loses cross terms.
     labels = [(1,), (1, 2), (2, 3), (3, 4), (4, 5), (5,)]
@@ -37,7 +40,7 @@ def test_rank_bits_are_reused_only_after_reducing_the_previous_pair() -> None:
         TensorNetworkNode(
             torch.randn(
                 (2,) * len(keys),
-                dtype=torch.float64,
+                dtype=dtype,
                 generator=generator,
                 requires_grad=True,
             ),
@@ -52,7 +55,7 @@ def test_rank_bits_are_reused_only_after_reducing_the_previous_pair() -> None:
     assert _independent_stages(specs, full, {0: (1,), 2: (3,), 4: (5,)})
     assert not _independent_stages(specs, full, {1: (1,), 2: (3,), 4: (5,)})
     expected = torch.einsum("a,ab,bc,cd,de,e->", *(n.tensor for n in nodes))
-    expected.backward()
+    expected.real.backward()
     sliced = _slice_nodes(nodes, {1: 0, 3: 0, 5: 0})
     path = _pair_steps_from_dynamic_path(sliced, (), pairs)
     cuts = _StagedCuts(((1,), (3,), (5,)), (0, 2), path)

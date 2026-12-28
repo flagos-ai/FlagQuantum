@@ -214,8 +214,12 @@ class _GridReplay:
         if self.stages is not None:
             with torch.no_grad():
                 snapshot = self.stages.snapshot
-                results = self.stages.run(packed.detach().real.contiguous())
-            real, width = True, 1
+                real = not self.stages.graphs.buffer.is_complex()
+                payload = packed.detach()
+                results = self.stages.run(
+                    payload.real.contiguous() if real else payload
+                )
+            width = 1
         else:
             replay = _run_packed(
                 sch.dag,
