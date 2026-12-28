@@ -345,3 +345,33 @@ def test_forward_series_preserves_frozen_runner_and_transport_check(world: int) 
         assert series.point_command(
             *args, forward_series=True, transport_check=True
         ) == series.point_command(*args, transport_check=True)
+
+
+@pytest.mark.parametrize("field,value", [("memory_mib", "257"), ("utilization", "1")])
+def test_busy_pair_is_rechecked_before_launch(
+    monkeypatch: pytest.MonkeyPatch, field: str, value: str
+) -> None:
+    idle = [{"memory_mib": "256", "utilization": "0"} for _ in range(8)]
+    busy = [*idle[:-1], {**idle[-1], field: value}]
+    clock = [0.0]
+
+    def inventory(peer: str | None = None) -> list[dict[str, str]]:
+        return busy if peer and clock[0] < 60 else idle
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(series, "_inventory", inventory)
+    monkeypatch.setattr(series.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(series.time, "sleep", sleep)
+    with pytest.raises(SystemExit, match="sixteen idle"):
+        series._idle_pair("peer", wait_seconds=0)
+    with pytest.raises(SystemExit, match="sixteen idle"):
+        series._idle_pair("peer", wait_seconds=5)
+    assert clock == [5.0]
+    assert series._idle_pair("peer", wait_seconds=300) == [idle, idle]
+    assert clock == [65.0]
+    monkeypatch.setattr(series, "_inventory", lambda peer=None: idle[:-1])
+    with pytest.raises(SystemExit, match="eight GPUs per host"):
+        series._idle_pair("peer", wait_seconds=300)
+    assert clock == [65.0]
