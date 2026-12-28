@@ -494,3 +494,102 @@ def test_native_default_layout_uses_launcher_topology_and_restores_grad(
         assert torch.is_grad_enabled()
     assert result == "shard"
     assert observed == [(enabled, local, not enabled)] * 2
+
+
+@pytest.mark.parametrize(
+    "width,world,local,dtype,kind,expected",
+    [
+        (32, 8, 4, torch.complex128, "literal", True),
+        (33, 8, 4, torch.complex64, "literal", True),
+        (33, 8, 4, torch.complex64, "tensor", False),
+        (33, 8, 4, torch.complex64, "no_grad_tensor", False),
+        (33, 8, 4, torch.complex64, "explicit", False),
+        (33, 8, 4, torch.complex64, "disabled", False),
+        (33, 8, 4, torch.complex64, "checkpoint", False),
+        (33, 8, 4, torch.complex64, "low_memory", False),
+        (33, 8, 4, torch.complex128, "literal", False),
+        (33, 8, 8, torch.complex64, "literal", False),
+        (33, 16, 8, torch.complex64, "literal", False),
+        (34, 8, 4, torch.complex64, "literal", False),
+    ],
+)
+def test_wide_shard_layout_boundary(
+    monkeypatch, width, world, local, dtype, kind, expected
+):
+    from flagquantum.runtime.executors.statevector.forward_executor import (
+        execute_torch_distributed_statevector,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution import graph
+
+    _clear_cut_flags(monkeypatch)
+    _patch_distributed(monkeypatch, world=world)
+
+    monkeypatch.setattr(graph, "wide_layout_fits", lambda *_: kind != "low_memory")
+    if kind == "disabled":
+        monkeypatch.setenv("FQ_STATEVECTOR_AUTO_LAYOUT", "0")
+    monkeypatch.setattr(
+        sweep, "_ket_checkpoint_mode", lambda: "all" if kind == "checkpoint" else "none"
+    )
+    angle = torch.tensor(0.3, requires_grad=True) if kind.endswith("tensor") else 0.3
+    program = fq.Circuit(width, dtype=dtype).rx(0, angle).cx(0, width - 1)
+
+    grad = kind != "no_grad_tensor"
+
+    def inspect(self, full_requested):
+        assert self.auto_layout is expected
+        assert torch.is_grad_enabled() == (grad and not expected)
+        raise ReachedCacheError
+
+    monkeypatch.setattr(sweep._ShardedForwardSweep, "_initialize_execution", inspect)
+    with torch.set_grad_enabled(grad), pytest.raises(ReachedCacheError):
+        execute_torch_distributed_statevector(
+            program,
+            device="cuda:0",
+            dtype=dtype,
+            local_world_size=local,
+            persistent_qubit_layout=False if kind == "explicit" else None,
+        )
+
+
+@pytest.mark.parametrize(
+    "available,peer,expected",
+    [
+        (20 << 30, 1, True),
+        ((20 << 30) - 1, 1, False),
+        (80 << 30, 0, False),
+        (None, 1, False),
+    ],
+)
+def test_wide_layout_requires_capacity_on_every_rank(
+    monkeypatch, available, peer, expected
+):
+    from flagquantum.runtime.executors.statevector.sharding.execution import graph
+
+    selected = object()
+    votes = []
+
+    def memory(device):
+        if available is None:
+            raise RuntimeError("unavailable")
+        return available
+
+    def reduce(vote, op, group):
+        assert group is selected and op == torch.distributed.ReduceOp.MIN
+        votes.append(int(vote))
+        vote.clamp_max_(peer)
+
+    monkeypatch.setattr(graph, "cuda_free_bytes", memory)
+    monkeypatch.setattr(graph, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(graph.dist, "all_reduce", reduce)
+    assert graph.wide_layout_fits(torch.device("cpu"), selected) is expected
+    assert votes == [int(available is not None and available >= 20 << 30)]
+
+
+def test_wide_layout_skips_host_vote_during_capture(monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.execution import graph
+
+    monkeypatch.setattr(graph, "cuda_stream_is_capturing", lambda _: True)
+    monkeypatch.setattr(
+        graph, "cuda_free_bytes", lambda _: pytest.fail("queried during capture")
+    )
+    assert not graph.wide_layout_fits(torch.device("cpu"), None)
