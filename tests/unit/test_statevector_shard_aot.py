@@ -57,6 +57,26 @@ def test_manifest_and_binary_must_match(tmp_path, kind):
     assert validation._source_binary(tmp_path, kind, 80) is None
 
 
+@pytest.mark.parametrize("mask", [44, 45, 46])
+@pytest.mark.parametrize("arch", [80, 90])
+def test_single_path_bridge_rejects_zero_shared_memory(tmp_path, mask, arch):
+    kind = catalog.artifact_kind(f"shard-bridge{mask}")
+    name = validation._artifact_name(kind, arch)
+    digest = validation._source_digest(kind)
+    assert digest
+    manifest = validation._identity(digest, arch=arch, kind=kind, source_file=True)
+    assert manifest["shared_bytes"] == 8192
+    manifest["sha256"] = hashlib.sha256(b"binary").hexdigest()
+    for shared in (0, 8192):
+        directory = tmp_path / str(shared)
+        directory.mkdir()
+        manifest["shared_bytes"] = shared
+        (directory / f"{name}.json").write_text(json.dumps(manifest))
+        (directory / f"{name}.cubin").write_bytes(b"binary")
+        expected = b"binary" if shared else None
+        assert validation._source_binary(directory, kind, arch) == expected
+
+
 def test_next_sweep_rechecks_policy(monkeypatch):
     device = torch.device("cuda:0")
     monkeypatch.setenv("FQ_STATEVECTOR_SHARD_AOT", "off")
