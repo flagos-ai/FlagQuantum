@@ -661,6 +661,14 @@ and IEEE float32 dot products. The ordered operations can therefore vary
 without compiling another kernel. Products and prepared schedules follow
 the existing parameter invalidation rules.
 
+Control-one packing and unpacking reuse the bundled two- and three-bit
+sector copies for aligned half-, quarter- and eighth-shard intervals.
+For a full control-one subspace, the two slots follow the highest free
+bit in increasing order. This preserves compressed indexing even when
+the control is the highest bit. Batches, smaller sectors (under 256
+amplitudes), irregular chunks and unsupported layouts retain the existing
+Triton path.
+
 A missing or incompatible artifact, a source or binary digest mismatch,
 or an incompatible Triton configuration selects the existing JIT path.
 Function handles belong to the CUDA context. A forward sweep reuses its
