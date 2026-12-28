@@ -2,6 +2,7 @@
 
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from functools import cached_property
 from math import isqrt
 from typing import Any
 
@@ -141,6 +142,15 @@ class TrainingCone:
 
     fuse_pairs: bool = False
 
+    @cached_property
+    def _layout_key(self) -> _LayoutKey:
+        # The cone owns an immutable instruction sequence for the entire
+        # training call. Values can change at each update, names and wires
+        # cannot. Never retain the angle tensors in the structural key.
+        return self.program.n_wires, tuple(
+            (op.name, op.wires) for op in self.program.instructions
+        )
+
     def bind(self) -> TensorNetworkContractionPlan:
         return self._bind()
 
@@ -156,11 +166,7 @@ class TrainingCone:
             and grid.z == z
             and grid.limits == (_SWEEP_NODE_LIMIT, _PACKED_REPLAY_LIMIT)
             and _PARAMETER_BATCH_WINDOW.get() is None
-            and grid.key
-            == (
-                self.program.n_wires,
-                tuple((op.name, op.wires) for op in self.program.instructions),
-            )
+            and grid.key == self._layout_key
         ):
             self._check_omitted()
             return grid.bind(self.program, self.device)
@@ -219,10 +225,7 @@ class TrainingCone:
             and pairs is not None
             and _PARAMETER_BATCH_WINDOW.get() is None
         ):
-            key = (
-                self.program.n_wires,
-                tuple((op.name, op.wires) for op in self.program.instructions),
-            )
+            key = self._layout_key
             cached = _last_rotations.get()
             if cached is not None and cached.key == key:
                 targets = {

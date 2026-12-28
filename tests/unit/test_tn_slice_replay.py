@@ -814,3 +814,39 @@ def test_pack_scalar_gradients_preserves_unused_and_nonfinite_slots() -> None:
     assert _pack_scalar_gradients(value, (p.float(),), (None,)) is None
     assert _pack_scalar_gradients(value, (p,), (grad.view(1),)) is None
     assert _pack_scalar_gradients(value, (p,) * 16385, (grad,) * 16385) is None
+
+
+def test_replay_sharing_is_scoped_to_batchable_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import slice_replay as replay
+
+    angle = torch.tensor(0.27, dtype=torch.float64, requires_grad=True)
+    circuit = fq.Circuit(3, device="cpu", dtype=torch.complex128)
+    circuit.ry(0, theta=angle).cx(0, 1)
+    plan = build_tensor_network_expectation(circuit, z=[1])
+    dag = _sliced_tn_dag(plan, plan.slicing_plan(sliced_labels=(4,)), None)
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    layout = replay._ReplayLayout.from_dag(dag)
+    expected = frozenset(
+        key
+        for key, node in zip(layout.keys, plan.nodes, strict=True)
+        if 4 not in node.labels
+    )
+    assert 0 < len(expected) < len(layout.keys)
+    run = Mock(return_value=None)
+    monkeypatch.setattr(replay, "_replay_enabled", lambda *_: True)
+    monkeypatch.setattr(replay, "_run_packed", run)
+    rows = (((4, 0),), ((4, 1),))
+    streamed = replace(layout, tape_bytes=replay._PACKED_TAPE_LIMIT + 1)
+    for current, count in ((layout, 1), (layout, 2), (streamed, 2)):
+        run.reset_mock()
+        replay._replay_local_slices(
+            dag, reverse, plan.nodes, current, rows[:count], (angle,)
+        )
+        run.assert_called_once()
+        assert run.call_args.args[-1] == (
+            expected if current is layout and count == 2 else frozenset()
+        )
