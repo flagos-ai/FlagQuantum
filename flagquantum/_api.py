@@ -266,6 +266,10 @@ def run(
     from .circuit import Circuit
     from .core.ir.mixed import MixedCircuitIR
 
+    if isinstance(program_or_plan, Circuit) and outputs is not None:
+        from ._register_outputs import bind_outputs
+
+        outputs = bind_outputs(program_or_plan, outputs)
     if isinstance(program_or_plan, MixedCircuitIR):
         program_or_plan = Circuit.from_ir(program_or_plan)
     if isinstance(program_or_plan, Circuit) and program_or_plan._qudit is not None:
@@ -978,6 +982,10 @@ def plan(
     from .core.ir.mixed import MixedCircuitIR
     from .core.ising import IsingBraidProgram
 
+    if isinstance(program, Circuit) and outputs is not None:
+        from ._register_outputs import bind_outputs
+
+        outputs = bind_outputs(program, outputs)
     if isinstance(program, Circuit) and program._qudit is not None:
         program = program.to_ir()
     if isinstance(program, MixedCircuitIR):

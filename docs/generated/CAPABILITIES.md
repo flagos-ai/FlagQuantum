@@ -855,7 +855,7 @@ Write a channel into a circuit or lower a validated Kraus noise model into FlagQ
 
 ### Experimental mixed-dimensional qudit statevectors
 
-Compose local gates on finite product spaces and train two-level rotations with PyTorch.
+Train spin Hamiltonians, measure reduced states and replay mixed-dimensional circuits on CPU.
 
 - **Maturity:** Development evidence
 - **Public API:** `flagquantum.Circuit`, `flagquantum.Register`, `flagquantum.plan`, `flagquantum.run`, `flagquantum.experimental.simulation.QuditCircuit`

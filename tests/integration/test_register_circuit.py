@@ -171,8 +171,7 @@ def test_explicit_dimensions_and_registers_match() -> None:
         c.n_qubits = 2
     with pytest.raises(ValidationError):
         c.run(outputs=fq.samples())
-    with pytest.raises(CapabilityError):
-        c.run(outputs=fq.density_matrix())
+    assert c.run(outputs=fq.density_matrix()).measurement(0).value.shape == (1, 6, 6)
 
 
 def test_qubit_and_mixed_rotation_conventions_agree() -> None:

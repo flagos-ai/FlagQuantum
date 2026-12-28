@@ -11,6 +11,12 @@ from flagquantum.core.ir.mixed import MixedCircuitIR
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.errors import CapabilityError, ValidationError
 from flagquantum.simulation.qudit import QuditCircuit
+from flagquantum.simulation.qudit_measurement import (
+    expectation,
+    histogram,
+    reduced,
+    validate_observable,
+)
 
 from .options import ExecutionOptions
 from .results import ExecutionResult, MeasurementResult
@@ -49,16 +55,13 @@ def preflight(
         requests = (OutputRequest("samples"),)
     axes = tuple(range(len(ir.dimensions)))
     for request in requests:
-        if (
-            request.kind not in ("probabilities", "samples")
-            or request.observable is not None
-        ):
-            raise CapabilityError(
-                "Qudit outputs support computational probabilities and samples"
-            )
+        if request.observable is not None and request.kind != "expectation":
+            raise CapabilityError("Qudit sampling requires computational basis")
+        if request.kind == "expectation" and request.qubits:
+            raise ValidationError("Select sites on observable factors")
         if any(i not in axes for i in request.qubits):
             raise ValidationError("Output subsystem outside circuit")
-    if any(r.kind == "samples" for r in requests) != (shots is not None):
+    if any(r.kind in ("samples", "counts") for r in requests) != (shots is not None):
         raise ValidationError("Sample requests and shots must be supplied together")
     element = 8 if ir.dtype == "complex64" else 16
     state_bytes = ir.state_bytes
@@ -68,13 +71,36 @@ def preflight(
     workspace = 0
     for gate in ir.instructions:
         size = math.prod(ir.dimensions[i] for i in gate.targets)
-        if gate.name in ("clock", "sum"):
+        if gate.name in ("rz", "phase", "cphase", "swap") and any(
+            ir.dimensions[i] > 2 for i in gate.targets
+        ):
             workspace = max(workspace, 48 * size)
-        elif gate.name not in ("shift", "fourier", "rxy"):
+        elif gate.name == "controlled_unitary":
+            workspace = max(
+                workspace, 4 * ir.dimensions[gate.targets[1]] ** 2 * element
+            )
+        elif gate.name in ("clock", "sum"):
+            workspace = max(workspace, 48 * size)
+        elif gate.name not in ("shift", "fourier", "rxy", "givens"):
             workspace = max(workspace, 4 * size * size * element)
     for request in requests:
         selected = request.qubits or axes
-        if request.kind == "samples":
+        width = math.prod(ir.dimensions[i] for i in selected)
+        if request.kind == "density_matrix":
+            output_bytes += element * width**2
+        elif request.kind == "vn_entropy":
+            output_bytes += element // 2
+            workspace = max(
+                workspace, 4 * element * min(width, ir.dimension // width) ** 2
+            )
+        elif request.kind == "expectation":
+            d = validate_observable(request.observable, ir.dimensions)
+            output_bytes += element // 2
+            workspace = max(workspace, 8 * element * d * d)
+        elif request.kind == "counts":
+            output_bytes += 16 * min(width, shots or 0)
+            workspace = max(workspace, 48 * (shots or 0))
+        elif request.kind == "samples":
             output_bytes += 8 * (shots or 0) * len(selected)
         else:
             output_bytes += (element // 2) * math.prod(
@@ -116,8 +142,7 @@ def run_qudit(
     axes = tuple(range(len(circuit.dimensions)))
     result = circuit.run()
     state = result.statevector().unsqueeze(0)
-    if opts.require_gradients and not state.requires_grad:
-        raise CapabilityError("No live qudit gradient graph")
+
     samples = None
     if shots is not None:
         generator = (
@@ -129,7 +154,16 @@ def run_qudit(
     measurements = []
     for index, request in enumerate(requests):
         selected = request.qubits or axes
-        if request.kind == "samples":
+        if request.kind == "expectation":
+            value = expectation(result._state, request.observable)
+        elif request.kind in ("density_matrix", "vn_entropy"):
+            value = reduced(
+                result._state, selected, request.kind == "vn_entropy", request.log_base
+            )
+        elif request.kind == "counts":
+            assert samples is not None
+            value = histogram(samples, circuit.dimensions, selected)
+        elif request.kind == "samples":
             assert samples is not None
             value = samples[:, :, list(selected)]
         else:
@@ -139,8 +173,9 @@ def run_qudit(
                 kind=request.kind,
                 qubits=selected,
                 value=value,
-                shots=shots if request.kind == "samples" else None,
+                shots=shots if request.kind in ("samples", "counts") else None,
                 metadata={
+                    "name": request.name,
                     "fq_output_index": index,
                     "fq_output_kind": request.kind,
                     "fq_output_name": request.name,
@@ -148,7 +183,20 @@ def run_qudit(
             )
         )
     sample_values = [m.value for m in measurements if m.kind == "samples"]
+    energies = [m.value for m in measurements if m.kind == "expectation"]
+    energy = (
+        None
+        if not energies
+        else energies[0] if len(energies) == 1 else torch.stack(energies, dim=-1)
+    )
+    if (
+        opts.require_gradients
+        and not state.requires_grad
+        and (energy is None or not energy.requires_grad)
+    ):
+        raise CapabilityError("No live qudit gradient graph")
     return ExecutionResult(
+        value=energy,
         state=state,
         measurements=tuple(measurements),
         samples=(

@@ -245,6 +245,15 @@ def validate() -> tuple[str, ...]:
     if registers["root_additions"] != ["Register"] or "Register" not in names:
         return ("The register circuit contract requires fq.Register",)
     historical_exports["Register"] = registers["Register"]
+    spins = json.loads(
+        (ROOT / "contracts/qudit-observables-v1-candidate.json").read_text()
+    )
+    for name in spins["root_additions"]:
+        historical_exports[name] = {
+            "kind": "callable",
+            "qualified_name": spins["module"] + "." + name,
+            "signature": spins["signature"],
+        }
     parameters = historical_exports["Circuit"]["constructor"]["parameters"]
     if parameters[0]["name"] != "n_qubits":
         return ("Unexpected historical Circuit constructor",)

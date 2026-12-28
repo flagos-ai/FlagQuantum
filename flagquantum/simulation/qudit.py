@@ -138,7 +138,7 @@ class QuditCircuit:
 
     def _append(self, gate: MixedGate) -> None:
         gate.validate(self.dimensions)
-        if gate.name == "unitary":
+        if gate.name in ("unitary", "controlled_unitary"):
             self._checked_matrix(gate)
         self._steps.append(gate)
 
@@ -206,6 +206,41 @@ class QuditCircuit:
             index = torch.arange(dim * dim, device="cpu")
             source = index // dim * dim + (index % dim - index // dim) % dim
             return rows.index_select(0, source)
+        if gate.name == "swap":
+            return rows.reshape(dim, dim, -1).transpose(0, 1).reshape_as(rows)
+        if gate.name == "controlled_unitary":
+            level = gate.params["control_level"]
+            blocks = rows.reshape(dim, -1, rows.size(1))
+            updated = self._checked_matrix(gate) @ blocks[level]
+            return blocks.index_copy(
+                0, torch.tensor([level], device="cpu"), updated[None]
+            ).reshape_as(rows)
+        if gate.name in ("phase", "rz", "cphase"):
+            theta = torch.as_tensor(
+                gate.params["theta"], dtype=rows.real.dtype, device="cpu"
+            )
+            weights = rows.real.new_zeros(rows.size(0))
+            if gate.name == "phase":
+                weights[gate.params.get("level", dim - 1)] = 1
+            elif gate.name == "rz":
+                a, b = gate.params.get("levels", (0, 1))
+                weights[a], weights[b] = -0.5, 0.5
+            elif "levels" in gate.params:
+                a, b = gate.params["levels"]
+                weights.reshape(dim, -1)[a, b] = 1
+            else:
+                ids = torch.arange(rows.size(0), device="cpu")
+                width = rows.size(0) // dim
+                weights = (ids // width) * (ids % width)
+            return torch.exp(1j * theta * weights)[:, None] * rows
+        if gate.name == "givens":
+            a, b = gate.params["levels"]
+            theta = torch.as_tensor(
+                gate.params["theta"], dtype=rows.real.dtype, device="cpu"
+            )
+            c, s = theta.cos(), theta.sin()
+            pair = torch.stack((c * rows[a] - s * rows[b], s * rows[a] + c * rows[b]))
+            return rows.index_copy(0, torch.tensor([a, b], device="cpu"), pair)
         if gate.name == "rxy":
             a, b = gate.params["levels"]
             real = torch.float64 if self.dtype == torch.complex128 else torch.float32

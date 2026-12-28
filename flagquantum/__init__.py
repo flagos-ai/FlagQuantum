@@ -28,7 +28,7 @@ if TYPE_CHECKING:
         samples,
         vn_entropy,
     )
-    from .core.operators.observable import I, Observable, X, Y, Z
+    from .core.operators.observable import I, Observable, Sx, Sy, Sz, X, Y, Z
     from .core.parameters import Parameter, ParameterExpression
     from .runtime.contracts import (
         ExecutionOptions,
@@ -44,6 +44,8 @@ if TYPE_CHECKING:
 
 __author__, __license__ = "FlagQuantum Team", "Apache-2.0"
 
+_MEASUREMENTS = "OutputRequest counts density_matrix expectation probabilities samples vn_entropy".split()
+
 __all__ = (
     "Circuit",
     "CircuitIR",
@@ -58,35 +60,32 @@ __all__ = (
     "MeasurementResult",
     "Module",
     "Observable",
-    "OutputRequest",
+    *_MEASUREMENTS,
     "Parameter",
     "ParameterExpression",
     "Register",
     "RuntimePolicy",
+    "Sx",
+    "Sy",
+    "Sz",
     "TrainingResult",
     "X",
     "Y",
     "Z",
     "compile",
-    "counts",
-    "density_matrix",
     "distributed",
-    "expectation",
     "from_openqasm",
     "gradient",
     "jacobian",
     "jvp",
     "plan",
-    "probabilities",
     "run",
     "save",
     "load",
     "submit",
     "restore_job",
-    "samples",
     "train",
     "vjp",
-    "vn_entropy",
     "__version__",
     "experimental",
     "twin",
@@ -120,11 +119,9 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".runtime.training", __name__), name)
     if name == "distributed":
         return getattr(import_module(".runtime.distributed", __name__), name)
-    if name in {"I", "Observable", "X", "Y", "Z"}:
+    if name in {"I", "Observable", "Sx", "Sy", "Sz", "X", "Y", "Z"}:
         return getattr(import_module(".core.operators.observable", __name__), name)
-    if name in ("OutputRequest", "counts", "density_matrix", "expectation"):
-        return getattr(import_module(".core.measurement", __name__), name)
-    if name in ("probabilities", "samples", "vn_entropy"):
+    if name in _MEASUREMENTS:
         return getattr(import_module(".core.measurement", __name__), name)
     if name in {"submit", "restore_job"}:
         return getattr(import_module(".compute.remote.jobs", __name__), name)

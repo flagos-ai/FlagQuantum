@@ -96,10 +96,20 @@ class MixedGate(Instruction):
         ):
             raise IRValidationError("Invalid or duplicate mixed gate targets")
         sizes = tuple(dims[i] for i in axes)
-        if self.name == "unitary":
-            width = math.prod(sizes)
+        if self.name in ("unitary", "controlled_unitary"):
+            controlled = self.name == "controlled_unitary"
+            if controlled:
+                level = self.params.get("control_level")
+                if (
+                    len(axes) != 2
+                    or set(self.params) != {"control_level"}
+                    or type(level) is not int
+                    or not 0 <= level < sizes[0]
+                ):
+                    raise IRValidationError("Invalid control level or operands")
+            width = sizes[-1] if controlled else math.prod(sizes)
             if (
-                self.params
+                (self.params and not controlled)
                 or getattr(self.matrix, "shape", None) != (width, width)
                 or self.matrix.device.type != "cpu"
             ):
@@ -107,8 +117,36 @@ class MixedGate(Instruction):
             return
         if self.matrix is not None:
             raise IRValidationError("Only unitary carries a matrix")
-        if self.name == "rxy":
-            if len(axes) != 1 or set(self.params) != {"levels", "theta", "phi"}:
+        if self.name in ("phase", "rz", "cphase"):
+            pair = self.name == "cphase"
+            key = "level" if self.name == "phase" else "levels"
+            if len(axes) != (2 if pair else 1) or set(self.params) not in (
+                {"theta"},
+                {"theta", key},
+            ):
+                raise IRValidationError("Invalid phase operands")
+            scalar(self.params["theta"])
+            if key in self.params:
+                levels = (self.params[key],) if key == "level" else self.params[key]
+                bounds = sizes * 2 if self.name == "rz" else sizes
+                if (
+                    not isinstance(levels, tuple)
+                    or len(levels) != len(bounds)
+                    or any(
+                        type(i) is not int or not 0 <= i < d
+                        for i, d in zip(levels, bounds, strict=True)
+                    )
+                    or (self.name == "rz" and levels[0] == levels[1])
+                ):
+                    raise IRValidationError("Invalid phase levels")
+            return
+        if self.name in ("rxy", "givens"):
+            keys = (
+                {"levels", "theta", "phi"}
+                if self.name == "rxy"
+                else {"levels", "theta"}
+            )
+            if len(axes) != 1 or set(self.params) != keys:
                 raise IRValidationError("Invalid RXY operands")
             levels = self.params["levels"]
             if (
@@ -119,9 +157,10 @@ class MixedGate(Instruction):
             ):
                 raise IRValidationError("Invalid RXY levels")
             scalar(self.params["theta"])
-            scalar(self.params["phi"])
-        elif self.name in ("shift", "clock", "fourier", "sum"):
-            count = 2 if self.name == "sum" else 1
+            if self.name == "rxy":
+                scalar(self.params["phi"])
+        elif self.name in ("shift", "clock", "fourier", "sum", "swap"):
+            count = 2 if self.name in ("sum", "swap") else 1
             if self.params or len(axes) != count or len(set(sizes)) != 1:
                 raise IRValidationError("Invalid generalized gate dimensions or arity")
         else:

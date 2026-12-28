@@ -100,6 +100,11 @@ def test_baseline_covers_current_stable_export_manifest() -> None:
     )
     assert register_contract["root_additions"] == ["Register"]
     authorized_additions.update(register_contract["root_additions"])
+    spins = json.loads(
+        (ROOT / "contracts/qudit-observables-v1-candidate.json").read_text()
+    )
+    assert spins["root_additions"] == ["Sx", "Sy", "Sz"]
+    authorized_additions.update(spins["root_additions"])
 
     assert (
         set(manifest["stable_exports"])

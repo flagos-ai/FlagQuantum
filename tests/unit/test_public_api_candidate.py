@@ -114,6 +114,11 @@ def test_candidate_classifies_every_historical_stable_export_exactly_once() -> N
     )
     assert register_contract["root_additions"] == ["Register"]
     authorized_additions.update(register_contract["root_additions"])
+    spins = json.loads(
+        (ROOT / "contracts/qudit-observables-v1-candidate.json").read_text()
+    )
+    assert spins["root_additions"] == ["Sx", "Sy", "Sz"]
+    authorized_additions.update(spins["root_additions"])
     assert set(classified) == set(exports) | authorized_additions
 
 
@@ -227,9 +232,9 @@ def test_candidate_stable_core_stays_within_reviewed_root_budget() -> None:
     assert distributed_scope["implementation_authorized"] is True
     assert set(distributed_scope["root_additions"]) == {"distributed"}
     assert set(distributed_scope["root_additions"]) <= final_core
-    # Register is the sole addition to the previous 44-symbol root.
+    assert {"Sx", "Sy", "Sz"} <= set(final_core)
     assert "Register" in final_core
-    assert len(final_core) == 45
+    assert len(final_core) == 48
     assert len(final_core) <= rules["root_export_budget"]
     assert {"Circuit", "Module", "ExecutionOptions", "ExecutionPlan"} <= final_core
     assert {"plan", "run", "train", "ExecutionResult", "TrainingResult"} <= final_core

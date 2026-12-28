@@ -11,7 +11,10 @@ from numbers import Real
 from typing import Any, cast
 from typing import get_type_hints as _class_type_hints
 
+from flagquantum._register import RegisterIndex
 from flagquantum.core._qubit_aliases import OMITTED, Omitted, warn_qubit_alias
+
+from .local import LocalObservable, Sx, Sy, Sz, local
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +40,33 @@ class Observable:
         if not self.terms:
             raise ValueError("an observable requires at least one Pauli term")
 
+    @staticmethod
+    def projector(target: int | RegisterIndex, level: int) -> LocalObservable:
+        """Project onto one computational level."""
+        return local(target, "projector", level)
+
+    @staticmethod
+    def number(target: int | RegisterIndex) -> LocalObservable:
+        """Occupation operator with eigenvalues 0 through d-1."""
+        return local(target, "number")
+
+    @staticmethod
+    def hermitian(target: int | RegisterIndex, matrix: Any) -> LocalObservable:
+        """Bind an arbitrary Hermitian matrix to a single subsystem."""
+        return local(target, "hermitian", matrix)
+
+    @staticmethod
+    def gell_mann(target: int | RegisterIndex, index: int) -> LocalObservable:
+        """One-based generalized Gell-Mann generator, trace norm squared two."""
+        return local(target, "gell_mann", index)
+
+    @staticmethod
+    def weyl(
+        target: int | RegisterIndex, a: int, b: int, *, part: str = "real"
+    ) -> LocalObservable:
+        """Hermitian real or imaginary part of X**a Z**b."""
+        return local(target, "weyl", a, b, part)
+
     def __matmul__(self, other: object) -> "Observable":
         if not isinstance(other, Observable):
             return NotImplemented
@@ -47,7 +77,9 @@ class Observable:
                 right_qubits = {wire for wire, _ in right.factors}
                 if left_qubits & right_qubits:
                     raise ValueError("Pauli tensor products require disjoint qubits")
-                factors = tuple(sorted((*left.factors, *right.factors)))
+                factors = (*left.factors, *right.factors)
+                if all(isinstance(i, int) for i, _ in factors):
+                    factors = tuple(sorted(factors))
                 products.append(
                     _PauliTerm(left.coefficient * right.coefficient, factors)
                 )
@@ -157,6 +189,8 @@ def _qubits(
 
 
 def _pauli(axis: str, qubit: int) -> Observable:
+    if isinstance(qubit, RegisterIndex):
+        return Observable((_PauliTerm(1.0, ((qubit, axis),)),))
     return Observable((_PauliTerm(1.0, ((_qubit("observable", qubit), axis),)),))
 
 
@@ -241,7 +275,18 @@ _FERMION_EXPORTS = (
 _SUBMODULES = ("boson",)
 
 
-__all__ = ("I", "Observable", "X", "Y", "Z", *_SUBMODULES, *_FERMION_EXPORTS)
+__all__ = (
+    "Sx",
+    "Sy",
+    "Sz",
+    "I",
+    "Observable",
+    "X",
+    "Y",
+    "Z",
+    *_SUBMODULES,
+    *_FERMION_EXPORTS,
+)
 
 
 def __getattr__(name: str) -> Any:

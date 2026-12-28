@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import operator
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -10,7 +11,7 @@ import torch
 
 from ._register import Register, RegisterIndex, register_layout
 from .compiler.construction.circuit import gate_instruction
-from .core.ir.mixed import MixedCircuitIR, RegisterSpec, check_layout
+from .core.ir.mixed import MixedCircuitIR, MixedGate, RegisterSpec, check_layout
 from .core.ir.state_space import ProductStateSpace
 from .core.operators.schema import OPERATOR_ALIASES, OPERATOR_SCHEMAS
 from .core.runtime_config import RuntimeConfig
@@ -237,6 +238,12 @@ class _RegisterCircuit(_BuiltinGateMethods):
             axes = (qubits,) if isinstance(qubits, int) else tuple(qubits)
             self._qudit.unitary(matrix, axes)
             return self
+        if self._qudit is not None and name in ("phase", "rz", "cphase", "swap"):
+            axes = (qubits,) if isinstance(qubits, int) else tuple(qubits)
+            if params and set(params) & kwargs.keys():
+                raise ValidationError("Repeated gate parameter")
+            self._qudit._append(MixedGate(name, axes, {**(params or {}), **kwargs}))
+            return self
         instruction = gate_instruction(
             name,
             qubits,
@@ -251,6 +258,49 @@ class _RegisterCircuit(_BuiltinGateMethods):
         self._instructions.append(instruction)
         self._invalidate_execution_cache(instructions_changed=True)
         return self
+
+    def givens(
+        self: _Builder,
+        target: int | RegisterIndex,
+        *,
+        levels: tuple[int, int],
+        theta: float | torch.Tensor,
+    ) -> _Builder:
+        """Apply a real plane rotation with first column (cos theta, sin theta)."""
+        from .core.ir.mixed import scalar
+
+        scalar(theta)
+        if self._qudit is not None:
+            self._qudit._append(
+                MixedGate(
+                    "givens", (self.index(target),), {"theta": theta, "levels": levels}
+                )
+            )
+            return self
+        return self.rxy(target, levels=levels, theta=2 * theta, phi=math.pi / 2)
+
+    def controlled_unitary(
+        self: _Builder,
+        control: int | RegisterIndex,
+        target: int | RegisterIndex,
+        *,
+        matrix: torch.Tensor,
+        control_level: int = 1,
+    ) -> _Builder:
+        """Apply a target unitary only when the control occupies control_level."""
+        axes = (self.index(control), self.index(target))
+        gate = MixedGate(
+            "controlled_unitary", axes, {"control_level": control_level}, matrix
+        )
+        if self._qudit is not None:
+            self._qudit._append(gate)
+            return self
+        gate.validate(self.dimensions)
+        eye = torch.eye(2, dtype=matrix.dtype, device=matrix.device)
+        if not torch.allclose(matrix.mH @ matrix, eye):
+            raise ValidationError("Expected a unitary matrix")
+        blocks = (eye, matrix) if control_level else (matrix, eye)
+        return self.unitary(*axes, matrix=torch.block_diag(*blocks))
 
     def shift(self: _Builder, qudit: int | RegisterIndex) -> _Builder:
         """Increment a subsystem level modulo its dimension."""

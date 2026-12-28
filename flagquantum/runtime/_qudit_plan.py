@@ -8,8 +8,10 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.ir.circuit import _decode_value, _encode_value
 from flagquantum.core.ir.mixed import MixedCircuitIR, read_mixed
 from flagquantum.core.measurement import OutputRequest
+from flagquantum.core.operators.local import Factor, LocalObservable, Term, as_local
 from flagquantum.errors import CapabilityError, ValidationError
 from flagquantum.simulation.qudit import QuditCircuit
 
@@ -91,9 +93,7 @@ def _snapshot(
         "environment_requirements": environment,
         "decision": decision,
         "extensions": [],
-        "outputs": [
-            {"kind": r.kind, "qubits": list(r.qubits), "name": r.name} for r in requests
-        ],
+        "outputs": [_output_dict(r) for r in requests],
         "fingerprints": {
             "program": canonical_hash(source),
             "options": canonical_hash(resolved.to_dict()),
@@ -105,11 +105,68 @@ def _snapshot(
     return payload
 
 
+def _output_dict(request: OutputRequest) -> dict[str, Any]:
+    row = {"kind": request.kind, "name": request.name, "qubits": list(request.qubits)}
+    if request.log_base is not None:
+        row["log_base"] = request.log_base
+    obs = request.observable
+    if isinstance(obs, torch.Tensor):
+        row["observable"] = {"dense": _encode_value(obs)}
+    elif obs is not None:
+        row["observable"] = {
+            "terms": [
+                {
+                    "weight": _encode_value(t.weight),
+                    "factors": [
+                        {
+                            "target": f.target,
+                            "kind": f.kind,
+                            "args": _encode_value(f.args),
+                        }
+                        for f in t.factors
+                    ],
+                }
+                for t in as_local(obs).terms
+            ]
+        }
+    return row
+
+
 def _outputs(payload: Mapping[str, Any]) -> tuple[OutputRequest, ...]:
-    return tuple(
-        OutputRequest(row["kind"], tuple(row["qubits"]), name=row["name"])
-        for row in payload["outputs"]
-    )
+    requests = []
+    for row in payload["outputs"]:
+        data = row.get("observable")
+        obs = None
+        if data is not None:
+            if "dense" in data:
+                obs = _decode_value(data["dense"])
+            else:
+                obs = LocalObservable(
+                    tuple(
+                        Term(
+                            _decode_value(t["weight"]),
+                            tuple(
+                                Factor(
+                                    f["target"],
+                                    f["kind"],
+                                    tuple(_decode_value(f["args"])),
+                                )
+                                for f in t["factors"]
+                            ),
+                        )
+                        for t in data["terms"]
+                    )
+                )
+        requests.append(
+            OutputRequest(
+                row["kind"],
+                tuple(row["qubits"]),
+                observable=obs,
+                name=row["name"],
+                log_base=row.get("log_base"),
+            )
+        )
+    return tuple(requests)
 
 
 def validate_qudit_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
@@ -122,7 +179,7 @@ def validate_qudit_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
             raise ValidationError(
                 "Mixed plan differs from the captured circuit, outputs, options or environment"
             )
-        if any(g.name == "unitary" for g in ir.instructions):
+        if any(g.name in ("unitary", "controlled_unitary") for g in ir.instructions):
             QuditCircuit.from_ir(ir)
         return expected
     except (

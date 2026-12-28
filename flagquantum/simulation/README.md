@@ -1109,7 +1109,7 @@ photon = fq.Register(1, dim=4, name="photon")
 circuit = fq.Circuit(spin, atom, photon)
 circuit.h(spin[0]).fourier(atom[0]).sum_gate(atom[0], atom[1])
 circuit.shift(photon[0])
-result = fq.run(circuit, outputs=fq.probabilities(circuit.index(atom[0])))
+result = fq.run(circuit, outputs=fq.probabilities(atom[0]))
 print(result.probabilities)  # [[1/3, 1/3, 1/3]]
 print(result.statevector().shape)  # (1, 72)
 ```
@@ -1118,7 +1118,7 @@ Run `python -m examples.simulation.mixed_registers` for seeded terminal
 measurements and `python -m examples.simulation.qudit_training` for SGD.
 References resolve by register identity, with zero-based indices. A register
 can have different offsets in different circuits. Names must be unique when
-specified. Use `circuit.index(atom[0])` for outputs taking global indices.
+specified. Use `circuit.index(atom[0])` when a global index is needed.
 Register names, sizes and order survive circuit serialization. The restored
 builder owns fresh register objects. Use its `registers` property to address them.
 
@@ -1140,6 +1140,62 @@ Rebuild computed non-leaf gate tensors each training step for a fresh graph.
 Exact outputs retain gradients. Samples contain integer levels in a
 (batch, shots, subsystems) tensor. Dynamic control, noise, external initial
 states and distributed execution are unavailable for mixed circuits.
+
+### Spin observables and reduced states
+
+Run `python -m examples.simulation.spin_training` to optimize the two-site
+spin-one Heisenberg Hamiltonian. Its singlet has energy -2 and single-site
+entropy one trit. The example also saves the final values in a numerical plan.
+
+```python
+import flagquantum as fq
+import torch
+
+atoms = fq.Register(2, dim=3, name="atoms")
+a, b = atoms
+theta = torch.tensor(0.3, dtype=torch.float64, requires_grad=True)
+c = fq.Circuit(atoms).givens(a, levels=(0, 2), theta=theta).sum_gate(a, b)
+h = sum(op(a) * op(b) for op in (fq.Sx, fq.Sy, fq.Sz))
+result = fq.run(c, outputs=[
+    fq.expectation(h, name="energy"), fq.density_matrix(a),
+    fq.vn_entropy(a, log_base=3), fq.probabilities(atoms)
+])
+result.value.sum().backward()
+print(result.measurement("energy").value, theta.grad)
+```
+
+A spin has s = (d-1)/2 and computational levels label m = s, s-1, ..., -s
+in units of hbar. For dimension two, spin components equal half the Pauli
+matrices. X, Y and Z require dimension two. On all-qubit circuits use the
+existing result.expectations property and constant spin weights. On mixed
+circuits, result.value has shape (1,) for a single energy and (1, n) for n
+energies. Local products use `*` or `@` on disjoint sites. Real coefficients
+may be live CPU scalar tensors. Rebuild derived expressions at each optimizer
+step. Each product is contracted locally without building a global operator.
+
+Mixed circuits also accept `fq.Observable.number(a)`, `projector(a, level)`,
+`hermitian(a, matrix)`, `gell_mann(a, index)` and `weyl(a, p, q, part="real")`
+on the same class. Number starts at zero. Gell-Mann labels run from 1 through
+d²-1 in successive blocks for j = 1 through d-1. Each block alternates symmetric
+and antisymmetric pairs (i, j) for i below j, then a traceless diagonal.
+All have squared Hilbert-Schmidt norm two. For W = shift^p clock^q, the real
+and imaginary quadratures are (W + W†)/2 and (W - W†)/(2i). A dense full-space
+Hermitian CPU tensor can also be passed directly to `fq.expectation`.
+
+Selections accept one register, one element or an ordered sequence of elements
+and global indices. Use global indices for raw IR. Density matrices trace out
+all unselected axes. Entropy uses the smaller Gram matrix for pure states,
+in nats unless log_base is supplied. Counts and samples share computational
+draws. Counts use flat integer keys in requested order, so (2, 1) on dimensions
+(3, 2) has key 5. Set shots in ExecutionOptions and supply a seed for plans.
+
+On mixed circuits `phase(a, theta, level=k)` multiplies level k by exp(i theta)
+and defaults to the last level. `rz(a, theta, levels=(i,j))` gives the selected
+levels phases -theta/2 and theta/2, defaulting to (0,1). Givens rotates that
+plane with first column (cos theta, sin theta). `cphase(a,b,theta)` multiplies
+|ij> by exp(i theta i j). With levels=(u,v) only |uv> gets exp(i theta).
+SWAP requires equal dimensions. `controlled_unitary(a,b,matrix=U,control_level=k)`
+applies U to b only for level k of a, defaulting to 1.
 
 ### Save, inspect and replay a mixed circuit
 

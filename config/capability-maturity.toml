@@ -983,7 +983,7 @@ integration_tests = "tests/test_noise.py"
 [capabilities.experimental_qudit_statevector]
 development_artifact = "flagquantum/simulation/README.md"
 title = "Experimental mixed-dimensional qudit statevectors"
-summary = "Compose local gates on finite product spaces and train two-level rotations with PyTorch."
+summary = "Train spin Hamiltonians, measure reduced states and replay mixed-dimensional circuits on CPU."
 category = "simulation_and_training"
 user_goals = ["Train a qutrit circuit", "Sample mixed-dimensional states"]
 public_apis = ["flagquantum.Circuit", "flagquantum.Register", "flagquantum.plan", "flagquantum.run", "flagquantum.experimental.simulation.QuditCircuit"]
