@@ -901,18 +901,33 @@ scoring adjustment. The placement cache distinguishes prefix eligibility
 without storing rotation angles.
 
 On two hosts with four ranks each, the default complex64 planner tries
-one additional route when the selected exchanges still send at least a
+an additional route when the selected exchanges still send at least a
 shard per rank across hosts. It reserves a rank slot for a qubit whose
 next blocking gate can wait until another qubit finishes. In the meantime
 the other slots may change within each host. If the incumbent needs
-at least three cross-host boundaries, the search can also use a temporary
-replacement. When all remaining gates depend on bringing the host qubit
+at least three cross-host boundaries, the planner tries up to eight
+candidate qubits, in order of projected remaining work, stopping at the
+first reduction in cross-host bytes. This longer search also applies
+to two hosts with two ranks each and allows a temporary replacement.
+When all remaining gates depend on bringing the host qubit
 back and no finished qubit is available, the planner tries the local
 qubit that blocks the fewest remaining gates. It keeps the new route
 only when the placed schedule sends fewer bytes across hosts. This can
-increase local traffic. The search uses the existing swap budget and
-stops after eight boundaries. The same checkpoint and rank-cost exclusions
-apply.
+increase local traffic.
+
+When the current plan still needs at least four cross-host boundaries,
+the planner can extend a search from eight to twelve boundaries, with
+at most ten swaps per rank bit and no more swaps than the original
+fixed-order plan. Shorter routes retain priority. The search skips
+candidates when even a free initial projection and unrestricted
+within-host exchanges cannot reduce the crossing count. The same
+checkpoint and rank-cost exclusions apply.
+
+To exercise this search with four GPUs per host, run
+`benchmarks/statevector_strong_scaling.py` under two-node torchrun
+with `--family random --seed 29 --n-wires 28 --depth 26 --dtype complex64`.
+Inspect the inter-node logical bytes per rank. The seed selects the
+circuit and defaults to 618 for all non-fixed families.
 
 Zero state exchange bytes in the result describe avoided communication.
 The strong-scaling benchmark still reports missing inter-node communication

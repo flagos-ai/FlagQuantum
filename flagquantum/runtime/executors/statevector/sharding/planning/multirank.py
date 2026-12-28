@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from bisect import insort
 from collections import OrderedDict
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from functools import cached_property
 from heapq import nsmallest
@@ -153,10 +154,14 @@ def _advance(
     return state
 
 
-def _host_route(
-    graph: _Dependencies, budget: int, *, allow_replacement: bool = False
-) -> list[_State] | None:
+def _host_routes(
+    graph: _Dependencies,
+    budget: int,
+    *,
+    crossings: int,
+) -> Iterator[list[_State]]:
     """Reserve one rank slot for a long interval between host transfers."""
+    allow_replacement = crossings >= 3
     n = graph.ir.n_wires
     full = (1 << len(graph.ir.instructions)) - 1
     roots = [graph.blocked(w, full) for w in range(n)]
@@ -204,11 +209,64 @@ def _host_route(
                 mask,
             )
         )
-    if not seeds:
-        return None
-    _, _, _, anchor, ranks, mask = min(seeds)
-    state = _State(ranks, mask)
-    for step in range(8):
+    # A short first suffix can force an early second host swap. On long
+    # routes try a bounded set of alternate anchors from the same prefix scan.
+    choices = nsmallest(8 if allow_replacement else 1, seeds)
+    if allow_replacement and not _can_reduce_crossings(
+        graph, {seed[-1] for seed in choices}, crossings
+    ):
+        return
+    deferred: list[list[_State]] = []
+    for _, _, _, anchor, ranks, mask in choices:
+        path = _extend_host_route(
+            graph, budget, _State(ranks, mask), anchor, allow_replacement
+        )
+        if path:
+            # Preserve the original preference among shorter routes.
+            if (
+                len(path) <= 8 * graph.bits + 1
+                and len({s.remaining for s in path}) <= 9
+            ):
+                yield path
+            elif crossings >= 4:
+                deferred.append(path)
+    yield from deferred
+
+
+def _can_reduce_crossings(
+    graph: _Dependencies, frontier: set[int], crossings: int
+) -> bool:
+    # Relax all local-rank constraints. After projection and each host
+    # exchange we may choose any qubit and execute its entire free prefix.
+    # A larger remaining suffix cannot finish sooner than its subset.
+    # One free projection and fewer than "crossings" transfers must
+    # suffice. No candidate has more than twelve boundaries.
+    for _ in range(min(crossings, 12)):
+        tails = {
+            graph.blocked(w, mask) for mask in frontier for w in range(graph.ir.n_wires)
+        }
+        if 0 in tails:
+            return True
+        frontier = set()
+        for tail in sorted(tails, key=int.bit_count):
+            if not any(head & tail == head for head in frontier):
+                frontier.add(tail)
+                # Give up pruning on a wide frontier. Exact placement
+                # still checks the payload before adopting any route.
+                if len(frontier) > 16:
+                    return True
+    return False
+
+
+def _extend_host_route(
+    graph: _Dependencies,
+    budget: int,
+    state: _State,
+    anchor: int,
+    allow_replacement: bool,
+) -> list[_State] | None:
+    n = graph.ir.n_wires
+    for step in range(12):
         todo = state.remaining
         heads = [graph.blocked(w, todo) for w in range(n)]
         available = [w for w in range(n) if w not in state.ranks]
@@ -863,19 +921,31 @@ def multi_layout(
             best_key = placed_key
             best_placement = placement
 
-    if prefer_local and bits == 3 and best_key[0] >= model.shard_bytes:
-        host_path = _host_route(
+    long_route = best_key[2] >= 3
+    if prefer_local and (bits == 3 or long_route) and best_key[0] >= model.shard_bytes:
+        for host_path in _host_routes(
             graph,
-            min(len(original.swaps), 8 * bits),
-            allow_replacement=best_key[2] >= 3,
-        )
-        if host_path:
-            host_candidate = _materialize(ir, host_path, bits, model)
+            min(len(original.swaps), (10 if best_key[2] >= 4 else 8) * bits),
+            crossings=best_key[2],
+        ):
+            geometry = _geometry(ir, host_path, bits, model)
+            # Even with a free projected first boundary, every later swap
+            # on the host slot sends half a shard. Reject ties before
+            # remapping gates or pricing local tiles for each permutation.
+            swaps = geometry[1].swaps
+            changes = [0] * bits
+            for swap in swaps:
+                if swap.before_instruction != swaps[0].before_instruction:
+                    changes[swap.sharded_physical_qubit - local] += 1
+            if min(changes) * (model.shard_bytes // 2) >= best_key[0]:
+                continue
+            host_candidate = _emit(ir, host_path, geometry)
             host_key, host_placement = place(host_candidate, model, links)
             if host_key[0] < best_key[0]:
                 best_route = host_path
                 best_candidate = host_candidate
                 best_placement = host_placement
+                break
 
     selected = baseline_route if best_route is None else best_route
     remember(
