@@ -13,6 +13,7 @@ from flagquantum.core.operators.local import Factor, as_local
 from flagquantum.errors import CapabilityError
 
 from ..mps.qudit import build_chain, sample_chain
+from ..mps.qudit_adaptive import Truncation
 from ..qudit import QuditCircuit
 from ..qudit_density import _local_noise
 from ..qudit_measurement import _matrix
@@ -24,7 +25,11 @@ class ProductNetwork:
     """Positive labels denote ket edges, negative labels bra edges, zero the batch."""
 
     def __init__(
-        self, ir: MixedCircuitIR, method: str, circuit: QuditCircuit | None
+        self,
+        ir: MixedCircuitIR,
+        method: str,
+        circuit: QuditCircuit | None,
+        adaptive: Truncation | None = None,
     ) -> None:
         self.ir = ir
         self.b = ir.batch_size
@@ -36,12 +41,13 @@ class ProductNetwork:
         self.double: list[Node] = []
         self.ends = list(range(1, len(self.dims) + 1))
         self.next_label = len(self.dims) + 1
+        self.contraction_limit: int | None = None
         self.peak = 0
         self.bond = 0
         self.swaps = 0
         self.chain = None
         if method == "mps":
-            chain = build_chain(ir, circuit)
+            chain = build_chain(ir, circuit, adaptive)
             self.peak = chain.peak_elements
             self.chain = chain
             self.bond = chain.max_bond
@@ -142,6 +148,18 @@ class ProductNetwork:
             raise CapabilityError(
                 "Too many open tensor axes. Request a smaller subsystem"
             )
+        # Adaptive ranks can change the greedy path relative to the dry plan.
+        if self.contraction_limit is not None:
+            _, preview = _contract_nodes_greedy(
+                nodes, outputs, dry_run=True, objective="treewidth"
+            )
+            size = sum(n.tensor.numel() for n in nodes) + sum(
+                step.intermediate_size for step in preview
+            )
+            if size > self.contraction_limit:
+                raise CapabilityError(
+                    "Adaptive contraction exceeds the planned workspace"
+                )
         value, steps = _contract_nodes_greedy(
             nodes, outputs, dry_run=self.dry, objective="treewidth"
         )

@@ -346,6 +346,14 @@ class ExecutionPlan:
             if isinstance(metadata, Mapping) and "select_lowering" in metadata:
                 summary["select_lowering"] = metadata["select_lowering"]
             if payload["version"] == "2.0":
+                for key in (
+                    "selection",
+                    "exact_estimates",
+                    "bond_limit",
+                    "max_trace_distance",
+                ):
+                    if key in decision:
+                        summary[key] = decision[key]
                 if decision["method"] == "mps":
                     summary.update(
                         max_bond=decision["max_bond"],

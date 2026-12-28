@@ -16,6 +16,7 @@ from flagquantum.errors import CapabilityError, ValidationError
 from flagquantum.simulation.qudit import QuditCircuit
 
 from ._qudit import method_for, preflight, run_qudit
+from ._qudit_selection import select
 from .execution_plan import ExecutionPlan
 from .execution_plan_contract import (
     EXECUTION_PLAN_SCHEMA,
@@ -27,6 +28,7 @@ from .execution_plan_contract import (
     canonical_json,
 )
 from .options import ExecutionOptions
+from .qudit_options import read_options
 from .results import ExecutionResult
 
 
@@ -34,7 +36,14 @@ def _snapshot(
     ir: MixedCircuitIR,
     opts: ExecutionOptions,
     outputs: OutputRequest | Sequence[OutputRequest] | None,
+    *,
+    legacy_exact: bool = False,
 ) -> dict[str, Any]:
+    requested = opts
+    details: dict[str, Any] = {}
+    if not legacy_exact:
+        opts, details = select(ir, opts, outputs, None)
+    adaptive = details.get("selection") == "adaptive_mps"
     requests, shots, resources = preflight(ir, opts, outputs, None)
     if opts.require_gradients:
         raise CapabilityError(
@@ -58,7 +67,7 @@ def _snapshot(
         precision=ir.dtype,
         target=target,
         require_gradients=False,
-        allow_approximate=False,
+        allow_approximate=adaptive,
         allow_backend_fallback=False,
     )
     decision = {
@@ -72,7 +81,8 @@ def _snapshot(
         "world_size": 1,
         "recommended_mode": method,
         "require_gradients": False,
-        "allow_approximate": False,
+        "allow_approximate": adaptive,
+        **details,
         "allow_backend_fallback": False,
         "depth": max(depth),
         "memory_limit_bytes": opts.memory_limit_bytes,
@@ -90,7 +100,7 @@ def _snapshot(
         "schema": EXECUTION_PLAN_SCHEMA,
         "version": "2.0",
         "program": source,
-        "requested_options": opts.to_dict(),
+        "requested_options": requested.to_dict(),
         "resolved_options": resolved.to_dict(),
         "environment_requirements": environment,
         "decision": decision,
@@ -175,8 +185,12 @@ def validate_qudit_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Recheck all derived fields, even when the outer identity was recomputed."""
     try:
         ir = read_mixed(payload["program"])
-        opts = ExecutionOptions.from_dict(payload["requested_options"])
-        expected = _snapshot(ir, opts, _outputs(payload))
+        opts = read_options(payload["requested_options"])
+        # Earlier v2 plans resolved auto to dense and always kept full bonds.
+        legacy = (
+            type(opts) is ExecutionOptions and "selection" not in payload["decision"]
+        )
+        expected = _snapshot(ir, opts, _outputs(payload), legacy_exact=legacy)
         if canonical_json(expected) != canonical_json(dict(payload)):
             raise ValidationError(
                 "Mixed plan differs from the captured circuit, outputs, options or environment"
@@ -236,8 +250,13 @@ def execute_qudit_plan(
     circuit = QuditCircuit.from_ir(ir)
     result = run_qudit(
         circuit,
-        options=ExecutionOptions.from_dict(payload["resolved_options"]),
+        options=read_options(payload["resolved_options"]),
         outputs=_outputs(payload),
         shots=None,
     )
-    return replace(result, plan=plan)
+    extras = {
+        k: payload["decision"][k]
+        for k in ("selection", "exact_estimates")
+        if k in payload["decision"]
+    }
+    return replace(result, plan=plan, runtime={**result.runtime, **extras})

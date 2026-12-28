@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any
 
 import torch
 
+from flagquantum.core.contracts import AccuracyContract
 from flagquantum.core.ir.mixed import CHANNELS, MixedCircuitIR
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.errors import CapabilityError, ValidationError
@@ -21,6 +23,7 @@ from flagquantum.simulation.qudit_measurement import (
     validate_observable,
 )
 
+from ._qudit_selection import select
 from .options import ExecutionOptions
 from .results import ExecutionResult, MeasurementResult
 
@@ -187,12 +190,27 @@ def run_qudit(
         circuit = circuit.copy()
         circuit.initial_state = initial_state
     ir = circuit.to_ir()
+    opts, details = select(ir, opts, outputs, shots)
     requests, shots, resources = preflight(ir, opts, outputs, shots)
+    resources.update(details)
     if opts.method in ("mps", "tensor_network"):
         from ._qudit_network import network_outputs
 
-        vector, values = network_outputs(circuit, ir, opts, requests, shots)
-        return _assemble(ir, opts, requests, shots, resources, vector, values)
+        vector, values, info = network_outputs(
+            circuit, ir, opts, requests, shots, resources["workspace_bytes"]
+        )
+        assembled = _assemble(ir, opts, requests, shots, resources, vector, values)
+        if not info:
+            return assembled
+        accuracy = AccuracyContract(
+            metric="trace_distance_upper_bound",
+            value=max(info["trace_distance_bounds"]),
+            tolerance=details["max_trace_distance"],
+            passed=True if details["max_trace_distance"] is not None else None,
+        )
+        return replace(
+            assembled, runtime={**assembled.runtime, **info}, accuracy=accuracy
+        )
     density = method_for(ir, opts) == "density_matrix"
     axes = tuple(range(len(circuit.dimensions)))
     if density:
@@ -265,7 +283,7 @@ def _assemble(
     opts: ExecutionOptions,
     requests: tuple[OutputRequest, ...],
     shots: int | None,
-    resources: dict[str, int],
+    resources: dict[str, Any],
     vector: torch.Tensor | None,
     values: list[Any],
     live: bool = False,

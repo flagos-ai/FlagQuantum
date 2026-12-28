@@ -12,6 +12,7 @@ from flagquantum.errors import CapabilityError
 
 from ..qudit import QuditCircuit
 from .factorization import _split_pair_matrix_exact_autograd
+from .qudit_adaptive import Truncation, canonicalize
 
 
 @dataclass
@@ -21,6 +22,7 @@ class ProductChain:
     peak_elements: int = 0
     max_bond: int = 1
     swaps: int = 0
+    adaptive: Truncation | None = None
 
     def _split(self, start: int, block: torch.Tensor, sizes: tuple[int, ...]) -> None:
         """Split left to right without differentiating a rank decision."""
@@ -29,6 +31,12 @@ class ProductChain:
         for j, d in enumerate(sizes[:-1]):
             rest = math.prod(sizes[j + 1 :])
             rows, cols = left * d, right * rest
+            if self.adaptive is not None:
+                a, block = self.adaptive.split(block.reshape(b, rows, cols))
+                left = a.size(2)
+                self.max_bond = max(self.max_bond, left)
+                self.sites[start + j] = a.reshape(b, -1, d, left)
+                continue
             rank = min(rows, cols)
             self.max_bond = max(self.max_bond, rank)
             site, block, _ = _split_pair_matrix_exact_autograd(
@@ -44,6 +52,8 @@ class ProductChain:
         self.sites[start + len(sizes) - 1] = block.reshape(b, left, sizes[-1], right)
 
     def _join(self, start: int, length: int) -> torch.Tensor:
+        if length > 1 and self.adaptive is not None and not self.sites[start].is_meta:
+            canonicalize(self.sites, start, start + length)
         block = self.sites[start]
         for other in self.sites[start + 1 : start + length]:
             b, left, phys, _ = block.shape
@@ -74,7 +84,9 @@ class ProductChain:
         return start
 
 
-def build_chain(ir: MixedCircuitIR, circuit: QuditCircuit | None) -> ProductChain:
+def build_chain(
+    ir: MixedCircuitIR, circuit: QuditCircuit | None, adaptive: Truncation | None = None
+) -> ProductChain:
     """Use meta tensors for admission and the same layout for execution."""
     if ir.requires_density:
         raise CapabilityError(
@@ -88,7 +100,7 @@ def build_chain(ir: MixedCircuitIR, circuit: QuditCircuit | None) -> ProductChai
         site = torch.zeros((b, 1, d, 1), device=device, dtype=dtype)
         site[:, :, 0, :] = 1
         sites.append(site)
-    chain = ProductChain(sites, list(range(len(sites))))
+    chain = ProductChain(sites, list(range(len(sites))), adaptive=adaptive)
     if ir.initial_state is not None:
         x = ir.initial_state.to(device=device, dtype=dtype).expand(b, -1)
         chain._split(0, x.reshape(b, 1, -1, 1), ir.dimensions)

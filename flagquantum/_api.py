@@ -305,6 +305,14 @@ def run(
             initial_state=initial_state,
         )
 
+    if options is not None:
+        from .runtime.qudit_options import QuditOptions
+
+        if isinstance(options, QuditOptions):
+            from .errors import CapabilityError
+
+            raise CapabilityError("QuditOptions requires a mixed-dimensional circuit")
+
     if inputs is not None:
         from .circuit import Circuit
         from .errors import CapabilityError
@@ -1010,6 +1018,15 @@ def plan(
 
             program = attach_noise(program, noise_model)
         return plan_qudit(program, options, outputs)
+
+    if options is not None:
+        from .runtime.qudit_options import QuditOptions
+
+        if isinstance(options, QuditOptions):
+            from .errors import CapabilityError
+
+            raise CapabilityError("QuditOptions requires a mixed-dimensional circuit")
+
     if isinstance(program, IsingBraidProgram):
         if noise_model is not None:
             from .errors import CapabilityError

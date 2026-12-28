@@ -1385,3 +1385,43 @@ stochastic evolution. Requested samples still use a random generator.
   autograd history and library workspaces. The estimate for network methods
   uses network storage and contraction shapes instead of ir.state_bytes.
   The local einsum kernel supports up to 52 distinct labels per contraction.
+
+### Automatic selection and bounded MPS truncation
+
+For mixed circuits, pass `fq.ExecutionOptions(method="auto")` to compare
+estimated tensor bytes for eligible exact methods. Ties favor dense execution,
+then MPS, then general networks. Omitting the method preserves the dense
+default. The decision estimates storage, not wall time. Inspect
+`plan.summary()["exact_estimates"]` for the candidates that fit.
+
+```python
+from flagquantum.experimental.simulation import QuditOptions
+
+options = QuditOptions(
+    method="auto", memory_limit_bytes=16 << 20,
+    allow_approximate=True, max_bond=32, max_trace_distance=1e-4,
+)
+result = c.run(options=options, outputs=outputs)
+print(result.runtime["selection"], result.accuracy)
+```
+
+Auto tries adaptive MPS only when no eligible exact method fits.
+Set method="mps" and allow_approximate=True to request it directly.
+Only pure, unitary evolution without live gradients is supported on that path.
+The plan records a shape-based bond ceiling. Runtime reports the peak bond
+actually used. Memory admission can lower the cap. With neither control set,
+adaptive MPS uses a trace-distance tolerance of 1e-6. A cap alone reports
+the bound without enforcing a tolerance.
+
+Each split uses canonical environments and a common batch rank. It targets
+half the remaining tolerance, subject to the cap. Retained states are
+renormalized. For discarded probability p, the trace distance to the
+normalized projection is sqrt(p). Unitary invariance and the triangle
+inequality give the per-input bound min(1, sum(sqrt(p))) across initial
+decomposition, routing and gates. Execution fails if any bound exceeds
+the tolerance. Feasibility depends on amplitudes and is checked at runtime.
+The bound excludes floating-point and sampling errors. It bounds state
+distance, not absolute error for arbitrary observables. Inspect
+`result.runtime["trace_distance_bounds"]` for each input and
+`result.accuracy.value` for the worst case. Run
+`python -m examples.simulation.qudit_adaptive` for a two-qutrit example.

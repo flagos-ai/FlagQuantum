@@ -11,11 +11,34 @@ from flagquantum.core.ir.mixed import MixedCircuitIR
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.errors import CapabilityError, ValidationError
 from flagquantum.simulation.entropy import entropy_from_density_matrix
+from flagquantum.simulation.mps.qudit_adaptive import Truncation
 from flagquantum.simulation.qudit import QuditCircuit
 from flagquantum.simulation.qudit_measurement import histogram, validate_observable
 from flagquantum.simulation.tensor_network.qudit import ProductNetwork
 
 from .options import ExecutionOptions
+from .qudit_options import QuditOptions
+
+
+def _adaptive(
+    ir: MixedCircuitIR, opts: ExecutionOptions, dry: bool
+) -> Truncation | None:
+    if (
+        not isinstance(opts, QuditOptions)
+        or opts.method != "mps"
+        or not opts.allow_approximate
+    ):
+        return None
+    if not dry and torch.is_grad_enabled():
+        params = (p for g in ir.instructions for p in (g.matrix, *g.params.values()))
+        if getattr(ir.initial_state, "requires_grad", False) or any(
+            getattr(p, "requires_grad", False) for p in params
+        ):
+            raise CapabilityError("Adaptive MPS does not support live gradients")
+    zeros = torch.zeros(
+        ir.batch_size, dtype=torch.float64, device="meta" if dry else ir.device
+    )
+    return Truncation(opts.max_bond, opts.max_trace_distance, zeros, zeros.clone())
 
 
 def _full(
@@ -103,7 +126,7 @@ def estimate(
 
     check(output)
     try:
-        network = ProductNetwork(ir, str(opts.method), None)
+        network = ProductNetwork(ir, str(opts.method), None, _adaptive(ir, opts, True))
         if _full(ir, opts, requests):
             network.state()
         for r in requests:
@@ -115,6 +138,8 @@ def estimate(
         raise CapabilityError(f"Cannot plan mixed tensor contraction: {exc}") from exc
     state = network.resident * element
     scratch = 4 * network.peak * element + 8 * b * (shots or 0) * len(axes)
+    if network.chain and network.chain.adaptive:
+        scratch += 8 * network.peak * element
     total = state + scratch + output
     check(total)
     return {
@@ -133,8 +158,12 @@ def network_outputs(
     opts: ExecutionOptions,
     requests: tuple[OutputRequest, ...],
     shots: int | None,
-) -> tuple[torch.Tensor | None, list[Any]]:
-    network = ProductNetwork(ir, str(opts.method), circuit)
+    workspace: int,
+) -> tuple[torch.Tensor | None, list[Any], dict[str, Any]]:
+    adaptive = _adaptive(ir, opts, False)
+    network = ProductNetwork(ir, str(opts.method), circuit, adaptive)
+    if adaptive and opts.memory_limit_bytes is not None:
+        network.contraction_limit = workspace // (4 * network.dtype.itemsize)
     axes = tuple(range(len(ir.dimensions)))
     state = network.state() if _full(ir, opts, requests) else None
     draws = (
@@ -154,4 +183,13 @@ def network_outputs(
             )
         else:
             values.append(_measure(network, r, selected))
-    return state, values
+    info = {}
+    if adaptive:
+        info = {
+            "max_bond": network.bond,
+            "truncated": bool(adaptive.cuts),
+            "truncation_count": adaptive.cuts,
+            "trace_distance_bounds": adaptive.bounds.tolist(),
+            "discarded_weight_sums": adaptive.discarded.tolist(),
+        }
+    return state, values, info

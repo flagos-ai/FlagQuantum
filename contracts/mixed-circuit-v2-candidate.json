@@ -28,6 +28,7 @@
   "plan": {
     "version": "2.0",
     "method": [
+      "auto",
       "statevector",
       "density_matrix",
       "mps",
@@ -52,8 +53,9 @@
     "phase_flip": "qubit only"
   },
   "networks": {
-    "selection": "Explicit method only. No truncation or dense fallback. An explicit state target or no requests asks for the full state. Otherwise contract requested outputs only.",
-    "mps": "Pure states with ordered heterogeneous physical axes and exact bond splits.",
+    "selection": "Omitted method preserves dense execution. Auto minimizes estimated bytes among eligible exact methods before considering opt-in adaptive MPS. An explicit state target or no requests asks for the full state. Otherwise contract requested outputs only.",
+    "mps": "Pure states with ordered heterogeneous physical axes and exact bond splits by default.",
+    "adaptive": "Experimental QuditOptions with allow_approximate and method mps or auto. Optional max_bond and max_trace_distance. Pure inputs, no live gradients. Bound is the maximum over batch members of the clipped sum of square roots of discarded probabilities.",
     "tensor_network": "Greedy integer-labelled contractions, including local channels.",
     "memory": "Shape-only preflight, resident tensors plus contraction scratch and requested outputs."
   }
