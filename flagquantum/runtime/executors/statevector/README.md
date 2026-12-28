@@ -792,9 +792,9 @@ torchrun --standalone --nproc-per-node=2 benchmarks/statevector_strong_scaling.p
 
 ### Direct initialization after a layout change
 
-On two hosts with four GPUs each, the default complex64 forward path
+On two hosts with two or four GPUs each, the default complex64 forward path
 can skip the state transfer at the first layout change. The change
-may exchange one, two or three rank qubits with distinct local qubits.
+may exchange any subset of rank qubits with distinct local qubits.
 Up to 256 gates may precede it. They must act entirely on local qubits
 starting from zero, using CX, CZ or literal RX, RY, RZ, CRX, CRY or CRZ
 rotations with absolute angles at most eight radians.
@@ -805,11 +805,12 @@ A rank requiring one on any such qubit clears its shard. Other ranks
 select the slices matching their exchanged bits, move them to the zero
 positions of the incoming local axes and clear the remaining entries.
 The operation uses disjoint slices of the existing shard. Swapping all
-three leading axes uses a single contiguous sector.
+rank qubits with the leading local axes uses one contiguous sector.
 
-When the only change exchanges all three leading local qubits, a prefix
-covering just the first 3 to 12 qubits with RX, RY, RZ and CX can use a
-smaller initialization. Each process retains at most 4096 complex
+When this contiguous change is the only one, a prefix using RX, RY, RZ
+and CX on the first local qubits can use a smaller initialization. It
+must cover at least as many qubits as there are rank bits and at most 12.
+Each process retains at most 4096 complex
 amplitudes and writes only its own sector into the zeroed shard.
 
 Subsequent layout changes use the ordinary exchange path with its
