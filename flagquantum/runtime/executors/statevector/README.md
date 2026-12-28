@@ -955,7 +955,7 @@ joint slot placement. It rejects a higher estimated local replay cost.
 All workers must use the same setting. This optional permutation changes
 the output mapping without changing the peer sequence or payload.
 
-For packed joint transposes of at least 2^25 amplitudes, two NCCL waves
+For packed joint transposes of at least 2^24 amplitudes, two NCCL waves
 complete one half of the shard at a time. When the high local bit moves,
 odd XOR patterns arrive first. Otherwise both waves contact every peer
 with half-sized messages. The latter can increase message count while
@@ -975,6 +975,15 @@ exchanges default to one wave. Keeping each peer transfer intact avoids
 extra messages when both halves would contact every peer. Set
 `FQ_STATEVECTOR_JOINT_PIPELINE=1` on every rank to restore two waves
 for eligible exchanges. Scratch capacity and payload stay the same.
+
+On two hosts with four ranks each, a packed three-bit forward exchange
+can put all four cross-host peers in its first batch. This happens when
+the highest local address bit swaps with the rank bit selecting the host.
+For complex64 shards of 2^24 or 2^25 amplitudes, the default mixes local
+and cross-host peers in both batches in that case. Each peer still
+receives one sector and the staging buffers keep the same size. Explicit
+`FQ_STATEVECTOR_JOINT_PIPELINE=1` restores half-shard ordering. Direct
+transposes keep their existing peer order.
 
 On four or eight workers the default `FQ_STATEVECTOR_JOINT_EXCHANGE=auto`
 considers independent swaps at one instruction with at least 25 local

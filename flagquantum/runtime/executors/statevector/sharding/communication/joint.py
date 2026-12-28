@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -404,8 +405,21 @@ def bind_joint(
     sent = len(sectors) * (state.numel() >> width) * state.element_size()
     fusion = _consumer(sweep, swaps, sectors, local) if direct and fuse else None
     first_half = None
+    # Sending all cross-host sectors in the first wave serializes the
+    # slowest links ahead of local traffic. Mix both link types instead.
+    mix_links = (
+        width == 3
+        and local in (24, 25)
+        and sweep.plan.rank_address_bits == 3
+        and sweep.local_world_size == 4
+        and sweep.forward_only
+        and state.dtype == torch.complex64
+        and axes[0] == (0, 2)
+        and "FQ_STATEVECTOR_JOINT_PIPELINE" not in os.environ
+    )
     if (
-        not direct
+        not mix_links
+        and not direct
         and state.numel() >= _MIN_PIPELINE_ELEMENTS
         and joint_pipeline(
             two_by_two=sweep.plan.rank_address_bits == 2
