@@ -79,7 +79,7 @@ class _StageReplay:
 
     def seconds(self) -> float:
         # The distributed reverse already synchronized the local pullback.
-        return sum(a.elapsed_time(b) for a, b in self.events) / 1000
+        return sum(float(a.elapsed_time(b)) for a, b in self.events) / 1000
 
 
 def _agree(token: str, device: torch.device, world: int, group: Any) -> bool:
