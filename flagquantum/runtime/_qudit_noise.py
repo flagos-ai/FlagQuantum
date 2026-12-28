@@ -33,6 +33,7 @@ def attach_noise(ir: MixedCircuitIR, model: NoiseModel) -> MixedCircuitIR:
                 continue
             ch = rule.channel
             dims = ch.dimensions or (2,) * ch.n_qubits
+            selections: tuple[tuple[int, ...], ...]
             if rule.wires is not None:
                 if not set(rule.wires).issubset(gate.targets):
                     continue

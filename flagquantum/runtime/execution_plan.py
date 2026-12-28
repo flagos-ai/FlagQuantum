@@ -313,7 +313,7 @@ class ExecutionPlan:
         blockers: tuple[str, ...] = ()
         if is_distributed and not sharding_available:
             blockers = ("runtime_summary_required_for_scalability_claim",)
-        summary = {
+        summary: dict[str, Any] = {
             "state_mode": self.state_mode,
             "recommended_mode": self.recommended_mode,
             "claim_evidence_type": "plan_preflight",

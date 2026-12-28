@@ -16,6 +16,7 @@ import torch
 from flagquantum.compiler.construction.circuit import (
     _embedded_input_state,
     bind_instructions,
+    gate_instruction,
     instruction_parameter_names,
     require_width_covers_recorded_qubits,
 )
@@ -40,13 +41,13 @@ from flagquantum.core.operators.schema import (
     OPERATOR_SCHEMAS,
 )
 
-from ._register import Register as Register
-from ._register import RegisterIndex
-from ._register_circuit import _count_argument, _RegisterCircuit
+from .core._register import Register as Register
+from .core._register import RegisterIndex
 from .core.ir.mixed import MixedCircuitIR, RegisterSpec
 from .core.qubit_mapping import normalize_qubits, qubit_map_from, remap_qubits
 from .core.runtime_config import RuntimeConfig, get_runtime_config
 from .errors import CapabilityError, ValidationError
+from .runtime._register_circuit import _count_argument, _RegisterCircuit
 
 if TYPE_CHECKING:
     from flagquantum.core.measurement import OutputRequest
@@ -311,6 +312,8 @@ class Circuit(_RegisterCircuit):
             raise TypeError("Circuit.append expects a bound circuit operation.")
         append_to(self)
         return self
+
+    _gate_instruction = staticmethod(gate_instruction)
 
     def _append_dynamic(self, instruction: Instruction) -> Circuit:
         append_dynamic_instruction(

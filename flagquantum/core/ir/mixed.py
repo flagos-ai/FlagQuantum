@@ -181,6 +181,7 @@ class MixedGate(Instruction):
             width = sizes[-1] if controlled else math.prod(sizes)
             if (
                 (self.params and not controlled)
+                or self.matrix is None
                 or getattr(self.matrix, "shape", None) != (width, width)
                 or self.matrix.device.type not in ("cpu", "cuda")
             ):

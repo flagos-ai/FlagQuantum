@@ -267,7 +267,7 @@ def run(
     from .core.ir.mixed import MixedCircuitIR
 
     if isinstance(program_or_plan, Circuit) and outputs is not None:
-        from ._register_outputs import bind_outputs
+        from .core._register_outputs import bind_outputs
 
         outputs = bind_outputs(program_or_plan, outputs)
     if isinstance(program_or_plan, MixedCircuitIR):
@@ -295,7 +295,7 @@ def run(
             from .simulation.qudit import QuditCircuit
 
             mixed = QuditCircuit.from_ir(
-                attach_noise(program_or_plan.to_ir(), noise_model)
+                attach_noise(mixed.to_ir(program_or_plan._layout_specs()), noise_model)
             )
         return run_qudit(
             mixed,
@@ -1005,7 +1005,7 @@ def plan(
     from .core.ising import IsingBraidProgram
 
     if isinstance(program, Circuit) and outputs is not None:
-        from ._register_outputs import bind_outputs
+        from .core._register_outputs import bind_outputs
 
         outputs = bind_outputs(program, outputs)
     if isinstance(program, Circuit) and program._qudit is not None:

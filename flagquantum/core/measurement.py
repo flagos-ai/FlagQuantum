@@ -10,8 +10,8 @@ from typing import get_type_hints as _class_type_hints
 
 import torch
 
-from flagquantum._register import Register, RegisterIndex
 from flagquantum.core._qubit_aliases import OMITTED, Omitted, warn_qubit_alias
+from flagquantum.core._register import Register, RegisterIndex
 from flagquantum.core.ir.circuit import MeasurementNode
 from flagquantum.core.operators.local import LocalObservable
 from flagquantum.core.operators.observable import (
@@ -29,15 +29,16 @@ def _selection(value: Any, *, owner: str) -> tuple[Any, ...]:
     if isinstance(value, RegisterIndex):
         return (value,)
     if isinstance(value, Register):
-        return tuple(value)
+        return tuple(value[i] for i in range(len(value)))
     if isinstance(value, Iterable) and not isinstance(
         value, (str, bytes, torch.Tensor)
     ):
-        value = tuple(value)
+        items = tuple(value)
+        value = items
         if any(isinstance(i, RegisterIndex) for i in value):
             if len(set(value)) != len(value):
                 raise ValueError("Repeated subsystem selector")
-            return value
+            return items
     return _qubits(value, owner=owner)
 
 

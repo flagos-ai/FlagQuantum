@@ -239,6 +239,7 @@ def run_qudit(
             samples = result.draw(shots, generator=generator)
     values = []
     for request in requests:
+        value: torch.Tensor | list[dict[int, int]]
         selected = request.qubits or axes
         if request.kind == "expectation":
             value = expectation(tensor, request.observable, density=density)
@@ -309,7 +310,11 @@ def _assemble(
             )
         )
     sample_values = [m.value for m in measurements if m.kind == "samples"]
-    energies = [m.value for m in measurements if m.kind == "expectation"]
+    energies = [
+        m.value
+        for m in measurements
+        if m.kind == "expectation" and isinstance(m.value, torch.Tensor)
+    ]
     energy = (
         None
         if not energies

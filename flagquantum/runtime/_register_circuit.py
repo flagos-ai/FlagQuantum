@@ -5,28 +5,28 @@ from __future__ import annotations
 import math
 import operator
 from collections.abc import Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 import torch
 
-from ._register import Register, RegisterIndex, register_layout
-from .compiler.construction.circuit import gate_instruction
-from .core.ir.mixed import (
+from ..core._register import Register, RegisterIndex, register_layout
+from ..core.ir.mixed import (
     CHANNELS,
     MixedCircuitIR,
     MixedGate,
     RegisterSpec,
     check_layout,
 )
-from .core.ir.state_space import ProductStateSpace
-from .core.operators.schema import OPERATOR_ALIASES, OPERATOR_SCHEMAS
-from .core.runtime_config import RuntimeConfig
-from .errors import CapabilityError, ValidationError
+from ..core.ir.state_space import ProductStateSpace
+from ..core.operators.schema import OPERATOR_ALIASES, OPERATOR_SCHEMAS
+from ..core.runtime_config import RuntimeConfig
+from ..errors import CapabilityError, ValidationError
 
 if TYPE_CHECKING:
-    from .core._gate_typing import _BuiltinGateMethods
-    from .core.ir.circuit import Instruction
-    from .simulation.qudit import QuditCircuit
+    from ..core._gate_typing import _BuiltinGateMethods
+    from ..core.ir.circuit import Instruction
+    from ..simulation.qudit import QuditCircuit
+    from .results import ExecutionResult
 else:
     _BuiltinGateMethods = object
 
@@ -65,6 +65,21 @@ class _RegisterCircuit(_BuiltinGateMethods):
     if TYPE_CHECKING:
         _instructions: list[Instruction]
 
+        @staticmethod
+        def _gate_instruction(
+            name: str,
+            qubits: Iterable[int] | int,
+            *,
+            n_qubits: int,
+            params: Mapping[str, Any] | None,
+            matrix: Any | None,
+            **kwargs: Any,
+        ) -> Instruction: ...
+
+        def __init__(self, **kwargs: Any) -> None: ...
+        def run(self, *, outputs: Any, noise_model: Any) -> ExecutionResult: ...
+        def probabilities(self) -> torch.Tensor: ...
+
         def _invalidate_execution_cache(
             self, *, instructions_changed: bool
         ) -> None: ...
@@ -82,7 +97,7 @@ class _RegisterCircuit(_BuiltinGateMethods):
         device: torch.device | str | None,
         dtype: torch.dtype | None,
     ) -> tuple[torch.device | str | None, torch.dtype | None]:
-        from .core._qubit_aliases import warn_qubit_alias
+        from ..core._qubit_aliases import warn_qubit_alias
 
         self._registers: tuple[Register, ...] = ()
         self._offsets: dict[Register, int] = {}
@@ -103,7 +118,7 @@ class _RegisterCircuit(_BuiltinGateMethods):
             space = ProductStateSpace(dimensions)
             n_qubits = len(space.dimensions)
             if not space.is_qubit_space:
-                from .simulation.qudit import QuditCircuit
+                from ..simulation.qudit import QuditCircuit
 
                 if config is not None:
                     raise CapabilityError("Specify mixed device and dtype directly")
@@ -111,7 +126,7 @@ class _RegisterCircuit(_BuiltinGateMethods):
                 if requested.type not in ("cpu", "cuda"):
                     raise CapabilityError("Mixed execution supports CPU and CUDA")
                 if requested.type == "cuda" or requested.index is not None:
-                    from .compute.local import (
+                    from ..compute.local import (
                         PlatformUnavailableError,
                         resolve_platform_device,
                     )
@@ -225,7 +240,7 @@ class _RegisterCircuit(_BuiltinGateMethods):
     def _from_mixed(
         cls: type[_Builder], ir: MixedCircuitIR, kwargs: dict[str, Any]
     ) -> _Builder:
-        from .simulation.qudit import QuditCircuit
+        from ..simulation.qudit import QuditCircuit
 
         if kwargs:
             raise CapabilityError("Mixed IR fixes its layout, dtype and device")
@@ -251,14 +266,13 @@ class _RegisterCircuit(_BuiltinGateMethods):
     ) -> _Builder:
         if isinstance(qubits, RegisterIndex):
             qubits = self.index(qubits)
-        elif (
-            self._registers
-            and isinstance(qubits, Iterable)
-            and not isinstance(qubits, (str, bytes, torch.Tensor))
+        elif isinstance(qubits, Iterable) and not isinstance(
+            qubits, (str, bytes, torch.Tensor)
         ):
             qubits = tuple(
                 self.index(q) if isinstance(q, RegisterIndex) else q for q in qubits
             )
+        resolved = cast("Iterable[int] | int", qubits)
         if self._qudit is not None and matrix is not None:
             if name in OPERATOR_SCHEMAS or name in OPERATOR_ALIASES:
                 raise ValidationError(
@@ -266,20 +280,20 @@ class _RegisterCircuit(_BuiltinGateMethods):
                 )
             if params or kwargs or not isinstance(matrix, torch.Tensor):
                 raise ValidationError("Supply only a dense tensor for a qudit unitary")
-            axes = (qubits,) if isinstance(qubits, int) else tuple(qubits)
+            axes = (resolved,) if isinstance(resolved, int) else tuple(resolved)
             self._qudit.unitary(matrix, axes)
             return self
         if self._qudit is not None and (
             name in CHANNELS or name in ("phase", "rz", "cphase", "swap")
         ):
-            axes = (qubits,) if isinstance(qubits, int) else tuple(qubits)
+            axes = (resolved,) if isinstance(resolved, int) else tuple(resolved)
             if params and set(params) & kwargs.keys():
                 raise ValidationError("Repeated gate parameter")
             self._qudit._append(MixedGate(name, axes, {**(params or {}), **kwargs}))
             return self
-        instruction = gate_instruction(
+        instruction = self._gate_instruction(
             name,
-            qubits,
+            resolved,
             n_qubits=self.n_subsystems,
             params=params,
             matrix=matrix,
@@ -309,7 +323,7 @@ class _RegisterCircuit(_BuiltinGateMethods):
         return self.gate("dephasing", target, probability=probability)
 
     def _mixed_density(self, noise_model: Any = None) -> torch.Tensor:
-        from .core.measurement import density_matrix
+        from ..core.measurement import density_matrix
 
         return self.run(
             outputs=density_matrix(), noise_model=noise_model
@@ -318,7 +332,7 @@ class _RegisterCircuit(_BuiltinGateMethods):
     def _mixed_sample(
         self, shots: int, generator: torch.Generator | None, format: str
     ) -> torch.Tensor:
-        from .simulation.qudit import draw_levels
+        from ..simulation.qudit import draw_levels
 
         if format not in {"bits", "index", "levels"}:
             raise ValidationError("Expected levels or index sampling")
@@ -367,7 +381,10 @@ class _RegisterCircuit(_BuiltinGateMethods):
         if not torch.allclose(matrix.mH @ matrix, eye):
             raise ValidationError("Expected a unitary matrix")
         blocks = (eye, matrix) if control_level else (matrix, eye)
-        return self.unitary(*axes, matrix=torch.block_diag(*blocks))
+        zero = torch.zeros_like(eye)
+        upper = torch.cat((blocks[0], zero), dim=1)
+        lower = torch.cat((zero, blocks[1]), dim=1)
+        return self.gate("any", axes, matrix=torch.cat((upper, lower)))
 
     def shift(self: _Builder, qudit: int | RegisterIndex) -> _Builder:
         """Increment a subsystem level modulo its dimension."""

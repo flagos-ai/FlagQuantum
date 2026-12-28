@@ -230,6 +230,8 @@ class QuditCircuit:
         )
 
     def _checked_matrix(self, gate: MixedGate) -> torch.Tensor:
+        if not isinstance(gate.matrix, torch.Tensor):
+            raise ValueError("Expected a tensor matrix")
         matrix = gate.matrix.to(device=self.device, dtype=self.dtype)
         with torch.no_grad():
             tol = 1e-5 if self.dtype == torch.complex64 else 1e-10
@@ -252,7 +254,8 @@ class QuditCircuit:
                 * rows
             )
         if gate.name == "fourier":
-            return torch.fft.ifft(rows, dim=1, norm="ortho")
+            transformed: torch.Tensor = torch.fft.ifft(rows, dim=1, norm="ortho")
+            return transformed
         if gate.name == "sum":
             index = torch.arange(width, device=device)
             source = index // dim * dim + (index % dim - index // dim) % dim

@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from flagquantum.circuit import Circuit
+from flagquantum.core._register import RegisterIndex
 
 
 class DynamicCircuit(Circuit):
@@ -13,13 +14,13 @@ class DynamicCircuit(Circuit):
 
     # Preserve the established fluent return annotations.
     def measure(
-        self, qubit: int, *, classical_bit: int | None = None
+        self, qubit: int | RegisterIndex, *, classical_bit: int | None = None
     ) -> DynamicCircuit:
         """Measure a qubit and store its result in a classical bit."""
         super().measure(qubit, classical_bit=classical_bit)
         return self
 
-    def reset(self, qubit: int) -> DynamicCircuit:
+    def reset(self, qubit: int | RegisterIndex) -> DynamicCircuit:
         """Reset a qubit to the computational zero state."""
         super().reset(qubit)
         return self

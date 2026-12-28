@@ -118,7 +118,11 @@ def _snapshot(
 
 
 def _output_dict(request: OutputRequest) -> dict[str, Any]:
-    row = {"kind": request.kind, "name": request.name, "qubits": list(request.qubits)}
+    row: dict[str, Any] = {
+        "kind": request.kind,
+        "name": request.name,
+        "qubits": list(request.qubits),
+    }
     if request.log_base is not None:
         row["log_base"] = request.log_base
     obs = request.observable

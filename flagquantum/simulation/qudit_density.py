@@ -62,7 +62,7 @@ def _local_noise(
         scale = torch.where(one[..., None], (1 - p).sqrt(), 1 - p * both[..., None])
         transfer = indices == dest
         target = transfer[:, None] & transfer[None, :]
-        out = (
+        out: torch.Tensor = (
             scale * blocks
             + p * target[..., None] * blocks[:, source, source][:, None, None, :]
         )

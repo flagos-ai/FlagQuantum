@@ -33,7 +33,7 @@ def select(
             if ir.requires_density
             else ("statevector", "mps", "tensor_network")
         )
-        candidates = []
+        candidates = {}
         for method in methods:
             candidate = ExecutionOptions(
                 **{**base, "method": method, "allow_approximate": False}
@@ -43,9 +43,9 @@ def select(
             except CapabilityError:
                 continue
             estimates[method] = cost
-            candidates.append(candidate)
+            candidates[method] = candidate
         if candidates:
-            best = min(candidates, key=lambda c: estimates[c.method])
+            best = candidates[min(estimates, key=estimates.__getitem__)]
             return best, {
                 "selection": "lowest_estimated_exact_bytes",
                 "exact_estimates": estimates,
@@ -73,12 +73,14 @@ def select(
         while low < high:
             k = min(2 * low, high)
             try:
-                cost = preflight(ir, replace(adaptive, max_bond=k), outputs, shots)[2]
+                resources = preflight(
+                    ir, replace(adaptive, max_bond=k), outputs, shots
+                )[2]
             except CapabilityError:
                 high = k - 1
                 break
             low = k
-            if cost["max_bond"] < k:
+            if resources["max_bond"] < k:
                 high = k
         while low < high:
             k = (low + high + 1) // 2

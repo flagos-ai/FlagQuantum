@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from flagquantum._register import RegisterIndex
+from flagquantum.core._register import RegisterIndex
 from flagquantum.core.ir.mixed import scalar
 
 if TYPE_CHECKING:
@@ -105,7 +105,7 @@ class LocalObservable:
         )
 
     def __rmul__(self, other: Any) -> LocalObservable:
-        return self * other
+        return self.__mul__(other)
 
 
 def as_local(value: object) -> LocalObservable:

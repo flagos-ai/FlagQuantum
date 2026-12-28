@@ -5,11 +5,11 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+from ..errors import CapabilityError, ValidationError
 from ._register import RegisterIndex
-from .core.measurement import OutputRequest
-from .core.operators.local import LocalObservable
-from .core.operators.observable import Observable, _PauliTerm
-from .errors import CapabilityError, ValidationError
+from .measurement import OutputRequest
+from .operators.local import LocalObservable
+from .operators.observable import Observable, _PauliTerm
 
 
 def _bind(circuit: Any, request: OutputRequest) -> OutputRequest:

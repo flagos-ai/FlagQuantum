@@ -79,12 +79,13 @@ def _matrix(
 ) -> torch.Tensor:
     k, args = f.kind, f.args
     if k == "hermitian":
-        return args[0].to(device=device, dtype=dtype)
+        matrix: torch.Tensor = args[0]
+        return matrix.to(device=device, dtype=dtype)
     levels = torch.arange(d, dtype=torch.float64, device=device)
     if k == "number":
         return levels.diag().to(dtype)
     if k == "projector":
-        return (levels == args[0]).to(dtype).diag()
+        return levels.eq(args[0]).to(dtype).diag()
     if k == "weyl":
         a, b, part = args
         w = torch.exp((2j * math.pi * (b % d) / d) * levels).diag().roll(a % d, 0)
@@ -98,7 +99,8 @@ def _matrix(
             m[j, j] = -j
             return m * math.sqrt(2 / (j * (j + 1)))
         i = offset // 2
-        m[i, j], m[j, i] = (-1j, 1j) if offset % 2 else (1, 1)
+        m[i, j] = m.new_tensor(-1j if offset % 2 else 1)
+        m[j, i] = m[i, j].conj()
         return m
     scale = 2 if len(k) == 1 else 1
     if k.endswith("z"):
@@ -126,6 +128,8 @@ def expectation(
     for term in as_local(obs).terms:
         out = state
         for f in term.factors:
+            if not isinstance(f.target, int):
+                raise ValidationError("Unbound register index")
             front = out.movedim(f.target + 1, -1)
             d = front.size(-1)
             if f.kind in ("number", "sz", "z", "projector"):
@@ -183,6 +187,6 @@ def histogram(
         ids = ids * dims[i] + samples[:, :, i]
     outputs = []
     for row in ids:
-        keys, counts = torch.unique(row, return_counts=True)
-        outputs.append(dict(zip(keys.tolist(), counts.tolist(), strict=True)))
+        keys, frequencies = torch.unique(row, return_counts=True)
+        outputs.append(dict(zip(keys.tolist(), frequencies.tolist(), strict=True)))
     return outputs
