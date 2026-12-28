@@ -228,6 +228,8 @@ def test_shared_writer_binds_matching_grid_or_falls_back(
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 @pytest.mark.parametrize("width", [12, 13, 14])
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_shared_writer_overwrites_every_word(width):
     from flagquantum.simulation.statevector.triton import sharding
 

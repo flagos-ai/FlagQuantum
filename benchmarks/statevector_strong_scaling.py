@@ -142,6 +142,7 @@ def build_workload(
     *,
     family: str = "fixed",
     dtype: torch.dtype = torch.complex64,
+    seed: int = 618,
 ) -> fq.Circuit:
     """Build a deterministic fixed circuit whose IR is world-size independent."""
 
@@ -151,7 +152,7 @@ def build_workload(
         raise ValueError(f"unknown workload {family}")
     circuit = fq.Circuit(n_wires, device=device, dtype=dtype)
     if family != "fixed":
-        rng = random.Random(618)
+        rng = random.Random(seed)
         if family.startswith("product-"):
             for q in range(n_wires):
                 circuit.ry(q, rng.uniform(-2, 2))
@@ -504,7 +505,12 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
         _check_worker_build(build, device)
         dtype = getattr(torch, args.dtype)
         circuit = build_workload(
-            args.n_wires, args.depth, device, family=args.family, dtype=dtype
+            args.n_wires,
+            args.depth,
+            device,
+            family=args.family,
+            dtype=dtype,
+            seed=args.seed,
         )
         workload_sha256 = _workload_id(circuit)
         options = dict(PROFILES[args.profile])
@@ -607,6 +613,7 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
                 torch.device("cpu"),
                 family=args.family,
                 dtype=dtype,
+                seed=args.seed,
             ).state()
             rank_row["reference_error"] = _dense_error(last_result, dense)
             del dense, last_result
@@ -700,6 +707,7 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
                     else args.family
                 ),
                 "family": args.family,
+                "seed": args.seed if args.family != "fixed" else None,
                 "n_wires": args.n_wires,
                 "depth": args.depth,
                 "gate_count": len(circuit.to_ir().instructions),
@@ -782,6 +790,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--n-wires", type=int, default=24)
     parser.add_argument("--depth", type=int, default=8)
     parser.add_argument("--family", choices=FAMILIES, default="fixed")
+    parser.add_argument(
+        "--seed", type=int, default=618, help="Circuit seed for non-fixed families"
+    )
     parser.add_argument("--profile", choices=tuple(PROFILES), default="default")
     parser.add_argument(
         "--dtype", choices=("complex64", "complex128"), default="complex64"
