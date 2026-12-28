@@ -11,6 +11,7 @@ from flagquantum.runtime.executors.statevector.sharding.execution.layers import 
 )
 from flagquantum.simulation.kernels.triton.statevector import runtime_tile_aot as aot
 from flagquantum.simulation.kernels.triton.statevector.aot import catalog, validation
+from flagquantum.simulation.kernels.triton.statevector.aot.launch import pack_quad_bits
 from flagquantum.simulation.kernels.triton.statevector.sharding import aot as shard_aot
 
 pytestmark = pytest.mark.unit
@@ -442,6 +443,71 @@ def test_joint_sector_pack_and_unpack(positions):
     )
     for slot in range(count):
         torch.testing.assert_close(result.flatten()[mask == slot + 1], staging[slot])
+
+
+@pytest.mark.parametrize("count", [4, 6])
+@pytest.mark.parametrize("bits", [(0, 1, 2, 3, 4, 5, 6, 7), (4, 1, 0, 7, 3, 2, 5, 6)])
+def test_wide_factor_order_preserves_full_product(count, bits):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
+        _order_wide_factors,
+    )
+
+    gen = torch.Generator().manual_seed(240 + count)
+    state = torch.randn(256, generator=gen, dtype=torch.complex128)
+    matrices = tuple(
+        torch.randn(4, 4, generator=gen, dtype=state.dtype) / 2 for _ in range(count)
+    )
+
+    def apply(axes, ops):
+        # Evaluate all amplitudes directly using each factor's ordered qubit pair.
+        out = state
+        pairs = [(0, 1), (2, 3), (4, 5), (6, 7), (1, 2), (5, 6)]
+        for matrix, (i, j) in zip(ops, pairs[:count], strict=True):
+            dims = (7 - axes[i], 7 - axes[j])
+            source = out.reshape((2,) * 8).movedim(dims, (0, 1))
+            out = (matrix @ source.reshape(4, -1)).reshape(source.shape)
+            out = out.movedim((0, 1), dims).contiguous()
+        return out.flatten()
+
+    ordered, factors = _order_wide_factors(bits, matrices)
+    assert min(ordered[:4]) >= 2
+    assert min(ordered[4:]) == 0
+    torch.testing.assert_close(
+        apply(ordered, factors), apply(bits, matrices), rtol=1e-12, atol=1e-12
+    )
+
+
+@pytest.mark.parametrize(
+    "bits",
+    [(2, 3, 4, 5, 6, 7, 8, 9), (0, 3, 4, 5, 1, 7, 8, 9), (2, 3, 4, 5, 1, 7, 8, 9)],
+)
+def test_wide_factor_order_skips_split_or_absent_low_bits(bits):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
+        _order_wide_factors,
+    )
+
+    matrices = (torch.eye(4),) * 4
+    assert _order_wide_factors(bits, matrices) == (bits, matrices)
+
+
+@pytest.mark.parametrize("width,omitted", [(22, 0), (23, 32)])
+def test_small_or_partial_bridge_retains_argument_order(monkeypatch, width, omitted):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
+        launch_tile,
+    )
+
+    state = torch.empty((1, 1 << width), dtype=torch.complex64)
+    matrices = tuple(torch.eye(4, dtype=state.dtype) for _ in range(6))
+    bits = tuple(range(8))
+    launches = []
+    monkeypatch.setattr(shard_aot, "function", lambda *args: 1)
+    monkeypatch.setattr(
+        shard_aot, "launch", lambda *args: launches.append(args) is None
+    )
+    launch_tile(state, bits, matrices, omitted=omitted)
+    (call,) = launches
+    assert call[2] == pack_quad_bits(bits)
+    assert all(x is y for x, y in zip(call[1][1:-1], matrices, strict=True))
 
 
 @pytest.mark.gpu
