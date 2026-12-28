@@ -188,6 +188,19 @@ def _packed_owner_layout(
     return max(used), tuple(offsets)
 
 
+@dataclass
+class _ScalarUpdates:
+    """Keep the last validated all-gather in optimizer order within one call."""
+
+    values: torch.Tensor | None = None
+
+    def publish(self, parameters: Sequence[torch.Tensor]) -> None:
+        if self.values is not None:
+            with torch.no_grad():
+                torch._foreach_copy_(list(parameters), self.values.unbind())
+            self.values = None
+
+
 def execute_rank_owned_tn_sgd_step(
     parameters: Sequence[torch.Tensor],
     gradients: Sequence[torch.Tensor] | torch.Tensor,
@@ -195,6 +208,7 @@ def execute_rank_owned_tn_sgd_step(
     learning_rate: float,
     gradient_reduction: str,
     process_group: Any | None = None,
+    _updates: _ScalarUpdates | None = None,
 ) -> DistributedTNOptimizerStepResult:
     """Apply each SGD update on one owner rank, then gather parameter values.
 
@@ -290,9 +304,18 @@ def execute_rank_owned_tn_sgd_step(
         # Stage updates without changing caller tensors. Each owner has a
         # contiguous range of parameters, including potentially empty ranges.
         if scalar_gradients is not None and owned:
-            local_chunk[: len(owned)] = torch.stack(
-                [parameters[index] for index in owned]
-            ).add_(scalar_gradients[owned[0] : owned[-1] + 1], alpha=-step_size)
+            span = slice(owned[0], owned[-1] + 1)
+            if _updates is not None and _updates.values is not None:
+                torch.add(
+                    _updates.values[span],
+                    scalar_gradients[span],
+                    alpha=-step_size,
+                    out=local_chunk[: len(owned)],
+                )
+            else:
+                local_chunk[: len(owned)] = torch.stack(
+                    [parameters[index] for index in owned]
+                ).add_(scalar_gradients[span], alpha=-step_size)
         else:
             for index in owned:
                 start = offsets[index]
@@ -330,7 +353,10 @@ def execute_rank_owned_tn_sgd_step(
                         for i, record in enumerate(ownership)
                     ]
                 )
-            torch._foreach_copy_(list(parameters), values.unbind())
+            if _updates is None:
+                torch._foreach_copy_(list(parameters), values.unbind())
+            else:
+                _updates.values = values
         else:
             for index, (parameter, owner) in enumerate(
                 zip(parameters, owners, strict=True)

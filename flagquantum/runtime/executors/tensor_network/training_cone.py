@@ -785,12 +785,18 @@ class _GridAngles:
     ordered: tuple[torch.Tensor, ...]
     indices: torch.Tensor
 
-    def angles(self, cone: TrainingCone) -> torch.Tensor | None:
+    def angles(
+        self, cone: TrainingCone, values: torch.Tensor | None = None
+    ) -> torch.Tensor | None:
         if any(getattr(p, "_backward_hooks", None) for p in self.ordered):
             return None
         cone._check_omitted()
         with torch.no_grad():
-            angles = torch.stack(self.ordered)
+            angles = (
+                torch.stack(self.ordered)
+                if values is None
+                else values.index_select(0, self.indices)
+            )
         angles.requires_grad_()
         return angles
 

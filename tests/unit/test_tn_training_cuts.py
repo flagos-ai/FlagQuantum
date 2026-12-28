@@ -818,6 +818,10 @@ def test_grid_angle_pullback_restores_optimizer_order(
     bound = batch.bind(cone)
     assert bound is not None
     packed, n, angles = bound
+    values = torch.stack(params).detach() + 0.125
+    updated = batch.angles(cone, values)
+    assert updated is not None and updated.is_leaf and updated.requires_grad
+    torch.testing.assert_close(updated, angles + 0.125)
     assert n == count
     cuts = training._default_sliced_labels(plan, slice_count=2, world_size=1)
     slicing = automatic_training_cuts(plan, cuts, materialize=True)

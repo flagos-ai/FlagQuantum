@@ -165,9 +165,9 @@ def test_matched_pullback_checks_complete_trajectory() -> None:
 
 
 @pytest.mark.parametrize("count,world", [(6, 3), (5, 3), (2, 4)])
-@pytest.mark.parametrize("packed", [True, False])
+@pytest.mark.parametrize("packed,defer", [(False, False), (True, False), (True, True)])
 def test_scalar_sgd_strips_padding_and_rejects_nonfinite(
-    count: int, world: int, packed: bool, monkeypatch: pytest.MonkeyPatch
+    count: int, world: int, packed: bool, defer: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from flagquantum.runtime.distributed import placement
     from flagquantum.runtime.executors.tensor_network import (
@@ -201,6 +201,8 @@ def test_scalar_sgd_strips_padding_and_rejects_nonfinite(
         local = grad.clone()
         local[torch.tensor(owners) != rank] = 0
 
+        updates = opt._ScalarUpdates() if defer else None
+
         def step() -> None:
             opt.execute_rank_owned_tn_sgd_step(
                 params,
@@ -208,14 +210,30 @@ def test_scalar_sgd_strips_padding_and_rejects_nonfinite(
                 learning_rate=0.25,
                 gradient_reduction="owner_reduce",
                 process_group=object(),
+                _updates=updates,
             )
 
         step()
-        torch.testing.assert_close(torch.stack(params), expected)
+        if updates is not None:
+            torch.testing.assert_close(torch.stack(params), initial)
+            torch.testing.assert_close(updates.values, expected)
+            # Check a second owner update against the vector from the first.
+            # Remote chunks in the fake gather remain unchanged.
+            step()
+            final = expected.clone()
+            mask = torch.tensor(owners) == rank
+            final[mask] -= 0.25 * grad[mask]
+            torch.testing.assert_close(updates.values, final)
+        else:
+            final = expected
+        torch.testing.assert_close(torch.stack(params), initial if defer else final)
         local[0] = float("inf")
         with pytest.raises(ValueError, match="nonfinite"):
             step()
-        torch.testing.assert_close(torch.stack(params), expected)
+        if updates is not None:
+            updates.publish(params)
+            assert updates.values is None
+        torch.testing.assert_close(torch.stack(params), final)
 
     for rank in range(world):
         check_rank(rank)

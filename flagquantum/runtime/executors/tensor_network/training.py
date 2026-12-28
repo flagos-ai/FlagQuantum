@@ -42,6 +42,7 @@ from flagquantum.simulation.tensor_network.observables import (
 )
 
 from .distributed_optimizer import (
+    _ScalarUpdates,
     execute_rank_owned_tn_sgd_step,
     plan_tn_parameter_owners,
     plan_tn_parameter_ownership,
@@ -534,104 +535,131 @@ def train_distributed_tensor_network(
         if cone is not None and step_count > 1 and cone.device.type == "cuda"
         else None
     )
+    # Only an automatic grid without checkpoints can keep its parameters
+    # packed across steps. Distinct scalar leaves can still alias storage.
+    # Hooks and aliased parameters must observe each individual write.
+    updates = None
+    if (
+        batch is not None
+        and step_count >= 4
+        and not any(
+            getattr(p, "_backward_hooks", None) or p.is_neg() or p.is_conj()
+            for p in parameters
+        )
+        and len({p.data_ptr() for p in parameters}) == len(parameters)
+    ):
+        updates = _ScalarUpdates()
     replay = None
-    for step in range(start_step, step_count):
-        # Planning already materialized the initial parameter values. Only
-        # restoring a checkpoint or applying SGD invalidates those tensors.
-        angle_batch = None
-        if step > 0 or resume:
-            if batch is not None and cone is not None:
-                angles = batch.angles(cone)
-                if angles is not None:
-                    angle_batch = (angles, batch.indices)
-                    if replay is None:
-                        expectation, ket_count = batch.grid.bind(
-                            cone.program, cone.device, angles
-                        )
-            if angle_batch is None:
-                expectation, ket_count = bind_training()
-        reverse = execute_distributed_sliced_tn_explicit_reverse(
-            expectation,
-            slicing,
-            tasks,
-            parameters,
-            _ket_count=ket_count,
-            _packed_gradients_only=True,
-            _angle_batch=angle_batch,
-            _grid_replay=replay,
-            process_group=process_group,
-            gradient_reduction=gradient_reduction,
-            slice_batch_size=slice_batch_size,
-            compiled_reverse=(automatic_cpu or slice_batch_size > 1)
-            and slicing.contraction_path_source == "native_training",
-            checkpoint_budget_bytes=checkpoint_budget_bytes,
-        )
-        if (
-            step == 0
-            and batch is not None
-            and cone is not None
-            and step_count >= 4
-            and reverse.local_cuda_graph_replays > 0
-            and reverse.local_packed_gate_pullbacks == 1
-        ):
-            assignments = tuple(
-                t.assignments for t in tasks.tasks if t.owner_rank == rank
+    try:
+        for step in range(start_step, step_count):
+            # Planning already materialized the initial parameter values. Only
+            # restoring a checkpoint or applying SGD invalidates those tensors.
+            angle_batch = None
+            if step > 0 or resume:
+                if batch is not None and cone is not None:
+                    angles = batch.angles(
+                        cone, None if updates is None else updates.values
+                    )
+                    if angles is not None:
+                        angle_batch = (angles, batch.indices)
+                        if replay is None:
+                            expectation, ket_count = batch.grid.bind(
+                                cone.program, cone.device, angles
+                            )
+                if angle_batch is None:
+                    if updates is not None:
+                        updates.publish(parameters)
+                        updates = None
+                    expectation, ket_count = bind_training()
+            reverse = execute_distributed_sliced_tn_explicit_reverse(
+                expectation,
+                slicing,
+                tasks,
+                parameters,
+                _ket_count=ket_count,
+                _packed_gradients_only=True,
+                _angle_batch=angle_batch,
+                _grid_replay=replay,
+                process_group=process_group,
+                gradient_reduction=gradient_reduction,
+                slice_batch_size=slice_batch_size,
+                compiled_reverse=(automatic_cpu or slice_batch_size > 1)
+                and slicing.contraction_path_source == "native_training",
+                checkpoint_budget_bytes=checkpoint_budget_bytes,
             )
-            replay = _GridReplay.prepare(
-                cone, batch.grid, expectation, slicing, assignments
-            )
-        # The objective is the expectation value the reverse already produced;
-        # no separate forward pass is taken, so the value and the gradients it
-        # seeded describe the same contraction.
-        loss = float(reverse.value.reshape(-1)[0].real.detach())
-        if not math.isfinite(loss):
-            raise RuntimeError(f"tensor-network loss became nonfinite at step {step}")
-        optimizer = execute_rank_owned_tn_sgd_step(
-            parameters,
-            (
-                reverse._scalar_gradients
-                if reverse._scalar_gradients is not None
-                else reverse.parameter_gradients
-            ),
-            learning_rate=learning_rate,
-            gradient_reduction=gradient_reduction,
-            process_group=process_group,
-        )
-        losses.append(loss)
-        nonfinite_gradients += reverse.nonfinite_parameter_gradient_count
-        communication_bytes += reverse.collective_payload_bytes_per_rank
-        peak_local_tape_bytes = max(
-            peak_local_tape_bytes,
-            reverse.local_saved_tape_bytes,
-            reverse.local_peak_slice_tensor_bytes,
-        )
-        step_records.append(
-            {
-                "step": step,
-                "loss": losses[-1],
-                "reverse": reverse.summary(),
-                "optimizer": optimizer.summary(),
-                "local_task_count": reverse.local_task_count,
-                "local_forward_operation_count": reverse.local_forward_operation_count,
-                "local_reverse_operation_count": reverse.local_reverse_operation_count,
-                "collective_count": reverse.collective_count,
-                "collective_seconds": reverse.collective_seconds,
-            }
-        )
-        if directory is not None and (step + 1) % checkpoint_interval == 0:
-            checkpoint_files.append(
-                _write_checkpoint(
-                    directory,
-                    rank=rank,
-                    step=step + 1,
-                    parameters=parameters,
-                    learning_rate=learning_rate,
-                    task_plan_identity=tasks.identity,
-                    world_size=world_size,
-                    local_world_size=local_world_size,
-                    node_count=node_count,
+            if (
+                step == 0
+                and batch is not None
+                and cone is not None
+                and step_count >= 4
+                and reverse.local_cuda_graph_replays > 0
+                and reverse.local_packed_gate_pullbacks == 1
+            ):
+                assignments = tuple(
+                    t.assignments for t in tasks.tasks if t.owner_rank == rank
                 )
+                replay = _GridReplay.prepare(
+                    cone, batch.grid, expectation, slicing, assignments
+                )
+            # The objective is the expectation value the reverse already produced;
+            # no separate forward pass is taken, so the value and the gradients it
+            # seeded describe the same contraction.
+            loss = float(reverse.value.reshape(-1)[0].real.detach())
+            if not math.isfinite(loss):
+                raise RuntimeError(
+                    f"tensor-network loss became nonfinite at step {step}"
+                )
+            optimizer = execute_rank_owned_tn_sgd_step(
+                parameters,
+                (
+                    reverse._scalar_gradients
+                    if reverse._scalar_gradients is not None
+                    else reverse.parameter_gradients
+                ),
+                learning_rate=learning_rate,
+                gradient_reduction=gradient_reduction,
+                process_group=process_group,
+                _updates=updates,
             )
+            losses.append(loss)
+            nonfinite_gradients += reverse.nonfinite_parameter_gradient_count
+            communication_bytes += reverse.collective_payload_bytes_per_rank
+            peak_local_tape_bytes = max(
+                peak_local_tape_bytes,
+                reverse.local_saved_tape_bytes,
+                reverse.local_peak_slice_tensor_bytes,
+            )
+            step_records.append(
+                {
+                    "step": step,
+                    "loss": losses[-1],
+                    "reverse": reverse.summary(),
+                    "optimizer": optimizer.summary(),
+                    "local_task_count": reverse.local_task_count,
+                    "local_forward_operation_count": reverse.local_forward_operation_count,
+                    "local_reverse_operation_count": reverse.local_reverse_operation_count,
+                    "collective_count": reverse.collective_count,
+                    "collective_seconds": reverse.collective_seconds,
+                }
+            )
+            if directory is not None and (step + 1) % checkpoint_interval == 0:
+                checkpoint_files.append(
+                    _write_checkpoint(
+                        directory,
+                        rank=rank,
+                        step=step + 1,
+                        parameters=parameters,
+                        learning_rate=learning_rate,
+                        task_plan_identity=tasks.identity,
+                        world_size=world_size,
+                        local_world_size=local_world_size,
+                        node_count=node_count,
+                    )
+                )
+    finally:
+        # If a later step fails, expose the last successful all-gather.
+        if updates is not None:
+            updates.publish(parameters)
 
     # Per-rank memory is gathered as a plain tensor collective: this is an
     # audit field, and the launched lanes run without NumPy, so an object
