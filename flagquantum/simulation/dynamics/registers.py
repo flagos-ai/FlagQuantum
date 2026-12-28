@@ -227,23 +227,31 @@ def collapse_operators(
                 )
             )
             continue
-        value = bind(raw, layout, rho)
-        if isinstance(value, Observable):
-            matrix = _observable_matrix(
-                value,
-                n_wires=len(dims),
-                dtype=rho.dtype,
-                device=rho.device,
-                field="collapse_ops",
-            )
-        else:
-            matrix = _as_complex_matrix(
-                value,
-                name="collapse_ops",
-                dim=rho.size(-1),
-                dtype=rho.dtype,
-                device=rho.device,
-                dimensions=dims,
-            )
-        result.append(matrix)
+        result.append(operator_matrix(raw, layout, rho, field="collapse_ops"))
     return tuple(result)
+
+
+def operator_matrix(
+    raw: Any, layout: RegisterLayout, rho: torch.Tensor, *, field: str
+) -> torch.Tensor:
+    """Materialize a general system operator, including non-Hermitian ladders."""
+    dims = layout.dimensions
+    value = bind(raw, layout, rho)
+    if isinstance(value, Observable):
+        matrix = _observable_matrix(
+            value,
+            n_wires=len(dims),
+            dtype=rho.dtype,
+            device=rho.device,
+            field=field,
+        )
+    else:
+        matrix = _as_complex_matrix(
+            value,
+            name=field,
+            dim=rho.size(-1),
+            dtype=rho.dtype,
+            device=rho.device,
+            dimensions=dims,
+        )
+    return matrix

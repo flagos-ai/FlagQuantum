@@ -97,3 +97,14 @@ TimeDependent pairs a Hermitian operator with a real scalar function of
 absolute time. Stage-resolved RK4 is required for drives. Circuit DQME
 rejects both extensions. DynamicsPlan and DynamicsResult expose the common
 plan and trajectory contract while preserving the original DQME names.
+
+## Checkpoints and two-time correlations
+
+Direct evolution retains the final hierarchy by default. DQME can opt into
+all output times or disable retention. HierarchyState carries physical time,
+ordered dimensions and labels, bath mode partitions, coefficients, cutoff and
+the complete tensor. In-memory continuation preserves autograd. Disk files
+contain detached tensors and primitive metadata only. The caller supplies
+the model again when restoring a file. Correlation applies a system operator
+to each block before propagating the unnormalized complex response. Circuit
+readout cannot supply the complete hierarchy and rejects these operations.

@@ -2,11 +2,11 @@
   "schema_version": "1.0",
   "proposal": "docs/api-changes/FQ-DYNAMICS-DQME.md",
   "root_addition": "dynamics",
-  "exports": ["Lindblad", "TimeDependent", "DynamicsPlan", "DynamicsResult", "DQME", "BosonicBath", "decompose", "ExponentialBath", "SampledCorrelation", "SampledSpectrum", "DQMEPlan", "DQMEResult", "OpenQuantumSystem", "Interaction", "DrudeLorentzBath"],
+  "exports": ["HierarchyState", "CorrelationResult", "Spectrum", "Lindblad", "TimeDependent", "DynamicsPlan", "DynamicsResult", "DQME", "BosonicBath", "decompose", "ExponentialBath", "SampledCorrelation", "SampledSpectrum", "DQMEPlan", "DQMEResult", "OpenQuantumSystem", "Interaction", "DrudeLorentzBath"],
   "plan_keywords": ["initial_state", "times", "solver", "method", "solve_tolerance"],
   "plan": "(program: 'Circuit | CircuitIR | IsingBraidProgram | DQME | OpenQuantumSystem', *, options: 'ExecutionOptions | None' = None, outputs: 'OutputRequest | Sequence[OutputRequest] | None' = None, noise_model: 'NoiseModel | None' = None, initial_state: 'Any' = None, times: 'Any' = None, solver: 'str | DQME | Lindblad' = 'direct', method: 'str | None' = None, solve_tolerance: 'float | None' = None) -> 'ExecutionPlan | DQMEPlan'",
   "run_admission": "DQMEPlan | OpenQuantumSystem",
-  "run_initial_state": "Tensor | str | tuple[int, ...] | Mapping[Any, Any] | None",
+  "run_initial_state": "Tensor | str | tuple[int, ...] | Mapping[Any, Any] | HierarchyState | None",
   "run_keywords": "solver: 'DQME | Lindblad | None' = None, times: 'Any' = None",
   "run_result": "DQMEResult"
 }

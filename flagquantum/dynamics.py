@@ -16,11 +16,16 @@ from .simulation.dynamics.baths import (
     SampledSpectrum,
     decompose,
 )
+from .simulation.dynamics.dqme.checkpoint import HierarchyState
+from .simulation.dynamics.dqme.correlation import CorrelationResult, Spectrum
 
 DynamicsPlan = DQMEPlan
 DynamicsResult = DQMEResult
 
 __all__ = (
+    "HierarchyState",
+    "CorrelationResult",
+    "Spectrum",
     "Lindblad",
     "TimeDependent",
     "DynamicsPlan",

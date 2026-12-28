@@ -1,4 +1,4 @@
-"""Propagate auxiliary blocks, returning only physical vacuum coefficients."""
+"""Propagate auxiliary blocks and retain requested snapshots."""
 
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ class Problem:
     require_gradients: bool
     collapse: tuple[torch.Tensor, ...] = ()
     drives: tuple[Drive, ...] = ()
+    initial_blocks: torch.Tensor | None = None
+    store_hierarchy: str = "final"
 
     def generator(self) -> Generator:
         return Generator(
@@ -45,22 +47,35 @@ class Problem:
         return math.comb(len(self.coefficients[0]) + self.max_tier, self.max_tier)
 
 
-def evolve(problem: Problem) -> tuple[torch.Tensor, dict[str, torch.Tensor], float]:
-    """Propagate all initial states together without trace or positivity repair."""
+def initial_blocks(problem: Problem) -> torch.Tensor:
+    """Return the full continuation state or the factorized initial hierarchy."""
+    if problem.initial_blocks is not None:
+        return problem.initial_blocks
     rho = problem.initial
+    if not problem.couplings:
+        return rho.unsqueeze(0)
+    return torch.cat(
+        (rho[None], rho.new_zeros((problem.auxiliary_count - 1, *rho.shape)))
+    )
+
+
+def propagate(problem: Problem) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...]]:
+    """Advance physical or operator-inserted blocks without normalization."""
+    rho = problem.initial
+    blocks = initial_blocks(problem)
     if not problem.couplings:
         from ..lindblad.generator import Liouvillian
 
         generator = Liouvillian(
             problem.hamiltonian, problem.collapse, hilbert_dimension=rho.size(-1)
         ).derivative
-        state = rho
+        state = blocks[0]
     else:
         generator = problem.generator()
-        state = torch.cat(
-            (rho[None], rho.new_zeros((problem.auxiliary_count - 1, *rho.shape)))
-        )
-    trajectory = [rho]
+        state = blocks
+    keep_all = problem.store_hierarchy == "all" and bool(problem.couplings)
+    snapshots = [blocks] if keep_all else []
+    trajectory = [blocks[0]]
     defect = 0.0
     for index, duration in enumerate(problem.times.diff()):
         if problem.drives:
@@ -85,6 +100,8 @@ def evolve(problem: Problem) -> tuple[torch.Tensor, dict[str, torch.Tensor], flo
                 "solve_tolerance",
             )
         defect = max(defect, residual)
+        if keep_all:
+            snapshots.append(state)
         # A view alone would retain every full hierarchy in inference mode.
         trajectory.append(state[0].clone() if problem.couplings else state)
     physical = torch.stack(trajectory)
@@ -92,7 +109,9 @@ def evolve(problem: Problem) -> tuple[torch.Tensor, dict[str, torch.Tensor], flo
         raise _error(
             "non_finite_value", "nonfinite evolution; refine the time grid", "times"
         )
-    return physical, observe(problem, physical), defect
+    if problem.couplings and problem.store_hierarchy == "final":
+        snapshots.append(state)
+    return physical, defect, tuple(snapshots)
 
 
 def observe(problem: Problem, physical: torch.Tensor) -> dict[str, torch.Tensor]:

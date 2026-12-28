@@ -226,3 +226,33 @@ same registers, Hamiltonian, local losses, initial state and output grid.
   and check convergence by halving the spacing. Static loss also supports
   the Krylov and Crank-Nicolson integrators. Circuit DQME rejects drives
   and physical collapse channels. Circuit noise remains a separate input.
+
+## Continuation and two-time system correlations
+
+Run `python -m examples.simulation.dqme_correlation` for a complete example.
+Direct DQME keeps the final hierarchy. Set `store_hierarchy="all"` to retain
+each requested output or `"none"` to release auxiliary states after inference.
+The plan reports extra storage in `history_bytes`. A gradient graph can retain
+more intermediate tensors. Direct Lindblad uses the stored physical states.
+
+- Use `result.resume(times=grid)` with an absolute grid starting at the last
+  sample. Supply `t` to start at another saved sample. The returned segment
+  includes the shared boundary. In-memory operations preserve live gradients.
+- Use `result.checkpoint().save(path)` and pass `d.HierarchyState.load(path)`
+  as initial_state to a new run. Files hold detached tensors and metadata.
+  Recreate the original model, callbacks, mode order and solver. Restore
+  checks dimensions, labels, precision, hierarchy tier and bath coefficients.
+  It does not compare Hamiltonians, coupling operators or callback code.
+- `result.correlation(A, B, t=t, delays=tau)` computes the complex response
+  for A at t + tau and B at t. Left insertion multiplies every hierarchy
+  block by B from the left. Use `side="right"` to reverse the operator order.
+  The response evolves without normalization, positivity repair or projection
+  onto real values. Time-dependent drives keep their absolute clock.
+- `omega, values = corr.spectrum()` uses twice the real part of the integral
+  of exp(+i omega tau) times the response, with trapezoidal endpoint weights.
+  The FFT requires uniform delays starting at zero. Pass explicit angular
+  frequencies for nonuniform grids. A finite-time response need not be a
+  stationary spectrum. Check the time window, spacing and hierarchy cutoff.
+- Circuit DQME returns physical readout only. It rejects checkpoint and
+  correlation requests. The regression tests live in
+  `tests/integration/test_dynamics_checkpoint.py`.

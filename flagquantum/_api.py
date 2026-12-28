@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from .runtime.evolution.dqme import DQMEPlan, DQMEResult
     from .runtime.execution_plan import ExecutionPlan
     from .runtime.options import ExecutionOptions
+    from .simulation.dynamics.dqme.checkpoint import HierarchyState
     from .synth import Program as SynthesisProgram
 
 
@@ -208,7 +209,7 @@ def run(
     program_or_plan: OpenQuantumSystem,
     *,
     solver: DQME | Lindblad,
-    initial_state: Tensor | str | tuple[int, ...] | Mapping[Any, Any],
+    initial_state: Tensor | str | tuple[int, ...] | Mapping[Any, Any] | HierarchyState,
     times: Any,
     outputs: OutputRequest | Sequence[OutputRequest] | None = None,
     options: ExecutionOptions | None = None,
@@ -264,7 +265,12 @@ def run(
     target_qubits: Sequence[int] | None = None,
     shots: int | None = None,
     name: str | None = None,
-    initial_state: Tensor | str | tuple[int, ...] | Mapping[Any, Any] | None = None,
+    initial_state: Tensor
+    | str
+    | tuple[int, ...]
+    | Mapping[Any, Any]
+    | HierarchyState
+    | None = None,
     inputs: Mapping[str, float | Tensor] | None = None,
     solver: DQME | Lindblad | None = None,
     times: Any = None,

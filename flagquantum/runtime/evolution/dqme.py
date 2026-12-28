@@ -22,7 +22,17 @@ from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.runtime.options import ExecutionOptions
 from flagquantum.simulation.dynamics import drives, registers
 from flagquantum.simulation.dynamics.dqme.bath import independent_modes
-from flagquantum.simulation.dynamics.dqme.evolution import Problem, evolve, observe
+from flagquantum.simulation.dynamics.dqme.checkpoint import HierarchyState, check_time
+from flagquantum.simulation.dynamics.dqme.correlation import (
+    CorrelationResult,
+    correlation,
+)
+from flagquantum.simulation.dynamics.dqme.evolution import (
+    Problem,
+    initial_blocks,
+    observe,
+    propagate,
+)
 from flagquantum.simulation.dynamics.dqme.generator import Operator
 from flagquantum.simulation.dynamics.integrators import (
     DEFAULT_INTEGRATOR,
@@ -85,9 +95,17 @@ class DQMEPlan:
             )
         return (
             self.state_bytes
+            + self.history_bytes
             + size * self.auxiliary_count
             + self.edge_count * (16 + 3 * size)
         )
+
+    @property
+    def history_bytes(self) -> int:
+        """Additional retained hierarchies beyond the working state."""
+        if self.problem.store_hierarchy == "all":
+            return self.state_bytes * (len(self.problem.times) - 1)
+        return 0
 
     @property
     def auxiliary_count(self) -> int:
@@ -146,6 +164,8 @@ class DQMEPlan:
             auxiliary_count=self.auxiliary_count,
             batch_size=p.initial.numel() // p.initial.size(-1) ** 2,
             state_bytes=self.state_bytes,
+            store_hierarchy=self.problem.store_hierarchy,
+            history_bytes=self.history_bytes,
             edge_count=self.edge_count,
             minimum_bytes=self.minimum_bytes,
             memory_limit_bytes=self.memory_limit_bytes,
@@ -168,6 +188,76 @@ class DQMEResult:
     log_success_probabilities: torch.Tensor | None = None
     pauli_terms: int | None = None
     final_encoded_density_matrix: torch.Tensor | None = None
+
+    _snapshots: tuple[torch.Tensor, ...] = ()
+
+    def checkpoint(self, t: float | None = None) -> HierarchyState:
+        """Retrieve the full state at a retained output time, defaulting to the end."""
+        if self.plan.solver == "circuit":
+            raise CapabilityError("checkpoint and correlation require direct evolution")
+        p = self.plan.problem
+        i = len(self.times) - 1
+        if t is not None:
+            if isinstance(t, torch.Tensor) and t.ndim:
+                raise ValueError("t must be a scalar output time")
+            matches = torch.where(self.times == t)[0]
+            if not matches.numel():
+                matches = torch.where(
+                    torch.isclose(
+                        self.times,
+                        self.times.new_tensor(float(t)),
+                        rtol=4 * torch.finfo(self.times.dtype).eps,
+                        atol=0,
+                    )
+                )[0]
+            if matches.numel() != 1:
+                raise ValueError("t must match an output time")
+            i = int(matches[0])
+        if not p.couplings:
+            blocks = self.density_matrices[i].unsqueeze(0)
+        elif p.store_hierarchy == "all":
+            blocks = self._snapshots[i]
+        elif i == 0:
+            blocks = initial_blocks(p)
+        elif i == len(self.times) - 1 and self._snapshots:
+            blocks = self._snapshots[-1]
+        else:
+            raise ValueError("time not retained. Run with store_hierarchy='all'")
+        return HierarchyState(
+            float(self.times[i]),
+            blocks,
+            self.plan.layout.dimensions,
+            self.plan.layout.labels,
+            p.max_tier,
+            p.mode_counts,
+            p.coefficients,
+        )
+
+    def resume(self, *, times: Any, t: float | None = None) -> DQMEResult:
+        """Continue the same model on an absolute grid starting at the checkpoint."""
+        origin = self.checkpoint(t)
+        grid = _normalize_times(
+            times,
+            device=self.times.device,
+            real_dtype=self.times.dtype,
+            allow_gradients=False,
+        )
+        check_time(grid, origin.time)
+        p = replace(
+            self.plan.problem,
+            initial=origin.blocks[0],
+            initial_blocks=origin.blocks,
+            times=grid,
+        )
+        return run(_check_budget(replace(self.plan, problem=p)))
+
+    def correlation(
+        self, a: Any, b: Any, *, delays: Any, t: float | None = None, side: str = "left"
+    ) -> CorrelationResult:
+        """Evaluate <A(t+tau) B(t)> or use side='right' for <B(t) A(t+tau)>."""
+        return correlation(
+            self.plan.problem, self.plan.layout, self.checkpoint(t), a, b, delays, side
+        )
 
     @property
     def success_probabilities(self) -> torch.Tensor | None:
@@ -344,6 +434,13 @@ def plan_model(
             raise TypeError("set solve_tolerance only once on the solver or plan")
         solve_tolerance = config.solve_tolerance
     dimensions = model.dimensions
+    checkpoint = initial_state if isinstance(initial_state, HierarchyState) else None
+    if checkpoint is not None:
+        if solver == "circuit":
+            raise CapabilityError("checkpoint input requires direct evolution")
+        if dimensions is None:
+            dimensions = checkpoint.dimensions
+        initial_state = checkpoint.blocks[0]
     if solver not in ("direct", "circuit"):
         raise ValueError("solver must be direct or circuit")
     representation = (
@@ -410,6 +507,8 @@ def plan_model(
             noise_model, rules=list(noise_model.rules), readout_rules=[]
         )
     target, dtype, batch, grad = _execution_settings(options)
+    if checkpoint is not None and (options is None or options.precision is None):
+        dtype = checkpoint.blocks.dtype
     device = torch.device(target)
     space = _resolve_state_space(
         _infer_n_qubits(initial_state) if dimensions is None else None, dimensions
@@ -461,7 +560,12 @@ def plan_model(
         grad,
         registers.collapse_operators(model.collapse_ops, layout, rho),
         drive_terms,
+        store_hierarchy=(config.store_hierarchy or "final")
+        if isinstance(config, DQME) and solver == "direct"
+        else "none",
     )
+    if checkpoint is not None:
+        problem = replace(problem, initial_blocks=checkpoint.restore(layout, problem))
     if solver == "circuit":
         if not space.is_qubit_space:
             raise CapabilityError("circuit DQME requires qubit system registers")
@@ -470,6 +574,11 @@ def plan_model(
                 "MPS DQME requires a fixed initial state for SVD preparation"
             )
     prepared = DQMEPlan(problem, layout, budget, solver, representation, noise_model)
+    return _check_budget(prepared)
+
+
+def _check_budget(prepared: DQMEPlan) -> DQMEPlan:
+    budget = prepared.memory_limit_bytes
     if budget is not None and prepared.minimum_bytes > budget:
         raise PlanningError(
             f"Evolution needs at least {prepared.minimum_bytes} bytes, "
@@ -523,5 +632,12 @@ def run(plan: DQMEPlan) -> DQMEResult:
             count,
             encoded,
         )
-    states, outputs, defect = evolve(plan.problem)
-    return DQMEResult(plan, plan.problem.times, states, outputs, defect)
+    states, defect, snapshots = propagate(plan.problem)
+    return DQMEResult(
+        plan,
+        plan.problem.times,
+        states,
+        observe(plan.problem, states),
+        defect,
+        _snapshots=snapshots,
+    )

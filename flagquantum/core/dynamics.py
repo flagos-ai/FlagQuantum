@@ -135,6 +135,7 @@ class DQME:
 
     max_tier: int
     path: str = "direct"
+    store_hierarchy: str | None = None
     integrator: str | None = None
     solve_tolerance: float | None = None
     hamiltonian: Any = None
@@ -145,6 +146,10 @@ class DQME:
     def __post_init__(self) -> None:
         if type(self.max_tier) is not int or self.max_tier < 1:
             raise ValueError("max_tier must be a positive integer")
+        if self.store_hierarchy not in (None, "none", "final", "all"):
+            raise ValueError("store_hierarchy must be none, final or all")
+        if self.path == "circuit" and self.store_hierarchy not in (None, "none"):
+            raise ValueError("store_hierarchy requires direct DQME")
         if self.path not in ("direct", "circuit"):
             raise ValueError("path must be direct or circuit")
         if any(
