@@ -8,15 +8,16 @@ at the stated finite cutoff. Run the reference checks with
 
 ## Workflow
 
-Use `from flagquantum.runtime.evolution import dqme`. Runtime owns
-`dqme.plan` and `dqme.run`. This package owns bath coefficients, hierarchy
+Use `import flagquantum as fq`. Core owns `fq.dynamics.DQME` and the bath
+record. Runtime binds `fq.plan(model, initial_state=..., times=...)` and
+executes `fq.run(plan)`. This package owns bath coefficients, hierarchy
 actions and numerical propagation. It never selects hardware or submits jobs.
 
 - Start from a factorized state with zero auxiliary occupations at the first
   grid point. Supply one Hermitian coupling and a static Hamiltonian using
   FlagQuantum Pauli expressions or matrices. Set `dimensions=(3,)` for a qutrit.
-- Pass `dqme.BosonicBath(eta, gamma)` for an exponential fit to C(t), or
-  `dqme.drude_lorentz(reorganization, cutoff, temperature, matsubara=2)`.
+- Pass `fq.dynamics.BosonicBath(eta, gamma)` for an exponential fit to C(t), or
+  `fq.dynamics.drude_lorentz(reorganization, cutoff, temperature, matsubara=2)`.
   Rates have positive real parts. Supply complex poles in exact conjugate
   pairs, combining duplicate poles first. Use consistent units with ħ = kB = 1.
 - Request named `fq.expectation` outputs. Use `fq.ExecutionOptions` to select
@@ -33,6 +34,15 @@ actions and numerical propagation. It never selects hardware or submits jobs.
   Check gradients separately. Rebuild the plan inside each optimization step.
   Use RK4 for the validated autograd path. Krylov defect controls integration
   only. Large Matsubara frequencies can make explicit integration unstable.
+
+## Representation and integration
+
+`plan.to_dict()["representation"]` reports `density_matrix_hierarchy`.
+`ExecutionOptions(method="auto")` and `method="density_matrix"` both select
+the same sparse total-tier layout. Statevector, MPS and tensor-network requests
+fail during planning. The separate `fq.plan(..., method="krylov-exponential")`
+keyword selects time integration. Its linear algebra flattens the hierarchy
+temporarily without invoking a circuit simulator.
 
 ## Numerical convention
 

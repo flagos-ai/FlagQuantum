@@ -6,7 +6,6 @@ import torch
 from qutip.solver.heom import DrudeLorentzBath, HEOMSolver
 
 import flagquantum as fq
-from flagquantum.runtime.evolution import dqme
 
 print("QuTiP", qt.__version__, "PyTorch", torch.__version__)
 b = DrudeLorentzBath(qt.sigmaz(), 0.16, 0.8, 0.6, 2)
@@ -19,15 +18,18 @@ for tier in (3, 5, 7):
     )
     r = s.run(qt.basis(2, 0).proj(), np.linspace(0, 1, 101))
     ref = np.stack([x.full() for x in r.states])
-    p = dqme.plan(
-        fq.X(0) + 0.3 * fq.Z(0),
-        "0",
-        torch.linspace(0.0, 1.0, 101, dtype=torch.float64),
+    model = fq.dynamics.DQME(
+        hamiltonian=fq.X(0) + 0.3 * fq.Z(0),
         coupling=fq.Z(0),
-        bath=dqme.drude_lorentz(0.16, 0.8, 0.6, matsubara=2),
+        bath=fq.dynamics.drude_lorentz(0.16, 0.8, 0.6, matsubara=2),
         max_tier=tier,
     )
-    result = dqme.run(p)
+    p = fq.plan(
+        model,
+        initial_state="0",
+        times=torch.linspace(0.0, 1.0, 101, dtype=torch.float64),
+    )
+    result = fq.run(p)
     error = np.abs(result.density_matrices.numpy() - ref).max()
     print(tier, p.auxiliary_count, "max abs", float(error), result.diagnostics())
     assert error < 3e-10

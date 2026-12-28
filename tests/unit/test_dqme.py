@@ -254,3 +254,102 @@ def test_public_runtime_contract():
     )
     assert isinstance(p, dqme.DQMEPlan)
     assert isinstance(dqme.run(p), dqme.DQMEResult)
+
+
+def test_unified_dynamics_contract():
+    import json
+    from pathlib import Path
+
+    contract = json.loads(
+        (Path(__file__).parents[2] / "contracts/dynamics-dqme-v1.json").read_text()
+    )
+    assert list(fq.dynamics.__all__) == contract["exports"]
+    assert fq.dynamics.BosonicBath is dqme.BosonicBath
+    eta = torch.tensor(0.16, dtype=D, requires_grad=True)
+    bath = fq.dynamics.drude_lorentz(eta, 0.8, 0.6, matsubara=2)
+    model = fq.dynamics.DQME(
+        hamiltonian=fq.X(0) + 0.3 * fq.Z(0), coupling=fq.Z(0), bath=bath, max_tier=5
+    )
+    grid = torch.linspace(0, 1, 101, dtype=D)
+    p = fq.plan(
+        model,
+        initial_state="0",
+        times=grid,
+        outputs=fq.expectation(fq.Z(0), name="z"),
+        options=fq.ExecutionOptions(require_gradients=True),
+    )
+    assert isinstance(p, fq.dynamics.DQMEPlan)
+    r = fq.run(p)
+    assert isinstance(r, fq.dynamics.DQMEResult) and r.plan is p
+    z = r.expectation("z")[-1]
+    assert z.item() == pytest.approx(-0.295048055301, abs=1e-9)
+    assert torch.autograd.grad(z, eta)[0].item() == pytest.approx(0.4501, abs=1e-4)
+    with torch.no_grad():
+        other = fq.plan(
+            model,
+            initial_state="1",
+            times=[0.0, 0.01],
+            method="krylov-exponential",
+            solve_tolerance=1e-9,
+        )
+        assert fq.run(other).probabilities[0, 1].item() == 1
+        assert other.to_dict()["method"] == "krylov-exponential"
+
+
+def test_unified_plan_refuses_cross_domain_inputs():
+    model = fq.dynamics.DQME(
+        hamiltonian=fq.X(0),
+        coupling=fq.Z(0),
+        bath=fq.dynamics.BosonicBath([0.1], [1.0]),
+        max_tier=2,
+    )
+    with pytest.raises(TypeError, match="initial_state and times"):
+        fq.plan(model, initial_state="0")
+    with pytest.raises(CapabilityError, match="noise_model"):
+        fq.plan(model, initial_state="0", times=[0.0, 0.01], noise_model=object())
+    with pytest.raises(TypeError, match="require DQME"):
+        fq.plan(fq.Circuit(1), times=[0.0, 0.1])
+    p = fq.plan(model, initial_state="0", times=[0.0, 0.01])
+    for key in (
+        "initial_state",
+        "shots",
+        "outputs",
+        "inputs",
+        "options",
+        "target",
+        "noise_model",
+        "compiler",
+        "name",
+        "target_qubits",
+    ):
+        with pytest.raises(TypeError, match="DQMEPlan"):
+            fq.run(p, **{key: object()})
+
+
+@pytest.mark.parametrize(
+    "representation", ["statevector", "mps", "tensor_network", "auto", "density_matrix"]
+)
+def test_representation_and_integrator_are_independent(representation):
+    model = fq.dynamics.DQME(
+        hamiltonian=fq.X(0),
+        coupling=fq.Z(0),
+        bath=fq.dynamics.BosonicBath([0.1], [1.0]),
+        max_tier=2,
+    )
+
+    def prepare():
+        return fq.plan(
+            model,
+            initial_state="0",
+            times=[0.0, 0.01],
+            method="krylov-exponential",
+            options=fq.ExecutionOptions(method=representation),
+        )
+
+    if representation in ("auto", "density_matrix"):
+        metadata = prepare().to_dict()
+        assert metadata["representation"] == "density_matrix_hierarchy"
+        assert metadata["integrator"] == "krylov-exponential"
+    else:
+        with pytest.raises(CapabilityError, match=representation):
+            prepare()

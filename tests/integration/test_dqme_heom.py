@@ -4,7 +4,6 @@ import pytest
 import torch
 
 import flagquantum as fq
-from flagquantum.runtime.evolution import dqme
 
 pytestmark = pytest.mark.integration
 
@@ -25,16 +24,19 @@ REFERENCE = torch.tensor(
 
 
 def test_drude_against_independent_heom():
-    plan = dqme.plan(
-        fq.X(0) + 0.3 * fq.Z(0),
-        "0",
-        torch.linspace(0.0, 1.0, 101, dtype=torch.float64),
+    model = fq.dynamics.DQME(
+        hamiltonian=fq.X(0) + 0.3 * fq.Z(0),
         coupling=fq.Z(0),
-        bath=dqme.drude_lorentz(0.16, 0.8, 0.6, matsubara=2),
+        bath=fq.dynamics.drude_lorentz(0.16, 0.8, 0.6, matsubara=2),
         max_tier=5,
+    )
+    plan = fq.plan(
+        model,
+        initial_state="0",
+        times=torch.linspace(0.0, 1.0, 101, dtype=torch.float64),
         outputs=[fq.expectation(fq.Z(0), name="z"), fq.expectation(fq.X(0), name="x")],
     )
-    result = dqme.run(plan)
+    result = fq.run(plan)
     assert plan.auxiliary_count == 56
     rho = result.density_matrices[::25]
     torch.testing.assert_close(rho[:, 0], REFERENCE, rtol=0, atol=3e-10)

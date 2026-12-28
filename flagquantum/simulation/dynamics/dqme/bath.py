@@ -4,60 +4,46 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import torch
+
+from flagquantum.core.dynamics import BosonicBath
 
 Scalar = float | complex | torch.Tensor
 
 
-@dataclass(frozen=True)
-class BosonicBath:
-    """C(t) = sum eta[k] exp(-gamma[k] t). Complex poles occur in conjugate pairs.
+def coefficients(
+    bath: BosonicBath, dtype: torch.dtype, device: torch.device
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Match poles once during preparation, preserving live tensor gradients."""
 
-    Pass one-dimensional tensors or sequences of scalar coefficients and rates.
-    The caller owns the accuracy and physical validity of the decomposition.
-    """
+    def vector(values: Sequence[Scalar] | torch.Tensor) -> torch.Tensor:
+        if isinstance(values, torch.Tensor):
+            result = values.to(device=device, dtype=dtype)
+        elif len(values):
+            result = torch.stack(
+                [torch.as_tensor(x, device=device, dtype=dtype) for x in values]
+            )
+        else:
+            raise ValueError("empty bath")
+        if result.ndim != 1 or not result.numel() or not torch.isfinite(result).all():
+            raise ValueError(
+                "bath vectors must be finite, nonempty and one-dimensional"
+            )
+        return result
 
-    eta: Sequence[Scalar] | torch.Tensor
-    gamma: Sequence[Scalar] | torch.Tensor
-
-    def coefficients(
-        self, dtype: torch.dtype, device: torch.device
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Match poles once during preparation, preserving live tensor gradients."""
-
-        def vector(values: Sequence[Scalar] | torch.Tensor) -> torch.Tensor:
-            if isinstance(values, torch.Tensor):
-                result = values.to(device=device, dtype=dtype)
-            elif len(values):
-                result = torch.stack(
-                    [torch.as_tensor(x, device=device, dtype=dtype) for x in values]
-                )
-            else:
-                raise ValueError("empty bath")
-            if (
-                result.ndim != 1
-                or not result.numel()
-                or not torch.isfinite(result).all()
-            ):
-                raise ValueError(
-                    "bath vectors must be finite, nonempty and one-dimensional"
-                )
-            return result
-
-        eta, gamma = vector(self.eta), vector(self.gamma)
-        if eta.shape != gamma.shape or not (gamma.real > 0).all():
-            raise ValueError("each eta requires a gamma with positive real part")
-        poles = gamma.detach().cpu().tolist()
-        if len(set(poles)) != len(poles):
-            raise ValueError("combine duplicate bath poles before planning")
-        positions = {pole: i for i, pole in enumerate(poles)}
-        try:
-            pairs = [positions[pole.conjugate()] for pole in poles]
-        except KeyError as exc:
-            raise ValueError("complex bath poles require conjugate partners") from exc
-        return eta, eta[pairs].conj(), gamma
+    eta, gamma = vector(bath.eta), vector(bath.gamma)
+    if eta.shape != gamma.shape or not (gamma.real > 0).all():
+        raise ValueError("each eta requires a gamma with positive real part")
+    poles = gamma.detach().cpu().tolist()
+    if len(set(poles)) != len(poles):
+        raise ValueError("combine duplicate bath poles before planning")
+    positions = {pole: i for i, pole in enumerate(poles)}
+    try:
+        pairs = [positions[pole.conjugate()] for pole in poles]
+    except KeyError as exc:
+        raise ValueError("complex bath poles require conjugate partners") from exc
+    return eta, eta[pairs].conj(), gamma
 
 
 def drude_lorentz(

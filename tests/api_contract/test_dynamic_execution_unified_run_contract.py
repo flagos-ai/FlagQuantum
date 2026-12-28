@@ -131,6 +131,10 @@ def test_contract_is_additive_and_reuses_stable_authorities() -> None:
         "options",
         "outputs",
         "noise_model",
+        "initial_state",
+        "times",
+        "method",
+        "solve_tolerance",
     ]
     assert "DynamicCircuit" not in fq.__all__
     assert "run_dynamic" not in fq.__all__

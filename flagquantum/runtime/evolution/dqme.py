@@ -9,10 +9,11 @@ from typing import Any
 
 import torch
 
+from flagquantum.core.dynamics import DQME, BosonicBath
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.runtime.options import ExecutionOptions
-from flagquantum.simulation.dynamics.dqme.bath import BosonicBath, drude_lorentz
+from flagquantum.simulation.dynamics.dqme.bath import coefficients, drude_lorentz
 from flagquantum.simulation.dynamics.dqme.evolution import Problem, evolve
 from flagquantum.simulation.dynamics.dqme.generator import Operator
 from flagquantum.simulation.dynamics.integrators import (
@@ -74,6 +75,8 @@ class DQMEPlan:
         return dict(
             execution_path="single_device_fast_path",
             distributed=False,
+            representation="density_matrix_hierarchy",
+            integrator=p.method,
             method=p.method,
             device=str(p.initial.device),
             precision=str(p.initial.dtype),
@@ -151,10 +154,38 @@ def plan(
         >>> dqme.run(p).probabilities.shape
         torch.Size([2, 2])
     """
-    if type(max_tier) is not int or max_tier < 1:
-        raise ValueError("max_tier must be a positive integer")
-    if not isinstance(bath, BosonicBath):
-        raise TypeError("bath must be a BosonicBath")
+    return plan_model(
+        DQME(
+            hamiltonian=hamiltonian,
+            coupling=coupling,
+            bath=bath,
+            max_tier=max_tier,
+            dimensions=dimensions,
+        ),
+        initial_state=initial_state,
+        times=times,
+        outputs=outputs,
+        options=options,
+        method=method,
+        solve_tolerance=solve_tolerance,
+    )
+
+
+def plan_model(
+    model: DQME,
+    *,
+    initial_state: Any,
+    times: Any,
+    outputs: OutputRequest | Sequence[OutputRequest] | None,
+    options: ExecutionOptions | None,
+    method: str | None,
+    solve_tolerance: float | None,
+) -> DQMEPlan:
+    """Validate and bind one model to a physical trajectory."""
+    if initial_state is None or times is None:
+        raise TypeError("DQME planning requires initial_state and times")
+    dimensions = model.dimensions
+    method = DEFAULT_INTEGRATOR if method is None else method
     if method not in INTEGRATOR_NAMES:
         raise ValueError(f"unsupported method {method!r}")
     budget = None
@@ -163,8 +194,18 @@ def plan(
             raise TypeError("expected fq.ExecutionOptions")
         if options.allow_approximate is False:
             raise CapabilityError("DQME requires a finite hierarchy truncation")
+        if options.method not in (None, "auto", "density_matrix"):
+            raise CapabilityError(
+                f"DQME does not support method={options.method!r}. "
+                "Use the density_matrix hierarchy or auto."
+            )
         budget = options.memory_limit_bytes
-        options = replace(options, allow_approximate=None, memory_limit_bytes=None)
+        options = replace(
+            options,
+            method="density_matrix",
+            allow_approximate=None,
+            memory_limit_bytes=None,
+        )
     target, dtype, batch, grad = _execution_settings(options)
     device = torch.device(target)
     space = _resolve_state_space(
@@ -206,13 +247,13 @@ def plan(
         dimensions=dimensions,
     )
     problem = Problem(
-        operator(hamiltonian),
-        operator(coupling),
-        bath.coefficients(dtype, rho.device),
+        operator(model.hamiltonian),
+        operator(model.coupling),
+        coefficients(model.bath, dtype, rho.device),
         rho,
         grid,
         measured,
-        max_tier,
+        model.max_tier,
         method,
         _solve_tolerance(solve_tolerance, dtype=dtype, method=method),
         grad,

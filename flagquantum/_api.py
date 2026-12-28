@@ -6,7 +6,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from importlib import import_module
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, cast, overload
 
 from torch import Tensor
 
@@ -20,8 +20,10 @@ if TYPE_CHECKING:
     from flagquantum.runtime.results import ExecutionResult
 
     from .circuit import Circuit
+    from .core.dynamics import DQME
     from .core.ising import IsingBraidProgram
     from .gradients import GradientResult
+    from .runtime.evolution.dqme import DQMEPlan, DQMEResult
     from .runtime.execution_plan import ExecutionPlan
     from .runtime.options import ExecutionOptions
     from .synth import Program as SynthesisProgram
@@ -201,6 +203,11 @@ def compile(
     )
 
 
+@overload
+def run(program_or_plan: DQMEPlan) -> DQMEResult: ...
+
+
+@overload
 def run(
     program_or_plan: (
         Circuit
@@ -221,8 +228,35 @@ def run(
     name: str | None = None,
     initial_state: Tensor | None = None,
     inputs: Mapping[str, float | Tensor] | None = None,
-) -> ExecutionResult:
+) -> ExecutionResult: ...
+
+
+def run(
+    program_or_plan: (
+        Circuit
+        | CircuitIR
+        | ExecutionPlan
+        | IsingBraidProgram
+        | LindbladPlan
+        | SynthesisProgram
+        | DQMEPlan
+    ),
+    *,
+    options: ExecutionOptions | None = None,
+    outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    noise_model: NoiseModel | None = None,
+    compiler: str | None = None,
+    target: str | None = None,
+    target_qubits: Sequence[int] | None = None,
+    shots: int | None = None,
+    name: str | None = None,
+    initial_state: Tensor | None = None,
+    inputs: Mapping[str, float | Tensor] | None = None,
+) -> ExecutionResult | DQMEResult:
     """Execute locally, or compile and execute on one named remote target.
+
+    Pass a DQMEPlan with no overrides to return a DQMEResult. Its initial
+    state and time grid are already bound by plan.
 
     Args:
         initial_state: Per-execution normalized CPU statevector for an ordinary
@@ -262,6 +296,27 @@ def run(
         >>> fq.run(first.plan, inputs={"theta": 0.8}).statevector().shape
         torch.Size([1, 2])
     """
+
+    # A prepared hierarchy already owns its physical initial state and grid.
+    dqme = sys.modules.get("flagquantum.runtime.evolution.dqme")
+    if dqme is not None and isinstance(program_or_plan, dqme.DQMEPlan):
+        if any(
+            value is not None
+            for value in (
+                options,
+                outputs,
+                noise_model,
+                compiler,
+                target,
+                target_qubits,
+                shots,
+                name,
+                initial_state,
+                inputs,
+            )
+        ):
+            raise TypeError("a DQMEPlan does not accept execution overrides")
+        return dqme.run(program_or_plan)
 
     if inputs is not None:
         from .circuit import Circuit
@@ -929,22 +984,80 @@ def vjp(
     return pull_back(program, parameters, cotangents)
 
 
+@overload
+def plan(
+    program: DQME,
+    *,
+    initial_state: Any,
+    times: Any,
+    options: ExecutionOptions | None = None,
+    outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    method: str | None = None,
+    solve_tolerance: float | None = None,
+) -> DQMEPlan: ...
+
+
+@overload
 def plan(
     program: Circuit | CircuitIR | IsingBraidProgram,
     *,
     options: ExecutionOptions | None = None,
     outputs: OutputRequest | Sequence[OutputRequest] | None = None,
     noise_model: NoiseModel | None = None,
-) -> ExecutionPlan:
-    """Build a backend-neutral execution plan.
+) -> ExecutionPlan: ...
+
+
+def plan(
+    program: Circuit | CircuitIR | IsingBraidProgram | DQME,
+    *,
+    options: ExecutionOptions | None = None,
+    outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    noise_model: NoiseModel | None = None,
+    initial_state: Any = None,
+    times: Any = None,
+    method: str | None = None,
+    solve_tolerance: float | None = None,
+) -> ExecutionPlan | DQMEPlan:
+    """Build a circuit execution plan or bind a DQME model to a time grid.
+
+    DQME requires initial_state and times. Its optional method and
+    solve_tolerance use the continuous-time integrator conventions.
 
     Examples:
         >>> import flagquantum as fq
         >>> fq.plan(fq.Circuit(1).h(0)).state_mode
         'statevector'
+        >>> bath = fq.dynamics.BosonicBath([0.1], [1.])
+        >>> model = fq.dynamics.DQME(hamiltonian=fq.X(0), coupling=fq.Z(0), bath=bath, max_tier=3)
+        >>> fq.run(fq.plan(model, initial_state="0", times=[0., .01])).probabilities.shape
+        torch.Size([2, 2])
     """
 
+    from .core.dynamics import DQME
     from .core.ising import IsingBraidProgram
+
+    if isinstance(program, DQME):
+        if noise_model is not None:
+            from .errors import CapabilityError
+
+            raise CapabilityError("DQME planning does not accept circuit noise_model")
+        from .runtime.evolution.dqme import plan_model
+
+        return plan_model(
+            program,
+            initial_state=initial_state,
+            times=times,
+            outputs=outputs,
+            options=options,
+            method=method,
+            solve_tolerance=solve_tolerance,
+        )
+    if any(
+        value is not None for value in (initial_state, times, method, solve_tolerance)
+    ):
+        raise TypeError(
+            "initial_state, times, method and solve_tolerance in plan require DQME"
+        )
 
     if isinstance(program, IsingBraidProgram):
         if noise_model is not None:

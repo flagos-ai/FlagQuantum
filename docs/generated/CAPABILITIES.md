@@ -859,7 +859,7 @@ Write a channel into a circuit or lower a validated Kraus noise model into FlagQ
 Propagate a total-tier hierarchy for a finite exponential bath and differentiate physical observables.
 
 - **Maturity:** Production supported
-- **Public API:** `flagquantum.runtime.evolution.dqme.plan`, `flagquantum.runtime.evolution.dqme.run`, `flagquantum.runtime.evolution.dqme.BosonicBath`, `flagquantum.runtime.evolution.dqme.drude_lorentz`, `flagquantum.runtime.evolution.dqme.DQMEPlan`, `flagquantum.runtime.evolution.dqme.DQMEResult`
+- **Public API:** `flagquantum.dynamics.DQME`, `flagquantum.dynamics.BosonicBath`, `flagquantum.dynamics.drude_lorentz`, `fq.plan`, `fq.run`, `flagquantum.dynamics.DQMEPlan`, `flagquantum.dynamics.DQMEResult`
 - **Runtime modes:** `bosonic_dqme`
 - **Hardware:** `cpu`
 - **Gradient support:** `discretized_autograd`

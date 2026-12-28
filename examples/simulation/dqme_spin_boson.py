@@ -3,24 +3,26 @@
 import torch
 
 import flagquantum as fq
-from flagquantum.runtime.evolution import dqme
 
 
 def main() -> None:
     energy = torch.tensor(0.16, dtype=torch.float64, requires_grad=True)
-    bath = dqme.drude_lorentz(energy, cutoff=0.8, temperature=0.6, matsubara=2)
-    plan = dqme.plan(
-        fq.X(0) + 0.3 * fq.Z(0),
-        "0",
-        torch.linspace(0, 1, 101, dtype=torch.float64),
+    bath = fq.dynamics.drude_lorentz(energy, cutoff=0.8, temperature=0.6, matsubara=2)
+    model = fq.dynamics.DQME(
+        hamiltonian=fq.X(0) + 0.3 * fq.Z(0),
         coupling=fq.Z(0),
         bath=bath,
         max_tier=5,
+    )
+    plan = fq.plan(
+        model,
+        initial_state="0",
+        times=torch.linspace(0, 1, 101, dtype=torch.float64),
         outputs=fq.expectation(fq.Z(0), name="spin"),
         options=fq.ExecutionOptions(device="cpu", require_gradients=True),
     )
     print(plan.to_dict())
-    result = dqme.run(plan)
+    result = fq.run(plan)
     final = result.expectation("spin")[-1]
     final.backward()
     print("Final Z", final.item(), "dZ/dlambda", energy.grad)

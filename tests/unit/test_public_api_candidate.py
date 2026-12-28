@@ -222,9 +222,10 @@ def test_candidate_stable_core_stays_within_reviewed_root_budget() -> None:
     assert distributed_scope["implementation_authorized"] is True
     assert set(distributed_scope["root_additions"]) == {"distributed"}
     assert set(distributed_scope["root_additions"]) <= final_core
-    # The distributed-scope proposal authorizes one addition to the previous
-    # 43-export budget. Keep this literal as an API-review tripwire.
-    assert len(final_core) == 44
+    dynamics = _load(ROOT / "contracts/dynamics-dqme-v1.json")
+    assert dynamics["root_addition"] == "dynamics"
+    assert "dynamics" in final_core
+    assert len(final_core) == 45
     assert len(final_core) <= rules["root_export_budget"]
     assert {"Circuit", "Module", "ExecutionOptions", "ExecutionPlan"} <= final_core
     assert {"plan", "run", "train", "ExecutionResult", "TrainingResult"} <= final_core

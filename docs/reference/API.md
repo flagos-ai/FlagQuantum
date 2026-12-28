@@ -1411,9 +1411,27 @@ capability makes no performance, threshold, full-parity or scalability claim.
 
 ## Bosonic DQME-SQ evolution
 
-Import `dqme` from `flagquantum.runtime.evolution`. Build a `BosonicBath`
-from exponential coefficients or call `dqme.drude_lorentz`. Prepare a
-`DQMEPlan` with `dqme.plan`, then call `dqme.run(plan)` to obtain a
-`DQMEResult` with physical density matrices, probabilities, named
-expectations and diagnostics. See the [CPU example](../../examples/simulation/dqme_spin_boson.py)
+Build a static model once, then select an initial state, time grid and
+observables for each trajectory.
+
+```python
+import flagquantum as fq
+
+model = fq.dynamics.DQME(
+    hamiltonian=fq.X(0),
+    coupling=fq.Z(0),
+    bath=fq.dynamics.BosonicBath(eta=[0.1], gamma=[1.0]),
+    max_tier=3,
+)
+plan = fq.plan(model, initial_state="0", times=[0., .01, .02],
+               outputs=fq.expectation(fq.Z(0), name="spin"))
+result = fq.run(plan)
+print(result.expectation("spin"))
+```
+
+The in-process `fq.dynamics.DQMEPlan` fixes all execution inputs. Supply
+`method`, `solve_tolerance` and `options` when planning. A
+`fq.dynamics.DQMEResult` contains physical density matrices, probabilities,
+named expectations and diagnostics. Use `fq.dynamics.drude_lorentz` to
+generate a Matsubara decomposition. See the [differentiable CPU example](../../examples/simulation/dqme_spin_boson.py)
 and [convergence guide](../../flagquantum/simulation/dynamics/dqme/README.md).
