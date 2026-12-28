@@ -115,3 +115,88 @@ def test_scalar_bucket_allocates_one_zero_for_sparse_values(monkeypatch):
         )
         assert result.sum().item() == (0 if index is None else 2)
     assert calls == [1024, ()]
+
+
+def test_owner_scatter_preserves_precision_and_bucket_bound() -> None:
+    from flagquantum.runtime.executors.mps.records import MPSParameterGradientOwnership
+    from flagquantum.runtime.executors.mps.reverse_planning import (
+        _gradient_scatter_width,
+    )
+
+    def width(
+        owners: tuple[int, ...],
+        *,
+        limit: int = 1024,
+        backend: str = "gloo",
+        dtype: torch.dtype = torch.float64,
+        shared: bool = False,
+        vector: bool = False,
+    ) -> int:
+        parameters = tuple(
+            torch.empty(1 if vector else (), dtype=dtype) for _ in owners
+        )
+        buckets = plan_mps_gradient_buckets(parameters, owners, max_bucket_bytes=limit)
+        ownership = tuple(
+            MPSParameterGradientOwnership(
+                i, (0, 1) if shared else (0,), 1, "reduce_sum_to_optimizer_owner"
+            )
+            for i in range(len(owners))
+        )
+        return _gradient_scatter_width(
+            parameters,
+            buckets,
+            ownership,
+            world_size=3,
+            max_bucket_bytes=limit,
+            backend=backend,
+        )
+
+    owners = (2, 1, 0, 1)
+    assert width(owners, limit=48) == 2
+    assert width(owners, limit=47) == 0
+    assert width(owners, limit=24, backend="nccl", dtype=torch.float32) == 2
+    assert width(owners, backend="unknown") == 0
+    assert width(owners, dtype=torch.float16) == 0
+    assert width(owners, shared=True) == 0
+    assert width(owners, vector=True) == 0
+    assert width((0, 0, 1)) == 0
+    assert width((0, 0, 0, 0, 0, 1, 2)) == 0
+
+
+@pytest.mark.parametrize("modern", [True, False])
+def test_owner_scatter_padding_and_accumulation(
+    monkeypatch: pytest.MonkeyPatch, modern: bool
+) -> None:
+    from flagquantum.runtime.executors.mps import reverse_replay as replay
+
+    def scatter(
+        out: torch.Tensor, packed: torch.Tensor, *, op: object, group: object
+    ) -> None:
+        assert op == torch.distributed.ReduceOp.SUM and group is None
+        assert packed.tolist() == [3.0, 0.0, 0.0, 4.0, 1.0, 0.0]
+        out.copy_(torch.tensor([5.0, 4.0]))
+
+    monkeypatch.setattr(replay.dist, "reduce_scatter_tensor", scatter)
+    if modern:
+        monkeypatch.setattr(
+            replay.dist, "reduce_scatter_single", scatter, raising=False
+        )
+    else:
+        monkeypatch.delattr(replay.dist, "reduce_scatter_single", raising=False)
+    parameters = tuple(torch.tensor(0.0, requires_grad=True) for _ in range(4))
+    buckets = plan_mps_gradient_buckets(parameters, (2, 1, 0, 1), max_bucket_bytes=24)
+    for param in parameters:
+        param.grad = torch.tensor(10.0)
+    saved = parameters[1].grad
+    replay._scatter_scalar_gradients(
+        parameters,
+        [torch.tensor(1.0), None, torch.tensor(3.0), torch.tensor(4.0)],
+        buckets,
+        scatter_width=2,
+        rank=1,
+        device=torch.device("cpu"),
+        process_group=None,
+    )
+    assert parameters[0].grad is None and parameters[2].grad is None
+    assert parameters[1].grad is saved and saved.item() == 15.0
+    assert parameters[3].grad.item() == 14.0

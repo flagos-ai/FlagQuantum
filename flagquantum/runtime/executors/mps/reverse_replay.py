@@ -160,6 +160,39 @@ def _write_scalar_gradients(
         parameter.grad.add_(value)
 
 
+def _scatter_scalar_gradients(
+    parameters: Sequence[torch.Tensor],
+    local_gradients: Sequence[torch.Tensor | None],
+    gradient_buckets: Sequence[Any],
+    *,
+    scatter_width: int,
+    rank: int,
+    device: torch.device,
+    process_group: dist.ProcessGroup | None,
+) -> None:
+    """Sum a padded scalar row for each optimizer owner in one collective."""
+    # The plan has exactly one scalar bucket per rank, possibly in
+    # first-use order. Lay out rows in process-group rank order.
+    rows = sorted(gradient_buckets, key=lambda bucket: bucket[1])
+    bucket_dtype = rows[0][0]
+    slots: list[torch.Tensor | None] = [None] * (scatter_width * len(rows))
+    for _, owner, pieces in rows:
+        for column, (index, _, _) in enumerate(pieces):
+            slots[owner * scatter_width + column] = local_gradients[index]
+    zero = torch.zeros((), dtype=bucket_dtype, device=device)
+    packed = torch.stack([zero if value is None else value for value in slots])
+    reduced = packed.new_empty(scatter_width)
+    with record_function("flagquantum::mps::gradient_collective"):
+        scatter = getattr(dist, "reduce_scatter_single", dist.reduce_scatter_tensor)
+        scatter(reduced, packed, op=dist.ReduceOp.SUM, group=process_group)
+    for _, owner, pieces in rows:
+        if rank == owner:
+            _write_scalar_gradients(parameters, pieces, reduced[: len(pieces)])
+        else:
+            for index, _, _ in pieces:
+                parameters[index].grad = None
+
+
 def _projected_bases(
     records: Sequence[MPSReverseTapeRecord],
     payloads: Mapping[int, Any],
@@ -202,6 +235,7 @@ def build_mps_reverse_backward(
     local_tensors: Mapping[int, torch.Tensor],
     reverse_segments: Sequence[Sequence[MPSReverseTapeRecord]],
     gradient_buckets: Sequence[Any],
+    scatter_width: int = 0,
     rank: int,
     batch_size: int,
     device: torch.device,
@@ -600,6 +634,17 @@ def build_mps_reverse_backward(
             if record.forward_sequence == finish_at:
                 finish_exchange()
             result._last_completed_record = record.reverse_sequence
+        if scatter_width:
+            _scatter_scalar_gradients(
+                parameters,
+                local_gradients,
+                gradient_buckets,
+                scatter_width=scatter_width,
+                rank=rank,
+                device=device,
+                process_group=state.process_group,
+            )
+            return
         for bucket_dtype, owner, pieces in gradient_buckets:
             scalar = all(parameters[index].ndim == 0 for index, _, _ in pieces)
             if scalar:

@@ -223,6 +223,39 @@ def plan_mps_gradient_buckets(
     return tuple(buckets)
 
 
+def _gradient_scatter_width(
+    parameters: Sequence[torch.Tensor],
+    buckets: Sequence[tuple[torch.dtype, int | None, tuple[tuple[int, int, int], ...]]],
+    ownership: Sequence[MPSParameterGradientOwnership],
+    *,
+    world_size: int,
+    max_bucket_bytes: int,
+    backend: str,
+) -> int:
+    """Return the padded row width for a single bounded owner reduction."""
+    if world_size < 2 or len(buckets) != world_size or backend not in ("gloo", "nccl"):
+        return 0
+    dtype = buckets[0][0]
+    if dtype not in (torch.float32, torch.float64) or any(
+        kind != dtype for kind, _, _ in buckets
+    ):
+        return 0
+    if {owner for _, owner, _ in buckets} != set(range(world_size)):
+        return 0
+    # Multiple nonzero contributions could change summation order.
+    if any(len(item.owner_ranks) != 1 for item in ownership) or any(
+        parameter.ndim != 0 for parameter in parameters
+    ):
+        return 0
+    width = max(len(pieces) for _, _, pieces in buckets)
+    # Avoid amplifying a skewed custom ownership map with empty padding.
+    if width * world_size > 2 * len(parameters):
+        return 0
+    if width * world_size * parameters[0].element_size() > max_bucket_bytes:
+        return 0
+    return width
+
+
 def cached_mps_gradient_buckets(
     parameters: Sequence[torch.Tensor],
     owners: Sequence[int] | None,
