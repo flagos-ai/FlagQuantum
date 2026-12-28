@@ -108,3 +108,26 @@ def test_wide_control_bonds_keep_all_tasks_and_bound_the_tape(
     assert (
         sum(s.intermediate_size for s in selected.contraction_path) * 16 < 16 * 1024**2
     )
+
+
+@pytest.mark.parametrize("width", [128, 178, 179])
+def test_replay_limit_applies_after_factorization(
+    width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    circuit, _ = _chain(width)
+    original = ensure_local_tensor_network_plan(circuit, training=True)
+    assert 2 * len(original.nodes) + width + 1 > 4096
+    fused = factor_cx_layers(original)
+    if width == 179:
+        assert fused is original
+        return
+    plan = build_tensor_network_expectation(fused, z=[0])
+    assert len(plan.nodes) == 23 * width + 1 <= 4096
+    if width == 178:
+        # The optimistic bound fits, but the unpaired edge gates count too.
+        monkeypatch.setattr(
+            "flagquantum.runtime.executors.tensor_network.training_fusion._PACKED_REPLAY_LIMIT",
+            len(plan.nodes) - 1,
+        )
+        assert factor_cx_layers(original) is original

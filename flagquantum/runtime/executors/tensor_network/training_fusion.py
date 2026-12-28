@@ -9,6 +9,8 @@ from flagquantum.simulation.tensor_network.models import (
     TensorNetworkNode,
 )
 
+from .slice_replay import _PACKED_REPLAY_LIMIT
+
 
 def factor_cx_layers(
     plan: TensorNetworkContractionPlan,
@@ -26,7 +28,9 @@ def factor_cx_layers(
         plan.bsz != 1
         or width < 2
         or len(nodes) <= width
-        or not 2048 < 2 * len(nodes) + width + 1 <= 4096
+        or 2 * len(nodes) + width + 1 <= 2048
+        # Even perfect triples retain two of every three non-input nodes.
+        or 3 * width + 1 + 4 * ((len(nodes) - width) // 3) > _PACKED_REPLAY_LIMIT
         or torch.compiler.is_compiling()
         or torch.are_deterministic_algorithms_enabled()
     ):
@@ -72,6 +76,9 @@ def _factor_layers(plan: TensorNetworkContractionPlan) -> TensorNetworkContracti
         pos = stop
         layer += 1
     if layer < 10 or cx is None or cx.requires_grad or cx.dtype != torch.complex128:
+        return plan
+    # Replay sees the factored ket and bra plus the observable.
+    if 2 * (len(nodes) - len(groups)) + width + 1 > _PACKED_REPLAY_LIMIT:
         return plan
     # Custom matrices may share a gate name. Check the single fixed matrix
     # before using the two projectors and target permutations.
