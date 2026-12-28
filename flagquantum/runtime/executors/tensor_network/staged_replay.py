@@ -109,8 +109,25 @@ def _stage_candidate(nodes: int, per_slice_cost: int) -> bool:
     )
 
 
-def _fast_stage_link(device: torch.device, group: Any) -> bool:
-    """Require an 8 MiB FP64 sum in at most 1 ms on every rank."""
+def _stage_link_budget_ms(
+    slicing: TensorNetworkSlicingPlan, cuts: _StagedCuts, world: int
+) -> float:
+    """Price the 8 MiB probe against the independent work it can avoid."""
+    rows = slicing.n_slices // world
+    if rows <= 1:
+        return 1.0
+    # Wide grids can otherwise replay hundreds of slices per rank. Count
+    # only forward savings at 2 billion products/ms, but charge both the
+    # forward and reverse sums, each rounded up to a full FP64 probe.
+    saved = rows * slicing.per_slice_cost - sum(s.estimated_cost for s in cuts.path)
+    chunks = 2 * sum(
+        (cuts.path[i].intermediate_size + (1 << 20) - 1) >> 20 for i in cuts.reductions
+    )
+    return max(1.0, min(128.0, saved / (2_000_000_000 * chunks)))
+
+
+def _fast_stage_link(device: torch.device, group: Any, budget_ms: float = 1.0) -> bool:
+    """Require an 8 MiB FP64 sum within the work budget on every rank."""
     # Placement alone cannot tell whether NCCL selected a fast link.
     # Warm the actual message size before timing to exclude lazy setup.
     stream = cuda_current_stream(device)
@@ -124,7 +141,7 @@ def _fast_stage_link(device: torch.device, group: Any) -> bool:
     elapsed: Callable[[CUDAEvent], float] = start.elapsed_time
     # Use a collective decision even on a cached graph. A local fallback
     # would strand peers at the first boundary.
-    accept = data[:1].fill_(float(elapsed(end) <= 1.0))
+    accept = data[:1].fill_(float(elapsed(end) <= budget_ms))
     dist.all_reduce(accept, op=dist.ReduceOp.MIN, group=group)
     return bool(accept)
 
@@ -228,7 +245,9 @@ def prepare_staged_grid(
         )
         if not _agree(token if ready else "", device, world, group):
             return None
-        if node_count == 2 and not _fast_stage_link(device, group):
+        if node_count == 2 and not _fast_stage_link(
+            device, group, _stage_link_budget_ms(slicing, cuts, world)
+        ):
             return None
         if graphs is None:
             _last_segments.set(None)

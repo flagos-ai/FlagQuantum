@@ -219,9 +219,19 @@ def test_staged_candidate_requires_more_work_across_hosts() -> None:
     assert not _stage_candidate(4, 1 << 40)
 
 
-@pytest.mark.parametrize("ms,peer", [(0.6, True), (0.6, False), (2.0, True)])
+@pytest.mark.parametrize(
+    "ms,peer,budget",
+    [
+        (0.6, True, 1.0),
+        (0.6, False, 1.0),
+        (2.0, True, 1.0),
+        (73.0, True, 128.0),
+        (73.0, False, 128.0),
+        (130.0, True, 128.0),
+    ],
+)
 def test_staged_link_requires_unanimous_fast_ranks(
-    monkeypatch: pytest.MonkeyPatch, ms: float, peer: bool
+    monkeypatch: pytest.MonkeyPatch, ms: float, peer: bool, budget: float
 ) -> None:
     from unittest.mock import Mock
 
@@ -240,10 +250,12 @@ def test_staged_link_requires_unanimous_fast_ranks(
         sizes.append(x.nbytes)
         if op is not None:
             assert op == sr.dist.ReduceOp.MIN
-            assert bool(x) == (ms <= 1.0)
+            assert bool(x) == (ms <= budget)
             if not peer:
                 x.zero_()
 
     monkeypatch.setattr(sr.dist, "all_reduce", reduce)
-    assert sr._fast_stage_link(torch.device("cpu"), pg) == (ms <= 1.0 and peer)
+    assert sr._fast_stage_link(torch.device("cpu"), pg, budget) == (
+        ms <= budget and peer
+    )
     assert sizes == [8 << 20, 8 << 20, 8]
