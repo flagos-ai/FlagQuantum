@@ -1,0 +1,156 @@
+"""Reusable local CUDA graphs with call-scoped rank sums for grid training."""
+
+from collections.abc import Callable
+from contextvars import ContextVar
+from dataclasses import dataclass, field, replace
+from hashlib import sha256
+from typing import Any
+
+import torch
+import torch.distributed as dist
+
+from flagquantum.compute.local.graph_segments import _capture_segments, _GraphSegments
+from flagquantum.compute.local.pytorch import (
+    CUDAEvent,
+    cuda_graph_device,
+    cuda_timing_event,
+    record_cuda_event,
+)
+from flagquantum.simulation.tensor_network.contraction import _slice_nodes
+from flagquantum.simulation.tensor_network.models import (
+    TensorNetworkExpectationPlan,
+    TensorNetworkSlicingPlan,
+)
+
+from .compiled_execution import _compile_validated_reverse, _StageSums
+from .grid_replay import _GridPacking, _GridReplay
+from .slice_replay import (
+    _capture_width,
+    _replay_enabled,
+    _replay_payload,
+    _Snapshot,
+)
+from .sliced_reverse import _slice_schedule
+from .staged_cuts import _StagedCuts, staged_training_cuts
+from .training_cone import TrainingCone, _GridAngles
+
+_last_segments: ContextVar[tuple[str, _GraphSegments] | None] = ContextVar(
+    "tn_grid_segments", default=None
+)
+
+
+@dataclass
+class _StageReplay:
+    """Only local graphs survive the call. Rebind the group and timing events."""
+
+    graphs: _GraphSegments
+    snapshot: _Snapshot
+    cuts: _StagedCuts
+    identity: str
+    group: Any
+    events: list[tuple[CUDAEvent, CUDAEvent]] = field(default_factory=list)
+
+    def _exchange(self, tensor: torch.Tensor) -> None:
+        start, end = cuda_timing_event(), cuda_timing_event()
+        record_cuda_event(start, self.graphs.stream)
+        dist.all_reduce(tensor, group=self.group)
+        record_cuda_event(end, self.graphs.stream)
+        self.events.append((start, end))
+
+    def run(self, payload: torch.Tensor) -> list[torch.Tensor]:
+        self.events.clear()
+        return list(self.graphs.replay(payload, self._exchange).unbind())
+
+    def seconds(self) -> float:
+        # The distributed reverse already synchronized the local pullback.
+        return sum(a.elapsed_time(b) for a, b in self.events) / 1000
+
+
+def _agree(token: str, device: torch.device, world: int, group: Any) -> bool:
+    """Reject rank-local ineligibility or inconsistent boundaries before capture."""
+    data = torch.tensor(
+        list(sha256(token.encode()).digest()), dtype=torch.uint8, device=device
+    )
+    result = data.new_empty(world * data.numel())
+    gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
+    gather(result, data, group=group)
+    return bool(token) and bool((result.view(world, -1) == data).all())
+
+
+def prepare_staged_grid(
+    plan: TensorNetworkExpectationPlan,
+    slicing: TensorNetworkSlicingPlan,
+    cone: TrainingCone | None,
+    batch: _GridAngles | None,
+    rank: int,
+    world: int,
+    group: Any,
+) -> _GridReplay | None:
+    device = plan.nodes[0].tensor.device
+    cuts = staged_training_cuts(plan, slicing, world)
+    if (
+        cuts is None
+        or cone is None
+        or batch is None
+        or not torch.is_grad_enabled()
+        or not batch.grid.order
+        or cone.program.instructions[batch.grid.order[0]].name != "ry"
+    ):
+        _agree("", device, world, group)
+        return None
+    assignment = cuts.assignment(rank)
+    local = replace(plan, nodes=_slice_nodes(plan.nodes, dict(assignment)), path=())
+    schedule = _slice_schedule(local, cuts.path, 1, "quality_multistart")
+    sch = schedule.compact or schedule
+    layout = sch.layout
+    packing = _GridPacking.build(batch.grid, plan, (assignment,))
+    ids = frozenset(sch.dag.operations[i].output_value_id for i in cuts.reductions)
+    token = sha256(
+        repr((sch.dag.identity, cuts.groups, cuts.reductions)).encode()
+    ).hexdigest()
+    angles = batch.angles(cone)
+    if angles is None or not _replay_enabled(
+        sch.dag, packing.constants, (packing.constants,), layout.tape_bytes
+    ):
+        _agree("", device, world, group)
+        return None
+
+    snapshot = _Snapshot(
+        layout.keys,
+        layout.shapes,
+        torch.Size(sch.dag.values[-1].shape),
+        _compile_validated_reverse(sch.dag, sch.reverse, 1),
+    )
+
+    def execute(
+        buffer: torch.Tensor, split: Callable[[torch.Tensor], torch.Tensor]
+    ) -> torch.Tensor:
+        stage = replace(snapshot, sums=_StageSums(ids, split))
+        return stage.execute_rows(sch.dag, sch.reverse, buffer)
+
+    with cuda_graph_device(device, "cannot nest TN stage replay"), torch.no_grad():
+        packed = _replay_payload(packing.pack(batch.grid, cone, angles), sch.dag)
+        cached = _last_segments.get()
+        graphs = (
+            cached[1]
+            if cached is not None
+            and cached[0] == token
+            and cached[1].buffer.device == device
+            else None
+        )
+        ready = (
+            packed.dtype == torch.float64
+            and packed.numel() == layout.elements
+            and (graphs is not None or _capture_width(packed, layout.tape_bytes) == 1)
+        )
+        if not _agree(token if ready else "", device, world, group):
+            return None
+        if graphs is None:
+            _last_segments.set(None)
+            graphs = _capture_segments(packed, execute)
+            if len(graphs.boundaries) != 2 * len(ids):
+                raise RuntimeError("incomplete staged contraction capture")
+            _last_segments.set((token, graphs))
+
+    stages = _StageReplay(graphs, snapshot, cuts, token, group)
+    return _GridReplay(cone, batch.grid, schedule, packing, frozenset(), stages)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from math import prod
 from typing import Any
@@ -24,6 +24,14 @@ from .reverse_dag import (
     DistributedTNReverseResult,
     _accumulate_cotangent,
 )
+
+
+@dataclass(frozen=True)
+class _StageSums:
+    """Sum partial outputs and apply the same linear map to their adjoints."""
+
+    outputs: frozenset[str]
+    reduce: Callable[[torch.Tensor], torch.Tensor]
 
 
 @dataclass(frozen=True)
@@ -189,6 +197,7 @@ def _execute_validated_forward(
     shared_inputs: frozenset[str] = frozenset(),
     matrix_tape: bool = False,
     stacks: _OperandStacks | None = None,
+    sums: _StageSums | None = None,
 ) -> dict[str, torch.Tensor]:
     """Run a planner-validated DAG, checking the new inputs on every call."""
     schedule = schedule or _compile_validated_forward(dag)
@@ -226,13 +235,13 @@ def _execute_validated_forward(
                         equation, tape[left_id], tape[right_id]
                     )
                     tape[operation.output_value_id] = result
-                    continue
-                values[operation.output_value_id] = contract(
-                    equation,
-                    values[left_id],
-                    values[right_id],
-                    compile_cuda=False,
-                )
+                else:
+                    values[operation.output_value_id] = contract(
+                        equation,
+                        values[left_id],
+                        values[right_id],
+                        compile_cuda=False,
+                    )
             else:
                 # Independent operations normally appear in reverse order in
                 # the pullback. Map outputs using the same order as the stack.
@@ -277,6 +286,11 @@ def _execute_validated_forward(
                     stacks[key] = (left, right)
                 for position, operation in enumerate(bucket_operations):
                     values[operation.output_value_id] = outputs[position]
+            if sums is not None:
+                for op in bucket_operations:
+                    key_id = op.output_value_id
+                    if key_id in sums.outputs:
+                        values[key_id] = sums.reduce(values[key_id])
             if reuse:
                 for op in bucket_operations:
                     value = shared[op.output_value_id]
@@ -449,6 +463,7 @@ def _propagate_compiled_cotangents(
     cpu_bmm: bool = False,
     slice_axis: bool = False,
     stacks: _OperandStacks | None = None,
+    sums: _StageSums | None = None,
 ) -> tuple[dict[str, torch.Tensor], list[str], int]:
     """Run the staged reverse without reading device scalars during graph capture."""
     schedule = schedule or _compile_validated_reverse(forward, reverse)
@@ -478,6 +493,11 @@ def _propagate_compiled_cotangents(
             )
             if not active:
                 continue
+            if sums is not None:
+                for item in active:
+                    key_id = item.output_value_id
+                    if key_id in sums.outputs:
+                        cotangents[key_id] = sums.reduce(cotangents[key_id])
             if len(active) == 1:
                 record = active[0]
                 output_cot = cotangents.pop(record.output_value_id)

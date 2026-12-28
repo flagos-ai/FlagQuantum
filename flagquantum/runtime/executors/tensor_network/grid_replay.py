@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import torch
 
@@ -24,6 +25,9 @@ from .sliced_reverse import (
 )
 from .training_cone import TrainingCone, _GridLayout
 from .training_cuts import _training_layout
+
+if TYPE_CHECKING:
+    from .staged_replay import _StageReplay
 
 
 @dataclass(frozen=True)
@@ -108,6 +112,7 @@ class _GridReplay:
     schedule: _SliceSchedule
     packing: _GridPacking
     shared: frozenset[str]
+    stages: _StageReplay | None = None
 
     @classmethod
     def prepare(
@@ -148,25 +153,34 @@ class _GridReplay:
     def run(self, angles: torch.Tensor) -> SlicedTNExplicitReverseResult | None:
         sch = self.schedule.compact or self.schedule
         layout = sch.layout
-        if not torch.is_grad_enabled() or not _replay_enabled(
-            sch.dag,
-            self.packing.constants,
-            (self.packing.constants,),
-            layout.tape_bytes,
+        if self.stages is None and (
+            not torch.is_grad_enabled()
+            or not _replay_enabled(
+                sch.dag,
+                self.packing.constants,
+                (self.packing.constants,),
+                layout.tape_bytes,
+            )
         ):
             return None
         packed = self.packing.pack(self.grid, self.cone, angles)
-        replay = _run_packed(
-            sch.dag,
-            sch.reverse,
-            layout.keys,
-            layout.shapes,
-            packed.detach(),
-            self.shared,
-        )
-        if replay is None:
-            return None
-        snapshot, results, real, width = replay
+        if self.stages is not None:
+            with torch.no_grad():
+                snapshot = self.stages.snapshot
+                results = self.stages.run(packed.detach().real.contiguous())
+            real, width = True, 1
+        else:
+            replay = _run_packed(
+                sch.dag,
+                sch.reverse,
+                layout.keys,
+                layout.shapes,
+                packed.detach(),
+                self.shared,
+            )
+            if replay is None:
+                return None
+            snapshot, results, real, width = replay
         count = len(packed)
         value, gradients, bad, bad_grad, _ = _packed_pullback(
             snapshot, results, packed, (angles,)
@@ -183,6 +197,10 @@ class _GridReplay:
             rematerialized_operation_count=0,
             peak_slice_tensor_bytes=width * self.schedule.layout.input_bytes,
             packed_gate_pullbacks=1,
-            cuda_graph_replays=count // width,
+            cuda_graph_replays=(
+                count // width
+                if self.stages is None
+                else len(self.stages.graphs.graphs)
+            ),
             real_batches=count // width if real else 0,
         )

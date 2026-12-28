@@ -1,0 +1,183 @@
+"""Reuse rank bits only after an entire set of sliced bonds has closed."""
+
+from collections import Counter
+from dataclasses import dataclass
+from functools import lru_cache
+
+from flagquantum.simulation.tensor_network.models import (
+    PairContractionStep,
+    TensorNetworkExpectationPlan,
+    TensorNetworkSlicingPlan,
+)
+from flagquantum.simulation.tensor_network.path_search import _path_score
+
+from .training_cuts import _restore_bonds
+
+_Operands = tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...]
+_Path = tuple[PairContractionStep, ...]
+
+
+@dataclass(frozen=True)
+class _StagedCuts:
+    groups: tuple[tuple[int, ...], ...]
+    reductions: tuple[int, ...]
+    path: _Path
+
+    def assignment(self, rank: int) -> tuple[tuple[int, int], ...]:
+        return tuple(
+            (label, (rank >> bit) & 1)
+            for group in self.groups
+            for bit, label in enumerate(group)
+        )
+
+
+def _independent_stages(
+    operands: _Operands, path: _Path, closures: dict[int, tuple[int, ...]]
+) -> bool:
+    """Each sum must dominate all earlier sums and consume only its own bits."""
+    owner = {label: end for end, group in closures.items() for label in group}
+    # Track the last completed sum and any still-open rank dependencies.
+    live = {
+        name: (-1, {owner[k] for k in labels if k in owner})
+        for name, labels, _ in operands
+    }
+    previous = -1
+    for index, step in enumerate(path):
+        left, a = live.pop(step.left)
+        right, b = live.pop(step.right)
+        last = max(left, right)
+        active = a | b
+        if len(active) > 1:
+            return False
+        if index in closures:
+            if active != {index} or last != previous:
+                return False
+            last = previous = index
+            active.clear()
+        live[f"({step.left},{step.right})"] = last, active
+    return previous == max(closures)
+
+
+@lru_cache(maxsize=2)
+def _partition(
+    operands: _Operands,
+    outputs: tuple[int, ...],
+    path: _Path,
+    labels: tuple[int, ...],
+    width: int,
+) -> _StagedCuts | None:
+    full = _restore_bonds(path, operands, outputs)
+    if not full:
+        return None
+    counts = Counter(k for _, keys, _ in operands for k in keys)
+    excluded = set(outputs)
+    for _, keys, shape in operands:
+        excluded.update(k for k, size in zip(keys, shape, strict=True) if size != 2)
+    eligible = {k for k, count in counts.items() if count == 2} - excluded
+    # A two-cut baseline may leave an entire heavy section unsliced.
+    # Rank the remaining bonds by the work they cover there. Only try a
+    # third section if multiple bonds close together on the same pair.
+    if width == 2:
+        uncovered = [
+            step
+            for step in full
+            if step.estimated_cost >= 1 << 30
+            and set(labels).isdisjoint(step.left_labels + step.right_labels)
+        ]
+        if uncovered:
+            dominant = max(uncovered, key=lambda step: step.estimated_cost)
+            candidates = eligible.intersection(
+                dominant.left_labels + dominant.right_labels
+            )
+            weights: Counter[int] = Counter()
+            for step in uncovered:
+                for key in candidates.intersection(
+                    step.left_labels + step.right_labels
+                ):
+                    weights[key] += step.estimated_cost
+            for key in sorted(candidates, key=lambda k: (-weights[k], k)):
+                closing = next(
+                    step
+                    for step in reversed(full)
+                    if key in step.left_labels or key in step.right_labels
+                )
+                if (
+                    len(
+                        candidates.intersection(
+                            closing.left_labels, closing.right_labels
+                        )
+                    )
+                    >= width
+                ):
+                    labels = (*labels, key)
+                    break
+    closures: dict[int, tuple[int, ...]] = {}
+    for label in labels:
+        if label not in eligible:
+            return None
+        active = [
+            i
+            for i, step in enumerate(full)
+            if label in step.left_labels or label in step.right_labels
+        ]
+        if not active or active[-1] in closures:
+            return None
+        end = active[-1]
+        closing = full[end]
+        common = eligible.intersection(closing.left_labels, closing.right_labels)
+        common.difference_update(closing.output_labels)
+        heavy = [i for i in active if full[i].estimated_cost >= 1 << 30]
+        if not heavy or label not in common:
+            return None
+        for i in heavy:
+            common.intersection_update(full[i].left_labels + full[i].right_labels)
+        if len(common) < width:
+            return None
+        closures[end] = tuple(sorted(common)[:width])
+    if len(closures) < 2 or not _independent_stages(operands, full, closures):
+        return None
+    ends = sorted(closures)
+    groups = tuple(closures[end] for end in ends)
+    cut = {k for group in groups for k in group}
+    pruned = tuple(
+        (
+            name,
+            tuple(k for k in keys if k not in cut),
+            tuple(d for k, d in zip(keys, shape, strict=True) if k not in cut),
+        )
+        for name, keys, shape in operands
+    )
+    local = _restore_bonds(full, pruned, outputs)
+    if not local:
+        return None
+    peak, cost, writes = _path_score(local)
+    old_peak, old_cost, old_writes = _path_score(path)
+    # Require headroom for both the forward and adjoint communication.
+    if peak >= old_peak or 4 * cost > 3 * old_cost or writes >= old_writes:
+        return None
+    return _StagedCuts(groups, tuple(ends[:-1]), local)
+
+
+def staged_training_cuts(
+    plan: TensorNetworkExpectationPlan,
+    slicing: TensorNetworkSlicingPlan,
+    world_size: int,
+) -> _StagedCuts | None:
+    """Consider only automatic binary plans with one assignment per rank."""
+    if (
+        world_size not in (4, 8)
+        or slicing.n_slices != world_size
+        or slicing.slice_shape != (2,) * (world_size.bit_length() - 1)
+        or slicing.contraction_path_source != "native_training"
+        or slicing.canonicalize_unit_extent_labels
+        or slicing.per_slice_cost < 1 << 30
+    ):
+        return None
+    operands = tuple((n.name, n.labels, tuple(n.tensor.shape)) for n in plan.nodes)
+    return _partition(
+        operands,
+        plan.output_labels,
+        slicing.contraction_path,
+        slicing.sliced_labels,
+        world_size.bit_length() - 1,
+    )

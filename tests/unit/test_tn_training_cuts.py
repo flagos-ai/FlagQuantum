@@ -1109,3 +1109,48 @@ def test_grid_replay_reverse_budget_tracks_row_count(
         expected = replace(snapshot, schedule=None).execute(dag, reverse, row)
         actual = snapshot.execute(dag, reverse, row)
         torch.testing.assert_close(actual, expected, atol=1e-12, rtol=1e-12)
+
+
+@pytest.mark.parametrize("world", [4, 8])
+def test_grid_stages_reduce_peak_and_cover_each_binary_assignment(
+    monkeypatch: pytest.MonkeyPatch,
+    world: int,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.staged_cuts import (
+        staged_training_cuts,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(22), ((), (), tuple(range(484))), world)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
+    original = automatic_training_cuts(plan, labels, materialize=True)
+    staged = staged_training_cuts(plan, original, world)
+    assert staged is not None
+    assert len(staged.groups) == 3 and len(staged.reductions) == 2
+    assert (
+        max(step.intermediate_size for step in staged.path) <= original.peak_size // 4
+    )
+    assert (
+        sum(step.estimated_cost for step in staged.path) < original.per_slice_cost // 2
+    )
+    for group in staged.groups:
+        assert len(group) == world.bit_length() - 1
+        assert (
+            len(
+                {
+                    tuple(dict(staged.assignment(r))[k] for k in group)
+                    for r in range(world)
+                }
+            )
+            == world
+        )
+    assert staged_training_cuts(plan, original, 2) is None
+    assert (
+        staged_training_cuts(
+            plan, replace(original, sliced_labels=(labels[0],) * len(labels)), world
+        )
+        is None
+    )

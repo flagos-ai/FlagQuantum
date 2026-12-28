@@ -383,11 +383,20 @@ def execute_distributed_sliced_tn_explicit_reverse(
         payload_bytes += sum(
             gradient.numel() * gradient.element_size() for gradient in gradients
         )
+    stages = _grid_replay.stages if _grid_replay is not None else None
+    if stages is not None:
+        stage_seconds = stages.seconds()
+        local_seconds -= stage_seconds
+        collective_seconds += stage_seconds
+        additional_collectives = gradient_collective_count + len(stages.events)
+        payload_bytes += sum(t.nbytes for t in stages.graphs.boundaries)
+    else:
+        additional_collectives = gradient_collective_count
     return DistributedSlicedTNReverseResult(
         value=value,
         parameter_gradients=gradients,
         _scalar_gradients=scalar_gradients,
-        task_plan_identity=tasks.identity,
+        task_plan_identity=(stages.identity if stages else tasks.identity),
         rank=rank,
         world_size=world_size,
         local_world_size=tasks.local_world_size,
@@ -401,7 +410,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
         local_reverse_operation_count=local.reverse_operation_count,
         local_execution_seconds=local_seconds,
         collective_seconds=collective_seconds,
-        collective_count=1 + gradient_collective_count,
+        collective_count=1 + additional_collectives,
         collective_payload_bytes_per_rank=payload_bytes,
         nonfinite_cotangent_count=local.nonfinite_cotangent_count,
         nonfinite_parameter_gradient_count=nonfinite,

@@ -31,6 +31,7 @@ from .compiled_execution import (
     _execute_validated_forward,
     _OperandStacks,
     _propagate_compiled_cotangents,
+    _StageSums,
 )
 from .distributed_dag import DistributedTNContractionDAG
 from .finite_checks import _count_nonfinite_tensors
@@ -104,6 +105,8 @@ class _Snapshot:
     schedule: CompiledTNReverseSchedule | None = None
     shared_inputs: frozenset[str] = frozenset()
 
+    sums: _StageSums | None = None
+
     def _execution_order(self, reverse: DistributedTNReverseDAG) -> tuple[str, ...]:
         if self.schedule is None:
             return tuple(record.reverse_id for record in reverse.records)
@@ -131,6 +134,8 @@ class _Snapshot:
     ) -> torch.Tensor:
         # Carry the leading slice axis through all contractions. Same-shape
         # operation buckets stack on a separate axis before the slice axis.
+        if self.sums is not None and (self.schedule is None or packed.ndim != 1):
+            raise ValueError("stage sums require one compiled slice per rank")
         batched = packed.ndim == 2
         prefix = packed.shape[:-1]
         # Keep the forward matrix layouts for the two adjoint products
@@ -156,6 +161,7 @@ class _Snapshot:
             stacks=stacks,
             slice_axis=batched,
             shared_inputs=self.shared_inputs,
+            sums=self.sums,
         )
         output = tape[dag.output_value_id]
         if self.schedule is None:
@@ -170,6 +176,7 @@ class _Snapshot:
                 schedule=self.schedule,
                 slice_axis=batched,
                 cpu_bmm=matrix_tape,
+                sums=self.sums,
                 stacks=stacks,
             )
         if (
