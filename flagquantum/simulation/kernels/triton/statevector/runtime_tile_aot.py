@@ -34,7 +34,11 @@ from .aot.validation import (
 
 _module_lock = Lock()
 
-# Debug, instrumentation, and custom cache settings for the pinned Triton release.
+# The CUDA driver loads the verified cubins directly. The compiler and
+# manifest stay pinned to TRITON_VERSION even with a newer runtime.
+_AOT_RUNTIMES = (TRITON_VERSION, "3.8.0")
+
+# Debug, instrumentation, and custom cache settings for supported runtimes.
 _TRITON_JIT_ENV = (
     "TRITON_ALWAYS_COMPILE",
     "TRITON_CACHE_MANAGER",
@@ -77,7 +81,12 @@ def _is_direct_triton_installation(origin: str) -> bool:
 
     from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
 
-    if triton_compiler_provenance() != ("triton", TRITON_VERSION, "direct", "resolved"):
+    name, version, provider, status = triton_compiler_provenance()
+    if (name, provider, status) != (
+        "triton",
+        "direct",
+        "resolved",
+    ) or version not in _AOT_RUNTIMES:
         return False
     try:
         installed = Path(
@@ -136,10 +145,20 @@ def _device_arch(device: torch.device) -> int | None:
 
 
 def _triton_allows_aot() -> bool:
+    from triton import __file__ as origin
     from triton import __version__, knobs
 
+    if __version__ == "3.8.0" and (
+        not __package__
+        or not __package__.startswith("flagquantum.")
+        or not origin
+        or not _is_direct_triton_installation(origin)
+        or knobs.runtime.kernel_unload_hook.calls
+        or knobs.compilation.listener is not None
+    ):
+        return False
     return (
-        __version__ == TRITON_VERSION
+        __version__ in _AOT_RUNTIMES
         and not knobs.runtime.debug
         and not knobs.runtime.interpret
         and not knobs.runtime.override_arch

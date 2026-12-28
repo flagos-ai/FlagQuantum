@@ -58,3 +58,15 @@ def test_compiled_zero_initialized_rotation_remains_trainable_end_to_end() -> No
     compiled.state().reshape(-1)[1].real.backward()
 
     assert theta.grad == pytest.approx(0.5)
+
+
+def test_batched_rotation_merge_retains_each_input_gradient() -> None:
+    inputs = torch.tensor([-0.6, 0.1, 0.8], requires_grad=True)
+    bias = torch.tensor(0.2, requires_grad=True)
+    circuit = fq.Circuit(2, bsz=3).ry(0, inputs).ry(0, bias).cx(0, 1)
+    result = fq.run(circuit, outputs=fq.expectation(fq.Z(1))).expectation()
+    angles = inputs.detach() + bias.detach()
+    torch.testing.assert_close(result.reshape(-1), angles.cos())
+    result.sum().backward()
+    torch.testing.assert_close(inputs.grad, -angles.sin())
+    torch.testing.assert_close(bias.grad, -angles.sin().sum())

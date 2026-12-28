@@ -10,7 +10,9 @@ from types import MethodType
 import pytest
 
 import flagquantum as fq
+import flagquantum.algorithms.statistics as statistics
 from flagquantum import synth
+from flagquantum.algorithms.adjoint import adjoint_gradient as expectation_gradient
 from flagquantum.algorithms.chemistry import (
     coupler_hardware_efficient_ansatz,
     double_excitation,
@@ -71,6 +73,7 @@ from flagquantum.algorithms.quantum_ml.encoding import (
     amplitude_encode,
     angular_encode,
 )
+from flagquantum.algorithms.quantum_ml.templates import append_entangling_layers
 from flagquantum.compiler import Layout, LinkErrorRates, optimize
 from flagquantum.compiler.construction.operator_registration import register_operator
 from flagquantum.compiler.openqasm_import import (
@@ -281,6 +284,7 @@ ENTRIES = (
     adjoint_gradient,
     amplitude_encode,
     angular_encode,
+    append_entangling_layers,
     BeliefPropagationOsdDecoder.from_detector_error_model,
     BosonOperator,
     CobylaOptimizer,
@@ -311,6 +315,7 @@ ENTRIES = (
     coupler_hardware_efficient_ansatz,
     create_molecular_hamiltonian,
     decode_batch,
+    expectation_gradient,
     exponential_pauli_operator,
     double_excitation,
     estimate_logical_resources,
@@ -340,6 +345,9 @@ ENTRIES = (
     jordan_wigner,
     maxcut_hamiltonian,
     memory_to_stim_text,
+    statistics.variance,
+    statistics.purity,
+    statistics.mutual_info,
     molecular_integrals,
     optimize,
     pauli_exponential_circuit,
