@@ -1478,3 +1478,48 @@ conditional register after removing the ancilla. Only this mode accepts
 `noise_model` for gate channels. With noise, `density_matrices` and observables
 are trace-reference estimates that can violate Hermiticity or positivity.
 Inspect `diagnostics()` before interpreting them. Readout rules are refused.
+
+### Ordered registers in open systems
+
+`registers=[spin, atom]` defines the tensor order spin ⊗ atom. The first
+site is most significant. Run the [order example](../../examples/simulation/dqme_registers.py)
+to see both orders and their identical local predictions.
+
+```python
+import flagquantum as fq
+
+d = fq.dynamics
+spin = fq.Register(1, name="spin")
+atom = fq.Register(1, dim=3, name="atom")
+system = d.OpenQuantumSystem(
+    registers=[spin, atom],
+    hamiltonian=fq.X(spin) + 0.3 * fq.Sz(atom) + 0.1 * fq.Z(spin) * fq.Sx(atom),
+    coupling=fq.Sz(atom),
+    bath=d.BosonicBath([0.16 - 0.08j], [1.0]),
+)
+print(system)
+result = fq.run(system, solver=d.DQME(max_tier=2),
+                initial_state={spin: 0, atom: 2}, times=[0., .01, .02])
+print(result.expectation(fq.Sz(atom)))
+print(result.reduced_density_matrix(atom).shape)
+```
+
+The order is visible in `system.summary()` and `result.plan.to_dict()["tensor_order"]`.
+For registered systems, a tuple gives one level per site in that order.
+A dictionary can use register objects, unique names or indexed elements.
+Every site must be assigned exactly once. A register of size two takes two
+levels, for example `{pair: (0, 1)}`. Use a tensor for arbitrary amplitudes,
+density matrices and batches. Raw tensors follow declaration order.
+
+Pauli X, Y, Z require a two-level site. Sx, Sy, Sz use spin (dim−1)/2 in
+descending magnetic order. A one-site register may stand for its only element.
+For larger registers select an element such as `pair[0]`. A register belongs
+to the system by identity. Creating a second object with the same name is an error
+when it is used as an operand of the first system.
+
+After evolution, `result.expectation(operator)` uses stored matrices.
+`result.reduced_density_matrix([atom, spin])` keeps sites in the requested
+order, retaining time and optional batch axes. `result.marginal_probabilities(atom)`
+returns the real diagonal. `result.probabilities` still gives full populations.
+Mixed dimensions require direct evolution. All-qubit registered models also
+support the existing projected circuit path.

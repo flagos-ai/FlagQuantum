@@ -96,6 +96,12 @@ def test_baseline_covers_current_stable_export_manifest() -> None:
     if distributed_scope["implementation_authorized"] is True:
         authorized_additions.update(distributed_scope["root_additions"])
 
+    dynamics = json.loads((ROOT / "contracts/dynamics-dqme-v1.json").read_text())
+    registers = json.loads((ROOT / "contracts/dynamics-registers-v1.json").read_text())
+    assert set(registers) == {"Register", "Sx", "Sy", "Sz"}
+    authorized_additions.add(dynamics["root_addition"])
+    authorized_additions.update(registers)
+
     assert (
         set(manifest["stable_exports"])
         <= set(baseline["exports"]) | authorized_additions

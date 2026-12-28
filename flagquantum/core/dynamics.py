@@ -6,6 +6,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from flagquantum._register import Register, RegisterLayout, register_layout
+from flagquantum.core.ir.state_space import ProductStateSpace
+
 if TYPE_CHECKING:
     import torch
 
@@ -42,11 +45,13 @@ class OpenQuantumSystem:
 
     hamiltonian: Any
     interactions: Sequence[Interaction]
+    registers: tuple[Register, ...] | None = None
     dimensions: Sequence[int] | None = None
 
     def __init__(
         self,
         *,
+        registers: Sequence[Register] | None = None,
         hamiltonian: Any,
         coupling: Any = None,
         bath: BosonicBath | None = None,
@@ -54,6 +59,15 @@ class OpenQuantumSystem:
         dimensions: Sequence[int] | None = None,
     ) -> None:
         """Use coupling and bath together, or interactions for independent baths."""
+        if registers is not None:
+            if not isinstance(registers, (tuple, list)) or not registers:
+                raise ValueError("registers must be a nonempty ordered list or tuple")
+            registers = tuple(registers)
+            dims, _ = register_layout(registers)
+            if dimensions is not None and tuple(dimensions) != dims:
+                raise ValueError("dimensions conflict with register order")
+            dimensions = dims
+        object.__setattr__(self, "registers", registers)
         if interactions is not None:
             if coupling is not None or bath is not None:
                 raise TypeError(
@@ -75,6 +89,30 @@ class OpenQuantumSystem:
         object.__setattr__(
             self, "dimensions", None if dimensions is None else tuple(dimensions)
         )
+
+    @property
+    def dimension(self) -> int | None:
+        return (
+            None
+            if self.dimensions is None
+            else ProductStateSpace(self.dimensions).dimension
+        )
+
+    def summary(self) -> str:
+        if self.dimensions is None:
+            order = "inferred from initial state"
+        else:
+            layout = RegisterLayout(self.registers or (), tuple(self.dimensions))
+            order = " ⊗ ".join(layout.labels)
+        modes = sum(len(item.bath.gamma) for item in self.interactions)
+        return (
+            f"OpenQuantumSystem\n  Tensor order (most significant first): {order}"
+            f"\n  Dimensions: {self.dimensions}   Total dimension: {self.dimension}"
+            f"\n  Interactions: {len(self.interactions)}   Bath modes: {modes}"
+        )
+
+    def __str__(self) -> str:
+        return self.summary()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)

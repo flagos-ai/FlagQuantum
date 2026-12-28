@@ -239,6 +239,14 @@ def validate() -> tuple[str, ...]:
     assert isinstance(names, list)
     historical_exports = baseline["exports"]
     assert isinstance(historical_exports, dict)
+    register_exports = json.loads(
+        (ROOT / "contracts/dynamics-registers-v1.json").read_text()
+    )
+    if set(register_exports) != {"Register", "Sx", "Sy", "Sz"} or not set(
+        register_exports
+    ) <= set(names):
+        return ("Missing physical register exports",)
+    historical_exports.update(register_exports)
     dynamics = json.loads((ROOT / "contracts/dynamics-dqme-v1.json").read_text())
     authorized_changes: set[str] = set()
     if (

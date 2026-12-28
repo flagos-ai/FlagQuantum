@@ -11,6 +11,7 @@ import torch
 
 from flagquantum.core._qubit_aliases import OMITTED, Omitted, warn_qubit_alias
 from flagquantum.core.ir.circuit import MeasurementNode
+from flagquantum.core.operators.local import LocalObservable
 from flagquantum.core.operators.observable import (
     Observable,
     _PauliTerm,
@@ -107,7 +108,7 @@ class OutputRequest:
                     raise ValueError(
                         "full-space expectations do not accept qubit selectors"
                     )
-            elif not isinstance(self.observable, Observable):
+            elif not isinstance(self.observable, (Observable, LocalObservable)):
                 raise TypeError(
                     "expectation output requires an Observable or dense torch.Tensor"
                 )

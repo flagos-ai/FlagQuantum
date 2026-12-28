@@ -10,6 +10,7 @@ from .version import __version__
 if TYPE_CHECKING:
     from . import dynamics, experimental, twin
     from ._api import compile, from_openqasm, gradient, jacobian, jvp, plan, run, vjp
+    from ._register import Register
     from .circuit import Circuit
     from .compute.remote.jobs import restore_job, submit
     from .core.ir import (
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
         samples,
         vn_entropy,
     )
+    from .core.operators.local import Sx, Sy, Sz
     from .core.operators.observable import I, Observable, X, Y, Z
     from .core.parameters import Parameter, ParameterExpression
     from .runtime.contracts import (
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
     from .runtime.experiment import load, save
     from .runtime.training import TrainingResult, train
 
+_MEASUREMENTS = "OutputRequest counts density_matrix expectation probabilities samples vn_entropy".split()
 _DERIVATIVES = ("gradient", "jacobian", "jvp", "vjp")
 __author__, __license__ = "FlagQuantum Team", "Apache-2.0"
 
@@ -59,35 +62,30 @@ __all__ = (
     "MeasurementResult",
     "Module",
     "Observable",
-    "OutputRequest",
+    *_MEASUREMENTS,
     "Parameter",
     "ParameterExpression",
+    "Register",
     "RuntimePolicy",
+    "Sx",
+    "Sy",
+    "Sz",
     "TrainingResult",
     "X",
     "Y",
     "Z",
     "compile",
-    "counts",
-    "density_matrix",
     "distributed",
     "dynamics",
-    "expectation",
     "from_openqasm",
-    "gradient",
-    "jacobian",
-    "jvp",
+    *_DERIVATIVES,
     "plan",
-    "probabilities",
     "run",
     "save",
     "load",
     "submit",
     "restore_job",
-    "samples",
     "train",
-    "vjp",
-    "vn_entropy",
     "__version__",
     "experimental",
     "twin",
@@ -99,6 +97,10 @@ def __getattr__(name: str) -> Any:
         return import_module(f".{name}", __name__)
     if name in {"save", "load"}:
         return getattr(import_module(".runtime.experiment", __name__), name)
+    if name == "Register":
+        return import_module("._register", __name__).Register
+    if name in {"Sx", "Sy", "Sz"}:
+        return getattr(import_module(".core.operators.local", __name__), name)
     if name == "Circuit":
         return getattr(import_module(".circuit", __name__), name)
     if name in ("CircuitIR", "IRSerializationError", "IRValidationError", "IR_VERSION"):
@@ -123,9 +125,7 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".runtime.distributed", __name__), name)
     if name in {"I", "Observable", "X", "Y", "Z"}:
         return getattr(import_module(".core.operators.observable", __name__), name)
-    if name in ("OutputRequest", "counts", "density_matrix", "expectation"):
-        return getattr(import_module(".core.measurement", __name__), name)
-    if name in ("probabilities", "samples", "vn_entropy"):
+    if name in _MEASUREMENTS:
         return getattr(import_module(".core.measurement", __name__), name)
     if name in {"submit", "restore_job"}:
         return getattr(import_module(".compute.remote.jobs", __name__), name)

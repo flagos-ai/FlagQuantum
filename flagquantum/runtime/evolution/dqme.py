@@ -9,6 +9,7 @@ from typing import Any
 
 import torch
 
+from flagquantum._register import RegisterLayout
 from flagquantum.core.dynamics import (
     DQME,
     BosonicBath,
@@ -18,6 +19,7 @@ from flagquantum.core.measurement import OutputRequest
 from flagquantum.core.noise import NoiseModel
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.runtime.options import ExecutionOptions
+from flagquantum.simulation.dynamics import registers
 from flagquantum.simulation.dynamics.dqme.bath import independent_modes
 from flagquantum.simulation.dynamics.dqme.evolution import Problem, evolve, observe
 from flagquantum.simulation.dynamics.dqme.generator import Operator
@@ -28,7 +30,6 @@ from flagquantum.simulation.dynamics.integrators import (
 from flagquantum.simulation.dynamics.problem import (
     _normalize_hamiltonian,
     _normalize_initial_state,
-    _normalize_observables,
     _normalize_times,
     _resolve_batch_size,
     _resolve_state_space,
@@ -45,6 +46,7 @@ class DQMEPlan:
     """In-process tensor plan. Rebuild after updating trainable parameters."""
 
     problem: Problem
+    layout: RegisterLayout
     memory_limit_bytes: int | None = None
     solver: str = "direct"
     representation: str = "density_matrix_hierarchy"
@@ -116,6 +118,8 @@ class DQMEPlan:
             execution_path="single_device_fast_path",
             distributed=False,
             solver=self.solver,
+            dimensions=list(self.layout.dimensions),
+            tensor_order=list(self.layout.labels),
             representation=self.representation,
             noise_model=self.noise_model is not None,
             readout="trace_reference" if self.noise_model is not None else "vacuum",
@@ -168,8 +172,18 @@ class DQMEResult:
     def probabilities(self) -> torch.Tensor:
         return self.density_matrices.diagonal(dim1=-2, dim2=-1).real
 
-    def expectation(self, name: str | None = None) -> torch.Tensor:
-        """Select one requested observable by name."""
+    def reduced_density_matrix(self, target: object) -> torch.Tensor:
+        """Keep selected registers in caller order, preserving time and batch axes."""
+        return registers.reduced(self.density_matrices, self.plan.layout, target)
+
+    def marginal_probabilities(self, target: object) -> torch.Tensor:
+        """Return subsystem populations without clipping or renormalizing."""
+        return self.reduced_density_matrix(target).diagonal(dim1=-2, dim2=-1).real
+
+    def expectation(self, name: Any = None) -> torch.Tensor:
+        """Select a named output or evaluate an observable on the stored trajectory."""
+        if name is not None and not isinstance(name, str):
+            return registers.expectation(self.density_matrices, self.plan.layout, name)
         if name is None:
             if len(self.observables) != 1:
                 raise ValueError("select an observable by name")
@@ -344,8 +358,9 @@ def plan_model(
     grid = _normalize_times(
         times, device=device, real_dtype=real, allow_gradients=False
     )
+    layout = RegisterLayout(model.registers or (), tuple(space.dimensions))
     rho = _normalize_initial_state(
-        initial_state,
+        registers.product_input(initial_state, layout, device, dtype),
         dim=space.dimension,
         dtype=dtype,
         device=device,
@@ -356,7 +371,7 @@ def plan_model(
 
     def operator(value: Any) -> Operator:
         return _normalize_hamiltonian(
-            value,
+            registers.bind(value, layout, rho),
             n_wires=len(space.dimensions),
             dim=space.dimension,
             dtype=dtype,
@@ -366,14 +381,7 @@ def plan_model(
             dimensions=dimensions,
         )
 
-    measured = _normalize_observables(
-        _observables(outputs),
-        dim=space.dimension,
-        dtype=dtype,
-        device=rho.device,
-        qubit_space=space.is_qubit_space,
-        dimensions=dimensions,
-    )
+    measured = registers.measurements(_observables(outputs), layout, rho)
     counts, modes = independent_modes(model.interactions, dtype, rho.device)
     problem = Problem(
         operator(model.hamiltonian),
@@ -395,7 +403,7 @@ def plan_model(
             raise CapabilityError(
                 "MPS DQME requires a fixed initial state for SVD preparation"
             )
-    prepared = DQMEPlan(problem, budget, solver, representation, noise_model)
+    prepared = DQMEPlan(problem, layout, budget, solver, representation, noise_model)
     if budget is not None and prepared.minimum_bytes > budget:
         raise PlanningError(
             f"DQME hierarchy needs at least {prepared.minimum_bytes} bytes, "

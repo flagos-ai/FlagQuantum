@@ -160,6 +160,7 @@ pytestmark = pytest.mark.unit
 
 REFERENCE_DOCTEST_MODULES = (
     "flagquantum.algorithms.optimization.kxor.instance",
+    "flagquantum.runtime.evolution.dqme",
     "flagquantum.algorithms.primitives.phase_estimation_window",
     "flagquantum.algorithms.primitives.prepared_state_reflection",
     "flagquantum.compiler.resource_analysis.logical_width",

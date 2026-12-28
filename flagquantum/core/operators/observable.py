@@ -11,7 +11,9 @@ from numbers import Real
 from typing import Any, cast
 from typing import get_type_hints as _class_type_hints
 
+from flagquantum._register import Register, RegisterIndex
 from flagquantum.core._qubit_aliases import OMITTED, Omitted, warn_qubit_alias
+from flagquantum.core.operators.local import local
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +159,8 @@ def _qubits(
 
 
 def _pauli(axis: str, qubit: int) -> Observable:
+    if isinstance(qubit, (Register, RegisterIndex)):
+        return local(qubit, axis)
     return Observable((_PauliTerm(1.0, ((_qubit("observable", qubit), axis),)),))
 
 

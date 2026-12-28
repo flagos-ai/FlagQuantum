@@ -66,3 +66,13 @@ before system construction. Each interaction owns its own expansion.
 SampledCorrelation and SampledSpectrum supply data for Prony and AAA.
 The core interaction contract accepts exponential coefficients only, including
 existing BosonicBath inputs. No expansion choice reaches the solver.
+
+## Ordered physical registers
+
+Port the Register, RegisterIndex and spin product conventions from FlagQuantum
+PR #1666 (e20ac0000) for OpenQuantumSystem. The additive root names are
+Register, Sx, Sy and Sz. The first declared subsystem is most significant.
+Single-site register operands resolve to element zero. Explicit indices are
+required for larger registers. Initial occupations and post-run queries may
+use register objects or names. Matrix inputs follow the declared basis.
+This change does not introduce mixed-dimensional circuit execution.

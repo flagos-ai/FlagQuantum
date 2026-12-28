@@ -192,3 +192,13 @@ Reject trajectories whose trace, Hermiticity or positivity errors exceed the
 application tolerance. Keep the bath coefficients and time grid with the
 output so another run can reconstruct the request. See the
 [CPU reference](../../../../artifacts/validation/dqme_cpu/README.md).
+
+## Physical tensor order
+
+Use an ordered list of registers and object-keyed initial levels to keep
+the meaning of a preparation independent of basis order. See the
+[public API](../../../../docs/reference/API.md#ordered-registers-in-open-systems)
+or run `python -m examples.simulation.dqme_registers`. Register references
+apply to the physical space only. Auxiliary modes are internal. Constant
+qubit products retain the matrix-free Pauli path. Mixed-dimensional and
+tensor-weighted local operators currently lower to dense system matrices.

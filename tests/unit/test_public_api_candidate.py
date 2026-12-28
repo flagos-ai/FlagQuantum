@@ -225,7 +225,8 @@ def test_candidate_stable_core_stays_within_reviewed_root_budget() -> None:
     dynamics = _load(ROOT / "contracts/dynamics-dqme-v1.json")
     assert dynamics["root_addition"] == "dynamics"
     assert "dynamics" in final_core
-    assert len(final_core) == 45
+    assert {"Register", "Sx", "Sy", "Sz"} <= final_core
+    assert len(final_core) == 49
     assert len(final_core) <= rules["root_export_budget"]
     assert {"Circuit", "Module", "ExecutionOptions", "ExecutionPlan"} <= final_core
     assert {"plan", "run", "train", "ExecutionResult", "TrainingResult"} <= final_core
