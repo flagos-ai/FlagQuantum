@@ -386,3 +386,28 @@ def test_incremental_savings_match_full_rescoring(
         assert removed.isdisjoint(
             after.left_labels + after.right_labels + after.output_labels
         )
+
+
+def test_cut_cache_checks_the_last_operand_and_input_count() -> None:
+    circuit, _ = _ring()
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    labels = (11, 12)
+    last = plan.nodes[-1]
+    first = automatic_training_cuts(plan, labels)
+    rebound = replace(last, tensor=last.tensor.clone())
+    assert (
+        automatic_training_cuts(
+            replace(plan, nodes=(*plan.nodes[:-1], rebound)), labels
+        )
+        is first
+    )
+    for changed in (
+        replace(last, name="another_observable"),
+        replace(last, tensor=last.tensor.to(torch.complex64)),
+    ):
+        other = replace(plan, nodes=(*plan.nodes[:-1], changed))
+        assert automatic_training_cuts(other, labels) is not first
+        first = automatic_training_cuts(plan, labels)
+    scalar = replace(last, labels=(), tensor=last.tensor.new_ones(()))
+    longer = replace(plan, nodes=(*plan.nodes, scalar))
+    assert automatic_training_cuts(longer, labels) is not first

@@ -56,10 +56,17 @@ def _training_layout(nodes: Sequence[TensorNetworkNode]) -> _TrainingLayout:
     Only labels and extents determine this metadata. Output labels are
     excluded by the caller, and no tensors or autograd history are cached.
     """
-    inputs = tuple((tuple(node.labels), node.tensor.shape) for node in nodes)
     cached = _last_layout.get()
-    if cached is not None and cached.inputs == inputs:
+    if (
+        cached is not None
+        and len(cached.inputs) == len(nodes)
+        and all(
+            node.labels == labels and node.tensor.shape == shape
+            for node, (labels, shape) in zip(nodes, cached.inputs, strict=True)
+        )
+    ):
         return cached
+    inputs = tuple((tuple(node.labels), node.tensor.shape) for node in nodes)
     dims = _label_dims(nodes)
     counts: Counter[int] = Counter()
     fixed: set[int] = set()
@@ -619,9 +626,22 @@ def select_training_cuts(
 
 
 # Only immutable layout metadata survives between training calls.
-_last_cuts: ContextVar[tuple[tuple[object, ...], TensorNetworkSlicingPlan] | None] = (
-    ContextVar("tn_training_cuts", default=None)
-)
+_CutInput = tuple[str, tuple[int, ...], torch.Size, torch.dtype, torch.device]
+
+
+def _cut_input(node: TensorNetworkNode) -> _CutInput:
+    return (
+        node.name,
+        node.labels,
+        node.tensor.shape,
+        node.tensor.dtype,
+        node.tensor.device,
+    )
+
+
+_last_cuts: ContextVar[
+    tuple[tuple[object, ...], tuple[_CutInput, ...], TensorNetworkSlicingPlan] | None
+] = ContextVar("tn_training_cuts", default=None)
 
 
 def _wide_training_cuts(
@@ -670,29 +690,24 @@ def automatic_training_cuts(
     plan: TensorNetworkExpectationPlan, labels: tuple[int, ...]
 ) -> TensorNetworkSlicingPlan:
     """Reuse the last projected path without retaining the gate tensors."""
-    key = (
-        plan.n_qubits,
-        plan.bsz,
-        plan.output_labels,
-        labels,
-        tuple(
-            (
-                node.name,
-                node.labels,
-                node.tensor.shape,
-                node.tensor.dtype,
-                node.tensor.device,
-            )
-            for node in plan.nodes
-        ),
-    )
+    key = (plan.n_qubits, plan.bsz, plan.output_labels, labels)
     cached = _last_cuts.get()
-    if cached is not None and cached[0] == key:
-        return cached[1]
+    # Compare one input at a time. Materializing thousands of temporary
+    # tuples on every hit can stall a rank before the next collective.
+    if (
+        cached is not None
+        and cached[0] == key
+        and len(cached[1]) == len(plan.nodes)
+        and all(
+            _cut_input(node) == previous
+            for node, previous in zip(plan.nodes, cached[1], strict=True)
+        )
+    ):
+        return cached[2]
     selected = _wide_training_cuts(plan, labels)
     if selected is None:
         selected = select_training_cuts(plan, plan.slicing_plan(sliced_labels=labels))
-    _last_cuts.set((key, selected))
+    _last_cuts.set((key, tuple(map(_cut_input, plan.nodes)), selected))
     return selected
 
 

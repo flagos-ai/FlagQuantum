@@ -217,11 +217,11 @@ def _bind_expectation(
     # Bind each call's tensors and metadata, including fresh conjugate views.
     # Avoid caching large or shape-polymorphic plans.
     # Training can reuse the ket and bra descriptors across updates for
-    # the full 3,072-node sweep budget. The public builder keeps its limit.
+    # the full 4,096-node projection budget. The public builder keeps its limit.
     prefix: tuple[ContractionPathStep, ...] = ()
     if (
         ket_plan.program_cache is not None
-        and 0 < len(source) <= (1536 if share_constants else 1024)
+        and 0 < len(source) <= (2048 if share_constants else 1024)
         and not torch.compiler.is_compiling()
     ):
         offset, prefix = _expectation_prefix(

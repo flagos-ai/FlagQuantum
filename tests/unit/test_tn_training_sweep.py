@@ -223,3 +223,31 @@ def test_brickwork_recognition_and_projected_gradients(
     torch.testing.assert_close(
         actual.parameter_gradients, gradients, atol=1e-11, rtol=1e-11
     )
+
+
+def test_wide_training_reuses_descriptors_but_rebinds_each_gate() -> None:
+    from flagquantum.simulation.tensor_network.local import (
+        ensure_local_tensor_network_plan,
+    )
+    from flagquantum.simulation.tensor_network.observables import _bind_expectation
+
+    circuit, parameters = _brickwork(100, 10)
+    ket = ensure_local_tensor_network_plan(circuit, training=True)
+    count = len(ket.nodes)
+    assert 1536 < count <= 2048
+    first = _bind_expectation(ket, x=(), y=(), z=(0,), share_constants=True)
+    with torch.no_grad():
+        parameters[-1].add_(0.3)
+    fresh = ensure_local_tensor_network_plan(circuit, training=True)
+    second = _bind_expectation(fresh, x=(), y=(), z=(0,), share_constants=True)
+    assert second.path[2 * count - 1] is first.path[2 * count - 1]
+    gate = count - 50
+    assert not torch.equal(first.nodes[gate].tensor, second.nodes[gate].tensor)
+    assert second.nodes[gate].tensor is fresh.nodes[gate].tensor
+    bra = second.nodes[count + gate].tensor
+    torch.testing.assert_close(bra, fresh.nodes[gate].tensor.conj())
+    (gradient,) = torch.autograd.grad(bra.real.sum(), parameters[-1])
+    assert gradient.abs() > 0
+    public = build_tensor_network_expectation(fresh, z=[0])
+    assert second.path == public.path
+    assert second.path[0] is not public.path[0]
