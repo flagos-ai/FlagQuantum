@@ -559,13 +559,18 @@ def _split_grid(
     start = count - len(a)
     edges = [op.wires for op in program.instructions if op.name == "cx"]
     indices = []
+    boundary = []
     for i, (u, v) in enumerate(edges):
         if v == u + side:
             continue
         if v != u + 1 or v % side == 0:
             return plan, count
-        if u % 2 and (u // side) % 2 and len(plan.nodes[start + i].labels) == 4:
-            indices.append(i)
+        if u % 2 and len(plan.nodes[start + i].labels) == 4:
+            row = u // side
+            if row % 2:
+                indices.append(i)
+            elif row < 6 or row >= side - 2:
+                boundary.append(i)
     expanded = len(plan.nodes) + 2 * len(indices)
     if not indices or expanded - 2 * plan.n_qubits > _PACKED_REPLAY_LIMIT:
         return plan, count
@@ -586,6 +591,17 @@ def _split_grid(
             )
         ):
             return plan, count
+        # The prepared sweep has spare slots after absorbing the zero
+        # states. Expose both rows in the first three row pairs and the
+        # last pair, where the sweep builds and closes its boundary.
+        # In the interior extra splits inflate the saved forward tape.
+        # Leave shallow cones on the ordinary one-row split.
+        if (
+            boundary
+            and 4 * len(edges) >= 7 * width
+            and expanded - 2 * width + 2 * len(boundary) <= _PACKED_REPLAY_LIMIT
+        ):
+            indices = sorted(indices + boundary)
         prepared = _prepared_pairs(a[:pairs], b[:pairs]).unbind()
     # L[c,u,m] = A[c,u] delta(c,m), R[t,v,m] = B[t xor m,v].
     # Avoid device index uploads during graph capture.

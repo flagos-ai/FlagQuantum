@@ -648,10 +648,11 @@ def test_binary_rotations_revisit_changed_child_and_parent() -> None:
     )
 
 
-@pytest.mark.parametrize("prepare", [False, True])
+@pytest.mark.parametrize("limit, crossing", [(None, 6), (270, 6), (300, 10)])
 def test_exposed_grid_bonds_preserve_values_and_pullbacks(
     monkeypatch: pytest.MonkeyPatch,
-    prepare: bool,
+    limit: int | None,
+    crossing: int,
 ) -> None:
     from flagquantum.runtime.executors.tensor_network import training_cone as binder
     from flagquantum.runtime.executors.tensor_network.training_sweep import (
@@ -666,12 +667,16 @@ def test_exposed_grid_bonds_preserve_values_and_pullbacks(
     for _ in range(2):
         with torch.no_grad():
             angles[2].add_(-0.2)
-        if prepare:
-            monkeypatch.setattr(binder, "_PACKED_REPLAY_LIMIT", 300)
+        if limit is not None:
+            monkeypatch.setattr(binder, "_PACKED_REPLAY_LIMIT", limit)
         monkeypatch.setattr(binder, "_SWEEP_NODE_LIMIT", 0)
         plan, count = cone.bind_expectation()
-        assert any(n.name.endswith(":prepared") for n in plan.nodes) is prepare
-        assert any(n.name.endswith(":crossing") for n in plan.nodes)
+        assert any(n.name.endswith(":prepared") for n in plan.nodes) == (
+            limit is not None
+        )
+        assert sum(n.name.endswith(":crossing") for n in plan.nodes[:count]) == crossing
+        if limit is not None:
+            assert len(plan.nodes) <= limit
         assert plan.nodes[2 * count].name == "batch_identity"
         actual = execute_pair_steps(
             plan.nodes, plan.output_labels, paired_row_sweep(plan)
@@ -712,11 +717,11 @@ def test_prepared_grid_fits_one_real_replay_tape(
         if world == 8:
             assert chosen.n_slices == 8
             assert chosen.peak_size <= 1 << 24
-            assert chosen.per_slice_cost < 125_000_000_000
+            assert chosen.per_slice_cost < 100_000_000_000
         else:
             assert chosen.n_slices == 4
             assert chosen.peak_size == 1 << 25
-            assert chosen.total_estimated_cost < 600_000_000_000
+            assert chosen.total_estimated_cost < 520_000_000_000
         nodes = _slice_nodes(plan.nodes, dict.fromkeys(chosen.sliced_labels, 0))
         sch = _slice_schedule(
             replace(plan, nodes=nodes, path=()),
@@ -728,7 +733,7 @@ def test_prepared_grid_fits_one_real_replay_tape(
         compact = sch.compact
         assert compact is not None
         assert compact.dag.values[-1].shape == ((1,) if world == 8 else ())
-        assert compact.layout.tape_bytes <= (6 if world == 8 else 8) * 1024**3
+        assert compact.layout.tape_bytes <= (5.25 if world == 8 else 6.75) * 1024**3
         assert compact.layout.elements == sch.layout.elements <= 65536
         assert max(len(v.shape) for v in compact.dag.values) <= 25
 
