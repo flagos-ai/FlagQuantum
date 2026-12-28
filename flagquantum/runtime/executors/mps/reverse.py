@@ -382,7 +382,16 @@ def execute_torch_distributed_mps_reverse(
         prefetched_rxx_indices=prefetched_rxx_indices,
         prefetched_rxx_halos=prefetched_rxx_halos,
     )
-    if _tape_cache is not None and policy.max_saved_factorization_bytes is None:
+    # A direct reverse call also pays for each checkpoint vote. A run
+    # of only single-site gates already reserves once, without a dry run.
+    if policy.max_saved_factorization_bytes is None and (
+        _tape_cache is not None
+        or (
+            world > 1
+            and len(ir.instructions) > 1
+            and any(len(op.wires) == 2 for op in ir.instructions)
+        )
+    ):
         # Vote even when a local placement hint declines the fast path.
         bound = None
         if not prefer_ordered_cuda_layers(resolved_device, world):

@@ -8,7 +8,7 @@ import torch
 import torch.distributed as dist
 
 from flagquantum.circuit import Circuit
-from flagquantum.runtime.executors.mps import reverse_tape
+from flagquantum.runtime.executors.mps import reverse, reverse_tape
 from flagquantum.runtime.executors.mps.records import (
     ReverseCheckpointBudget,
     _StaticTapeCache,
@@ -120,9 +120,12 @@ def main() -> None:
             layer.ry(4, theta)
             layer.rzz(4, 5, theta)
             cache = _StaticTapeCache()
-            eager = execute_torch_distributed_mps_reverse(
-                layer, dtype=torch.complex64, canonicalization_policy="full"
-            )
+            checks.clear()
+            with patch.object(ReverseCheckpointBudget, "_collective_max", track):
+                eager = execute_torch_distributed_mps_reverse(
+                    layer, dtype=torch.complex64, canonicalization_policy="full"
+                )
+            assert len(checks) == 2 and checks[0] == 0
             checks.clear()
             with patch.object(ReverseCheckpointBudget, "_collective_max", track):
                 planned = execute_torch_distributed_mps_reverse(
@@ -164,8 +167,17 @@ def main() -> None:
 
                 checks.clear()
                 with patch.object(ReverseCheckpointBudget, "_collective_max", track):
-                    baseline = evaluate_capped(cutoff, save, None)
+                    # A single rank declining the bound must restore layer
+                    # checks on every peer, including direct calls.
+                    with patch.object(
+                        reverse, "prefer_ordered_cuda_layers", return_value=rank == 0
+                    ):
+                        baseline = evaluate_capped(cutoff, save, None)
                     assert len(checks) > 1
+                    checks.clear()
+                    direct = evaluate_capped(cutoff, save, None)
+                    assert checks == [0]
+                    torch.testing.assert_close(direct, baseline, rtol=0, atol=0)
                     checks.clear()
                     optimized = evaluate_capped(cutoff, save, capped_cache)
                 assert checks == [0]
@@ -215,8 +227,11 @@ def main() -> None:
                     raise AssertionError("P2P sequence mismatch did not fail closed")
             dist.barrier()
         else:
+            # Keep the pair local. A boundary exchange can absorb the
+            # delay before either peer enters the gradient collective.
+            local = Circuit(4).ry(0, theta).rxx(0, 1, theta).ry(3, theta)
             result = execute_torch_distributed_mps_reverse(
-                circuit, reverse_delay_seconds=3.0
+                local, canonicalization_policy="none", reverse_delay_seconds=5.0
             )
             result.backward()
             raise AssertionError("collective timeout was not triggered")
