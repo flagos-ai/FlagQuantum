@@ -17,7 +17,7 @@ from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 
 from .canonicalization import MPSCanonicalizationMetrics
 from .errors import MPSReverseContractError
-from .metadata_transport import _collective_device
+from .metadata_transport import _collective_device, _gather_byte_rows
 from .state import RankOwnedMPSState
 
 
@@ -202,15 +202,22 @@ class MPSReverseTape:
             raise MPSReverseContractError("MPS reverse sequence is not contiguous")
         if dist.is_initialized():
             group = _resolve_process_group()
+            world = dist.get_world_size(group)
+            if world == 1:
+                return
             digest = hashlib.sha256(str(local).encode()).digest()
-            device = _collective_device(group)
-            encoded = torch.tensor(tuple(digest), dtype=torch.uint8, device=device)
-            gathered = [
-                torch.empty_like(encoded) for _ in range(dist.get_world_size(group))
-            ]
-            dist.all_gather(gathered, encoded, group=group)
-            identities = tuple(bytes(value.cpu().tolist()).hex() for value in gathered)
-            if len(set(identities)) != 1:
+            gathered = _gather_byte_rows(
+                bytearray(digest),
+                device=_collective_device(group),
+                group=group,
+                world_size=world,
+            )
+            if gathered != digest * world:
+                width = len(digest)
+                identities = tuple(
+                    gathered[i : i + width].hex()
+                    for i in range(0, len(gathered), width)
+                )
                 raise MPSReverseContractError(
                     f"distributed MPS reverse tape mismatch: {identities}"
                 )
