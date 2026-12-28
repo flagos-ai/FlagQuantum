@@ -907,7 +907,11 @@ affects preparation time and leaves peer order, message size, and exchange
 buffers unchanged. Direct exchanges and smaller
 shards keep their original schedule. Set `FQ_STATEVECTOR_JOINT_PIPELINE=0`
 on all workers to disable this optimization independently of pairwise
-pipelining.
+pipelining. For complex64 on two hosts with two ranks each, joint
+exchanges default to one wave. Keeping each peer transfer intact avoids
+extra messages when both halves would contact every peer. Set
+`FQ_STATEVECTOR_JOINT_PIPELINE=1` on every rank to restore two waves
+for eligible exchanges. Scratch capacity and payload stay the same.
 
 On four or eight workers the default `FQ_STATEVECTOR_JOINT_EXCHANGE=auto`
 considers independent swaps at one instruction with at least 25 local

@@ -64,6 +64,14 @@ def link_times(model: ShardCost, bits: int) -> tuple[float, ...]:
     )
 
 
+def joint_pipeline(*, two_by_two: bool, dtype: torch.dtype) -> bool:
+    """Keep each peer transfer intact on two hosts with two ranks each."""
+    return get_bool(
+        "FQ_STATEVECTOR_JOINT_PIPELINE",
+        not (two_by_two and dtype == torch.complex64),
+    )
+
+
 def joint_mode() -> bool | None:
     """None selects the deterministic automatic policy on all workers."""
     if os.getenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto").strip().lower() == "auto":
@@ -270,7 +278,11 @@ def boundary_transport(
             split = (
                 not direct
                 and model.local_bits >= 24
-                and get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
+                and joint_pipeline(
+                    two_by_two=bits == 2
+                    and model.cross_node_rank_bits == frozenset({1}),
+                    dtype=model.state_dtype,
+                )
                 and min(wires) != 0
             )
             messages = ((1 << width) - 1) * (2 if split else 1)

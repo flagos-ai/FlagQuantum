@@ -420,7 +420,7 @@ def _placement_key(
         configured_dynamic_int8,
         configured_dynamic_int8_block_size,
     )
-    from ..communication.topology import joint_mode, projection_enabled
+    from ..communication.topology import joint_mode, joint_pipeline, projection_enabled
     from ..execution.prefix import projection_gate
     from .cuts import _enabled, choose, reduce_traffic, retime
 
@@ -448,7 +448,10 @@ def _placement_key(
         reduce_traffic,
         _slot_policy(bits),
         joint_mode(),
-        get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True),
+        joint_pipeline(
+            two_by_two=bits == 2 and model.cross_node_rank_bits == frozenset({1}),
+            dtype=model.state_dtype,
+        ),
         get_bool("FQ_STATEVECTOR_HIERARCHICAL_EXCHANGE", True),
         get_bool("FQ_STATEVECTOR_HIERARCHICAL_PIPELINE", True),
         get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False),
