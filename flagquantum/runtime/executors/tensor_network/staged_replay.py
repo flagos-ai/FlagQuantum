@@ -81,7 +81,12 @@ class _StageReplay:
 
     def seconds(self) -> float:
         # The distributed reverse already synchronized the local pullback.
-        return sum(float(a.elapsed_time(b)) for a, b in self.events) / 1000
+        milliseconds = 0.0
+        for start, end in self.events:
+            # Older PyTorch versions leave the bound event method untyped.
+            elapsed: Callable[[CUDAEvent], float] = start.elapsed_time
+            milliseconds += elapsed(end)
+        return milliseconds / 1000.0
 
 
 def _agree(token: str, device: torch.device, world: int, group: Any) -> bool:
