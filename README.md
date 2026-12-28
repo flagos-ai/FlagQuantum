@@ -219,8 +219,10 @@ assert result.runtime["simulation_engine"] == "triton_cuda_statevector"
 ```
 
 The Linux x86_64 release wheel includes precompiled statevector kernels for
-NVIDIA A100-SXM4-40GB (SM80), H800 and H100 80GB HBM3 (SM90) with upstream
-Triton 3.7.1. The CUDA route loads compatible kernels automatically, including
+NVIDIA A100-SXM4-40GB and A800-SXM4-80GB (SM80), H800 and H100 80GB HBM3
+(SM90). The kernels are built with Triton 3.7.1. Verified binaries can run
+with upstream Triton 3.7.1 or 3.8.0, including the latter installed by
+PyTorch 2.14.1 on Linux. The CUDA route loads compatible kernels automatically, including
 fused kernels when the planner selects them.
 On A100-SXM4-40GB with PyTorch 2.13.0+cu126 and Triton 3.7.1, eligible
 22–27 qubit scalar circuits can use precompiled factor schedules. The

@@ -278,3 +278,94 @@ def test_rank_reports_collect_variable_json_without_numpy(monkeypatch, rank):
     monkeypatch.setattr(torch.Tensor, "numpy", lambda *_: pytest.fail("requires numpy"))
     actual = MODULE._gather_rank_rows(rows[rank], torch.device("cpu"))
     assert actual == (rows if rank == 0 else [])
+
+
+@pytest.fixture
+def installed_wheel(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from zipfile import ZipFile
+
+    monkeypatch.delenv("FQ_TRITON_AOT_DIRECTORY", raising=False)
+    root = tmp_path / "site-packages"
+    package = root / "flagquantum"
+    package.mkdir(parents=True)
+    wheel = tmp_path / "flagquantum.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr(
+            "flagquantum-1.dist-info/METADATA", "Name: flagquantum\nVersion: 1\n"
+        )
+        for name in ("__init__.py", "lib.so", "kernel.cubin", "index.json"):
+            (package / name).write_bytes(b"original")
+            archive.writestr("flagquantum/" + name, b"original")
+    monkeypatch.setattr(
+        MODULE,
+        "sys",
+        SimpleNamespace(prefix=str(tmp_path), flags=SimpleNamespace(isolated=True)),
+    )
+    monkeypatch.setattr(
+        MODULE, "fq", SimpleNamespace(__file__=str(package / "__init__.py"))
+    )
+    dist = SimpleNamespace(locate_file=lambda _: root, version="1")
+    monkeypatch.setattr(MODULE.metadata, "distribution", lambda _: dist)
+    return wheel, package
+
+
+def test_installed_wheel_records_package_identity(installed_wheel):
+    import hashlib
+
+    wheel, package = installed_wheel
+    (package / "__pycache__").mkdir()
+    (package / "__pycache__" / "generated.pyc").touch()
+    build = MODULE._wheel_identity(wheel)
+    assert build["sha256"] == hashlib.sha256(wheel.read_bytes()).hexdigest()
+    assert build["cuda_binaries"] == 1
+    assert build["package_files"] == 4
+
+
+@pytest.mark.parametrize(
+    "name", ["__init__.py", "lib.so", "kernel.cubin", "index.json", "extra.py"]
+)
+def test_installed_wheel_rejects_changed_files(installed_wheel, name):
+    wheel, package = installed_wheel
+    (package / name).write_bytes(b"changed")
+    with pytest.raises(ValueError, match="differs from wheel"):
+        MODULE._wheel_identity(wheel)
+
+
+def test_installed_wheel_rejects_shadowing(installed_wheel, monkeypatch):
+    wheel, _ = installed_wheel
+    monkeypatch.setattr(
+        MODULE.fq, "__file__", str(MODULE.REPO_ROOT / "flagquantum" / "__init__.py")
+    )
+    with pytest.raises(ValueError, match="non-editable"):
+        MODULE._wheel_identity(wheel)
+    monkeypatch.setenv("FQ_TRITON_AOT_DIRECTORY", "external")
+    with pytest.raises(ValueError, match="FQ_TRITON_AOT_DIRECTORY"):
+        MODULE._wheel_identity(wheel)
+    MODULE.sys.flags.isolated = False
+    with pytest.raises(ValueError, match="python -I"):
+        MODULE._wheel_identity(wheel)
+
+
+def test_worker_build_rejects_mixed_artifacts(monkeypatch):
+    def gather(outputs, local):
+        for out in outputs:
+            out.copy_(local)
+        outputs[1][0] ^= 1
+
+    monkeypatch.setattr(MODULE.dist, "get_world_size", lambda: 2)
+    monkeypatch.setattr(MODULE.dist, "all_gather", gather)
+    with pytest.raises(ValueError, match="Workers disagree"):
+        MODULE._check_worker_build({"version": "1"}, torch.device("cpu"))
+
+
+def test_cache_snapshot_counts_distinct_cubins_only(tmp_path):
+    for subdir in ("first", "second"):
+        directory = tmp_path / subdir
+        directory.mkdir()
+        (directory / "control.cubin").touch()
+        (directory / "control.json").touch()
+    assert MODULE._cache_files(tmp_path) == {
+        tmp_path / "first/control.cubin",
+        tmp_path / "second/control.cubin",
+    }

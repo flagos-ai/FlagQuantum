@@ -661,6 +661,14 @@ and IEEE float32 dot products. The ordered operations can therefore vary
 without compiling another kernel. Products and prepared schedules follow
 the existing parameter invalidation rules.
 
+Control-one packing and unpacking reuse the bundled two- and three-bit
+sector copies for aligned half-, quarter- and eighth-shard intervals.
+For a full control-one subspace, the two slots follow the highest free
+bit in increasing order. This preserves compressed indexing even when
+the control is the highest bit. Batches, smaller sectors (under 256
+amplitudes), irregular chunks and unsupported layouts retain the existing
+Triton path.
+
 A missing or incompatible artifact, a source or binary digest mismatch,
 or an incompatible Triton configuration selects the existing JIT path.
 Function handles belong to the CUDA context. A forward sweep reuses its
@@ -789,6 +797,35 @@ torchrun --standalone --nproc-per-node=2 benchmarks/statevector_strong_scaling.p
   --family chain --n-wires 28 --depth 6 --dtype complex64 \
   --warmup 3 --repetitions 10 --json-output chain-2.json
 ```
+
+### Benchmark an installed wheel
+
+Use an isolated worker interpreter to exclude the checkout and PYTHONPATH.
+Set `WHEEL` to the local path of the same wheel on each host. Install it
+in a fresh environment with a supported CUDA PyTorch runtime. For two hosts
+with two visible GPUs each, set `NODE_RANK` to 0 or 1 and use the same
+rendezvous address and port. Run from the repository root on each host.
+
+```bash
+python -m pip install "$WHEEL"
+export TRITON_CACHE_DIR="$(mktemp -d)"
+python -I -m torch.distributed.run --nnodes=2 --nproc-per-node=2 \
+  --node-rank="$NODE_RANK" --master-addr="$MASTER_ADDR" --master-port="$MASTER_PORT" \
+  --no-python "$(command -v python)" -I -B benchmarks/statevector_strong_scaling.py \
+  --installed-wheel "$WHEEL" --family random --n-wires 28 --depth 14 \
+  --dtype complex64 --warmup 3 --repetitions 10 --json-output wheel-4.json
+```
+
+Before timing, each worker checks the imported package location, distribution
+version and package files against the wheel, excluding Python bytecode.
+Leave `FQ_TRITON_AOT_DIRECTORY` unset so external kernels cannot replace
+the bundle. Workers compare wheel and runner digests before simulation.
+The JSON includes `installed_wheel` on each rank and in the summary.
+With an explicit Triton cache directory, each rank also reports newly
+observed cubin files during execution and validation separately. Use a
+fresh directory per host per launch. Ranks sharing a cache can observe
+each other’s files. This check covers package contents. It does not establish which kernels
+ran or qualify the measurement as release evidence.
 
 ### Direct initialization after a layout change
 

@@ -9,6 +9,56 @@ import torch
 from .._flat import _cdiv, _require_flat_local_address
 
 
+@lru_cache(maxsize=256)
+def _control_sectors(
+    size: int, bit: int, start: int, count: int
+) -> tuple[tuple[int, ...], int, int] | None:
+    """Map an aligned control-one interval to packed joint-copy slots."""
+    if (
+        size.bit_count() != 1
+        or not 0 <= bit < size.bit_length() - 1
+        or count < 256
+        or count.bit_count() != 1
+        or start < 0
+        or start % count
+        or start + count > size // 2
+    ):
+        return None
+    # The bundled kernel selects two or three bits. A full half-shard
+    # uses two slots in increasing order of the highest free bit.
+    width = max(2, size.bit_length() - count.bit_length())
+    if width > 3 or size >> width < 256:
+        return None
+    top = size.bit_length() - 2
+    fixed = [i for i in range(top, top - width, -1) if i != bit][: width - 1]
+    positions = tuple(sorted([bit, *fixed], reverse=True))
+    slots = count // (size >> width)
+    patterns = 0
+    for slot in range(slots):
+        compressed = start + slot * (size >> width)
+        mask = (1 << bit) - 1
+        index = (compressed & mask) | ((compressed & ~mask) << 1) | (1 << bit)
+        pattern = sum(((index >> pos) & 1) << i for i, pos in enumerate(positions))
+        patterns |= pattern << (3 * slot)
+    return positions, slots, patterns
+
+
+def _copy_control(
+    state: torch.Tensor, packed: torch.Tensor, bit: int, start: int, *, pack: bool
+) -> bool:
+    if state.shape[0] != 1:
+        return False
+    geometry = _control_sectors(state.numel(), bit, start, packed.numel())
+    if geometry is None:
+        return False
+    from .aot import move_joint_sectors
+
+    positions, count, patterns = geometry
+    return move_joint_sectors(
+        state, packed, count=count, patterns=patterns, positions=positions, pack=pack
+    )
+
+
 def pack_complex64_control_one(
     state: torch.Tensor,
     *,
@@ -33,6 +83,8 @@ def pack_complex64_control_one(
     packed = torch.empty(
         (state.shape[0], chunk_count), dtype=state.dtype, device=state.device
     )
+    if _copy_control(state, packed, bit_position, compressed_start, pack=True):
+        return packed
     block = 256
     from ..gate_jit import _complex64_control_one_pack_kernel
 
@@ -75,6 +127,8 @@ def unpack_complex64_control_one(
     ):
         raise ValueError("Triton CX unpack requires matching CUDA complex64 tensors")
     chunk_count = packed.shape[1]
+    if _copy_control(output, packed, bit_position, compressed_start, pack=False):
+        return
     block = 256
     from ..gate_jit import _complex64_control_one_unpack_kernel
 
