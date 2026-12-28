@@ -327,3 +327,27 @@ when querying operators by register identity.
   gradients and parameter sweeps do not use this option. Use a sufficiently
   long grid to amortize setup. Test with
   `python -m pytest -q tests/integration/test_dynamics_sweep.py`.
+
+### Large hierarchies
+
+Both options below use static direct RK4 and a factorized initial state.
+They are mutually exclusive and forward only. They do not support CUDA
+graphs, hierarchy history, checkpoints, parameter sweeps or steady solves.
+
+- Run `python -m examples.simulation.dqme_mps` for a bond convergence check.
+  With `compression="mps"`, bath occupations form the MPS sites followed by
+  the vectorized physical density matrix. A sparse MPO enforces the tier
+  limit during generator application. Set `max_bond` (default 32) and
+  `cutoff` (default 1e-12) and check observables as the bond grows. Supply
+  one initial state. In `result.compression_stats`, `peak_state_bytes` covers
+  retained cores and `mpo_bytes` covers the sparse transition data. Temporary
+  tensors and solver workspace can be larger. The accumulated discarded
+  weight is a local diagnostic and provides no global error guarantee.
+- Run `torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_sharded`
+  for CPU/Gloo or append `--cuda` for CUDA/NCCL. Use `shard_hierarchy=True`
+  within `fq.distributed`. All ranks must plan and run the same inputs in
+  the same order. Each owns an occupation-prefix interval, exchanges boundary
+  blocks at each RK stage and receives the physical trajectory. Inspect
+  `result.plan.to_dict()` for local storage and communication estimates.
+  Graph setup visits all edges on every rank. Measure setup, working memory
+  and communication on the intended topology before drawing scaling conclusions.

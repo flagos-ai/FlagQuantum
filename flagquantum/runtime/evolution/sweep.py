@@ -62,6 +62,10 @@ def sweep(
     apply to all points. Chunking bounds active propagation workspace, while
     trajectories, retained snapshots and live graphs remain in the result.
     """
+    if isinstance(solver, DQME) and (
+        solver.shard_hierarchy or solver.compression == "mps"
+    ):
+        raise CapabilityError("MPS and sharding require a single time evolution")
     if isinstance(solver, DQME) and solver.cuda_graph:
         raise CapabilityError("sweep uses vectorized execution without cuda_graph")
     if not callable(build_system):

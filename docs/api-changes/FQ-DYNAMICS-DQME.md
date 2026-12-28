@@ -133,3 +133,13 @@ Single-trajectory DQME can opt into cuda_graph=True to capture one static
 inference interval with FlagQuantum's existing CUDA graph adapter. Each
 replay stages the current state and duration and returns independent storage.
 Parameter scans use vectorization separately from CUDA graph replay.
+
+## Direct tensor trains and sharded hierarchies
+
+DQME(compression="mps", max_bond=..., cutoff=...) contracts a total-tier
+projected MPO against a tensor train over bath modes and the system. This
+is distinct from the qubit circuit path. DQME(shard_hierarchy=True) uses
+an active fq.distributed scope for disjoint ownership of a single trajectory.
+The two options are separate static forward RK4 representations. They
+return physical trajectories and execution diagnostics, without retaining
+the full auxiliary history or silently switching to dense propagation.

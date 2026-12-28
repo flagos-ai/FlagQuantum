@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -50,6 +50,9 @@ from flagquantum.simulation.dynamics.problem import (
 
 from . import _execution_settings, _infer_n_qubits, _observables
 
+if TYPE_CHECKING:
+    from .sharded import Shard
+
 __all__ = ("BosonicBath", "plan", "run", "DQMEPlan", "DQMEResult")
 
 
@@ -65,6 +68,9 @@ class DQMEPlan:
 
     noise_model: NoiseModel | None = None
     cuda_graph: bool = False
+    max_bond: int | None = None
+    cutoff: float | None = None
+    shard: Shard | None = None
 
     @property
     def circuit_qubits(self) -> int:
@@ -87,6 +93,16 @@ class DQMEPlan:
     @property
     def minimum_bytes(self) -> int:
         """Lower bound for the working state and solver-specific operator storage."""
+        if self.max_bond is not None:
+            from flagquantum.simulation.dynamics.dqme.tensor_train import mpo_bytes
+
+            return self.state_bytes + mpo_bytes(self.problem)
+        if self.shard is not None:
+            part = self.shard.part
+            count, edges = part.domain
+            return count * (
+                self.shard.block_bytes + self.problem.initial.element_size()
+            ) + sum(map(len, edges)) * (16 + 3 * self.problem.initial.element_size())
         if not self.problem.couplings:
             return self.state_bytes
         size = self.problem.initial.element_size()
@@ -117,6 +133,13 @@ class DQMEPlan:
     def state_bytes(self) -> int:
         """State storage lower bound. MPS uses the minimum possible bond dimension."""
         rho = self.problem.initial
+        if self.shard is not None:
+            return self.shard.local_bytes
+        if self.max_bond is not None:
+            return (
+                len(self.problem.coefficients[0]) * (self.problem.max_tier + 1)
+                + rho.numel()
+            ) * rho.element_size()
         if self.solver == "circuit":
             if self.representation == "density_matrix":
                 batch = rho.numel() // rho.size(-1) ** 2
@@ -143,8 +166,14 @@ class DQMEPlan:
         """Report execution properties without serializing the live graph."""
         p = self.problem
         return dict(
-            execution_path="single_device_fast_path",
-            distributed=False,
+            execution_path="distributed" if self.shard else "single_device_fast_path",
+            distributed=self.shard is not None,
+            **(self.shard.summary() if self.shard else {}),
+            dense_hierarchy_bytes=self.auxiliary_count
+            * p.initial.numel()
+            * p.initial.element_size(),
+            max_bond=self.max_bond,
+            cutoff=self.cutoff,
             solver=self.solver,
             equation="dqme" if p.couplings else "lindblad",
             collapse_count=len(p.collapse),
@@ -197,9 +226,14 @@ class DQMEResult:
     final_encoded_density_matrix: torch.Tensor | None = None
 
     _snapshots: tuple[torch.Tensor, ...] = ()
+    compression_stats: dict[str, Any] | None = None
 
     def checkpoint(self, t: float | None = None) -> HierarchyState:
         """Retrieve the full state at a retained output time, defaulting to the end."""
+        if self.plan.shard or self.plan.max_bond is not None:
+            raise CapabilityError(
+                "MPS and sharded trajectories do not retain full hierarchy checkpoints"
+            )
         if self.plan.solver == "circuit":
             raise CapabilityError("checkpoint and correlation require direct evolution")
         p = self.plan.problem
@@ -519,6 +553,21 @@ def plan_model(
     if checkpoint is not None and (options is None or options.precision is None):
         dtype = checkpoint.blocks.dtype
     device = torch.device(target)
+    sharded = isinstance(config, DQME) and config.shard_hierarchy
+    if sharded:
+        from .sharded import scope
+
+        ctx = scope()
+        if (
+            options
+            and options.device is not None
+            and (
+                device.type != ctx.device.type
+                or device.index not in (None, ctx.device.index)
+            )
+        ):
+            raise CapabilityError("device conflicts with fq.distributed scope")
+        device = ctx.device
     cuda_graph = isinstance(config, DQME) and config.cuda_graph
     if cuda_graph and (device.type != "cuda" or grad or method != "runge-kutta"):
         raise CapabilityError("cuda_graph requires CUDA runge-kutta inference")
@@ -561,7 +610,7 @@ def plan_model(
     if cuda_graph and drive_terms:
         raise CapabilityError("cuda_graph requires a static Hamiltonian")
     compression = config.compression if isinstance(config, DQME) else None
-    if compression:
+    if compression == "hermitian":
         if method != "runge-kutta" or drive_terms:
             raise CapabilityError(
                 "Hermitian compression requires static runge-kutta evolution"
@@ -593,6 +642,22 @@ def plan_model(
         if isinstance(config, DQME) and solver == "direct"
         else "none",
     )
+    if sharded or compression == "mps":
+        if method != "runge-kutta" or drive_terms or checkpoint is not None or grad:
+            raise CapabilityError(
+                "MPS and sharding require static forward RK4 with a factorized initial state"
+            )
+        if compression == "mps" and rho.ndim != 2:
+            raise CapabilityError("MPS requires a single initial state")
+        operands = (rho, h, *problem.couplings, *problem.collapse, *modes)
+        if torch.is_grad_enabled() and any(
+            isinstance(v, torch.Tensor) and v.requires_grad for v in operands
+        ):
+            raise CapabilityError("MPS and sharding are forward only")
+        problem = replace(problem, store_hierarchy="none")
+        representation = (
+            "mps_hierarchy" if compression == "mps" else "sharded_hierarchy"
+        )
     if checkpoint is not None:
         problem = replace(problem, initial_blocks=checkpoint.restore(layout, problem))
     if solver == "circuit":
@@ -605,11 +670,25 @@ def plan_model(
     prepared = DQMEPlan(
         problem, layout, budget, solver, representation, noise_model, cuda_graph
     )
+    if sharded:
+        from .sharded import prepare
+
+        prepared = replace(prepared, shard=prepare(problem, budget))
+    if compression == "mps":
+        prepared = replace(
+            prepared,
+            max_bond=config.max_bond or 32,
+            cutoff=config.cutoff if config.cutoff is not None else 1.0e-12,
+        )
     return _check_budget(prepared)
 
 
 def _check_budget(prepared: DQMEPlan) -> DQMEPlan:
     budget = prepared.memory_limit_bytes
+    if prepared.shard:
+        from .sharded import check_memory
+
+        check_memory(prepared.shard.context, prepared.minimum_bytes, budget)
     if budget is not None and prepared.minimum_bytes > budget:
         raise PlanningError(
             f"Evolution needs at least {prepared.minimum_bytes} bytes, "
@@ -640,6 +719,24 @@ def run(plan: DQMEPlan) -> DQMEResult:
     """Execute a prepared hierarchy on the requested device."""
     if not isinstance(plan, DQMEPlan):
         raise TypeError("expected a DQMEPlan")
+    if plan.max_bond is not None or plan.shard:
+        stats = None
+        if plan.shard:
+            from .sharded import run_shard
+
+            states = run_shard(plan.problem, plan.shard)
+        else:
+            from flagquantum.simulation.dynamics.dqme.tensor_train import evolve_mps
+
+            states, stats = evolve_mps(plan.problem, plan.max_bond, plan.cutoff)
+        return DQMEResult(
+            plan,
+            plan.problem.times,
+            states,
+            observe(plan.problem, states),
+            None,
+            compression_stats=stats,
+        )
     if plan.solver == "circuit":
         from functools import partial
 

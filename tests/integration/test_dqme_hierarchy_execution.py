@@ -1,0 +1,154 @@
+"""Compare direct tensor trains and decomposed generators to full hierarchies."""
+
+import math
+from itertools import combinations_with_replacement
+
+import pytest
+import torch
+
+import flagquantum as fq
+from flagquantum.errors import CapabilityError, PlanningError
+from flagquantum.simulation.dynamics.dqme.generator import Generator, _prefix_rank
+from flagquantum.simulation.dynamics.dqme.shard import partition
+from flagquantum.simulation.dynamics.dqme.tensor_train import mpo_bytes
+
+pytestmark = pytest.mark.integration
+d = fq.dynamics
+
+
+def system():
+    return d.OpenQuantumSystem(
+        hamiltonian=fq.X(0) + 0.3 * fq.Y(0),
+        interactions=[
+            d.Interaction(
+                operator=fq.Z(0),
+                bath=d.BosonicBath([0.1 + 0.02j, 0.1 - 0.02j], [1 + 0.2j, 1 - 0.2j]),
+            ),
+            d.Interaction(operator=fq.X(0), bath=d.BosonicBath([0.03], [2.0])),
+        ],
+        collapse_ops=[0.2 * fq.Sp(0)],
+    )
+
+
+def plan(**kwargs):
+    return fq.plan(
+        system(),
+        solver=d.DQME(max_tier=2, **kwargs),
+        initial_state="0",
+        times=[0, 0.01, 0.04, 0.1],
+        outputs=fq.expectation(fq.Z(0)),
+    )
+
+
+def test_mps_projection_and_no_dense_fallback(monkeypatch):
+    ref = fq.run(plan())
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("unexpected construction of the full hierarchy")
+
+    monkeypatch.setattr(Generator, "__init__", forbidden)
+    p = plan(compression="mps", max_bond=32, cutoff=1e-14)
+    assert p.to_dict()["representation"] == "mps_hierarchy"
+    result = fq.run(p)
+    assert result.compression_stats["mpo_bytes"] == mpo_bytes(p.problem)
+    torch.testing.assert_close(
+        result.density_matrices, ref.density_matrices, rtol=0, atol=1e-11
+    )
+    torch.testing.assert_close(result.expectation(), ref.expectation())
+    with pytest.raises(CapabilityError, match="checkpoints"):
+        result.checkpoint()
+
+
+def test_truncation_and_estimate():
+    low = fq.run(plan(compression="mps", max_bond=1))
+    assert low.compression_stats["largest_bond"] == 1
+    assert low.compression_stats["discarded_weight"] > 0
+    assert (low.density_matrices - fq.run(plan()).density_matrices).abs().max() > 1e-6
+    with pytest.raises(PlanningError, match="memory_limit_bytes"):
+        fq.plan(
+            system(),
+            solver=d.DQME(max_tier=2, compression="mps"),
+            initial_state="0",
+            times=[0, 0.1],
+            options=fq.ExecutionOptions(memory_limit_bytes=1000),
+        )
+
+
+def test_large_mode_count():
+    modes = 12
+    m = d.OpenQuantumSystem(
+        hamiltonian=fq.X(0),
+        coupling=fq.Z(0),
+        bath=d.BosonicBath([0.01] * modes, list(range(1, modes + 1))),
+    )
+    r = fq.run(
+        m,
+        solver=d.DQME(max_tier=5, compression="mps", max_bond=2),
+        initial_state="0",
+        times=[0, 0.001],
+    )
+    assert r.plan.auxiliary_count == math.comb(17, 5)
+    assert (
+        r.compression_stats["peak_state_bytes"] + r.compression_stats["mpo_bytes"]
+        < r.plan.to_dict()["dense_hierarchy_bytes"]
+    )
+
+
+@pytest.mark.parametrize("world", [2, 3, 4])
+def test_exchange_matches_global_generator(world):
+    p = plan().problem
+    n = p.auxiliary_count
+    ranks = [
+        _prefix_rank(node, 3, 2)
+        for tier in range(3)
+        for node in combinations_with_replacement(range(3), tier)
+    ]
+    assert sorted(ranks) == list(range(n))
+    state = torch.arange(n * 8, dtype=torch.float64).reshape(n, 2, 2, 2) * (1 + 0.2j)
+    perm = torch.argsort(torch.tensor(ranks))
+    ordered = state[perm]
+    ref = p.generator()(state)[perm]
+    parts = [partition(p, i, world) for i in range(world)]
+    assert sum(s.size for s in parts) == n
+    for rank, part in enumerate(parts):
+        rows = []
+        for peer, other in enumerate(parts):
+            assert part.incoming[peer] == other.outgoing[rank]
+            start = sum(other.outgoing[:rank])
+            rows.extend(
+                other.start + j
+                for j in other.indices[start : start + other.outgoing[rank]]
+            )
+        block = torch.cat((ordered[part.start : part.stop], ordered[rows]))
+        gen = Generator(
+            p.hamiltonian,
+            p.couplings,
+            p.mode_counts,
+            p.coefficients,
+            p.max_tier,
+            p.collapse,
+            part.domain,
+        )
+        torch.testing.assert_close(gen(block)[: part.size], ref[part.start : part.stop])
+
+
+def test_execution_guards():
+    with pytest.raises(CapabilityError, match="distributed"):
+        plan(shard_hierarchy=True)
+    for kwargs in [
+        dict(compression="mps", max_bond=0),
+        dict(max_bond=2),
+        dict(compression="mps", cutoff=-1),
+        dict(compression="mps", shard_hierarchy=True),
+        dict(shard_hierarchy=True, store_hierarchy="all"),
+    ]:
+        with pytest.raises(ValueError):
+            plan(**kwargs)
+    with pytest.raises(CapabilityError, match="forward"):
+        fq.plan(
+            system(),
+            solver=d.DQME(max_tier=2, compression="mps"),
+            initial_state="0",
+            times=[0, 0.01],
+            options=fq.ExecutionOptions(require_gradients=True),
+        )

@@ -137,6 +137,10 @@ def steadystate(
         if system.interactions:
             raise TypeError("supply solver=DQME(max_tier=...) for memory baths")
         solver = Lindblad()
+    if isinstance(solver, DQME) and (
+        solver.shard_hierarchy or solver.compression == "mps"
+    ):
+        raise CapabilityError("MPS and sharding require a single time evolution")
     if isinstance(solver, DQME) and solver.cuda_graph:
         raise CapabilityError("cuda_graph is for direct time evolution")
     if isinstance(solver, DQME) and solver.compression:

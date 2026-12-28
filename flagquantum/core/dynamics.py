@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -137,6 +138,9 @@ class DQME:
     path: str = "direct"
     store_hierarchy: str | None = None
     compression: str | None = None
+    max_bond: int | None = None
+    cutoff: float | None = None
+    shard_hierarchy: bool = False
     cuda_graph: bool = False
     integrator: str | None = None
     solve_tolerance: float | None = None
@@ -152,8 +156,35 @@ class DQME:
             raise TypeError("cuda_graph must be boolean")
         if self.cuda_graph and self.path != "direct":
             raise ValueError("cuda_graph requires direct DQME")
-        if self.compression not in (None, "hermitian"):
-            raise ValueError("compression must be None or hermitian")
+        if type(self.shard_hierarchy) is not bool:
+            raise TypeError("shard_hierarchy must be boolean")
+        if self.compression == "mps" or self.shard_hierarchy:
+            if (
+                self.path != "direct"
+                or self.cuda_graph
+                or self.store_hierarchy not in (None, "none")
+            ):
+                raise ValueError(
+                    "MPS and sharding require direct execution without CUDA graphs or hierarchy retention"
+                )
+        if self.shard_hierarchy and self.compression:
+            raise ValueError("sharding and compression are separate representations")
+        if self.compression != "mps" and (
+            self.max_bond is not None or self.cutoff is not None
+        ):
+            raise ValueError("max_bond and cutoff require compression='mps'")
+        if self.max_bond is not None and (
+            type(self.max_bond) is not int or self.max_bond < 1
+        ):
+            raise ValueError("max_bond must be a positive integer")
+        if self.cutoff is not None and (
+            type(self.cutoff) not in (float, int)
+            or not math.isfinite(self.cutoff)
+            or self.cutoff < 0
+        ):
+            raise ValueError("cutoff must be finite and nonnegative")
+        if self.compression not in (None, "hermitian", "mps"):
+            raise ValueError("compression must be None, hermitian or mps")
         if self.compression and self.path != "direct":
             raise ValueError("Hermitian compression requires direct DQME")
         if self.store_hierarchy not in (None, "none", "final", "all"):
