@@ -100,6 +100,8 @@ class GradientResult:
             ``step``.
         step: The displacement an approximate method used, and ``None`` for the
             exact methods.
+        fallback_reason: Unsupported analytic profile that led auto to autograd.
+        evidence: Execution details for a completed reversible sweep.
     """
 
     gradient: torch.Tensor
@@ -122,11 +124,22 @@ def _expectation_gradient(
     if (
         type(circuit) is not Circuit
         or circuit.bsz != 1
+        or circuit.circuit_param["inputs"] is not None
         or any(
             is_classical_control_instruction(op) for op in circuit.to_ir().instructions
         )
     ):
         raise CapabilityError("analytic gradients require one static circuit")
+    if torch.device(circuit.device).type != "cpu" or parameters.device.type != "cpu":
+        raise CapabilityError("analytic gradients require a CPU circuit and values")
+    if (
+        torch.distributed.is_available()
+        and torch.distributed.is_initialized()
+        and torch.distributed.get_world_size() != 1
+    ):
+        raise CapabilityError("analytic gradients require a single process")
+    if parameters.dtype != torch.empty((), dtype=circuit.dtype).real.dtype:
+        raise ValidationError("provide values in circuit precision")
     if parameters.shape != (len(circuit.parameter_names),):
         raise ValidationError("expected one value per named circuit parameter")
     reason = None

@@ -15,10 +15,11 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from .selection_evidence import EVIDENCE_BY_KEY, ModuleRouteEvidence, RouteCosts
+from .selection_evidence import EVIDENCE_BY_KEY as _CPU_EVIDENCE_BY_KEY
+from .selection_evidence import ModuleRouteEvidence, RouteCosts
 from .selection_evidence_cuda import CUDA_EVIDENCE_BY_KEY
 
-EVIDENCE_BY_KEY = {**EVIDENCE_BY_KEY, **CUDA_EVIDENCE_BY_KEY}
+EVIDENCE_BY_KEY = {**_CPU_EVIDENCE_BY_KEY, **CUDA_EVIDENCE_BY_KEY}
 
 AUTO_BACKEND = "auto"
 _PYTORCH = "pytorch"

@@ -404,8 +404,8 @@ declared_by_any_capability_block = false
 [[refusal]]
 requested = "adjoint"
 exception = "CapabilityError"
-message = "FlagQuantum has no standalone adjoint gradient: the reversible adjoint sweep is reachable only as the backward pass behind PyTorch autograd, and no result reports whether backward used adjoint replay. Use method='autograd' and read the execution mode, or method='parameter_shift'."
-trigger = "the capability the executors declare, asked for by the short name"
+message = "method='adjoint' requires a Circuit and an Observable. For a callable use method='autograd' to run backward."
+trigger = "a callable program with an explicit adjoint request"
 
 [[refusal]]
 requested = "statevector_adjoint"

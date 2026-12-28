@@ -2666,6 +2666,11 @@ def test_replay_key_tracks_hierarchical_setting(monkeypatch):
         monkeypatch.setenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8")
         monkeypatch.delenv("FQ_STATEVECTOR_JOINT_PIPELINE", raising=False)
         disabled = replay._key(sweep)
+        sweep.world_size, sweep.local_world_size = 8, 4
+        automatic = replay._key(sweep)
+        monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")
+        assert replay._key(sweep) != automatic
+        monkeypatch.delenv("FQ_STATEVECTOR_JOINT_PIPELINE")
         sweep.world_size, sweep.local_world_size = 4, 2
         single_wave = replay._key(sweep)
         monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")

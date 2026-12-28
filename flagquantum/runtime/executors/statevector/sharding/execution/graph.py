@@ -11,7 +11,12 @@ from typing import TYPE_CHECKING
 import torch
 import torch.distributed as dist
 
-from flagquantum.compute.local.pytorch import capture_cuda_graph, cuda_current_stream
+from flagquantum.compute.local.pytorch import (
+    capture_cuda_graph,
+    cuda_current_stream,
+    cuda_free_bytes,
+    cuda_stream_is_capturing,
+)
 from flagquantum.runtime.distributed.scope_state import (
     _resolve_process_group,
     has_active_distributed_context,
@@ -114,6 +119,21 @@ def _projection_only(sweep: _ShardedForwardSweep) -> bool:
     """Later swaps still require transport buffers and graph eligibility checks."""
     projection = getattr(sweep, "local_projection", None)
     return projection is not None and projection.only_boundary
+
+
+def wide_layout_fits(device: torch.device, group: dist.ProcessGroup | None) -> bool:
+    """Agree on scratch capacity before any rank commits to a wide layout."""
+    if cuda_stream_is_capturing(device):
+        return False
+    # A 30-bit complex64 shard takes 8 GiB. Two half-shard exchanges
+    # need another 8 GiB. Leave 4 GiB for workspace and NCCL startup.
+    try:
+        ready = cuda_free_bytes(device) >= 20 << 30
+    except RuntimeError:
+        ready = False
+    vote = torch.tensor(int(ready), device=device, dtype=torch.int32)
+    dist.all_reduce(vote, op=dist.ReduceOp.MIN, group=group)
+    return bool(vote.item())
 
 
 def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None:

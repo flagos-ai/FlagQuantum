@@ -835,3 +835,37 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
         .reshape(1, -1)
     )
     torch.testing.assert_close(actual, circuit.state(), rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("unused,expected", [(0, 1), (3, 2)])
+def test_rank_slot_cost_reuse_preserves_local_axis_changes(unused, expected):
+    from unittest.mock import patch
+
+    from flagquantum.runtime.executors.statevector.sharding.communication import (
+        topology,
+    )
+
+    circuit = fq.Circuit(12)
+    active = [wire for wire in range(9) if wire != unused]
+    for wire in [*active, 9, *active]:
+        circuit.h(wire)
+    ir = circuit.to_ir()
+    plan = plan_persistent_statevector_layout(ir, world_size=8)
+    assert plan.swaps[0].local_physical_qubit == unused
+    model = ShardCost(9)
+    identity = tuple(range(12))
+    links = (1.0, 2.0, 3.0)
+    expected_placement = topology.contiguous(ir, identity, plan, rank_order=(11, 9, 10))
+    with (
+        patch.object(
+            topology, "_local_tile_cost", wraps=topology._local_tile_cost
+        ) as price,
+        patch.object(topology, "contiguous", wraps=topology.contiguous) as materialize,
+    ):
+        key, placement = topology.place((ir, identity, plan), model, links)
+    assert price.call_count == expected
+    assert materialize.call_count <= expected
+    assert placement == expected_placement
+    program, _, layout = placement
+    transport = topology.boundary_transport(model, 3, layout.swaps, links=links)
+    assert key[1] == transport.cost + topology._local_tile_cost(program, layout, model)

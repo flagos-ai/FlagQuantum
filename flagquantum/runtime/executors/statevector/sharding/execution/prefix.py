@@ -78,11 +78,16 @@ class LocalProjection:
         return False
 
 
-def _boundary(sweep: _ShardedForwardSweep) -> tuple[int, LocalProjection] | None:
+def _boundary(
+    sweep: _ShardedForwardSweep, *, single_host: bool = False
+) -> tuple[int, LocalProjection] | None:
     from ...forward import _ket_checkpoint_mode
 
     if (
-        (sweep.world_size, sweep.local_world_size) not in ((4, 2), (8, 4))
+        (
+            not single_host
+            and (sweep.world_size, sweep.local_world_size) not in ((4, 2), (8, 4))
+        )
         or not sweep.forward_only
         or sweep.dtype != torch.complex64
         or not sweep.swaps_before
@@ -96,6 +101,7 @@ def _boundary(sweep: _ShardedForwardSweep) -> tuple[int, LocalProjection] | None
         sweep.swaps_before[stop],
         len(sweep.swaps_before) == 1,
         rank_width=sweep.world_size.bit_length() - 1,
+        max_stop=512 if single_host else 256,
     )
 
 
@@ -106,12 +112,13 @@ def projection_boundary(
     only_boundary: bool,
     *,
     rank_width: int,
+    max_stop: int = 256,
 ) -> tuple[int, LocalProjection] | None:
     """Check the same layout constraints during placement and execution."""
     swaps = sorted(group, key=lambda s: s.sharded_physical_qubit)
     n = ir.n_wires
     if (
-        not 0 < stop <= 256
+        not 0 < stop <= max_stop
         or stop >= len(ir.instructions)
         or not 1 <= len(swaps) <= rank_width
     ):
@@ -138,10 +145,21 @@ def projection_boundary(
 
 def local_projection(sweep: _ShardedForwardSweep) -> LocalProjection | None:
     """All processes can evolve the same local prefix in their existing shards."""
-    entry = _boundary(sweep)
+    single_host = sweep.world_size == sweep.local_world_size
+    if single_host and (
+        sweep.world_size not in (2, 4, 8)
+        or sweep.ir.n_wires - (sweep.world_size.bit_length() - 1) < 23
+        or sweep.backend != "nccl"
+    ):
+        return None
+    entry = _boundary(sweep, single_host=single_host)
     if entry is None:
         return None
     stop, projection = entry
+    # On fast local links only a full leading exchange has a single
+    # contiguous selection and can avoid all peer traffic at this boundary.
+    if single_host and not projection.leading:
+        return None
     local = sweep.ir.n_wires - projection.rank_width
     if not all(projection_gate(g, local) for g in sweep.ir.instructions[:stop]):
         return None

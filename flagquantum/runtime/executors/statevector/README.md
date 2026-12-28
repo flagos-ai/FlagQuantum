@@ -177,6 +177,14 @@ of wires touched by a circuit. JIT compilation and matrix composition
 can increase first-call latency. The cost estimate does not
 guarantee a speedup on every device or address pattern.
 
+For a shard of at least 2^23 amplitudes, an eight-wire tile can move the
+lowest address bits toward the low lane bits. This applies when the first
+four positions contain bit 0 or 1 and the last four contain neither.
+The launcher reverses four disjoint pairs or exchanges two complete
+four-wire paths with their connectors. It preserves the order within
+each pair and skips bridges with an omission mask. Changing the order
+of independent factors can change floating-point rounding.
+
 Automatic placement can also pack dependent pairs into partially filled
 eight-wire bridges. Unused slots hold identity factors. The replay model
 charges for all six factors and compares complete schedules within each
@@ -255,7 +263,7 @@ only multiply amplitudes, so changing rank ownership would introduce
 unnecessary communication. The sweep applies compact phase tables with
 at most eight local bits and 32 gates per block. This path requires the
 default automatic layout options, complex64 or complex128, 20–30 local
-address bits, at most 32 total qubits and at most 4096 one- or two-qubit
+address bits, the total width limits below and at most 4096 one- or two-qubit
 gates. Explicit layout requests, tensor parameters, custom matrices,
 gate metadata, measurements and observables retain ordinary dispatch.
 Repeated forward calls can reuse up to 64 compact phase tables from the
@@ -290,9 +298,21 @@ placement. Both accept `qubit_layout`, `preferred_local_qubits` and
 False retains the chosen static layout. Automatic placement targets
 2, 4 or 8 NCCL ranks on one host, or two hosts with 4 or 8 ranks each.
 It supports complex64 and complex128, 20–30 local address bits and at
-most 32 total qubits. Use canonical input, no preferred local wires
+most 32 total qubits, with the narrow extension below. Use canonical input,
+no preferred local wires
 and cross-shard fusion. The production runtime reads torchrun placement
 unless a policy or FQ_LOCAL_WORLD_SIZE explicitly sets the local count.
+
+At 33 qubits the default complex64 forward path also considers automatic
+placement on two hosts with four ranks each. Each rank still owns 30 local
+address bits (8 GiB). Use literal gates as described below. Full checkpoint
+retention and CUDA stream capture exclude this extension. Before selecting
+a layout, the group takes a minimum vote on available memory. Each device
+must report at least 20 GiB free to the CUDA driver, allowing another
+8 GiB for the two half-shard buffers and 4 GiB of headroom. Cached allocator
+reservations can make this estimate conservative. A failed free-memory
+query or a low vote keeps the previous static default on every rank.
+The vote is a control collective outside the logical state payload counters.
 
 Passing `process_group=torch.distributed.group.WORLD` uses the same
 launcher placement as omitting the group. An active `fq.distributed`
@@ -661,6 +681,14 @@ and IEEE float32 dot products. The ordered operations can therefore vary
 without compiling another kernel. Products and prepared schedules follow
 the existing parameter invalidation rules.
 
+Control-one packing and unpacking reuse the bundled two- and three-bit
+sector copies for aligned half-, quarter- and eighth-shard intervals.
+For a full control-one subspace, the two slots follow the highest free
+bit in increasing order. This preserves compressed indexing even when
+the control is the highest bit. Batches, smaller sectors (under 256
+amplitudes), irregular chunks and unsupported layouts retain the existing
+Triton path.
+
 A missing or incompatible artifact, a source or binary digest mismatch,
 or an incompatible Triton configuration selects the existing JIT path.
 Function handles belong to the CUDA context. A forward sweep reuses its
@@ -780,7 +808,14 @@ two or four GPUs on one host, 24 to 29 local bits, and a prepared replay
 with verified shard artifacts. The planner requires enough saved passes to
 cover the phase calculation. Short intervals, unsupported gates, mutable
 angles, gradients, and missing artifacts use the existing execution paths.
-Build the CUDA bundle with the existing shard builder to include the writer.
+With at least 64 phase terms, the planner checks groups of eight masks.
+If at least half of the groups ignore the three bits just below the top
+local bit, the optional `shard-x-shared` writer can reuse each such sum
+across eight amplitudes. Other groups keep the original addition order.
+Ranks with zero support and installations without the extra artifact
+continue to use `shard-x-basis`.
+
+Build the CUDA bundle with the existing shard builder to include both writers.
 No runtime flag is required. To compare against the unfused canonical
 reference, use the strong-scaling benchmark from the repository root.
 
@@ -789,6 +824,35 @@ torchrun --standalone --nproc-per-node=2 benchmarks/statevector_strong_scaling.p
   --family chain --n-wires 28 --depth 6 --dtype complex64 \
   --warmup 3 --repetitions 10 --json-output chain-2.json
 ```
+
+### Benchmark an installed wheel
+
+Use an isolated worker interpreter to exclude the checkout and PYTHONPATH.
+Set `WHEEL` to the local path of the same wheel on each host. Install it
+in a fresh environment with a supported CUDA PyTorch runtime. For two hosts
+with two visible GPUs each, set `NODE_RANK` to 0 or 1 and use the same
+rendezvous address and port. Run from the repository root on each host.
+
+```bash
+python -m pip install "$WHEEL"
+export TRITON_CACHE_DIR="$(mktemp -d)"
+python -I -m torch.distributed.run --nnodes=2 --nproc-per-node=2 \
+  --node-rank="$NODE_RANK" --master-addr="$MASTER_ADDR" --master-port="$MASTER_PORT" \
+  --no-python "$(command -v python)" -I -B benchmarks/statevector_strong_scaling.py \
+  --installed-wheel "$WHEEL" --family random --n-wires 28 --depth 14 \
+  --dtype complex64 --warmup 3 --repetitions 10 --json-output wheel-4.json
+```
+
+Before timing, each worker checks the imported package location, distribution
+version and package files against the wheel, excluding Python bytecode.
+Leave `FQ_TRITON_AOT_DIRECTORY` unset so external kernels cannot replace
+the bundle. Workers compare wheel and runner digests before simulation.
+The JSON includes `installed_wheel` on each rank and in the summary.
+With an explicit Triton cache directory, each rank also reports newly
+observed cubin files during execution and validation separately. Use a
+fresh directory per host per launch. Ranks sharing a cache can observe
+each other’s files. This check covers package contents. It does not establish which kernels
+ran or qualify the measurement as release evidence.
 
 ### Direct initialization after a layout change
 
@@ -799,6 +863,14 @@ Up to 256 gates may precede it. They must act entirely on local qubits
 starting from zero, using CX, CZ or literal RX, RY, RZ, CRX, CRY or CRZ
 rotations with absolute angles at most eight radians.
 
+On a single NCCL host with two, four or eight ranks and at least 23 local
+qubits, the same optimization applies when the first change swaps all
+rank qubits with the leading local axes. This path accepts up to 512
+gates under the same gate restrictions. If the X-basis writer is selected,
+every rank builds the common state and applies the Hadamard passes before
+selecting its own sector. Without projection only rank zero has support
+before the first exchange.
+
 Each process evolves the same prefix in its own shard. At the first
 layout change, rank qubits that stay in place still have value zero.
 A rank requiring one on any such qubit clears its shard. Other ranks
@@ -807,7 +879,7 @@ positions of the incoming local axes and clear the remaining entries.
 The operation uses disjoint slices of the existing shard. Swapping all
 rank qubits with the leading local axes uses one contiguous sector.
 
-When this contiguous change is the only one, a prefix using RX, RY, RZ
+On two hosts, when this is the only change, a prefix using RX, RY, RZ
 and CX on the first local qubits can use a smaller initialization. It
 must cover at least as many qubits as there are rank bits and at most 12.
 Each process retains at most 4096 complex
@@ -827,6 +899,20 @@ no state transfers takes priority to avoid exchange buffers. Explicit
 `FQ_STATEVECTOR_RANK_COSTS` and full checkpoint requests disable this
 scoring adjustment. The placement cache distinguishes prefix eligibility
 without storing rotation angles.
+
+On two hosts with four ranks each, the default complex64 planner tries
+one additional route when the selected exchanges still send at least a
+shard per rank across hosts. It reserves a rank slot for a qubit whose
+next blocking gate can wait until another qubit finishes. In the meantime
+the other slots may change within each host. If the incumbent needs
+at least three cross-host boundaries, the search can also use a temporary
+replacement. When all remaining gates depend on bringing the host qubit
+back and no finished qubit is available, the planner tries the local
+qubit that blocks the fewest remaining gates. It keeps the new route
+only when the placed schedule sends fewer bytes across hosts. This can
+increase local traffic. The search uses the existing swap budget and
+stops after eight boundaries. The same checkpoint and rank-cost exclusions
+apply.
 
 Zero state exchange bytes in the result describe avoided communication.
 The strong-scaling benchmark still reports missing inter-node communication
@@ -892,7 +978,7 @@ joint slot placement. It rejects a higher estimated local replay cost.
 All workers must use the same setting. This optional permutation changes
 the output mapping without changing the peer sequence or payload.
 
-For packed joint transposes of at least 2^25 amplitudes, two NCCL waves
+For packed joint transposes of at least 2^24 amplitudes, two NCCL waves
 complete one half of the shard at a time. When the high local bit moves,
 odd XOR patterns arrive first. Otherwise both waves contact every peer
 with half-sized messages. The latter can increase message count while
@@ -913,6 +999,15 @@ extra messages when both halves would contact every peer. Set
 `FQ_STATEVECTOR_JOINT_PIPELINE=1` on every rank to restore two waves
 for eligible exchanges. Scratch capacity and payload stay the same.
 
+On two hosts with four ranks each, a packed three-bit forward exchange
+can put all four cross-host peers in its first batch. This happens when
+the highest local address bit swaps with the rank bit selecting the host.
+For complex64 shards of 2^24 or 2^25 amplitudes, the default mixes local
+and cross-host peers in both batches in that case. Each peer still
+receives one sector and the staging buffers keep the same size. Explicit
+`FQ_STATEVECTOR_JOINT_PIPELINE=1` restores half-shard ordering. Direct
+transposes keep their existing peer order.
+
 On four or eight workers the default `FQ_STATEVECTOR_JOINT_EXCHANGE=auto`
 considers independent swaps at one instruction with at least 25 local
 bits. For each sector the planner charges the slowest participating XOR
@@ -924,8 +1019,15 @@ No worker probes its local device while choosing peers. Set the switch to
 sends exactly one sector to each
 other rank in the addressed subgroup. Two bits send 3/4 of a shard and
 three send 7/8, compared with 1 and 3/2 shards for serial swaps. Contiguous
-sectors use one grouped submission. Strided sectors reuse the existing
-half-shard buffers in two rounds. Repeated local or rank positions and
+sectors use one grouped submission. Strided sectors normally reuse two
+half-shard buffers in two rounds. For automatic forward-only complex64
+runs on two nodes with four ranks each and at least 28 local bits, the
+executor uses two quarter-shard buffers if every communicating boundary
+can split joint sectors along the free leading axis and at least one
+exchange involves all eight ranks. Each half then takes
+two submissions. This saves half a shard per rank (1 GiB at 31 qubits)
+without changing the exchanged bytes. Subgroup-only sweeps and sweeps
+with an incompatible boundary keep the larger buffers to preserve overlap. Repeated local or rank positions and
 full checkpoint retention keep serial execution. At 25 or more local bits
 a selected common-target run with enough independent controls alternates two sets
 of controls through the leading local positions. This may trade fused

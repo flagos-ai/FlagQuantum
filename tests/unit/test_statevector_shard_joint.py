@@ -451,10 +451,22 @@ def test_joint_consumer_order_and_barriers(monkeypatch, width):
     assert bind_joint(sweep, swaps, fuse=True).consumed == 0
 
 
-@pytest.mark.parametrize("local", [(0, 3), (1, 4), (0, 3, 5), (1, 3, 5)])
+@pytest.mark.parametrize(
+    "local,compact",
+    [
+        ((0, 3), False),
+        ((1, 4), False),
+        ((0, 3, 5), False),
+        ((1, 3, 5), False),
+        ((1, 4), True),
+        ((1, 3, 5), True),
+    ],
+)
 @pytest.mark.parametrize("rank", range(8))
 @pytest.mark.parametrize("out_of_place", [False, True])
-def test_half_pipeline_peer_order_and_readiness(local, monkeypatch, rank, out_of_place):
+def test_half_pipeline_peer_order_and_readiness(
+    local, compact, monkeypatch, rank, out_of_place
+):
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")
     monkeypatch.setattr(shard_joint, "_MIN_PIPELINE_ELEMENTS", 1)
     monkeypatch.setattr(shard_joint.dist, "P2POp", lambda op, t, peer, g: (op, t, peer))
@@ -464,6 +476,9 @@ def test_half_pipeline_peer_order_and_readiness(local, monkeypatch, rank, out_of
     plan = plans[rank]
     sweep = _sweep(rank)
     sweep.exchange_workspace = None
+    if compact:
+        sweep.layout_send_buffer = torch.empty((1, 16), dtype=torch.complex64)
+        sweep.layout_receive_buffer = torch.empty_like(sweep.layout_send_buffer)
     original = sweep.shard_state.amplitudes
     scratch = torch.empty_like(original) if out_of_place else None
     sweep.cx_segment_scratch = scratch
@@ -485,7 +500,8 @@ def test_half_pipeline_peer_order_and_readiness(local, monkeypatch, rank, out_of
             if op is shard_joint.dist.irecv:
                 other = plans[peer]
                 size = (other.parts + 1) // 2
-                selector = dict(other.sectors[wave * size : (wave + 1) * size])[rank]
+                half = wave // 2 if compact else wave
+                selector = dict(other.sectors[half * size : (half + 1) * size])[rank]
                 view = _sweep(peer).shard_state.amplitudes.view(other.shape)[selector]
                 pending.append((t, view.flatten()))
 
@@ -516,7 +532,22 @@ def test_half_pipeline_peer_order_and_readiness(local, monkeypatch, rank, out_of
         ),
         stream=0,
     )
-    assert events == ["post", "wait", "post", "compute", "wait", "compute"]
+    if compact:
+        assert events == [
+            "post",
+            "wait",
+            "post",
+            "wait",
+            "post",
+            "compute",
+            "wait",
+            "post",
+            "wait",
+            "compute",
+        ]
+        assert sweep.peak_scratch == 96 * original.element_size()
+    else:
+        assert events == ["post", "wait", "post", "compute", "wait", "compute"]
     torch.testing.assert_close(original, result + 1)
     assert sweep.communication_bytes == 8 * (64 - (64 >> len(local)))
 
@@ -575,3 +606,122 @@ def test_two_host_joint_message_count(monkeypatch):
     assert boundary_transport(model, 2, swaps).messages == 3
     monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")
     assert boundary_transport(model, 2, swaps).messages == 6
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "split",
+        "subgroup",
+        "mixed",
+        "single",
+        "direct",
+        "serial",
+        "projection",
+        "later",
+        "disabled",
+        "checkpoint",
+        "small",
+    ],
+)
+def test_joint_buffer_size_requires_all_remaining_boundaries(monkeypatch, case):
+    from flagquantum.runtime.executors.statevector.sharding.execution.replay import (
+        exchange_buffers,
+    )
+
+    monkeypatch.setattr(
+        shard_joint, "_MIN_COMPACT_ELEMENTS", 65 if case == "small" else 64
+    )
+    monkeypatch.setattr(shard_joint, "_MIN_PIPELINE_ELEMENTS", 1)
+    monkeypatch.setenv(
+        "FQ_STATEVECTOR_JOINT_PIPELINE", "0" if case == "disabled" else "1"
+    )
+    monkeypatch.setenv(
+        "FQ_STATEVECTOR_JOINT_EXCHANGE", "0" if case == "serial" else "1"
+    )
+    monkeypatch.setenv(
+        "FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS",
+        "all" if case == "checkpoint" else "off",
+    )
+    s = _sweep(0)
+    s.auto_layout = s.forward_only = True
+    s.world_size, s.local_world_size = 8, 4
+    s.local_projection = None
+    first = tuple(StatevectorLayoutSwap(0, i, 8 - i, i, 8 - i) for i in range(3))
+    second = tuple(
+        StatevectorLayoutSwap(5, i + 1, 8 - i, i + 1, 8 - i) for i in range(3)
+    )
+    s.swaps_before = {5: second}
+    if case in ("projection", "direct"):
+        s.swaps_before[0] = first
+    if case == "projection":
+        s.local_projection = SimpleNamespace(stop=0)
+    if case == "subgroup":
+        s.swaps_before[5] = second[:2]
+    if case == "mixed":
+        s.swaps_before[9] = second[:2]
+    if case == "single":
+        s.swaps_before[5] = second[:1]
+    if case == "later":
+        s.swaps_before[9] = first
+    send, recv, slots = exchange_buffers(s)
+    assert slots is None
+    assert (
+        send.numel()
+        == recv.numel()
+        == (16 if case in ("split", "projection", "mixed") else 32)
+    )
+
+
+@pytest.mark.parametrize(
+    "local, local_size, dtype, forward, leading_bit, override, mixed",
+    [
+        (24, 4, torch.complex64, True, 2, None, True),
+        (25, 4, torch.complex64, True, 2, None, True),
+        (26, 4, torch.complex64, True, 2, None, False),
+        (25, 8, torch.complex64, True, 2, None, False),
+        (25, 4, torch.complex128, True, 2, None, False),
+        (25, 4, torch.complex64, False, 2, None, False),
+        (25, 4, torch.complex64, True, 1, None, False),
+        (25, 4, torch.complex64, True, 2, "1", False),
+        (25, 4, torch.complex64, True, 2, "0", True),
+    ],
+)
+def test_joint_order_with_leading_rank_bit(
+    monkeypatch, local, local_size, dtype, forward, leading_bit, override, mixed
+):
+    monkeypatch.delenv("FQ_STATEVECTOR_JOINT_PIPELINE", raising=False)
+    if override is not None:
+        monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", override)
+    monkeypatch.setenv("FQ_STATEVECTOR_SECTOR_COPY", "1")
+    rank_bits = (leading_bit, 3 - leading_bit, 0)
+    swaps = tuple(
+        StatevectorLayoutSwap(0, a, local + 2 - bit, a, local + 2 - bit)
+        for a, bit in zip((0, 3, 6), rank_bits, strict=True)
+    )
+    state = torch.empty((1, 1 << local), device="meta", dtype=dtype)
+    peers = []
+    for rank in range(8):
+        sweep = _sweep(rank)
+        sweep.ir.n_wires = local + 3
+        sweep.local_world_size = local_size
+        sweep.forward_only = forward
+        sweep.shard_state.amplitudes = state
+        exchange = bind_joint(sweep, swaps)
+        assert exchange is not None and not exchange.direct
+        assert (exchange.first_half is None) == mixed
+        assert exchange.sent == 7 * state.nbytes // 8
+        order = [peer for peer, _ in exchange.sectors]
+        assert sorted(order) == [other for other in range(8) if other != rank]
+        if leading_bit == 2:
+            assert sum((peer ^ rank) >= 4 for peer in order[:4]) == (2 if mixed else 4)
+        for i, (peer, selector) in enumerate(exchange.sectors):
+            bits = tuple((peer >> bit) & 1 for bit in rank_bits)
+            assert selector[1::2] == bits
+            assert (exchange.sector_patterns >> (3 * i)) & 7 == sum(
+                bit << j for j, bit in enumerate(bits)
+            )
+        peers.append(order)
+    for rank, order in enumerate(peers):
+        for slot, peer in enumerate(order):
+            assert peers[peer][slot] == rank
