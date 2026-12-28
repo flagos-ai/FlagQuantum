@@ -333,3 +333,73 @@ def test_shared_return_stops_before_last_contraction(
     )
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
     assert directions == [False] * 4 + [True] * (3 - min(requests, default=3))
+
+
+@pytest.mark.parametrize("from_right", [True, False])
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_repeated_identity_refreshes_seed_and_site(
+    device: str, from_right: bool, dtype: torch.dtype
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is required")
+    generator = torch.Generator(device=device).manual_seed(138)
+    results = []
+    for _ in range(2):
+        site = (
+            torch.randn(2, 4, 2, 4, device=device, dtype=dtype, generator=generator) / 3
+        )
+        seed = torch.randn(2, 4, 4, device=device, dtype=dtype, generator=generator)
+        sites = [site] * replay.BLOCK
+        expected = seed
+        for s in sites:
+            expected = transfer_identity_environment(expected, s, from_right=from_right)
+        if device == "cuda":
+            actual = replay._replay_identity_block(seed, sites, from_right=from_right)
+            assert actual is not None
+        else:
+            actual = replay.transfer_identity_run(seed, sites, from_right=from_right)
+            packed = replay._pack_inputs(seed, [site])
+            assert packed.shape == (2, *site.shape)
+            unpacked = replay._repeat_environment(
+                packed[0, :, :, 0, :].contiguous(), packed[1], replay.BLOCK, from_right
+            )
+            torch.testing.assert_close(unpacked, actual, rtol=0, atol=0)
+        results.append((actual, expected))
+    for actual, expected in results:
+        torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+def test_repeated_identity_keeps_mixed_block_and_gradient_path(
+    monkeypatch: pytest.MonkeyPatch, from_right: bool
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    def unexpected(*args: object, **kwargs: object) -> None:
+        pytest.fail("unexpected repeated block")
+
+    monkeypatch.setattr(replay, "_repeat_environment", unexpected)
+    generator = torch.Generator().manual_seed(12)
+    site = torch.randn(1, 3, 2, 3, dtype=torch.complex128, generator=generator) / 3
+    seed = torch.eye(3, dtype=site.dtype).unsqueeze(0)
+    for sites in (
+        [site] * 15 + [site.conj()] + [site] * 16,
+        [site.detach().requires_grad_()] * 9,
+    ):
+        expected = seed
+        for tensor in sites:
+            expected = transfer_identity_environment(
+                expected, tensor, from_right=from_right
+            )
+        actual = replay.transfer_identity_run(seed, sites, from_right=from_right)
+        torch.testing.assert_close(actual, expected)
+        if sites[0].requires_grad:
+            torch.testing.assert_close(
+                torch.autograd.grad(actual.real.sum(), sites[0])[0],
+                torch.autograd.grad(expected.real.sum(), sites[0])[0],
+            )
