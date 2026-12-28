@@ -270,17 +270,21 @@ def _capture_fits(device: torch.device, tape_bytes: int) -> bool:
 
 
 def _capture_width(
-    packed: torch.Tensor, tape_bytes: int, *, staged: bool = False
+    packed: torch.Tensor, tape_bytes: int, *, staged: bool = False, wide: bool = False
 ) -> int:
     """Bound the combined tape and preserve the single-slice memory guard."""
     if staged and packed.dtype == torch.complex128:
-        # The DAG already accounts for both lanes. Reserve the same
-        # twelve physical tapes as for ordinary single-row FP64 replay.
+        # The DAG already counts both lanes. Only the wide grid with
+        # bounded stage buffers may trade the twelve-tape margin for a
+        # fixed 72 GiB floor to avoid streaming many independent rows.
+        if packed.ndim != 2 or len(packed) != 1:
+            return 0
+        if tape_bytes <= _SINGLE_REAL_TAPE_LIMIT // 2:
+            return int(cuda_free_bytes(packed.device) >= 12 * tape_bytes)
         return int(
-            packed.ndim == 2
-            and len(packed) == 1
-            and tape_bytes <= _SINGLE_REAL_TAPE_LIMIT // 2
-            and cuda_free_bytes(packed.device) >= 12 * tape_bytes
+            wide
+            and tape_bytes <= _STAGED_REAL_TAPE_LIMIT
+            and cuda_free_bytes(packed.device) >= 72 * 1024**3
         )
     if staged and tape_bytes > _SINGLE_REAL_TAPE_LIMIT:
         # A single staged FP64 row stores at most 8 GiB, half the

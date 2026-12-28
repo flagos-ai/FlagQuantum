@@ -109,8 +109,21 @@ def _stage_candidate(nodes: int, per_slice_cost: int) -> bool:
     )
 
 
+def _bounded_wide_grid(cuts: _StagedCuts) -> bool:
+    """Bound complex128 intermediates to 512 MiB and both exchanges to 1.5 GiB."""
+    return (
+        len(cuts.reductions) <= 3
+        and all(cuts.path[i].intermediate_size <= 1 << 24 for i in cuts.reductions)
+        and all(step.intermediate_size <= 1 << 25 for step in cuts.path)
+    )
+
+
 def _stage_link_budget_ms(
-    slicing: TensorNetworkSlicingPlan, cuts: _StagedCuts, world: int
+    slicing: TensorNetworkSlicingPlan,
+    cuts: _StagedCuts,
+    world: int,
+    *,
+    element_bytes: int = 8,
 ) -> float:
     """Price the 8 MiB probe against the independent work it can avoid."""
     rows = slicing.n_slices // world
@@ -120,8 +133,10 @@ def _stage_link_budget_ms(
     # only forward savings at 2 billion products/ms, but charge both the
     # forward and reverse sums, each rounded up to a full FP64 probe.
     saved = rows * slicing.per_slice_cost - sum(s.estimated_cost for s in cuts.path)
+    probe = 8 * 1024**2
     chunks = 2 * sum(
-        (cuts.path[i].intermediate_size + (1 << 20) - 1) >> 20 for i in cuts.reductions
+        (cuts.path[i].intermediate_size * element_bytes + probe - 1) // probe
+        for i in cuts.reductions
     )
     return max(1.0, min(128.0, saved / (2_000_000_000 * chunks)))
 
@@ -245,13 +260,23 @@ def prepare_staged_grid(
             and packed.numel() == layout.elements
             and (
                 graphs is not None
-                or _capture_width(packed, layout.tape_bytes, staged=True) == 1
+                or _capture_width(
+                    packed,
+                    layout.tape_bytes,
+                    staged=True,
+                    wide=slicing.n_slices > world and _bounded_wide_grid(cuts),
+                )
+                == 1
             )
         )
         if not _agree(token if ready else "", device, world, group):
             return None
         if node_count == 2 and not _fast_stage_link(
-            device, group, _stage_link_budget_ms(slicing, cuts, world)
+            device,
+            group,
+            _stage_link_budget_ms(
+                slicing, cuts, world, element_bytes=packed.element_size()
+            ),
         ):
             return None
         if graphs is None:

@@ -932,7 +932,12 @@ def test_staged_real_tape_requires_full_capture_headroom(
     assert width(complex_rows[:1], 6 * gib) == 0
     assert width(complex_rows, 6 * gib, staged=True) == 0
     assert width(complex_rows[:1], 6 * gib + 1, staged=True) == 0
+    assert width(complex_rows[:1], 16 * gib, staged=True, wide=True) == 1
+    assert width(complex_rows[:1], 16 * gib + 1, staged=True, wide=True) == 0
+    assert width(complex_rows, 16 * gib, staged=True, wide=True) == 0
+    assert width(complex_rows[:1], 16 * gib, wide=True) == 0
     available -= 1
+    assert width(complex_rows[:1], 8 * gib, staged=True, wide=True) == 0
     assert width(complex_rows[:1], 6 * gib, staged=True) == 0
     assert width(rows[:1], 12 * gib + 1, staged=True) == 0
     assert width(rows[:1], 16 * gib, staged=True) == 0

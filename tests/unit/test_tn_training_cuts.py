@@ -1225,6 +1225,7 @@ def test_wide_grid_checks_fallback_and_staged_tapes_separately(
         staged_training_cuts,
     )
     from flagquantum.runtime.executors.tensor_network.staged_replay import (
+        _bounded_wide_grid,
         _stage_link_budget_ms,
     )
     from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
@@ -1240,7 +1241,21 @@ def test_wide_grid_checks_fallback_and_staged_tapes_separately(
     assert len(plan.nodes) > 4096
     staged = staged_training_cuts(plan, fallback, 8)
     assert staged is not None
+    assert _bounded_wide_grid(staged)
+    assert not _bounded_wide_grid(replace(staged, reductions=staged.reductions * 2))
+    for index, limit in ((staged.reductions[0], 1 << 24), (0, 1 << 25)):
+        modified = list(staged.path)
+        modified[index] = replace(modified[index], intermediate_size=limit)
+        assert _bounded_wide_grid(replace(staged, path=tuple(modified)))
+        modified[index] = replace(modified[index], intermediate_size=limit + 1)
+        assert not _bounded_wide_grid(replace(staged, path=tuple(modified)))
     assert _stage_link_budget_ms(fallback, staged, 8) == 128.0
+    assert _stage_link_budget_ms(
+        fallback, staged, 8, element_bytes=16
+    ) == pytest.approx(
+        (128 * fallback.per_slice_cost - sum(p.estimated_cost for p in staged.path))
+        / (192 * 2_000_000_000)
+    )
     assert _stage_link_budget_ms(replace(fallback, n_slices=8), staged, 8) == 1.0
     assert _stage_link_budget_ms(replace(fallback, per_slice_cost=1), staged, 8) == 1.0
     assert _stage_link_budget_ms(
