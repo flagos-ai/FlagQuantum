@@ -71,6 +71,7 @@ from flagquantum.algorithms.quantum_ml.encoding import (
     amplitude_encode,
     angular_encode,
 )
+from flagquantum.algorithms.quantum_ml.templates import append_entangling_layers
 from flagquantum.compiler import Layout, LinkErrorRates, optimize
 from flagquantum.compiler.construction.operator_registration import register_operator
 from flagquantum.compiler.openqasm_import import (
@@ -279,6 +280,7 @@ ENTRIES = (
     adjoint_gradient,
     amplitude_encode,
     angular_encode,
+    append_entangling_layers,
     BeliefPropagationOsdDecoder.from_detector_error_model,
     BosonOperator,
     CobylaOptimizer,
