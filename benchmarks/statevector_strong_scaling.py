@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.metadata as metadata
 import json
 import math
 import os
@@ -19,7 +20,9 @@ import statistics
 import sys
 import time
 import uuid
+import zipfile
 from datetime import timedelta
+from email.parser import BytesParser
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +30,7 @@ import torch
 import torch.distributed as dist
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
+if not sys.flags.isolated and str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import flagquantum as fq  # noqa: E402
@@ -59,6 +62,77 @@ FAMILIES = (
     "product-simple-control",
     "product-mixing",
 )
+
+
+def _wheel_identity(wheel: Path) -> dict[str, Any]:
+    """Compare the imported installation with the complete wheel package tree."""
+    if not sys.flags.isolated:
+        raise ValueError("--installed-wheel requires python -I on each worker")
+    if os.getenv("FQ_TRITON_AOT_DIRECTORY"):
+        raise ValueError("Unset FQ_TRITON_AOT_DIRECTORY for installed wheel runs")
+    package = metadata.distribution("flagquantum")
+    root = Path(package.locate_file("")).resolve()
+    installed = root / "flagquantum"
+    if (
+        not root.is_relative_to(Path(sys.prefix).resolve())
+        or installed.is_symlink()
+        or installed == REPO_ROOT / "flagquantum"
+        or Path(fq.__file__).resolve() != installed / "__init__.py"
+    ):
+        raise ValueError("Expected a non-editable FlagQuantum installation")
+    files = {
+        path.relative_to(root).as_posix()
+        for path in installed.rglob("*")
+        if path.is_file() and path.suffix != ".pyc"
+    }
+    with wheel.open("rb") as stream:
+        digest = hashlib.sha256(stream.read()).hexdigest()
+        with zipfile.ZipFile(stream) as archive:
+            headers = [
+                name
+                for name in archive.namelist()
+                if name.endswith(".dist-info/METADATA")
+            ]
+            if len(headers) != 1:
+                raise ValueError("Expected one wheel distribution")
+            info = BytesParser().parsebytes(archive.read(headers[0]))
+            if (
+                info.get("Name", "").lower() != "flagquantum"
+                or info.get("Version") != package.version
+            ):
+                raise ValueError("Installed distribution differs from wheel")
+            members = [
+                item.filename
+                for item in archive.infolist()
+                if item.filename.startswith("flagquantum/") and not item.is_dir()
+            ]
+            if len(members) != len(files) or set(members) != files:
+                raise ValueError("Installed file set differs from wheel")
+            for name in members:
+                path = root / name
+                if path.resolve() != path or path.read_bytes() != archive.read(name):
+                    raise ValueError(f"Installed file differs from wheel: {name}")
+    return {
+        "version": package.version,
+        "sha256": digest,
+        "package_files": len(files),
+        "cuda_binaries": sum(name.endswith(".cubin") for name in files),
+        "driver_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+    }
+
+
+def _cache_files(directory: Path) -> set[Path]:
+    return {p for p in directory.rglob("*.cubin") if p.is_file()}
+
+
+def _check_worker_build(build: dict[str, Any] | None, device: torch.device) -> None:
+    """Reject mixed wheels or drivers before entering the measured workload."""
+    digest = hashlib.sha256(json.dumps(build, sort_keys=True).encode()).digest()
+    local = torch.tensor(list(digest), dtype=torch.uint8, device=device)
+    peers = [torch.empty_like(local) for _ in range(dist.get_world_size())]
+    dist.all_gather(peers, local)
+    if any(not torch.equal(local, other) for other in peers):
+        raise ValueError("Workers disagree on installed wheel or benchmark driver")
 
 
 def build_workload(
@@ -296,6 +370,8 @@ def _validate_measurements(payload: dict[str, Any]) -> list[str]:
         )
     ):
         blockers.append("inconsistent_rank_topology")
+    if any(r.get("installed_wheel") != payload.get("installed_wheel") for r in rows):
+        blockers.append("rank_wheel_mismatch")
     if any(r.get("workload_sha256") != payload["workload_sha256"] for r in rows):
         blockers.append("rank_workload_mismatch")
     if len({tuple(r["logical_to_physical_qubits"]) for r in rows}) != 1:
@@ -413,6 +489,7 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
         and args.exchange_buffer_bytes < 4 * getattr(torch, args.dtype).itemsize
     ):
         raise ValueError("exchange buffer too small for one amplitude per slot")
+    build = _wheel_identity(args.installed_wheel) if args.installed_wheel else None
     local_rank = int(os.environ.get("LOCAL_RANK", 0))
     if not torch.cuda.is_available():
         raise RuntimeError("strong-scaling evidence requires CUDA")
@@ -424,6 +501,7 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
     local_world_size = int(os.environ.get("LOCAL_WORLD_SIZE", world_size))
     node_rank = int(os.environ.get("GROUP_RANK", os.environ.get("NODE_RANK", 0)))
     try:
+        _check_worker_build(build, device)
         dtype = getattr(torch, args.dtype)
         circuit = build_workload(
             args.n_wires, args.depth, device, family=args.family, dtype=dtype
@@ -432,6 +510,9 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
         options = dict(PROFILES[args.profile])
         if args.exchange_buffer_bytes is not None:
             options["exchange_buffer_bytes"] = args.exchange_buffer_bytes
+        cache_dir = os.getenv("TRITON_CACHE_DIR") if build else None
+        cache = Path(cache_dir) if cache_dir else None
+        before = _cache_files(cache) if cache else set()
         torch.cuda.reset_peak_memory_stats(device)
         cold_result, cold_host, cold_device = _run_once(
             circuit, device=device, options=options
@@ -464,6 +545,9 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
             device_samples.append(device_seconds)
         assert last_result is not None
         peak_memory = int(torch.cuda.max_memory_allocated(device))
+        # Sample outside the synchronized timing loop. The unfused reference
+        # may compile additional kernels even when the default uses only AOT.
+        measured = _cache_files(cache) if cache else set()
         invariants = _invariants(last_result, device)
         rank_row = {
             "rank": rank,
@@ -513,6 +597,8 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
             ),
             "invariants": invariants,
         }
+        if build is not None:
+            rank_row["installed_wheel"] = build
         if args.n_wires <= 18:
             reference_kind = "dense_cpu_all_amplitudes"
             dense = build_workload(
@@ -545,6 +631,14 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
                 invariants, _invariants(reference, device)
             )
             del reference
+        if cache:
+            rank_row["triton_cache"] = {
+                "initial_cubins": len(before),
+                "execution_added": sorted(p.name for p in measured - before),
+                "validation_added": sorted(
+                    p.name for p in _cache_files(cache) - measured
+                ),
+            }
         rows = _gather_rank_rows(rank_row, device)
         if rank != 0:
             return None
@@ -662,6 +756,8 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
             "gpu_activity": "cuda_events_with_device_synchronization",
             "validation_blockers": [],
         }
+        if build is not None:
+            payload["installed_wheel"] = build
         payload["validation_blockers"] = list(validate_payload(payload))
         if args.json_output is not None:
             args.json_output.parent.mkdir(parents=True, exist_ok=True)
@@ -678,6 +774,11 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--installed-wheel",
+        type=Path,
+        help="Verify this wheel against each isolated worker installation before timing",
+    )
     parser.add_argument("--n-wires", type=int, default=24)
     parser.add_argument("--depth", type=int, default=8)
     parser.add_argument("--family", choices=FAMILIES, default="fixed")

@@ -86,6 +86,9 @@ The QEC and device-snapshot workflows use direct domain imports:
 - [`qec/twin_predecoder.py`](qec/twin_predecoder.py) trains and compares a
   neural predecoder on a synthetic or saved Twin.
 
+The [branch sampling comparison](local/branch_sampling.py) imports the dynamic
+runtime and statevector sampler directly.
+
 The placement scheduling and unified-training workflows use direct entry
 points:
 

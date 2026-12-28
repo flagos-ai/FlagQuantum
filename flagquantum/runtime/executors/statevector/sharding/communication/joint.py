@@ -23,6 +23,43 @@ if TYPE_CHECKING:
 
 
 _MIN_PIPELINE_ELEMENTS = 1 << 24
+_MIN_COMPACT_ELEMENTS = 1 << 28
+
+
+def compact_joint_buffers(sweep: _ShardedForwardSweep) -> bool:
+    """Require every transport boundary to split along the free leading axis."""
+    state = sweep.shard_state.amplitudes
+    if (
+        state.numel() < _MIN_COMPACT_ELEMENTS
+        or state.dtype != torch.complex64
+        or sweep.world_size != 8
+        or sweep.local_world_size != 4
+        or not sweep.forward_only
+    ):
+        return False
+
+    from ...forward import _ket_checkpoint_mode
+    from ..planning.cost import ShardCost
+    from .topology import joint_boundary
+
+    if _ket_checkpoint_mode() == "all":
+        return False
+    model = ShardCost.for_topology(
+        sweep.ir.n_wires - 3, world_size=8, local_world_size=4, state_dtype=state.dtype
+    )
+    full_group = False
+    projection = sweep.local_projection
+    for index, swaps in sweep.swaps_before.items():
+        if projection is not None and index == projection.stop:
+            continue
+        if joint_boundary(model, 3, swaps) is None:
+            return False
+        plan = bind_joint(sweep, tuple(swaps))
+        if plan is None or plan.parts != 2 * ((1 << len(swaps)) - 1):
+            return False
+        full_group |= len(swaps) == 3
+    # Subgroup-only sweeps can lose more overlap than they save in storage.
+    return full_group
 
 
 @dataclass(frozen=True)
@@ -176,8 +213,8 @@ class JointExchange:
         state = sweep.shard_state.amplitudes
         blocks = state.view(self.shape)
         group = sweep.process_group
-        # A pipelined schedule always has two waves. All peers use the
-        # same wave boundaries, even on a replay or artifact cache miss.
+        # Keep both logical halves separate even when the staging buffers
+        # require more than one submission per half.
         capacity = (self.parts + 1) // 2
         # Each split sector occupies one power-of-two slot. The unsent
         # sector has no peer, so leave the last slot unused in both waves.
@@ -186,17 +223,30 @@ class JointExchange:
             sweep.layout_send_buffer is not None
             and sweep.layout_receive_buffer is not None
         )
-        send = sweep.layout_send_buffer.view(slots_per_buffer, -1)[:capacity]
-        recv = sweep.layout_receive_buffer.view(slots_per_buffer, -1)[:capacity]
+        sector = state.numel() // (2 * slots_per_buffer)
+        send = sweep.layout_send_buffer.view(-1, sector)[:capacity]
+        recv = sweep.layout_receive_buffer.view(-1, sector)[:capacity]
         # Contiguous sectors need no packing. Both half-shard buffers
         # can receive, so all peers fit in a single grouped submission.
         fusion = self.fusion
         direct = self.direct
         slots = (*recv.unbind(), *send.unbind()) if direct else recv.unbind()
-        for start in range(0, self.parts, len(slots)):
+        starts: tuple[int, ...]
+        if len(slots) < capacity:
+            # Each half contains 3 or 7 peers. Never mix halves in a batch:
+            # packed kernels address one region and the consumer depends
+            # on all receives in the first half being complete.
+            assert self.first_half == 0 and self.parts == 2 * capacity
+            starts = (0, len(slots), capacity, capacity + len(slots))
+        else:
+            starts = tuple(range(0, self.parts, len(slots)))
+        for start in starts:
             ops: list[dist.P2POp] = []
             targets = []
-            wave = self.sectors[start : start + len(slots)]
+            end = start + len(slots)
+            if start < capacity and not direct:
+                end = min(end, capacity)
+            wave = self.sectors[start:end]
             packed = False
             if not direct and self.position_bits and state.device.type == "cuda":
                 from flagquantum.simulation.statevector.triton.sharding import (
@@ -207,7 +257,7 @@ class JointExchange:
                 # exchange on one half. Offset the base for the second wave.
                 region = state
                 if self.parts == 2 * ((1 << len(self.swaps)) - 1):
-                    region = state.chunk(2, dim=1)[int(bool(start))]
+                    region = state.chunk(2, dim=1)[int(start >= capacity)]
                 count = len(wave)
                 patterns = (self.sector_patterns >> (3 * start)) & (
                     (1 << (3 * count)) - 1
@@ -240,7 +290,7 @@ class JointExchange:
                 if not fusion:
                     targets.append((view, dst))
             works = dist.batch_isend_irecv(ops)
-            if start and batch is not None:
+            if start == capacity and batch is not None:
                 assert self.first_half is not None
                 self._submit_half(sweep, batch, self.first_half, stream)
             if fusion:
@@ -302,7 +352,10 @@ class JointExchange:
                 peer = _group_global_rank(group, peer)
                 record(peer, sent_per_message)
         sweep.peak_scratch = max(
-            sweep.peak_scratch, 2 * state.numel() * state.element_size()
+            sweep.peak_scratch,
+            state.nbytes
+            + sweep.layout_send_buffer.nbytes
+            + sweep.layout_receive_buffer.nbytes,
         )
         return fusion is not None
 
