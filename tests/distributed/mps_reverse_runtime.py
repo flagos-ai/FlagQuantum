@@ -365,6 +365,39 @@ def check_rotation_sweep(device: torch.device) -> None:
     torch.testing.assert_close(grad, expected, atol=1e-10, rtol=1e-9)
 
 
+def check_compiled_product_scan(device: torch.device) -> None:
+    """Compare sparse local and boundary rotations with a dense gradient."""
+    from flagquantum.simulation.mps import site_kernels
+
+    world = dist.get_world_size()
+    if world not in (2, 3, 4):
+        return
+    n = 3 * world
+    theta = torch.tensor(0.37, device=device, requires_grad=True)
+    circuit = Circuit(n, device=device)
+    circuit.ry(0, theta).rxx(0, 1, theta).rxx(2, 3, theta)
+    expected = dense_z(circuit, (0, 2))
+    (grad,) = torch.autograd.grad(expected, theta)
+    # The CPU program checks the bucketed planner without requiring Inductor.
+    from contextlib import nullcontext
+
+    with (
+        patch.object(site_kernels, "_compile", lambda eager: eager)
+        if device.type == "cpu"
+        else nullcontext()
+    ):
+        result = execute_torch_distributed_mps_reverse(
+            circuit,
+            observable={0: "z", 2: "z"},
+            device=device,
+            compile_site_kernels=True,
+        )
+        result.backward()
+    assert result.planned_canonicalization_bonds == ()
+    torch.testing.assert_close(result.value, expected, atol=2e-6, rtol=2e-6)
+    torch.testing.assert_close(theta.grad, grad, atol=2e-6, rtol=2e-6)
+
+
 def check_untouched_sites(device: torch.device) -> None:
     """A rank with no gates still relays both environments and applies observables."""
     from flagquantum.runtime.executors.mps import reverse_observables as scan
@@ -415,6 +448,7 @@ def main() -> None:
     dist.init_process_group(args.backend)
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
+        check_compiled_product_scan(device)
         check_untouched_sites(device)
         check_mixed_split_layer(device)
         check_adjacent_cuts(device)

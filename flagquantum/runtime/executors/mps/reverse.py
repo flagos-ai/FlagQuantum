@@ -399,10 +399,16 @@ def execute_torch_distributed_mps_reverse(
         and gradient_policy == "exact"
         and cutoff <= 0
         and policy.max_saved_factorization_bytes is None
-        and not compile_site_kernels
+        and (
+            not compile_site_kernels
+            or (initial_mps_tensors is None and max_bond is None)
+        )
     ):
         tracked = _rotation_dirty_bonds(ir.instructions, records, ir.n_wires)
-        if tracked is not None:
+        # Compiled buckets change the contraction, but the uncapped pair
+        # still uses the same exact split. Elide the compiled sweep only
+        # when every internal left isometry is proven.
+        if tracked is not None and (not compile_site_kernels or not tracked):
             dirty_bonds = tracked
             # The scans contract both environments and accept the exact
             # split gauge. Differentiating a redundant final QR through
