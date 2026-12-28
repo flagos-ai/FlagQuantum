@@ -375,3 +375,25 @@ def test_busy_pair_is_rechecked_before_launch(
     with pytest.raises(SystemExit, match="eight GPUs per host"):
         series._idle_pair("peer", wait_seconds=300)
     assert clock == [65.0]
+
+
+def test_forward_install_is_confined_to_temporary_interpreter() -> None:
+    from unittest.mock import patch
+
+    with patch.object(series.subprocess, "run") as run:
+        with series._comparison_python() as python:
+            folder = Path(python).parent.parent
+            assert folder.is_dir()
+            create, install = run.call_args_list
+            assert create.args[0] == [
+                series.sys.executable,
+                "-m",
+                "venv",
+                "--system-site-packages",
+                str(folder),
+            ]
+            assert install.args[0][:4] == [python, "-m", "pip", "install"]
+            assert "--only-binary=:all:" in install.args[0]
+            assert install.args[0][-1] == "cuquantum-python-cu13==26.12.0"
+            assert create.kwargs["check"] and install.kwargs["check"]
+        assert not folder.exists()

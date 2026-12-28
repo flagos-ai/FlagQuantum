@@ -9,6 +9,7 @@ never selects another campaign by a process-name pattern.
 from __future__ import annotations
 
 import sys as _entry_sys
+from contextlib import contextmanager
 from pathlib import Path as _EntryPath
 
 if __package__ in (None, ""):
@@ -23,6 +24,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
@@ -303,6 +305,36 @@ def _paired_identity(path: Path, commit: str, world: int) -> tuple[str, ...]:
     )
 
 
+@contextmanager
+def _comparison_python() -> Iterator[str]:
+    """Keep optional cuQuantum wheels out of the shared training interpreter."""
+    with tempfile.TemporaryDirectory(prefix="fq-forward-") as tmp:
+        subprocess.run(
+            [sys.executable, "-m", "venv", "--system-site-packages", tmp],
+            check=True,
+            timeout=90,
+        )
+        python = str(Path(tmp) / "bin" / "python")
+        subprocess.run(
+            [
+                python,
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                "--only-binary=:all:",
+                "--retries",
+                "1",
+                "--timeout",
+                "45",
+                "cuquantum-python-cu13==26.12.0",
+            ],
+            check=True,
+            timeout=420,
+        )
+        yield python
+
+
 def _idle_pair(peer: str, *, wait_seconds: int) -> list[list[dict[str, str]]]:
     """Wait only for transient use, never for a malformed reservation."""
     deadline = time.monotonic() + wait_seconds
@@ -532,41 +564,42 @@ def campaign(args: argparse.Namespace) -> int:
     if args.forward_series:
         # Run the single-device comparators on the same GPU as world one.
         # Keep the fixed scaling suite and the small dense suite separate.
-        for driver, extra in (
-            ("mps_forward_comparison", []),
-            ("mps_cuquantum_forward", ["--profile", "default"]),
-        ):
-            with (args.output / f"{driver}.log").open("w") as log_file:
-                result = subprocess.run(
-                    [
-                        sys.executable,
-                        "-m",
-                        f"benchmarks.{driver}",
-                        "--source-revision",
-                        revision,
-                        "--output",
-                        str(args.output / f"{driver}.json"),
-                        *extra,
-                    ],
-                    cwd=args.staging,
-                    stdout=log_file,
-                    stderr=subprocess.STDOUT,
-                    env=dict(
-                        os.environ,
-                        CUDA_VISIBLE_DEVICES="0",
-                        PYTHONDONTWRITEBYTECODE="1",
-                        PYTHONPATH=_worker_pythonpath(args.staging),
-                        OMP_NUM_THREADS="1",
-                        OPENBLAS_NUM_THREADS="1",
-                        MKL_NUM_THREADS="1",
-                        PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
-                    ),
-                    timeout=args.timeout,
-                    check=False,
-                )
-            if result.returncode:
-                print(f"{driver} failed, inspect its log", flush=True)
-                failed_points.append(1)
+        with _comparison_python() as python:
+            for driver, extra in (
+                ("mps_forward_comparison", []),
+                ("mps_cuquantum_forward", ["--profile", "default"]),
+            ):
+                with (args.output / f"{driver}.log").open("w") as log_file:
+                    result = subprocess.run(
+                        [
+                            python,
+                            "-m",
+                            f"benchmarks.{driver}",
+                            "--source-revision",
+                            revision,
+                            "--output",
+                            str(args.output / f"{driver}.json"),
+                            *extra,
+                        ],
+                        cwd=args.staging,
+                        stdout=log_file,
+                        stderr=subprocess.STDOUT,
+                        env=dict(
+                            os.environ,
+                            CUDA_VISIBLE_DEVICES="0",
+                            PYTHONDONTWRITEBYTECODE="1",
+                            PYTHONPATH=_worker_pythonpath(args.staging),
+                            OMP_NUM_THREADS="1",
+                            OPENBLAS_NUM_THREADS="1",
+                            MKL_NUM_THREADS="1",
+                            PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
+                        ),
+                        timeout=args.timeout,
+                        check=False,
+                    )
+                if result.returncode:
+                    print(f"{driver} failed, inspect its log", flush=True)
+                    failed_points.append(1)
     digests = {
         str(p.relative_to(args.output)): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in args.output.rglob("*")
