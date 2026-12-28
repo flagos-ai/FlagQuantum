@@ -818,6 +818,14 @@ last, no exchange buffers are needed. Unsupported prefixes and requests
 for all intermediate checkpoints retain the ordinary path throughout.
 No extra option or artifact is needed.
 
+The default topology planner scores a layout with one eligible change
+using local copy and clear costs. It can prefer that layout over a route
+that exchanges fewer qubit pairs but transfers data between hosts.
+Multi-boundary plans retain the ordinary placement estimate. Explicit
+`FQ_STATEVECTOR_RANK_COSTS` and full checkpoint requests disable this
+scoring adjustment. The placement cache distinguishes prefix eligibility
+without storing rotation angles.
+
 Zero state exchange bytes in the result describe avoided communication.
 The strong-scaling benchmark still reports missing inter-node communication
 evidence for this case. Use the raw timings for a matched circuit comparison

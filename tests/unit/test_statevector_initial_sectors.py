@@ -401,3 +401,52 @@ def test_projection_dispatches_later_exchange(monkeypatch):
     assert not calls
     assert _ShardedForwardSweep._apply_swaps(sweep, stop + 1) == 1
     assert calls == [sweep.local_projection.mapping]
+
+
+def test_projected_placement_tracks_checkpoint_and_gate_eligibility(monkeypatch):
+    import random
+    from dataclasses import replace
+
+    import flagquantum as fq
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _placement_key,
+        multi_layout,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    rng = random.Random(618)
+    circuit = fq.Circuit(30, device="cpu", dtype=torch.complex64)
+    for q in range(30):
+        circuit.ry(q, rng.uniform(-2, 2))
+    for _ in range(7):
+        order = list(range(30))
+        rng.shuffle(order)
+        for i in range(0, 30, 2):
+            target, control = order[i : i + 2]
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+    ir = circuit.to_ir()
+
+    def key(theta):
+        first = replace(ir.instructions[0], params={"theta": theta})
+        program = replace(ir, instructions=(first, *ir.instructions[1:]))
+        return _placement_key(program, 3, local_world_size=4)
+
+    def boundaries():
+        _, _, plan = multi_layout(ir, 8, merge=True, local_world_size=4)
+        return {s.before_instruction for s in plan.swaps}
+
+    default = key(0.25)
+    assert default is not None and default == key(-8.0)
+    assert default != key(8.1)
+    chosen = boundaries()
+    assert len(chosen) == 1
+    monkeypatch.setenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", "all")
+    assert key(0.25) != default
+    assert len(boundaries()) > 1
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS")
+    assert boundaries() == chosen
+    monkeypatch.setenv("FQ_STATEVECTOR_RANK_COSTS", "[[28,180],[28,180],[28,45]]")
+    assert key(0.25) is None
+    assert len(boundaries()) > 1

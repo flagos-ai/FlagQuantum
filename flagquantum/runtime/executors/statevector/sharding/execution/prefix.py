@@ -8,7 +8,12 @@ from typing import TYPE_CHECKING
 import torch
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from flagquantum.core.ir.circuit import CircuitIR, Instruction
+
     from ...forward_sweep import _ShardedForwardSweep
+    from ...layout import StatevectorLayoutSwap
 
 
 @dataclass(frozen=True)
@@ -84,13 +89,21 @@ def _boundary(sweep: _ShardedForwardSweep) -> tuple[int, LocalProjection] | None
     ):
         return None
     stop = min(sweep.swaps_before)
-    swaps = sorted(sweep.swaps_before[stop], key=lambda s: s.sharded_physical_qubit)
-    n = sweep.ir.n_wires
-    if (
-        not 0 < stop <= 256
-        or stop >= len(sweep.ir.instructions)
-        or not 1 <= len(swaps) <= 3
-    ):
+    return projection_boundary(
+        sweep.ir, stop, sweep.swaps_before[stop], len(sweep.swaps_before) == 1
+    )
+
+
+def projection_boundary(
+    ir: CircuitIR,
+    stop: int,
+    group: Sequence[StatevectorLayoutSwap],
+    only_boundary: bool,
+) -> tuple[int, LocalProjection] | None:
+    """Check the same layout constraints during placement and execution."""
+    swaps = sorted(group, key=lambda s: s.sharded_physical_qubit)
+    n = ir.n_wires
+    if not 0 < stop <= 256 or stop >= len(ir.instructions) or not 1 <= len(swaps) <= 3:
         return None
     local = tuple(s.local_physical_qubit for s in swaps)
     bits = tuple(n - 1 - s.sharded_physical_qubit for s in swaps)
@@ -107,9 +120,7 @@ def _boundary(sweep: _ShardedForwardSweep) -> tuple[int, LocalProjection] | None
         if (a, b) != (swap.local_physical_qubit, swap.sharded_physical_qubit):
             return None
         mapping[a], mapping[b] = b, a
-    return stop, LocalProjection(
-        tuple(mapping), local, bits, stop, len(sweep.swaps_before) == 1
-    )
+    return stop, LocalProjection(tuple(mapping), local, bits, stop, only_boundary)
 
 
 def local_projection(sweep: _ShardedForwardSweep) -> LocalProjection | None:
@@ -119,28 +130,34 @@ def local_projection(sweep: _ShardedForwardSweep) -> LocalProjection | None:
         return None
     stop, projection = entry
     local = sweep.ir.n_wires - 3
-    for g in sweep.ir.instructions[:stop]:
-        if (
-            g.matrix is not None
-            or g.metadata
-            or not g.wires
-            or any(w < 0 or w >= local for w in g.wires)
-            or len(set(g.wires)) != len(g.wires)
-        ):
-            return None
-        if g.name in ("cx", "cz") and len(g.wires) == 2 and not g.params:
-            continue
-        if not (
-            (g.name in ("rx", "ry", "rz") and len(g.wires) == 1)
-            or (g.name in ("crx", "cry", "crz") and len(g.wires) == 2)
-        ):
-            return None
-        if set(g.params) != {"theta"}:
-            return None
-        theta = g.params["theta"]
-        if type(theta) not in (float, int) or not abs(theta) <= 8:
-            return None
+    if not all(projection_gate(g, local) for g in sweep.ir.instructions[:stop]):
+        return None
     return projection
+
+
+def projection_gate(g: Instruction, local: int) -> bool:
+    """Whether a literal gate can run on the common local state."""
+    if (
+        g.matrix is not None
+        or g.metadata
+        or not g.wires
+        or any(w < 0 or w >= local for w in g.wires)
+        or len(set(g.wires)) != len(g.wires)
+    ):
+        return False
+    if g.name in ("cx", "cz") and len(g.wires) == 2 and not g.params:
+        return True
+    if not (
+        (g.name in ("rx", "ry", "rz") and len(g.wires) == 1)
+        or (g.name in ("crx", "cry", "crz") and len(g.wires) == 2)
+    ):
+        return False
+    if set(g.params) != {"theta"}:
+        return False
+    theta = g.params["theta"]
+    if type(theta) not in (float, int) or not abs(theta) <= 8:
+        return False
+    return True
 
 
 def initial_sectors(sweep: _ShardedForwardSweep) -> InitialSectors | None:

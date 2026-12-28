@@ -420,7 +420,8 @@ def _placement_key(
         configured_dynamic_int8,
         configured_dynamic_int8_block_size,
     )
-    from ..communication.topology import joint_mode
+    from ..communication.topology import joint_mode, projection_enabled
+    from ..execution.prefix import projection_gate
     from .cuts import _enabled, choose, reduce_traffic, retime
 
     model = ShardCost.for_topology(
@@ -469,6 +470,13 @@ def _placement_key(
         configured_dynamic_int8(),
         str(configured_dynamic_int8_block_size()),
         os.getenv("FQ_STATEVECTOR_HIERARCHICAL_INTRA_DTYPE", "int8").strip().lower(),
+        # Placement can reorder and remap any gate into the prefix. Keep
+        # eligibility, never parameter values, in the schedule cache.
+        (
+            tuple(projection_gate(g, ir.n_wires) for g in ir.instructions)
+            if projection_enabled(model, bits)
+            else None
+        ),
         tuple((g.name, tuple(g.wires)) for g in ir.instructions),
     )
 
