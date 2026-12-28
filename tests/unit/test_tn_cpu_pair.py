@@ -92,3 +92,33 @@ def test_saved_pair_layout_is_reusable_for_both_adjoints(dtype: torch.dtype) -> 
     grads = torch.autograd.grad(expected, (a, b), grad_outputs=seed)
     observed = cpu_pullback("lbk,jlib->bikj", "bikj,lbk->jlib", seed, left, right)
     torch.testing.assert_close(observed, grads)
+
+
+def test_row_batched_product_shares_rhs_and_preserves_adjoint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.cpu_pair import (
+        _row_batched_product,
+    )
+
+    a = torch.randn(1, 32, 7, dtype=torch.float64, requires_grad=True)
+    b = torch.randn(1, 7, 13, dtype=torch.float64, requires_grad=True)
+    original = torch.bmm
+    expected = original(a, b)
+
+    def check(left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+        assert left.shape == (4, 8, 7)
+        assert right.shape == (4, 7, 13)
+        assert right.stride(0) == 0
+        assert left.data_ptr() == a.data_ptr()
+        assert right.data_ptr() == b.data_ptr()
+        return original(left, right)
+
+    monkeypatch.setattr(torch, "bmm", check)
+    actual = _row_batched_product(a, b)
+    torch.testing.assert_close(actual, expected)
+    seed = torch.randn_like(actual)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, (a, b), seed),
+        torch.autograd.grad(expected, (a, b), seed),
+    )

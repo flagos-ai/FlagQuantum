@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 import torch
 
+from flagquantum.compute.local.pytorch import cuda_device_capability
 from flagquantum.simulation.kernels.real_imag import (
     _canonical_bmm_layout_by_labels,
     complex_einsum_pair,
@@ -77,6 +78,34 @@ def _inverse(axes: tuple[int, ...] | None) -> tuple[int, ...] | None:
     return None if axes is None else tuple(axes.index(i) for i in range(len(axes)))
 
 
+def _tape_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Avoid the slow SM80 FP64 GEMM selection for wide, shallow products.
+
+    Batching four disjoint row blocks shares B via a zero stride. Neither
+    the reduction dimension nor the matrix layouts saved for backward change.
+    Restrict this to the measured contiguous power-of-two layouts.
+    """
+    if (
+        a.is_cuda
+        and a.dtype == torch.float64
+        and a.shape[0] == 1
+        and b.shape[2] == 8192
+        and a.shape[1:] in ((2048, 256), (2048, 512), (4096, 256))
+        and a.is_contiguous()
+        and b.is_contiguous()
+        and not torch.are_deterministic_algorithms_enabled()
+        and cuda_device_capability(a.device) == (8, 0)
+    ):
+        return _row_batched_product(a, b)
+    return torch.bmm(a, b)
+
+
+def _row_batched_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    _, rows, inner = a.shape
+    left = a.view(4, rows // 4, inner)
+    return torch.bmm(left, b.expand(4, -1, -1)).view(1, rows, b.shape[2])
+
+
 def matrix_pair_with_tape(
     equation: str, left: torch.Tensor, right: torch.Tensor
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
@@ -106,7 +135,7 @@ def matrix_pair_with_tape(
 
     a, saved_left = operand(left, layout.left, layout.lhs)
     b, saved_right = operand(right, layout.right, layout.rhs)
-    result = torch.bmm(a, b).view(layout.output)
+    result = _tape_product(a, b).view(layout.output)
     if layout.order is not None:
         result = result.permute(layout.order)
     return result, saved_left, saved_right
