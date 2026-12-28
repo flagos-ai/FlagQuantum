@@ -185,7 +185,10 @@ def prepare_staged_grid(
         ready = (
             packed.dtype == torch.float64
             and packed.numel() == layout.elements
-            and (graphs is not None or _capture_width(packed, layout.tape_bytes) == 1)
+            and (
+                graphs is not None
+                or _capture_width(packed, layout.tape_bytes, staged=True) == 1
+            )
         )
         if not _agree(token if ready else "", device, world, group):
             return None

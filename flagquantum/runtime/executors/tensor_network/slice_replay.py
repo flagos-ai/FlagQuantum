@@ -259,6 +259,7 @@ _SMALL_TAPE_LIMIT = 64 * 1024**2
 _PACKED_TAPE_LIMIT = 768 * 1024**2
 # This limit counts the complex128 DAG before conversion to real storage.
 _SINGLE_REAL_TAPE_LIMIT = 12 * 1024**3
+_STAGED_REAL_TAPE_LIMIT = 16 * 1024**3
 
 
 def _capture_fits(device: torch.device, tape_bytes: int) -> bool:
@@ -268,8 +269,21 @@ def _capture_fits(device: torch.device, tape_bytes: int) -> bool:
     )
 
 
-def _capture_width(packed: torch.Tensor, tape_bytes: int) -> int:
+def _capture_width(
+    packed: torch.Tensor, tape_bytes: int, *, staged: bool = False
+) -> int:
     """Bound the combined tape and preserve the single-slice memory guard."""
+    if staged and tape_bytes > _SINGLE_REAL_TAPE_LIMIT:
+        # A single staged FP64 row stores at most 8 GiB, half the
+        # complex128 DAG estimate. Reserve at least eight further tapes
+        # for adjoints, stage boundaries, capture and solver workspaces.
+        return int(
+            packed.ndim == 2
+            and len(packed) == 1
+            and packed.dtype == torch.float64
+            and tape_bytes <= _STAGED_REAL_TAPE_LIMIT
+            and cuda_free_bytes(packed.device) >= 6 * _SINGLE_REAL_TAPE_LIMIT
+        )
     # A packed replay can stream multiple assignments through one graph.
     # Keep one row for larger contractions and reserve room for the
     # reverse pass, staged operands, workspaces and the training process.
@@ -440,13 +454,14 @@ def _replay_enabled(
     staged: bool = False,
 ) -> bool:
     limit = _PREPARED_GRID_LIMIT if staged else _PACKED_REPLAY_LIMIT
+    budget = _STAGED_REAL_TAPE_LIMIT if staged else _SINGLE_REAL_TAPE_LIMIT
     device, dtype = first.device, first.dtype
     return not (
         device.type != "cuda"
         or dtype not in (torch.complex64, torch.complex128)
         or not 32 <= len(dag.operations) <= (1024 if tape_bytes is None else limit)
         or (sum(v.nbytes for v in dag.values) if tape_bytes is None else tape_bytes)
-        > (_SMALL_TAPE_LIMIT if tape_bytes is None else _SINGLE_REAL_TAPE_LIMIT)
+        > (_SMALL_TAPE_LIMIT if tape_bytes is None else budget)
         or torch.is_inference_mode_enabled()
         or torch.compiler.is_compiling()
         or torch.is_autocast_enabled("cuda")

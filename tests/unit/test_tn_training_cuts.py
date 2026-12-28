@@ -1208,7 +1208,21 @@ def test_wide_grid_checks_fallback_and_staged_tapes_separately(
         assert sch.layout.tape_bytes <= cuts._SINGLE_REAL_TAPE_LIMIT
         assert sch.layout.elements <= 65536
         assert max(len(v.shape) for v in (sch.compact or sch).dag.values) <= 25
-    assert staged_training_cuts(plan, fallback, 4) is None
+    four = staged_training_cuts(plan, fallback, 4)
+    assert four is not None
+    assert len(four.groups) == 4 and len(four.reductions) == 3
+    assert all(len(group) == 2 for group in four.groups)
+    assert len({four.assignment(r) for r in range(4)}) == 4
+    assert sum(p.estimated_cost for p in four.path) < 240_000_000_000
+    assert max(p.intermediate_size for p in four.path) == 1 << 25
+    local = replace(
+        plan, nodes=_slice_nodes(plan.nodes, dict(four.assignment(3))), path=()
+    )
+    sch = _slice_schedule(local, four.path, 1, "quality_multistart")
+    assert 12 * 1024**3 < sch.layout.tape_bytes <= 16 * 1024**3
+    assert sch.compact is not None
+    assert max(len(v.shape) for v in sch.compact.dag.values) <= 25
+    assert staged_training_cuts(plan, fallback, 2) is None
     assert (
         staged_training_cuts(
             plan, replace(fallback, canonicalize_unit_extent_labels=True), 8

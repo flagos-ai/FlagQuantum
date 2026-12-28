@@ -909,3 +909,24 @@ def test_single_vector_pullback_diagnostics(finite: bool) -> None:
     assert _pullback_diagnostics(seed, (None, gradient)) == (finite, 0)
     gradient[::2] = float("inf")
     assert _pullback_diagnostics(seed, (gradient,)) == (finite, 1)
+
+
+def test_staged_real_tape_requires_full_capture_headroom(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import slice_replay
+
+    width = slice_replay._capture_width
+    gib = 1024**3
+    rows = torch.ones(2, 9, dtype=torch.float64)
+    available = 72 * gib
+    monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: available)
+    assert width(rows[:1], 16 * gib, staged=True) == 1
+    assert width(rows[:1], 16 * gib) == 0
+    assert width(rows[:1], 16 * gib + 1, staged=True) == 0
+    assert width(rows, 16 * gib, staged=True) == 0
+    assert width(rows[0], 16 * gib, staged=True) == 0
+    assert width(rows[:1].to(torch.complex128), 16 * gib, staged=True) == 0
+    available -= 1
+    assert width(rows[:1], 12 * gib + 1, staged=True) == 0
+    assert width(rows[:1], 16 * gib, staged=True) == 0

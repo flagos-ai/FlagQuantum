@@ -216,21 +216,23 @@ def staged_training_cuts(
     world_size: int,
 ) -> _StagedCuts | None:
     """Consider only automatic binary plans with one assignment per rank."""
-    if (
-        world_size == 8
+    wide = (
+        world_size in (4, 8)
         and slicing.n_slices == 1 << _WIDE_GRID_BITS
         and slicing.slice_shape == (2,) * _WIDE_GRID_BITS
         and len(plan.nodes) > _PACKED_REPLAY_LIMIT
         and slicing.contraction_path_source == "native_training"
         and not slicing.canonicalize_unit_extent_labels
-    ):
-        # Replan for one assignment per rank. Keep the original plan
-        # intact in case any rank declines graph capture.
+    )
+    if wide:
+        # Three seed edges locate the heavy regions for either world.
+        # Only the rank width determines how many bonds are sliced per
+        # region. Keep the independent fallback if any rank declines.
         seed = _grid_cuts(plan, slicing.sliced_labels[:3], stage_seed=True)
         if seed is None:
             return None
         slicing = seed
-    if (
+    elif (
         world_size not in (4, 8)
         or slicing.n_slices != world_size
         or slicing.slice_shape != (2,) * (world_size.bit_length() - 1)
