@@ -626,6 +626,35 @@ def select_training_cuts(
         ):
             labels, path = extra, smaller
             peak, cost = new_peak, new_cost
+    # Peak rank alone can hide a large sum of saved intermediates.
+    # If a single binary slice still exceeds the real replay budget, try
+    # the next four seeded trees before falling back to eager execution.
+    # Use only topology metadata so every worker makes the same decision.
+    if (
+        not sweep
+        and len(labels) == count
+        and count in (2, 3)
+        and slicing.element_size_bytes == 16
+        and writes * slicing.element_size_bytes > _SINGLE_REAL_TAPE_LIMIT
+    ):
+        alternate = _contract_nodes_quality_multistart(
+            plan.nodes, plan.output_labels, seed=4
+        )
+        if alternate != plan.quality_multistart_path():
+            cuts, retry = _choose_cuts(
+                alternate, specs, plan.output_labels, eligible, count, True
+            )
+            if retry:
+                rank_peak, work, volume = _path_score(retry)
+                inputs = sum(node.tensor.numel() for node in plan.nodes)
+                if (
+                    rank_peak <= min(peak, 1 << 24)
+                    and work <= cost
+                    and (volume + inputs) * slicing.element_size_bytes
+                    <= _SINGLE_REAL_TAPE_LIMIT
+                ):
+                    labels, path = cuts, retry
+                    peak, cost = rank_peak, work
     n_slices = 1 << len(labels)
     total = cost * n_slices
     return replace(

@@ -488,3 +488,24 @@ def test_dense_grid_splits_high_rank_tape_for_real_replay(
         assert [s.numel() for s in compact.layout.shapes] == [
             s.numel() for s in schedule.layout.shapes
         ]
+
+
+def test_large_grid_retries_over_budget_tree_without_extra_slices(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(18), ((), (), tuple(range(324))), 4)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    for world in (4, 8):
+        labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
+        chosen = automatic_training_cuts(plan, labels, materialize=True)
+        assert chosen.n_slices == world
+        assert chosen.contraction_path_source == "native_training"
+        assert chosen.peak_size <= 1 << 24
+        assert chosen.per_slice_cost < 10_000_000_000
+        inputs = sum(node.tensor.numel() for node in plan.nodes)
+        writes = sum(step.intermediate_size for step in chosen.contraction_path)
+        assert (inputs + writes) * chosen.element_size_bytes < 7 * 1024**3
