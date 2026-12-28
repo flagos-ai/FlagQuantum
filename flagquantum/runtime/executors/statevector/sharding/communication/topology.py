@@ -406,7 +406,9 @@ def _projection_cost(
     from ..execution.prefix import projection_boundary, projection_gate
 
     stop = swaps[0].before_instruction
-    entry = projection_boundary(program, stop, swaps, False)
+    entry = projection_boundary(
+        program, stop, swaps, False, rank_width=program.n_wires - model.local_bits
+    )
     if entry is None or not all(
         projection_gate(g, model.local_bits) for g in program.instructions[:stop]
     ):
@@ -420,8 +422,8 @@ def projection_enabled(model: ShardCost, bits: int) -> bool:
     from ...forward import _ket_checkpoint_mode
 
     return (
-        bits == 3
-        and model.cross_node_rank_bits == frozenset({2})
+        bits in (2, 3)
+        and model.cross_node_rank_bits == frozenset({bits - 1})
         and model.state_dtype == torch.complex64
         and "FQ_STATEVECTOR_RANK_COSTS" not in os.environ
         and _ket_checkpoint_mode() != "all"
