@@ -25,6 +25,8 @@ def test_cpu_cannot_produce_cuquantum_evidence() -> None:
         ("dtype", "complex64"),
         ("rx_readout", True),
         ("cut_selection", "explicit"),
+        ("requested_slice_count", 3),
+        ("local_real_batches", []),
         ("torch_version", "other"),
         ("local_real_batches", [1, 1, 1, 0, 1, 1, 1]),
     ],
@@ -43,11 +45,13 @@ def test_controls_require_same_native_trajectory(field: str, value: Any) -> None
         torch_version=str(torch.__version__),
         gpu_uuid="device",
         cut_selection="automatic",
+        requested_slice_count=2,
         warmup_updates=2,
         timed_updates=5,
         local_real_batches=[1] * 7,
     )
     _check_baseline(row, 0, 2, "device", 14, False)
+    _check_baseline(dict(row, requested_slice_count=3), 0, 2, "device", 14, False, 3)
     row[field] = value
     with pytest.raises(ValueError):
         _check_baseline(row, 0, 2, "device", 14, False)

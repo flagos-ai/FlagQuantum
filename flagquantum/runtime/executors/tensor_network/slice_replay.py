@@ -26,6 +26,7 @@ from flagquantum.simulation.tensor_network.stages import kahan_add
 
 from .compiled_execution import (
     CompiledTNReverseSchedule,
+    _compile_validated_forward,
     _compile_validated_reverse,
     _execute_validated_forward,
     _OperandStacks,
@@ -256,8 +257,36 @@ def _capture_width(packed: torch.Tensor, tape_bytes: int) -> int:
     if not _capture_fits(packed.device, tape_bytes):
         return 0
     # The DAG counts complex128 elements. Two verified FP64 slices fit
-    # in the same logical tape. Keep complex replay at its original width.
+    # in the same logical tape before checking for a wider staged replay.
     return 2 if packed.dtype == torch.float64 and len(packed) % 2 == 0 else 1
+
+
+def _shared_output_bytes(
+    dag: DistributedTNContractionDAG, shared_inputs: frozenset[str]
+) -> int:
+    """Count only intermediates expanded from one row by the staged forward."""
+    operations = {op.operation_id: op for op in dag.operations}
+    shared = set(shared_inputs)
+    for stage in _compile_validated_forward(dag).stages:
+        for bucket in stage:
+            # A single cut-dependent operand disables reuse for the whole bucket.
+            group = [operations[key] for key in bucket.operation_ids]
+            if all(key in shared for op in group for key in op.input_value_ids):
+                shared.update(op.output_value_id for op in group)
+    return sum(
+        v.nbytes
+        for v in dag.values
+        if v.producer_id is not None and v.value_id in shared
+    )
+
+
+def _four_rows_fit(device: torch.device, row_bytes: int, shared_bytes: int) -> bool:
+    """Budget shared forward storage and independent reverse temporaries."""
+    combined = 4 * row_bytes
+    return (
+        combined - 3 * shared_bytes <= 64 * 1024**2
+        and cuda_free_bytes(device) >= 32 * combined
+    )
 
 
 def _capture_slice(
@@ -270,8 +299,10 @@ def _capture_slice(
 ) -> _Entry | None:
     device = packed.device
     # Query driver memory on a cache miss only. Replays reuse the pool.
-    width = _capture_width(packed, sum(value.nbytes for value in dag.values))
-    if width == 2 and any(len(value.shape) > 24 for value in dag.values):
+    tape_bytes = sum(value.nbytes for value in dag.values)
+    width = _capture_width(packed, tape_bytes)
+    batchable = all(len(value.shape) <= 24 for value in dag.values)
+    if width == 2 and not batchable:
         width = 1
     if not width:
         return None
@@ -286,6 +317,22 @@ def _capture_slice(
     )
     if snapshot.schedule is None:
         width = 1
+    elif (
+        batchable
+        and len(packed) % 4 == 0
+        and packed.dtype in (torch.float64, torch.complex128)
+    ):
+        # FP64 payloads come from complex128 DAGs. Only shared intermediate
+        # outputs are expanded views. Inputs and reverse seeds remain distinct.
+        divisor = 2 if packed.dtype == torch.float64 else 1
+        row_bytes = tape_bytes // divisor
+        shared = (
+            _shared_output_bytes(dag, shared_inputs) // divisor
+            if row_bytes > 16 * 1024**2 and shared_inputs
+            else 0
+        )
+        if _four_rows_fit(device, row_bytes, shared):
+            width = 4
     buffer = packed[:width].clone()
 
     def execute() -> torch.Tensor:

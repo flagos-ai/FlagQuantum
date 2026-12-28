@@ -165,6 +165,7 @@ def test_shared_slice_blocks_match_independent_pullbacks(
         _pack_local_slices,
         _packed_pullback,
         _replay_payload,
+        _shared_output_bytes,
     )
     from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
         execute_sliced_tn_explicit_reverse,
@@ -246,6 +247,13 @@ def test_shared_slice_blocks_match_independent_pullbacks(
         for key, value in tape.items()
         if key not in snapshot.shared_inputs
     ) == (share and count > 1)
+    if count > 1:
+        expanded = sum(
+            v.nbytes
+            for v in dag.values
+            if v.producer_id is not None and tape[v.value_id].stride(0) == 0
+        )
+        assert _shared_output_bytes(dag, snapshot.shared_inputs) == expanded
     assert payload.is_complex() == (gate == "rx")
     results = [snapshot.execute(dag, reverse, row) for row in payload.unbind()]
     grouped = [
@@ -254,6 +262,9 @@ def test_shared_slice_blocks_match_independent_pullbacks(
         for row in snapshot.execute_rows(dag, reverse, chunk).unbind()
     ]
     torch.testing.assert_close(grouped, results)
+    if count == 4:
+        grouped = list(snapshot.execute_rows(dag, reverse, payload).unbind())
+        torch.testing.assert_close(grouped, results)
     value, gradients, nonfinite, bad_gradients = _packed_pullback(
         snapshot, grouped, packed, params
     )
@@ -601,3 +612,22 @@ def test_strided_replay_stack_keeps_gate_and_slice_order(
     actual = _stack_replay(gates)
     assert actual.is_contiguous()
     torch.testing.assert_close(actual, torch.stack(gates), rtol=0, atol=0)
+
+
+def test_four_rows_budget_shared_outputs_and_reverse_space(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import slice_replay
+
+    fits = slice_replay._four_rows_fit
+    device = torch.device("cpu")
+    mib = 1024**2
+    monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: 2560 * mib)
+    assert fits(device, 16 * mib, 0)
+    assert not fits(device, 16 * mib + 1, 0)
+    assert fits(device, 20 * mib, 6 * mib)
+    assert not fits(device, 20 * mib, 5 * mib)
+    monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: 2560 * mib - 1)
+    assert not fits(device, 20 * mib, 6 * mib)
+    monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: 0)
+    assert not fits(device, mib, 0)

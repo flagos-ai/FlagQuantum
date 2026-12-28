@@ -6,7 +6,9 @@ Run the following with METHOD=native first, then matched and auto, respectively.
     torchrun --standalone --nproc-per-node=2 -m benchmarks.runners.tn.cuquantum_training \
         "$METHOD" "run-$METHOD" --baseline run-native
 
-Use the same visible devices for all three runs. Each control keeps the
+Use the same visible devices and --cuts value for all three runs. The
+default requests two cuts. To test four local slices per worker on two or
+four GPUs, request three or four cuts respectively. Each control keeps the
 FlagQuantum partition and optimizer. Only matched fixes the local pair order.
 """
 
@@ -141,7 +143,13 @@ def measure_cuquantum(
 
 
 def _check_baseline(
-    row: dict[str, Any], rank: int, world: int, uuid: str, n: int, rx: bool
+    row: dict[str, Any],
+    rank: int,
+    world: int,
+    uuid: str,
+    n: int,
+    rx: bool,
+    cuts: int = 2,
 ) -> None:
     expected = dict(
         method="native",
@@ -156,13 +164,15 @@ def _check_baseline(
         torch_version=str(torch.__version__),
         gpu_uuid=uuid,
         cut_selection="automatic",
+        requested_slice_count=cuts,
         warmup_updates=2,
         timed_updates=5,
     )
     for key, value in expected.items():
         if row.get(key) != value:
             raise ValueError(f"mismatched cuTensorNet baseline field {key}")
-    if not rx and not all(row["local_real_batches"]):
+    real = row.get("local_real_batches", ())
+    if not rx and (len(real) != 7 or not all(real)):
         raise ValueError("RY baseline must contract in FP64")
 
 
@@ -171,6 +181,7 @@ def main() -> None:
     parser.add_argument("method", choices=["native", "matched", "auto"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--cuts", type=int, default=2, choices=range(1, 6))
     args = parser.parse_args()
     if args.method != "native" and not args.baseline:
         parser.error("controls require --baseline pointing to native rank files")
@@ -194,11 +205,13 @@ def main() -> None:
             torch.cuda.empty_cache()
             file = f"{name}-{rank}.json"
             if args.method == "native":
-                row = copy_context().run(_native, device, None, n, 6, None, rx, 2)
+                row = copy_context().run(
+                    _native, device, None, n, 6, None, rx, args.cuts
+                )
                 row.update(method="native")
             else:
                 prior = json.loads((args.baseline / file).read_text())
-                _check_baseline(prior, rank, world, uuid, n, rx)
+                _check_baseline(prior, rank, world, uuid, n, rx, args.cuts)
                 row = measure_cuquantum(device, prior, args.method)
             row.update(gpu_name=torch.cuda.get_device_name(device), gpu_uuid=uuid)
             with (args.directory / file).open("x") as f:
