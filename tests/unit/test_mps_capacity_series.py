@@ -328,3 +328,20 @@ def test_paired_identity_binds_rank_order_and_recovery(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="invalid paired"):
             read()
         point = original
+
+
+@pytest.mark.parametrize("world", [1, 2, 4, 8, 16])
+def test_forward_series_preserves_frozen_runner_and_transport_check(world: int) -> None:
+    source, output = Path("/nfs/fq-mps-capacity-test"), Path("/nfs/test-out")
+    for node in range(2 if world == 16 else 1):
+        args = (world, node, source, output, "10.1.15.172", 29640)
+        cmd = series.point_command(*args, forward_series=True)
+        assert cmd[-3:] == [
+            str(source / "benchmarks/mps_forward_strong_scaling.py"),
+            "--output",
+            str(output / f"world-{world}.json"),
+        ]
+        assert cmd[cmd.index("--node-rank") + 1] == str(node)
+        assert series.point_command(
+            *args, forward_series=True, transport_check=True
+        ) == series.point_command(*args, transport_check=True)
