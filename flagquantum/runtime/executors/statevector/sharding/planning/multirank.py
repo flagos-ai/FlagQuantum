@@ -524,7 +524,7 @@ def multi_layout(
         "FQ_STATEVECTOR_RANK_COSTS" in os.environ or bool(model.cross_node_rank_bits)
     )
     if topology_enabled:
-        from ..communication.topology import link_times, place
+        from ..communication.topology import link_times, place, projection_enabled
 
         links = link_times(model, bits)
 
@@ -731,6 +731,7 @@ def multi_layout(
     best_candidate: Candidate = baseline_candidate
     best_key = baseline_key
     best_placement = baseline_placement
+    prefer_local = projection_enabled(model, bits)
     margin = model.launch + 2 * model.shard_bytes / model.memory
 
     for candidate_route, candidate in candidates:
@@ -745,6 +746,10 @@ def multi_layout(
                 )
             )
         )
+        # An all-local schedule also avoids allocating exchange buffers.
+        # A tile estimate alone should not reintroduce a transfer.
+        if prefer_local and (placed_key[3] == 0) != (best_key[3] == 0):
+            better = placed_key[3] == 0
         if better:
             best_route = candidate_route
             best_candidate = candidate
