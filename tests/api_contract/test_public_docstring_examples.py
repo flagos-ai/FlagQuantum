@@ -11,6 +11,7 @@ import pytest
 
 import flagquantum as fq
 from flagquantum import synth
+from flagquantum.algorithms.adjoint import adjoint_gradient as expectation_gradient
 from flagquantum.algorithms.chemistry import (
     coupler_hardware_efficient_ansatz,
     double_excitation,
@@ -309,6 +310,7 @@ ENTRIES = (
     coupler_hardware_efficient_ansatz,
     create_molecular_hamiltonian,
     decode_batch,
+    expectation_gradient,
     exponential_pauli_operator,
     double_excitation,
     estimate_logical_resources,
