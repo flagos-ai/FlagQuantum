@@ -56,7 +56,8 @@
     "simulation": [
       "IsingBraidProgram",
       "RydbergProgram",
-      "run_tebd"
+      "run_tebd",
+      "dqme"
     ]
   },
   "surface_metrics_scope": "Historical Proposal 011 reduction; excludes subsequent approved additive domains.",

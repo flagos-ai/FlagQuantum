@@ -1,0 +1,230 @@
+"""Finite-tier bosonic workflow and independent analytic limits."""
+
+import math
+
+import pytest
+import torch
+
+import flagquantum as fq
+from flagquantum.errors import CapabilityError
+from flagquantum.experimental.simulation import dqme
+
+pytestmark = pytest.mark.unit
+D = torch.float64
+C = torch.complex128
+
+
+def test_coherence_and_gradient_converge():
+    eta = torch.tensor(0.25, dtype=D, requires_grad=True)
+    times = torch.linspace(0, 2, 101, dtype=D)
+    factor = -4 * (times + torch.expm1(-times))
+    expected = (eta.detach() * factor).exp()
+    errors = []
+    for tier in (2, 4, 8):
+        plan = dqme.plan(
+            torch.zeros(2, 2),
+            [2**-0.5] * 2,
+            times,
+            coupling=fq.Z(0),
+            bath=dqme.BosonicBath([eta], [1.0]),
+            max_tier=tier,
+            outputs=fq.expectation(fq.X(0)),
+            options=fq.ExecutionOptions(require_gradients=True),
+        )
+        result = dqme.run(plan)
+        values = result.expectation()
+        (gradient,) = torch.autograd.grad(values[-1], eta)
+        errors.append((values.detach() - expected).abs().max().item())
+    assert errors[0] > errors[1] > errors[2]
+    assert errors[-1] < 1e-8
+    assert abs(gradient - factor[-1] * expected[-1]) < 2e-7
+    assert result.diagnostics()["maximum_trace_drift"] < 1e-12
+
+
+@pytest.mark.parametrize(
+    "method", ["runge-kutta", "krylov-exponential", "crank-nicolson"]
+)
+def test_conjugate_poles_and_batch(method):
+    # Asymmetric oscillatory correlation. Q=diag(1,0) probes the response phase.
+    rates = torch.tensor([1 + 2j, 1 - 2j], dtype=C)
+    eta = torch.tensor([0.3, 0.08], dtype=C)
+    rho = torch.stack([torch.ones(2, 2, dtype=C) / 2, torch.eye(2, dtype=C) / 2])
+    times = torch.linspace(0, 0.3, 31, dtype=D)
+    plan = dqme.plan(
+        torch.zeros(2, 2),
+        rho,
+        times,
+        coupling=torch.diag(torch.tensor([1.0, 0.0])),
+        bath=dqme.BosonicBath(eta, rates),
+        max_tier=4,
+        method=method,
+        options=fq.ExecutionOptions(batch_size=2),
+    )
+    assert plan.auxiliary_count == 15 and plan.state_bytes == 15 * 2 * 4 * 16
+    assert plan.to_dict()["distributed"] is False
+    result = dqme.run(plan)
+    z = rates * times[:, None]
+    exact = 0.5 * torch.exp(-((torch.expm1(-z) + z) * eta / rates**2).sum(1))
+    tol = 1e-6 if method == "crank-nicolson" else 1e-9
+    torch.testing.assert_close(
+        result.density_matrices[:, 0, 0, 1], exact, atol=tol, rtol=0
+    )
+    torch.testing.assert_close(
+        result.density_matrices[:, 1], rho[1].expand(len(times), 2, 2)
+    )
+    assert result.diagnostics()["maximum_hermiticity_error"] < 1e-10
+
+
+def test_drude_and_hamiltonian_gradients():
+    def objective(x):
+        h = x[0] * torch.tensor([[0.0, 1.0], [1.0, 0.0]], dtype=D)
+        p = dqme.plan(
+            h,
+            "0",
+            [0.0, 0.04, 0.08, 0.12],
+            coupling=fq.Z(0),
+            bath=dqme.drude_lorentz(*x[1:], matsubara=1),
+            max_tier=2,
+            outputs=fq.expectation(fq.Y(0), name="y"),
+        )
+        return dqme.run(p).expectation("y")[-1]
+
+    x = torch.tensor([0.9, 0.1, 0.7, 0.6], dtype=D, requires_grad=True)
+    assert torch.autograd.gradcheck(objective, (x,), atol=1e-8, rtol=1e-5)
+
+
+def test_qutrit_float32():
+    p = dqme.plan(
+        torch.eye(3),
+        [0, 1, 0],
+        [0.0, 0.1],
+        dimensions=(3,),
+        coupling=torch.diag(torch.arange(3)),
+        bath=dqme.BosonicBath([0.1 - 0.02j], [1.0]),
+        max_tier=2,
+        options=fq.ExecutionOptions(precision="complex64"),
+    )
+    r = dqme.run(p)
+    assert r.density_matrices.dtype == torch.complex64
+    torch.testing.assert_close(r.probabilities[-1], torch.tensor([0.0, 1.0, 0.0]))
+
+
+@pytest.mark.parametrize("poles", [[1j + 1], [-1], [math.nan], [1.0, 1.0], []])
+def test_bad_bath(poles):
+    with pytest.raises(ValueError):
+        dqme.plan(
+            fq.X(0),
+            "0",
+            [0.0, 0.1],
+            coupling=fq.Z(0),
+            bath=dqme.BosonicBath([1.0] * len(poles), poles),
+            max_tier=2,
+        )
+
+
+def test_refusals():
+    with pytest.raises(ValueError, match="coincide"):
+        dqme.drude_lorentz(0.1, 2 * math.pi, 1.0, matsubara=1)
+    with pytest.raises(CapabilityError):
+        dqme.plan(
+            fq.X(0),
+            "0",
+            [0.0, 0.1],
+            coupling=fq.Z(0),
+            bath=dqme.BosonicBath([0.1], [1.0]),
+            max_tier=2,
+            options=fq.ExecutionOptions(allow_approximate=False),
+        )
+
+
+def test_resource_preflight_before_enumeration():
+    from flagquantum.errors import PlanningError
+
+    bath = dqme.BosonicBath([0.01] * 10, list(range(1, 11)))
+
+    def prepare(tier, budget):
+        return dqme.plan(
+            fq.X(0),
+            "0",
+            [0.0, 0.1],
+            coupling=fq.Z(0),
+            bath=bath,
+            max_tier=tier,
+            options=fq.ExecutionOptions(memory_limit_bytes=budget),
+        )
+
+    p = prepare(3, 10**6)
+    assert p.auxiliary_count == 286
+    assert p.edge_count == 660
+    assert p.minimum_bytes == 286 * 80 + 660 * 64
+    with pytest.raises(PlanningError, match="memory_limit_bytes"):
+        prepare(30, 10**6)
+
+
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=pytest.mark.skipif(
+                not torch.cuda.is_available(), reason="CUDA unavailable"
+            ),
+        ),
+    ],
+)
+def test_two_qubits_against_dense(device):
+    x = torch.tensor([[0.0, 1.0], [1.0, 0.0]], dtype=D)
+    z = torch.diag(torch.tensor([1.0, -1.0], dtype=D))
+    identity = torch.eye(2, dtype=D)
+
+    def solve(h, q):
+        return dqme.run(
+            dqme.plan(
+                h,
+                "00",
+                [0.0, 0.01, 0.02],
+                coupling=q,
+                bath=dqme.BosonicBath([0.18 - 0.2j], [1.0]),
+                max_tier=3,
+                options=fq.ExecutionOptions(device=device),
+            )
+        )
+
+    a = solve(fq.X(0) + fq.X(1), fq.Z(0) + fq.Z(1))
+    b = solve(
+        torch.kron(x, identity) + torch.kron(identity, x),
+        torch.kron(z, identity) + torch.kron(identity, z),
+    )
+    assert a.density_matrices.device.type == device
+    torch.testing.assert_close(a.density_matrices, b.density_matrices)
+
+
+def test_no_spurious_dissipation_at_zero_residue():
+    p = dqme.plan(
+        fq.X(0),
+        "0",
+        [0.0, 0.1, 0.2],
+        coupling=fq.Y(0),
+        bath=dqme.BosonicBath([0.0], [1.0]),
+        max_tier=1,
+        method="krylov-exponential",
+    )
+    result = dqme.run(p)
+    torch.testing.assert_close(
+        result.probabilities[:, 0], p.problem.times.cos().square()
+    )
+
+
+def test_missing_gradient_graph_is_refused():
+    p = dqme.plan(
+        fq.X(0),
+        "0",
+        [0.0, 0.1],
+        coupling=fq.Z(0),
+        bath=dqme.BosonicBath([0.1], [1.0]),
+        max_tier=1,
+        options=fq.ExecutionOptions(require_gradients=True),
+    )
+    with pytest.raises(ValueError, match="gradient graph"):
+        dqme.run(p)
