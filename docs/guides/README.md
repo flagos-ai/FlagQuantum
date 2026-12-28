@@ -5,6 +5,8 @@ studies.
 
 ## Local simulation and training
 
+- [Train your first two-output quantum model](FIRST_QUANTUM_MODEL.md)
+
 - [Local simulation, measurement, and training](LOCAL_WORKFLOWS.md)
 - [Noisy simulation](NOISY_SIMULATION.md)
 - [Constrained MPS TEBD](TEBD.md)
