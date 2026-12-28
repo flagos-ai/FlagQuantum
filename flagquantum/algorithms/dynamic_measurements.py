@@ -67,7 +67,7 @@ def postselect(result: ExecutionResult, conditions: Mapping[int, int]) -> Select
 
 
 def defer_measurements(circuit: Circuit) -> tuple[Circuit, dict[int, int]]:
-    """Copy measurement outcomes into fresh ancillas and control X gates.
+    """Copy measurement outcomes into fresh ancillas and control X gates or rotations.
 
     Returns a static circuit and a map from classical bits to ancilla qubits.
     Read probabilities on the original qubits, tracing out the record, or
@@ -92,20 +92,27 @@ def defer_measurements(circuit: Circuit) -> tuple[Circuit, dict[int, int]]:
             record[bit] = circuit.n_qubits + len(record)
             static.cx(op.wires[0], record[bit])
         elif clauses:
+            rotation = op.name in ("rx", "ry", "rz")
             if (
-                op.name != "x"
+                (op.name != "x" and not rotation)
                 or op.matrix is not None
                 or len(clauses) != 1
                 or len(clauses[0]) not in (1, 2)
+                or (rotation and len(clauses[0]) != 1)
             ):
                 raise ValueError(
-                    f"instruction {index}: expected X controlled by one or two bits"
+                    f"instruction {index}: expected X controlled by one or two bits or a single-bit rotation"
                 )
             controls = [record[b] for b, _ in clauses[0]]
             invert = [record[b] for b, v in clauses[0] if v == 0]
             for q in invert:
                 static.x(q)
-            static.gate("cx" if len(controls) == 1 else "ccx", (*controls, *op.wires))
+            if rotation:
+                static.gate("c" + op.name, (*controls, *op.wires), params=op.params)
+            else:
+                static.gate(
+                    "cx" if len(controls) == 1 else "ccx", (*controls, *op.wires)
+                )
             for q in reversed(invert):
                 static.x(q)
         elif is_classical_control_instruction(op) or op.name in (
@@ -116,3 +123,40 @@ def defer_measurements(circuit: Circuit) -> tuple[Circuit, dict[int, int]]:
         else:
             static.gate(op.name, op.wires, params=op.params, matrix=op.matrix)
     return static, record
+
+
+def conditional_probabilities(
+    circuit: Circuit, conditions: Mapping[int, int]
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Return exact final basis probabilities and the probability of acceptance.
+
+    Conditions address recorded classical bits. The result keeps batch axes and
+    gradients through both the selected joint mass and its normalization.
+    This noiseless calculation uses one extra qubit per recorded measurement.
+    """
+    from flagquantum._api import run
+    from flagquantum.core.measurement import probabilities
+
+    static, record = defer_measurements(circuit)
+    if not conditions:
+        raise ValueError("provide at least one recorded bit")
+    selected = []
+    column = 0
+    for bit, value in conditions.items():
+        if type(bit) is not int or bit not in record:
+            raise ValueError(f"unknown measurement record {bit!r}")
+        if type(value) is not int or value not in (0, 1):
+            raise ValueError("expected a binary record value")
+        selected.append(record[bit])
+        column = 2 * column + value
+    wires = (*range(circuit.n_qubits), *selected)
+    joint = run(static, outputs=probabilities(wires)).probabilities
+    if joint is None:
+        raise RuntimeError("execution returned no probabilities")
+    mass = joint.reshape(-1, 2**circuit.n_qubits, 2 ** len(selected))[:, :, column]
+    acceptance = mass.sum(-1)
+    if not torch.isfinite(acceptance).all() or (acceptance <= 0).any():
+        raise ValueError(
+            "postselection requires positive finite probability in every batch row"
+        )
+    return mass / acceptance[:, None], acceptance
