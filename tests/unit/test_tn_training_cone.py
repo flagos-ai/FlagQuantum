@@ -142,3 +142,59 @@ def test_global_z_pulls_overlapping_controls_backwards(
         atol=1e-11,
     )
     assert training_cone(full, ((0,), (), tuple(range(1, 32))), 4) is None
+
+
+def test_dense_pair_fusion_preserves_shared_complex_gradients(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    full = fq.Circuit(32, device="cpu", dtype=torch.complex128)
+    angles = [_rotation(0.02 + 0.004 * i) for i in range(24)]
+
+    def build(c: fq.Circuit, groups: int) -> None:
+        for layer, pairs in enumerate(
+            (
+                [(0, 1), (2, 3)],
+                [(0, 2), (1, 3)],
+                [(0, 1), (2, 3)],
+                [(1, 2)],
+                [(0, 2), (1, 3)],
+                [(0, 1), (2, 3)],
+            )
+        ):
+            for wire in range(4 * groups):
+                gate = (c.ry, c.rx, c.rz)[(wire % 4 + layer) % 3]
+                gate(wire, theta=angles[4 * layer + wire % 4])
+            for block in range(groups):
+                for i, j in pairs:
+                    c.cx(4 * block + i, 4 * block + j)
+
+    build(full, 8)
+    cone = training_cone(full, ((), (), tuple(range(32))), 4)
+    assert cone is not None and cone.fuse_pairs
+    for _ in range(2):
+        small = fq.Circuit(4, device="cpu", dtype=torch.complex128)
+        build(small, 1)
+        ref = small.expectation_ps(z=list(range(4))).real.sum() ** 8
+        ket = cone.bind()
+        assert len(ket.nodes) < 32 + len(cone.program.instructions)
+        got = (
+            build_tensor_network_expectation(ket, z=cone.axes[2]).contract().real.sum()
+        )
+        grads = torch.autograd.grad(got, angles, allow_unused=True)
+        observed = torch.stack(
+            [
+                torch.zeros_like(x) if g is None else g
+                for x, g in zip(angles, grads, strict=True)
+            ]
+        )
+        assert abs(ref.item()) > 0.01 and observed.norm().item() > 0.01
+        torch.testing.assert_close(got, ref, rtol=1e-11, atol=1e-11)
+        torch.testing.assert_close(
+            observed,
+            torch.stack(torch.autograd.grad(ref, angles)),
+            rtol=1e-10,
+            atol=1e-11,
+        )
+        with torch.no_grad():
+            angles[0].add_(0.11)

@@ -8,7 +8,10 @@ import torch
 from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
 from flagquantum.simulation.gate_matrix import _PARAMETER_BATCH_WINDOW
 from flagquantum.simulation.tensor_network.local import _build_tensor_network_plan
-from flagquantum.simulation.tensor_network.models import TensorNetworkContractionPlan
+from flagquantum.simulation.tensor_network.models import (
+    TensorNetworkContractionPlan,
+    TensorNetworkNode,
+)
 
 _Axes = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
 
@@ -22,6 +25,8 @@ class TrainingCone:
     device: torch.device
     omitted: tuple[torch.Tensor, ...]
 
+    fuse_pairs: bool = False
+
     def bind(self) -> TensorNetworkContractionPlan:
         # Nonfinite angles do not define unitary gates. Never silently discard
         # them, including after an update to a parameter shared with a live gate.
@@ -30,7 +35,7 @@ class TrainingCone:
                 torch.isfinite(torch.stack(self.omitted)).all()
             ):
                 raise ValueError("nonfinite rotation outside the observable support")
-        return _build_tensor_network_plan(
+        plan = _build_tensor_network_plan(
             self.program,
             bsz=1,
             device=self.device,
@@ -38,6 +43,46 @@ class TrainingCone:
             write_cache=False,
             training=True,
         )
+
+        return _merge_rotations(plan) if self.fuse_pairs else plan
+
+
+def _merge_rotations(
+    plan: TensorNetworkContractionPlan,
+) -> TensorNetworkContractionPlan:
+    """Absorb the two incoming rotations of each eligible CX in a single batch.
+
+    The cone admits only native scalar rotations and standard CX gates. Each
+    output bond has a single consumer. The initial states still carry the
+    singleton batch dimension after the fused gates drop it.
+    """
+    nodes = plan.nodes
+    rotations = {
+        node.labels[-2]: i
+        for i, node in enumerate(nodes)
+        if node.tensor.shape == (1, 2, 2)
+    }
+    groups: list[tuple[int, int, int]] = []
+    for i, node in enumerate(nodes):
+        if node.tensor.shape != (2, 2, 2, 2):
+            continue
+        left, right = node.labels[-2:]
+        if left in rotations and right in rotations:
+            groups.append((rotations[left], rotations[right], i))
+    if not groups:
+        return plan
+    a = torch.cat([nodes[i].tensor for i, _, _ in groups])
+    b = torch.cat([nodes[j].tensor for _, j, _ in groups])
+    # CX swaps the target output rows only for control output one.
+    target = torch.stack((b, b.flip(1)), dim=1)
+    matrices = a[:, :, None, :, None] * target[:, :, :, None, :]
+    removed = {index for group in groups for index in group}
+    result = [node for i, node in enumerate(nodes) if i not in removed]
+    for (i, j, k), matrix in zip(groups, matrices.unbind(), strict=True):
+        gate = nodes[k]
+        labels = (*gate.labels[:2], nodes[i].labels[-1], nodes[j].labels[-1])
+        result.append(TensorNetworkNode(matrix, labels, gate.name))
+    return replace(plan, nodes=tuple(result), path=())
 
 
 def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | None:
@@ -146,4 +191,19 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
         dtype="complex128",
     )
     x, y, z = axes
-    return TrainingCone(program, (remap(x), remap(y), remap(z)), device, tuple(omitted))
+    # Target deep, densely paired networks. A full initial matching keeps
+    # the first row uniform. Leave shallow or ragged cones unchanged.
+    width = ir.n_wires
+    first = program.instructions[width : width + width // 2]
+    fuse = (
+        folded
+        and len(index) == width
+        and width % 2 == 0
+        and 4 * (len(kept) - rotations) >= 7 * width
+        and all(len(op.wires) == 1 for op in program.instructions[:width])
+        and all(op.name == "cx" for op in first)
+        and len({i for op in first for i in op.wires}) == width
+    )
+    return TrainingCone(
+        program, (remap(x), remap(y), remap(z)), device, tuple(omitted), fuse
+    )
