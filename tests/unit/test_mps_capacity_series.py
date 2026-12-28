@@ -328,3 +328,56 @@ def test_paired_identity_binds_rank_order_and_recovery(tmp_path: Path) -> None:
         with pytest.raises(ValueError, match="invalid paired"):
             read()
         point = original
+
+
+@pytest.mark.parametrize("field,value", [("memory_mib", "257"), ("utilization", "1")])
+def test_busy_pair_is_rechecked_before_launch(
+    monkeypatch: pytest.MonkeyPatch, field: str, value: str
+) -> None:
+    idle = [{"memory_mib": "256", "utilization": "0"} for _ in range(8)]
+    busy = [*idle[:-1], {**idle[-1], field: value}]
+    clock = [0.0]
+
+    def inventory(peer: str | None = None) -> list[dict[str, str]]:
+        return busy if peer and clock[0] < 60 else idle
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(series, "_inventory", inventory)
+    monkeypatch.setattr(series.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(series.time, "sleep", sleep)
+    with pytest.raises(SystemExit, match="sixteen idle"):
+        series._idle_pair("peer", wait_seconds=0)
+    with pytest.raises(SystemExit, match="sixteen idle"):
+        series._idle_pair("peer", wait_seconds=5)
+    assert clock == [5.0]
+    assert series._idle_pair("peer", wait_seconds=300) == [idle, idle]
+    assert clock == [65.0]
+    monkeypatch.setattr(series, "_inventory", lambda peer=None: idle[:-1])
+    with pytest.raises(SystemExit, match="eight GPUs per host"):
+        series._idle_pair("peer", wait_seconds=300)
+    assert clock == [65.0]
+
+
+def test_staged_scan_imports_validation(tmp_path: Path) -> None:
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import benchmarks.mps_scan_pair, flagquantum_validation; print(flagquantum_validation.__file__)",
+        ],
+        cwd=tmp_path,
+        env=dict(os.environ, PYTHONPATH=series._worker_pythonpath(root)),
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=45,
+    )
+    assert (
+        Path(completed.stdout.strip()).resolve()
+        == root / "tools/validation/src/flagquantum_validation/__init__.py"
+    )
