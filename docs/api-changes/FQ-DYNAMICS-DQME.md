@@ -108,3 +108,13 @@ contain detached tensors and primitive metadata only. The caller supplies
 the model again when restoring a file. Correlation applies a system operator
 to each block before propagating the unnormalized complex response. Circuit
 readout cannot supply the complete hierarchy and rejects these operations.
+
+## Stationary open systems
+
+dynamics.steadystate binds static OpenQuantumSystem models through the same
+planning path as evolution. It solves a trace-constrained linear system on
+all blocks, using the existing Lindblad and DQME generators. Dense solves
+check numerical rank. Matrix-free GMRES reports uniqueness as unchecked.
+SteadyStateResult exposes single-state queries and retains the complete
+hierarchy for checkpoints, time evolution and stationary correlations.
+Circuit execution and time-dependent Hamiltonians are outside this contract.

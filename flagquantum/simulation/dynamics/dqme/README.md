@@ -256,3 +256,36 @@ more intermediate tensors. Direct Lindblad uses the stored physical states.
 - Circuit DQME returns physical readout only. It rejects checkpoint and
   correlation requests. The regression tests live in
   `tests/integration/test_dynamics_checkpoint.py`.
+
+## Stationary states
+
+Run `python -m examples.simulation.open_system_steady` or use
+`ss = fq.dynamics.steadystate(system, solver=fq.dynamics.DQME(max_tier=4))`.
+A model without explicit memory baths defaults to Lindblad. Use registers
+or explicit dimensions for mixed dimensions. For indexed qubit operators
+the largest referenced index determines the width.
+
+The stationary solver acts on all hierarchy blocks, with unit trace imposed
+only on the vacuum. For the generator L, vacuum trace functional v and
+vacuum identity u normalized to trace one, solve (u v - L) x = u.
+The solution is checked against the original L. The returned density matrix
+has no time axis. Use `ss.diagnostics()`, `ss.expectation(op)`,
+`ss.correlation(a, b, delays=delays)` or `ss.checkpoint()`. The reference
+time is zero. The integrator in the dynamics solver applies to subsequent
+evolution and correlation functions.
+
+- `method="auto"` chooses a dense solve for at most 256 scalar unknowns
+  when the workspace fits and no iterative controls are supplied.
+  `method="direct"` uses a numerical rank check and the existing 16 MiB
+  dense generator limit. A singular constrained system is rejected.
+- `method="gmres"` applies the generator without building a square matrix.
+  Right preconditioning uses the diagonal auxiliary decay rates. Pass
+  `restart`, `max_iterations` or `tolerance` to tune convergence.
+  GMRES finds a stationary solution without establishing uniqueness.
+  Check `ss.uniqueness_checked` before assuming uniqueness.
+- Default residual tolerances are 1e-10 for complex128 and 1e-5 for
+  complex64. Execution memory checks estimate workspace and exclude the
+  gradient graph and temporary operator products. A small residual does
+  not bound the error from bath decomposition or hierarchy truncation.
+- Only static direct models are supported. The solver rejects nonphysical
+  density matrices outside tolerance. It does not clip eigenvalues.
