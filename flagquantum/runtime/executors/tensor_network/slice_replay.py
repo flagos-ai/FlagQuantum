@@ -718,6 +718,24 @@ def _packed_pullback(
     return total, gradients, nonfinite, bad_gradients, vector
 
 
+def _shared_slice_inputs(
+    nodes: Sequence[TensorNetworkNode],
+    layout: _ReplayLayout,
+    assignments: Sequence[Sequence[tuple[int, int]]],
+) -> frozenset[str]:
+    # A one-row graph has no slice axis on which to share inputs.
+    # Large tapes also always stream through a one-row graph.
+    shared: frozenset[str] = frozenset()
+    if len(assignments) > 1 and layout.tape_bytes <= _PACKED_TAPE_LIMIT:
+        cuts = {label for label, _ in assignments[0]}
+        shared = frozenset(
+            key
+            for key, node in zip(layout.keys, nodes, strict=True)
+            if cuts.isdisjoint(node.labels)
+        )
+    return shared
+
+
 def _replay_local_slices(
     dag: DistributedTNContractionDAG,
     reverse: DistributedTNReverseDAG,
@@ -764,16 +782,7 @@ def _replay_local_slices(
         if ket_count
         else _pack_local_slices(nodes, assignments)
     )
-    # A one-row graph has no slice axis on which to share inputs.
-    # Large tapes also always stream through a one-row graph.
-    shared: frozenset[str] = frozenset()
-    if len(assignments) > 1 and layout.tape_bytes <= _PACKED_TAPE_LIMIT:
-        cuts = {label for label, _ in assignments[0]}
-        shared = frozenset(
-            key
-            for key, node in zip(layout.keys, nodes, strict=True)
-            if cuts.isdisjoint(node.labels)
-        )
+    shared = _shared_slice_inputs(nodes, layout, assignments)
     replay = _run_packed(
         dag, reverse, layout.keys, layout.shapes, packed.detach(), shared
     )

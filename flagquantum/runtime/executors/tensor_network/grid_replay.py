@@ -1,4 +1,4 @@
-"""Pack a fixed training slice directly from differentiable gate batches."""
+"""Pack fixed training slices directly from differentiable gate batches."""
 
 from __future__ import annotations
 
@@ -11,7 +11,12 @@ from flagquantum.simulation.tensor_network.models import (
     TensorNetworkSlicingPlan,
 )
 
-from .slice_replay import _packed_pullback, _replay_enabled, _run_packed
+from .slice_replay import (
+    _packed_pullback,
+    _replay_enabled,
+    _run_packed,
+    _shared_slice_inputs,
+)
 from .sliced_reverse import (
     SlicedTNExplicitReverseResult,
     _last_schedule,
@@ -26,14 +31,14 @@ class _GridPacking:
     """Offsets into [zero states, observables, ket, bra, target traces]."""
 
     constants: torch.Tensor
-    indices: torch.Tensor
+    indices: tuple[torch.Tensor, ...]
 
     @classmethod
     def build(
         cls,
         grid: _GridLayout,
         plan: TensorNetworkExpectationPlan,
-        assignment: tuple[tuple[int, int], ...],
+        assignments: tuple[tuple[tuple[int, int], ...], ...],
     ) -> _GridPacking:
         nodes = plan.nodes
         count = len(grid.permutation)
@@ -60,24 +65,25 @@ class _GridPacking:
             size += nodes[i].tensor.numel()
         # The bra of each computational zero state uses the same real data.
         offsets[count : count + initial] = offsets[:initial]
-        cuts = dict(assignment)
-        selected: list[int] = []
+        rows: list[list[int]] = [[] for _ in assignments]
+        cuts = {label for label, _ in assignments[0]}
         for node, start in zip(nodes, offsets, strict=True):
             stop = start + node.tensor.numel()
-            if cuts.keys().isdisjoint(node.labels):
-                selected.extend(range(start, stop))
-            else:
-                view = torch.arange(start, stop, device="cpu").reshape(
-                    node.tensor.shape
-                )
+            if cuts.isdisjoint(node.labels):
+                for row in rows:
+                    row.extend(range(start, stop))
+                continue
+            base = torch.arange(start, stop, device="cpu").reshape(node.tensor.shape)
+            for row, assignment in zip(rows, assignments, strict=True):
+                view = base
+                selection = dict(assignment)
                 for axis in reversed(range(len(node.labels))):
                     label = node.labels[axis]
-                    if label in cuts:
-                        view = view.select(axis, cuts[label])
-                selected.extend(view.flatten().tolist())
-        return cls(
-            constants, torch.tensor(selected, dtype=torch.long, device=constants.device)
-        )
+                    if label in selection:
+                        view = view.select(axis, selection[label])
+                row.extend(view.flatten().tolist())
+        indices = torch.tensor(rows, dtype=torch.long, device=constants.device)
+        return cls(constants, indices.unbind())
 
     def pack(
         self, grid: _GridLayout, cone: TrainingCone, angles: torch.Tensor
@@ -85,17 +91,22 @@ class _GridPacking:
         blocks, targets = grid.blocks(cone.program, cone.device, angles)
         ket = torch.cat([t.flatten() for t in blocks])
         flat = torch.cat((self.constants, ket, ket.conj_physical(), targets.flatten()))
-        return flat.index_select(0, self.indices).unsqueeze(0)
+        # Gather each assignment separately so repeated source indices
+        # across rows do not contend in one scatter-add during backward.
+        if len(self.indices) == 1:
+            return flat.index_select(0, self.indices[0]).unsqueeze(0)
+        return torch.stack([flat.index_select(0, row) for row in self.indices])
 
 
 @dataclass(frozen=True)
 class _GridReplay:
-    """A single rank-local assignment, scoped to one public training call."""
+    """Rank-local assignments, scoped to one public training call."""
 
     cone: TrainingCone
     grid: _GridLayout
     schedule: _SliceSchedule
     packing: _GridPacking
+    shared: frozenset[str]
 
     @classmethod
     def prepare(
@@ -104,7 +115,7 @@ class _GridReplay:
         grid: _GridLayout,
         plan: TensorNetworkExpectationPlan,
         slicing: TensorNetworkSlicingPlan,
-        assignment: tuple[tuple[int, int], ...],
+        assignments: tuple[tuple[tuple[int, int], ...], ...],
     ) -> _GridReplay | None:
         schedule = _last_schedule.get()
         if (
@@ -114,16 +125,22 @@ class _GridReplay:
             or slicing.contraction_path_source != "native_training"
             or schedule.path != slicing.contraction_path
             or schedule.outputs != plan.output_labels
-            or tuple(k for k, _ in assignment) != slicing.sliced_labels
+            or not assignments
+            or any(
+                tuple(k for k, _ in row) != slicing.sliced_labels for row in assignments
+            )
             or not schedule.matches_source(
                 plan.nodes, _training_layout(plan.nodes), slicing.sliced_labels
             )
         ):
             return None
-        packing = _GridPacking.build(grid, plan, assignment)
-        if packing.indices.numel() != schedule.layout.elements:
+        packing = _GridPacking.build(grid, plan, assignments)
+        if packing.indices[0].numel() != schedule.layout.elements:
             return None
-        return cls(cone, grid, schedule, packing)
+        shared = _shared_slice_inputs(
+            plan.nodes, (schedule.compact or schedule).layout, assignments
+        )
+        return cls(cone, grid, schedule, packing, shared)
 
     def run(self, angles: torch.Tensor) -> SlicedTNExplicitReverseResult | None:
         sch = self.schedule.compact or self.schedule
@@ -137,26 +154,32 @@ class _GridReplay:
             return None
         packed = self.packing.pack(self.grid, self.cone, angles)
         replay = _run_packed(
-            sch.dag, sch.reverse, layout.keys, layout.shapes, packed.detach()
+            sch.dag,
+            sch.reverse,
+            layout.keys,
+            layout.shapes,
+            packed.detach(),
+            self.shared,
         )
         if replay is None:
             return None
-        snapshot, results, real, _ = replay
+        snapshot, results, real, width = replay
+        count = len(packed)
         value, gradients, bad, bad_grad, _ = _packed_pullback(
             snapshot, results, packed, (angles,)
         )
         return SlicedTNExplicitReverseResult(
             value=value.reshape(self.schedule.dag.values[-1].shape),
             parameter_gradients=gradients,
-            slice_count=1,
-            forward_operation_count=len(self.schedule.dag.operations),
-            reverse_operation_count=len(self.schedule.reverse.records),
+            slice_count=count,
+            forward_operation_count=count * len(self.schedule.dag.operations),
+            reverse_operation_count=count * len(self.schedule.reverse.records),
             nonfinite_cotangent_count=bad,
             nonfinite_parameter_gradient_count=bad_grad,
             saved_tape_bytes=0,
             rematerialized_operation_count=0,
-            peak_slice_tensor_bytes=self.schedule.layout.input_bytes,
+            peak_slice_tensor_bytes=width * self.schedule.layout.input_bytes,
             packed_gate_pullbacks=1,
-            cuda_graph_replays=1,
-            real_batches=int(real),
+            cuda_graph_replays=count // width,
+            real_batches=count // width if real else 0,
         )

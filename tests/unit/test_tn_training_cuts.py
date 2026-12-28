@@ -882,7 +882,8 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
         plan.nodes[-1].labels[-1],
     )
     row = tuple((label, i % 2) for i, label in enumerate(dict.fromkeys(labels)))
-    packing = _GridPacking.build(grid, plan, row)
+    rows = (row, tuple((label, 1 - value) for label, value in row))
+    packing = _GridPacking.build(grid, plan, rows)
     with torch.no_grad():
         for i, p in enumerate(params):
             p.fill_((i % 17 - 8) / 5)
@@ -890,7 +891,7 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
     assert bound is not None
     fresh, _, angles = bound
     actual = packing.pack(grid, cone, angles)
-    expected = _pack_expectation_slices(fresh.nodes, [row], k)
+    expected = _pack_expectation_slices(fresh.nodes, rows, k)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
     t = torch.arange(actual.numel(), dtype=torch.float64)
     seed = torch.complex(t.sin(), t.cos())
@@ -902,8 +903,10 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
     )
 
 
+@pytest.mark.parametrize("world", [2, 4])
 def test_grid_replay_fallback_rebinds_current_angles(
     monkeypatch: pytest.MonkeyPatch,
+    world: int,
 ) -> None:
     from flagquantum.runtime.distributed import placement
     from flagquantum.runtime.executors.tensor_network import (
@@ -924,19 +927,27 @@ def test_grid_replay_fallback_rebinds_current_angles(
     assert batch is not None
     labels = training._default_sliced_labels(initial, slice_count=2, world_size=4)
     cuts = automatic_training_cuts(initial, labels, materialize=True)
-    tasks = plan_distributed_tn_slice_tasks(cuts, world_size=4, local_world_size=4)
+    tasks = plan_distributed_tn_slice_tasks(
+        cuts, world_size=world, local_world_size=world
+    )
     monkeypatch.setattr(dist, "is_initialized", lambda: True)
-    monkeypatch.setattr(dist, "get_world_size", lambda group: 4)
+    monkeypatch.setattr(dist, "get_world_size", lambda group: world)
     monkeypatch.setattr(dist, "get_rank", lambda group: 0)
     monkeypatch.setattr(dist, "all_reduce", Mock())
     monkeypatch.setattr(reverse, "_resolve_process_group", lambda group: group)
-    monkeypatch.setattr(placement, "resolve_local_world_size", lambda world: 4)
+    monkeypatch.setattr(placement, "resolve_local_world_size", lambda size: world)
     run = reverse.execute_distributed_sliced_tn_explicit_reverse
     before = run(initial, cuts, tasks, params, _ket_count=k)
     replay = _GridReplay.prepare(
-        cone, batch.grid, initial, cuts, tasks.tasks[0].assignments
+        cone,
+        batch.grid,
+        initial,
+        cuts,
+        tuple(t.assignments for t in tasks.tasks if t.owner_rank == 0),
     )
     assert replay is not None
+    assert len(replay.packing.indices) == 4 // world
+    assert bool(replay.shared) == (world == 2)
     with torch.no_grad():
         for p in params:
             p.add_(0.08)
@@ -960,3 +971,45 @@ def test_grid_replay_fallback_rebinds_current_angles(
     )
     torch.testing.assert_close(actual.value, expected.value)
     torch.testing.assert_close(actual.parameter_gradients, expected.parameter_gradients)
+
+    if world == 2:
+        from flagquantum.runtime.executors.tensor_network import grid_replay
+        from flagquantum.runtime.executors.tensor_network.slice_replay import _Snapshot
+
+        # Supply CPU snapshots for both streaming and batched replay.
+        sch = replay.schedule.compact or replay.schedule
+        snapshot = _Snapshot(
+            sch.layout.keys, sch.layout.shapes, torch.Size(sch.dag.values[-1].shape)
+        )
+        monkeypatch.setattr(grid_replay, "_replay_enabled", lambda *args: True)
+        for width in (1, 2):
+            with torch.no_grad():
+                rows = replay.packing.pack(batch.grid, cone, angles)
+                results = [snapshot.execute(sch.dag, sch.reverse, row) for row in rows]
+            packed = Mock(return_value=(snapshot, results, False, width))
+            monkeypatch.setattr(grid_replay, "_run_packed", packed)
+            bound = batch.bind(cone)
+            assert bound is not None
+            actual = run(
+                initial,
+                cuts,
+                tasks,
+                params,
+                _ket_count=k,
+                _angle_batch=(bound[2], batch.indices),
+                _grid_replay=replay,
+            )
+            assert packed.call_args.args[-1] == replay.shared
+            assert actual.local_cuda_graph_replays == 2 // width
+            assert (
+                actual.local_forward_operation_count
+                == expected.local_forward_operation_count
+            )
+            assert (
+                actual.local_reverse_operation_count
+                == expected.local_reverse_operation_count
+            )
+            torch.testing.assert_close(actual.value, expected.value)
+            torch.testing.assert_close(
+                actual.parameter_gradients, expected.parameter_gradients
+            )

@@ -571,13 +571,14 @@ def train_distributed_tensor_network(
             and batch is not None
             and cone is not None
             and step_count >= 4
-            and reverse.local_cuda_graph_replays == 1
-            and reverse.local_task_count == 1
+            and reverse.local_cuda_graph_replays > 0
             and reverse.local_packed_gate_pullbacks == 1
         ):
-            task = next(t for t in tasks.tasks if t.owner_rank == rank)
+            assignments = tuple(
+                t.assignments for t in tasks.tasks if t.owner_rank == rank
+            )
             replay = _GridReplay.prepare(
-                cone, batch.grid, expectation, slicing, task.assignments
+                cone, batch.grid, expectation, slicing, assignments
             )
         # The objective is the expectation value the reverse already produced;
         # no separate forward pass is taken, so the value and the gradients it
