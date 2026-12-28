@@ -150,3 +150,51 @@ def test_pipeline_preserves_slot_values_and_gradients(
         objectives.site_sharded_z_zz_objective_pipeline(
             states[:2], (terms[0], (({0: "x"}, 0.0),))
         )
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("custom", [False, True])
+def test_sparse_pauli_scan_matches_dense_batch(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, custom: bool
+) -> None:
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    original = scan.gate_entry
+    master = torch.eye(2, dtype=torch.complex128)
+    if custom:
+        master[1, 1] = -1
+    monkeypatch.setattr(
+        scan, "gate_entry", lambda name: master if name == "i" else original(name)
+    )
+    transfer = scan.transfer_identity_environment
+    directions: list[bool] = []
+
+    def counted(
+        env: torch.Tensor, site: torch.Tensor, *, from_right: bool
+    ) -> torch.Tensor:
+        directions.append(from_right)
+        return transfer(env, site, from_right=from_right)
+
+    monkeypatch.setattr(scan, "transfer_identity_environment", counted)
+    generator = torch.Generator().manual_seed(93)
+    sites = [
+        torch.randn(2, a, 2, b, generator=generator, dtype=dtype, requires_grad=True)
+        for a, b in ((1, 2), (2, 3), (3, 2), (2, 1))
+    ]
+    state = RankOwnedMPSState(
+        4, 2, 0, 1, MPSConfig(), dict(enumerate(sites)), ((0, 1, 2, 3),)
+    )
+    dense = torch.einsum("bipa,baqc,bcrd,bdse->bpqrsie", *sites).reshape(2, 16)
+    eye = master.to(dtype)
+    y = torch.tensor([[0, -1j], [1j, 0]], dtype=dtype)
+    op = torch.kron(torch.kron(eye, y), torch.kron(eye, eye))
+    expected = torch.einsum("bi,ij,bj->b", dense.conj(), op, dense).real.mean()
+    gradients = torch.autograd.grad(expected, sites)
+    actual, adjoints = mps_expectation_and_adjoints(
+        state, {1: "Y", 2: "i"}, adjoint_qubits=(0, 2, 3)
+    )
+    assert directions == ([] if custom else [False] * 3 + [True] * 3)
+    assert set(adjoints) == {0, 2, 3}
+    torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-4)
+    for index, grad in adjoints.items():
+        torch.testing.assert_close(grad, gradients[index], rtol=1e-5, atol=1e-4)
