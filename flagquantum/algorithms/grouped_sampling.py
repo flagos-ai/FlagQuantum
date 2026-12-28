@@ -10,6 +10,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian
+from flagquantum.core.classical.control import is_classical_control_instruction
 from flagquantum.runtime.parallel import ObservableGroup, group_observables
 
 
@@ -95,6 +96,8 @@ def sample_groups(
         raise ValueError("pilot_per_group must be zero or at least two")
     if type(seed) is not int or not 0 <= seed < 2**31:
         raise ValueError("seed must be a nonnegative 31-bit integer")
+    if any(is_classical_control_instruction(op) for op in circuit.to_ir().instructions):
+        raise ValueError("expected a static circuit")
     if circuit.bsz != 1 or circuit.is_parameterized():
         raise ValueError("provide one bound circuit")
     terms = Hamiltonian.from_observable(observable).terms

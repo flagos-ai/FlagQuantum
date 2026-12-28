@@ -67,3 +67,8 @@ def test_fixed_seed_ensemble_tracks_the_analytic_mean():
     assert abs(statistics.mean(means) - exact) < 4 * statistics.stdev(
         means
     ) / math.sqrt(len(means))
+
+
+def test_plain_circuit_with_mid_measurement_is_dynamic() -> None:
+    with pytest.raises(ValueError, match="static"):
+        sample_groups(fq.Circuit(1).measure(0), fq.Z(0), shots=10, seed=4)
