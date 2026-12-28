@@ -34,6 +34,7 @@ from .reverse_observables import (
     parse_mps_z_zz_terms,
 )
 from .reverse_planning import (
+    _gradient_scatter_width,
     build_mps_gradient_ownership,
     build_mps_parameter_layout,
     cached_mps_gradient_buckets,
@@ -543,6 +544,19 @@ def execute_torch_distributed_mps_reverse(
         for dtype, _, pieces in gradient_buckets
     )
 
+    scatter_width = (
+        _gradient_scatter_width(
+            parameters,
+            gradient_buckets,
+            ownership_records,
+            world_size=world,
+            max_bucket_bytes=gradient_bucket_bytes,
+            backend=str(dist.get_backend(group)),
+        )
+        if len(gradient_buckets) == world and world > 1
+        else 0
+    )
+
     # A fused segment may straddle two disjoint layers. In that case
     # start or finish at the cut itself, never across a layer dependency.
     cut_windows: dict[int, tuple[int, tuple[MPSReverseTapeRecord, ...]]] = {}
@@ -562,6 +576,7 @@ def execute_torch_distributed_mps_reverse(
         reverse_segments=reverse_segments,
         cut_windows=cut_windows,
         gradient_buckets=gradient_buckets,
+        scatter_width=scatter_width,
         rank=rank,
         batch_size=bsz,
         device=resolved_device,
@@ -595,8 +610,12 @@ def execute_torch_distributed_mps_reverse(
         fused_reverse_segments=fused_segment_count,
         reverse_autograd_grad_invocations=reverse_autograd_calls,
         reverse_python_dispatches=len(reverse_segments),
-        gradient_collective_count=len(gradient_buckets),
-        gradient_collective_bytes=gradient_bucket_payload_bytes,
+        gradient_collective_count=1 if scatter_width else len(gradient_buckets),
+        gradient_collective_bytes=(
+            scatter_width * world * parameters[0].element_size()
+            if scatter_width
+            else gradient_bucket_payload_bytes
+        ),
         gradient_bucket_count=len(gradient_buckets),
         gradient_bucket_fill_ratio=(
             gradient_bucket_payload_bytes
