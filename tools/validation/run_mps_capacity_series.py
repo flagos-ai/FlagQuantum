@@ -85,6 +85,7 @@ def point_command(
     port: int,
     *,
     transport_check: bool = False,
+    capped_pair: bool = False,
     training_series: bool = False,
     training_profile: str = "recovery",
 ) -> list[str]:
@@ -113,6 +114,13 @@ def point_command(
             str(staging / "tests/distributed/mps_training_runtime.py"),
             "--backend",
             "nccl",
+        ]
+    if capped_pair:
+        return [
+            *launch,
+            str(staging / "benchmarks/mps_capped_pair.py"),
+            "--output",
+            str(output / f"world-{world}.json"),
         ]
     if training_series:
         manifest = _TRAINING_PROFILES[training_profile]
@@ -159,6 +167,7 @@ def worker(args: argparse.Namespace) -> int:
         args.address,
         args.port,
         transport_check=args.transport_check,
+        capped_pair=args.capped_pair,
         training_series=args.training_series,
         training_profile=args.training_profile,
     )
@@ -294,6 +303,30 @@ def _paired_identity(path: Path, commit: str, world: int) -> tuple[str, ...]:
     )
 
 
+def _idle_pair(peer: str, *, wait_seconds: int) -> list[list[dict[str, str]]]:
+    """Wait only for transient use, never for a malformed reservation."""
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        inventory = [_inventory(), _inventory(peer)]
+        if any(len(node) != 8 for node in inventory):
+            raise SystemExit("the reserved pair must contain eight GPUs per host")
+        busy = [
+            [
+                i
+                for i, gpu in enumerate(node)
+                if int(gpu["memory_mib"]) > 256 or int(gpu["utilization"])
+            ]
+            for node in inventory
+        ]
+        if not any(busy):
+            return inventory
+        print(f"Busy GPU indices by host: {busy}", flush=True)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SystemExit("the reserved pair must contain sixteen idle GPUs")
+        time.sleep(min(30, remaining))
+
+
 def campaign(args: argparse.Namespace) -> int:
     if not args.staging.name.startswith("fq-mps-capacity-") or args.staging.exists():
         raise SystemExit(
@@ -302,14 +335,19 @@ def campaign(args: argparse.Namespace) -> int:
     if _run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT):
         raise SystemExit("capacity measurements require committed, clean source")
     revision = _run(["git", "rev-parse", "HEAD"], cwd=ROOT)
-    inventory = [_inventory(), _inventory(args.peer)]
-    if any(len(node) != 8 for node in inventory) or any(
-        int(gpu["memory_mib"]) > 256 or int(gpu["utilization"])
-        for node in inventory
-        for gpu in node
-    ):
-        raise SystemExit("the reserved pair must contain sixteen idle GPUs")
+    inventory = _idle_pair(args.peer, wait_seconds=300 if args.capped_pair else 0)
     args.output.mkdir(parents=True, exist_ok=False)
+    if args.capped_pair:
+        control_module = subprocess.check_output(
+            [
+                "git",
+                "show",
+                "56b7d550d00e24b74f23caa2e94c7eff6980e490:flagquantum/runtime/executors/mps/forward.py",
+            ],
+            cwd=ROOT,
+            timeout=30,
+        )
+        (args.output / "control_forward.py").write_bytes(control_module)
     paired = args.training_profile == "exact-paired"
     _stage_revision(args.staging, revision, args.peer)
     control = args.staging.with_name(args.staging.name + "-control")
@@ -339,13 +377,13 @@ def campaign(args: argparse.Namespace) -> int:
                 "p2p_timeout_seconds": args.timeout,
                 "capacity_site_kernels": (
                     None
-                    if args.training_series
+                    if args.training_series or args.capped_pair
                     else "explicit_compiled_from_frozen_workload_body"
                 ),
                 "campaign": (
                     f"training_{args.training_profile}"
                     if args.training_series
-                    else "capacity"
+                    else "capped_pair" if args.capped_pair else "capacity"
                 ),
                 "topology": [
                     _run(["nvidia-smi", "topo", "-m"]),
@@ -422,6 +460,7 @@ def campaign(args: argparse.Namespace) -> int:
                 str(args.timeout),
                 "--infiniband-hcas",
                 args.infiniband_hcas,
+                *(["--capped-pair"] if args.capped_pair else []),
                 *(["--transport-check"] if transport_check else []),
                 *(
                     ["--training-series", "--training-profile", profile]
@@ -529,7 +568,9 @@ def main() -> int:
         default="mlx5_101,mlx5_102,mlx5_103,mlx5_104,mlx5_105,mlx5_106,mlx5_107,mlx5_108",
     )
     parser.add_argument("--transport-check", action="store_true")
-    parser.add_argument("--training-series", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--capped-pair", action="store_true")
+    modes.add_argument("--training-series", action="store_true")
     parser.add_argument(
         "--training-profile",
         choices=(*_TRAINING_PROFILES, "exact-paired"),
