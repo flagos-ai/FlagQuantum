@@ -357,7 +357,13 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
         boundary = start in sweep.swaps_before
         if boundary:
             if not sweep.swaps_before[start] or (
-                sweep.layout_slots is None and sweep.world_size == 2
+                sweep.layout_slots is None
+                and sweep.world_size == 2
+                # A projection has no collective slots but must be replayed.
+                and not (
+                    sweep.local_projection is not None
+                    and start == sweep.local_projection.stop
+                )
             ):
                 sweep.index = sweep.step(start)
                 continue
