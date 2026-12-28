@@ -10,6 +10,7 @@ import torch
 import torch.distributed as dist
 from torch.profiler import record_function
 
+from flagquantum.compute.local.pytorch import cuda_current_device
 from flagquantum.runtime.distributed.scope_state import _group_global_rank
 
 from ....simulation.matrices import gate_entry
@@ -25,6 +26,8 @@ from ....simulation.mps.observables import (
     transfer_mps_operator_right_environment,
 )
 from ....simulation.mps.reverse import mps_vjp
+from ....simulation.mps.training_policy import cuda_stream_is_capturing
+from .identity_replay import BLOCK, transfer_identity_run
 from .reverse_transport import (
     receive_static_reverse_tensor,
     send_static_reverse_tensor,
@@ -70,7 +73,30 @@ def _scan_pauli_sites(
         sites = sites[::-1]
     direction = "right" if from_right else "left"
     with record_function(f"flagquantum::mps::{direction}_environment_scan"):
+        replay = (
+            identity is not None
+            and environment.is_cuda
+            and len(sites) >= BLOCK * 4
+            and environment.device.index == cuda_current_device()
+            and not cuda_stream_is_capturing(environment.device)
+            and not torch.is_inference_mode_enabled()
+        )
+        pending: list[torch.Tensor] = []
         for wire in sites:
+            if replay and wire not in requested and operators[wire] is identity:
+                pending.append(state.local_tensors[wire])
+                if len(pending) < BLOCK:
+                    continue
+                environment = transfer_identity_run(
+                    environment, pending, from_right=from_right
+                )
+                pending.clear()
+                continue
+            if pending:
+                environment = transfer_identity_run(
+                    environment, pending, from_right=from_right
+                )
+                pending.clear()
             if wire in requested:
                 saved[wire] = environment
             site = state.local_tensors[wire]
@@ -87,6 +113,10 @@ def _scan_pauli_sites(
                 environment = transfer_mps_operator_environment(
                     environment, site, operator
                 )
+        if pending:
+            environment = transfer_identity_run(
+                environment, pending, from_right=from_right
+            )
     return environment, saved
 
 

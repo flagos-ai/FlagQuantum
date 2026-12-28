@@ -216,3 +216,51 @@ def test_untouched_site_honors_custom_identity(monkeypatch: pytest.MonkeyPatch) 
     assert value.item() == 0
     assert set(gradients) == {0}
     torch.testing.assert_close(gradients[0], torch.zeros_like(zero))
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_identity_replay_refreshes_inputs(device: str, from_right: bool) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is required")
+    generator = torch.Generator(device=device).manual_seed(98)
+    results = []
+    for _ in range(2):
+        data = (
+            torch.randn(
+                replay.BLOCK + 1,
+                2,
+                4,
+                2,
+                4,
+                generator=generator,
+                device=device,
+                dtype=torch.complex64,
+            )
+            / 3
+        )
+        first, *sites = data.unbind()
+        incoming = first[:, :, 0, :].contiguous()
+        expected = incoming
+        for site in sites:
+            expected = transfer_identity_environment(
+                expected, site, from_right=from_right
+            )
+        if device == "cuda":
+            actual = replay._replay_identity_block(
+                incoming, sites, from_right=from_right
+            )
+            assert actual is not None
+        else:
+            actual = replay._transfer_block(data, from_right)
+        results.append((actual, expected))
+        sites[1] = sites[1].detach().requires_grad_()
+        assert (
+            replay._replay_identity_block(incoming, sites, from_right=from_right)
+            is None
+        )
+    for actual, expected in results:
+        torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-8)
