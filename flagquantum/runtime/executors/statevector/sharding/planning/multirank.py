@@ -153,6 +153,110 @@ def _advance(
     return state
 
 
+def _host_route(
+    graph: _Dependencies, budget: int, *, allow_replacement: bool = False
+) -> list[_State] | None:
+    """Reserve one rank slot for a long interval between host transfers."""
+    n = graph.ir.n_wires
+    full = (1 << len(graph.ir.instructions)) - 1
+    roots = [graph.blocked(w, full) for w in range(n)]
+    seeds: list[tuple[bool, int, int, int, tuple[int, ...], int]] = []
+    for target, uses in enumerate(graph.blocking_uses):
+        # A projected prefix can leave target on the host bit until its
+        # next blocking gate. Find the earliest such gate whose dependency
+        # cone leaves at least one finished qubit to replace target.
+        forbidden = 0
+        while uses:
+            bit = uses & -uses
+            cone = graph.cones[bit.bit_length() - 1]
+            if any(not pending & cone for pending in graph.blocking_uses):
+                break
+            forbidden |= bit
+            uses ^= bit
+        pool = nsmallest(
+            graph.bits,
+            (w for w in range(n) if w != target and not roots[w] & forbidden),
+            key=lambda w: roots[w].bit_count(),
+        )
+        replace_early = len(pool) < graph.bits
+        if replace_early:
+            if not allow_replacement:
+                continue
+            # Prefer a finished replacement. If none is reachable, try to
+            # leave few blocking gates on the host qubit after projection.
+            pending = graph.blocking_uses[target]
+            pool = nsmallest(
+                graph.bits,
+                (w for w in range(n) if w != target),
+                key=lambda w: ((roots[w] & pending).bit_count(), roots[w].bit_count()),
+            )
+        mask = 0
+        for w in pool:
+            mask |= roots[w]
+        tail = graph.blocked(target, mask)
+        seeds.append(
+            (
+                replace_early,
+                tail.bit_count(),
+                mask.bit_count(),
+                target,
+                tuple(sorted(pool)),
+                mask,
+            )
+        )
+    if not seeds:
+        return None
+    _, _, _, anchor, ranks, mask = min(seeds)
+    state = _State(ranks, mask)
+    for step in range(8):
+        todo = state.remaining
+        heads = [graph.blocked(w, todo) for w in range(n)]
+        available = [w for w in range(n) if w not in state.ranks]
+        done = [w for w in available if not heads[w]]
+        # Pair the outgoing host qubit with the incoming one. Until a
+        # replacement is ready, only the other rank slots may move.
+        first: tuple[int, ...] = ()
+        if step == 0:
+            first = (anchor,)
+        elif heads[anchor] and done:
+            first = (done[0],)
+        elif allow_replacement and heads[anchor] == todo:
+            # Every pending gate depends on bringing this qubit back.
+            # Swap it with the local qubit blocking the smallest suffix.
+            first = (min(available, key=lambda w: heads[w].bit_count()),)
+        incoming = tuple(w for w in state.ranks if heads[w] and w != anchor)
+        if step and first:
+            incoming = (anchor, *incoming)
+        budget -= len(incoming)
+        if not incoming or budget < 0:
+            return None
+        outgoing = (
+            first
+            + tuple(w for w in done if w not in first)[: len(incoming) - len(first)]
+        )
+        base = 0
+        for w in (*state.ranks, *outgoing):
+            if w not in incoming:
+                base |= heads[w]
+        candidates = [w for w in available if heads[w] and w not in outgoing]
+        best: tuple[int, int, tuple[int, ...]] | None = None
+        for extra in combinations(candidates, len(incoming) - len(outgoing)):
+            remaining = base
+            for w in extra:
+                remaining |= heads[w]
+            key = (remaining.bit_count(), remaining, extra)
+            if best is None or key < best:
+                best = key
+        if best is None or best[1] == todo:
+            return None
+        state = _advance(state, incoming, outgoing + best[2], best[1])
+        if not state.remaining:
+            return _path(state)
+        if first:
+            anchor = first[0]
+    return None
+
+
 def _search(
     ir: CircuitIR, graph: _Dependencies, *, reuse: bool = False, swap_budget: int = 0
 ) -> _State | None:
@@ -758,6 +862,20 @@ def multi_layout(
             best_candidate = candidate
             best_key = placed_key
             best_placement = placement
+
+    if prefer_local and bits == 3 and best_key[0] >= model.shard_bytes:
+        host_path = _host_route(
+            graph,
+            min(len(original.swaps), 8 * bits),
+            allow_replacement=best_key[2] >= 3,
+        )
+        if host_path:
+            host_candidate = _materialize(ir, host_path, bits, model)
+            host_key, host_placement = place(host_candidate, model, links)
+            if host_key[0] < best_key[0]:
+                best_route = host_path
+                best_candidate = host_candidate
+                best_placement = host_placement
 
     selected = baseline_route if best_route is None else best_route
     remember(
