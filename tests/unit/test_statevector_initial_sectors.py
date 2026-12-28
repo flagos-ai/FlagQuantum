@@ -839,3 +839,35 @@ def test_host_lookahead_is_a_fallback(monkeypatch, depth, expected):
         _random_program(28, depth, 618), 8, merge=True, local_world_size=4
     )
     assert calls == ([False, True] if expected else [False])
+
+
+def test_search_remaps_follow_source_index_and_destination():
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _emit,
+        _State,
+    )
+
+    ir = _random_program(6, 1)
+    original = ir.instructions
+    previous = list(original)
+    # Emit the second rotation before the first. The two have different angles.
+    mask = (1 << len(original)) - 1
+    path = [_State((), mask ^ 2), _State((), 0)]
+
+    def emit(order):
+        return _emit(ir, path, (order, None), previous)[0].instructions
+
+    order = (1, 0, 2, 3, 4, 5)
+    first = emit(order)
+    second = emit((1, 0, 3, 2, 4, 5))
+    assert first[0] is second[0]
+    assert first[1] is second[1]
+    assert first[2] is not second[2]
+    assert second[0].params == original[1].params
+    assert second[1].params == original[0].params
+    assert second[0].wires == (0,)
+    assert second[1].wires == (1,)
+    assert second[2].wires == (3,)
+    restored = emit(tuple(range(6)))
+    assert restored == (original[1], original[0], *original[2:])
+    assert first == _emit(ir, path, (order, None))[0].instructions
