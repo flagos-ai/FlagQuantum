@@ -496,6 +496,12 @@ not a differentiable lifting API. Only circuit angles are trainable. See the
 [training scope](../../docs/development/FERMION_PAULI_TRAINING.md) for independent
 gradient/sector tests and the bounded CPU qualification.
 
+[`h2_geometry_vqe.py`](h2_geometry_vqe.py), run with
+`python -m examples.algorithms.h2_geometry_vqe`, builds an H2 Hamiltonian at
+0.74 angstrom in the STO-3G basis. A single angle mixes two closed-shell
+determinants. The VQE energy should match the fixed-sector FCI reference
+near -1.137284 hartree, including nuclear repulsion.
+
 [`fermion_h2_tapered_uccsd.py`](fermion_h2_tapered_uccsd.py), run with
 `python -m examples.algorithms.fermion_h2_tapered_uccsd`, trains all three H2
 UCCSD angles on two qubits in an explicit physical spin-parity sector. Use

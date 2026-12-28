@@ -476,3 +476,91 @@ def test_partial_bridge_matches_unpadded_product(mask):
     launch_tile(reference, bits, matrices, cache)
     launch_tile(state, bits, matrices, cache, omitted=mask)
     torch.testing.assert_close(state, reference, atol=2e-5, rtol=2e-5)
+
+
+@pytest.mark.parametrize("local", [10, 11, 13])
+def test_control_sector_order(local):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
+        _control_sectors,
+    )
+
+    size = 1 << local
+    for bit in range(local):
+        indices = [i for i in range(size) if i & (1 << bit)]
+        for count in (size // 2, size // 4, size // 8):
+            if count < 256:
+                continue
+            for start in range(0, size // 2, count):
+                positions, slots, patterns = _control_sectors(size, bit, start, count)
+                assert positions == tuple(sorted(set(positions), reverse=True))
+                assert count == slots * (size >> len(positions))
+                actual = []
+                for slot in range(slots):
+                    pattern = (patterns >> (3 * slot)) & 7
+                    mask = sum(1 << pos for pos in positions)
+                    value = sum(
+                        ((pattern >> i) & 1) << pos for i, pos in enumerate(positions)
+                    )
+                    actual.extend(i for i in range(size) if i & mask == value)
+                assert actual == indices[start : start + count]
+
+
+@pytest.mark.parametrize(
+    "size,bit,start,count",
+    [
+        (512, 0, 0, 256),
+        (3072, 1, 0, 1024),
+        (4096, 12, 0, 1024),
+        (4096, 0, 3, 512),
+        (4096, 3, 2048, 512),
+        (4096, 2, 0, 256),
+        (4096, 2, 0, 768),
+    ],
+)
+def test_control_sector_fallback(size, bit, start, count):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.control import (
+        _control_sectors,
+    )
+
+    assert _control_sectors(size, bit, start, count) is None
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_control_sector_roundtrip(monkeypatch):
+    from flagquantum.simulation.kernels.triton.statevector.sharding import control
+
+    device = torch.device("cuda:0")
+    for action in ("pack", "unpack"):
+        for width in (2, 3):
+            if shard_aot.function(device, f"shard-sector-{action}{width}") is None:
+                pytest.skip("requires sector copy bundle")
+    state = torch.randn((1, 4096), device=device, dtype=torch.complex64)
+    indices = torch.arange(4096, device=device)
+    original = control._copy_control
+
+    def required(*args, **kwargs):
+        assert original(*args, **kwargs)
+        return True
+
+    monkeypatch.setattr(control, "_copy_control", required)
+    for bit in (0, 4, 10, 11):
+        active = indices[indices & (1 << bit) != 0]
+        for count in (2048, 1024, 512):
+            for start in range(0, 2048, count):
+                selected = active[start : start + count]
+                packed = control.pack_complex64_control_one(
+                    state,
+                    bit_position=bit,
+                    compressed_start=start,
+                    compressed_end=start + count,
+                )
+                assert torch.equal(packed, state[:, selected])
+                out = torch.zeros_like(state)
+                control.unpack_complex64_control_one(
+                    packed, out, bit_position=bit, compressed_start=start
+                )
+                expected = torch.zeros_like(state)
+                expected[:, selected] = packed
+                assert torch.equal(out, expected)
