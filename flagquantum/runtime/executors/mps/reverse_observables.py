@@ -74,17 +74,14 @@ def _scan_pauli_sites(
         sites = sites[::-1]
     direction = "right" if from_right else "left"
     with record_function(f"flagquantum::mps::{direction}_environment_scan"):
-        group_runs = (
-            identity is not None
-            and len(sites) >= BLOCK * 4
-            and (
-                environment.device.type == "cpu"
-                or (
-                    environment.is_cuda
-                    and environment.device.index == cuda_current_device()
-                    and not cuda_stream_is_capturing(environment.device)
-                    and not torch.is_inference_mode_enabled()
-                )
+        group_runs = identity is not None and (
+            (environment.device.type == "cpu" and len(sites) >= BLOCK)
+            or (
+                environment.is_cuda
+                and len(sites) >= BLOCK * 4
+                and environment.device.index == cuda_current_device()
+                and not cuda_stream_is_capturing(environment.device)
+                and not torch.is_inference_mode_enabled()
             )
         )
         pending: list[torch.Tensor] = []

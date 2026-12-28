@@ -141,6 +141,27 @@ def transfer_identity_run(
             and all(site is first for site in sites)
         ):
             return _repeat_environment(environment, first, len(sites), from_right)
+        shape = first.shape
+        _, left, physical, right = shape
+        if (
+            environment.shape[0] == shape[0] == 1
+            and left == right
+            and left >= 8
+            and all(site.shape == shape for site in sites)
+        ):
+            # Keep one matrix throughout a uniform run. Small and changing
+            # bonds retain the batched kernel and its accumulation order.
+            matrix = environment.squeeze(0)
+            for site in sites:
+                columns = site.reshape(left, physical * right)
+                rows = site.reshape(left * physical, right)
+                if from_right:
+                    carried = rows.conj() @ matrix
+                    matrix = carried.reshape_as(columns) @ columns.T
+                else:
+                    carried = matrix @ columns
+                    matrix = rows.mH @ carried.reshape_as(rows)
+            return matrix.unsqueeze(0)
     # The caller flushes at BLOCK or a saved site. Keep at most seven
     # remaining products eager without capturing another graph.
     count = len(sites) - len(sites) % _STRIDE

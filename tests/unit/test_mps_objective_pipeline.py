@@ -403,3 +403,37 @@ def test_repeated_identity_keeps_mixed_block_and_gradient_path(
                 torch.autograd.grad(actual.real.sum(), sites[0])[0],
                 torch.autograd.grad(expected.real.sum(), sites[0])[0],
             )
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("uniform", [True, False])
+def test_single_batch_identity_sweep(
+    from_right: bool, dtype: torch.dtype, uniform: bool
+) -> None:
+    from flagquantum.runtime.executors.mps.identity_replay import transfer_identity_run
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    generator = torch.Generator().manual_seed(114)
+    bonds = (8,) * 10 if uniform else (1, 2, 4, 3, 2, 3, 5, 4, 3, 2)
+    sites = [
+        (torch.randn(1, right, 2, left, generator=generator, dtype=dtype) / 3)
+        .transpose(1, 3)
+        .requires_grad_()
+        for left, right in zip(bonds, bonds[1:], strict=False)
+    ]
+    if from_right:
+        sites.reverse()
+    seed = (
+        torch.eye(bonds[-1] if from_right else bonds[0], dtype=dtype)
+        .unsqueeze(0)
+        .requires_grad_()
+    )
+    actual = transfer_identity_run(seed, sites, from_right=from_right)
+    expected = seed
+    for site in sites:
+        expected = transfer_identity_environment(expected, site, from_right=from_right)
+    torch.testing.assert_close(actual, expected)
+    actual_grads = torch.autograd.grad(actual.real.sum(), [seed, *sites])
+    expected_grads = torch.autograd.grad(expected.real.sum(), [seed, *sites])
+    torch.testing.assert_close(actual_grads, expected_grads)
