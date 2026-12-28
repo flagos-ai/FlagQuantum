@@ -1,4 +1,6 @@
 {
+  "status": "implementation_authorized",
+  "approval_record": "docs/api-changes/FQ-MIXED-CIRCUITS-20261228.md",
   "root_additions": ["Register"],
   "scope": "Additive local Circuit construction and register addressing. CircuitIR v1 is unchanged.",
   "circuit_prefix": [

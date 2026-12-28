@@ -59,7 +59,7 @@ def test_register_identity_and_reuse() -> None:
         _ = a[1]
 
 
-def test_qubit_registers_retain_original_ir() -> None:
+def test_qubit_registers_use_v2_without_changing_plain_ir() -> None:
     left, right = fq.Register(1), fq.Register(1)
     expected = fq.Circuit(2).h(0).cx(0, 1)
     built = fq.Circuit(left, right).fourier(left[0]).sum_gate(left[0], right[0])
@@ -67,18 +67,19 @@ def test_qubit_registers_retain_original_ir() -> None:
         assert c.is_qubit and c.n_qubits == 2
         ir = c.to_ir()
         if c.registers:
-            from dataclasses import replace
-
-            metadata = dict(ir.metadata)
+            assert ir.version == "2.0"
             assert (
-                metadata.pop("registers") == [{"size": 1, "dim": 2, "name": None}] * 2
+                ir.to_dict()["registers"] == [{"size": 1, "dim": 2, "name": None}] * 2
             )
-            assert (
-                len(fq.Circuit.from_ir(fq.CircuitIR.from_json(ir.to_json())).registers)
-                == 2
-            )
-            ir = replace(ir, metadata=metadata)
-        assert ir.content_hash == expected.to_ir().content_hash
+            assert "registers" not in ir.metadata
+            clone = fq.Circuit.from_ir(fq.CircuitIR.from_json(ir.to_json()))
+            assert len(clone.registers) == 2
+            assert clone.to_ir().content_hash == ir.content_hash
+            torch.testing.assert_close(clone.state(), expected.state())
+        else:
+            assert ir.version == "1.0"
+            assert ir.content_hash == expected.to_ir().content_hash
+            assert ir.to_json() == expected.to_ir().to_json()
         torch.testing.assert_close(fq.run(c).statevector(), expected.state())
     assert built.copy().index(right[0]) == 1
 

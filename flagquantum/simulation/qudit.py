@@ -125,6 +125,7 @@ class QuditCircuit:
             raise ValueError("Expected complex64 or complex128")
         self._dtype = dtype
         self._steps: list[MixedGate] = []
+        self._registers: tuple[RegisterSpec, ...] = ()
         self.batch_size = batch_size
         self.device = torch.device(device)
         if self.device.type not in ("cpu", "cuda"):
@@ -153,6 +154,7 @@ class QuditCircuit:
             initial_state=self.initial_state,
         )
         other._steps = self._steps.copy()
+        other._registers = self._registers
         return other
 
     def to_ir(self, registers: tuple[RegisterSpec, ...] = ()) -> MixedCircuitIR:
@@ -163,7 +165,7 @@ class QuditCircuit:
             batch_size=self.batch_size,
             device=str(self.device),
             initial_state=self.initial_state,
-            registers=registers,
+            registers=registers or self._registers,
             dtype=str(self.dtype).removeprefix("torch."),
             instructions=tuple(self._steps),
         )
@@ -178,6 +180,7 @@ class QuditCircuit:
             device=ir.device,
             initial_state=ir.initial_state,
         )
+        circuit._registers = ir.registers
         for gate in ir.instructions:
             circuit._append(gate)
         return circuit

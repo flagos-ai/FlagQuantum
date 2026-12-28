@@ -1,5 +1,6 @@
 {
-  "status": "candidate",
+  "status": "implementation_authorized",
+  "approval_record": "docs/api-changes/FQ-MIXED-CIRCUITS-20261228.md",
   "root_additions": ["Sx", "Sy", "Sz"],
   "module": "flagquantum.core.operators.local",
   "signature": {"parameters":[{"name":"target","annotation":"int | RegisterIndex","kind":"POSITIONAL_OR_KEYWORD","default":{"kind":"missing"}}],"return":"LocalObservable"},

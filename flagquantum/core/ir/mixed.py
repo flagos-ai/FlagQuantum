@@ -306,13 +306,13 @@ class MixedCircuitIR(CircuitIR):
     def validate(self) -> MixedCircuitIR:
         space = ProductStateSpace(self.dimensions)
         if (
-            space.is_qubit_space
+            (space.is_qubit_space and not self.registers)
             or min(space.dimensions) < 2
             or type(self.n_wires) is not int
             or self.n_wires != len(self.dimensions)
         ):
             raise IRValidationError(
-                "CircuitIR 2.0 requires at least one higher-dimensional subsystem"
+                "CircuitIR 2.0 requires a register layout or a higher-dimensional subsystem"
             )
         if (
             self.version != "2.0"

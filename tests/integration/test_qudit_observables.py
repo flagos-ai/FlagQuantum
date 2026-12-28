@@ -141,7 +141,8 @@ def test_qubit_spin_and_symbolic_pauli() -> None:
     assert [v.item() for v in c.run(outputs=out).expectations] == pytest.approx(
         [-0.5, -1]
     )
-    assert c.to_ir().version == "1.0"
+    assert c.to_ir().version == "2.0"
+    assert fq.Circuit(2).x(1).to_ir().version == "1.0"
 
 
 def test_invalid_requests() -> None:

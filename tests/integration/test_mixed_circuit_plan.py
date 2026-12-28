@@ -48,6 +48,9 @@ def test_v1_compatibility() -> None:
     c = fq.Circuit(reg).h(reg[0]).cx(reg[0], reg[1])
     clone = fq.Circuit.from_ir(fq.CircuitIR.from_json(c.to_ir().to_json()))
     assert clone.registers[0].name == "data"
+    assert clone.to_ir().version == "2.0"
+    assert fq.plan(clone).schema_version == "2.0"
+    assert fq.plan(plain).schema_version == "1.0"
     torch.testing.assert_close(fq.run(fq.plan(clone)).statevector(), plain.state())
 
 
@@ -157,3 +160,16 @@ def test_plan_validation(field: str) -> None:
         fq.ExecutionPlan.from_dict(raw)
     with pytest.raises(PlanningError):
         fq.run(replace(plan, state_bytes=10))
+
+
+def test_grouped_qubits_reject_invalid_layout_and_downgrade() -> None:
+    circuit = fq.Circuit(fq.Register(2, name="data")).h(0).cx(0, 1)
+    payload = circuit.to_ir().to_dict()
+    assert payload["dimensions"] == [2, 2]
+    for changes in (
+        {"registers": []},
+        {"version": "1.0"},
+        {"registers": [{"name": "data", "size": 1, "dim": 2}]},
+    ):
+        with pytest.raises(fq.IRSerializationError):
+            fq.CircuitIR.from_dict({**payload, **changes})

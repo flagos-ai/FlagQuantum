@@ -1,5 +1,6 @@
 {
-  "status": "candidate",
+  "status": "implementation_authorized",
+  "approval_record": "docs/api-changes/FQ-MIXED-CIRCUITS-20261228.md",
   "ir": {
     "kind": "flagquantum.circuit_ir",
     "version": "2.0",
@@ -24,7 +25,7 @@
     }
   },
   "ordering": "First subsystem and first target most significant. Registers partition dimensions in declaration order.",
-  "compatibility": "CircuitIR 1.0 remains the default for qubits. Named or grouped qubit layouts use optional register metadata.",
+  "compatibility": "CircuitIR 1.0 remains the default for qubits. Register layouts use version 2.0, including grouped qubits. Plain qubits keep version 1.0 without added metadata.",
   "plan": {
     "version": "2.0",
     "method": [

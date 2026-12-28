@@ -248,6 +248,16 @@ def validate() -> tuple[str, ...]:
     spins = json.loads(
         (ROOT / "contracts/qudit-observables-v1-candidate.json").read_text()
     )
+    if spins["root_additions"] != ["Sx", "Sy", "Sz"]:
+        return ("Unexpected spin observable exports",)
+    for amendment in (registers, spins):
+        if (
+            amendment.get("status") != "implementation_authorized"
+            or amendment.get("approval_record")
+            != "docs/api-changes/FQ-MIXED-CIRCUITS-20261228.md"
+            or not (ROOT / amendment["approval_record"]).is_file()
+        ):
+            return ("Missing register or spin observable approval",)
     for name in spins["root_additions"]:
         historical_exports[name] = {
             "kind": "callable",

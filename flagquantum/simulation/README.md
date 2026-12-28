@@ -1128,7 +1128,9 @@ has flat index 12a + 4b + c. The state contains the product of all dimensions
 without padding. Building a large register does not allocate a statevector.
 Check the required space before execution, including workspace and gradients.
 
-All-two layouts use the existing qubit path. For any higher local dimension,
+Integer counts and all-two dimension lists use the existing qubit path.
+Explicit registers use the local layout-aware executor even for qubits,
+preserving the configured qubit precision. For any higher local dimension,
 `n_qubits` is undefined. Direct `fq.run` starts from the zero state by default,
 using complex128 or optionally complex64. Regular qubit gates
 require two-level operands. Generalized gates include shift, clock, positive
@@ -1144,7 +1146,7 @@ and distributed execution are unavailable for mixed circuits.
 ### Device and batch execution
 
 `c.state_space` exposes the same ProductStateSpace ordering for qubit and
-mixed layouts. All-two layouts retain the optimized qubit executor. A mixed
+mixed layouts. Ungrouped qubits retain the optimized qubit executor. A mixed
 layout uses a leading batch axis followed by the declared local dimensions.
 Direct execution stays on one device. Set device="cuda" or "cuda:0" on a
 CUDA-capable PyTorch installation. An unavailable device raises an error.
@@ -1297,8 +1299,8 @@ training, select the density_matrix method in RuntimePolicy.options.
 ### Save, inspect and replay a mixed circuit
 
 Run `python -m examples.simulation.mixed_plan` for a file round trip.
-Ordinary qubit circuits retain CircuitIR 1.0. Qubit registers add optional
-layout metadata. Higher levels select CircuitIR 2.0, with explicit ordered
+Ordinary qubit circuits retain CircuitIR 1.0. Register layouts, including
+grouped qubits, and higher levels select CircuitIR 2.0 with explicit ordered
 dimensions, register partitions, operand indices and numerical bindings.
 
 ```python

@@ -117,7 +117,7 @@ class _RegisterCircuit(_BuiltinGateMethods):
                 )
             space = ProductStateSpace(dimensions)
             n_qubits = len(space.dimensions)
-            if not space.is_qubit_space:
+            if self._registers or not space.is_qubit_space:
                 from ..simulation.qudit import QuditCircuit
 
                 if config is not None:
@@ -138,6 +138,10 @@ class _RegisterCircuit(_BuiltinGateMethods):
                             f"CPU or CUDA device {requested} unavailable"
                         ) from exc
                 device = str(requested)
+                if dtype is None and space.is_qubit_space:
+                    from ..core.runtime_config import get_runtime_config
+
+                    dtype = getattr(torch, get_runtime_config().complex_dtype)
                 dtype = torch.complex128 if dtype is None else dtype
                 self._qudit = QuditCircuit(
                     space.dimensions,
@@ -146,6 +150,7 @@ class _RegisterCircuit(_BuiltinGateMethods):
                     batch_size=_count_argument("bsz", bsz),
                     initial_state=inputs,
                 )
+                self._qudit._registers = self._layout_specs()
 
         for alias, value in (("n_wires", legacy_width), ("nqubits", nqubits)):
             if value is not None:
@@ -207,7 +212,7 @@ class _RegisterCircuit(_BuiltinGateMethods):
 
     @property
     def is_qubit(self) -> bool:
-        return self._qudit is None
+        return self._qudit is None or self.state_space.is_qubit_space
 
     def index(self, operand: int | RegisterIndex) -> int:
         """Resolve a register reference or validate a global subsystem index."""
@@ -222,11 +227,6 @@ class _RegisterCircuit(_BuiltinGateMethods):
 
     def _layout_specs(self) -> tuple[RegisterSpec, ...]:
         return tuple(RegisterSpec(r.size, r.dim, r.name) for r in self._registers)
-
-    def _register_metadata(self) -> dict[str, Any]:
-        if not self._registers:
-            return {}
-        return {"registers": [r.as_dict() for r in self._layout_specs()]}
 
     def _restore_layout(self, specs: tuple[RegisterSpec, ...]) -> None:
         if specs:

@@ -43,7 +43,7 @@ from flagquantum.core.operators.schema import (
 
 from .core._register import Register as Register
 from .core._register import RegisterIndex
-from .core.ir.mixed import MixedCircuitIR, RegisterSpec
+from .core.ir.mixed import MixedCircuitIR
 from .core.qubit_mapping import normalize_qubits, qubit_map_from, remap_qubits
 from .core.runtime_config import RuntimeConfig, get_runtime_config
 from .errors import CapabilityError, ValidationError
@@ -258,7 +258,7 @@ class Circuit(_RegisterCircuit):
     def n_qubits(self) -> int:
         """Number of qubits the recorded instructions may reference."""
 
-        if self._qudit is not None:
+        if not self.is_qubit:
             raise CapabilityError(
                 "n_qubits requires a qubit circuit. Use n_subsystems for qudits"
             )
@@ -798,7 +798,6 @@ class Circuit(_RegisterCircuit):
                     else (self.bsz,)
                 ),
                 metadata={
-                    **self._register_metadata(),
                     "batch_size": self.bsz,
                     "logical_state_shape": (
                         None
@@ -846,9 +845,6 @@ class Circuit(_RegisterCircuit):
         if "dtype" not in kwargs and "config" not in kwargs:
             kwargs["dtype"] = getattr(torch, ir.dtype)
         circuit = cls(ir.n_wires, **kwargs)
-        circuit._restore_layout(
-            tuple(RegisterSpec(**r) for r in ir.metadata.get("registers", ()))
-        )
         circuit._instructions.extend(ir.instructions)
         return circuit
 
