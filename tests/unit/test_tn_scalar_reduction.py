@@ -28,7 +28,9 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
 @pytest.mark.parametrize("owner_only", [True, False])
 @pytest.mark.parametrize("count,world", [(5, 3), (2, 4)])
+@pytest.mark.parametrize("packed", [True, False])
 def test_scalar_collective(
+    packed: bool,
     dtype: torch.dtype,
     owner_only: bool,
     count: int,
@@ -43,7 +45,12 @@ def test_scalar_collective(
     monkeypatch.setattr(torch.distributed, "all_reduce", reduce)
     for rank in range(world):
         result = ds._reduce_scalars(
-            value, grads, owners, rank, None, owner_only=owner_only
+            value,
+            torch.stack(grads) if packed else grads,
+            owners,
+            rank,
+            None,
+            owner_only=owner_only,
         )
         assert result is not None
         output, gradients = result
@@ -78,6 +85,10 @@ def test_non_scalar_or_mixed_payload_retains_original_path(
                 value, grads, (0,) * len(grads), 0, None, owner_only=True
             )
             is None
+        )
+    for vector in (scalar.expand(2), scalar.double().view(1), scalar.view(1, 1)):
+        assert (
+            ds._reduce_scalars(scalar, vector, (0,), 0, None, owner_only=True) is None
         )
     reduce.assert_not_called()
 
@@ -158,13 +169,14 @@ def test_matched_pullback_checks_complete_trajectory() -> None:
 def test_scalar_sgd_strips_padding_and_rejects_nonfinite(
     count: int, world: int, packed: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from flagquantum.runtime.distributed import placement
     from flagquantum.runtime.executors.tensor_network import (
         distributed_optimizer as opt,
     )
 
-    monkeypatch.setattr(opt.dist, "is_initialized", lambda: True)
-    monkeypatch.setattr(opt.dist, "get_world_size", lambda **kw: world)
-    monkeypatch.setattr(opt._placement, "resolve_local_world_size", lambda n: n)
+    monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(torch.distributed, "get_world_size", lambda **kw: world)
+    monkeypatch.setattr(placement, "resolve_local_world_size", lambda n: n)
     owners = plan_tn_parameter_owners(count, world)
     width = (count + world - 1) // world
     initial = torch.arange(count, dtype=torch.float64)
@@ -176,13 +188,15 @@ def test_scalar_sgd_strips_padding_and_rejects_nonfinite(
         rows[i, : len(part)] = part
 
     def check_rank(rank: int) -> None:
-        monkeypatch.setattr(opt.dist, "get_rank", lambda **kw: rank)
+        monkeypatch.setattr(torch.distributed, "get_rank", lambda **kw: rank)
 
         def gather(out: torch.Tensor, chunk: torch.Tensor, **kw: object) -> None:
             out.copy_(rows.flatten())
             out.view_as(rows)[rank].copy_(chunk)
 
-        monkeypatch.setattr(opt.dist, "all_gather_single", gather, raising=False)
+        monkeypatch.setattr(
+            torch.distributed, "all_gather_single", gather, raising=False
+        )
         params = tuple(x.clone().requires_grad_() for x in initial)
         local = grad.clone()
         local[torch.tensor(owners) != rank] = 0

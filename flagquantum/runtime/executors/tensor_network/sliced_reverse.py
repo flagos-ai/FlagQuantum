@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from contextvars import ContextVar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from itertools import product
 from math import prod
 
@@ -75,6 +75,9 @@ class SlicedTNExplicitReverseResult:
     cuda_graph_replays: int = 0
     real_batches: int = 0
     packed_gate_pullbacks: int = 0
+    _scalar_gradients: torch.Tensor | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def summary(self) -> dict[str, object]:
         return {
@@ -704,11 +707,14 @@ def execute_sliced_tn_explicit_reverse(
             ket_count=_ket_count if source_nodes is plan.nodes else 0,
         )
         if packed_replay is not None:
-            value, gradients, nonfinite, bad_gradients, real, width = packed_replay
+            value, gradients, nonfinite, bad_gradients, real, width, vector = (
+                packed_replay
+            )
             count = len(assignment_records)
             return SlicedTNExplicitReverseResult(
                 value=value.reshape(schedule.dag.values[-1].shape),
                 parameter_gradients=gradients,
+                _scalar_gradients=vector,
                 slice_count=count,
                 forward_operation_count=count * len(dag.operations),
                 reverse_operation_count=count * len(reverse.records),

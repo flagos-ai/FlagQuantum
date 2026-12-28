@@ -150,7 +150,7 @@ def _fill_unused(
 
 def _reduce_scalars(
     value: torch.Tensor,
-    gradients: tuple[torch.Tensor, ...],
+    gradients: tuple[torch.Tensor, ...] | torch.Tensor,
     owners: tuple[int, ...],
     rank: int,
     process_group: Any,
@@ -158,25 +158,32 @@ def _reduce_scalars(
     owner_only: bool,
 ) -> tuple[torch.Tensor, torch.Tensor] | None:
     """Reduce the scalar expectation and real angles with one collective."""
-    if (
-        not gradients
-        or value.numel() != 1
-        or value.real.dtype not in (torch.float32, torch.float64)
-    ):
-        return None
     dtype = value.real.dtype
-    if not all(
-        g.ndim == 0
-        and g.dtype == dtype
-        and g.device == value.device
-        and g.layout == torch.strided
-        for g in gradients
-    ):
+    if value.numel() != 1 or dtype not in (torch.float32, torch.float64):
         return None
     # Both complex lanes are reduced, including for non-Hermitian outputs.
     lanes = torch.view_as_real(value.resolve_conj()) if value.is_complex() else value
-    parts = lanes.reshape(-1).unbind()
-    packed = torch.stack((*parts, *gradients))
+    parts = lanes.reshape(-1)
+    if isinstance(gradients, torch.Tensor):
+        if (
+            gradients.shape != (len(owners),)
+            or not owners
+            or gradients.dtype != dtype
+            or gradients.device != value.device
+            or gradients.layout != torch.strided
+        ):
+            return None
+        packed = torch.cat((parts, gradients))
+    else:
+        if not gradients or not all(
+            g.ndim == 0
+            and g.dtype == dtype
+            and g.device == value.device
+            and g.layout == torch.strided
+            for g in gradients
+        ):
+            return None
+        packed = torch.stack((*parts.unbind(), *gradients))
     dist.all_reduce(packed, op=dist.ReduceOp.SUM, group=process_group)
     result = packed[: len(parts)].view_as(lanes)
     reduced = packed[len(parts) :]
@@ -262,19 +269,22 @@ def execute_distributed_sliced_tn_explicit_reverse(
         _ket_count=_ket_count,
         _task_assignments=tuple(task.assignments for task in local_tasks),
     )
-    gradients = _fill_unused(parameters, local.parameter_gradients)
+    vector = local._scalar_gradients
+    gradients = (
+        _fill_unused(parameters, local.parameter_gradients) if vector is None else ()
+    )
     if local.value.is_cuda:
         get_platform_runtime("cuda").synchronize(local.value.device)
     collective_start = perf_counter()
     local_seconds = collective_start - local_start
     gradient_owners = (
-        plan_tn_parameter_owners(len(gradients), world_size) if gradients else ()
+        plan_tn_parameter_owners(len(parameters), world_size) if parameters else ()
     )
     # Packing creates independent storage. Only the in-place fallback
     # needs a private copy of the rank-local objective.
     scalars = _reduce_scalars(
         local.value,
-        gradients,
+        gradients if vector is None else vector,
         gradient_owners,
         rank,
         process_group,
@@ -286,6 +296,8 @@ def execute_distributed_sliced_tn_explicit_reverse(
         gradients = scalar_gradients.unbind()
         gradient_collective_count = 0
     else:
+        if vector is not None:
+            gradients = _fill_unused(parameters, local.parameter_gradients)
         value = local.value.clone()
         dist.all_reduce(value, op=dist.ReduceOp.SUM, group=process_group)
         if gradient_reduction == "all_reduce":

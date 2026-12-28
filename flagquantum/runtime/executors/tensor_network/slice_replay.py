@@ -635,12 +635,44 @@ def _pullback_diagnostics(
     return bool(seeds_finite), _count_nonfinite_tensors(active)
 
 
+def _pack_scalar_gradients(
+    value: torch.Tensor,
+    parameters: Sequence[torch.Tensor],
+    gradients: Sequence[torch.Tensor | None],
+) -> torch.Tensor | None:
+    """Stage a reduction vector while the queued gate pullback is running."""
+    if not 0 < len(gradients) <= 16384 or value.numel() != 1:
+        return None
+    dtype, device = value.real.dtype, value.device
+    if dtype not in (torch.float32, torch.float64):
+        return None
+    active = []
+    zero = None
+    for p, g in zip(parameters, gradients, strict=True):
+        item = p if g is None else g
+        if (
+            item.ndim != 0
+            or item.dtype != dtype
+            or item.device != device
+            or item.layout != torch.strided
+        ):
+            return None
+        if g is None:
+            if zero is None:
+                zero = item.new_zeros(())
+            g = zero
+        active.append(g)
+    return torch.stack(active)
+
+
 def _packed_pullback(
     snapshot: _Snapshot,
     results: Sequence[torch.Tensor],
     packed: torch.Tensor,
     parameters: Sequence[torch.Tensor],
-) -> tuple[torch.Tensor, tuple[torch.Tensor | None, ...], int, int]:
+) -> tuple[
+    torch.Tensor, tuple[torch.Tensor | None, ...], int, int, torch.Tensor | None
+]:
     """Consume one flat cotangent per replay without splitting every leaf."""
     width = snapshot.output_shape.numel()
     total = results[0][:width].view(snapshot.output_shape).to(packed.dtype)
@@ -668,7 +700,14 @@ def _packed_pullback(
         allow_unused=True,
         retain_graph=True,
     )
-    seeds_finite, bad_gradients = _pullback_diagnostics(finite, gradients)
+    vector = _pack_scalar_gradients(total, parameters, gradients)
+    if vector is None:
+        seeds_finite, bad_gradients = _pullback_diagnostics(finite, gradients)
+    else:
+        # Read both diagnostics together. Unused parameters have finite
+        # zero slots in the vector and retain None in the public tuple.
+        flags = torch.cat((finite.view(1), torch.isfinite(vector))).tolist()
+        seeds_finite, bad_gradients = bool(flags[0]), flags[1:].count(False)
     nonfinite = 0
     if not seeds_finite:
         nonfinite = sum(
@@ -676,7 +715,7 @@ def _packed_pullback(
             for row in seeds.unbind()
             for g in snapshot.inputs(row).values()
         )
-    return total, gradients, nonfinite, bad_gradients
+    return total, gradients, nonfinite, bad_gradients, vector
 
 
 def _replay_local_slices(
@@ -688,7 +727,18 @@ def _replay_local_slices(
     parameters: Sequence[torch.Tensor],
     *,
     ket_count: int = 0,
-) -> tuple[torch.Tensor, tuple[torch.Tensor | None, ...], int, int, bool, int] | None:
+) -> (
+    tuple[
+        torch.Tensor,
+        tuple[torch.Tensor | None, ...],
+        int,
+        int,
+        bool,
+        int,
+        torch.Tensor | None,
+    ]
+    | None
+):
     """Replay a bounded set of slices and seed a single gate pullback."""
     # The schedule matched the sliced labels, shapes and dtypes. Check
     # the device and storage layout of the fresh operands on every call.
@@ -726,7 +776,7 @@ def _replay_local_slices(
     if replay is None:
         return None
     snapshot, results, real, width = replay
-    value, gradients, nonfinite, bad_gradients = _packed_pullback(
+    value, gradients, nonfinite, bad_gradients, vector = _packed_pullback(
         snapshot, results, packed, parameters
     )
-    return value, gradients, nonfinite, bad_gradients, real, width
+    return value, gradients, nonfinite, bad_gradients, real, width, vector

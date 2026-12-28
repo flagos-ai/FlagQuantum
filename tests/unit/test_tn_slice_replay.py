@@ -272,12 +272,14 @@ def test_shared_slice_blocks_match_independent_pullbacks(
     if count == 4:
         grouped = list(snapshot.execute_rows(dag, reverse, payload).unbind())
         torch.testing.assert_close(grouped, results)
-    value, gradients, nonfinite, bad_gradients = _packed_pullback(
+    value, gradients, nonfinite, bad_gradients, vector = _packed_pullback(
         snapshot, grouped, packed, params
     )
     torch.testing.assert_close(value, expected.value)
     torch.testing.assert_close(gradients, expected.parameter_gradients)
     assert gradients[-1] is None and nonfinite == bad_gradients == 0
+    assert vector is not None and vector[-1] == 0
+    torch.testing.assert_close(vector[:-1].unbind(), gradients[:-1])
     for row in results:
         row[-1] = float("nan")
         row[snapshot.output_shape.numel()] = float("inf")
@@ -792,3 +794,23 @@ def test_rank_25_replay_never_adds_a_slice_axis(
     assert entry is not None and entry.buffer.shape == (1, 8)
     dag.values[0].shape = (1,) * 26
     assert replay._replay_payload(packed, dag) is packed
+
+
+def test_pack_scalar_gradients_preserves_unused_and_nonfinite_slots() -> None:
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _pack_scalar_gradients,
+    )
+
+    value = torch.ones(1, dtype=torch.complex128)
+    p = torch.ones((), dtype=torch.float64, requires_grad=True)
+    grad = p.detach()
+    pattern = (None, grad, grad.neg(), None, grad * torch.inf, grad * torch.nan)
+    vector = _pack_scalar_gradients(value, (p,) * 2904, pattern * 484)
+    assert vector is not None and not vector.requires_grad
+    expected = torch.tensor([0, 1, -1, 0, torch.inf, torch.nan], dtype=p.dtype)
+    torch.testing.assert_close(vector, expected.repeat(484), equal_nan=True)
+    vector.zero_()
+    assert grad.item() == 1
+    assert _pack_scalar_gradients(value, (p.float(),), (None,)) is None
+    assert _pack_scalar_gradients(value, (p,), (grad.view(1),)) is None
+    assert _pack_scalar_gradients(value, (p,) * 16385, (grad,) * 16385) is None
