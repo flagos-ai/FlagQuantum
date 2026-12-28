@@ -251,7 +251,7 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
         configured_dynamic_int8,
         configured_dynamic_int8_block_size,
     )
-    from ..communication.topology import joint_mode
+    from ..communication.topology import joint_mode, joint_pipeline
 
     device = sweep.shard_state.amplitudes.device
     identity = replay_identity(device)
@@ -283,7 +283,10 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
         sweep.layout_slots is not None,
         get_bool("FQ_STATEVECTOR_SHARD_PIPELINE", False),
         joint_mode(),
-        get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True),
+        joint_pipeline(
+            two_by_two=sweep.world_size == 4 and sweep.local_world_size == 2,
+            dtype=state_dtype,
+        ),
         get_bool("FQ_STATEVECTOR_SECTOR_COPY", True),
         group,
         get_bool("FQ_STATEVECTOR_TRITON_TRANSPOSE_1Q", True),
