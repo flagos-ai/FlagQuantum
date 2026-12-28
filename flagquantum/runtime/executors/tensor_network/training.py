@@ -384,8 +384,9 @@ def train_distributed_tensor_network(
     gradient. The caller owns process-group initialization and cleanup.
 
     When ``sliced_labels`` is omitted, ``slice_count`` sets the minimum number
-    of internal labels. Training adds labels only if needed to assign at
-    least one slice per rank. Explicit labels are always used as supplied.
+    of internal labels. Training adds labels to assign at least one
+    slice per rank. A large sweep may add one more binary cut to fit the
+    replay tape budget. Explicit labels are always used as supplied.
 
     ``checkpoint_budget_bytes`` bounds how much of the reverse tape a step keeps.
     Above the budget the step rematerializes forward values instead of retaining

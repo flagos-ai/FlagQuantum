@@ -108,3 +108,31 @@ def test_wide_sweep_keeps_single_assignment_within_replay_budget() -> None:
     assert automatic_training_cuts(irregular, labels) == irregular.slicing_plan(
         sliced_labels=labels
     )
+
+
+@pytest.mark.parametrize(
+    "n, layers, tasks", [(64, 6, 4), (80, 6, 8), (100, 5, 4), (100, 6, 8)]
+)
+def test_default_sweep_adds_a_cut_only_to_fit_the_replay_tape(
+    n: int, layers: int, tasks: int
+) -> None:
+    circuit, _ = _ring(n, layers, False)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    labels = _default_sliced_labels(plan, slice_count=2, world_size=4)
+    assert len(labels) == 2
+    selected = automatic_training_cuts(plan, labels)
+    assert selected.n_slices == tasks
+    assert selected.slice_shape == (2,) * len(selected.sliced_labels)
+    assert 2 ** len(selected.sliced_labels) == tasks
+    assert selected.total_estimated_cost == tasks * selected.per_slice_cost
+    assert selected.recomputation_factor == pytest.approx(
+        selected.total_estimated_cost / selected.baseline_estimated_cost
+    )
+    outputs = sum(step.intermediate_size for step in selected.contraction_path)
+    leaves = sum(node.tensor.numel() for node in plan.nodes)
+    assert (outputs + leaves) * selected.element_size_bytes <= 12 * 1024**3
+    if tasks == 8:
+        more = _default_sliced_labels(plan, slice_count=2, world_size=8)
+        forced = automatic_training_cuts(plan, more)
+        assert selected.sliced_labels == forced.sliced_labels
+        assert selected.contraction_path == forced.contraction_path

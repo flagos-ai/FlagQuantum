@@ -28,6 +28,7 @@ from flagquantum.simulation.tensor_network.path_search import (
     _SearchNode,
 )
 
+from .slice_replay import _SINGLE_REAL_TAPE_LIMIT
 from .training_subtrees import refine_subtrees
 from .training_sweep import diagonal_sweep
 
@@ -525,10 +526,47 @@ def select_training_cuts(
     previous = _contract_nodes_quality_multistart(sample, plan.output_labels)
     if writes > _path_score(previous)[2]:
         return slicing
-    total = cost * slicing.n_slices
+    # An extra binary cut can keep a wide sweep inside one replay tape.
+    # Decide from topology alone so all ranks agree, including when their
+    # free memory differs. Count unsliced leaves as a conservative bound.
+    if (
+        sweep
+        and path is candidate
+        and count <= 2
+        and slicing.element_size_bytes == 16
+        and writes * slicing.element_size_bytes > _SINGLE_REAL_TAPE_LIMIT
+    ):
+        extra, smaller = _project_cuts(
+            sweep,
+            specs,
+            plan.output_labels,
+            eligible,
+            count + 1,
+            True,
+            write_weight=weight,
+        )
+        new_peak, new_cost, new_writes = _path_score(smaller)
+        inputs = sum(node.tensor.numel() for node in plan.nodes)
+        # Bound total writes and allow at most 5% more arithmetic across
+        # both children. A lower peak alone cannot justify extra work.
+        if (
+            smaller
+            and new_peak < peak
+            and new_writes * 2 <= writes
+            and new_cost * 2 < slicing.per_slice_cost
+            and new_cost * 2 * 100 <= cost * 105
+            and (new_writes + inputs) * slicing.element_size_bytes
+            <= _SINGLE_REAL_TAPE_LIMIT
+        ):
+            labels, path = extra, smaller
+            peak, cost = new_peak, new_cost
+    n_slices = 1 << len(labels)
+    total = cost * n_slices
     return replace(
         slicing,
         sliced_labels=labels,
+        slice_shape=(2,) * len(labels),
+        n_slices=n_slices,
         contraction_path=path,
         peak_size=peak,
         peak_bytes=peak * slicing.element_size_bytes,
