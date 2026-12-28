@@ -490,6 +490,38 @@ def test_wide_factor_order_skips_split_or_absent_low_bits(bits):
     assert _order_wide_factors(bits, matrices) == (bits, matrices)
 
 
+@pytest.mark.parametrize(
+    "local,bits,rotate",
+    [
+        (22, (1, 0, 3, 2, 5, 4), False),
+        (23, (1, 0, 3, 2, 5, 4), True),
+        (27, (0, 26, 2, 1, 4, 3), True),
+        (25, (0, 24, 2, 3, 1, 5), False),
+        (25, (3, 4, 2, 1, 6, 5), False),
+    ],
+)
+def test_six_bit_tile_keeps_each_matrix_with_its_ordered_pair(
+    monkeypatch, local, bits, rotate
+):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
+        launch_tile,
+    )
+
+    state = torch.empty((1, 1 << local), dtype=torch.complex64, device="meta")
+    matrices = tuple(
+        torch.empty((4, 4), dtype=state.dtype, device=state.device) for _ in range(3)
+    )
+    calls = []
+    monkeypatch.setattr(shard_aot, "launch", lambda *args: calls.append(args) is None)
+    launch_tile(state, bits, matrices)
+    (call,) = calls
+    pairs = list(zip(zip(bits[::2], bits[1::2], strict=True), matrices, strict=True))
+    if rotate:
+        pairs = pairs[-1:] + pairs[:-1]
+    assert call[2] == pack_quad_bits(tuple(i for pair, _ in pairs for i in pair))
+    assert all(actual is m for actual, (_, m) in zip(call[1][1:], pairs, strict=True))
+
+
 @pytest.mark.parametrize("width,omitted", [(22, 0), (23, 32)])
 def test_small_or_partial_bridge_retains_argument_order(monkeypatch, width, omitted):
     from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
