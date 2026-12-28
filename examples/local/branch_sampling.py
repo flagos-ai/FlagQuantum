@@ -5,7 +5,7 @@ from time import perf_counter
 import torch
 
 from flagquantum.dynamic import DynamicCircuit
-from flagquantum.runtime.dynamic.execution import run_dynamic
+from flagquantum.experimental.dynamic import run_dynamic
 from flagquantum.simulation.statevector.branch_sampling import sample_branches
 
 
