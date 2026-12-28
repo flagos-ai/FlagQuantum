@@ -279,7 +279,6 @@ def run(
         if any(
             value is not None
             for value in (
-                noise_model,
                 compiler,
                 target,
                 target_qubits,
@@ -288,10 +287,18 @@ def run(
             )
         ):
             raise CapabilityError(
-                "Qudit execution supports local pure states and tensor gate parameters only"
+                "Qudit execution supports local state simulation and tensor gate parameters only"
+            )
+        mixed = program_or_plan._qudit
+        if noise_model is not None:
+            from .runtime._qudit_noise import attach_noise
+            from .simulation.qudit import QuditCircuit
+
+            mixed = QuditCircuit.from_ir(
+                attach_noise(program_or_plan.to_ir(), noise_model)
             )
         return run_qudit(
-            program_or_plan._qudit,
+            mixed,
             options=options,
             outputs=outputs,
             shots=shots,
@@ -419,6 +426,10 @@ def run(
                 else "native Ising execution has no remote or direct-shot route"
             )
         if isinstance(program_or_plan, ExecutionPlan):
+            if initial_state is not None and program_or_plan.schema_version == "2.0":
+                raise CapabilityError(
+                    "Mixed plans freeze the initial state. Run the circuit with initial_state instead."
+                )
             if outputs is not None:
                 raise TypeError("outputs must be None when executing an ExecutionPlan")
             if inputs is not None:
@@ -992,11 +1003,12 @@ def plan(
     if isinstance(program, Circuit) and program._qudit is not None:
         program = program.to_ir()
     if isinstance(program, MixedCircuitIR):
-        from .errors import CapabilityError
         from .runtime._qudit_plan import plan_qudit
 
         if noise_model is not None:
-            raise CapabilityError("Mixed plans support pure states only")
+            from .runtime._qudit_noise import attach_noise
+
+            program = attach_noise(program, noise_model)
         return plan_qudit(program, options, outputs)
     if isinstance(program, IsingBraidProgram):
         if noise_model is not None:

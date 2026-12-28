@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import torch
 
 from flagquantum.core.ir.circuit import Instruction
-from flagquantum.core.ir.mixed import MixedCircuitIR, MixedGate, RegisterSpec
+from flagquantum.core.ir.mixed import CHANNELS, MixedCircuitIR, MixedGate, RegisterSpec
 from flagquantum.core.ir.state_space import ProductStateSpace
 from flagquantum.errors import CapabilityError
 
@@ -76,16 +76,27 @@ class QuditResult:
         """Draw flat indices or mixed-radix digits using a caller-owned RNG."""
         if type(shots) is not int or shots < 1:
             raise ValueError("shots must be a positive integer")
-        indices = torch.multinomial(
-            self.probabilities(), shots, True, generator=generator
+        return draw_levels(
+            self.probabilities(), self.dimensions, shots, generator, flat
         )
-        if flat:
-            return indices
-        digits = []
-        for dim in reversed(self.dimensions):
-            digits.append(indices % dim)
-            indices = indices // dim
-        return torch.stack(digits[::-1], dim=-1)
+
+
+@torch.no_grad()
+def draw_levels(
+    weights: torch.Tensor,
+    dims: tuple[int, ...],
+    shots: int,
+    generator: torch.Generator | None,
+    flat: bool = False,
+) -> torch.Tensor:
+    indices = torch.multinomial(weights, shots, True, generator=generator)
+    if flat:
+        return indices
+    digits = []
+    for dim in reversed(dims):
+        digits.append(indices % dim)
+        indices = indices // dim
+    return torch.stack(digits[::-1], dim=-1)
 
 
 class QuditCircuit:
@@ -301,8 +312,18 @@ class QuditCircuit:
         value = gate_matrix(gate.as_qubit(), bsz=batch, device=device, dtype=self.dtype)
         return value.reshape(-1, width, width) @ rows
 
+    @property
+    def requires_density(self) -> bool:
+        return any(g.name in CHANNELS for g in self._steps) or (
+            self.initial_state is not None and self.to_ir().density_input
+        )
+
     def execute(self) -> QuditResult:
         """Evolve a batch with a leading sample axis throughout."""
+        if self.requires_density:
+            raise CapabilityError(
+                "No statevector for noisy or mixed input states. Request density_matrix instead"
+            )
         if self.batch_size * self._space.dimension * self.dtype.itemsize >= 2**63:
             raise CapabilityError(
                 "Qudit state exceeds the addressable tensor storage size"

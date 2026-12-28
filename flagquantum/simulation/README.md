@@ -1129,8 +1129,8 @@ without padding. Building a large register does not allocate a statevector.
 Check the required space before execution, including workspace and gradients.
 
 All-two layouts use the existing qubit path. For any higher local dimension,
-`n_qubits` is undefined. Direct `fq.run` uses PyTorch statevectors starting
-at zero by default, complex128 by default or complex64 on request. Regular qubit gates
+`n_qubits` is undefined. Direct `fq.run` starts from the zero state by default,
+using complex128 or optionally complex64. Regular qubit gates
 require two-level operands. Generalized gates include shift, clock, positive
 Fourier, equal-dimension SUM and two-level RXY rotations with angles in radians.
 Use `circuit.unitary(atom[0], spin[0], matrix=matrix)` for a dense 6 by 6
@@ -1138,7 +1138,7 @@ unitary in that operand order. Mixed circuits check unitarity on each run.
 Rebuild computed non-leaf gate tensors each training step for a fresh graph.
 
 Exact outputs retain gradients. Samples contain integer levels in a
-(batch, shots, subsystems) tensor. Dynamic control, noise
+(batch, shots, subsystems) tensor. Dynamic control
 and distributed execution are unavailable for mixed circuits.
 
 ### Device and batch execution
@@ -1241,6 +1241,59 @@ plane with first column (cos theta, sin theta). `cphase(a,b,theta)` multiplies
 SWAP requires equal dimensions. `controlled_unitary(a,b,matrix=U,control_level=k)`
 applies U to b only for level k of a, defaulting to 1.
 
+### Mixed-dimensional density matrices and gate noise
+
+A channel, a density input or `ExecutionOptions(method="density_matrix")`
+selects exact density evolution. Explicit statevector execution rejects
+channels and density inputs. Pure circuits still use the smaller statevector
+when only a reduced density measurement is requested.
+
+```python
+import flagquantum as fq
+import torch
+
+atoms = fq.Register(2, dim=3)
+a, b = atoms
+gamma = torch.tensor(0.3, dtype=torch.float64, requires_grad=True)
+c = fq.Circuit(atoms).fourier(a).sum_gate(a, b)
+c.amplitude_damping(a, gamma, levels=(2, 0))
+result = c.run(outputs=[fq.expectation(fq.Sz(a)), fq.density_matrix(a)])
+result.require_value().sum().backward()
+print(result.density_matrix, gamma.grad)  # populations 13/30, 10/30, 7/30 and gradient 2/3
+```
+
+Damping transfers population from the first named level to the second.
+The default transition is (1, 0). Coherences involving the source scale
+by sqrt(1-gamma). Keep differentiable damping strengths below one because
+this square root has a singular derivative at one. `dephasing(a, p)`
+multiplies off-diagonal blocks by 1-p. `depolarizing(a, p)` distributes total
+probability p uniformly over the d²-1 nonidentity Weyl errors, so p=8/9
+fully depolarizes a qutrit. Bit and phase flips require two-level sites.
+Built-in probabilities can be scalars or vectors of length B.
+
+Use `c.kraus(a, b, operators=(k0, k1))` for a shared multi-site channel.
+Operators use the target order, must have the matching square dimension
+and must satisfy the trace-preserving completeness relation. Direct execution
+retains their gradients. For gate-attached noise, import NoiseModel from
+`flagquantum.core.noise` and KrausChannel from `flagquantum.core.operators.channels`.
+Set `dimensions=(3,)` on a qutrit channel. Without dimensions, the existing
+power-of-two qubit convention applies. Use global indices in NoiseModel.add.
+Each matched rule inserts its channel after the original gate. A single-site
+rule without indices acts on each operand of the matching dimension.
+Unmatched rules, readout errors and calibration profiles are refused.
+Plans capture the inserted operators. Run `python -m examples.simulation.qudit_noise`
+for equivalent built-in, explicit Kraus and NoiseModel constructions.
+
+A density input has shape (B,D,D), or (D,D) for a shared matrix when B differs
+from D. When B equals D, (B,D) still denotes a batch of amplitudes. Supply a
+rank-three tensor to disambiguate. Matrices must be Hermitian, positive
+semidefinite and trace one. With no outputs or shots, density execution
+returns the full state in result.density_matrix. With explicit outputs,
+request the desired matrices. No pure statevector is exposed. Local gates act
+on ket and bra axes. The state costs B × D² complex elements before scratch
+and gradients. Check the plan estimate before scaling up. For fq.Module
+training, select the density_matrix method in RuntimePolicy.options.
+
 ### Save, inspect and replay a mixed circuit
 
 Run `python -m examples.simulation.mixed_plan` for a file round trip.
@@ -1268,7 +1321,7 @@ values, so replay does not follow optimizer updates or restore a gradient
 graph. Set both shots and seed for a sampled plan. Output selections and
 options are fixed at planning time.
 
-The exact size of the batch is `bsz * product(dimensions) * element_size`, with
+The exact size of a pure-state batch is `bsz * product(dimensions) * element_size`, with
 8 bytes for complex64 and 16 for complex128. Read `ir.state_bytes` without
 allocating the state, including for layouts too large to run.
 Both planning and direct execution compare `memory_limit_bytes` against

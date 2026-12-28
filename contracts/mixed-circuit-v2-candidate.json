@@ -20,14 +20,17 @@
     "optional_fields": {
       "batch_size": "positive integer, omitted for one",
       "device": "cuda or cuda:N, omitted for CPU",
-      "initial_state": "normalized flat vector or batch, omitted for zero"
+      "initial_state": "Normalized amplitudes (D,) or (B,D), or density matrices (B,D,D). A shared (D,D) matrix is allowed when B differs from D."
     }
   },
   "ordering": "First subsystem and first target most significant. Registers partition dimensions in declaration order.",
   "compatibility": "CircuitIR 1.0 remains the default for qubits. Named or grouped qubit layouts use optional register metadata.",
   "plan": {
     "version": "2.0",
-    "method": "statevector",
+    "method": [
+      "statevector",
+      "density_matrix"
+    ],
     "device": [
       "cpu",
       "cuda",
@@ -37,5 +40,13 @@
     "backend": "pytorch"
   },
   "binding": "Plans capture numerical values. Direct execution retains live tensor bindings. Sampling plans require an explicit seed.",
-  "memory": "state_bytes = batch_size * product(dimensions) * complex element bytes. Admission also accounts for working buffers, gate scratch and requested outputs. Estimates exclude allocator and autograd overhead."
+  "memory": "state_bytes = batch_size * product(dimensions) * complex element bytes. Admission also accounts for working buffers, gate scratch and requested outputs. Estimates exclude allocator and autograd overhead. Density evolution uses batch_size * product(dimensions)^2 complex elements plus working storage.",
+  "channels": {
+    "kraus": "Ordered targets, operators in params, sum K†K = I",
+    "amplitude_damping": "gamma, optional levels (source,destination), default (1,0)",
+    "dephasing": "probability of complete local dephasing",
+    "depolarizing": "total probability of a nonidentity Weyl error",
+    "bit_flip": "qubit only",
+    "phase_flip": "qubit only"
+  }
 }

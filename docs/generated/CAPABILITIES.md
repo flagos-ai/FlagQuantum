@@ -130,8 +130,8 @@ This catalog is generated from the machine-validated
 | Write a channel directly in a circuit | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
 | Evaluate low-entanglement noisy circuits with MPS trajectories | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
 | Resume reproducible trajectory ensembles | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
-| Train a qutrit circuit | Experimental mixed-dimensional qudit statevectors | Development evidence | [Run example](../../examples/simulation/mixed_plan.py) |
-| Sample mixed-dimensional states | Experimental mixed-dimensional qudit statevectors | Development evidence | [Run example](../../examples/simulation/mixed_plan.py) |
+| Train a qutrit circuit | Experimental mixed-dimensional qudit simulation | Development evidence | [Run example](../../examples/simulation/mixed_plan.py) |
+| Sample mixed-dimensional states | Experimental mixed-dimensional qudit simulation | Development evidence | [Run example](../../examples/simulation/mixed_plan.py) |
 | Simulate driven amplitude damping | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
 | Inspect time-resolved populations and observables | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
 | Audit trace drift and numerical provenance | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
@@ -853,19 +853,19 @@ Write a channel into a circuit or lower a validated Kraus noise model into FlagQ
 - **Documentation:** [guide](../../docs/guides/NOISY_SIMULATION.md)
 - **Known boundary:** Validated Markovian Kraus channels, timestamped DeviceNoiseProfile input, ASAP gate/idle thermal lowering, classical readout confusion, exact density execution, and reproducible MPS trajectories with single-rank adaptive stopping are available. Four channel opcodes (bit_flip, phase_flip, depolarizing, amplitude_damping) declare the scalar their factory takes, so they can be written directly into a circuit as well as attached to a gate through a NoiseModel rule; the two routes lower to the same instruction, and a program is planned as noisy because it carries a channel, not because a model was passed. That same reading of the program decides the trajectory representation under mode='auto' and restores it from a saved plan, so an inline channel and an equivalent NoiseModel rule select the same route. A representation that holds amplitudes -- mps, tensor_network, and statevector -- refuses a channel instead of returning the noiseless number, and mode='stabilizer' names its own obstacle. A channel instruction's matrix field is the Kraus tuple, so consumers read it as a sequence rather than as one tensor. Only those four opcodes are reachable by name: the remaining flagquantum.noise callables, including thermal relaxation, readout error, and coherent overrotation, are NoiseModel rules only. Channel parameters are bound real scalars; a trainable channel probability has no gradient path. Lowering refuses a rule naming a qubit outside the program width and refuses a model whose rules match no instruction at all, so a misspelled gate name cannot yield a clean result; a model that matches some instructions stays legal. Pulse overlap, crosstalk, leakage, provider calibration adapters, distributed adaptive stopping, batched statevector trajectories, production multi-GPU scheduling, and noisy gradients remain unsupported. Multi-qubit MPS channels use an explicitly dense correctness fallback.
 
-### Experimental mixed-dimensional qudit statevectors
+### Experimental mixed-dimensional qudit simulation
 
-Train batched spin Hamiltonians and replay mixed-dimensional PyTorch circuits.
+Train batched spin Hamiltonians and replay pure or noisy mixed-dimensional circuits.
 
 - **Maturity:** Development evidence
 - **Public API:** `flagquantum.Circuit`, `flagquantum.Register`, `flagquantum.plan`, `flagquantum.run`, `flagquantum.experimental.simulation.QuditCircuit`
-- **Runtime modes:** `statevector`
+- **Runtime modes:** `statevector`, `density_matrix`
 - **Hardware:** `cpu`
 - **Gradient support:** `torch_autograd`
 - **Distribution semantics:** `single_device_fast_path`
 - **Start:** [quick example](../../examples/simulation/mixed_plan.py)
 - **Documentation:** [guide](../../flagquantum/simulation/README.md)
-- **Known boundary:** Single-device complex64/complex128 pure-state batches. CPU tested. CUDA requires hardware validation. Mixed CircuitIR 2.0 and plan 2.0 preserve registers and numerical gates. Seed required for planned sampling. Direct execution retains live gradients. Plans freeze values. Admission estimates tensor storage only. No dynamic control, noise or distributed execution.
+- **Known boundary:** Single-device complex64/complex128 statevector and density-matrix batches. CPU tested. CUDA requires hardware validation. Mixed CircuitIR 2.0 and plan 2.0 preserve registers and numerical gates. Seed required for planned sampling. Direct execution retains live gradients. Plans freeze values. Admission estimates tensor storage only. No dynamic control, readout noise, calibration profiles or distributed execution.
 
 ### Continuous-time Lindblad density-matrix evolution
 

@@ -109,9 +109,17 @@ def _matrix(
     return (scale * spin).to(dtype)
 
 
-def expectation(state: torch.Tensor, obs: Any) -> torch.Tensor:
-    psi = state.flatten(1)
+def expectation(
+    state: torch.Tensor, obs: Any, *, density: bool = False
+) -> torch.Tensor:
+    psi = (
+        state.reshape(state.size(0), -1, state.size(-1))
+        if density
+        else state.flatten(1)
+    )
     if isinstance(obs, torch.Tensor):
+        if density:
+            return (psi * obs.to(state).T).sum((1, 2)).real
         transformed = psi @ obs.to(state).T
         return (psi.conj() * transformed).sum(-1).real
     total = psi.real.new_zeros(psi.size(0))
@@ -135,7 +143,11 @@ def expectation(state: torch.Tensor, obs: Any) -> torch.Tensor:
             if isinstance(term.weight, torch.Tensor)
             else term.weight
         )
-        total = total + weight * (psi.conj() * out.flatten(1)).sum(-1).real
+        if density:
+            value = out.reshape_as(psi).diagonal(dim1=1, dim2=2).sum(-1).real
+        else:
+            value = (psi.conj() * out.flatten(1)).sum(-1).real
+        total = total + weight * value
     return total
 
 

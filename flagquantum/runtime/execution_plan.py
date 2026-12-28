@@ -275,7 +275,7 @@ class ExecutionPlan:
         return calibrate_plan_cost(self, artifact)
 
     def _native_depth(self) -> int:
-        if self.state_mode == "statevector":
+        if self.schema_version == "2.0":
             return cast(int, self._contract_section("decision")["depth"])
         from ._ising_plan import braid_depth
 

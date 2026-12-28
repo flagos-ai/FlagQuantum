@@ -916,11 +916,17 @@ class Circuit(_RegisterCircuit):
     wavefunction = state
 
     def probabilities(self) -> torch.Tensor:
+        if self._qudit is not None and self._qudit.requires_density:
+            from .core.measurement import probabilities
+
+            return self.run(outputs=probabilities()).probabilities
         return torch.abs(self.state()) ** 2
 
     probability = probabilities
 
     def density_matrix(self) -> torch.Tensor:
+        if self._qudit is not None:
+            return self._mixed_density()
         from flagquantum.simulation.density_matrix import density_matrix
 
         return density_matrix(self)
@@ -930,6 +936,8 @@ class Circuit(_RegisterCircuit):
     ) -> torch.Tensor:
         """Return the noisy density matrix on this circuit's device and dtype."""
 
+        if self._qudit is not None:
+            return self._mixed_density(noise_model)
         from .runtime.noise_registry import noisy_density_matrix
 
         return noisy_density_matrix(
@@ -1063,11 +1071,6 @@ class Circuit(_RegisterCircuit):
             options=options,
             outputs=outputs,
             noise_model=noise_model,
-            compiler=None,
-            target=None,
-            target_qubits=None,
-            shots=None,
-            name=None,
         )
 
     def expectation_z(self, qubits: Iterable[int] | int | None = None) -> torch.Tensor:
@@ -1109,10 +1112,7 @@ class Circuit(_RegisterCircuit):
         """Draw computational-basis digits or flat indices in batch order."""
 
         if self._qudit is not None:
-            if format not in {"bits", "index", "levels"}:
-                raise ValidationError("Expected levels or index sampling")
-            result = self._qudit.execute()
-            return result.draw(shots, generator=generator, flat=format == "index")
+            return self._mixed_sample(shots, generator, format)
         from .simulation.statevector.measurement_ops import _sample_statevector
 
         if format not in {"bits", "index"}:

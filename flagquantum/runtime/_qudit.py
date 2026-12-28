@@ -7,10 +7,12 @@ from collections.abc import Sequence
 
 import torch
 
-from flagquantum.core.ir.mixed import MixedCircuitIR
+from flagquantum.core.ir.mixed import CHANNELS, MixedCircuitIR
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.errors import CapabilityError, ValidationError
-from flagquantum.simulation.qudit import QuditCircuit
+from flagquantum.simulation import qudit_density
+from flagquantum.simulation.entropy import entropy_from_density_matrix
+from flagquantum.simulation.qudit import QuditCircuit, draw_levels
 from flagquantum.simulation.qudit_measurement import (
     expectation,
     histogram,
@@ -22,6 +24,18 @@ from .options import ExecutionOptions
 from .results import ExecutionResult, MeasurementResult
 
 
+def method_for(ir: MixedCircuitIR, opts: ExecutionOptions) -> str:
+    if ir.requires_density and opts.method == "statevector":
+        raise CapabilityError(
+            "Noisy circuits and density inputs require density_matrix"
+        )
+    return (
+        "density_matrix"
+        if ir.requires_density or opts.method == "density_matrix"
+        else "statevector"
+    )
+
+
 def preflight(
     ir: MixedCircuitIR,
     options: ExecutionOptions | None,
@@ -30,8 +44,9 @@ def preflight(
 ) -> tuple[tuple[OutputRequest, ...], int | None, dict[str, int]]:
     """Validate outputs and bound known tensor storage before allocating the state."""
     opts = options or ExecutionOptions()
+    density = method_for(ir, opts) == "density_matrix"
     if (
-        opts.method not in (None, "auto", "statevector")
+        opts.method not in (None, "auto", "statevector", "density_matrix")
         or opts.device not in (None, "auto", ir.device)
         or opts.batch_size not in (None, ir.batch_size)
         or opts.backend not in (None, "pytorch")
@@ -39,7 +54,7 @@ def preflight(
         or opts.precision not in (None, ir.dtype)
     ):
         raise CapabilityError(
-            "Qudit execution requires PyTorch statevectors matching circuit batch, device and precision"
+            "Mixed execution requires PyTorch with matching batch, device and precision"
         )
     if shots is not None and opts.shots is not None and shots != opts.shots:
         raise ValidationError("Conflicting shot counts")
@@ -53,6 +68,8 @@ def preflight(
         raise ValidationError("Seed must fit in an unsigned 64-bit integer")
     if not requests and shots is not None:
         requests = (OutputRequest("samples"),)
+    if density and not requests:
+        requests = (OutputRequest("density_matrix"),)
     axes = tuple(range(len(ir.dimensions)))
     for request in requests:
         if request.observable is not None and request.kind != "expectation":
@@ -64,14 +81,18 @@ def preflight(
     if any(r.kind in ("samples", "counts") for r in requests) != (shots is not None):
         raise ValidationError("Sample requests and shots must be supplied together")
     element = 8 if ir.dtype == "complex64" else 16
-    state_bytes = ir.state_bytes
+    state_bytes = (
+        ir.batch_size * ir.dimension * (ir.dimension if density else 1) * element
+    )
     if state_bytes >= 2**63:
         raise CapabilityError("Qudit state exceeds the addressable tensor storage size")
     output_bytes = 0
     workspace = 0
     for gate in ir.instructions:
         size = math.prod(ir.dimensions[i] for i in gate.targets)
-        if gate.name in ("rz", "phase", "cphase", "swap") and any(
+        if gate.name in CHANNELS:
+            workspace = max(workspace, 4 * size * size * element)
+        elif gate.name in ("rz", "phase", "cphase", "swap") and any(
             ir.dimensions[i] > 2 for i in gate.targets
         ):
             workspace = max(workspace, 48 * size)
@@ -91,7 +112,10 @@ def preflight(
         elif request.kind == "vn_entropy":
             output_bytes += element // 2
             workspace = max(
-                workspace, 4 * element * min(width, ir.dimension // width) ** 2
+                workspace,
+                4
+                * element
+                * (width if density else min(width, ir.dimension // width)) ** 2,
             )
         elif request.kind == "expectation":
             d = validate_observable(request.observable, ir.dimensions)
@@ -111,7 +135,9 @@ def preflight(
     output_bytes *= ir.batch_size
     workspace *= ir.batch_size
     # State, reordered input and result can coexist during a contraction.
-    working_bytes = (2 * state_bytes if ir.instructions or requests else 0) + workspace
+    working_bytes = (
+        (6 if density else 2) * state_bytes if ir.instructions or requests else 0
+    ) + workspace
     total = state_bytes + working_bytes + output_bytes
     if total >= 2**63:
         raise CapabilityError("Mixed execution exceeds addressable tensor storage")
@@ -139,17 +165,24 @@ def run_qudit(
     shots: int | None,
     initial_state: torch.Tensor | None = None,
 ) -> ExecutionResult:
-    """Adapt local statevectors and measurement axes to the public batch convention."""
+    """Adapt local states and measurement axes to the public batch convention."""
     opts = options or ExecutionOptions()
     if initial_state is not None:
         if circuit.initial_state is not None:
-            raise ValidationError("Initial amplitudes supplied twice")
+            raise ValidationError("Initial state supplied twice")
         circuit = circuit.copy()
         circuit.initial_state = initial_state
-    requests, shots, resources = preflight(circuit.to_ir(), opts, outputs, shots)
+    ir = circuit.to_ir()
+    requests, shots, resources = preflight(ir, opts, outputs, shots)
+    density = method_for(ir, opts) == "density_matrix"
     axes = tuple(range(len(circuit.dimensions)))
-    result = circuit.execute()
-    state = result.statevector()
+    if density:
+        state = qudit_density.evolve(circuit, ir)
+        tensor = state.reshape(ir.batch_size, *ir.dimensions, ir.dimension)
+    else:
+        result = circuit.execute()
+        state = result.statevector()
+        tensor = result._state
 
     samples = None
     if shots is not None:
@@ -158,12 +191,27 @@ def run_qudit(
             if opts.seed is None
             else torch.Generator(device=circuit.device).manual_seed(opts.seed)
         )
-        samples = result.draw(shots, generator=generator)
+        if density:
+            samples = draw_levels(
+                qudit_density.probabilities(state, ir.dimensions, axes),
+                ir.dimensions,
+                shots,
+                generator,
+            )
+        else:
+            samples = result.draw(shots, generator=generator)
     measurements = []
     for index, request in enumerate(requests):
         selected = request.qubits or axes
         if request.kind == "expectation":
-            value = expectation(result._state, request.observable)
+            value = expectation(tensor, request.observable, density=density)
+        elif density and request.kind in ("density_matrix", "vn_entropy"):
+            rho = qudit_density.trace_out(state, ir.dimensions, selected)
+            value = (
+                entropy_from_density_matrix(rho, log_base=request.log_base)
+                if request.kind == "vn_entropy"
+                else rho
+            )
         elif request.kind in ("density_matrix", "vn_entropy"):
             value = reduced(
                 result._state, selected, request.kind == "vn_entropy", request.log_base
@@ -175,7 +223,11 @@ def run_qudit(
             assert samples is not None
             value = samples[:, :, list(selected)]
         else:
-            value = result.probabilities(selected)
+            value = (
+                qudit_density.probabilities(state, ir.dimensions, selected)
+                if density
+                else result.probabilities(selected)
+            )
         measurements.append(
             MeasurementResult(
                 kind=request.kind,
@@ -205,7 +257,7 @@ def run_qudit(
         raise CapabilityError("No live qudit gradient graph")
     return ExecutionResult(
         value=energy,
-        state=state,
+        state=None if density else state,
         measurements=tuple(measurements),
         samples=(
             sample_values[0]
@@ -214,7 +266,10 @@ def run_qudit(
         ),
         runtime={
             **resources,
-            "simulation_engine": "torch_qudit_statevector",
+            "simulation_engine": (
+                "torch_qudit_density_matrix" if density else "torch_qudit_statevector"
+            ),
+            "method": method_for(ir, opts),
             "dimensions": circuit.dimensions,
             "device": str(state.device),
             "batch_size": circuit.batch_size,

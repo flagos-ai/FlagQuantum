@@ -15,7 +15,7 @@ from flagquantum.core.operators.local import Factor, LocalObservable, Term, as_l
 from flagquantum.errors import CapabilityError, ValidationError
 from flagquantum.simulation.qudit import QuditCircuit
 
-from ._qudit import preflight, run_qudit
+from ._qudit import method_for, preflight, run_qudit
 from .execution_plan import ExecutionPlan
 from .execution_plan_contract import (
     EXECUTION_PLAN_SCHEMA,
@@ -47,9 +47,10 @@ def _snapshot(
         layer = 1 + max(depth[i] for i in gate.targets)
         for i in gate.targets:
             depth[i] = layer
+    method = method_for(ir, opts)
     resolved = replace(
         opts,
-        method="statevector",
+        method=method,
         device=ir.device,
         backend="pytorch",
         batch_size=ir.batch_size,
@@ -61,14 +62,14 @@ def _snapshot(
     )
     decision = {
         **resources,
-        "method": "statevector",
+        "method": method,
         "device": ir.device,
         "backend": "pytorch",
         "target": "state",
         "batch_size": ir.batch_size,
         "precision": ir.dtype,
         "world_size": 1,
-        "recommended_mode": "statevector",
+        "recommended_mode": method,
         "require_gradients": False,
         "allow_approximate": False,
         "allow_backend_fallback": False,
@@ -199,7 +200,8 @@ def restore_qudit_plan(payload: Mapping[str, Any]) -> ExecutionPlan:
         analysis=None,
         layers=(),
         state_bytes=decision["state_bytes"],
-        recommended_mode="statevector",
+        recommended_mode=decision["method"],
+        state_mode=decision["method"],
         world_size=1,
         shardable_wires=(),
         runtime_config=_runtime_config_manifest(decision),

@@ -11,7 +11,13 @@ import torch
 
 from ._register import Register, RegisterIndex, register_layout
 from .compiler.construction.circuit import gate_instruction
-from .core.ir.mixed import MixedCircuitIR, MixedGate, RegisterSpec, check_layout
+from .core.ir.mixed import (
+    CHANNELS,
+    MixedCircuitIR,
+    MixedGate,
+    RegisterSpec,
+    check_layout,
+)
 from .core.ir.state_space import ProductStateSpace
 from .core.operators.schema import OPERATOR_ALIASES, OPERATOR_SCHEMAS
 from .core.runtime_config import RuntimeConfig
@@ -263,7 +269,9 @@ class _RegisterCircuit(_BuiltinGateMethods):
             axes = (qubits,) if isinstance(qubits, int) else tuple(qubits)
             self._qudit.unitary(matrix, axes)
             return self
-        if self._qudit is not None and name in ("phase", "rz", "cphase", "swap"):
+        if self._qudit is not None and (
+            name in CHANNELS or name in ("phase", "rz", "cphase", "swap")
+        ):
             axes = (qubits,) if isinstance(qubits, int) else tuple(qubits)
             if params and set(params) & kwargs.keys():
                 raise ValidationError("Repeated gate parameter")
@@ -283,6 +291,42 @@ class _RegisterCircuit(_BuiltinGateMethods):
         self._instructions.append(instruction)
         self._invalidate_execution_cache(instructions_changed=True)
         return self
+
+    def kraus(
+        self: _Builder, *targets: int | RegisterIndex, operators: Sequence[torch.Tensor]
+    ) -> _Builder:
+        """Apply a trace-preserving channel in the given mixed target order."""
+        if self._qudit is None:
+            raise CapabilityError("Use NoiseModel for custom qubit channels")
+        return self.gate("kraus", targets, operators=tuple(operators))
+
+    def dephasing(
+        self: _Builder, target: int | RegisterIndex, probability: float | torch.Tensor
+    ) -> _Builder:
+        """Completely dephase one site with the given probability."""
+        if self._qudit is None:
+            return self.phase_flip(target, probability / 2)
+        return self.gate("dephasing", target, probability=probability)
+
+    def _mixed_density(self, noise_model: Any = None) -> torch.Tensor:
+        from .core.measurement import density_matrix
+
+        return self.run(
+            outputs=density_matrix(), noise_model=noise_model
+        ).density_matrix
+
+    def _mixed_sample(
+        self, shots: int, generator: torch.Generator | None, format: str
+    ) -> torch.Tensor:
+        from .simulation.qudit import draw_levels
+
+        if format not in {"bits", "index", "levels"}:
+            raise ValidationError("Expected levels or index sampling")
+        if type(shots) is not int or shots < 1:
+            raise ValidationError("shots must be a positive integer")
+        return draw_levels(
+            self.probabilities(), self.dimensions, shots, generator, format == "index"
+        )
 
     def givens(
         self: _Builder,
