@@ -242,9 +242,17 @@ def validate() -> tuple[str, ...]:
     register_exports = json.loads(
         (ROOT / "contracts/dynamics-registers-v1.json").read_text()
     )
-    if set(register_exports) != {"Register", "Sx", "Sy", "Sz"} or not set(
-        register_exports
-    ) <= set(names):
+    if set(register_exports) != {
+        "Register",
+        "Sx",
+        "Sy",
+        "Sz",
+        "Sm",
+        "Sp",
+        "boson",
+        "fermion",
+        "states",
+    } or not set(register_exports) <= set(names):
         return ("Missing physical register exports",)
     historical_exports.update(register_exports)
     dynamics = json.loads((ROOT / "contracts/dynamics-dqme-v1.json").read_text())

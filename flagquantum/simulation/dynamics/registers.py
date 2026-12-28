@@ -14,6 +14,7 @@ from flagquantum.core.operators.local import LocalObservable, as_local
 from flagquantum.core.operators.observable import Observable, _PauliTerm
 
 from .problem import _normalize_observables
+from .states import product_density
 
 
 def product_input(
@@ -23,6 +24,8 @@ def product_input(
         value = layout.occupations(value)
     elif not (layout.registers and isinstance(value, tuple)):
         return value
+    if any(type(x) is not int for x in value):
+        return product_density(value, layout.dimensions, device, dtype)
     space = ProductStateSpace(layout.dimensions)
     state = torch.zeros(space.dimension, device=device, dtype=dtype)
     state[space.basis_index(value)] = 1
@@ -37,6 +40,8 @@ def _spin(kind: str, d: int, device: torch.device, dtype: torch.dtype) -> torch.
         return (scale * ((d - 1) / 2 - levels)).diag().to(dtype)
     p = levels[1:]
     plus = (p * (d - p)).sqrt().diag(1)
+    if kind in ("sp", "sm"):
+        return (plus if kind == "sp" else plus.T).to(dtype)
     spin = (plus + plus.T) / 2 if kind.endswith("x") else (plus - plus.T) / (2j)
     return (scale * spin).to(dtype)
 
@@ -51,37 +56,53 @@ def bind(value: Any, layout: RegisterLayout, rho: torch.Tensor) -> Any:
     terms = as_local(value).terms
     bound = []
     for term in terms:
-        factors = {}
+        # An index and a register may resolve to the same physical axis.
+        if any(layout.index(a) == layout.index(b) for a, b in term.disjoint):
+            raise ValueError("Tensor products require disjoint subsystems")
+        factors = []
         for factor in term.factors:
             i = layout.index(factor.target)
-            if i in factors:
-                raise ValueError("overlapping subsystem operands")
-            if factor.kind not in ("x", "y", "z", "sx", "sy", "sz"):
-                raise ValueError("unsupported local operator")
-            if len(factor.kind) == 1 and dims[i] != 2:
+            kind = factor.kind
+            if kind in ("x", "y", "z") and dims[i] != 2:
                 raise ValueError(
                     "Pauli operators require dim=2. Use Sx, Sy or Sz for a spin"
                 )
-            factors[i] = factor.kind
+            if kind.startswith("fermion_"):
+                if dims[i] != 2:
+                    raise ValueError("fermion operators require dim=2")
+                if kind != "fermion_number":
+                    factors.extend((j, "z") for j in range(i) if dims[j] == 2)
+            factors.append((i, kind))
         bound.append((term.weight, factors))
-    if qubits and all(not isinstance(w, torch.Tensor) for w, _ in bound):
+    if qubits and all(
+        type(w) in (int, float)
+        and len(dict(f)) == len(f)
+        and all(k in ("x", "y", "z", "sx", "sy", "sz") for _, k in f)
+        for w, f in bound
+    ):
         return Observable(
             tuple(
                 _PauliTerm(
-                    float(w) * 0.5 ** sum(k.startswith("s") for k in factors.values()),
-                    tuple((i, k[-1]) for i, k in sorted(factors.items())),
+                    float(w) * 0.5 ** sum(k.startswith("s") for _, k in factors),
+                    tuple((i, k[-1]) for i, k in sorted(factors)),
                 )
                 for w, factors in bound
             )
         )
     result = rho.new_zeros((rho.size(-1), rho.size(-1)))
+    cache = {}
     for weight, factors in bound:
+        ops = {}
+        for i, kind in factors:
+            key = (dims[i], kind)
+            if key not in cache:
+                cache[key] = _matrix(kind, dims[i], rho)
+            op = cache[key]
+            ops[i] = ops[i] @ op if i in ops else op
         product = rho.new_ones((1, 1))
         for i, d in enumerate(dims):
             op = (
-                _spin(factors[i], d, rho.device, rho.dtype)
-                if i in factors
-                else torch.eye(d, device=rho.device, dtype=rho.dtype)
+                ops[i] if i in ops else torch.eye(d, device=rho.device, dtype=rho.dtype)
             )
             product = torch.kron(product, op.contiguous())
         result = (
@@ -89,6 +110,24 @@ def bind(value: Any, layout: RegisterLayout, rho: torch.Tensor) -> Any:
             + torch.as_tensor(weight, dtype=rho.dtype, device=rho.device) * product
         )
     return result
+
+
+def _matrix(kind: str, d: int, rho: torch.Tensor) -> torch.Tensor:
+    from flagquantum.core.operators import boson, fermion
+
+    if kind.startswith("boson_"):
+        native = getattr(boson, kind.removeprefix("boson_"))(0)
+        return native.to_matrix({0: d}).to(rho)
+    if kind == "fermion_number":
+        return rho.new_tensor([0, 1]).diag()
+    if kind in ("fermion_create", "fermion_annihilate"):
+        image = fermion._jordan_wigner_factor(0, kind == "fermion_create")
+        return sum(
+            c * _spin(word[0][1], 2, rho.device, rho.dtype) for word, c in image.items()
+        )
+    if kind not in ("x", "y", "z", "sx", "sy", "sz", "sp", "sm"):
+        raise ValueError("unsupported local operator")
+    return _spin(kind, d, rho.device, rho.dtype)
 
 
 def measurements(
@@ -138,3 +177,25 @@ def trace_out(
     return (
         arranged.reshape(rho.size(0), k, rest, k, rest).diagonal(dim1=2, dim2=4).sum(-1)
     )
+
+
+def purity(rho: torch.Tensor) -> torch.Tensor:
+    """Trace of the square on each time and batch slice."""
+    return torch.einsum("...ij,...ji->...", rho, rho).real
+
+
+def entropy(rho: torch.Tensor, log_base: float | None) -> torch.Tensor:
+    from flagquantum.simulation.entropy import entropy_from_probabilities
+
+    tol = 1e-5 if rho.dtype == torch.complex64 else 1e-10
+    traces = rho.diagonal(dim1=-2, dim2=-1).sum(-1)
+    if not torch.allclose(rho, rho.mH, atol=tol, rtol=0) or not torch.allclose(
+        traces, torch.ones_like(traces), atol=tol, rtol=0
+    ):
+        raise ValueError("entropy requires Hermitian states of unit trace")
+    spectrum = torch.linalg.eigvalsh(rho)
+    if (spectrum < -tol).any():
+        raise ValueError(
+            "entropy requires positive semidefinite states. Check convergence"
+        )
+    return entropy_from_probabilities(spectrum.clamp_min(0), log_base=log_base)

@@ -313,6 +313,10 @@ class BosonOperator:
 
         return tuple(sorted({degree for term in self.terms for degree in term.degrees}))
 
+    def dag(self) -> "BosonOperator":
+        """Return the Hermitian conjugate."""
+        return self.dagger()
+
     def dagger(self) -> BosonOperator:
         """Return the adjoint, which exchanges the two groups of every monomial."""
 

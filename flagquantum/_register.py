@@ -107,8 +107,8 @@ class RegisterLayout:
             raise ValueError("choose nonempty, disjoint subsystems")
         return axes
 
-    def occupations(self, state: Mapping[Any, Any]) -> tuple[int, ...]:
-        levels: dict[int, int] = {}
+    def occupations(self, state: Mapping[Any, Any]) -> tuple[Any, ...]:
+        levels: dict[int, Any] = {}
         for key, value in state.items():
             axes = self.axes(key)
             values = value if isinstance(value, (tuple, list)) else (value,)

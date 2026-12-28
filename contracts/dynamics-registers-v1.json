@@ -128,5 +128,51 @@
       ],
       "return": "LocalObservable"
     }
+  },
+  "Sm": {
+    "kind": "callable",
+    "qualified_name": "flagquantum.core.operators.local.Sm",
+    "signature": {
+      "parameters": [
+        {
+          "name": "target",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "annotation": "int | RegisterIndex | Register",
+          "default": {
+            "kind": "missing"
+          }
+        }
+      ],
+      "return": "LocalObservable"
+    }
+  },
+  "Sp": {
+    "kind": "callable",
+    "qualified_name": "flagquantum.core.operators.local.Sp",
+    "signature": {
+      "parameters": [
+        {
+          "name": "target",
+          "kind": "POSITIONAL_OR_KEYWORD",
+          "annotation": "int | RegisterIndex | Register",
+          "default": {
+            "kind": "missing"
+          }
+        }
+      ],
+      "return": "LocalObservable"
+    }
+  },
+  "boson": {
+    "kind": "module",
+    "module": "flagquantum.boson"
+  },
+  "fermion": {
+    "kind": "module",
+    "module": "flagquantum.fermion"
+  },
+  "states": {
+    "kind": "module",
+    "module": "flagquantum.states"
   }
 }

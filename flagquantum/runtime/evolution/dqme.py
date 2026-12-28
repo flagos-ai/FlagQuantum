@@ -176,6 +176,37 @@ class DQMEResult:
         """Keep selected registers in caller order, preserving time and batch axes."""
         return registers.reduced(self.density_matrices, self.plan.layout, target)
 
+    def purity(self, target: object = None) -> torch.Tensor:
+        """Return Tr(rho²) for a selection or the full system."""
+        return registers.purity(
+            self.density_matrices
+            if target is None
+            else self.reduced_density_matrix(target)
+        )
+
+    def vn_entropy(
+        self, target: object = None, *, log_base: float | None = None
+    ) -> torch.Tensor:
+        """Return von Neumann entropy for a selection or the full system."""
+        return registers.entropy(
+            self.density_matrices
+            if target is None
+            else self.reduced_density_matrix(target),
+            log_base,
+        )
+
+    def mutual_information(
+        self, left: object, right: object, *, log_base: float | None = None
+    ) -> torch.Tensor:
+        """Quantum mutual information between disjoint selections."""
+        layout = self.plan.layout
+        joint = layout.select(layout.select(left) + layout.select(right))
+        return (
+            self.vn_entropy(left, log_base=log_base)
+            + self.vn_entropy(right, log_base=log_base)
+            - self.vn_entropy(joint, log_base=log_base)
+        )
+
     def marginal_probabilities(self, target: object) -> torch.Tensor:
         """Return subsystem populations without clipping or renormalizing."""
         return self.reduced_density_matrix(target).diagonal(dim1=-2, dim2=-1).real

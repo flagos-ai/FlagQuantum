@@ -76,3 +76,14 @@ Single-site register operands resolve to element zero. Explicit indices are
 required for larger registers. Initial occupations and post-run queries may
 use register objects or names. Matrix inputs follow the declared basis.
 This change does not introduce mixed-dimensional circuit execution.
+
+## Physical states, ladders and trajectory diagnostics
+
+Extend the stable register surface with states, boson, fermion, Sp and Sm.
+Local descriptions defer dimension and device selection to simulation. Integer
+mode operands retain native operator algebra. Register products use ordered
+finite matrices for multiplication and reserve @ for disjoint supports.
+Hermiticity is checked on the assembled expression. Jordan-Wigner strings
+follow the ordered two-level sites. Entropy, purity and mutual information
+use stored reduced states without rerunning evolution. This adds no solver,
+circuit representation, fermionic bath or runtime execution mode.

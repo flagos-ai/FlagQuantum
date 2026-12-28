@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from .version import __version__
 
 if TYPE_CHECKING:
-    from . import dynamics, experimental, twin
+    from . import boson, dynamics, experimental, fermion, states, twin
     from ._api import compile, from_openqasm, gradient, jacobian, jvp, plan, run, vjp
     from ._register import Register
     from .circuit import Circuit
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
         samples,
         vn_entropy,
     )
-    from .core.operators.local import Sx, Sy, Sz
+    from .core.operators.local import Sm, Sp, Sx, Sy, Sz
     from .core.operators.observable import I, Observable, X, Y, Z
     from .core.parameters import Parameter, ParameterExpression
     from .runtime.contracts import (
@@ -45,6 +45,8 @@ if TYPE_CHECKING:
     from .runtime.training import TrainingResult, train
 
 _MEASUREMENTS = "OutputRequest counts density_matrix expectation probabilities samples vn_entropy".split()
+_SPINS = ("Sm", "Sp", "Sx", "Sy", "Sz")
+_NAMESPACES = ("boson", "dynamics", "experimental", "fermion", "states", "twin")
 _DERIVATIVES = ("gradient", "jacobian", "jvp", "vjp")
 __author__, __license__ = "FlagQuantum Team", "Apache-2.0"
 
@@ -67,16 +69,14 @@ __all__ = (
     "ParameterExpression",
     "Register",
     "RuntimePolicy",
-    "Sx",
-    "Sy",
-    "Sz",
+    *_SPINS,
     "TrainingResult",
     "X",
     "Y",
     "Z",
     "compile",
     "distributed",
-    "dynamics",
+    *_NAMESPACES,
     "from_openqasm",
     *_DERIVATIVES,
     "plan",
@@ -87,19 +87,17 @@ __all__ = (
     "restore_job",
     "train",
     "__version__",
-    "experimental",
-    "twin",
 )
 
 
 def __getattr__(name: str) -> Any:
-    if name in {"dynamics", "experimental", "twin"}:
+    if name in _NAMESPACES:
         return import_module(f".{name}", __name__)
     if name in {"save", "load"}:
         return getattr(import_module(".runtime.experiment", __name__), name)
     if name == "Register":
         return import_module("._register", __name__).Register
-    if name in {"Sx", "Sy", "Sz"}:
+    if name in _SPINS:
         return getattr(import_module(".core.operators.local", __name__), name)
     if name == "Circuit":
         return getattr(import_module(".circuit", __name__), name)
