@@ -680,3 +680,51 @@ def test_prepared_grid_fits_one_real_replay_tape(
         assert compact.layout.tape_bytes <= 12 * 1024**3
         assert compact.layout.elements == sch.layout.elements <= 65536
         assert max(len(v.shape) for v in compact.dag.values) <= 25
+
+
+@pytest.mark.parametrize("prepare", [True, False])
+def test_grid_layout_rebinds_new_parameters_and_checks_omissions(
+    monkeypatch: pytest.MonkeyPatch, prepare: bool
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_cone as binder
+    from flagquantum.simulation.tensor_network.models import (
+        TensorNetworkExpectationPlan,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    monkeypatch.setattr(binder, "_SWEEP_NODE_LIMIT", 0)
+    if prepare:
+        monkeypatch.setattr(binder, "_PACKED_REPLAY_LIMIT", 300)
+    axes = ((), (), tuple(range(36)))
+    first = binder.training_cone(_dense_grid(6), axes, 4)
+    second = binder.training_cone(_dense_grid(6), axes, 4)
+    assert first is not None and second is not None
+    first.bind_expectation()
+    angles = [op.params["theta"] for op in second.program.instructions if op.params]
+    with torch.no_grad():
+        for i, angle in enumerate(angles):
+            angle.fill_((i % 19 - 8) / 7)
+    with monkeypatch.context() as patch:
+        patch.setattr(binder, "_bind_expectation", Mock(side_effect=AssertionError))
+        cached, n = second.bind_expectation()
+        with torch.no_grad():
+            second.omitted[0].fill_(float("inf"))
+        with pytest.raises(ValueError, match="nonfinite"):
+            second.bind_expectation()
+        with torch.no_grad():
+            second.omitted[0].zero_()
+    monkeypatch.setattr(binder, "_last_grid", ContextVar("empty_grid", default=None))
+    fresh, m = second.bind_expectation()
+    assert n == m and cached.output_labels == fresh.output_labels
+    for a, b in zip(cached.nodes, fresh.nodes, strict=True):
+        assert (a.labels, a.name, a.metadata) == (b.labels, b.name, b.metadata)
+        torch.testing.assert_close(a.tensor, b.tensor)
+
+    def pullback(plan: TensorNetworkExpectationPlan) -> tuple[torch.Tensor, ...]:
+        flat = torch.cat([x.tensor.flatten() for x in plan.nodes])
+        weights = torch.arange(flat.numel(), dtype=torch.float64).sin()
+        return torch.autograd.grad(flat.real @ weights, angles)
+
+    torch.testing.assert_close(
+        pullback(fresh), pullback(cached), atol=1e-12, rtol=1e-12
+    )

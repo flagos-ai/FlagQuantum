@@ -14,12 +14,16 @@ from flagquantum.simulation.tensor_network.local import (
     _initial_state_tensors,
 )
 from flagquantum.simulation.tensor_network.models import (
+    CompiledTNNode,
     CompiledTNProgram,
     TensorNetworkContractionPlan,
     TensorNetworkExpectationPlan,
     TensorNetworkNode,
 )
-from flagquantum.simulation.tensor_network.observables import _bind_expectation
+from flagquantum.simulation.tensor_network.observables import (
+    _bind_expectation,
+    _fixed_gate_matrix_like,
+)
 
 from .slice_replay import _PACKED_REPLAY_LIMIT
 from .training_sweep import _SWEEP_NODE_LIMIT
@@ -30,6 +34,34 @@ _Axes = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
 _Factors = list[tuple[torch.Tensor, torch.Tensor]]
 _LayoutKey = tuple[int, tuple[tuple[str, tuple[int, ...]], ...]]
 _TraceRun = tuple[range, torch.Tensor, torch.Tensor]
+
+
+def _rotation_batch(
+    program: CircuitIR, order: tuple[int, ...], device: torch.device
+) -> torch.Tensor:
+    ops = program.instructions
+    angles = torch.stack([ops[i].params["theta"] for i in order])
+    return gate_matrix(
+        replace(ops[order[0]], params={"theta": angles}),
+        bsz=len(order),
+        device=device,
+        dtype=torch.complex128,
+    )
+
+
+def _prepared_pairs(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    zero = b[:, :, 0]
+    return (a[:, :, 0, None] * torch.stack((zero, zero.flip(1)), dim=1)).unsqueeze(1)
+
+
+def _control_bonds(a: torch.Tensor) -> torch.Tensor:
+    return torch.diag_embed(a.transpose(1, 2)).transpose(1, 2)
+
+
+def _target_traces(b: torch.Tensor) -> torch.Tensor:
+    return torch.stack(
+        (b.transpose(1, 2) @ b.conj(), b.transpose(1, 2) @ b.flip(1).conj()), dim=-1
+    )
 
 
 def _cx_matrices(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -56,14 +88,7 @@ class _RotationLayout:
         factors: _Factors | None = None,
     ) -> TensorNetworkContractionPlan:
         # One rotation family, ordered as unpaired gates, controls and targets.
-        ops = program.instructions
-        angles = torch.stack([ops[i].params["theta"] for i in self.order])
-        matrices = gate_matrix(
-            replace(ops[self.order[0]], params={"theta": angles}),
-            bsz=len(self.order),
-            device=device,
-            dtype=torch.complex128,
-        )
+        matrices = _rotation_batch(program, self.order, device)
         single, a, b = matrices.split_with_sizes(
             (len(self.order) - 2 * self.paired, self.paired, self.paired)
         )
@@ -122,6 +147,23 @@ class TrainingCone:
     def bind_expectation(self) -> tuple[TensorNetworkExpectationPlan, int]:
         """Keep a conjugate prefix for packed replay and trace terminal targets."""
         x, y, z = self.axes
+        grid = _last_grid.get()
+        if (
+            grid is not None
+            and self.fuse_pairs
+            and not x
+            and not y
+            and grid.z == z
+            and grid.limits == (_SWEEP_NODE_LIMIT, _PACKED_REPLAY_LIMIT)
+            and _PARAMETER_BATCH_WINDOW.get() is None
+            and grid.key
+            == (
+                self.program.n_wires,
+                tuple((op.name, op.wires) for op in self.program.instructions),
+            )
+        ):
+            self._check_omitted()
+            return grid.bind(self.program, self.device)
         pairs: list[_TraceRun] = []
         factors: _Factors = []
         ket = self._bind(pairs, factors)
@@ -135,12 +177,12 @@ class TrainingCone:
                 < len(plan.nodes)
                 <= _PACKED_REPLAY_LIMIT + 2 * plan.n_qubits
             ):
-                return _split_grid(plan, count, self.program, *factors[0])
+                return _split_grid(
+                    plan, count, self.program, *factors[0], z if not x and not y else ()
+                )
         return plan, count
 
-    def _bind(
-        self, pairs: list[_TraceRun] | None = None, factors: _Factors | None = None
-    ) -> TensorNetworkContractionPlan:
+    def _check_omitted(self) -> None:
         # Nonfinite angles do not define unitary gates. Never silently discard
         # them, including after an update to a parameter shared with a live gate.
         with torch.no_grad():
@@ -148,6 +190,11 @@ class TrainingCone:
                 torch.isfinite(torch.stack(self.omitted)).all()
             ):
                 raise ValueError("nonfinite rotation outside the observable support")
+
+    def _bind(
+        self, pairs: list[_TraceRun] | None = None, factors: _Factors | None = None
+    ) -> TensorNetworkContractionPlan:
+        self._check_omitted()
         key = None
         observed = {wire for axis in self.axes for wire in axis}
         if (
@@ -278,11 +325,9 @@ def _trace_targets(
     else:
         a = torch.cat([left for _, left, _ in pairs])
         b = torch.cat([right for _, _, right in pairs])
-    controls = torch.diag_embed(a.transpose(1, 2)).transpose(1, 2)
+    controls = _control_bonds(a)
     # Store target axes in ket, bra, parity order.
-    targets = torch.stack(
-        (b.transpose(1, 2) @ b.conj(), b.transpose(1, 2) @ b.flip(1).conj()), dim=-1
-    )
+    targets = _target_traces(b)
     for i, control, target in zip(
         indices, controls.unbind(), targets.unbind(), strict=True
     ):
@@ -428,6 +473,7 @@ def _split_grid(
     program: CircuitIR,
     a: torch.Tensor,
     b: torch.Tensor,
+    z: tuple[int, ...] = (),
 ) -> tuple[TensorNetworkExpectationPlan, int]:
     """Expose binary control bonds across alternating two-column boundaries.
 
@@ -468,17 +514,13 @@ def _split_grid(
             )
         ):
             return plan, count
-        left0 = a[:pairs, :, 0, None]
-        right0 = b[:pairs, :, 0]
-        prepared = (
-            (left0 * torch.stack((right0, right0.flip(1)), dim=1)).unsqueeze(1).unbind()
-        )
+        prepared = _prepared_pairs(a[:pairs], b[:pairs]).unbind()
     # L[c,u,m] = A[c,u] delta(c,m), R[t,v,m] = B[t xor m,v].
     # Avoid device index uploads during graph capture.
     aa, bb = a.unbind(), b.unbind()
     left = torch.stack([aa[i] for i in indices])
     right = torch.stack([bb[i] for i in indices])
-    controls = torch.diag_embed(left.transpose(1, 2)).transpose(1, 2)
+    controls = _control_bonds(left)
     targets = torch.stack((right, right.flip(1)), dim=-1)
     bond = 1 + max(k for node in plan.nodes for k in node.labels)
     result: list[TensorNetworkNode] = []
@@ -519,7 +561,135 @@ def _split_grid(
             bond += 1
             first = j + 1
         result.extend(plan.nodes[first : offset + count])
-    return (
-        replace(plan, nodes=tuple(result) + plan.nodes[2 * count :], path=()),
-        count + len(indices) - width,
-    )
+    folded = replace(plan, nodes=tuple(result) + plan.nodes[2 * count :], path=())
+    size = count + len(indices) - width
+    layout = _last_rotations.get()
+    if layout is not None and z:
+        traced = [i for i in range(len(a)) if len(plan.nodes[start + i].labels) == 3]
+        _last_grid.set(
+            _GridLayout.compile(folded, size, layout, z, len(prepared), indices, traced)
+        )
+    return folded, size
+
+
+@dataclass(frozen=True)
+class _GridLayout:
+    """Bind final grid slots without building and discarding intermediate gates.
+
+    Order the live angles by the way their CX is consumed. Each rotation
+    appears in one batch, so the pullback never has to fill missing rows
+    of an unbound matrix batch with zero cotangents.
+    """
+
+    key: _LayoutKey
+    z: tuple[int, ...]
+    limits: tuple[int, int]
+    template: TensorNetworkExpectationPlan
+    slots: tuple[CompiledTNNode, ...]
+    order: tuple[int, ...]
+    groups: tuple[int, ...]
+    permutation: tuple[int, ...]
+    initial: int
+    observables: tuple[int, ...]
+
+    @classmethod
+    def compile(
+        cls,
+        plan: TensorNetworkExpectationPlan,
+        count: int,
+        layout: _RotationLayout,
+        z: tuple[int, ...],
+        prepared: int,
+        crossing: list[int],
+        traced: list[int],
+    ) -> "_GridLayout":
+        single = len(layout.order) - 2 * layout.paired
+        excluded = set(range(prepared)) | set(crossing) | set(traced)
+        full = [i for i in range(layout.paired) if i not in excluded]
+        # Both incoming rotations follow the same permutation of CX gates.
+        sequence = [*range(prepared), *full, *traced, *crossing]
+        order = layout.order[:single] + tuple(
+            layout.order[base + i]
+            for base in (single, single + layout.paired)
+            for i in sequence
+        )
+        initial = 0 if prepared else plan.n_qubits
+        offsets = {i: initial + single + j for j, i in enumerate(sequence)}
+        permutation = list(range(initial + single))
+        split = set(crossing)
+        for i in range(layout.paired):
+            permutation.append(offsets[i])
+            if i in split:
+                permutation.append(offsets[i] + len(crossing))
+        observed = set(z)
+        gates = tuple(
+            2 if len(plan.nodes[2 * count + 1 + i].labels) == 3 else int(i in observed)
+            for i in range(plan.n_qubits)
+        )
+        return cls(
+            layout.key,
+            z,
+            (_SWEEP_NODE_LIMIT, _PACKED_REPLAY_LIMIT),
+            replace(plan, nodes=()),
+            tuple(CompiledTNNode(n.labels, n.name, n.metadata) for n in plan.nodes),
+            order,
+            (prepared, len(full), len(traced), len(crossing)),
+            tuple(permutation),
+            initial,
+            gates,
+        )
+
+    def bind(
+        self, program: CircuitIR, device: torch.device
+    ) -> tuple[TensorNetworkExpectationPlan, int]:
+        matrices = _rotation_batch(program, self.order, device)
+        pairs = sum(self.groups)
+        single, a, b = matrices.split_with_sizes(
+            (len(self.order) - 2 * pairs, pairs, pairs)
+        )
+        first, full, trace, cross = a.split_with_sizes(self.groups)
+        second, other, target, right = b.split_with_sizes(self.groups)
+        initial: tuple[torch.Tensor, ...] = ()
+        if self.initial:
+            initial, _ = _initial_state_tensors(
+                program,
+                bsz=1,
+                n_qubits=self.initial,
+                device=device,
+                dtype=torch.complex128,
+            )
+        prepared = _prepared_pairs(first, second)
+        left = _control_bonds(torch.cat((trace, cross)))
+        targets = _target_traces(target)
+        parts = (
+            *initial,
+            *single.unsqueeze(1).unbind(),
+            *prepared.unbind(),
+            *_cx_matrices(full, other).unbind(),
+            *left.unbind(),
+            *torch.stack((right, right.flip(1)), dim=-1).unbind(),
+        )
+        ket = [parts[i] for i in self.permutation]
+        eye = torch.eye(2, device=device, dtype=matrices.dtype)
+        gates = (
+            eye,
+            _fixed_gate_matrix_like("z", matrices),
+            torch.stack((eye, eye.flip(0)), dim=-1),
+        )
+        tensors = (
+            *ket,
+            *(x.conj() for x in ket),
+            eye.new_ones(1, 1),
+            *(gates[i] for i in self.observables),
+            *targets.unbind(),
+        )
+        nodes = tuple(
+            TensorNetworkNode(x, n.labels, n.name, n.metadata)
+            for x, n in zip(tensors, self.slots, strict=True)
+        )
+        return replace(self.template, nodes=nodes), len(ket)
+
+
+_last_grid: ContextVar[_GridLayout | None] = ContextVar(
+    "tn_training_grid", default=None
+)
