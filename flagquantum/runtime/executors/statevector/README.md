@@ -924,8 +924,15 @@ No worker probes its local device while choosing peers. Set the switch to
 sends exactly one sector to each
 other rank in the addressed subgroup. Two bits send 3/4 of a shard and
 three send 7/8, compared with 1 and 3/2 shards for serial swaps. Contiguous
-sectors use one grouped submission. Strided sectors reuse the existing
-half-shard buffers in two rounds. Repeated local or rank positions and
+sectors use one grouped submission. Strided sectors normally reuse two
+half-shard buffers in two rounds. For automatic forward-only complex64
+runs on two nodes with four ranks each and at least 28 local bits, the
+executor uses two quarter-shard buffers if every communicating boundary
+can split joint sectors along the free leading axis and at least one
+exchange involves all eight ranks. Each half then takes
+two submissions. This saves half a shard per rank (1 GiB at 31 qubits)
+without changing the exchanged bytes. Subgroup-only sweeps and sweeps
+with an incompatible boundary keep the larger buffers to preserve overlap. Repeated local or rank positions and
 full checkpoint retention keep serial execution. At 25 or more local bits
 a selected common-target run with enough independent controls alternates two sets
 of controls through the leading local positions. This may trade fused
