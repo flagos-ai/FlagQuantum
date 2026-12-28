@@ -84,3 +84,10 @@ def test_directional_derivative_and_unsupported_rule(monkeypatch):
     monkeypatch.setattr("flagquantum.algorithms.parameter_shift.OPERATOR_SCHEMAS", {})
     with pytest.raises(ValueError, match="instruction 0"):
         shift_jacobian(c, x, _measure)
+
+
+def test_plain_circuit_with_mid_measurement_is_dynamic() -> None:
+    with pytest.raises(ValueError, match="static"):
+        shift_jacobian(
+            fq.Circuit(1).rx(0, fq.Parameter("x")).measure(0), torch.ones(1), _measure
+        )

@@ -8,6 +8,7 @@ from dataclasses import replace
 import torch
 
 from flagquantum.circuit import Circuit
+from flagquantum.core.classical.control import is_classical_control_instruction
 from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
 from flagquantum.core.parameters import Parameter, ParameterExpression
 
@@ -16,7 +17,13 @@ def _shifted(
     circuit: Circuit, values: torch.Tensor
 ) -> Iterator[tuple[Circuit, torch.Tensor]]:
     names = circuit.parameter_names
-    if type(circuit) is not Circuit or not names:
+    if (
+        type(circuit) is not Circuit
+        or not names
+        or any(
+            is_classical_control_instruction(op) for op in circuit.to_ir().instructions
+        )
+    ):
         raise ValueError("expected a static circuit with named parameters")
     if not values.is_floating_point() or values.shape != (len(names),):
         raise ValueError(f"expected one real floating value per parameter in {names}")
