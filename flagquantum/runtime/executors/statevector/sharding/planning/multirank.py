@@ -934,6 +934,9 @@ def multi_layout(
     prefer_local = projection_enabled(model, bits)
     margin = model.launch + 2 * model.shard_bytes / model.memory
 
+    # During a single search adjacent candidates often agree on many
+    # qubits. Retain at most one remapping per source instruction.
+    previous = list(ir.instructions)
     baseline_signature = (
         tuple((s.ranks, s.remaining) for s in baseline_route)
         if baseline_route is not None
@@ -949,7 +952,7 @@ def multi_layout(
             geometry = _geometry(ir, candidate_route, bits, model)
             if prefer_local and _host_floor(geometry, local, bits, model) > best_key[0]:
                 continue
-            candidate = _emit(ir, candidate_route, geometry)
+            candidate = _emit(ir, candidate_route, geometry, previous)
             placed_key, placement = place(candidate, model, links)
         better = placed_key[0] < best_key[0] or (
             placed_key[0] == best_key[0]
@@ -989,7 +992,7 @@ def multi_layout(
             # remapping gates or pricing local tiles for each permutation.
             if _host_floor(geometry, local, bits, model) >= best_key[0]:
                 continue
-            host_candidate = _emit(ir, host_path, geometry)
+            host_candidate = _emit(ir, host_path, geometry, previous)
             host_key, host_placement = place(host_candidate, model, links)
             if host_key[0] < best_key[0]:
                 best_route = host_path
@@ -1092,18 +1095,28 @@ def _emit(
     ir: CircuitIR,
     path: list[_State],
     geometry: Geometry,
+    previous: list[Instruction] | None = None,
 ) -> Candidate:
     """Remap each instruction once, using the final composed permutation."""
     order, plan = geometry
     gates: list[Instruction] = []
+    dest = order.__getitem__
     pending = (1 << len(ir.instructions)) - 1
     for stage in path:
         ready = pending ^ stage.remaining
         while ready:
             bit = ready & -ready
-            gates.append(
-                remap_instruction_qubits(ir.instructions[bit.bit_length() - 1], order)
-            )
+            index = bit.bit_length() - 1
+            gate = ir.instructions[index]
+            if previous is None:
+                gates.append(remap_instruction_qubits(gate, order))
+            else:
+                prior = previous[index]
+                wires = tuple(map(dest, gate.wires))
+                if prior.wires != wires:
+                    prior = gate if gate.wires == wires else replace(gate, wires=wires)
+                    previous[index] = prior
+                gates.append(prior)
             ready ^= bit
         pending = stage.remaining
     scheduled = replace(
