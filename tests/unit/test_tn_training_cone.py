@@ -200,16 +200,18 @@ def test_dense_pair_fusion_preserves_shared_complex_gradients(
             angles[0].add_(0.11)
 
 
+@pytest.mark.parametrize("family", ["mixed", "ry", "rx", "rz"])
 def test_traced_cx_targets_preserve_complex_pullback(
     monkeypatch: pytest.MonkeyPatch,
+    family: str,
 ) -> None:
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
     # Repeat a small rectangle to exercise the distributed cone threshold
     # while keeping an independent dense statevector reference inexpensive.
     angles = [_rotation(0.1 + 0.002 * i) for i in range(48)]
-    full = fq.Circuit(32, device="cpu", dtype=torch.complex128)
-    small = fq.Circuit(8, device="cpu", dtype=torch.complex128)
-    for circuit, blocks in ((full, 4), (small, 1)):
+
+    def build(blocks: int) -> fq.Circuit:
+        circuit = fq.Circuit(8 * blocks, device="cpu", dtype=torch.complex128)
         for layer, pairs in enumerate(
             (
                 ((0, 1), (2, 3), (4, 5), (6, 7)),
@@ -222,27 +224,44 @@ def test_traced_cx_targets_preserve_complex_pullback(
         ):
             for wire in range(8 * blocks):
                 gate = (circuit.ry, circuit.rx, circuit.rz)[(wire % 8 + layer) % 3]
+                if family != "mixed":
+                    gate = getattr(circuit, family)
                 gate(wire, theta=angles[8 * layer + wire % 8])
             for block in range(blocks):
                 for a, b in pairs:
                     circuit.cx(8 * block + a, 8 * block + b)
-    cone = training_cone(full, ((), (), tuple(range(32))), 4)
+        return circuit
+
+    cone = training_cone(build(4), ((), (), tuple(range(32))), 4)
     assert cone is not None and cone.fuse_pairs
-    for _ in range(2):
-        plan, count = cone.bind_expectation()
-        assert len(plan.nodes) == 2 * count + 33 + 8
-        expected = small.expectation_ps(z=list(range(8))).real.sum() ** 4
-        actual = plan.contract().real.sum()
-        assert abs(expected.item()) > 1e-5
-        torch.testing.assert_close(actual, expected, atol=1e-11, rtol=1e-10)
-        grads = torch.autograd.grad(
-            actual, angles, allow_unused=True, materialize_grads=True
-        )
-        torch.testing.assert_close(
-            grads,
-            torch.autograd.grad(expected, angles, retain_graph=True),
-            atol=1e-11,
-            rtol=1e-10,
-        )
-        with torch.no_grad():
-            angles[28].add_(0.19)
+    from flagquantum.runtime.executors.tensor_network.training_cone import (
+        _last_rotations,
+    )
+
+    token = _last_rotations.set(None)
+    try:
+        cone.bind_expectation()
+        layout = _last_rotations.get()
+        assert (layout is None) == (family == "mixed")
+        for _ in range(2):
+            plan, count = cone.bind_expectation()
+            assert _last_rotations.get() is layout
+            assert len(plan.nodes) == 2 * count + 33 + 8
+            # Rebuild the dense reference after each in-place angle update.
+            expected = build(1).expectation_ps(z=list(range(8))).real.sum() ** 4
+            actual = plan.contract().real.sum()
+            assert abs(expected.item()) > 1e-5
+            torch.testing.assert_close(actual, expected, atol=1e-11, rtol=1e-10)
+            grads = torch.autograd.grad(
+                actual, angles, allow_unused=True, materialize_grads=True
+            )
+            torch.testing.assert_close(
+                grads,
+                torch.autograd.grad(expected, angles),
+                atol=1e-11,
+                rtol=1e-10,
+            )
+            with torch.no_grad():
+                angles[28].add_(0.19)
+    finally:
+        _last_rotations.reset(token)

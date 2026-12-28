@@ -1,14 +1,19 @@
 """Exact backward support for local Pauli expectations on product inputs."""
 
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Any
 
 import torch
 
 from flagquantum.core.ir.circuit import CircuitIR, Instruction, ensure_circuit_ir
-from flagquantum.simulation.gate_matrix import _PARAMETER_BATCH_WINDOW
-from flagquantum.simulation.tensor_network.local import _build_tensor_network_plan
+from flagquantum.simulation.gate_matrix import _PARAMETER_BATCH_WINDOW, gate_matrix
+from flagquantum.simulation.tensor_network.local import (
+    _build_tensor_network_plan,
+    _initial_state_tensors,
+)
 from flagquantum.simulation.tensor_network.models import (
+    CompiledTNProgram,
     TensorNetworkContractionPlan,
     TensorNetworkExpectationPlan,
     TensorNetworkNode,
@@ -16,6 +21,71 @@ from flagquantum.simulation.tensor_network.models import (
 from flagquantum.simulation.tensor_network.observables import _bind_expectation
 
 _Axes = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
+
+
+_LayoutKey = tuple[int, tuple[tuple[str, tuple[int, ...]], ...]]
+_TracePair = tuple[int, torch.Tensor, torch.Tensor]
+
+
+def _cx_matrices(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    # CX swaps the target output rows only for control output one.
+    target = torch.stack((b, b.flip(1)), dim=1)
+    return a[:, :, None, :, None] * target[:, :, :, None, :]
+
+
+@dataclass(frozen=True)
+class _RotationLayout:
+    """Structural slots only. Parameter values and their graph belong to each call."""
+
+    key: _LayoutKey
+    template: CompiledTNProgram
+    order: tuple[int, ...]
+    paired: int
+
+    def bind(
+        self,
+        program: CircuitIR,
+        device: torch.device,
+        targets: set[int],
+        pairs: list[_TracePair],
+    ) -> TensorNetworkContractionPlan:
+        # One rotation family, ordered as unpaired gates, controls and targets.
+        ops = program.instructions
+        angles = torch.stack([ops[i].params["theta"] for i in self.order])
+        matrices = gate_matrix(
+            replace(ops[self.order[0]], params={"theta": angles}),
+            bsz=len(self.order),
+            device=device,
+            dtype=torch.complex128,
+        )
+        single, a, b = matrices.split_with_sizes(
+            (len(self.order) - 2 * self.paired, self.paired, self.paired)
+        )
+        initial, _ = _initial_state_tensors(
+            program,
+            bsz=1,
+            n_qubits=program.n_wires,
+            device=device,
+            dtype=torch.complex128,
+        )
+        tensors = (
+            *initial,
+            *single.unsqueeze(1).unbind(),
+            *_cx_matrices(a, b).unbind(),
+        )
+        ket = self.template.bind(tensors, program_cache={})
+        start = len(tensors) - self.paired
+        left, right = a.unsqueeze(1).unbind(), b.unsqueeze(1).unbind()
+        for i in range(start, len(tensors)):
+            if ket.nodes[i].labels[1] in targets:
+                j = i - start
+                pairs.append((i, left[j], right[j]))
+        return ket
+
+
+_last_rotations: ContextVar[_RotationLayout | None] = ContextVar(
+    "tn_cone_rotations", default=None
+)
 
 
 @dataclass(frozen=True)
@@ -35,14 +105,14 @@ class TrainingCone:
     def bind_expectation(self) -> tuple[TensorNetworkExpectationPlan, int]:
         """Keep a conjugate prefix for packed replay and trace terminal targets."""
         x, y, z = self.axes
-        pairs: list[tuple[int, torch.Tensor, torch.Tensor]] = []
+        pairs: list[_TracePair] = []
         ket = self._bind(pairs)
         plan = _bind_expectation(ket, x=x, y=y, z=z, share_constants=True)
         count = len(ket.nodes)
         return _trace_targets(plan, count, pairs) if pairs else plan, count
 
     def _bind(
-        self, pairs: list[tuple[int, torch.Tensor, torch.Tensor]] | None = None
+        self, pairs: list[_TracePair] | None = None
     ) -> TensorNetworkContractionPlan:
         # Nonfinite angles do not define unitary gates. Never silently discard
         # them, including after an update to a parameter shared with a live gate.
@@ -51,6 +121,25 @@ class TrainingCone:
                 torch.isfinite(torch.stack(self.omitted)).all()
             ):
                 raise ValueError("nonfinite rotation outside the observable support")
+        key = None
+        observed = {wire for axis in self.axes for wire in axis}
+        if (
+            self.fuse_pairs
+            and pairs is not None
+            and _PARAMETER_BATCH_WINDOW.get() is None
+        ):
+            key = (
+                self.program.n_wires,
+                tuple((op.name, op.wires) for op in self.program.instructions),
+            )
+            cached = _last_rotations.get()
+            if cached is not None and cached.key == key:
+                targets = {
+                    label
+                    for wire, label in enumerate(cached.template.output_labels[1:])
+                    if wire not in observed
+                }
+                return cached.bind(self.program, self.device, targets, pairs)
         plan = _build_tensor_network_plan(
             self.program,
             bsz=1,
@@ -64,19 +153,19 @@ class TrainingCone:
             return plan
         targets = set()
         if pairs is not None:
-            observed = {wire for axis in self.axes for wire in axis}
             targets = {
                 label
                 for wire, label in enumerate(plan.output_labels[1:])
                 if wire not in observed
             }
-        return _merge_rotations(plan, targets, pairs)
+        return _merge_rotations(plan, targets, pairs, key)
 
 
 def _merge_rotations(
     plan: TensorNetworkContractionPlan,
     targets: set[int],
-    pairs: list[tuple[int, torch.Tensor, torch.Tensor]] | None,
+    pairs: list[_TracePair] | None,
+    key: _LayoutKey | None,
 ) -> TensorNetworkContractionPlan:
     """Absorb the two incoming rotations of each eligible CX in a single batch.
 
@@ -101,9 +190,7 @@ def _merge_rotations(
         return plan
     a = torch.cat([nodes[i].tensor for i, _, _ in groups])
     b = torch.cat([nodes[j].tensor for _, j, _ in groups])
-    # CX swaps the target output rows only for control output one.
-    target = torch.stack((b, b.flip(1)), dim=1)
-    matrices = a[:, :, None, :, None] * target[:, :, :, None, :]
+    matrices = _cx_matrices(a, b)
     removed = {index for group in groups for index in group}
     result = [node for i, node in enumerate(nodes) if i not in removed]
     for (i, j, k), matrix in zip(groups, matrices.unbind(), strict=True):
@@ -112,13 +199,35 @@ def _merge_rotations(
         if pairs is not None and labels[1] in targets:
             pairs.append((len(result), nodes[i].tensor, nodes[j].tensor))
         result.append(TensorNetworkNode(matrix, labels, gate.name))
-    return replace(plan, nodes=tuple(result), path=())
+    merged = replace(plan, nodes=tuple(result), path=())
+    if key is not None:
+        width, ops = key
+        # Only fully matched CX gates and homogeneous scalar rotations have
+        # a single dense matrix batch. Mixed circuits keep the ordinary binder.
+        if (
+            len(nodes) == width + len(ops)
+            and len(groups) == sum(name == "cx" for name, _ in ops)
+            and len({name for name, _ in ops if name != "cx"}) == 1
+        ):
+            order = tuple(
+                i - width for i in range(width, len(nodes)) if i not in removed
+            )
+            order += tuple(i - width for i, _, _ in groups) + tuple(
+                j - width for _, j, _ in groups
+            )
+            _last_rotations.set(
+                _RotationLayout(
+                    key, CompiledTNProgram.compile(merged), order, len(groups)
+                )
+            )
+            return replace(merged, program_cache={})
+    return merged
 
 
 def _trace_targets(
     plan: TensorNetworkExpectationPlan,
     count: int,
-    pairs: list[tuple[int, torch.Tensor, torch.Tensor]],
+    pairs: list[_TracePair],
 ) -> TensorNetworkExpectationPlan:
     """Replace the two CX target paths by a single binary parity bond.
 
