@@ -177,6 +177,14 @@ of wires touched by a circuit. JIT compilation and matrix composition
 can increase first-call latency. The cost estimate does not
 guarantee a speedup on every device or address pattern.
 
+For a shard of at least 2^23 amplitudes, an eight-wire tile can move the
+lowest address bits toward the low lane bits. This applies when the first
+four positions contain bit 0 or 1 and the last four contain neither.
+The launcher reverses four disjoint pairs or exchanges two complete
+four-wire paths with their connectors. It preserves the order within
+each pair and skips bridges with an omission mask. Changing the order
+of independent factors can change floating-point rounding.
+
 Automatic placement can also pack dependent pairs into partially filled
 eight-wire bridges. Unused slots hold identity factors. The replay model
 charges for all six factors and compares complete schedules within each
