@@ -263,6 +263,31 @@ def run(
         torch.Size([1, 2])
     """
 
+    from .circuit import Circuit
+
+    if isinstance(program_or_plan, Circuit) and program_or_plan._qudit is not None:
+        from .errors import CapabilityError
+        from .runtime._qudit import run_qudit
+
+        if any(
+            value is not None
+            for value in (
+                noise_model,
+                compiler,
+                target,
+                target_qubits,
+                name,
+                initial_state,
+                inputs,
+            )
+        ):
+            raise CapabilityError(
+                "Qudit execution supports local pure states from zero only"
+            )
+        return run_qudit(
+            program_or_plan._qudit, options=options, outputs=outputs, shots=shots
+        )
+
     if inputs is not None:
         from .circuit import Circuit
         from .errors import CapabilityError
@@ -944,8 +969,15 @@ def plan(
         'statevector'
     """
 
+    from .circuit import Circuit
     from .core.ising import IsingBraidProgram
 
+    if isinstance(program, Circuit) and program._qudit is not None:
+        from .errors import CapabilityError
+
+        raise CapabilityError(
+            "Qudit circuits support direct fq.run only, without a sealed plan"
+        )
     if isinstance(program, IsingBraidProgram):
         if noise_model is not None:
             from .errors import CapabilityError

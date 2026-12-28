@@ -858,14 +858,14 @@ Write a channel into a circuit or lower a validated Kraus noise model into FlagQ
 Compose local gates on finite product spaces and train two-level rotations with PyTorch.
 
 - **Maturity:** Development evidence
-- **Public API:** `flagquantum.experimental.simulation.QuditCircuit`
+- **Public API:** `flagquantum.Circuit`, `flagquantum.Register`, `flagquantum.run`, `flagquantum.experimental.simulation.QuditCircuit`
 - **Runtime modes:** `statevector`
 - **Hardware:** `cpu`
 - **Gradient support:** `torch_autograd`
 - **Distribution semantics:** `single_device_fast_path`
 - **Start:** [quick example](../../examples/simulation/qudit_training.py)
 - **Documentation:** [guide](../../flagquantum/simulation/README.md)
-- **Known boundary:** Experimental CPU complex64/complex128 pure states from zero with terminal sampling only. No CircuitIR serialization, fq.plan/run, noise, accelerator or distributed execution.
+- **Known boundary:** Experimental CPU complex64/complex128 pure states from zero with terminal sampling only. Register and dimension layouts use direct fq.run. Mixed circuits have no CircuitIR v1 serialization, fq.plan, noise, accelerator or distributed execution.
 
 ### Continuous-time Lindblad density-matrix evolution
 

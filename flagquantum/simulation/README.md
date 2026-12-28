@@ -1093,37 +1093,49 @@ implementation rather than creating forwarding layers, run the method's focused
 numerical/gradient tests, and update admission plus route documentation if support
 changes. Accelerator promotion requires a passing selected hardware lane.
 
-## Experimental qudit statevectors
+## Registers and experimental mixed-dimensional execution
 
-Run `python -m examples.simulation.qudit_training` to optimize a two-qutrit
-circuit with PyTorch SGD. To prepare a maximally entangled qutrit pair:
+Use one of three constructor forms. A count means qubits. An ordered
+sequence lists each local dimension. Registers group repeated dimensions.
 
 ```python
 import flagquantum as fq
 
-circuit = fq.experimental.simulation.QuditCircuit(dimensions=(3, 3))
-circuit.fourier(0)
-circuit.sum_gate(0, 1)
-result = circuit.run()
-print(result.probabilities())      # 1/3 at indices 0, 4 and 8
-print(result.probabilities((1,)))  # uniform marginal
-print(result.sample(8, seed=7))    # equal levels in both columns
+plain = fq.Circuit(4)
+pair = fq.Circuit(dimensions=(2, 3))
+spin = fq.Register(1, name="spin")
+atom = fq.Register(2, dim=3, name="atom")
+photon = fq.Register(1, dim=4, name="photon")
+circuit = fq.Circuit(spin, atom, photon)
+circuit.h(spin[0]).fourier(atom[0]).sum_gate(atom[0], atom[1])
+circuit.shift(photon[0])
+result = fq.run(circuit, outputs=fq.probabilities(circuit.index(atom[0])))
+print(result.probabilities)  # [[1/3, 1/3, 1/3]]
+print(result.statevector().shape)  # (1, 72)
 ```
 
-Each run starts at zero. Wire 0 is most significant, so in dimensions
-`(2, 3, 4)` the index of `(a, b, c)` is `12*a + 4*b + c`. No padding is used.
-The state stores the product of the dimensions in CPU complex128 (default)
-or complex64. Allow additional space for gate operations and autograd.
+Run `python -m examples.simulation.mixed_registers` for seeded terminal
+measurements and `python -m examples.simulation.qudit_training` for SGD.
+References resolve by register identity, with zero-based indices. A register
+can have different offsets in different circuits. Names must be unique when
+specified. Use `circuit.index(atom[0])` for outputs taking global indices.
+Group names describe the builder and are not serialized into CircuitIR v1.
 
-Use `shift`, `clock`, positive-sign `fourier`, equal-dimension `sum_gate`, or
-`rxy(qudit, levels=(0, 2), theta=angle, phi=phase)`. Angles are in radians.
-For arbitrary mixed dimensions, `unitary(matrix, qudits)` takes a CPU tensor
-whose rows and columns follow the specified qudit order. Dense validation
-checks the Gram matrix on each run. Reuse leaf parameters for rotations.
-Rebuild the circuit each training step if a supplied matrix or angle is
-itself computed from parameters, so its autograd graph is fresh.
+`dimensions`, `n_subsystems`, `dimension` and `is_qubit` describe the layout.
+The first subsystem is most significant. A (2, 3, 4) basis tuple (a, b, c)
+has flat index 12a + 4b + c. The state contains the product of all dimensions
+without padding. Building a large register does not allocate a statevector.
+Check the required space before execution, including workspace and gradients.
 
-Exact probabilities and amplitudes retain gradients. Terminal samples do
-not. This local pure-state API has no intermediate measurement, noise,
-sealed plan, hardware export or distributed route. Use its own `run()`
-method. The stable CircuitIR and qubit execution paths are unchanged.
+All-two layouts use the existing qubit path. For any higher local dimension,
+`n_qubits` is undefined. Direct `fq.run` uses a single CPU statevector starting
+at zero, complex128 by default or complex64 on request. Regular qubit gates
+require two-level operands. Generalized gates include shift, clock, positive
+Fourier, equal-dimension SUM and two-level RXY rotations with angles in radians.
+Use `circuit.unitary(atom[0], spin[0], matrix=matrix)` for a dense 6 by 6 CPU
+unitary in that operand order. Mixed circuits check unitarity on each run.
+Rebuild computed non-leaf gate tensors each training step for a fresh graph.
+
+Exact outputs retain gradients. Samples contain integer levels in a
+(batch, shots, subsystems) tensor. No mixed CircuitIR v1 export, sealed plans,
+dynamic control, noise, external initial states or distributed execution.

@@ -237,6 +237,18 @@ def validate() -> tuple[str, ...]:
     assert isinstance(names, list)
     historical_exports = baseline["exports"]
     assert isinstance(historical_exports, dict)
+    # Compare the additive register signature and every retained keyword
+    # against their own contracts. Keep the historical release file immutable.
+    registers = json.loads(
+        (ROOT / "contracts/register-circuit-v1-candidate.json").read_text()
+    )
+    if registers["root_additions"] != ["Register"] or "Register" not in names:
+        return ("The register circuit contract requires fq.Register",)
+    historical_exports["Register"] = registers["Register"]
+    parameters = historical_exports["Circuit"]["constructor"]["parameters"]
+    if parameters[0]["name"] != "n_qubits":
+        return ("Unexpected historical Circuit constructor",)
+    parameters[:1] = registers["circuit_prefix"]
     authorized_changes: set[str] = set()
     if (
         options_contract.get("implementation_authorized") is True

@@ -8,7 +8,9 @@ from dataclasses import dataclass
 
 import torch
 
+from flagquantum.core.ir.circuit import Instruction
 from flagquantum.core.ir.state_space import ProductStateSpace
+from flagquantum.errors import CapabilityError, ValidationError
 
 
 def _indices(values: Sequence[int], size: int) -> tuple[int, ...]:
@@ -57,11 +59,24 @@ class QuditResult:
         if type(seed) is not int or not 0 <= seed < 2**64:
             raise ValueError("seed must be an unsigned 64-bit integer")
         generator = torch.Generator(device="cpu").manual_seed(seed)
-        flat = torch.multinomial(self.probabilities(), shots, True, generator=generator)
+        return self.draw(shots, generator=generator)
+
+    @torch.no_grad()
+    def draw(
+        self, shots: int, *, generator: torch.Generator | None, flat: bool = False
+    ) -> torch.Tensor:
+        """Draw flat indices or mixed-radix digits using a caller-owned RNG."""
+        if type(shots) is not int or shots < 1:
+            raise ValueError("shots must be a positive integer")
+        indices = torch.multinomial(
+            self.probabilities(), shots, True, generator=generator
+        )
+        if flat:
+            return indices
         digits = []
         for dim in reversed(self.dimensions):
-            digits.append(flat % dim)
-            flat = flat // dim
+            digits.append(indices % dim)
+            indices = indices // dim
         return torch.stack(digits[::-1], dim=1)
 
 
@@ -192,8 +207,45 @@ class QuditCircuit:
         checked()
         self._steps.append((axes, lambda rows: checked() @ rows))
 
+    @property
+    def dtype(self) -> torch.dtype:
+        return self._dtype
+
+    def __len__(self) -> int:
+        return len(self._steps)
+
+    def copy(self) -> QuditCircuit:
+        """Copy the operation sequence, retaining live tensor bindings."""
+        other = QuditCircuit(self.dimensions, dtype=self._dtype)
+        other._steps = self._steps.copy()
+        return other
+
+    def append_qubit_gate(self, instruction: Instruction) -> None:
+        """Use the existing gate matrix rules on two-level operands only."""
+        from flagquantum.simulation.gate_matrix import gate_matrix
+
+        axes = _indices(instruction.wires, len(self.dimensions))
+        if any(self.dimensions[i] != 2 for i in axes):
+            raise ValidationError(f"{instruction.name} requires two-level operands")
+        width = 2 ** len(axes)
+
+        def matrix() -> torch.Tensor:
+            value = gate_matrix(instruction, bsz=1, device="cpu", dtype=self._dtype)
+            if value.shape not in ((width, width), (1, width, width)):
+                raise ValidationError(
+                    "Batched qubit gates are unavailable on mixed circuits"
+                )
+            return value.reshape(width, width)
+
+        matrix()
+        self._steps.append((axes, lambda rows: matrix() @ rows))
+
     def run(self) -> QuditResult:
         """Evaluate the current parameters from the all-zero product state."""
+        if self._space.dimension * self._dtype.itemsize >= 2**63:
+            raise CapabilityError(
+                "Qudit state exceeds the addressable tensor storage size"
+            )
         state = torch.zeros(self.dimensions, dtype=self._dtype, device="cpu")
         state.flatten()[0] = 1
         for qudits, apply in self._steps:

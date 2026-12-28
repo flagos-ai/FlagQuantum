@@ -95,6 +95,11 @@ def test_baseline_covers_current_stable_export_manifest() -> None:
     )
     if distributed_scope["implementation_authorized"] is True:
         authorized_additions.update(distributed_scope["root_additions"])
+    register_contract = json.loads(
+        (ROOT / "contracts/register-circuit-v1-candidate.json").read_text()
+    )
+    assert register_contract["root_additions"] == ["Register"]
+    authorized_additions.update(register_contract["root_additions"])
 
     assert (
         set(manifest["stable_exports"])

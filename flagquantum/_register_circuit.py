@@ -1,0 +1,275 @@
+"""Addressing and gate routing shared by the Circuit constructor forms."""
+
+from __future__ import annotations
+
+import operator
+from collections.abc import Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, TypeVar
+
+import torch
+
+from ._register import Register, RegisterIndex, register_layout
+from .compiler.construction.circuit import gate_instruction
+from .core.ir.state_space import ProductStateSpace
+from .core.operators.schema import OPERATOR_ALIASES, OPERATOR_SCHEMAS
+from .core.runtime_config import RuntimeConfig
+from .errors import CapabilityError, ValidationError
+
+if TYPE_CHECKING:
+    from .core._gate_typing import _BuiltinGateMethods
+    from .core.ir.circuit import Instruction
+    from .simulation.qudit import QuditCircuit
+else:
+    _BuiltinGateMethods = object
+
+_Builder = TypeVar("_Builder", bound="_RegisterCircuit")
+
+
+def _count_argument(
+    name: str,
+    value: Any,
+    *,
+    minimum: int | None = 1,
+    message: str | None = None,
+) -> int:
+    """Read __index__ counts without coercing floats, strings, or bool.
+
+    NumPy integers and scalar integer tensors are accepted. ``minimum=None``
+    permits negative composition powers; ``message`` preserves contract-specific
+    refusal text.
+    """
+
+    opening = message or f"Circuit {name} must be an integer, got"
+    if isinstance(value, bool):
+        raise TypeError(f"{opening} {value!r}")
+    try:
+        count = operator.index(value)
+    except TypeError:
+        raise TypeError(f"{opening} {value!r}") from None
+    if minimum is not None and count < minimum:
+        raise ValidationError(f"Circuit {name} must be >= {minimum}, got {count}")
+    return count
+
+
+class _RegisterCircuit(_BuiltinGateMethods):
+    """Internal layout and operand handling for the public circuit builder."""
+
+    if TYPE_CHECKING:
+        _instructions: list[Instruction]
+
+        def _invalidate_execution_cache(
+            self, *, instructions_changed: bool
+        ) -> None: ...
+
+    def _init_layout(
+        self,
+        n_qubits: int | Register | None,
+        registers: tuple[Register, ...],
+        dimensions: Sequence[int] | None,
+        legacy_width: int | None,
+        nqubits: int | None,
+        bsz: int,
+        inputs: torch.Tensor | None,
+        config: RuntimeConfig | None,
+        device: torch.device | str | None,
+        dtype: torch.dtype | None,
+    ) -> tuple[torch.device | str | None, torch.dtype | None]:
+        from .core._qubit_aliases import warn_qubit_alias
+
+        self._registers: tuple[Register, ...] = ()
+        self._offsets: dict[Register, int] = {}
+        self._qudit: QuditCircuit | None = None
+        if isinstance(n_qubits, Register) or registers:
+            if not isinstance(n_qubits, Register) or dimensions is not None:
+                raise ValidationError(
+                    "Pass only registers, a qubit count, or dimensions"
+                )
+            self._registers = (n_qubits, *registers)
+            dimensions, self._offsets = register_layout(self._registers)
+            n_qubits = None
+        if dimensions is not None:
+            if any(value is not None for value in (n_qubits, legacy_width, nqubits)):
+                raise ValidationError(
+                    "dimensions and qubit counts are mutually exclusive"
+                )
+            space = ProductStateSpace(dimensions)
+            n_qubits = len(space.dimensions)
+            if not space.is_qubit_space:
+                from .simulation.qudit import QuditCircuit
+
+                if (
+                    _count_argument("bsz", bsz) != 1
+                    or inputs is not None
+                    or config is not None
+                ):
+                    raise CapabilityError(
+                        "Qudit circuits require batch size one, no inputs or config"
+                    )
+                if device is not None and torch.device(device).type != "cpu":
+                    raise CapabilityError("Qudit circuits support CPU execution only")
+                device = "cpu"
+                dtype = torch.complex128 if dtype is None else dtype
+                self._qudit = QuditCircuit(space.dimensions, dtype=dtype)
+
+        for alias, value in (("n_wires", legacy_width), ("nqubits", nqubits)):
+            if value is not None:
+                warn_qubit_alias(alias, "n_qubits")
+        counts = {
+            name: _count_argument(name, value)
+            for name, value in (
+                ("n_qubits", n_qubits),
+                ("n_wires", legacy_width),
+                ("nqubits", nqubits),
+            )
+            if value is not None
+        }
+        if not counts:
+            raise ValidationError(
+                "Circuit requires n_qubits (or legacy n_wires/nqubits)."
+            )
+        if len(set(counts.values())) != 1:
+            rendered = ", ".join(f"{name}={value}" for name, value in counts.items())
+            raise ValidationError(
+                f"Circuit received conflicting qubit counts: {rendered}."
+            )
+        # Counts are validated; setters need caches that do not exist yet.
+        self._n_qubits = next(iter(counts.values()))
+        return device, dtype
+
+    @property
+    def registers(self) -> tuple[Register, ...]:
+        """Registers in declaration order, or an empty tuple for raw dimensions."""
+        return self._registers
+
+    @property
+    def dimensions(self) -> tuple[int, ...]:
+        """Ordered local dimensions, with subsystem zero most significant."""
+        return (
+            self._qudit.dimensions if self._qudit is not None else (2,) * self._n_qubits
+        )
+
+    @property
+    def n_subsystems(self) -> int:
+        return (
+            len(self._qudit.dimensions) if self._qudit is not None else self._n_qubits
+        )
+
+    @property
+    def dimension(self) -> int:
+        """Total Hilbert-space dimension."""
+        from math import prod
+
+        return prod(self.dimensions) if self._qudit is not None else 1 << self._n_qubits
+
+    @property
+    def is_qubit(self) -> bool:
+        return self._qudit is None
+
+    def index(self, operand: int | RegisterIndex) -> int:
+        """Resolve a register reference or validate a global subsystem index."""
+        if isinstance(operand, RegisterIndex):
+            if operand.register not in self._offsets:
+                raise ValidationError("Register does not belong to this circuit")
+            return self._offsets[operand.register] + operand.index
+        index = _count_argument("index", operand, minimum=0)
+        if index >= self.n_subsystems:
+            raise ValidationError("Subsystem index outside circuit")
+        return index
+
+    def gate(
+        self: _Builder,
+        name: str,
+        qubits: Iterable[int | RegisterIndex] | int | RegisterIndex,
+        *,
+        params: Mapping[str, Any] | None = None,
+        matrix: Any | None = None,
+        **kwargs: Any,
+    ) -> _Builder:
+        if isinstance(qubits, RegisterIndex):
+            qubits = self.index(qubits)
+        elif (
+            self._registers
+            and isinstance(qubits, Iterable)
+            and not isinstance(qubits, (str, bytes, torch.Tensor))
+        ):
+            qubits = tuple(
+                self.index(q) if isinstance(q, RegisterIndex) else q for q in qubits
+            )
+        if self._qudit is not None and matrix is not None:
+            if name in OPERATOR_SCHEMAS or name in OPERATOR_ALIASES:
+                raise ValidationError(
+                    "Use unitary(..., matrix=...) for custom mixed gates"
+                )
+            if params or kwargs or not isinstance(matrix, torch.Tensor):
+                raise ValidationError(
+                    "Supply only a dense CPU tensor for a qudit unitary"
+                )
+            axes = (qubits,) if isinstance(qubits, int) else tuple(qubits)
+            self._qudit.unitary(matrix, axes)
+            return self
+        instruction = gate_instruction(
+            name,
+            qubits,
+            n_qubits=self.n_subsystems,
+            params=params,
+            matrix=matrix,
+            **kwargs,
+        )
+        if self._qudit is not None:
+            self._qudit.append_qubit_gate(instruction)
+            return self
+        self._instructions.append(instruction)
+        self._invalidate_execution_cache(instructions_changed=True)
+        return self
+
+    def shift(self: _Builder, qudit: int | RegisterIndex) -> _Builder:
+        """Increment a subsystem level modulo its dimension."""
+        i = self.index(qudit)
+        if self._qudit is None:
+            return self.x(i)
+        self._qudit.shift(i)
+        return self
+
+    def clock(self: _Builder, qudit: int | RegisterIndex) -> _Builder:
+        """Apply the generalized Z gate."""
+        i = self.index(qudit)
+        if self._qudit is None:
+            return self.z(i)
+        self._qudit.clock(i)
+        return self
+
+    def fourier(self: _Builder, qudit: int | RegisterIndex) -> _Builder:
+        """Apply the positive-sign local Fourier transform."""
+        i = self.index(qudit)
+        if self._qudit is None:
+            return self.h(i)
+        self._qudit.fourier(i)
+        return self
+
+    def sum_gate(
+        self: _Builder, control: int | RegisterIndex, target: int | RegisterIndex
+    ) -> _Builder:
+        """Add the control to a distinct target of the same dimension."""
+        a, b = self.index(control), self.index(target)
+        if self._qudit is None:
+            return self.cx(a, b)
+        self._qudit.sum_gate(a, b)
+        return self
+
+    def rxy(
+        self: _Builder,
+        qudit: int | RegisterIndex,
+        *,
+        levels: tuple[int, int],
+        theta: float | torch.Tensor,
+        phi: float | torch.Tensor = 0.0,
+    ) -> _Builder:
+        """Rotate two levels through theta radians about an equatorial axis."""
+        i = self.index(qudit)
+        if self._qudit is None:
+            if levels not in ((0, 1), (1, 0)):
+                raise ValidationError("Qubit levels must be (0, 1) or (1, 0)")
+            angle = phi if levels == (0, 1) else -phi
+            return self.rz(i, -angle).rx(i, theta).rz(i, angle)
+        self._qudit.rxy(i, levels=levels, theta=theta, phi=phi)
+        return self

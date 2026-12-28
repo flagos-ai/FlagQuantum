@@ -8,7 +8,6 @@ AI accelerators that already support mainstream deep-learning frameworks.
 
 from __future__ import annotations
 
-import operator
 from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol, TypedDict
 
@@ -17,7 +16,6 @@ import torch
 from flagquantum.compiler.construction.circuit import (
     _embedded_input_state,
     bind_instructions,
-    gate_instruction,
     instruction_parameter_names,
     require_width_covers_recorded_qubits,
 )
@@ -42,6 +40,9 @@ from flagquantum.core.operators.schema import (
     OPERATOR_SCHEMAS,
 )
 
+from ._register import Register as Register
+from ._register import RegisterIndex
+from ._register_circuit import _count_argument, _RegisterCircuit
 from .core.qubit_mapping import normalize_qubits, qubit_map_from, remap_qubits
 from .core.runtime_config import RuntimeConfig, get_runtime_config
 from .errors import CapabilityError, ValidationError
@@ -54,7 +55,6 @@ if TYPE_CHECKING:
         _StatevectorExecutionStatistics,
     )
 
-    from .core._gate_typing import _BuiltinGateMethods
     from .qec.dem import DetectorErrorModel
     from .qec.execution.context import MeasurementMap
     from .qec.execution.detector_sampling import CompiledDetectorSampler
@@ -66,8 +66,6 @@ if TYPE_CHECKING:
     from .runtime.options import ExecutionOptions
     from .runtime.planner.models import RuntimeSelectionPlan
     from .simulation.stabilizer.measurement_sampler import CompiledMeasurementSampler
-else:
-    _BuiltinGateMethods = object
 
 
 def _statevector_instructions(
@@ -83,32 +81,6 @@ class _CircuitOperation(Protocol):
     def append_to(self, circuit: Circuit, /) -> Circuit: ...
 
 
-def _count_argument(
-    name: str,
-    value: Any,
-    *,
-    minimum: int | None = 1,
-    message: str | None = None,
-) -> int:
-    """Read __index__ counts without coercing floats, strings, or bool.
-
-    NumPy integers and scalar integer tensors are accepted. ``minimum=None``
-    permits negative composition powers; ``message`` preserves contract-specific
-    refusal text.
-    """
-
-    opening = message or f"Circuit {name} must be an integer, got"
-    if isinstance(value, bool):
-        raise TypeError(f"{opening} {value!r}")
-    try:
-        count = operator.index(value)
-    except TypeError:
-        raise TypeError(f"{opening} {value!r}") from None
-    if minimum is not None and count < minimum:
-        raise ValidationError(f"Circuit {name} must be >= {minimum}, got {count}")
-    return count
-
-
 def _composition_source(other: Any) -> tuple[int, Any, tuple[Instruction, ...]]:
     """Snapshot self-composition; undeclared IR batches mean batch size one."""
 
@@ -122,6 +94,11 @@ def _composition_source(other: Any) -> tuple[int, Any, tuple[Instruction, ...]]:
     )
 
 
+class _MixedConstructionOptions(TypedDict):
+    dimensions: tuple[int, ...]
+    dtype: torch.dtype
+
+
 class _CircuitConstructionOptions(TypedDict):
     """Configuration retained when binding or copying a circuit."""
 
@@ -133,10 +110,19 @@ class _CircuitConstructionOptions(TypedDict):
     config: RuntimeConfig
 
 
-class Circuit(_BuiltinGateMethods):
+class Circuit(_RegisterCircuit):
     """FlagQuantum native differentiable circuit.
 
+    Supply a qubit count, an ordered dimensions sequence, or positional
+    registers. Register references resolve in the receiving circuit.
+
     Examples:
+        >>> import flagquantum as fq
+        >>> atoms = fq.Register(2, dim=3, name="atoms")
+        >>> pair = fq.Circuit(atoms).fourier(atoms[0]).sum_gate(atoms[0], atoms[1])
+        >>> fq.run(pair).statevector().shape
+        torch.Size([1, 9])
+
         Build a two-qubit Bell circuit using the fluent gate API:
 
         >>> import flagquantum as fq
@@ -151,8 +137,9 @@ class Circuit(_BuiltinGateMethods):
 
     def __init__(
         self,
-        n_qubits: int | None = None,
-        *,
+        n_qubits: int | Register | None = None,
+        *registers: Register,
+        dimensions: Sequence[int] | None = None,
         n_wires: int | None = None,
         nqubits: int | None = None,
         bsz: int = 1,
@@ -161,31 +148,18 @@ class Circuit(_BuiltinGateMethods):
         inputs: torch.Tensor | None = None,
         config: RuntimeConfig | None = None,
     ) -> None:
-        from .core._qubit_aliases import warn_qubit_alias
-
-        for alias, value in (("n_wires", n_wires), ("nqubits", nqubits)):
-            if value is not None:
-                warn_qubit_alias(alias, "n_qubits")
-        counts = {
-            name: _count_argument(name, value)
-            for name, value in (
-                ("n_qubits", n_qubits),
-                ("n_wires", n_wires),
-                ("nqubits", nqubits),
-            )
-            if value is not None
-        }
-        if not counts:
-            raise ValidationError(
-                "Circuit requires n_qubits (or legacy n_wires/nqubits)."
-            )
-        if len(set(counts.values())) != 1:
-            rendered = ", ".join(f"{name}={value}" for name, value in counts.items())
-            raise ValidationError(
-                f"Circuit received conflicting qubit counts: {rendered}."
-            )
-        # Counts are validated; setters need caches that do not exist yet.
-        self._n_qubits = next(iter(counts.values()))
+        device, dtype = self._init_layout(
+            n_qubits,
+            registers,
+            dimensions,
+            n_wires,
+            nqubits,
+            bsz,
+            inputs,
+            config,
+            device,
+            dtype,
+        )
         self._bsz = _count_argument("bsz", bsz)
         self.runtime_config = config or get_runtime_config()
         if dtype is not None:
@@ -215,8 +189,12 @@ class Circuit(_BuiltinGateMethods):
             tuple[tuple[int, ...], str, torch.dtype], torch.Tensor
         ] = {}
         self._inputs = inputs
-        self.circuit_param: _CircuitConstructionOptions = {
-            "n_qubits": self.n_qubits,
+        self.circuit_param: _CircuitConstructionOptions | _MixedConstructionOptions
+        if self._qudit is not None:
+            self.circuit_param = {"dimensions": self.dimensions, "dtype": self.dtype}
+            return
+        self.circuit_param = {
+            "n_qubits": self._n_qubits,
             "bsz": self.bsz,
             "device": self.device,
             "dtype": self.dtype,
@@ -239,6 +217,10 @@ class Circuit(_BuiltinGateMethods):
     def _set_declared_count(self, name: str, value: Any) -> None:
         """Apply constructor count validation to assignment before invalidating caches."""
 
+        if self._qudit is not None or (name == "n_qubits" and self._registers):
+            raise ValidationError(
+                "Cannot resize a register layout or mixed-dimensional circuit"
+            )
         count = _count_argument(name, value)
         if name == "n_qubits":
             self._require_width_covers_recorded_qubits(count)
@@ -271,6 +253,10 @@ class Circuit(_BuiltinGateMethods):
     def n_qubits(self) -> int:
         """Number of qubits the recorded instructions may reference."""
 
+        if self._qudit is not None:
+            raise CapabilityError(
+                "n_qubits requires a qubit circuit. Use n_subsystems for qudits"
+            )
         return self._n_qubits
 
     @n_qubits.setter
@@ -322,22 +308,6 @@ class Circuit(_BuiltinGateMethods):
         append_to(self)
         return self
 
-    def gate(
-        self,
-        name: str,
-        qubits: Iterable[int] | int,
-        *,
-        params: Mapping[str, Any] | None = None,
-        matrix: Any | None = None,
-        **kwargs: Any,
-    ) -> "Circuit":
-        instruction = gate_instruction(
-            name, qubits, n_qubits=self.n_qubits, params=params, matrix=matrix, **kwargs
-        )
-        self._instructions.append(instruction)
-        self._invalidate_execution_cache(instructions_changed=True)
-        return self
-
     def _append_dynamic(self, instruction: Instruction) -> Circuit:
         append_dynamic_instruction(
             self._instructions, instruction, n_qubits=self.n_qubits
@@ -345,18 +315,27 @@ class Circuit(_BuiltinGateMethods):
         self._invalidate_execution_cache(instructions_changed=True)
         return self
 
-    def measure(self, qubit: int, *, classical_bit: int | None = None) -> Circuit:
+    def measure(
+        self, qubit: int | RegisterIndex, *, classical_bit: int | None = None
+    ) -> Circuit:
         """Measure a qubit here and store its result in a classical bit.
 
         The destination defaults to the qubit index.
         """
         return self._append_dynamic(
-            measurement_instruction(qubit, classical_bit=classical_bit)
+            measurement_instruction(
+                self.index(qubit) if isinstance(qubit, RegisterIndex) else qubit,
+                classical_bit=classical_bit,
+            )
         )
 
-    def reset(self, qubit: int) -> Circuit:
+    def reset(self, qubit: int | RegisterIndex) -> Circuit:
         """Reset a qubit to the computational zero state at this point."""
-        return self._append_dynamic(reset_instruction(qubit))
+        return self._append_dynamic(
+            reset_instruction(
+                self.index(qubit) if isinstance(qubit, RegisterIndex) else qubit
+            )
+        )
 
     def conditional(
         self,
@@ -410,7 +389,7 @@ class Circuit(_BuiltinGateMethods):
 
     def any(
         self,
-        *qubits: int,
+        *qubits: int | RegisterIndex,
         matrix: Any | None = None,
         name: str = "any",
         unitary: Any | None = None,
@@ -508,6 +487,7 @@ class Circuit(_BuiltinGateMethods):
             inputs=self._inputs,
             config=self.runtime_config,
         )
+        inverse._registers, inverse._offsets = self._registers, self._offsets
         inverse._instructions.extend(adjoint_instructions(self._instructions))
         if self._instructions:
             inverse._invalidate_execution_cache(instructions_changed=True)
@@ -592,6 +572,7 @@ class Circuit(_BuiltinGateMethods):
             inputs=self._inputs,
             config=self.runtime_config,
         )
+        powered._registers, powered._offsets = self._registers, self._offsets
         if requested == 0 or not self._instructions:
             return powered
 
@@ -797,6 +778,10 @@ class Circuit(_BuiltinGateMethods):
         return controlled
 
     def to_ir(self) -> CircuitIR:
+        if self._qudit is not None:
+            raise CapabilityError(
+                "CircuitIR v1 supports only qubits. Use fq.run for mixed dimensions"
+            )
         if self._ir_cache is None:
             # Symbolic large shapes avoid Python's integer-string guard for MPS/TN.
             dense_shape_available = self.n_qubits <= 4096
@@ -826,6 +811,8 @@ class Circuit(_BuiltinGateMethods):
         return self._ir_cache
 
     def to_qir(self) -> list[dict[str, Any]]:
+        if self._qudit is not None:
+            raise CapabilityError("QIR export requires qubits")
         return [
             {
                 "name": inst.name,
@@ -870,7 +857,10 @@ class Circuit(_BuiltinGateMethods):
     def bind_parameters(self, values: Mapping[str | Any, Any]) -> "Circuit":
         """Return a copy with named symbolic parameters replaced by values."""
 
+        if self._qudit is not None:
+            raise CapabilityError("Mixed circuits accept live tensor parameters only")
         bound = type(self)(**self.circuit_param)
+        bound._registers, bound._offsets = self._registers, self._offsets
         bound._instructions.extend(bind_instructions(self._instructions, values))
         return bound
 
@@ -909,6 +899,8 @@ class Circuit(_BuiltinGateMethods):
         return _statevector_instructions(self._instructions)
 
     def state(self, *, refresh: bool = False) -> torch.Tensor:
+        if self._qudit is not None:
+            return self._qudit.run().statevector().unsqueeze(0)
         from .simulation.statevector.local import state
 
         return state(self, refresh=refresh)
@@ -1106,8 +1098,15 @@ class Circuit(_BuiltinGateMethods):
         generator: torch.Generator | None = None,
         format: str = "bits",
     ) -> torch.Tensor:
-        """Sample computational-basis bitstrings from the circuit state."""
+        """Draw computational-basis digits or flat indices in batch order."""
 
+        if self._qudit is not None:
+            if format not in {"bits", "index", "levels"}:
+                raise ValidationError("Expected levels or index sampling")
+            result = self._qudit.run()
+            return result.draw(
+                shots, generator=generator, flat=format == "index"
+            ).unsqueeze(0)
         from .simulation.statevector.measurement_ops import _sample_statevector
 
         if format not in {"bits", "index"}:
@@ -1128,6 +1127,10 @@ class Circuit(_BuiltinGateMethods):
     ) -> list[dict[str | int, int]]:
         """Return batched sample counts."""
 
+        if self._qudit is not None and format != "int":
+            raise CapabilityError(
+                "Qudit counts require format='int' for mixed-radix indices"
+            )
         # Refuse invalid formats before spending shots, as MPS/TN do.
         if format not in ("bin", "int"):
             raise ValidationError("counts format must be 'bin' or 'int'.")
@@ -1164,6 +1167,7 @@ class Circuit(_BuiltinGateMethods):
             compiled_ir,
             **dict(self.circuit_param),
         )
+        compiled._registers, compiled._offsets = self._registers, self._offsets
         compiled._ir_cache = compiled_ir
         return compiled
 
@@ -1204,12 +1208,20 @@ class Circuit(_BuiltinGateMethods):
         return plan_runtime_selection(self.to_ir(), **options)
 
     def copy(self) -> "Circuit":
-        return type(self).from_ir(self.to_ir(), **dict(self.circuit_param))
+        if self._qudit is not None:
+            other = type(self)(dimensions=self.dimensions, dtype=self.dtype)
+            other._qudit = self._qudit.copy()
+        else:
+            other = type(self).from_ir(self.to_ir(), **dict(self.circuit_param))
+        other._registers, other._offsets = self._registers, self._offsets
+        return other
 
     def __len__(self) -> int:
-        return len(self._instructions)
+        return len(self._qudit) if self._qudit is not None else len(self._instructions)
 
     def __repr__(self) -> str:
+        if self._qudit is not None:
+            return f"Circuit(dimensions={self.dimensions}, instructions={len(self)})"
         return f"Circuit(n_qubits={self.n_qubits}, instructions={len(self)})"
 
 

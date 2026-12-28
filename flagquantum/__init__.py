@@ -10,7 +10,7 @@ from .version import __version__
 if TYPE_CHECKING:
     from . import experimental, twin
     from ._api import compile, from_openqasm, gradient, jacobian, jvp, plan, run, vjp
-    from .circuit import Circuit
+    from .circuit import Circuit, Register
     from .compute.remote.jobs import restore_job, submit
     from .core.ir import (
         IR_VERSION,
@@ -61,6 +61,7 @@ __all__ = (
     "OutputRequest",
     "Parameter",
     "ParameterExpression",
+    "Register",
     "RuntimePolicy",
     "TrainingResult",
     "X",
@@ -97,7 +98,7 @@ def __getattr__(name: str) -> Any:
         return import_module(f".{name}", __name__)
     if name in {"save", "load"}:
         return getattr(import_module(".runtime.experiment", __name__), name)
-    if name == "Circuit":
+    if name in {"Circuit", "Register"}:
         return getattr(import_module(".circuit", __name__), name)
     if name in ("CircuitIR", "IRSerializationError", "IRValidationError", "IR_VERSION"):
         return getattr(import_module(".core.ir", __name__), name)
@@ -127,11 +128,9 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".core.measurement", __name__), name)
     if name in {"submit", "restore_job"}:
         return getattr(import_module(".compute.remote.jobs", __name__), name)
-    if name in {"compile", "from_openqasm", "gradient", "plan", "run"} or name in {
-        "jacobian",
-        "jvp",
-        "vjp",
-    }:
+    if name in {"compile", "from_openqasm", "gradient", "plan", "run"}:
+        return getattr(import_module("._api", __name__), name)
+    if name in {"jacobian", "jvp", "vjp"}:
         return getattr(import_module("._api", __name__), name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 

@@ -507,7 +507,7 @@ entry_point = "control"
 code = "control_count_not_an_integer"
 exception = "TypeError"
 message_phrase = "must be an integer, got"
-message_source = "flagquantum/circuit.py"
+message_source = "flagquantum/_register_circuit.py"
 # The count reader is shared with `bsz` and the other integer constructor arguments, so
 # the message names the argument rather than the method. `bool` is refused with the same
 # phrase although it satisfies `__index__`, because `True` is a flag rather than a count.
@@ -519,7 +519,7 @@ entry_point = "control"
 code = "control_count_not_positive"
 exception = "ValidationError"
 message_phrase = "must be >= "
-message_source = "flagquantum/circuit.py"
+message_source = "flagquantum/_register_circuit.py"
 reachable = true
 trigger = "control(0, ctrl_qubits=()) or control(-1, ctrl_qubits=())"
 
