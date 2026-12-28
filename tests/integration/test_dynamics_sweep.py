@@ -148,6 +148,7 @@ def test_guards():
         )
 
 
+@pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
 def test_cuda_graph_and_sweep():
     opts = fq.ExecutionOptions(device="cuda")

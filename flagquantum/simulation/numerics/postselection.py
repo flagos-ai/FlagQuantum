@@ -1,4 +1,4 @@
-"""Execute native unitary blocks conditioned on the leading wire returning zero."""
+"""Execute native unitary blocks conditioned on the leading qubit returning zero."""
 
 from __future__ import annotations
 

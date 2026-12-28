@@ -18,7 +18,7 @@ class ProjectedBlock:
 
 
 def pauli_exponential(word: str, z: torch.Tensor) -> ProjectedBlock:
-    """Encode cosh(z) I + sinh(z) P with one select operation per active wire.
+    """Encode cosh(z) I + sinh(z) P with one select operation per active qubit.
 
     Balance the preparation weights using detached magnitudes. The final
     unitary carries all coefficient derivatives, including at a zero weight.
