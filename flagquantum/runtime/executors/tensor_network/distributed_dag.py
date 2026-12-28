@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import defaultdict, deque
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal
@@ -251,36 +252,11 @@ class DistributedTNContractionDAG:
         }
 
 
-@dataclass
-class _ActiveValue:
-    value_id: str
-    name: str
-    labels: tuple[int, ...]
-    layout: DistributedTNValueLayout
-
-
 def _dag_identity(payload: dict[str, Any]) -> str:
     encoded = json.dumps(
         payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True
     ).encode()
     return hashlib.sha256(encoded).hexdigest()
-
-
-def _find_active(
-    active: Sequence[_ActiveValue],
-    *,
-    name: str,
-    labels: tuple[int, ...],
-    excluded_index: int | None = None,
-) -> int:
-    for index, value in enumerate(active):
-        if excluded_index is not None and index == excluded_index:
-            continue
-        if value.name == name and value.labels == labels:
-            return index
-    raise ValueError(
-        f"distributed TN path references missing value name={name!r}, labels={labels}"
-    )
 
 
 def plan_distributed_tn_contraction_dag(
@@ -330,7 +306,25 @@ def plan_distributed_tn_contraction_dag(
     )
     all_ranks = tuple(range(int(world_size)))
     values: list[DistributedTNValueLayout] = []
-    active: list[_ActiveValue] = []
+    # A projected path can give several inputs the same name and labels.
+    # Preserve the live list's first-match order within each key, including
+    # when a newly produced intermediate matches a still-live input.
+    active: dict[tuple[str, tuple[int, ...]], deque[DistributedTNValueLayout]] = (
+        defaultdict(deque)
+    )
+
+    def take(name: str, labels: tuple[int, ...]) -> DistributedTNValueLayout:
+        key = (name, labels)
+        queue = active.get(key)
+        if not queue:
+            raise ValueError(
+                f"distributed TN path references missing value name={name!r}, labels={labels}"
+            )
+        value = queue.popleft()
+        if not queue:
+            del active[key]
+        return value
+
     for index, node in enumerate(plan.nodes):
         nbytes = _tensor_nbytes(node.tensor)
         replicated = nbytes <= int(small_tensor_replication_bytes)
@@ -347,49 +341,33 @@ def plan_distributed_tn_contraction_dag(
             source_name=str(node.name),
         )
         values.append(layout)
-        active.append(
-            _ActiveValue(
-                value_id=layout.value_id,
-                name=str(node.name),
-                labels=layout.labels,
-                layout=layout,
-            )
-        )
+        active[layout.source_name, layout.labels].append(layout)
 
     operations: list[DistributedTNContractionRecord] = []
     edges: list[DistributedTNCommunicationEdge] = []
     for step in steps:
-        left_index = _find_active(
-            active, name=str(step.left), labels=tuple(step.left_labels)
-        )
-        left = active[left_index]
-        right_index = _find_active(
-            active,
-            name=str(step.right),
-            labels=tuple(step.right_labels),
-            excluded_index=left_index,
-        )
-        right = active[right_index]
+        left = take(str(step.left), tuple(step.left_labels))
+        right = take(str(step.right), tuple(step.right_labels))
         owner = int(step.step) % int(world_size)
         operation_id = f"contract:{int(step.step)}"
         for input_value in (left, right):
-            if owner not in input_value.layout.owner_ranks:
-                source = int(input_value.layout.owner_ranks[0])
+            if owner not in input_value.owner_ranks:
+                source = int(input_value.owner_ranks[0])
                 edges.append(
                     DistributedTNCommunicationEdge(
                         value_id=input_value.value_id,
                         source_rank=source,
                         destination_rank=owner,
                         consumer_operation_id=operation_id,
-                        estimated_bytes=input_value.layout.nbytes,
+                        estimated_bytes=input_value.nbytes,
                     )
                 )
         output_value_id = f"intermediate:{int(step.step)}"
-        dtype = left.layout.dtype
+        dtype = left.dtype
         element_size = (
-            max(1, left.layout.nbytes // max(1, _product(left.layout.shape)))
-            if left.layout.shape
-            else max(1, left.layout.nbytes)
+            max(1, left.nbytes // max(1, _product(left.shape)))
+            if left.shape
+            else max(1, left.nbytes)
         )
         output_nbytes = int(step.intermediate_size) * int(element_size)
         output = DistributedTNValueLayout(
@@ -401,7 +379,7 @@ def plan_distributed_tn_contraction_dag(
             nbytes=output_nbytes,
             semantics="unique_owner",
             owner_ranks=(owner,),
-            source_name=f"({left.name},{right.name})",
+            source_name=f"({left.source_name},{right.source_name})",
         )
         values.append(output)
         operations.append(
@@ -417,19 +395,12 @@ def plan_distributed_tn_contraction_dag(
                 intermediate_elements=int(step.intermediate_size),
             )
         )
-        for index in sorted((left_index, right_index), reverse=True):
-            active.pop(index)
-        active.append(
-            _ActiveValue(
-                value_id=output.value_id,
-                name=output.source_name,
-                labels=output.labels,
-                layout=output,
-            )
-        )
+        active[output.source_name, output.labels].append(output)
 
-    if len(active) != 1:
+    # Each successful pair consumes two live values and appends one.
+    if len(plan.nodes) - len(steps) != 1:
         raise ValueError("distributed TN DAG did not reduce to one output")
+    output_value_id = values[-1].value_id
     payload = {
         "version": TN_DAG_VERSION,
         "world_size": int(world_size),
@@ -438,7 +409,7 @@ def plan_distributed_tn_contraction_dag(
         "values": tuple(_layout_payload(value) for value in values),
         "operations": tuple(vars(operation).copy() for operation in operations),
         "communication_edges": tuple(vars(edge).copy() for edge in edges),
-        "output_value_id": active[0].value_id,
+        "output_value_id": output_value_id,
         "planning_only": True,
     }
     dag = DistributedTNContractionDAG(
@@ -450,7 +421,7 @@ def plan_distributed_tn_contraction_dag(
         values=tuple(values),
         operations=tuple(operations),
         communication_edges=tuple(edges),
-        output_value_id=active[0].value_id,
+        output_value_id=output_value_id,
         planning_only=True,
     )
     dag.validate()

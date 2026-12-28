@@ -2013,3 +2013,37 @@ def test_slice_batch_uses_one_member_path(
             assert op.estimated_cost == batch * step.estimated_cost
             assert op.intermediate_elements == batch * step.intermediate_size
     assert searches == (0 if external else 2)
+
+
+def test_active_values_preserve_duplicate_input_and_intermediate_order() -> None:
+    from flagquantum.simulation.tensor_network.models import (
+        PairContractionStep,
+        TensorNetworkNode,
+    )
+
+    nodes = tuple(
+        TensorNetworkNode(torch.ones(()), (), name) for name in ("a", "(a,a)", "a")
+    )
+    plan = TensorNetworkContractionPlan(1, 1, nodes, (), ())
+    first = PairContractionStep(0, "a", "a", (), (), (), (), 1, 1)
+    last = replace(first, step=1, left="(a,a)", right="(a,a)")
+    dag = plan_distributed_tn_contraction_dag(
+        plan, world_size=3, small_tensor_replication_bytes=0, pair_steps=(first, last)
+    )
+    assert dag.operations[0].input_value_ids == ("input:0", "input:2")
+    assert dag.operations[1].input_value_ids == ("input:1", "intermediate:0")
+    assert dag.output_value_id == "intermediate:1"
+    assert [edge.value_id for edge in dag.communication_edges] == [
+        "input:2",
+        "intermediate:0",
+    ]
+    with pytest.raises(ValueError, match="did not reduce"):
+        plan_distributed_tn_contraction_dag(plan, world_size=1, pair_steps=(first,))
+    with pytest.raises(ValueError, match="missing value"):
+        plan_distributed_tn_contraction_dag(
+            replace(plan, nodes=nodes[:2]), world_size=1, pair_steps=(first,)
+        )
+    single = plan_distributed_tn_contraction_dag(
+        replace(plan, nodes=nodes[:1]), world_size=1, pair_steps=()
+    )
+    assert single.output_value_id == "input:0"
