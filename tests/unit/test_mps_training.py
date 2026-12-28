@@ -3,6 +3,7 @@
 import ctypes
 import hashlib
 import json
+import struct
 from pathlib import Path
 
 import pytest
@@ -93,10 +94,13 @@ def test_initial_contract_keeps_checkpoint_bytes_across_shards(
                 shape=tuple(tensor.shape), initializer="flagquantum_rank_owned_mps_v1"
             )
         else:
+            # Encode the complex64 fixture independently of the runtime byte view.
+            components = torch.view_as_real(tensor).flatten().tolist()
+            raw = struct.pack(f"={len(components)}f", *components)
             legacy[q] = dict(
                 shape=tuple(tensor.shape),
                 dtype=str(tensor.dtype),
-                sha256=hashlib.sha256(tensor.numpy().tobytes()).hexdigest(),
+                sha256=hashlib.sha256(raw).hexdigest(),
             )
     expected = hashlib.sha256(
         json.dumps(legacy, sort_keys=True, separators=(",", ":")).encode()
