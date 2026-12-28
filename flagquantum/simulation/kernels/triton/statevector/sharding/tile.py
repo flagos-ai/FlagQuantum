@@ -65,6 +65,10 @@ def launch_tile(
     # Partial bridges have a positional omission mask. Keep their ABI intact.
     if width == 8 and not omitted and count >= 1 << 23:
         bits, matrices = _order_wide_factors(bits, matrices)
+    if width == 6 and count >= 1 << 23 and min(bits[:2]) < 2 and min(bits[4:]) >= 2:
+        # Keep the first two pairs in order when low bits span both.
+        bits = bits[4:] + bits[:4]
+        matrices = matrices[2:] + matrices[:2]
     kind = artifact_kind("factor-bridge" if bridge else f"shard-tile{width}")
     args = (state, *matrices, state) if bridge else (state, *matrices)
     if bridge and omitted:
