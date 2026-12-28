@@ -24,7 +24,7 @@ _Axes = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
 
 
 _LayoutKey = tuple[int, tuple[tuple[str, tuple[int, ...]], ...]]
-_TracePair = tuple[int, torch.Tensor, torch.Tensor]
+_TraceRun = tuple[range, torch.Tensor, torch.Tensor]
 
 
 def _cx_matrices(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -47,7 +47,7 @@ class _RotationLayout:
         program: CircuitIR,
         device: torch.device,
         targets: set[int],
-        pairs: list[_TracePair],
+        pairs: list[_TraceRun],
     ) -> TensorNetworkContractionPlan:
         # One rotation family, ordered as unpaired gates, controls and targets.
         ops = program.instructions
@@ -75,11 +75,20 @@ class _RotationLayout:
         )
         ket = self.template.bind(tensors, program_cache={})
         start = len(tensors) - self.paired
-        left, right = a.unsqueeze(1).unbind(), b.unsqueeze(1).unbind()
-        for i in range(start, len(tensors)):
-            if ket.nodes[i].labels[1] in targets:
-                j = i - start
-                pairs.append((i, left[j], right[j]))
+        # Keep consecutive traced targets as views of the original batches.
+        # Unbinding both full batches would require backward to materialize
+        # zero cotangents for every unselected rotation.
+        i = start
+        while i < len(tensors):
+            if ket.nodes[i].labels[1] not in targets:
+                i += 1
+                continue
+            first = i
+            i += 1
+            while i < len(tensors) and ket.nodes[i].labels[1] in targets:
+                i += 1
+            span = slice(first - start, i - start)
+            pairs.append((range(first, i), a[span], b[span]))
         return ket
 
 
@@ -105,14 +114,14 @@ class TrainingCone:
     def bind_expectation(self) -> tuple[TensorNetworkExpectationPlan, int]:
         """Keep a conjugate prefix for packed replay and trace terminal targets."""
         x, y, z = self.axes
-        pairs: list[_TracePair] = []
+        pairs: list[_TraceRun] = []
         ket = self._bind(pairs)
         plan = _bind_expectation(ket, x=x, y=y, z=z, share_constants=True)
         count = len(ket.nodes)
         return _trace_targets(plan, count, pairs) if pairs else plan, count
 
     def _bind(
-        self, pairs: list[_TracePair] | None = None
+        self, pairs: list[_TraceRun] | None = None
     ) -> TensorNetworkContractionPlan:
         # Nonfinite angles do not define unitary gates. Never silently discard
         # them, including after an update to a parameter shared with a live gate.
@@ -164,7 +173,7 @@ class TrainingCone:
 def _merge_rotations(
     plan: TensorNetworkContractionPlan,
     targets: set[int],
-    pairs: list[_TracePair] | None,
+    pairs: list[_TraceRun] | None,
     key: _LayoutKey | None,
 ) -> TensorNetworkContractionPlan:
     """Absorb the two incoming rotations of each eligible CX in a single batch.
@@ -197,7 +206,9 @@ def _merge_rotations(
         gate = nodes[k]
         labels = (*gate.labels[:2], nodes[i].labels[-1], nodes[j].labels[-1])
         if pairs is not None and labels[1] in targets:
-            pairs.append((len(result), nodes[i].tensor, nodes[j].tensor))
+            pairs.append(
+                (range(len(result), len(result) + 1), nodes[i].tensor, nodes[j].tensor)
+            )
         result.append(TensorNetworkNode(matrix, labels, gate.name))
     merged = replace(plan, nodes=tuple(result), path=())
     if key is not None:
@@ -227,7 +238,7 @@ def _merge_rotations(
 def _trace_targets(
     plan: TensorNetworkExpectationPlan,
     count: int,
-    pairs: list[_TracePair],
+    pairs: list[_TraceRun],
 ) -> TensorNetworkExpectationPlan:
     """Replace the two CX target paths by a single binary parity bond.
 
@@ -238,17 +249,21 @@ def _trace_targets(
     nodes = list(plan.nodes)
     identity = {node.labels[1]: i for i, node in enumerate(nodes) if i > 2 * count}
     bond = 1 + max(k for node in nodes for k in node.labels)
-    eye = nodes[identity[nodes[pairs[0][0]].labels[1]]].tensor
+    indices = [i for run, _, _ in pairs for i in run]
+    eye = nodes[identity[nodes[indices[0]].labels[1]]].tensor
     xor = torch.stack((eye, eye.flip(0)), dim=-1)
-    a = torch.cat([left for _, left, _ in pairs])
-    b = torch.cat([right for _, _, right in pairs])
+    if len(pairs) == 1:
+        _, a, b = pairs[0]
+    else:
+        a = torch.cat([left for _, left, _ in pairs])
+        b = torch.cat([right for _, _, right in pairs])
     controls = torch.diag_embed(a.transpose(1, 2)).transpose(1, 2)
     # Store target axes in ket, bra, parity order.
     targets = torch.stack(
         (b.transpose(1, 2) @ b.conj(), b.transpose(1, 2) @ b.flip(1).conj()), dim=-1
     )
-    for (i, _, _), control, target in zip(
-        pairs, controls.unbind(), targets.unbind(), strict=True
+    for i, control, target in zip(
+        indices, controls.unbind(), targets.unbind(), strict=True
     ):
         ket, bra = nodes[i], nodes[i + count]
         c, t, u, v = ket.labels
