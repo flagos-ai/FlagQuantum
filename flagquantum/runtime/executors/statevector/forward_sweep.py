@@ -669,7 +669,8 @@ class _ShardedForwardSweep:
         product.initialize_product_layer(self)
 
     def _apply_swaps(self, index: int) -> int:
-        if (projection := getattr(self, "local_projection", None)) is not None:
+        projection = getattr(self, "local_projection", None)
+        if projection is not None and index == projection.stop:
             self.last_exchange = projection
             projection.submit(self)
             return 0

@@ -386,4 +386,40 @@ def place(
         if best is None or result[0] < best[0]:
             best = result
     assert best is not None
-    return best[0], best[2]
+    # Preserve slot ordering. Only a single projected boundary removes
+    # all traffic, so later exchanges keep their full topology ranking.
+    selected = best[2]
+    if projection_enabled(model, len(links)) and selected[2].swaps:
+        from ..execution.prefix import projection_boundary, projection_gate
+
+        program, _, layout = selected
+        swaps = layout.swaps
+        stop = swaps[0].before_instruction
+        if (
+            all(s.before_instruction == stop for s in swaps)
+            and (entry := projection_boundary(program, stop, swaps, True)) is not None
+            and all(
+                projection_gate(g, model.local_bits)
+                for g in program.instructions[:stop]
+            )
+        ):
+            # Charge the busiest rank for slice copies and clearing.
+            passes = 1 if entry[1].leading else len(swaps)
+            projection = passes * (
+                2 * model.launch + 1.5 * model.shard_bytes / model.memory
+            )
+            cost = _local_tile_cost(program, layout, model) + projection
+            return (0, cost, 0, 0, 0), selected
+    return best[0], selected
+
+
+def projection_enabled(model: ShardCost, bits: int) -> bool:
+    from ...forward import _ket_checkpoint_mode
+
+    return (
+        bits == 3
+        and model.cross_node_rank_bits == frozenset({2})
+        and model.state_dtype == torch.complex64
+        and "FQ_STATEVECTOR_RANK_COSTS" not in os.environ
+        and _ket_checkpoint_mode() != "all"
+    )

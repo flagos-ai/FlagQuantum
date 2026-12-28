@@ -287,3 +287,166 @@ def test_projection_replay_matches_complete_circuit():
             atol=1e-6,
             rtol=1e-6,
         )
+
+
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        [(0, 9)],
+        [(8, 11)],
+        [(3, 10)],
+        [(1, 11), (8, 9)],
+        [(0, 9), (4, 10), (6, 11)],
+        [(7, 10), (0, 11), (2, 9)],
+    ],
+)
+def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs):
+    from flagquantum.runtime.executors.statevector.forward_sweep import (
+        _ShardedForwardSweep,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.graph import (
+        _projection_only,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, range(3))
+    (stop,) = sweep.swaps_before
+    sweep.ir.instructions += (Instruction("cx", (4, 5)),)
+    # Put the later boundary first in the dictionary.
+    later = StatevectorLayoutSwap(stop + 1, 5, 9, 5, 9)
+    sweep.swaps_before = {
+        stop + 1: [later],
+        stop: [StatevectorLayoutSwap(stop, a, b, a, b) for a, b in pairs],
+    }
+    projection = local_projection(sweep)
+    assert projection is not None and projection.stop == stop
+    sweep.local_projection = projection
+    assert not _projection_only(sweep)
+    assert initial_sectors(sweep) is None
+    source = torch.randn(
+        512, dtype=sweep.dtype, generator=torch.Generator().manual_seed(17)
+    )
+    dense = torch.zeros(512, 8, dtype=sweep.dtype)
+    dense[:, 0] = source
+    expected = dense.view((2,) * 12)
+    for a, b in pairs:
+        expected = expected.transpose(a, b)
+    for rank in range(8):
+        sweep.rank = rank
+        data = source.clone()
+        sweep.shard_state = SimpleNamespace(amplitudes=data[None, :])
+        assert _ShardedForwardSweep._apply_swaps(sweep, stop) == 0
+        assert sweep.last_exchange is projection
+        assert sweep.shard_state.amplitudes.data_ptr() == data.data_ptr()
+        torch.testing.assert_close(
+            data, expected.reshape(-1, 8)[:, rank], rtol=0, atol=0
+        )
+        for a, b in pairs:
+            assert sweep.persistent_mapping[a] == b and sweep.persistent_mapping[b] == a
+
+
+@pytest.mark.parametrize(
+    "pairs", [[(0, 9), (0, 10)], [(0, 10), (1, 10)], [(0, 8)], [(9, 10)], [(2, 12)], []]
+)
+def test_projection_rejects_invalid_first_boundary(pairs):
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, range(3))
+    (stop,) = sweep.swaps_before
+    sweep.swaps_before[stop] = [
+        StatevectorLayoutSwap(stop, a, b, a, b) for a, b in pairs
+    ]
+    assert local_projection(sweep) is None
+
+
+def test_projection_dispatches_later_exchange(monkeypatch):
+    from flagquantum.runtime.executors.statevector.forward_sweep import (
+        _ShardedForwardSweep,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.communication import (
+        exchange,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, range(3))
+    (stop,) = sweep.swaps_before
+    sweep.ir.instructions += (Instruction("cx", (4, 5)),)
+    later = StatevectorLayoutSwap(stop + 1, 4, 2, 4, 11)
+    sweep.swaps_before[stop + 1] = [later]
+    sweep.local_projection = local_projection(sweep)
+    assert sweep.local_projection is not None
+    sweep.rank = 0
+    sweep.local_compilation = False
+    sweep.shard_state = SimpleNamespace(
+        amplitudes=torch.zeros(1, 512, dtype=sweep.dtype)
+    )
+    sweep.matrices += (torch.eye(4), torch.eye(4))
+    sweep.persistent_plan = object()
+    calls = []
+
+    def bind(bound, swap, decision):
+        assert bound is sweep and swap is later
+        return SimpleNamespace(
+            consumed=1, submit=lambda s: calls.append(tuple(s.persistent_mapping))
+        )
+
+    monkeypatch.setattr(exchange, "bind", bind)
+    assert _ShardedForwardSweep._apply_swaps(sweep, stop) == 0
+    assert not calls
+    assert _ShardedForwardSweep._apply_swaps(sweep, stop + 1) == 1
+    assert calls == [sweep.local_projection.mapping]
+
+
+def test_projected_placement_tracks_checkpoint_and_gate_eligibility(monkeypatch):
+    import random
+    from dataclasses import replace
+
+    import flagquantum as fq
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _placement_key,
+        multi_layout,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    rng = random.Random(618)
+    circuit = fq.Circuit(30, device="cpu", dtype=torch.complex64)
+    for q in range(30):
+        circuit.ry(q, rng.uniform(-2, 2))
+    for _ in range(7):
+        order = list(range(30))
+        rng.shuffle(order)
+        for i in range(0, 30, 2):
+            target, control = order[i : i + 2]
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+    ir = circuit.to_ir()
+
+    def key(theta):
+        first = replace(ir.instructions[0], params={"theta": theta})
+        program = replace(ir, instructions=(first, *ir.instructions[1:]))
+        return _placement_key(program, 3, local_world_size=4)
+
+    def boundaries():
+        _, _, plan = multi_layout(ir, 8, merge=True, local_world_size=4)
+        return {s.before_instruction for s in plan.swaps}
+
+    default = key(0.25)
+    assert default is not None and default == key(-8.0)
+    assert default != key(8.1)
+    chosen = boundaries()
+    assert len(chosen) == 1
+    monkeypatch.setenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", "all")
+    assert key(0.25) != default
+    assert len(boundaries()) > 1
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS")
+    assert boundaries() == chosen
+    monkeypatch.setenv("FQ_STATEVECTOR_RANK_COSTS", "[[28,180],[28,180],[28,45]]")
+    assert key(0.25) is None
+    assert len(boundaries()) > 1
