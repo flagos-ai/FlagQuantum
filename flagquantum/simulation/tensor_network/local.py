@@ -119,12 +119,17 @@ def _build_tensor_network_plan(
         compiled_structure, CompiledTNProgram
     ):
         raise TypeError("cached tensor-network program must be a CompiledTNProgram")
-    # Binding many small node objects costs more than rebuilding descriptors on
-    # a device the kernel catalog declares no fused contraction route for. The
-    # catalog, not a device literal, decides which executions those are.
+    # A training step binds fresh gates to the same circuit topology even
+    # when it uses native pair contractions. Inference retains catalog routing.
+    reuse_training = (
+        training
+        and parameter_bindings is None
+        and _PARAMETER_BATCH_WINDOW.get() is None
+    )
     active_structure = (
         compiled_structure
-        if _layout_complex_bmm_declared_for(
+        if reuse_training
+        or _layout_complex_bmm_declared_for(
             device_type=torch.device(device).type, dtype=dtype
         )
         else None
@@ -210,6 +215,25 @@ def _build_tensor_network_plan(
         )
 
     if active_structure is not None:
+        if reuse_training and (
+            len(dynamic_tensors) != len(active_structure.path)
+            or any(
+                tensor.shape != step.shape
+                for tensor, step in zip(
+                    dynamic_tensors, active_structure.path, strict=True
+                )
+            )
+        ):
+            # A changed matrix rank can add or remove a batch label. Rebuild
+            # without replacing a template still used by other bindings.
+            return _build_tensor_network_plan(
+                circuit_or_ir,
+                bsz=bsz,
+                device=device,
+                dtype=dtype,
+                write_cache=False,
+                training=True,
+            )
         return active_structure.bind(dynamic_tensors, program_cache=program_cache)
 
     output_labels = (batch_label,) + tuple(current_labels)

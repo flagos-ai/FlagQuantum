@@ -140,18 +140,30 @@ def plan_tn_parameter_ownership(
     """
 
     owners = plan_tn_parameter_owners(parameter_count, world_size)
-    return tuple(
-        {
-            "rank": owner,
-            "parameter_indices": tuple(
-                index for index, assigned in enumerate(owners) if assigned == owner
-            ),
-            "owned_parameter_count": sum(1 for assigned in owners if assigned == owner),
-            "ownership": "rank_owned_optimizer_update",
-            "writeback_route": "owner_update_then_packed_all_gather",
-        }
-        for owner in range(int(world_size))
-    )
+    return _ownership_from_owners(owners, int(world_size))
+
+
+def _ownership_from_owners(
+    owners: tuple[int, ...], world_size: int
+) -> tuple[dict[str, Any], ...]:
+    """Partition the monotonic owner vector once, including empty ranks."""
+    result = []
+    start = 0
+    for owner in range(world_size):
+        stop = start
+        while stop < len(owners) and owners[stop] == owner:
+            stop += 1
+        result.append(
+            {
+                "rank": owner,
+                "parameter_indices": tuple(range(start, stop)),
+                "owned_parameter_count": stop - start,
+                "ownership": "rank_owned_optimizer_update",
+                "writeback_route": "owner_update_then_packed_all_gather",
+            }
+        )
+        start = stop
+    return tuple(result)
 
 
 def _packed_owner_layout(
@@ -209,7 +221,7 @@ def execute_rank_owned_tn_sgd_step(
     rank = int(dist.get_rank(group=process_group))
     owners = plan_tn_parameter_owners(len(parameters), world_size)
     owned = tuple(index for index, owner in enumerate(owners) if owner == rank)
-    ownership = plan_tn_parameter_ownership(len(parameters), world_size)
+    ownership = _ownership_from_owners(owners, world_size)
 
     for index, (parameter, gradient) in enumerate(
         zip(parameters, gradients, strict=True)

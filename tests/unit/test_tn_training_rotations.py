@@ -173,3 +173,47 @@ def test_private_training_observables_share_only_within_one_binding() -> None:
         previous = private
         with torch.no_grad():
             theta.add_(0.5)
+
+
+def test_training_reuses_topology_without_a_fused_pair_kernel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local, "_layout_complex_bmm_declared_for", lambda **_: False)
+    theta = torch.tensor(0.29, dtype=torch.float64, requires_grad=True)
+    circuit = fq.Circuit(2, device="cpu", dtype=torch.complex128)
+    circuit.ry(0, theta=theta).cx(0, 1)
+    first = local.ensure_local_tensor_network_plan(circuit, training=True)
+    with torch.no_grad():
+        theta.add_(0.3)
+    rebound = local.ensure_local_tensor_network_plan(circuit, training=True)
+    assert rebound.path is first.path
+    assert rebound.nodes[2].tensor is not first.nodes[2].tensor
+    assert local.ensure_local_tensor_network_plan(circuit).path is not first.path
+    value = build_tensor_network_expectation(rebound, z=[1]).contract().real.sum()
+    torch.testing.assert_close(value, theta.cos())
+    torch.testing.assert_close(torch.autograd.grad(value, theta)[0], -theta.sin())
+
+    circuit.x(1)
+    changed = local.ensure_local_tensor_network_plan(circuit, training=True)
+    assert len(changed.nodes) == len(first.nodes) + 1
+    value = build_tensor_network_expectation(changed, z=[1]).contract().real.sum()
+    torch.testing.assert_close(value, -theta.cos())
+    torch.testing.assert_close(torch.autograd.grad(value, theta)[0], theta.sin())
+
+
+def test_training_rebuilds_when_the_cached_batch_axis_differs() -> None:
+    from flagquantum.simulation.tensor_network.models import CompiledTNProgram
+
+    circuit = fq.Circuit(2, device="cpu", dtype=torch.complex128)
+    circuit.cx(0, 1)
+    expected = local.ensure_local_tensor_network_plan(circuit, training=True)
+    key = ("tensor_network", 1)
+    program = circuit._backend_programs[key]
+    assert isinstance(program, CompiledTNProgram)
+    last = program.path[-1]
+    stale = replace(last, shape=(1, *last.shape), labels=(0, *last.labels))
+    cached = replace(program, path=(*program.path[:-1], stale))
+    circuit._backend_programs[key] = cached
+    fresh = local.ensure_local_tensor_network_plan(circuit, training=True)
+    assert fresh.path == expected.path
+    assert circuit._backend_programs[key] is cached
