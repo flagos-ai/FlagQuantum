@@ -42,5 +42,6 @@ def solve(geometry: MolecularGeometry) -> tuple[float, float, float]:
 if __name__ == "__main__":
     molecule = MolecularGeometry.from_angstrom([("H", (0, 0, 0)), ("H", (0, 0, 0.74))])
     hf, vqe, fci = solve(molecule)
+    print("premise: H2 at 0.74 angstrom in a fixed two-electron sector.\n")
     print(f"H2/STO-3G (Ha)  RHF {hf:.9f}  VQE {vqe:.9f}  FCI {fci:.9f}")
     print(f"VQE error {1000 * (vqe - fci):.6f} mHa")
