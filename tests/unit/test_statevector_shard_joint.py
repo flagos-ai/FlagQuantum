@@ -530,3 +530,48 @@ def test_half_order_respects_transitive_dependencies():
     axes = ((7, 2), (2, 3), (4, 5), (3, 6), (4, 1), (5, 6))
     tiles = tuple(Tile(bits, ()) for bits in axes)
     assert _half_order(tiles, 7) == tuple(tiles[i] for i in (2, 4, 0, 1, 3, 5))
+
+
+@pytest.mark.parametrize(
+    "local_size,dtype,override,waves",
+    [
+        (2, torch.complex64, None, 1),
+        (2, torch.complex64, "1", 2),
+        (2, torch.complex128, None, 2),
+        (4, torch.complex64, None, 2),
+        (4, torch.complex64, "0", 1),
+    ],
+)
+def test_joint_waves_on_four_ranks(monkeypatch, local_size, dtype, override, waves):
+    name = "FQ_STATEVECTOR_JOINT_PIPELINE"
+    monkeypatch.delenv(name, raising=False)
+    if override is not None:
+        monkeypatch.setenv(name, override)
+    monkeypatch.setattr(shard_joint, "_MIN_PIPELINE_ELEMENTS", 64)
+    swaps = tuple(StatevectorLayoutSwap(0, a, b, a, b) for a, b in ((1, 6), (3, 7)))
+    for rank in range(4):
+        sweep = _sweep(rank)
+        sweep.local_world_size = local_size
+        sweep.ir.n_wires = 8
+        sweep.plan.rank_address_bits = 2
+        sweep.shard_state.amplitudes = sweep.shard_state.amplitudes.to(dtype)
+        plan = bind_joint(sweep, swaps)
+        assert len(plan.sectors) == 3 * waves
+        assert (plan.first_half is None) == (waves == 1)
+
+
+def test_two_host_joint_message_count(monkeypatch):
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        boundary_transport,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.cost import (
+        ShardCost,
+    )
+
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "1")
+    monkeypatch.delenv("FQ_STATEVECTOR_JOINT_PIPELINE", raising=False)
+    model = ShardCost(26, cross_node_rank_bits=frozenset({1}))
+    swaps = tuple(StatevectorLayoutSwap(0, a, b, a, b) for a, b in ((1, 26), (3, 27)))
+    assert boundary_transport(model, 2, swaps).messages == 3
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_PIPELINE", "1")
+    assert boundary_transport(model, 2, swaps).messages == 6

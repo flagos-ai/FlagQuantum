@@ -498,6 +498,27 @@ class MolecularGeometry:
             coordinates.append((values[0], values[1], values[2]))
         return cls(tuple(symbols), tuple(coordinates))
 
+    @classmethod
+    def from_bohr(
+        cls, atoms: Iterable[tuple[str, Sequence[float]]]
+    ) -> MolecularGeometry:
+        """Build a geometry from atomic units, storing coordinates in angstroms.
+
+        Examples:
+            >>> h2 = MolecularGeometry.from_bohr([("H", (0, 0, 0)), ("H", (0, 0, 2))])
+            >>> h2.nuclear_repulsion()
+            0.5
+        """
+
+        def converted() -> Iterable[tuple[str, Sequence[float]]]:
+            for symbol, xyz in atoms:
+                values = tuple(float(x) * BOHR_RADIUS for x in xyz)
+                if not all(math.isfinite(x) for x in values):
+                    raise ValidationError("Bohr coordinates must be finite")
+                yield symbol, values
+
+        return cls.from_angstrom(converted())
+
     @property
     def nuclear_charge(self) -> int:
         """Return the total nuclear charge."""
