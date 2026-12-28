@@ -5,7 +5,7 @@ import importlib.util
 import pytest
 import torch
 
-from examples.algorithms.h2_bond_optimization import optimize_bond
+from examples.chemistry.h2_bond_optimization import optimize_bond
 from flagquantum.algorithms.chemistry.models.active_space import select_active_space
 from flagquantum.algorithms.chemistry.models.problem import fermion_hamiltonian
 from flagquantum.algorithms.chemistry.molecular import exact_ground_state_energy

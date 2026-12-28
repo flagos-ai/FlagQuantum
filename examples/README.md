@@ -56,6 +56,9 @@ Examples driven by the root-level `fq` alias use:
 
 These examples do not use that alias:
 
+The [H2 bond scan](chemistry/h2_bond_optimization.py) calls the optional PySCF
+gradient adapter directly.
+
 The QEC and device-snapshot workflows use direct domain imports:
 
 - [`qec/adaptive_memory.py`](qec/adaptive_memory.py) compares adaptive and full

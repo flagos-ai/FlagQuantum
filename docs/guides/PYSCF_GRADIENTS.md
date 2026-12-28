@@ -12,8 +12,8 @@ print(round(energy, 7), round(gradient[1, 2].item(), 7))
 # -1.1167593 0.0276796
 ```
 
-Run the [bond scan](../../examples/algorithms/h2_bond_optimization.py) with
-`python -m examples.algorithms.h2_bond_optimization`. It brackets a minimum
+Run the [bond scan](../../examples/chemistry/h2_bond_optimization.py) with
+`python -m examples.chemistry.h2_bond_optimization`. It brackets a minimum
 between 0.5 and 1 angstrom and bisects until the absolute derivative is below
 1e-6 Ha/Bohr. For RHF/STO-3G the example converges near 0.71223 angstrom.
 The method reports closed-shell PySCF derivatives on CPU. It does not
