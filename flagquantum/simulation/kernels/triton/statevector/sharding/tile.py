@@ -6,7 +6,7 @@ from functools import lru_cache
 
 import torch
 
-from ..aot.catalog import artifact_kind
+from ..aot.catalog import SHARD_ABI, artifact_kind
 from ..aot.launch import pack_quad_bits
 from .aot import Functions
 
@@ -46,7 +46,12 @@ def launch_tile(
     count = state.numel()
     if not 2 <= width <= 8:
         raise ValueError("shard tiles require two to eight bits")
-    block = 64 if width == 2 else 1 << max(3, 10 - width)
+    # One two-qubit group per thread avoids cross-warp exchanges. Keep
+    # the smaller JIT-only launch for a single 256-amplitude shard.
+    if width == 2:
+        block = 64 if count == 256 else SHARD_ABI["shard-tile2"][2]
+    else:
+        block = 1 << max(3, 10 - width)
     bridge = width == 8 and len(matrices) == 6
     if (
         len(set(bits)) != width

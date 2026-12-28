@@ -702,3 +702,62 @@ def test_tile_reuses_only_ordered_bits_across_launches(monkeypatch, factors):
         assert grid == 2
     assert attempts[0][1] is attempts[1][1]
     assert fallback == [(m.data_ptr(), words) for m, words, _ in attempts[1:]]
+
+
+@pytest.mark.parametrize("count,grid", [(256, 1), (512, 1), (2048, 4), (8192, 16)])
+def test_pair_grid_matches_compiled_block(monkeypatch, count, grid):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
+        launch_tile,
+    )
+
+    state = torch.empty((1, count), dtype=torch.complex64)
+    matrix = torch.eye(4, dtype=state.dtype)
+    launches = []
+    monkeypatch.setattr(
+        shard_aot, "launch", lambda *args: launches.append(args) is None
+    )
+    launch_tile(state, (2, 0), (matrix,))
+    (call,) = launches
+    assert call[0] == "shard-tile2"
+    assert call[3] == grid
+    assert catalog.SHARD_ABI["shard-tile2"][2:4] == (128, 0)
+
+
+@pytest.mark.parametrize("arch", [80, 90])
+def test_pair_rejects_previous_launch_geometry(tmp_path, arch):
+    kind = "shard-tile2"
+    name = validation._artifact_name(kind, arch)
+    digest = validation._source_digest(kind)
+    assert digest
+    manifest = validation._identity(digest, arch=arch, kind=kind, source_file=True)
+    manifest.update(
+        block=64, shared_bytes=1024, sha256=hashlib.sha256(b"old").hexdigest()
+    )
+    (tmp_path / f"{name}.json").write_text(json.dumps(manifest))
+    (tmp_path / f"{name}.cubin").write_bytes(b"old")
+    assert validation._source_binary(tmp_path, kind, arch) is None
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("width", [8, 9, 10, 11, 14])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_pair_tile_covers_every_amplitude(width, reverse):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
+        launch_tile,
+    )
+
+    device = torch.device("cuda:0")
+    gen = torch.Generator(device=device).manual_seed(85)
+    state = torch.randn(
+        (1, 1 << width), device=device, dtype=torch.complex64, generator=gen
+    )
+    matrix = torch.randn((4, 4), device=device, dtype=state.dtype, generator=gen)
+    bits = (0, width - 1) if reverse else (width - 1, 0)
+    axes = tuple(width - 1 - bit for bit in bits)
+    groups = state.view([2] * width).movedim(axes, (0, 1))
+    expected = (matrix[:, :, None] * groups.reshape(1, 4, -1)).sum(1)
+    expected = expected.reshape_as(groups).movedim((0, 1), axes)
+    launch_tile(state, bits, (matrix,))
+    torch.testing.assert_close(state, expected.reshape_as(state), atol=2e-6, rtol=2e-6)
