@@ -334,7 +334,8 @@ def _comparison_python() -> Iterator[str]:
             ],
             check=True,
             env=install_env,
-            timeout=600,
+            # Cold CUDA wheel downloads can exceed 10 minutes on the reserved pair.
+            timeout=2700,
         )
         yield python
 
@@ -361,6 +362,22 @@ def _idle_pair(peer: str, *, wait_seconds: int) -> list[list[dict[str, str]]]:
         if remaining <= 0:
             raise SystemExit("the reserved pair must contain sixteen idle GPUs")
         time.sleep(min(30, remaining))
+
+
+@contextmanager
+def _record_digests(output: Path, revision: str) -> Iterator[None]:
+    """Keep completed scaling evidence even if a later comparison raises."""
+    try:
+        yield
+    finally:
+        digests = {
+            str(p.relative_to(output)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in output.rglob("*")
+            if p.is_file() and p != output / "raw-digests.json"
+        }
+        (output / "raw-digests.json").write_text(
+            json.dumps({"commit": revision, "sha256": digests}, indent=2) + "\n"
+        )
 
 
 def campaign(args: argparse.Namespace) -> int:
@@ -565,53 +582,46 @@ def campaign(args: argparse.Namespace) -> int:
             raise SystemExit(
                 f"{point} failed; retain all logs and diagnose before retry"
             )
-    if args.forward_series:
-        # Run the single-device comparators on the same GPU as world one.
-        # Keep the fixed scaling suite and the small dense suite separate.
-        with _comparison_python() as python:
-            for driver, extra in (
-                ("mps_forward_comparison", []),
-                ("mps_cuquantum_forward", ["--profile", "default"]),
-            ):
-                with (args.output / f"{driver}.log").open("w") as log_file:
-                    result = subprocess.run(
-                        [
-                            python,
-                            "-m",
-                            f"benchmarks.{driver}",
-                            "--source-revision",
-                            revision,
-                            "--output",
-                            str(args.output / f"{driver}.json"),
-                            *extra,
-                        ],
-                        cwd=args.staging,
-                        stdout=log_file,
-                        stderr=subprocess.STDOUT,
-                        env=dict(
-                            os.environ,
-                            CUDA_VISIBLE_DEVICES="0",
-                            PYTHONDONTWRITEBYTECODE="1",
-                            PYTHONPATH=_worker_pythonpath(args.staging),
-                            OMP_NUM_THREADS="1",
-                            OPENBLAS_NUM_THREADS="1",
-                            MKL_NUM_THREADS="1",
-                            PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
-                        ),
-                        timeout=args.timeout,
-                        check=False,
-                    )
-                if result.returncode:
-                    print(f"{driver} failed, inspect its log", flush=True)
-                    failed_points.append(1)
-    digests = {
-        str(p.relative_to(args.output)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in args.output.rglob("*")
-        if p.is_file()
-    }
-    (args.output / "raw-digests.json").write_text(
-        json.dumps({"commit": revision, "sha256": digests}, indent=2) + "\n"
-    )
+    with _record_digests(args.output, revision):
+        if args.forward_series:
+            # Run the single-device comparators on the same GPU as world one.
+            # Keep the fixed scaling suite and the small dense suite separate.
+            with _comparison_python() as python:
+                for driver, extra in (
+                    ("mps_forward_comparison", []),
+                    ("mps_cuquantum_forward", ["--profile", "default"]),
+                ):
+                    with (args.output / f"{driver}.log").open("w") as log_file:
+                        result = subprocess.run(
+                            [
+                                python,
+                                "-m",
+                                f"benchmarks.{driver}",
+                                "--source-revision",
+                                revision,
+                                "--output",
+                                str(args.output / f"{driver}.json"),
+                                *extra,
+                            ],
+                            cwd=args.staging,
+                            stdout=log_file,
+                            stderr=subprocess.STDOUT,
+                            env=dict(
+                                os.environ,
+                                CUDA_VISIBLE_DEVICES="0",
+                                PYTHONDONTWRITEBYTECODE="1",
+                                PYTHONPATH=_worker_pythonpath(args.staging),
+                                OMP_NUM_THREADS="1",
+                                OPENBLAS_NUM_THREADS="1",
+                                MKL_NUM_THREADS="1",
+                                PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
+                            ),
+                            timeout=args.timeout,
+                            check=False,
+                        )
+                    if result.returncode:
+                        print(f"{driver} failed, inspect its log", flush=True)
+                        failed_points.append(1)
     return 1 if failed_points else 0
 
 

@@ -405,3 +405,21 @@ def test_forward_install_is_confined_to_temporary_interpreter(
             )
             assert os.environ.get("PIP_INDEX_URL") == original
         assert not folder.exists()
+
+
+def test_comparison_timeout_keeps_completed_points_and_fails(tmp_path: Path) -> None:
+    import hashlib
+
+    point = tmp_path / "world-16.json"
+    point.write_bytes(b"{}")
+    digest = tmp_path / "raw-digests.json"
+    digest.write_text("stale")
+    with (
+        pytest.raises(subprocess.TimeoutExpired),
+        series._record_digests(tmp_path, "revision"),
+    ):
+        raise subprocess.TimeoutExpired(["pip"], 2700)
+    assert json.loads(digest.read_text()) == {
+        "commit": "revision",
+        "sha256": {point.name: hashlib.sha256(point.read_bytes()).hexdigest()},
+    }
