@@ -26,6 +26,7 @@ from flagquantum.runtime.executors.mps.distributed_state import (
 from flagquantum.runtime.executors.mps.errors import MPSTrainingError
 from flagquantum.runtime.executors.mps.factorization import mps_qr_forward
 from flagquantum.runtime.executors.mps.training_engine import (
+    _broadcast_parameters,
     _initial_state_contract,
     _parameter_broadcast_buckets,
     _parameter_gradient_values,
@@ -146,6 +147,46 @@ def test_initial_contract_keeps_checkpoint_bytes_across_shards(
         assert shapes == {q: tuple(tensors[q].shape) for q in owners[rank]}
     assert isinstance(messages[0], list)
     assert isinstance(messages[1], list if generated else dict)
+
+
+def test_single_owner_bucket_reuses_storage_and_translates_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.mps import training_engine as engine
+
+    group = object()
+    monkeypatch.setattr(engine, "_resolve_process_group", lambda: group)
+    monkeypatch.setattr(engine, "_group_global_rank", lambda g, rank: rank + 3)
+    values = torch.tensor([2.0, -1.0, 5.0])
+    calls = []
+
+    def broadcast(buffer: torch.Tensor, *, src: int, group: object) -> None:
+        calls.append((src, group))
+        if len(calls) == 1:
+            assert torch.equal(buffer, values)
+        else:
+            buffer.copy_(values)
+
+    monkeypatch.setattr(torch.distributed, "broadcast", broadcast)
+    for rank in (1, 0):
+        local = values.clone() if rank else torch.zeros_like(values)
+        params = (local[:2], local[2])
+        buckets = _parameter_broadcast_buckets(
+            params, (1, 1), max_bucket_bytes=12, world_size=2, rank=rank
+        )
+        assert buckets[0].broadcast_owner == 1
+        assert buckets[0].input_buffer is buckets[0].output_buffer
+        assert _broadcast_parameters(params, buckets) == (1, 12)
+        assert torch.equal(local, values)
+    assert calls == [(4, group), (4, group)]
+
+
+def test_parameter_tail_bucket_has_one_owner() -> None:
+    params = tuple(torch.tensor(0.0) for _ in range(5))
+    buckets = _parameter_broadcast_buckets(
+        params, (0, 1, 0, 1, 0), max_bucket_bytes=8, world_size=2
+    )
+    assert [bucket.broadcast_owner for bucket in buckets] == [None, 0]
 
 
 def test_parameter_broadcasts_are_bucketed_by_owner_and_dtype():
