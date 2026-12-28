@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -159,9 +160,7 @@ def _ownership_from_owners(
     result = []
     start = 0
     for owner in range(world_size):
-        stop = start
-        while stop < len(owners) and owners[stop] == owner:
-            stop += 1
+        stop = bisect_right(owners, owner, lo=start)
         result.append(
             {
                 "rank": owner,
@@ -243,8 +242,8 @@ def execute_rank_owned_tn_sgd_step(
     world_size = int(dist.get_world_size(group=process_group))
     rank = int(dist.get_rank(group=process_group))
     owners = plan_tn_parameter_owners(len(parameters), world_size)
-    owned = tuple(index for index, owner in enumerate(owners) if owner == rank)
     ownership = _ownership_from_owners(owners, world_size)
+    owned: tuple[int, ...] = ownership[rank]["parameter_indices"]
 
     # The scalar reduction has already assembled a device vector. Check
     # its common dtype and device against each parameter without creating

@@ -850,3 +850,62 @@ def test_replay_sharing_is_scoped_to_batchable_rows(
         assert run.call_args.args[-1] == (
             expected if current is layout and count == 2 else frozenset()
         )
+
+
+def test_real_capture_reuses_only_the_rank_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+    from contextvars import copy_context
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import slice_replay as replay
+
+    dag = Mock(identity="forward", values=[Mock(shape=(2, 2))])
+    reverse = Mock(identity="reverse")
+    graph = Mock()
+    graph.replay.side_effect = lambda upload: upload[1].clone()
+    snapshot = Mock(shared_inputs=frozenset(), keys=(), shapes=())
+    monkeypatch.setattr(replay, "cuda_graph_device", lambda *_: nullcontext())
+    rows = torch.ones(1, 4, dtype=torch.complex128)
+    entry = replay._Entry(
+        (dag.identity, reverse.identity, rows.device),
+        rows.real.clone(),
+        graph,
+        snapshot,
+        1,
+    )
+    capture = Mock(side_effect=[entry, None])
+    monkeypatch.setattr(replay, "_capture_slice", capture)
+    context = copy_context()
+    context.run(replay._last.set, None)
+    run = replay._run_packed
+    assert context.run(run, dag, reverse, (), (), rows) is not None
+    # A matching capture must not traverse the DAG a second time.
+    del dag.values
+    rows.add_(2)
+    result = context.run(run, dag, reverse, (), (), rows)
+    assert result is not None
+    torch.testing.assert_close(result[1][0], rows[0].real)
+    rows[0, 0] = rows.new_tensor(1j)
+    assert context.run(run, dag, reverse, (), (), rows) is None
+    assert capture.call_args.args[4] is rows
+    assert graph.replay.call_count == 2
+    for value in (float("inf"), float("nan")):
+        rows[0, 0] = value
+        assert replay._replay_payload(rows, None) is rows
+    oversized = rows.new_ones((1, 65537))
+    assert replay._replay_payload(oversized, None) is oversized
+
+
+@pytest.mark.parametrize("finite", [True, False])
+def test_single_vector_pullback_diagnostics(finite: bool) -> None:
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _pullback_diagnostics,
+    )
+
+    seed = torch.tensor(finite)
+    gradient = torch.ones(1024, dtype=torch.float64)
+    assert _pullback_diagnostics(seed, (None, gradient)) == (finite, 0)
+    gradient[::2] = float("inf")
+    assert _pullback_diagnostics(seed, (gradient,)) == (finite, 1)

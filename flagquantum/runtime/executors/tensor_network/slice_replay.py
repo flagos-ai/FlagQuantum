@@ -390,19 +390,21 @@ def _capture_slice(
 
 
 def _replay_payload(
-    packed: torch.Tensor, dag: DistributedTNContractionDAG
+    packed: torch.Tensor, dag: DistributedTNContractionDAG | None
 ) -> torch.Tensor:
     """Use FP64 only for finite real operands with the implicit unit seed.
 
     Leave complex64 alone to avoid lower-precision float32 matmul modes.
     Reserve one axis for staged pairs. Capture already forces a one-row
     graph when a rank-25 operand leaves no room for a slice axis.
+    A matching FP64 capture already checked the DAG ranks. In that case
+    pass None and still check the current upload size and values.
     """
     rows = len(packed) if packed.ndim == 2 else 1
     if (
         packed.dtype == torch.complex128
         and packed.numel() <= min(65536 * rows, 262144)
-        and all(len(value.shape) <= 25 for value in dag.values)
+        and (dag is None or all(len(value.shape) <= 25 for value in dag.values))
         and bool(torch.isfinite(packed.real).all() & (packed.imag == 0).all())
     ):
         return packed.real.contiguous()
@@ -476,7 +478,7 @@ def _run_packed(
         # A complex graph handles either payload. Once a nonreal slice
         # appears, keep it to avoid recapturing on alternating slices.
         if entry is None or not entry.buffer.is_complex():
-            packed = _replay_payload(packed, dag)
+            packed = _replay_payload(packed, dag if entry is None else None)
         if entry is None or entry.buffer.dtype != packed.dtype:
             entry = None
             _last.set(None)
@@ -627,6 +629,16 @@ def _pullback_diagnostics(
     """Read the seed flag and small scalar gradient flags in one transfer."""
     active = [g for g in gradients if g is not None]
     device = seeds_finite.device
+    # Grid training differentiates one angle vector. Read both flags in
+    # one transfer while retaining the per-tensor diagnostic convention.
+    if (
+        len(active) == 1
+        and active[0].device == device
+        and active[0].layout == torch.strided
+    ):
+        flags = torch.stack((seeds_finite.reshape(()), torch.isfinite(active[0]).all()))
+        seeds_ok, gradient_ok = flags.tolist()
+        return bool(seeds_ok), int(not gradient_ok)
     if 0 < len(active) <= 1024 and all(
         g.ndim == 0
         and g.device == device
