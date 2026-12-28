@@ -10,6 +10,7 @@ from types import MethodType
 import pytest
 
 import flagquantum as fq
+import flagquantum.algorithms.statistics as statistics
 from flagquantum import synth
 from flagquantum.algorithms.chemistry import (
     coupler_hardware_efficient_ansatz,
@@ -338,6 +339,9 @@ ENTRIES = (
     jordan_wigner,
     maxcut_hamiltonian,
     memory_to_stim_text,
+    statistics.variance,
+    statistics.purity,
+    statistics.mutual_info,
     molecular_integrals,
     optimize,
     pauli_exponential_circuit,
