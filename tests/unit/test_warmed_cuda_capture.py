@@ -95,6 +95,8 @@ def test_direct_upload_recovers_after_failed_launch(monkeypatch):
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.gpu
+@pytest.mark.triton
 def test_graph_segments_rebind_inputs_and_interleaved_work() -> None:
     from collections.abc import Callable
 

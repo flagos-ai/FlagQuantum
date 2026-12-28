@@ -149,7 +149,7 @@ class TrainingCone:
     @cached_property
     def _layout_key(self) -> _LayoutKey:
         # The cone owns an immutable instruction sequence for the entire
-        # training call. Values can change at each update, names and wires
+        # training call. Values can change at each update, names and qubits
         # cannot. Never retain the angle tensors in the structural key.
         return self.program.n_wires, tuple(
             (op.name, op.wires) for op in self.program.instructions

@@ -203,7 +203,7 @@ def paired_row_sweep(
         return first
 
     if prepared:
-        # Keep each wire together and alternate the leading column of
+        # Keep each qubit together and alternate the leading column of
         # successive 2x2 cells. Snake across row pairs so the next cell
         # touches the previous one even at a row boundary.
         for column in columns:
