@@ -213,8 +213,15 @@ def cpu_pullback(
         if spec.seed is not None:
             seed = seed.permute(spec.seed)
         grad = seed.reshape(spec.shape)
-        left_grad = torch.bmm(grad, right.reshape(layout.rhs).mH).view(spec.left)
-        right_grad = torch.bmm(left.reshape(layout.lhs).mH, grad).view(spec.right)
+        lhs, rhs = left.reshape(layout.lhs).mH, right.reshape(layout.rhs).mH
+        # A unit contraction dimension is an outer product, with no sum.
+        # Avoid initializing GEMM for these common scalar and vector seeds.
+        left_grad = (grad * rhs if grad.shape[2] == 1 else torch.bmm(grad, rhs)).view(
+            spec.left
+        )
+        right_grad = (lhs * grad if grad.shape[1] == 1 else torch.bmm(lhs, grad)).view(
+            spec.right
+        )
         return (
             left_grad if spec.undo_left is None else left_grad.permute(spec.undo_left),
             (

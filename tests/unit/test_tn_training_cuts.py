@@ -1017,3 +1017,46 @@ def test_grid_replay_fallback_rebinds_current_angles(
             torch.testing.assert_close(
                 actual.parameter_gradients, expected.parameter_gradients
             )
+
+
+def test_grid_replay_reverse_budget_tracks_row_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        _compile_validated_reverse,
+        compile_tn_reverse_schedule,
+    )
+    from flagquantum.runtime.executors.tensor_network.reverse_dag import (
+        plan_explicit_tn_reverse_dag,
+    )
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _pack_local_slices,
+        _ReplayLayout,
+        _Snapshot,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(16, 4), ((), (), tuple(range(256))), 4)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=4)
+    cuts = automatic_training_cuts(plan, labels, materialize=True)
+    dag = _sliced_tn_dag(plan, cuts, None)
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    single = _compile_validated_reverse(dag, reverse, 1)
+    ordinary = compile_tn_reverse_schedule(dag, reverse)
+    four = _compile_validated_reverse(dag, reverse, 4)
+    assert single.kernel_launch_count < four.kernel_launch_count
+    assert four == ordinary
+    assert _compile_validated_reverse(dag, reverse, 1) is single
+    layout = _ReplayLayout.from_dag(dag)
+    snapshot = _Snapshot(
+        layout.keys, layout.shapes, torch.Size(dag.values[-1].shape), single
+    )
+    with torch.no_grad():
+        assignments = [tuple((key, 0) for key in cuts.sliced_labels)]
+        row = _pack_local_slices(plan.nodes, assignments)[0].real.contiguous()
+        expected = replace(snapshot, schedule=None).execute(dag, reverse, row)
+        actual = snapshot.execute(dag, reverse, row)
+        torch.testing.assert_close(actual, expected, atol=1e-12, rtol=1e-12)

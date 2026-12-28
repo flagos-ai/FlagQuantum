@@ -103,7 +103,6 @@ class _Snapshot:
     output_shape: torch.Size
     schedule: CompiledTNReverseSchedule | None = None
     shared_inputs: frozenset[str] = frozenset()
-    large_real: bool = False
 
     def _execution_order(self, reverse: DistributedTNReverseDAG) -> tuple[str, ...]:
         if self.schedule is None:
@@ -139,7 +138,7 @@ class _Snapshot:
         matrix_tape = (
             self.schedule is not None
             and not batched
-            and (packed.dtype == torch.complex128 or self.large_real)
+            and packed.dtype in (torch.complex128, torch.float64)
         )
         stacks: _OperandStacks = {}
         if self.schedule is not None:
@@ -339,14 +338,20 @@ def _capture_slice(
     if not width:
         return None
     dag.validate()
-    schedule = _compile_validated_reverse(dag, reverse)
+    # A small graph may widen to four rows below. Budget the largest
+    # possible width before selecting a compatible reverse schedule.
+    rows = (
+        4
+        if batchable and tape_bytes <= _SMALL_TAPE_LIMIT and len(packed) % 4 == 0
+        else width
+    )
+    schedule = _compile_validated_reverse(dag, reverse, rows)
     snapshot = _Snapshot(
         keys,
         shapes,
         torch.Size(dag.values[-1].shape),
         schedule if schedule.kernel_launch_count < 2 * len(reverse.records) else None,
         shared_inputs,
-        large_real=packed.dtype == torch.float64 and tape_bytes > _PACKED_TAPE_LIMIT,
     )
     if snapshot.schedule is None:
         width = 1

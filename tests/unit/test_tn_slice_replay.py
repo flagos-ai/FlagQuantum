@@ -260,9 +260,9 @@ def test_shared_slice_blocks_match_independent_pullbacks(
     assert payload.is_complex() == (gate == "rx")
     results = [snapshot.execute(dag, reverse, row) for row in payload.unbind()]
     if gate == "ry" and count in (1, 8):
-        matrix = replace(snapshot, large_real=True)
+        eager = replace(snapshot, schedule=None)
         for row, result in zip(payload, results, strict=True):
-            torch.testing.assert_close(matrix.execute(dag, reverse, row), result)
+            torch.testing.assert_close(eager.execute(dag, reverse, row), result)
     grouped = [
         row
         for chunk in torch.split(payload, 2)
@@ -755,7 +755,7 @@ def test_streamed_real_rows_use_one_buffer_and_validate_every_upload(
         result = context.run(replay._run_packed, dag, reverse, (), (), rows)
         assert result is not None
         snapshot, outputs, real, width = result
-        assert real and width == 1 and snapshot.large_real
+        assert real and width == 1 and snapshot.schedule is not None
         torch.testing.assert_close(torch.stack(outputs), rows.real)
         rows.add_(1)
     assert capture.call_count == 1 and graph.replay.call_count == 16

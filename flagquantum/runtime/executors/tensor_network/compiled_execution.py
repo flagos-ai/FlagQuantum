@@ -64,7 +64,7 @@ class CompiledTNReverseSchedule:
 
 
 _FORWARD_SCHEDULE_CACHE: dict[str, CompiledTNForwardSchedule] = {}
-_REVERSE_SCHEDULE_CACHE: dict[tuple[str, str], CompiledTNReverseSchedule] = {}
+_REVERSE_SCHEDULE_CACHE: dict[tuple[str, str, int], CompiledTNReverseSchedule] = {}
 
 
 def compile_tn_forward_schedule(
@@ -315,8 +315,9 @@ def _reverse_cost(groups: _ReverseGroups, sizes: Mapping[str, int]) -> tuple[int
 def _compile_validated_reverse(
     forward: DistributedTNContractionDAG,
     reverse: DistributedTNReverseDAG,
+    replay_rows: int = 0,
 ) -> CompiledTNReverseSchedule:
-    cache_key = (forward.identity, reverse.identity)
+    cache_key = (forward.identity, reverse.identity, replay_rows)
     cached = _REVERSE_SCHEDULE_CACHE.get(cache_key)
     if cached is not None:
         return cached
@@ -366,7 +367,10 @@ def _compile_validated_reverse(
 
     original, peak = _reverse_cost(by_depth, sizes)
     alternative, new_peak = _reverse_cost(by_height, sizes)
-    levels = by_height if alternative < original and new_peak <= peak else by_depth
+    # Matching the forward heights lets replay reuse packed operands. Allow
+    # small groups to grow within the stack budget even at four rows per graph.
+    limit = max(peak, _STACK_BYTES // replay_rows) if replay_rows else peak
+    levels = by_height if alternative < original and new_peak <= limit else by_depth
     stages: list[tuple[CompiledTNReverseBucket, ...]] = []
     for level in sorted(levels):
         grouped = levels[level]

@@ -122,3 +122,24 @@ def test_row_batched_product_shares_rhs_and_preserves_adjoint(
         torch.autograd.grad(actual, (a, b), seed),
         torch.autograd.grad(expected, (a, b), seed),
     )
+
+
+@pytest.mark.parametrize("m,n", [(1, 1), (1, 8), (8, 1)])
+@pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
+def test_unit_seed_axes_use_outer_products(
+    m: int, n: int, dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a = torch.randn(2, 4, m, dtype=dtype).transpose(1, 2).requires_grad_()
+    b = torch.randn(2, n, 4, dtype=dtype).mH.requires_grad_()
+    output = torch.einsum("bij,bjk->kbi", a, b)
+    seed = torch.randn_like(output).conj()
+    expected = torch.autograd.grad(output, (a, b), grad_outputs=seed)
+    product = torch.bmm
+
+    def check_inner(x: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
+        assert x.size(2) > 1
+        return product(x, y)
+
+    monkeypatch.setattr(torch, "bmm", check_inner)
+    actual = cpu_pullback("kbi,bjk->bij", "bij,kbi->bjk", seed, a, b)
+    torch.testing.assert_close(actual, expected)
