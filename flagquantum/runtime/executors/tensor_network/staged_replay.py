@@ -12,6 +12,7 @@ import torch.distributed as dist
 from flagquantum.compute.local.graph_segments import _capture_segments, _GraphSegments
 from flagquantum.compute.local.pytorch import (
     CUDAEvent,
+    cuda_can_isolate_warmup,
     cuda_current_stream,
     cuda_graph_device,
     cuda_timing_event,
@@ -254,6 +255,8 @@ def prepare_staged_grid(
         # for subsequent uploads. Only the RY family is structurally real.
         if real:
             packed = _replay_payload(packed, sch.dag if graphs is None else None)
+        wide = graphs is None and slicing.n_slices > world and _bounded_wide_grid(cuts)
+        isolate = wide and cuda_can_isolate_warmup()
         ready = (
             packed.dtype == (torch.float64 if real else torch.complex128)
             and (real or bool(torch.isfinite(packed).all()))
@@ -264,7 +267,8 @@ def prepare_staged_grid(
                     packed,
                     layout.tape_bytes,
                     staged=True,
-                    wide=slicing.n_slices > world and _bounded_wide_grid(cuts),
+                    wide=wide,
+                    isolate_warmup=isolate,
                 )
                 == 1
             )
@@ -281,7 +285,7 @@ def prepare_staged_grid(
             return None
         if graphs is None:
             _last_segments.set(None)
-            graphs = _capture_segments(packed, execute)
+            graphs = _capture_segments(packed, execute, isolate_warmup=isolate)
             if len(graphs.boundaries) != 2 * len(ids):
                 raise RuntimeError("incomplete staged contraction capture")
             _last_segments.set(

@@ -97,10 +97,15 @@ def test_direct_upload_recovers_after_failed_launch(monkeypatch):
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
 @pytest.mark.gpu
 @pytest.mark.triton
-def test_graph_segments_rebind_inputs_and_interleaved_work() -> None:
+@pytest.mark.parametrize("isolate", [False, True])
+def test_graph_segments_rebind_inputs_and_interleaved_work(isolate: bool) -> None:
     from collections.abc import Callable
 
     from flagquantum.compute.local.graph_segments import _capture_segments
+    from flagquantum.compute.local.pytorch import cuda_can_isolate_warmup
+
+    if isolate and not cuda_can_isolate_warmup():
+        pytest.skip("requires the native CUDA allocator")
 
     def execute(
         x: torch.Tensor, split: Callable[[torch.Tensor], torch.Tensor]
@@ -110,7 +115,7 @@ def test_graph_segments_rebind_inputs_and_interleaved_work() -> None:
         return split(right) - left
 
     x = torch.arange(37, device="cuda", dtype=torch.float64)
-    graphs = _capture_segments(x, execute)
+    graphs = _capture_segments(x, execute, isolate_warmup=isolate)
     assert len(graphs.graphs) == 3
     for offset in (1, 3, -2):
 
@@ -121,3 +126,19 @@ def test_graph_segments_rebind_inputs_and_interleaved_work() -> None:
         result = graphs.replay(payload, shift)
         torch.testing.assert_close(result, payload + 2 * offset)
         result.zero_()
+
+
+@pytest.mark.parametrize(
+    ("backend", "supported"), [("native", True), ("cudaMallocAsync", False)]
+)
+def test_isolated_warmup_requires_native_allocator(
+    monkeypatch: pytest.MonkeyPatch, backend: str, supported: bool
+) -> None:
+    from flagquantum.compute.local.pytorch import cuda_can_isolate_warmup
+
+    monkeypatch.setattr(torch.cuda.memory, "get_allocator_backend", lambda: backend)
+    monkeypatch.setattr(torch.cuda, "MemPool", Mock(), raising=False)
+    monkeypatch.setattr(torch.cuda, "use_mem_pool", Mock(), raising=False)
+    assert cuda_can_isolate_warmup() is supported
+    monkeypatch.delattr(torch.cuda, "use_mem_pool")
+    assert not cuda_can_isolate_warmup()

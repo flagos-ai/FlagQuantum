@@ -941,3 +941,37 @@ def test_staged_real_tape_requires_full_capture_headroom(
     assert width(complex_rows[:1], 6 * gib, staged=True) == 0
     assert width(rows[:1], 12 * gib + 1, staged=True) == 0
     assert width(rows[:1], 16 * gib, staged=True) == 0
+
+
+@pytest.mark.parametrize(
+    ("dtype", "logical_gib", "free_gib"),
+    [
+        (torch.complex128, 16, 36),
+        (torch.complex128, 8, 20),
+        (torch.float64, 16, 20),
+        (torch.float64, 8, 12),
+    ],
+)
+def test_isolated_wide_replay_budgets_physical_tapes(
+    monkeypatch: pytest.MonkeyPatch,
+    dtype: torch.dtype,
+    logical_gib: int,
+    free_gib: int,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import slice_replay
+
+    gib = 1024**3
+    available = free_gib * gib
+    monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: available)
+    row = torch.ones(1, 9, dtype=dtype)
+    width = slice_replay._capture_width
+    tape = logical_gib * gib
+    assert width(row, tape, staged=True, wide=True, isolate_warmup=True) == 1
+    assert width(row, tape, staged=True, wide=True) == 0
+    assert width(row, tape, staged=True, isolate_warmup=True) == 0
+    assert width(row, tape, wide=True, isolate_warmup=True) == 0
+    assert (
+        width(row.expand(2, -1), tape, staged=True, wide=True, isolate_warmup=True) == 0
+    )
+    available -= 1
+    assert width(row, tape, staged=True, wide=True, isolate_warmup=True) == 0

@@ -270,13 +270,30 @@ def _capture_fits(device: torch.device, tape_bytes: int) -> bool:
 
 
 def _capture_width(
-    packed: torch.Tensor, tape_bytes: int, *, staged: bool = False, wide: bool = False
+    packed: torch.Tensor,
+    tape_bytes: int,
+    *,
+    staged: bool = False,
+    wide: bool = False,
+    isolate_warmup: bool = False,
 ) -> int:
     """Bound the combined tape and preserve the single-slice memory guard."""
+    if (
+        staged
+        and wide
+        and isolate_warmup
+        and packed.ndim == 2
+        and len(packed) == 1
+        and packed.dtype in (torch.float64, torch.complex128)
+        and tape_bytes <= _STAGED_REAL_TAPE_LIMIT
+    ):
+        # Warmup and capture no longer coexist. Budget two physical tapes
+        # plus 4 GiB for stage copies, solver workspaces and fragmentation.
+        # Keep the original margin when it already permits a small tape.
+        physical = tape_bytes if packed.is_complex() else (tape_bytes + 1) // 2
+        required = min(12 * physical, 2 * physical + 4 * 1024**3)
+        return int(cuda_free_bytes(packed.device) >= required)
     if staged and packed.dtype == torch.complex128:
-        # The DAG already counts both lanes. Only the wide grid with
-        # bounded stage buffers may trade the twelve-tape margin for a
-        # fixed 72 GiB floor to avoid streaming many independent rows.
         if packed.ndim != 2 or len(packed) != 1:
             return 0
         if tape_bytes <= _SINGLE_REAL_TAPE_LIMIT // 2:

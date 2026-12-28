@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from _thread import LockType
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from threading import Lock
 from typing import Any, Protocol
@@ -15,6 +16,7 @@ from .pytorch import (
     create_cuda_graph,
     cuda_create_stream,
     cuda_current_stream,
+    cuda_warmup_pool,
     cuda_warmup_stream,
 )
 
@@ -58,6 +60,8 @@ def _capture_segments(
     execute: Callable[
         [torch.Tensor, Callable[[torch.Tensor], torch.Tensor]], torch.Tensor
     ],
+    *,
+    isolate_warmup: bool = False,
 ) -> _GraphSegments:
     """Keep communication and process-group lifetimes outside the cached graphs."""
     stream = cuda_create_stream(payload.device)
@@ -85,8 +89,10 @@ def _capture_segments(
     with cuda_warmup_stream(stream):
         payload.record_stream(stream)
         buffer = payload.clone()
-        execute(buffer, split)
-        stream.synchronize()
+        # The upload buffer and captured segments outlive the temporary pool.
+        with cuda_warmup_pool(payload.device) if isolate_warmup else nullcontext():
+            execute(buffer, split)
+            stream.synchronize()
         graphs.append(create_cuda_graph())
         graphs[0].capture_begin(capture_error_mode="thread_local")
         recording = True
