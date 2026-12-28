@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 __all__ = [
     "Batch",
     "launch_x_basis",
+    "launch_shared_x_basis",
     "x_basis_available",
     "codec_runtime",
     "Functions",
@@ -90,6 +91,26 @@ def launch_x_basis(
         (state, *factors),
         (factors[4].numel(), factors[2].numel().bit_length() - 1, rank),
         state.numel() // 256,
+        cache,
+    )
+
+
+def launch_shared_x_basis(
+    state: torch.Tensor,
+    factors: tuple[
+        torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor
+    ],
+    rank: int,
+    cache: Functions,
+) -> bool:
+    """Use the optional striped writer only for a supported rank."""
+    if rank != 0 or resolve_shard_kernel(state.device, "shard-x-shared", cache) is None:
+        return launch_x_basis(state, factors, rank, cache)
+    return shard_aot.launch(
+        "shard-x-shared",
+        (state, *factors),
+        (factors[4].numel(), factors[2].numel().bit_length() - 1, rank),
+        state.numel() // 1024,
         cache,
     )
 

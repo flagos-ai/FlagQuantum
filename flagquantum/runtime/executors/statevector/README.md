@@ -808,7 +808,14 @@ two or four GPUs on one host, 24 to 29 local bits, and a prepared replay
 with verified shard artifacts. The planner requires enough saved passes to
 cover the phase calculation. Short intervals, unsupported gates, mutable
 angles, gradients, and missing artifacts use the existing execution paths.
-Build the CUDA bundle with the existing shard builder to include the writer.
+With at least 64 phase terms, the planner checks groups of eight masks.
+If at least half of the groups ignore the three bits just below the top
+local bit, the optional `shard-x-shared` writer can reuse each such sum
+across eight amplitudes. Other groups keep the original addition order.
+Ranks with zero support and installations without the extra artifact
+continue to use `shard-x-basis`.
+
+Build the CUDA bundle with the existing shard builder to include both writers.
 No runtime flag is required. To compare against the unfused canonical
 reference, use the strong-scaling benchmark from the repository root.
 
