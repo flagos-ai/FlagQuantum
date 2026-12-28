@@ -780,6 +780,35 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
             assert actual == expected
 
 
+@pytest.mark.parametrize("bits", [2, 3])
+def test_host_floor_skips_only_losing_routes(monkeypatch, bits):
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    ir = _random_program(30, 46, 47)
+    emit = multirank._emit
+    emitted = []
+
+    def count(*args):
+        emitted.append(1)
+        return emit(*args)
+
+    def plan():
+        monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
+        return multirank.multi_layout(
+            ir, 1 << bits, merge=True, local_world_size=1 << (bits - 1)
+        )
+
+    monkeypatch.setattr(multirank, "_emit", count)
+    result = plan()
+    pruned = len(emitted)
+    emitted.clear()
+    monkeypatch.setattr(multirank, "_host_floor", lambda *args: 0)
+    assert plan() == result
+    assert pruned < len(emitted)
+
+
 def test_host_search_rejects_unreachable_crossing_budget() -> None:
     from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
         _dependencies,
