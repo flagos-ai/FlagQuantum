@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import torch
 
+from flagquantum.compute.local.pytorch import cuda_current_stream_handle
 from flagquantum.simulation.tensor_network.models import (
     TensorNetworkExpectationPlan,
     TensorNetworkSlicingPlan,
@@ -113,6 +115,22 @@ class _GridPacking:
 
 
 @dataclass(frozen=True)
+class _GridIndices:
+    """Only integer gather offsets survive a call, never live gate values."""
+
+    grid: _GridLayout
+    schedule: _SliceSchedule
+    assignments: tuple[tuple[tuple[int, int], ...], ...]
+    stream: int | None
+    indices: tuple[torch.Tensor, ...]
+
+
+_last_indices: ContextVar[_GridIndices | None] = ContextVar(
+    "tn_grid_indices", default=None
+)
+
+
+@dataclass(frozen=True)
 class _GridReplay:
     """Rank-local assignments, scoped to one public training call."""
 
@@ -151,9 +169,29 @@ class _GridReplay:
             )
         ):
             return None
-        packing = _GridPacking.build(grid, plan, assignments)
+        # matches_source checked all labels, extents, names and dtypes.
+        # Reuse offsets only for the same producer order and local cuts.
+        # Keep CUDA buffers on their originating device and stream.
+        device = plan.nodes[0].tensor.device
+        stream = cuda_current_stream_handle(device) if device.type == "cuda" else None
+        cached = _last_indices.get()
+        indices = None
+        if (
+            cached is not None
+            and cached.grid is grid
+            and cached.schedule is schedule
+            and cached.assignments == assignments
+            and cached.indices[0].device == device
+            and cached.stream == stream
+        ):
+            indices = cached.indices
+        packing = _GridPacking.build(grid, plan, assignments, indices)
         if packing.indices[0].numel() != schedule.layout.elements:
             return None
+        if indices is None:
+            _last_indices.set(
+                _GridIndices(grid, schedule, assignments, stream, packing.indices)
+            )
         shared = _shared_slice_inputs(
             plan.nodes, (schedule.compact or schedule).layout, assignments
         )

@@ -1015,6 +1015,26 @@ def test_grid_replay_fallback_rebinds_current_angles(
     bound = batch.bind(cone)
     assert bound is not None
     fresh, _, angles = bound
+    # Only integer offsets are reusable. Rebuild constants and pack the
+    # updated angles even when the source topology and local cuts match.
+    warm = _GridReplay.prepare(cone, batch.grid, fresh, cuts, assignments)
+    assert warm is not None
+    assert warm.packing.indices is replay.packing.indices
+    assert warm.packing.constants is not replay.packing.constants
+    other = tuple(t.assignments for t in tasks.tasks if t.owner_rank == 1)
+    moved = _GridReplay.prepare(cone, batch.grid, fresh, cuts, other)
+    assert moved is not None
+    assert moved.packing.indices is not warm.packing.indices
+    assert not torch.equal(moved.packing.indices[0], warm.packing.indices[0])
+    rebuilt = _GridReplay.prepare(cone, batch.grid, fresh, cuts, assignments)
+    assert rebuilt is not None
+    assert rebuilt.packing.indices is not moved.packing.indices
+    torch.testing.assert_close(
+        warm.packing.pack(batch.grid, cone, angles),
+        rebuilt.packing.pack(batch.grid, cone, angles),
+        rtol=0,
+        atol=0,
+    )
     expected = run(
         fresh, cuts, tasks, params, _ket_count=k, _angle_batch=(angles, batch.indices)
     )
