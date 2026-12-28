@@ -9,7 +9,7 @@ import math
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
@@ -48,6 +48,7 @@ from .training_records import (
     ShardedMPSTrainingResult,
     _compact_descriptors,
     _descriptor_digest,
+    _ParameterAllGatherBucket,
     summarize_boundary_reverse_work,
     summarize_owned_reverse_work,
 )
@@ -212,19 +213,6 @@ def _resolve_compile_site_kernels(
     if reversed_rotations:
         return False, "auto_incompatible_wire_order_uses_eager"
     return True, "auto_cuda_repeated_training"
-
-
-@dataclass(frozen=True)
-class _ParameterAllGatherBucket:
-    indices_by_owner: tuple[tuple[int, ...], ...]
-    input_buffer: torch.Tensor
-    output_buffer: torch.Tensor
-    pack_targets: tuple[torch.Tensor, ...]
-    pack_sources: tuple[torch.Tensor, ...]
-    unpack_targets: tuple[torch.Tensor, ...]
-    unpack_sources: tuple[torch.Tensor, ...]
-    payload_bytes: int
-    broadcast_owner: int | None
 
 
 def _allocate_parameter_all_gather_bucket(
