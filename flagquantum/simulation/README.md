@@ -289,7 +289,7 @@ explicit modeling approximation, distinct from integration error. The tests
 separate time-grid refinement from truncation in a fixed excitation sector;
 that sector does not establish convergence for an arbitrary oscillator state.
 A dense matrix made with the boson algebra is not a photonic backend. Native
-fusion models, continuously varying controls, native qudit circuit operations,
+fusion models, continuously varying controls, qudit gates inside Lindblad evolution,
 and GPU/distributed dynamics remain future work under
 [proposal 078](../../docs/development/API_CHANGE_PROPOSAL_078_MIXED_DIMENSION_STATE_SPACES.md).
 
@@ -1092,3 +1092,38 @@ When filling a reserved location, use existing Core contracts, remove replaced
 implementation rather than creating forwarding layers, run the method's focused
 numerical/gradient tests, and update admission plus route documentation if support
 changes. Accelerator promotion requires a passing selected hardware lane.
+
+## Experimental qudit statevectors
+
+Run `python -m examples.simulation.qudit_training` to optimize a two-qutrit
+circuit with PyTorch SGD. To prepare a maximally entangled qutrit pair:
+
+```python
+import flagquantum as fq
+
+circuit = fq.experimental.simulation.QuditCircuit(dimensions=(3, 3))
+circuit.fourier(0)
+circuit.sum_gate(0, 1)
+result = circuit.run()
+print(result.probabilities())      # 1/3 at indices 0, 4 and 8
+print(result.probabilities((1,)))  # uniform marginal
+print(result.sample(8, seed=7))    # equal levels in both columns
+```
+
+Each run starts at zero. Wire 0 is most significant, so in dimensions
+`(2, 3, 4)` the index of `(a, b, c)` is `12*a + 4*b + c`. No padding is used.
+The state stores the product of the dimensions in CPU complex128 (default)
+or complex64. Allow additional space for gate operations and autograd.
+
+Use `shift`, `clock`, positive-sign `fourier`, equal-dimension `sum_gate`, or
+`rxy(qudit, levels=(0, 2), theta=angle, phi=phase)`. Angles are in radians.
+For arbitrary mixed dimensions, `unitary(matrix, qudits)` takes a CPU tensor
+whose rows and columns follow the specified qudit order. Dense validation
+checks the Gram matrix on each run. Reuse leaf parameters for rotations.
+Rebuild the circuit each training step if a supplied matrix or angle is
+itself computed from parameters, so its autograd graph is fresh.
+
+Exact probabilities and amplitudes retain gradients. Terminal samples do
+not. This local pure-state API has no intermediate measurement, noise,
+sealed plan, hardware export or distributed route. Use its own `run()`
+method. The stable CircuitIR and qubit execution paths are unchanged.
