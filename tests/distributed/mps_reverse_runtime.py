@@ -365,6 +365,43 @@ def check_rotation_sweep(device: torch.device) -> None:
     torch.testing.assert_close(grad, expected, atol=1e-10, rtol=1e-9)
 
 
+def check_untouched_sites(device: torch.device) -> None:
+    """A rank with no gates still relays both environments and applies observables."""
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    rank, world = dist.get_rank(), dist.get_world_size()
+    n = 4 * world
+    for supplied, axis in ((False, "i"), (False, "x"), (True, "i")):
+        angle = torch.tensor(0.37, device=device, requires_grad=True)
+        circuit = Circuit(n, device=device)
+        circuit.ry(0, angle)
+        initial = None
+        if supplied:
+            initial = {}
+            for q in initial_mps_ownership(n, world)[rank]:
+                site = torch.zeros((1, 1, 2, 1), device=device, dtype=torch.complex64)
+                site[0, 0, 0, 0] = 2 if q == n - 2 else 1
+                initial[q] = site
+        with patch.object(
+            scan,
+            "transfer_identity_environment",
+            wraps=scan.transfer_identity_environment,
+        ) as transfer:
+            result = execute_torch_distributed_mps_reverse(
+                circuit,
+                device=device,
+                observable={0: "z", n - 1: axis},
+                initial_mps_tensors=initial,
+                canonicalization_policy="none",
+            )
+        assert transfer.call_count == (2 * (4 - int(rank == 0)) if supplied else 0)
+        result.backward()
+        factor = 4 if supplied else int(axis == "i")
+        torch.testing.assert_close(result.value, factor * angle.cos())
+        assert angle.grad is not None
+        torch.testing.assert_close(angle.grad, -factor * angle.sin())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -378,6 +415,7 @@ def main() -> None:
     dist.init_process_group(args.backend)
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
+        check_untouched_sites(device)
         check_mixed_split_layer(device)
         check_adjacent_cuts(device)
         check_edge_exchange_order(device)

@@ -198,3 +198,21 @@ def test_sparse_pauli_scan_matches_dense_batch(
     torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-4)
     for index, grad in adjoints.items():
         torch.testing.assert_close(grad, gradients[index], rtol=1e-5, atol=1e-4)
+
+
+def test_untouched_site_honors_custom_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    zero = torch.tensor([1, 0], dtype=torch.complex128).reshape(1, 1, 2, 1)
+    state = RankOwnedMPSState(2, 1, 0, 1, MPSConfig(), {0: zero, 1: zero}, ((0, 1),))
+    original = scan.gate_entry
+    x = torch.tensor([[0, 1], [1, 0]], dtype=torch.complex128)
+    monkeypatch.setattr(
+        scan, "gate_entry", lambda name: x if name == "i" else original(name)
+    )
+    value, gradients = mps_expectation_and_adjoints(
+        state, {0: "z"}, adjoint_qubits=(0,), _untouched_zero=True
+    )
+    assert value.item() == 0
+    assert set(gradients) == {0}
+    torch.testing.assert_close(gradients[0], torch.zeros_like(zero))

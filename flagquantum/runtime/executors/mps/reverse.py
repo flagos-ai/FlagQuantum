@@ -119,6 +119,7 @@ def _evaluate_reverse_objective(
     hamiltonian_terms: Sequence[tuple[Mapping[int, str], torch.Tensor | float]] | None,
     compile_observables: bool,
     fields_only: bool,
+    initial_zero_product: bool,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor], str]:
     if hamiltonian_terms is not None:
         coefficients = parse_mps_heisenberg_terms(state, hamiltonian_terms)
@@ -142,6 +143,9 @@ def _evaluate_reverse_objective(
             state,
             observable or {0: "z"},
             adjoint_qubits=tuple(adjoint_wires),
+            # The tape includes canonicalization pairs as well as gates.
+            # Only sites absent from every record retain their initial state.
+            _untouched_zero=initial_zero_product,
         )
         return value, adjoints, "single_observable_scan"
     fused = parse_mps_z_zz_terms(state, observable_terms) is not None
@@ -465,6 +469,8 @@ def execute_torch_distributed_mps_reverse(
         hamiltonian_terms=hamiltonian_terms,
         compile_observables=compile_observables,
         fields_only=fields_only,
+        initial_zero_product=initial_mps_tensors is None
+        and initial_bond_dimension == 1,
     )
     # The adjoint side of the tape is what the reverse pass replays here: every
     # record this rank computes keeps its own input operands so the VJP can be

@@ -62,10 +62,10 @@ def _scan_pauli_sites(
     *,
     from_right: bool,
     identity: torch.Tensor | None,
+    sites: tuple[int, ...],
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Store only the incoming environments needed for local adjoints."""
     saved = {}
-    sites = state.ownership[state.rank]
     if from_right:
         sites = sites[::-1]
     direction = "right" if from_right else "left"
@@ -96,6 +96,7 @@ def mps_expectation_and_adjoints(
     target: torch.Tensor | float | None = None,
     *,
     adjoint_qubits: Sequence[int] | None = None,
+    _untouched_zero: bool = False,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Evaluate one Pauli observable and its rank-local tensor adjoints."""
 
@@ -133,6 +134,16 @@ def mps_expectation_and_adjoints(
     )
 
     rank, world = state.rank, state.world_size
+    scan_sites = state.ownership[rank]
+    if _untouched_zero and identity is not None:
+        # An untouched |0> with an identity insertion passes the scalar
+        # environment through exactly. Preserve the real shard edges for P2P
+        # even if a rank has nothing left to contract.
+        scan_sites = tuple(
+            q
+            for q in scan_sites
+            if q in local_adjoint_qubits or operators[q] is not identity
+        )
     center = _center_rank(state)
     mirrored = rank > center
     step = -1 if mirrored else 1
@@ -156,6 +167,7 @@ def mps_expectation_and_adjoints(
         incoming,
         from_right=mirrored,
         identity=identity,
+        sites=scan_sites,
     )
     # The two half chains meet at one cut. Both environments already carry
     # the conjugated bra, so their contraction uses no further conjugation.
@@ -196,6 +208,7 @@ def mps_expectation_and_adjoints(
         returning,
         from_right=not mirrored,
         identity=identity,
+        sites=scan_sites,
     )
     if 0 <= outer < world:
         send_static_reverse_tensor(
