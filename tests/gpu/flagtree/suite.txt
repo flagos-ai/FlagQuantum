@@ -8,7 +8,10 @@ tests/unit/test_statevector_reversible_3q_triton.py
 tests/unit/test_statevector_reversible_3q_catalog_dispatch.py
 tests/unit/test_statevector_swap_triton.py
 tests/unit/test_statevector_swap_sequence_catalog_dispatch.py
+tests/unit/test_flagtree_tle_provider.py
 tests/gpu/test_flagtree_tle_statevector.py
+tests/gpu/test_flagtree_tle_adjoint.py
+tests/gpu/test_flagtree_tle_transport.py
 tests/test_statevector_triton_gates.py
 tests/unit/test_hva_forward_tangent_triton.py
 tests/unit/test_mps_environment_catalog_dispatch.py

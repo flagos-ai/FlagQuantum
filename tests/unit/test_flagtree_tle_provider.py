@@ -44,6 +44,36 @@ def test_tle_capability_maps_cuda_target_to_nvidia_registry(monkeypatch) -> None
     assert calls == [("nvidia", "load")]
 
 
+def test_tle_routed_check_validates_target_and_propagates_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    def require_tle(primitive: str) -> None:
+        calls.append(primitive)
+        if primitive != "load":
+            raise RuntimeError("unsupported primitive")
+
+    driver = SimpleNamespace(get_current_target=lambda: SimpleNamespace(backend="cuda"))
+    modules = {
+        "triton.experimental.tle": SimpleNamespace(require_tle=require_tle),
+        "triton.runtime": SimpleNamespace(driver=SimpleNamespace(active=driver)),
+    }
+    monkeypatch.setattr(
+        provider,
+        "triton_compiler_provenance",
+        lambda: ("flagtree", "0.8.0+tileir3.6", "flagtree", "resolved"),
+    )
+    monkeypatch.setattr(provider, "import_module", modules.__getitem__)
+
+    assert provider.require_flagtree_tle_primitive("load", backend="cuda") == "nvidia"
+    with pytest.raises(RuntimeError, match="unsupported primitive"):
+        provider.require_flagtree_tle_primitive("missing", backend="cuda")
+    with pytest.raises(RuntimeError, match="nvidia.*requested backend 'ascend'"):
+        provider.require_flagtree_tle_primitive("load", backend="npu")
+    assert calls == ["load", "missing"]
+
+
 def test_tle_capability_accepts_language_primitive_without_require_tle(
     monkeypatch,
 ) -> None:

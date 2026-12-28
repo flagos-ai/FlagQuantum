@@ -9,19 +9,9 @@ from flagquantum.simulation.kernels.flagtree import (
     pack_complex64_control_one_tle,
     unpack_complex64_control_one_tle,
 )
-from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
+from tests.gpu.flagtree_provider import require_flagtree_provider
 
 pytestmark = [pytest.mark.gpu, pytest.mark.triton]
-
-
-def _require_flagtree_070() -> None:
-    distribution, version, integration_path, status = triton_compiler_provenance()
-    assert (distribution, integration_path, status) == (
-        "flagtree",
-        "flagtree",
-        "resolved",
-    )
-    assert version == "0.7.0"
 
 
 def _control_indices(
@@ -49,7 +39,7 @@ def test_flagtree_tle_control_pack_matches_index_reference(
     compressed_start: int,
     compressed_end: int,
 ) -> None:
-    _require_flagtree_070()
+    require_flagtree_provider()
     generator = torch.Generator(device="cuda").manual_seed(
         261006 + bit_position + compressed_start
     )
@@ -85,7 +75,7 @@ def test_flagtree_tle_control_unpack_matches_index_reference(
     compressed_start: int,
     compressed_end: int,
 ) -> None:
-    _require_flagtree_070()
+    require_flagtree_provider()
     generator = torch.Generator(device="cuda").manual_seed(
         261106 + bit_position + compressed_start
     )

@@ -9,7 +9,7 @@ from flagquantum.simulation.kernels.flagtree import (
     apply_complex64_local_1q_tle,
     apply_complex64_transpose_1q_tle_inplace,
 )
-from flagquantum.simulation.kernels.provenance import triton_compiler_provenance
+from tests.gpu.flagtree_provider import require_flagtree_provider
 
 pytestmark = [pytest.mark.gpu, pytest.mark.triton]
 
@@ -27,13 +27,7 @@ def _reference_apply(
 
 @pytest.mark.parametrize("bit_position", [0, 5, 9])
 def test_flagtree_tle_local_1q_matches_pytorch(bit_position: int) -> None:
-    distribution, version, integration_path, status = triton_compiler_provenance()
-    assert (distribution, integration_path, status) == (
-        "flagtree",
-        "flagtree",
-        "resolved",
-    )
-    assert version == "0.7.0"
+    require_flagtree_provider()
 
     generator = torch.Generator(device="cuda").manual_seed(261005 + bit_position)
     state = torch.randn(
@@ -68,13 +62,7 @@ def test_flagtree_tle_transpose_1q_matches_reference(
     bit_position: int,
     exchanged_bit_value: int,
 ) -> None:
-    distribution, version, integration_path, status = triton_compiler_provenance()
-    assert (distribution, version, integration_path, status) == (
-        "flagtree",
-        "0.7.0",
-        "flagtree",
-        "resolved",
-    )
+    require_flagtree_provider()
 
     generator = torch.Generator(device="cuda").manual_seed(
         261006 + bit_position + exchanged_bit_value

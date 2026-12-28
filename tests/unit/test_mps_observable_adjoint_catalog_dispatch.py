@@ -193,11 +193,12 @@ def test_mps_observable_adjoint_route_requires_hermitian_contract(monkeypatch) -
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is required")
 def test_mps_observable_adjoint_runtime_uses_catalog(monkeypatch) -> None:
     monkeypatch.delenv("FQ_TRITON_MPS_OBSERVABLE_ADJOINT", raising=False)
-    monkeypatch.setattr(
-        reverse_observables.dist,
-        "broadcast",
-        lambda tensor, *, src: None,
-    )
+
+    def broadcast(tensor: torch.Tensor, *, src: int, group: object) -> None:
+        assert src == 0
+        assert group is None
+
+    monkeypatch.setattr(reverse_observables.dist, "broadcast", broadcast)
     catalog_routes: list[str] = []
     load_launcher = adjoint_dispatch._load_cataloged_tensor_kernel
 

@@ -6,23 +6,29 @@ compile and execute when the `triton` Python namespace is owned by the
 implementation catalog.
 
 The pinned image supplies Python 3.12, PyTorch 2.13.0 with CUDA 12.9, and GLIBC
-2.39. The build removes stock Triton before installing the NVIDIA FlagTree
-wheel. Current FlagTree NVIDIA wheels require GLIBC 2.38 or newer, so installing
-them directly on the Ubuntu 22.04 A800 hosts is not supported by this lane.
+2.39. The build installs `flagtree==0.8.0+tileir3.6` from the FlagOS hosted
+index. This wheel includes the native NVIDIA backend. Leave
+`FLAGTREE_USE_TILEIR` unset to use the CUDA path tested here.
+
+The image preserves the CUDA assembler and headers from the pinned base
+image before uninstalling stock Triton. The native NVIDIA backend uses
+`TRITON_PTXAS_PATH` and `CPATH` for these files. For local runs, point them
+at the CUDA toolkit's `bin/ptxas` and `include` directory respectively.
+Start with an empty `TRITON_CACHE_DIR` to verify launcher compilation.
 
 From the repository root, build and run the lane with:
 
 ```bash
 docker build \
   --file tests/gpu/flagtree/Dockerfile \
-  --tag flagquantum-flagtree-kernels:0.7.0 \
+  --tag flagquantum-flagtree-kernels:0.8.0 \
   tests/gpu/flagtree
 
 docker run --rm --gpus all \
   --volume "$PWD:/workspace:ro" \
   --workdir /workspace \
   --env PYTHONPATH=/workspace \
-  flagquantum-flagtree-kernels:0.7.0 \
+  flagquantum-flagtree-kernels:0.8.0 \
   /usr/bin/python3 -m pytest @tests/gpu/flagtree/suite.txt
 ```
 
