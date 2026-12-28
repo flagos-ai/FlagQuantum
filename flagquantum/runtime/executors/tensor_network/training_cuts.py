@@ -565,6 +565,31 @@ def select_training_cuts(
     previous = _contract_nodes_quality_multistart(sample, plan.output_labels)
     if writes > _path_score(previous)[2]:
         return slicing
+    # A rank-25 binary intermediate plus the batch label cannot use
+    # real replay. Try at most four assignments per original slice and
+    # accept only a reduction in total arithmetic and intermediate writes.
+    if (
+        not sweep
+        and count in (2, 3)
+        and slicing.element_size_bytes == 16
+        and peak >= 1 << 25
+    ):
+        extra, smaller = _project_binary_cuts(
+            plan.quality_multistart_path(), specs, plan.output_labels, eligible, 4
+        )
+        if smaller:
+            new_peak, new_cost, new_writes = _path_score(smaller)
+            factor = 1 << (4 - count)
+            inputs = sum(node.tensor.numel() for node in plan.nodes)
+            if (
+                new_peak <= 1 << 24
+                and new_cost * factor < cost
+                and new_writes * factor < writes
+                and (new_writes + inputs) * slicing.element_size_bytes
+                <= _SINGLE_REAL_TAPE_LIMIT
+            ):
+                labels, path = extra, smaller
+                peak, cost = new_peak, new_cost
     # An extra binary cut can keep a wide sweep inside one replay tape.
     # Decide from topology alone so all ranks agree, including when their
     # free memory differs. Count unsliced leaves as a conservative bound.

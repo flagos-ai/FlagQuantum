@@ -411,3 +411,57 @@ def test_cut_cache_checks_the_last_operand_and_input_count() -> None:
     scalar = replace(last, labels=(), tensor=last.tensor.new_ones(()))
     longer = replace(plan, nodes=(*plan.nodes, scalar))
     assert automatic_training_cuts(longer, labels) is not first
+
+
+def test_dense_grid_splits_high_rank_tape_for_real_replay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        _slice_schedule,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.simulation.tensor_network.contraction import _slice_nodes
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    side = 12
+    width = side**2
+    circuit = fq.Circuit(width, device="cpu", dtype=torch.complex128)
+    for layer in range(6):
+        for wire in range(width):
+            circuit.ry(
+                wire, theta=torch.tensor(0.2, dtype=torch.float64, requires_grad=True)
+            )
+        for line in range(side):
+            for i in range((layer // 2) % 2, side - 1, 2):
+                if layer % 2:
+                    start = i * side + line
+                    circuit.cx(start, start + side)
+                else:
+                    start = line * side + i
+                    circuit.cx(start, start + 1)
+
+    cone = training_cone(circuit, ((), (), tuple(range(width))), 4)
+    assert cone is not None
+    plan = build_tensor_network_expectation(cone.bind(), z=cone.axes[2])
+    for world in (4, 8):
+        labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
+        chosen = automatic_training_cuts(plan, labels, materialize=True)
+        assert chosen.n_slices == 16
+        assert chosen.peak_size <= 1 << 24
+        assert chosen.total_estimated_cost < 89_000_000_000
+        nodes = _slice_nodes(plan.nodes, dict.fromkeys(chosen.sliced_labels, 0))
+        schedule = _slice_schedule(
+            replace(plan, nodes=nodes, path=()),
+            chosen.contraction_path,
+            1,
+            "quality_multistart",
+        )
+        compact = schedule.compact
+        assert compact is not None
+        assert max(len(v.shape) for v in schedule.dag.values) > 25
+        assert max(len(v.shape) for v in compact.dag.values) <= 25
+        assert compact.layout.keys == schedule.layout.keys
+        assert compact.dag.values[-1].shape == schedule.dag.values[-1].shape
+        assert [s.numel() for s in compact.layout.shapes] == [
+            s.numel() for s in schedule.layout.shapes
+        ]

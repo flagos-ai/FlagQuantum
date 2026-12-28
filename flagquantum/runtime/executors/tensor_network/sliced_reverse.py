@@ -279,6 +279,7 @@ class _SliceSchedule:
     layout: _ReplayLayout
     source: _TrainingLayout | None = None
     cuts: tuple[int, ...] = ()
+    compact: _SliceSchedule | None = None
 
     def matches_source(
         self,
@@ -374,6 +375,56 @@ def _slice_schedule(
         reverse,
         _ReplayLayout.from_dag(dag),
     )
+    if (
+        batch_size == 1
+        and path
+        and any(len(step.output_shape) > 25 for step in path)
+        and all(sum(d > 1 for d in step.output_shape) <= 24 for step in path)
+    ):
+        # Packed replay flattens leaves and cotangents. Removing internal
+        # singleton axes preserves their order and the public output shape.
+        # Keep the original schedule for eager and checkpointed execution.
+        units = {k for k, d in _label_dims(plan.nodes).items() if d == 1}
+        units.difference_update(plan.output_labels)
+        if units:
+
+            def keep(labels: tuple[int, ...]) -> tuple[int, ...]:
+                return tuple(k for k in labels if k not in units)
+
+            nodes = tuple(
+                replace(
+                    node,
+                    labels=keep(node.labels),
+                    tensor=node.tensor.reshape(
+                        tuple(
+                            d
+                            for k, d in zip(node.labels, node.tensor.shape, strict=True)
+                            if k not in units
+                        )
+                    ),
+                )
+                for node in plan.nodes
+            )
+            compact_path = tuple(
+                replace(
+                    step,
+                    left_labels=keep(step.left_labels),
+                    right_labels=keep(step.right_labels),
+                    output_labels=keep(step.output_labels),
+                    output_shape=tuple(
+                        d
+                        for k, d in zip(
+                            step.output_labels, step.output_shape, strict=True
+                        )
+                        if k not in units
+                    ),
+                )
+                for step in path
+            )
+            compact = _slice_schedule(
+                replace(plan, nodes=nodes, path=()), compact_path, 1, objective
+            )
+            schedule = replace(schedule, compact=compact)
     _last_schedule.set(schedule)
     return schedule
 
@@ -635,11 +686,12 @@ def execute_sliced_tn_explicit_reverse(
         and source_nodes[0].tensor.is_cuda
         and (len(assignment_batches) <= 4 or full_tape_bytes > _PACKED_TAPE_LIMIT)
     ):
+        packed_schedule = schedule.compact or schedule
         packed_replay = _replay_local_slices(
-            dag,
-            reverse,
+            packed_schedule.dag,
+            packed_schedule.reverse,
             source_nodes,
-            schedule.layout,
+            packed_schedule.layout,
             assignment_records,
             parameters,
             ket_count=_ket_count if source_nodes is plan.nodes else 0,
