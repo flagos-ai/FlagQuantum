@@ -554,7 +554,11 @@ def train_distributed_tensor_network(
             raise RuntimeError(f"tensor-network loss became nonfinite at step {step}")
         optimizer = execute_rank_owned_tn_sgd_step(
             parameters,
-            reverse.parameter_gradients,
+            (
+                reverse._scalar_gradients
+                if reverse._scalar_gradients is not None
+                else reverse.parameter_gradients
+            ),
             learning_rate=learning_rate,
             gradient_reduction=gradient_reduction,
             process_group=process_group,

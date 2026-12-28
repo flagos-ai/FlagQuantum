@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from time import perf_counter
 from typing import Any
 
@@ -122,7 +123,15 @@ def plan_tn_parameter_owners(
         raise ValueError("parameter_count must be positive")
     if ranks <= 0:
         raise ValueError("world_size must be positive")
+    if count <= 65536:
+        return _scalar_owners(count, ranks)
     return tuple(min(ranks - 1, index * ranks // count) for index in range(count))
+
+
+@lru_cache(maxsize=8)
+def _scalar_owners(count: int, ranks: int) -> tuple[int, ...]:
+    """Reuse the same immutable partition throughout a training step."""
+    return tuple(index * ranks // count for index in range(count))
 
 
 def plan_tn_parameter_ownership(
@@ -181,7 +190,7 @@ def _packed_owner_layout(
 
 def execute_rank_owned_tn_sgd_step(
     parameters: Sequence[torch.Tensor],
-    gradients: Sequence[torch.Tensor],
+    gradients: Sequence[torch.Tensor] | torch.Tensor,
     *,
     learning_rate: float,
     gradient_reduction: str,
@@ -223,32 +232,52 @@ def execute_rank_owned_tn_sgd_step(
     owned = tuple(index for index, owner in enumerate(owners) if owner == rank)
     ownership = _ownership_from_owners(owners, world_size)
 
-    for index, (parameter, gradient) in enumerate(
-        zip(parameters, gradients, strict=True)
-    ):
-        if parameter.shape != gradient.shape:
-            raise ValueError(f"gradient shape mismatch for parameter {index}")
-        if parameter.device != gradient.device:
-            raise ValueError(f"gradient device mismatch for parameter {index}")
-        if parameter.dtype != gradient.dtype:
-            raise ValueError(f"gradient dtype mismatch for parameter {index}")
+    # The scalar reduction has already assembled a device vector. Check
+    # its common dtype and device against each parameter without creating
+    # thousands of gradient views just to restack them.
+    scalar_gradients: torch.Tensor | None
     reference = parameters[0]
-    if any(
-        parameter.device != reference.device or parameter.dtype != reference.dtype
-        for parameter in parameters
-    ):
-        raise ValueError(
-            "packed rank-owned SGD requires one parameter dtype and device"
-        )
-    scalar_parameters = all(parameter.ndim == 0 for parameter in parameters)
-    scalar_gradients = torch.stack(tuple(gradients)) if scalar_parameters else None
+    if isinstance(gradients, torch.Tensor) and gradients.ndim == 1:
+        device, dtype = gradients.device, gradients.dtype
+        for index, parameter in enumerate(parameters):
+            if parameter.ndim != 0:
+                raise ValueError(f"gradient shape mismatch for parameter {index}")
+            if parameter.device != device:
+                raise ValueError(f"gradient device mismatch for parameter {index}")
+            if parameter.dtype != dtype:
+                raise ValueError(f"gradient dtype mismatch for parameter {index}")
+        scalar_parameters = True
+        scalar_gradients = gradients
+    else:
+        for index, (parameter, gradient) in enumerate(
+            zip(parameters, gradients, strict=True)
+        ):
+            if parameter.shape != gradient.shape:
+                raise ValueError(f"gradient shape mismatch for parameter {index}")
+            if parameter.device != gradient.device:
+                raise ValueError(f"gradient device mismatch for parameter {index}")
+            if parameter.dtype != gradient.dtype:
+                raise ValueError(f"gradient dtype mismatch for parameter {index}")
+        if any(
+            parameter.device != reference.device or parameter.dtype != reference.dtype
+            for parameter in parameters
+        ):
+            raise ValueError(
+                "packed rank-owned SGD requires one parameter dtype and device"
+            )
+        scalar_parameters = all(parameter.ndim == 0 for parameter in parameters)
+        scalar_gradients = torch.stack(tuple(gradients)) if scalar_parameters else None
     if scalar_gradients is not None:
         finite = torch.isfinite(scalar_gradients).all()
     else:
         finite = torch.stack(
             tuple(torch.isfinite(item).all() for item in gradients)
         ).all()
-    chunk_size, offsets = _packed_owner_layout(parameters, owners, world_size)
+    if scalar_parameters:
+        chunk_size = (len(parameters) + world_size - 1) // world_size
+        offsets: tuple[int, ...] = ()
+    else:
+        chunk_size, offsets = _packed_owner_layout(parameters, owners, world_size)
     platform = get_platform_runtime(reference.device.type)
 
     if reference.is_cuda:
@@ -287,12 +316,21 @@ def execute_rank_owned_tn_sgd_step(
                 raise ValueError("optimizer gradients contain a nonfinite value")
             raise RuntimeError("parameters became nonfinite after owner all-gather")
         if scalar_parameters:
-            values = gathered.unbind()
-            sources = [
-                values[owner * chunk_size + offset]
-                for owner, offset in zip(owners, offsets, strict=True)
-            ]
-            torch._foreach_copy_(list(parameters), sources)
+            # Equal owner ranges need no padding removal. With uneven
+            # ranges the ownership records also cover empty ranks.
+            if len(parameters) == world_size * chunk_size:
+                values = gathered
+            else:
+                values = torch.cat(
+                    [
+                        gathered[
+                            i * chunk_size : i * chunk_size
+                            + record["owned_parameter_count"]
+                        ]
+                        for i, record in enumerate(ownership)
+                    ]
+                )
+            torch._foreach_copy_(list(parameters), values.unbind())
         else:
             for index, (parameter, owner) in enumerate(
                 zip(parameters, owners, strict=True)

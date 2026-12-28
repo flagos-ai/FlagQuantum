@@ -151,3 +151,57 @@ def test_matched_pullback_checks_complete_trajectory() -> None:
     assert set(row["samples_ms"]) == {"native", "cotengra_torch"}
     assert all(len(samples) == 7 for samples in row["samples_ms"].values())
     assert max(row["max_abs_error"].values()) < 1e-9
+
+
+@pytest.mark.parametrize("count,world", [(6, 3), (5, 3), (2, 4)])
+@pytest.mark.parametrize("packed", [True, False])
+def test_scalar_sgd_strips_padding_and_rejects_nonfinite(
+    count: int, world: int, packed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import (
+        distributed_optimizer as opt,
+    )
+
+    monkeypatch.setattr(opt.dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(opt.dist, "get_world_size", lambda **kw: world)
+    monkeypatch.setattr(opt._placement, "resolve_local_world_size", lambda n: n)
+    owners = plan_tn_parameter_owners(count, world)
+    width = (count + world - 1) // world
+    initial = torch.arange(count, dtype=torch.float64)
+    grad = initial + 2
+    expected = initial - grad * 0.25
+    rows = torch.zeros(world, width, dtype=torch.float64)
+    for i in range(world):
+        part = expected[[j for j, o in enumerate(owners) if o == i]]
+        rows[i, : len(part)] = part
+
+    def check_rank(rank: int) -> None:
+        monkeypatch.setattr(opt.dist, "get_rank", lambda **kw: rank)
+
+        def gather(out: torch.Tensor, chunk: torch.Tensor, **kw: object) -> None:
+            out.copy_(rows.flatten())
+            out.view_as(rows)[rank].copy_(chunk)
+
+        monkeypatch.setattr(opt.dist, "all_gather_single", gather, raising=False)
+        params = tuple(x.clone().requires_grad_() for x in initial)
+        local = grad.clone()
+        local[torch.tensor(owners) != rank] = 0
+
+        def step() -> None:
+            opt.execute_rank_owned_tn_sgd_step(
+                params,
+                local if packed else local.unbind(),
+                learning_rate=0.25,
+                gradient_reduction="owner_reduce",
+                process_group=object(),
+            )
+
+        step()
+        torch.testing.assert_close(torch.stack(params), expected)
+        local[0] = float("inf")
+        with pytest.raises(ValueError, match="nonfinite"):
+            step()
+        torch.testing.assert_close(torch.stack(params), expected)
+
+    for rank in range(world):
+        check_rank(rank)

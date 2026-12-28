@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from bisect import bisect_left
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import perf_counter
 from typing import Any
 
@@ -58,6 +58,11 @@ class DistributedSlicedTNReverseResult:
     local_cuda_graph_replays: int = 0
     local_real_batches: int = 0
     local_packed_gate_pullbacks: int = 0
+    # The trainer consumes this immediately. Preserve the public tuple of
+    # views for reverse callers without stacking them again for SGD.
+    _scalar_gradients: torch.Tensor | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -117,6 +122,32 @@ class DistributedSlicedTNReverseResult:
         }
 
 
+def _fill_unused(
+    parameters: Sequence[torch.Tensor], gradients: Sequence[torch.Tensor | None]
+) -> tuple[torch.Tensor, ...]:
+    """Materialize absent scalar gradients in a single zeroed allocation.
+
+    Each slot has independent storage within the vector, including on the
+    fallback path where collectives may write gradients in place.
+    """
+    missing = [p for p, g in zip(parameters, gradients, strict=True) if g is None]
+    if len(missing) > 1:
+        first = missing[0]
+        if first.is_cuda and all(
+            p.ndim == 0
+            and p.device == first.device
+            and p.dtype == first.dtype
+            and p.layout == torch.strided
+            for p in missing
+        ):
+            zeros = iter(first.new_zeros(len(missing)).unbind())
+            return tuple(next(zeros) if g is None else g for g in gradients)
+    return tuple(
+        torch.zeros_like(p) if g is None else g
+        for p, g in zip(parameters, gradients, strict=True)
+    )
+
+
 def _reduce_scalars(
     value: torch.Tensor,
     gradients: tuple[torch.Tensor, ...],
@@ -125,7 +156,7 @@ def _reduce_scalars(
     process_group: Any,
     *,
     owner_only: bool,
-) -> tuple[torch.Tensor, tuple[torch.Tensor, ...]] | None:
+) -> tuple[torch.Tensor, torch.Tensor] | None:
     """Reduce the scalar expectation and real angles with one collective."""
     if (
         not gradients
@@ -158,7 +189,7 @@ def _reduce_scalars(
         if stop < len(owners):
             reduced[stop:].zero_()
     output = torch.view_as_complex(result) if value.is_complex() else result
-    return output, reduced.unbind()
+    return output, reduced
 
 
 def execute_distributed_sliced_tn_explicit_reverse(
@@ -231,12 +262,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
         _ket_count=_ket_count,
         _task_assignments=tuple(task.assignments for task in local_tasks),
     )
-    gradients = tuple(
-        torch.zeros_like(parameter) if gradient is None else gradient
-        for parameter, gradient in zip(
-            parameters, local.parameter_gradients, strict=True
-        )
-    )
+    gradients = _fill_unused(parameters, local.parameter_gradients)
     if local.value.is_cuda:
         get_platform_runtime("cuda").synchronize(local.value.device)
     collective_start = perf_counter()
@@ -254,8 +280,10 @@ def execute_distributed_sliced_tn_explicit_reverse(
         process_group,
         owner_only=gradient_reduction == "owner_reduce",
     )
+    scalar_gradients = None
     if scalars is not None:
-        value, gradients = scalars
+        value, scalar_gradients = scalars
+        gradients = scalar_gradients.unbind()
         gradient_collective_count = 0
     else:
         value = local.value.clone()
@@ -307,12 +335,17 @@ def execute_distributed_sliced_tn_explicit_reverse(
     if value.is_cuda:
         get_platform_runtime("cuda").synchronize(value.device)
     collective_seconds = perf_counter() - collective_start
-    payload_bytes = int(value.numel()) * int(value.element_size()) + sum(
-        int(gradient.numel()) * int(gradient.element_size()) for gradient in gradients
-    )
+    payload_bytes = value.numel() * value.element_size()
+    if scalar_gradients is not None:
+        payload_bytes += scalar_gradients.numel() * scalar_gradients.element_size()
+    else:
+        payload_bytes += sum(
+            gradient.numel() * gradient.element_size() for gradient in gradients
+        )
     return DistributedSlicedTNReverseResult(
         value=value,
         parameter_gradients=gradients,
+        _scalar_gradients=scalar_gradients,
         task_plan_identity=tasks.identity,
         rank=rank,
         world_size=world_size,
