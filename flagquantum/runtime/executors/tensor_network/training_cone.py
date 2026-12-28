@@ -58,12 +58,38 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
     active = {wire for axis in axes for wire in axis}
     if not active or min(active) < 0 or max(active) >= ir.n_wires:
         return None
+    # Pull a Z product through the terminal CX network before computing
+    # support. Conjugation by CX(c,t) maps Z_t to Z_c Z_t and fixes Z_c.
+    # Two copies of Z_c cancel, which can disconnect entire spatial strips.
+    stop = len(ir.instructions)
+    folded = False
+    if not axes[0] and not axes[1] and len(active) > 1:
+        support = active.copy()
+        for gate in reversed(ir.instructions):
+            if (
+                gate.name != "cx"
+                or gate.matrix is not None
+                or gate.metadata
+                or gate.params
+                or len(gate.wires) != 2
+            ):
+                break
+            control, target = gate.wires
+            if target in support:
+                support.symmetric_difference_update((control,))
+            stop -= 1
+        if 0 < len(support) < len(active):
+            folded = True
+            axes = ((), (), tuple(sorted(support)))
+            active = support
+        else:
+            stop = len(ir.instructions)
     kept: list[Instruction] = []
     omitted: list[torch.Tensor] = []
     device = torch.device(source.device)
     angle_device: torch.device | None = None
     rotations = 0
-    for op in reversed(ir.instructions):
+    for op in reversed(ir.instructions[:stop]):
         if op.metadata or op.matrix is not None:
             return None
         if op.name == "cx" and not op.params and len(op.wires) == 2:
@@ -97,13 +123,13 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
         else:
             omitted.append(angle)
     # Each retained rotation contributes a distinct binary output bond.
-    # Avoid paying for a second program when little work would disappear.
-    if (
-        rotations < max(2, (world_size - 1).bit_length())
-        or 2 * len(kept) > len(ir.instructions)
-        or not omitted
-        or len(active) == ir.n_wires
-    ):
+    # A folded output can save work even when every input site survives.
+    if rotations < max(2, (world_size - 1).bit_length()) or not omitted:
+        return None
+    if folded:
+        if 5 * len(kept) > 4 * len(ir.instructions):
+            return None
+    elif 2 * len(kept) > len(ir.instructions) or len(active) == ir.n_wires:
         return None
     index = {wire: i for i, wire in enumerate(sorted(active))}
 
@@ -112,7 +138,11 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
 
     program = CircuitIR(
         len(index),
-        tuple(replace(op, wires=remap(op.wires)) for op in reversed(kept)),
+        (
+            tuple(reversed(kept))
+            if len(index) == ir.n_wires
+            else tuple(replace(op, wires=remap(op.wires)) for op in reversed(kept))
+        ),
         dtype="complex128",
     )
     x, y, z = axes

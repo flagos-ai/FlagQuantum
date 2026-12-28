@@ -128,6 +128,8 @@ def _trajectory(
     sliced_labels: tuple[int, ...] | None,
     rx_readout: bool,
     slice_count: int,
+    *,
+    z_wires: tuple[int, ...] = (0,),
 ) -> dict[str, Any]:
     circuit, parameters = _training_case(qubits, layers, device, rx_readout)
     local_ms = []
@@ -156,7 +158,7 @@ def _trajectory(
             circuit,
             parameters,
             steps=1,
-            observable={0: "z"},
+            observable=dict.fromkeys(z_wires, "z"),
             process_group=group,
             sliced_labels=sliced_labels,
             slice_count=slice_count,
@@ -201,6 +203,7 @@ def _trajectory(
         torch_version=str(torch.__version__),
         dtype="complex128",
         qubits=qubits,
+        z_wires=z_wires,
         layers=layers,
         requested_slice_count=slice_count,
         cut_selection="automatic" if sliced_labels is None else "explicit",

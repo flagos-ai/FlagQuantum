@@ -137,6 +137,7 @@ def _trajectory(
     method: str | None = None,
 ) -> dict[str, Any]:
     n, layers, rx = native["qubits"], native["layers"], native["rx_readout"]
+    z_wires = tuple(native.get("z_wires", (0,)))
     circuit, params = _training_case(n, layers, device, rx)
     reference = torch.stack(params).detach().cpu()
     rank, world = dist.get_rank(group), dist.get_world_size(group)
@@ -156,14 +157,16 @@ def _trajectory(
             torch.cuda.reset_peak_memory_stats(device)
         start = perf_counter()
         default = native["requested_slice_count"] == 2
-        cone = training_cone(circuit, ((), (), (0,)), world) if default else None
+        cone = training_cone(circuit, ((), (), z_wires), world) if default else None
         if cone is not None:
             ket = cone.bind()
         else:
             ket = ensure_local_tensor_network_plan(circuit, training=True)
             if default:
                 ket = factor_cx_layers(ket)
-        plan = build_tensor_network_expectation(ket, z=[0])
+        plan = build_tensor_network_expectation(
+            ket, z=cone.axes[2] if cone is not None else z_wires
+        )
         cuts = _default_sliced_labels(
             plan, slice_count=native["requested_slice_count"], world_size=world
         )
@@ -256,6 +259,7 @@ def _trajectory(
         device=str(device),
         torch_version=str(torch.__version__),
         qubits=n,
+        z_wires=z_wires,
         layers=layers,
         rx_readout=rx,
         dtype="complex128",

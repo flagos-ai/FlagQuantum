@@ -97,3 +97,48 @@ def test_grid_default_keeps_the_sliced_order(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
     c.h(99)
     assert training_cone(c, axes, 8) is None
+
+
+def test_global_z_pulls_overlapping_controls_backwards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    full = fq.Circuit(32, device="cpu", dtype=torch.complex128)
+    reference = fq.Circuit(4, device="cpu", dtype=torch.complex128)
+    params = [_rotation(0.05 + 0.02 * i) for i in range(8)]
+    for circuit, groups in ((full, 8), (reference, 1)):
+        for i in range(4 * groups):
+            circuit.ry(i, theta=params[i % 4])
+        for i in range(0, 4 * groups, 4):
+            circuit.cx(i + 1, i)
+        for i in range(4 * groups):
+            circuit.rx(i, theta=params[4 + i % 4])
+        for i in range(0, 4 * groups, 4):
+            circuit.cx(i, i + 1)
+            circuit.cx(i + 1, i + 2)
+    axes = ((), (), tuple(range(32)))
+    cone = training_cone(full, axes, 4)
+    assert cone is not None and cone.program.n_wires == 32
+    assert cone.axes == ((), (), tuple(i for i in range(32) if i % 4 != 1))
+    expected = reference.expectation_ps(z=list(range(4))).real.sum() ** 8
+    got = (
+        build_tensor_network_expectation(cone.bind(), z=cone.axes[2])
+        .contract()
+        .real.sum()
+    )
+    assert abs(expected.item()) > 0.01
+    torch.testing.assert_close(got, expected, rtol=1e-11, atol=1e-11)
+    grads = torch.autograd.grad(got, params, allow_unused=True)
+    assert grads[5] is None
+    torch.testing.assert_close(
+        torch.stack(
+            [
+                torch.zeros_like(x) if g is None else g
+                for x, g in zip(params, grads, strict=True)
+            ]
+        ),
+        torch.stack(torch.autograd.grad(expected, params)),
+        rtol=1e-10,
+        atol=1e-11,
+    )
+    assert training_cone(full, ((0,), (), tuple(range(1, 32))), 4) is None
