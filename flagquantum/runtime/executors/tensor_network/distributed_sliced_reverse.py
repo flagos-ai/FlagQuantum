@@ -213,6 +213,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
     slice_batch_size: int = 1,
     gradient_reduction: str = "all_reduce",
     _ket_count: int = 0,
+    _packed_gradients_only: bool = False,
 ) -> DistributedSlicedTNReverseResult:
     """Execute only rank-owned slices, then reduce value and all gradients."""
 
@@ -293,7 +294,9 @@ def execute_distributed_sliced_tn_explicit_reverse(
     scalar_gradients = None
     if scalars is not None:
         value, scalar_gradients = scalars
-        gradients = scalar_gradients.unbind()
+        # The trainer passes the vector directly to SGD. Avoid creating a
+        # Python tensor view per parameter just to discard the whole tuple.
+        gradients = () if _packed_gradients_only else scalar_gradients.unbind()
         gradient_collective_count = 0
     else:
         if vector is not None:

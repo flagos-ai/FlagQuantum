@@ -539,6 +539,7 @@ def train_distributed_tensor_network(
             tasks,
             parameters,
             _ket_count=ket_count,
+            _packed_gradients_only=True,
             process_group=process_group,
             gradient_reduction=gradient_reduction,
             slice_batch_size=slice_batch_size,

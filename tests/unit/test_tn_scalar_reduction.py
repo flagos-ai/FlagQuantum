@@ -219,3 +219,52 @@ def test_scalar_sgd_strips_padding_and_rejects_nonfinite(
 
     for rank in range(world):
         check_rank(rank)
+
+
+@pytest.mark.parametrize("reduction", ["owner_reduce", "all_reduce"])
+@pytest.mark.parametrize("scalar", [True, False])
+def test_trainer_skips_only_redundant_scalar_views(
+    monkeypatch: pytest.MonkeyPatch, reduction: str, scalar: bool
+) -> None:
+    from flagquantum.runtime.distributed import placement
+    from flagquantum.runtime.executors.tensor_network.sliced_tasks import (
+        plan_distributed_tn_slice_tasks,
+    )
+
+    monkeypatch.setattr(torch.distributed, "is_initialized", lambda: True)
+    monkeypatch.setattr(torch.distributed, "get_world_size", lambda **kw: 1)
+    monkeypatch.setattr(torch.distributed, "get_rank", lambda **kw: 0)
+    monkeypatch.setattr(torch.distributed, "all_reduce", lambda tensor, **kw: None)
+    monkeypatch.setattr(placement, "resolve_local_world_size", lambda n: n)
+    theta = torch.tensor(0.37, dtype=torch.float64)
+    if not scalar:
+        theta = theta.view(1)
+    theta.requires_grad_()
+    circuit = fq.Circuit(2, device="cpu", dtype=torch.complex128)
+    circuit.ry(0, theta=theta.reshape(())).cx(0, 1)
+    plan = build_tensor_network_expectation(circuit, z=[1])
+    slicing = plan.slicing_plan(sliced_labels=())
+    tasks = plan_distributed_tn_slice_tasks(slicing, world_size=1, local_world_size=1)
+    args = (plan, slicing, tasks, (theta,))
+    public = ds.execute_distributed_sliced_tn_explicit_reverse(
+        *args, gradient_reduction=reduction
+    )
+    packed = ds.execute_distributed_sliced_tn_explicit_reverse(
+        *args, gradient_reduction=reduction, _packed_gradients_only=True
+    )
+    torch.testing.assert_close(public.parameter_gradients, (-theta.sin(),))
+    torch.testing.assert_close(public.value, packed.value)
+    assert public.collective_count == packed.collective_count
+    assert (
+        public.collective_payload_bytes_per_rank
+        == packed.collective_payload_bytes_per_rank
+    )
+    if scalar:
+        assert packed.parameter_gradients == ()
+        assert packed._scalar_gradients is not None
+        torch.testing.assert_close(packed._scalar_gradients, -theta.sin().view(1))
+    else:
+        assert packed._scalar_gradients is None
+        torch.testing.assert_close(
+            public.parameter_gradients, packed.parameter_gradients
+        )
