@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
@@ -34,7 +35,7 @@ from ....simulation.mps.rank_local import (
 )
 from ....simulation.mps.site_kernels import site_kernel_cache_policy
 from ....simulation.mps.state import MPSState
-from ....simulation.mps.training_policy import mps_svd_driver
+from ....simulation.mps.training_policy import cuda_stream_is_capturing, mps_svd_driver
 from .canonicalization import canonicalize_rank_owned_mps
 from .compiled_layers import (
     _PreparedMPSOutput,
@@ -77,6 +78,7 @@ from .p2p_transport import (
 from .records import TorchDistributedMPSForwardResult
 from .scheduling import (
     MPSForwardInstructionSchedule,
+    _can_pipeline_boundary_batches,
     _rank_boundary_gate_batches,
     _rank_local_one_site_batches,
     _rank_local_two_site_batches,
@@ -186,81 +188,38 @@ def _ordered_plan(
     return result
 
 
-def _can_pipeline_boundary_batches(
-    transport: object,
+def _forward_svd_driver(
+    device: torch.device,
     *,
+    dtype: torch.dtype,
     batch_size: int,
     max_bond: int | None,
-    element_size: int,
-    world_size: int,
-    rank: int,
-    local_world_size: int | None = None,
-    include_cross_host: bool = False,
-) -> bool:
-    """Check the global tensor bound against every transport route."""
-
-    resolved_local_world_size = (
-        world_size if local_world_size is None else local_world_size
-    )
+    cutoff: float,
+    global_error_budget: float | None,
+    truncation_gradient_policy: str,
+) -> str:
+    """Limit automatic FP64 Gram routing to measured no-grad A800 forwards."""
     if (
-        not bool(
-            getattr(
-                transport,
-                "supports_pipelined_boundary_batches",
-                False,
-            )
+        device.type == "cuda"
+        and dtype == torch.complex64
+        and batch_size == 1
+        and type(max_bond) is int
+        and max_bond == 64
+        and cutoff == 0
+        and global_error_budget is None
+        and truncation_gradient_policy == "unsupported"
+        and not torch.is_grad_enabled()
+        and not torch.is_inference_mode_enabled()
+        and "FQ_MPS_SVD_DRIVER" not in os.environ
+        and "FQ_MPS_AUTO" not in os.environ
+        and not torch.compiler.is_compiling()
+        and not cuda_stream_is_capturing(device)
+        and str(torch.get_device_module(device).get_device_name(device)).startswith(
+            "NVIDIA A800"
         )
-        or isinstance(batch_size, bool)
-        or not isinstance(batch_size, int)
-        or batch_size <= 0
-        or isinstance(max_bond, bool)
-        or not isinstance(max_bond, int)
-        or max_bond <= 0
-        or isinstance(element_size, bool)
-        or not isinstance(element_size, int)
-        or element_size <= 0
-        or isinstance(world_size, bool)
-        or not isinstance(world_size, int)
-        or world_size <= 1
-        or isinstance(resolved_local_world_size, bool)
-        or not isinstance(resolved_local_world_size, int)
-        or resolved_local_world_size <= 0
-        or resolved_local_world_size > world_size
-        or world_size % resolved_local_world_size != 0
-        or isinstance(rank, bool)
-        or not isinstance(rank, int)
-        or not 0 <= rank < world_size
     ):
-        return False
-    tensor_bytes = batch_size * 2 * max_bond * max_bond * element_size
-    eligibility = getattr(
-        transport,
-        "can_pipeline_boundary_batch",
-        None,
-    )
-    if not callable(eligibility):
-        return False
-    try:
-        if include_cross_host:
-            return bool(
-                eligibility(
-                    tensor_bytes=tensor_bytes,
-                    world_size=world_size,
-                    rank=rank,
-                    local_world_size=resolved_local_world_size,
-                    include_cross_host=True,
-                )
-            )
-        return bool(
-            eligibility(
-                tensor_bytes=tensor_bytes,
-                world_size=world_size,
-                rank=rank,
-                local_world_size=resolved_local_world_size,
-            )
-        )
-    except TypeError:
-        return False
+        return "auto"
+    return mps_svd_driver(device)
 
 
 def execute_torch_distributed_mps_forward(
@@ -412,7 +371,17 @@ def execute_torch_distributed_mps_forward(
             tensor[:, :, 0, :] = zero_state[0]
             local_tensors[wire] = tensor
         factorization_workspace_policy = factorization_workspace_policy or (
-            FactorizationWorkspacePolicy(svd_driver=mps_svd_driver(resolved_device))
+            FactorizationWorkspacePolicy(
+                svd_driver=_forward_svd_driver(
+                    resolved_device,
+                    dtype=resolved_dtype,
+                    batch_size=bsz,
+                    max_bond=max_bond,
+                    cutoff=cutoff,
+                    global_error_budget=global_error_budget,
+                    truncation_gradient_policy=truncation_gradient_policy,
+                )
+            )
         )
         local_two_site_batches = (
             _rank_local_two_site_batches(

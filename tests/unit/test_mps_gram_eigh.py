@@ -535,3 +535,59 @@ def test_rank_owned_forward_uses_environment_driver_without_policy(
     )
 
     assert captured == ["auto"]
+
+
+def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FQ_MPS_SVD_DRIVER", raising=False)
+    monkeypatch.delenv("FQ_MPS_AUTO", raising=False)
+    monkeypatch.setattr(forward, "cuda_stream_is_capturing", lambda _: False)
+    monkeypatch.setattr(
+        torch.cuda, "get_device_name", lambda _: "NVIDIA A800-SXM4-80GB"
+    )
+    device = torch.device("cuda:0")
+
+    def resolve(
+        dtype: torch.dtype = torch.complex64,
+        batch: int = 1,
+        cap: int | None = 64,
+        cutoff: float = 0.0,
+        budget: float | None = None,
+        policy: str = "unsupported",
+    ) -> str:
+        return forward._forward_svd_driver(
+            device,
+            dtype=dtype,
+            batch_size=batch,
+            max_bond=cap,
+            cutoff=cutoff,
+            global_error_budget=budget,
+            truncation_gradient_policy=policy,
+        )
+
+    with torch.enable_grad():
+        assert resolve() == "gesvd"
+    with torch.inference_mode():
+        assert resolve() == "gesvd"
+    with torch.no_grad():
+        assert resolve() == "auto"
+        assert resolve(dtype=torch.complex128) == "gesvd"
+        assert resolve(batch=2) == "gesvd"
+        assert resolve(cap=None) == "gesvd"
+        assert resolve(cap=32) == "gesvd"
+        assert resolve(cutoff=1e-6) == "gesvd"
+        assert resolve(budget=0.0) == "gesvd"
+        assert resolve(policy="exact") == "gesvd"
+        assert resolve(policy="approximate") == "gesvd"
+        monkeypatch.setenv("FQ_MPS_AUTO", "0")
+        assert resolve() == "gesvd"
+        monkeypatch.delenv("FQ_MPS_AUTO")
+        monkeypatch.setenv("FQ_MPS_SVD_DRIVER", "gesvdj")
+        assert resolve() == "gesvdj"
+        monkeypatch.delenv("FQ_MPS_SVD_DRIVER")
+        monkeypatch.setattr(torch.cuda, "get_device_name", lambda _: "NVIDIA A100")
+        assert resolve() == "gesvd"
+        monkeypatch.setattr(
+            torch.cuda, "get_device_name", lambda _: "NVIDIA A800-SXM4-80GB"
+        )
+        monkeypatch.setattr(forward, "cuda_stream_is_capturing", lambda _: True)
+        assert resolve() == "gesvd"
