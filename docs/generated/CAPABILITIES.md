@@ -859,14 +859,14 @@ Write a channel into a circuit or lower a validated Kraus noise model into FlagQ
 Propagate a total-tier hierarchy for a finite exponential bath and differentiate physical observables.
 
 - **Maturity:** Production supported
-- **Public API:** `flagquantum.dynamics.DQME`, `flagquantum.dynamics.BosonicBath`, `flagquantum.dynamics.drude_lorentz`, `fq.plan`, `fq.run`, `flagquantum.dynamics.DQMEPlan`, `flagquantum.dynamics.DQMEResult`
+- **Public API:** `flagquantum.dynamics.OpenQuantumSystem`, `flagquantum.dynamics.Interaction`, `flagquantum.dynamics.DrudeLorentzBath`, `flagquantum.dynamics.DQME`, `flagquantum.dynamics.BosonicBath`, `flagquantum.dynamics.drude_lorentz`, `fq.plan`, `fq.run`, `flagquantum.dynamics.DQMEPlan`, `flagquantum.dynamics.DQMEResult`
 - **Runtime modes:** `bosonic_dqme`, `bosonic_dqme_circuit`
 - **Hardware:** `cpu`
 - **Gradient support:** `discretized_autograd`
 - **Distribution semantics:** `single_device_fast_path`
 - **Start:** [quick example](../../examples/simulation/dqme_spin_boson.py)
 - **Documentation:** [guide](../../flagquantum/simulation/dynamics/dqme/README.md)
-- **Known boundary:** One Hermitian coupling, factorized initial states and a finite total tier. Drude-Lorentz Matsubara tails are omitted. Validate tier, bath and step convergence independently. CPU RK4 and circuit bath gradients checked. Qubit circuit mode uses native SV, encoded density matrices with optional gate noise and ideal postselection, untruncated MPS with fixed initial state or blockwise TN with a dense boundary. No fermionic bath, distributed execution or accelerator evidence.
+- **Known boundary:** Independent baths with one Hermitian operator each, factorized initial states and a finite total tier. Drude-Lorentz Matsubara tails are omitted. Validate tier, bath and step convergence independently. CPU RK4 and circuit bath gradients checked. Qubit circuit mode uses native SV, encoded density matrices with optional gate noise and ideal postselection, untruncated MPS with fixed initial state or blockwise TN with a dense boundary. No fermionic bath, distributed execution or accelerator evidence.
 
 ### Continuous-time Lindblad density-matrix evolution
 

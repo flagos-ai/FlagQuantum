@@ -31,3 +31,17 @@ conditional register after removing the ancilla. Only this mode accepts
 `noise_model` for gate channels. With noise, `density_matrices` and observables
 are trace-reference estimates that can violate Hermiticity or positivity.
 Inspect `diagnostics()` before interpreting them. Readout rules are refused.
+
+## Independent interactions and solver selection
+
+`OpenQuantumSystem(hamiltonian=..., interactions=..., dimensions=...)`
+describes a static system with one or more independent bosonic reservoirs.
+Each `Interaction(operator=..., bath=...)` pairs one Hermitian operator with
+a BosonicBath or a DrudeLorentzBath. Equal poles in different interactions
+are independent modes. Cross correlations are outside this contract.
+
+Use `fq.plan(system, solver=fq.dynamics.DQME(max_tier=L, matsubara=M, path="direct"), ...)`.
+The solver owns the shared total tier, the optional Drude expansion order and
+the execution path. An explicit order is required for DrudeLorentzBath.
+Legacy DQME programs with all three physical inputs retain their string solver
+selection. Mixed or incomplete calls are rejected. Result types are unchanged.

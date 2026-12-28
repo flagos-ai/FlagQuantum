@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from flagquantum.runtime.results import ExecutionResult
 
     from .circuit import Circuit
-    from .core.dynamics import DQME
+    from .core.dynamics import DQME, OpenQuantumSystem
     from .core.ising import IsingBraidProgram
     from .gradients import GradientResult
     from .runtime.evolution.dqme import DQMEPlan, DQMEResult
@@ -986,6 +986,21 @@ def vjp(
 
 @overload
 def plan(
+    program: OpenQuantumSystem,
+    *,
+    initial_state: Any,
+    times: Any,
+    options: ExecutionOptions | None = None,
+    outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    noise_model: NoiseModel | None = None,
+    solver: DQME,
+    method: str | None = None,
+    solve_tolerance: float | None = None,
+) -> DQMEPlan: ...
+
+
+@overload
+def plan(
     program: DQME,
     *,
     initial_state: Any,
@@ -1010,19 +1025,20 @@ def plan(
 
 
 def plan(
-    program: Circuit | CircuitIR | IsingBraidProgram | DQME,
+    program: Circuit | CircuitIR | IsingBraidProgram | DQME | OpenQuantumSystem,
     *,
     options: ExecutionOptions | None = None,
     outputs: OutputRequest | Sequence[OutputRequest] | None = None,
     noise_model: NoiseModel | None = None,
     initial_state: Any = None,
     times: Any = None,
-    solver: str = "direct",
+    solver: str | DQME = "direct",
     method: str | None = None,
     solve_tolerance: float | None = None,
 ) -> ExecutionPlan | DQMEPlan:
     """Build a circuit execution plan or bind a DQME model to a time grid.
 
+    OpenQuantumSystem requires a DQME solver object. Legacy DQME programs use a string path.
     DQME requires initial_state and times. Its optional method and
     solve_tolerance use the continuous-time integrator conventions. Choose
     solver="circuit" for native Pauli products and select a representation
@@ -1038,10 +1054,10 @@ def plan(
         torch.Size([2, 2])
     """
 
-    from .core.dynamics import DQME
+    from .core.dynamics import DQME, OpenQuantumSystem
     from .core.ising import IsingBraidProgram
 
-    if isinstance(program, DQME):
+    if isinstance(program, (DQME, OpenQuantumSystem)):
         from .runtime.evolution.dqme import plan_model
 
         return plan_model(

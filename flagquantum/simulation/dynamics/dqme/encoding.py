@@ -9,7 +9,7 @@ from flagquantum.simulation.numerics.pauli_lcu import ProjectedBlock, pauli_expo
 from flagquantum.simulation.pauli import normalized_pauli_basis, pauli_words
 
 from .evolution import Problem
-from .generator import Generator, Operator
+from .generator import Operator
 
 
 def _expand(matrix: Operator) -> dict[str, torch.Tensor]:
@@ -47,20 +47,12 @@ def _expand(matrix: Operator) -> dict[str, torch.Tensor]:
 
 def terms(problem: Problem) -> dict[str, torch.Tensor]:
     """Expand small factors separately without constructing the full generator."""
-    generator = Generator(
-        problem.hamiltonian, problem.coupling, problem.coefficients, problem.max_tier
-    )
+    generator = problem.generator()
     count = problem.auxiliary_count
     k = (count - 1).bit_length()
     n = problem.initial.size(-1).bit_length() - 1
     pad = 1 << k
     base = problem.initial
-    parent, child = generator.parent, generator.child
-    upper = base.new_zeros((pad, pad)).index_put(
-        (parent, child), generator.up.flatten()
-    )
-    left = upper.index_put((child, parent), generator.left.flatten())
-    right = (-upper).index_put((child, parent), generator.right.flatten())
     damping = torch.diag(torch.nn.functional.pad(-generator.decay, (0, pad - count)))
     result = {w + "I" * (2 * n): c for w, c in _expand(damping).items()}
 
@@ -68,18 +60,24 @@ def terms(problem: Problem) -> dict[str, torch.Tensor]:
         result[word] = result.get(word, 0) + value
 
     h = problem.hamiltonian
-    q = problem.coupling
     for w, c in _expand(h).items():
         add("I" * k + w + "I" * n, -1j * c)
         add("I" * (k + n) + w, 1j * c * (-1) ** w.count("Y"))
-    coupling = _expand(q)
-    for action, is_right in ((left, False), (right, True)):
-        for label, weight in _expand(action).items():
-            for w, c in coupling.items():
-                if is_right:
-                    add(label + "I" * n + w, weight * c * (-1) ** w.count("Y"))
-                else:
-                    add(label + w + "I" * n, weight * c)
+    for group in generator.groups:
+        parent, child = group.parent, group.child
+        upper = base.new_zeros((pad, pad)).index_put(
+            (parent, child), group.up.flatten()
+        )
+        left = upper.index_put((child, parent), group.left.flatten())
+        right = (-upper).index_put((child, parent), group.right.flatten())
+        coupling = _expand(group.operator)
+        for action, is_right in ((left, False), (right, True)):
+            for label, weight in _expand(action).items():
+                for w, c in coupling.items():
+                    if is_right:
+                        add(label + "I" * n + w, weight * c * (-1) ** w.count("Y"))
+                    else:
+                        add(label + w + "I" * n, weight * c)
     return {
         w: result[w]
         for w in sorted(result)

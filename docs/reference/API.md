@@ -1417,13 +1417,16 @@ observables for each trajectory.
 ```python
 import flagquantum as fq
 
-model = fq.dynamics.DQME(
+system = fq.dynamics.OpenQuantumSystem(
     hamiltonian=fq.X(0),
-    coupling=fq.Z(0),
-    bath=fq.dynamics.BosonicBath(eta=[0.1], gamma=[1.0]),
-    max_tier=3,
+    interactions=[
+        fq.dynamics.Interaction(operator=fq.Z(0), bath=fq.dynamics.DrudeLorentzBath(
+            reorganization_energy=0.16, cutoff=0.8, temperature=0.6)),
+        fq.dynamics.Interaction(operator=fq.X(0), bath=fq.dynamics.BosonicBath([0.1], [1.0])),
+    ],
 )
-plan = fq.plan(model, initial_state="0", times=[0., .01, .02],
+solver = fq.dynamics.DQME(max_tier=3, matsubara=2)
+plan = fq.plan(system, solver=solver, initial_state="0", times=[0., .01, .02],
                outputs=fq.expectation(fq.Z(0), name="spin"))
 result = fq.run(plan)
 print(result.expectation("spin"))
@@ -1436,8 +1439,13 @@ named expectations and diagnostics. Use `fq.dynamics.drude_lorentz` to
 generate a Matsubara decomposition. See the [differentiable CPU example](../../examples/simulation/dqme_spin_boson.py)
 and [convergence guide](../../flagquantum/simulation/dynamics/dqme/README.md).
 
-To run the same model as projected native circuits, pass
-`solver="circuit"` to `fq.plan` and select `"statevector"`, `"density_matrix"`, `"mps"` or
+Each interaction represents an independent environment. The tier is shared
+across all modes. Omit matsubara when using only pre-expanded BosonicBath
+inputs. Legacy programs constructed as DQME with hamiltonian, coupling and
+bath still accept a string solver in fq.plan.
+
+To run the same system as projected native circuits, set
+`path="circuit"` on the DQME solver and select `"statevector"`, `"density_matrix"`, `"mps"` or
 `"tensor_network"` through `fq.ExecutionOptions(method=...)`. A circuit
 uses one symmetric product step per output interval. See the
 [backend comparison](../../examples/simulation/dqme_circuit.py).

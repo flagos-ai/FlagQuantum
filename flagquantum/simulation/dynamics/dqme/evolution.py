@@ -15,7 +15,8 @@ from .generator import Generator, Operator
 @dataclass(frozen=True)
 class Problem:
     hamiltonian: Operator
-    coupling: Operator
+    couplings: tuple[Operator, ...]
+    mode_counts: tuple[int, ...]
     coefficients: tuple[torch.Tensor, torch.Tensor, torch.Tensor]
     initial: torch.Tensor
     times: torch.Tensor
@@ -25,6 +26,15 @@ class Problem:
     solve_tolerance: float
     require_gradients: bool
 
+    def generator(self) -> Generator:
+        return Generator(
+            self.hamiltonian,
+            self.couplings,
+            self.mode_counts,
+            self.coefficients,
+            self.max_tier,
+        )
+
     @property
     def auxiliary_count(self) -> int:
         """Number of retained coefficients including the physical state."""
@@ -33,9 +43,7 @@ class Problem:
 
 def evolve(problem: Problem) -> tuple[torch.Tensor, dict[str, torch.Tensor], float]:
     """Propagate all initial states together without trace or positivity repair."""
-    generator = Generator(
-        problem.hamiltonian, problem.coupling, problem.coefficients, problem.max_tier
-    )
+    generator = problem.generator()
     rho = problem.initial
     state = torch.cat(
         (rho[None], rho.new_zeros((problem.auxiliary_count - 1, *rho.shape)))

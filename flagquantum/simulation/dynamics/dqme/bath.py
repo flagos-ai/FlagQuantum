@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 import torch
 
-from flagquantum.core.dynamics import BosonicBath
+from flagquantum.core.dynamics import BosonicBath, DrudeLorentzBath, Interaction
 
 Scalar = float | complex | torch.Tensor
 
@@ -81,3 +81,34 @@ def drude_lorentz(
     first = lam * g * (1 / torch.tan(phase) - 1j)
     tail = 4 * lam * g * t * nu / (nu.square() - g.square())
     return BosonicBath(torch.cat((first[None], tail)), torch.cat((g[None], nu)))
+
+
+def independent_modes(
+    interactions: Sequence[Interaction],
+    matsubara: int | None,
+    dtype: torch.dtype,
+    device: torch.device,
+) -> tuple[tuple[int, ...], tuple[torch.Tensor, torch.Tensor, torch.Tensor]]:
+    """Match poles within each bath before assigning disjoint mode indices."""
+    reservoirs = []
+    expanded = False
+    for interaction in interactions:
+        bath = interaction.bath
+        if isinstance(bath, DrudeLorentzBath):
+            if matsubara is None:
+                raise ValueError("DrudeLorentzBath requires DQME(matsubara=...)")
+            bath = drude_lorentz(
+                bath.reorganization_energy,
+                bath.cutoff,
+                bath.temperature,
+                matsubara=matsubara,
+            )
+            expanded = True
+        reservoirs.append(coefficients(bath, dtype, device))
+    if matsubara is not None and not expanded:
+        raise ValueError("matsubara only applies to DrudeLorentzBath")
+    counts = tuple(len(rates) for _, _, rates in reservoirs)
+    if len(reservoirs) == 1:
+        return counts, reservoirs[0]
+    eta, right, gamma = zip(*reservoirs, strict=True)
+    return counts, (torch.cat(eta), torch.cat(right), torch.cat(gamma))

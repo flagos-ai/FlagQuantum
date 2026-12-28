@@ -14,7 +14,7 @@ executes `fq.run(plan)`. This package owns bath coefficients, hierarchy
 actions and numerical propagation. It never selects hardware or submits jobs.
 
 - Start from a factorized state with zero auxiliary occupations at the first
-  grid point. Supply one Hermitian coupling and a static Hamiltonian using
+  grid point. Supply one Hermitian operator per independent bath and a static system Hamiltonian using
   FlagQuantum Pauli expressions or matrices. Set `dimensions=(3,)` for a qutrit.
 - Pass `fq.dynamics.BosonicBath(eta, gamma)` for an exponential fit to C(t), or
   `fq.dynamics.drude_lorentz(reorganization, cutoff, temperature, matsubara=2)`.
@@ -35,7 +35,29 @@ actions and numerical propagation. It never selects hardware or submits jobs.
   Use RK4 for the validated autograd path. Krylov defect controls integration
   only. Large Matsubara frequencies can make explicit integration unstable.
 
+## Independent reservoirs
+
+Use `OpenQuantumSystem` with one `Interaction` per independent bath. For
+H = H_S + Σ H_Bj + Σ Q_j ⊗ F_j, supply only H_S as `hamiltonian` and
+Q_j as each interaction's `operator`. Each bath supplies its own correlation
+function. For a shared bath coupled to a sum of operators use one interaction
+with the sum. Reusing a bath object in two interactions creates two
+independent copies. Cross-correlated reservoirs are unsupported.
+
+Plan with `solver=fq.dynamics.DQME(max_tier=3, matsubara=2, path="direct")`.
+The Matsubara count applies to all DrudeLorentzBath objects. Omit it for
+pre-expanded baths alone. Set `path="circuit"` for projected circuits.
+Pole pairing is local to each bath. The single shared tier includes mixed
+occupations with total occupation at most L. K is the sum of all mode counts.
+Inspect `plan.to_dict()["modes_per_interaction"]` for the input order.
+Run `python -m examples.simulation.dqme_independent_baths` for a two-bath example.
+Tests in `tests/integration/test_open_quantum_system.py` check an independent
+unscaled two-bath matrix exponential and gradients for both interactions.
+
 ## Representation and integration
+
+For legacy programs bundling the Hamiltonian, coupling and bath in DQME,
+select the path with a string in `fq.plan`.
 
 The default `solver="direct"` uses the sparse total-tier hierarchy.
 The `method` argument selects RK4, Crank-Nicolson or Krylov integration.
@@ -45,8 +67,7 @@ select the circuit representation. The default and auto select statevector.
 There is no fallback when a representation is incompatible with the solver.
 
 Run `python -m examples.simulation.dqme_circuit` to compare the four
-representations with the native direct solver. Use qubit systems with one
-coupling. Each circuit step uses a leading auxiliary qubit, a binary label
+representations with the native direct solver. Use qubit systems for circuits. Each circuit step uses a leading auxiliary qubit, a binary label
 for each retained hierarchy block, then row and column registers. The vacuum
 has label zero. The generator vanishes on the unused label sector except for
 the free Hamiltonian, which never mixes labels. Refine the grid to check
@@ -116,7 +137,7 @@ the vacuum coefficient with no trace renormalization or positivity projection.
 The regression fixture uses an independently integrated QuTiP HEOM hierarchy
 with identical modes and cutoff. It checks discretization at that truncation.
 It does not bound the infinite-bath error. No Matsubara terminator, correlated
-initial states, multiple coupling operators, fermionic signs, hardware submission
+initial states, cross-correlated baths, fermionic signs, hardware submission
 or distributed sharding are included. Hardware evidence is limited to CPU.
 
 ## Operational checks

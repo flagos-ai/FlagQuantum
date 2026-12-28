@@ -9,12 +9,17 @@ from typing import Any
 
 import torch
 
-from flagquantum.core.dynamics import DQME, BosonicBath
+from flagquantum.core.dynamics import (
+    DQME,
+    BosonicBath,
+    Interaction,
+    OpenQuantumSystem,
+)
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.core.noise import NoiseModel
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.runtime.options import ExecutionOptions
-from flagquantum.simulation.dynamics.dqme.bath import coefficients, drude_lorentz
+from flagquantum.simulation.dynamics.dqme.bath import drude_lorentz, independent_modes
 from flagquantum.simulation.dynamics.dqme.evolution import Problem, evolve, observe
 from flagquantum.simulation.dynamics.dqme.generator import Operator
 from flagquantum.simulation.dynamics.integrators import (
@@ -122,6 +127,8 @@ class DQMEPlan:
             device=str(p.initial.device),
             precision=str(p.initial.dtype),
             modes=len(p.coefficients[0]),
+            interactions=len(p.couplings),
+            modes_per_interaction=list(p.mode_counts),
             max_tier=p.max_tier,
             auxiliary_count=self.auxiliary_count,
             batch_size=p.initial.numel() // p.initial.size(-1) ** 2,
@@ -229,20 +236,36 @@ def plan(
 
 
 def plan_model(
-    model: DQME,
+    model: DQME | OpenQuantumSystem,
     *,
     initial_state: Any,
     times: Any,
     outputs: OutputRequest | Sequence[OutputRequest] | None,
     options: ExecutionOptions | None,
     noise_model: NoiseModel | None = None,
-    solver: str,
+    solver: str | DQME,
     method: str | None,
     solve_tolerance: float | None,
 ) -> DQMEPlan:
     """Validate and bind one model to a physical trajectory."""
     if initial_state is None or times is None:
         raise TypeError("DQME planning requires initial_state and times")
+    if isinstance(model, OpenQuantumSystem):
+        if not isinstance(solver, DQME) or solver.bath is not None:
+            raise TypeError(
+                "OpenQuantumSystem requires solver=DQME(max_tier=...) without physical inputs"
+            )
+        config = solver
+        solver = config.path
+    else:
+        if model.bath is None or not isinstance(solver, str):
+            raise TypeError("pass OpenQuantumSystem as the program and DQME as solver")
+        config = model
+        model = OpenQuantumSystem(
+            hamiltonian=model.hamiltonian,
+            dimensions=model.dimensions,
+            interactions=(Interaction(operator=model.coupling, bath=model.bath),),
+        )
     dimensions = model.dimensions
     if solver not in ("direct", "circuit"):
         raise ValueError("solver must be direct or circuit")
@@ -341,14 +364,18 @@ def plan_model(
         qubit_space=space.is_qubit_space,
         dimensions=dimensions,
     )
+    counts, modes = independent_modes(
+        model.interactions, config.matsubara, dtype, rho.device
+    )
     problem = Problem(
         operator(model.hamiltonian),
-        operator(model.coupling),
-        coefficients(model.bath, dtype, rho.device),
+        tuple(operator(i.operator) for i in model.interactions),
+        counts,
+        modes,
         rho,
         grid,
         measured,
-        model.max_tier,
+        config.max_tier,
         method,
         _solve_tolerance(solve_tolerance, dtype=dtype, method=method),
         grad,
