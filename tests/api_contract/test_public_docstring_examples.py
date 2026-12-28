@@ -363,6 +363,7 @@ ENTRIES = (
     MatchingGraph,
     parity_encoding,
     plan_lindblad_evolution,
+    importlib.import_module("flagquantum.algorithms.transforms").transform,
     planner.plan,
     qldpc_code,
     quantum_natural_gradient,

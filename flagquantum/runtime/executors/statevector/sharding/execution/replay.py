@@ -38,7 +38,10 @@ def exchange_buffers(
     slots: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
     state = sweep.shard_state.amplitudes
-    shape = (state.shape[0], state.shape[1] // 2)
+    from ..communication.joint import compact_joint_buffers
+
+    divisor = 4 if sweep.auto_layout and compact_joint_buffers(sweep) else 2
+    shape = (state.shape[0], state.shape[1] // divisor)
     if (
         sweep.auto_layout
         and sweep.world_size == 2
