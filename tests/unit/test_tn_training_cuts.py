@@ -542,6 +542,9 @@ def test_dense_grid_splits_high_rank_tape_for_real_replay(
 def test_dense_grid_uses_crossing_bonds_before_sweep_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from flagquantum.runtime.executors.tensor_network.staged_cuts import (
+        staged_training_cuts,
+    )
     from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
 
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
@@ -558,6 +561,19 @@ def test_dense_grid_uses_crossing_bonds_before_sweep_limit(
         inputs = sum(node.tensor.numel() for node in plan.nodes)
         writes = sum(step.intermediate_size for step in chosen.contraction_path)
         assert (inputs + writes) * chosen.element_size_bytes < 640 * 1024**2
+        staged = staged_training_cuts(plan, chosen, world)
+        assert staged is not None and staged.projection is not None
+        assert len(staged.groups) == 5 and len(staged.reductions) == 4
+        assert all(2 ** len(group) == world for group in staged.groups)
+        assert len({staged.assignment(rank) for rank in range(world)}) == world
+        assert len(staged.path) == len(chosen.contraction_path) + 4
+        assert max(step.intermediate_size for step in staged.path) <= 2**21 // world
+        assert sum(step.estimated_cost for step in staged.path) < (
+            1_500_000_000 if world == 4 else 850_000_000
+        )
+        traffic = 2 * sum(staged.path[i].intermediate_size for i in staged.reductions)
+        assert traffic == 2**21
+        assert 2 * (traffic + sum(s.intermediate_size for s in staged.path)) <= writes
 
 
 def test_paired_row_order_preserves_grid_gradients(

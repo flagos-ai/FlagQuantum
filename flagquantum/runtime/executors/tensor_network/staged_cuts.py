@@ -61,6 +61,53 @@ def _independent_stages(
     return previous == max(closures)
 
 
+def _project_repeated_peaks(
+    operands: _Operands,
+    outputs: tuple[int, ...],
+    full: _Path,
+    path: _Path,
+    eligible: set[int],
+    width: int,
+    largest: int,
+) -> _StagedCuts | None:
+    """Restart a cut at each narrow boundary in a chain of costly pairs."""
+    ends = [i for i, step in enumerate(full) if step.estimated_cost == largest]
+    if not 2 <= len(ends) <= 5 or any(
+        full[i].intermediate_size > 1 << 18 for i in ends[:-1]
+    ):
+        return None
+    groups = []
+    start = 0
+    for end in ends:
+        closing = full[end]
+        common = eligible.intersection(closing.left_labels, closing.right_labels)
+        common.difference_update(closing.output_labels)
+        if start:
+            # An internal binary bond open after the previous sum and
+            # closed here proves the two pairs belong to the same chain.
+            common.intersection_update(full[start - 1].output_labels)
+        for step in full[start:end]:
+            if step.estimated_cost >= largest // 8:
+                common.intersection_update(step.left_labels + step.right_labels)
+        if len(common) < width:
+            return None
+        groups.append(tuple(sorted(common)[:width]))
+        start = end + 1
+    projection, projected = _project_path(operands, outputs, full, ends, tuple(groups))
+    peak, cost, writes = _path_score(path)
+    new_peak, new_cost, new_writes = _path_score(projected)
+    traffic = 2 * sum(full[i].intermediate_size for i in ends[:-1])
+    # Small pairs amortize extra collectives only with substantial savings.
+    if new_peak >= peak or 2 * new_cost > cost or 2 * (new_writes + traffic) > writes:
+        return None
+    return _StagedCuts(
+        tuple(groups),
+        tuple(i + j for j, i in enumerate(ends[:-1])),
+        projected,
+        projection,
+    )
+
+
 @lru_cache(maxsize=2)
 def _partition(
     operands: _Operands,
@@ -77,6 +124,12 @@ def _partition(
     for _, keys, shape in operands:
         excluded.update(k for k, size in zip(keys, shape, strict=True) if size != 2)
     eligible = {k for k, count in counts.items() if count == 2} - excluded
+    largest = max(step.estimated_cost for step in full)
+    if largest < 1 << 30:
+        # No individual pair reaches the ordinary heavy-section threshold.
+        return _project_repeated_peaks(
+            operands, outputs, full, path, eligible, width, largest
+        )
     # The baseline can leave an entire heavy section unsliced.
     # Rank the remaining bonds by the work they cover there. Only try a
     # further section if multiple bonds close together on the same pair.
