@@ -28,7 +28,11 @@ from flagquantum.simulation.tensor_network.path_search import (
     _SearchNode,
 )
 
-from .slice_replay import _PACKED_REPLAY_LIMIT, _SINGLE_REAL_TAPE_LIMIT
+from .slice_replay import (
+    _PACKED_REPLAY_LIMIT,
+    _PREPARED_GRID_LIMIT,
+    _SINGLE_REAL_TAPE_LIMIT,
+)
 from .training_subtrees import refine_subtrees
 from .training_sweep import (
     _SWEEP_NODE_LIMIT,
@@ -37,6 +41,9 @@ from .training_sweep import (
     paired_row_sweep,
 )
 
+# Bound ordinary execution when a wide prepared grid cannot replay.
+# Ten binary cuts cap the fallback task list at 1024 assignments.
+_WIDE_GRID_BITS = 10
 _GENERAL_NODE_LIMIT = 2048
 _PROJECTION_NODE_LIMIT = _PACKED_REPLAY_LIMIT
 
@@ -104,7 +111,7 @@ def _rotate_binary_path(
     axes do not affect the score but must be restored for the reverse DAG.
     """
     n = len(operands)
-    if n > _PROJECTION_NODE_LIMIT or len(path) != n - 1 or not path:
+    if n > _PREPARED_GRID_LIMIT or len(path) != n - 1 or not path:
         return path
     leaves = [
         _SearchNode(
@@ -849,9 +856,17 @@ def training_batch_width(
 
 
 def _grid_cuts(
-    plan: TensorNetworkExpectationPlan, labels: tuple[int, ...]
+    plan: TensorNetworkExpectationPlan,
+    labels: tuple[int, ...],
+    *,
+    stage_seed: bool = False,
 ) -> TensorNetworkSlicingPlan | None:
-    """Project exposed control bonds directly without a general tree search."""
+    """Project exposed control bonds directly without a general tree search.
+
+    A stage seed only supplies topology to the partitioner. It may exceed
+    the ordinary tape budget and must never be executed directly. The
+    independent fallback and captured schedule each check their own tape.
+    """
     if (
         len(labels) not in (2, 3)
         or len(plan.nodes) <= _SWEEP_NODE_LIMIT
@@ -887,15 +902,32 @@ def _grid_cuts(
     size = max(node.tensor.element_size() for node in plan.nodes)
     inputs = sum(node.tensor.numel() for node in plan.nodes)
     peak_limit = 1 << (25 if prepared else 24)
-    counts = (2, 3) if prepared and len(labels) == 2 else (len(labels),)
+    counts: tuple[int, ...] = (
+        (2, 3) if prepared and len(labels) == 2 else (len(labels),)
+    )
+    if prepared and len(plan.nodes) > _PACKED_REPLAY_LIMIT and not stage_seed:
+        counts = (*counts, _WIDE_GRID_BITS)
     for count in counts:
         if len(eligible) < count:
             return None
-        cuts, path = _choose_cuts(
-            sweep, specs, plan.output_labels, eligible, count, True
-        )
+        if stage_seed:
+            # This topology is only scored after independent stage cuts.
+            # Minimize products first. The rank cuts shrink the saved
+            # intermediates before the replay memory check.
+            start = _rotate_binary_path(
+                sweep, specs, plan.output_labels, frozenset(), True, 0
+            )
+            cuts, path = _project_cuts(
+                start, specs, plan.output_labels, eligible, count, True
+            )
+        else:
+            cuts, path = _choose_cuts(
+                sweep, specs, plan.output_labels, eligible, count, True
+            )
         peak, cost, writes = _path_score(path)
-        if peak <= peak_limit and (writes + inputs) * size <= _SINGLE_REAL_TAPE_LIMIT:
+        if stage_seed or (
+            peak <= peak_limit and (writes + inputs) * size <= _SINGLE_REAL_TAPE_LIMIT
+        ):
             break
     else:
         return None

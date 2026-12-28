@@ -254,6 +254,7 @@ _warmup = _Warmup()
 
 
 _PACKED_REPLAY_LIMIT = 4096
+_PREPARED_GRID_LIMIT = 4608
 _SMALL_TAPE_LIMIT = 64 * 1024**2
 _PACKED_TAPE_LIMIT = 768 * 1024**2
 # This limit counts the complex128 DAG before conversion to real storage.
@@ -435,14 +436,15 @@ def _replay_enabled(
     first: torch.Tensor,
     tensors: Iterable[torch.Tensor],
     tape_bytes: int | None,
+    *,
+    staged: bool = False,
 ) -> bool:
+    limit = _PREPARED_GRID_LIMIT if staged else _PACKED_REPLAY_LIMIT
     device, dtype = first.device, first.dtype
     return not (
         device.type != "cuda"
         or dtype not in (torch.complex64, torch.complex128)
-        or not 32
-        <= len(dag.operations)
-        <= (1024 if tape_bytes is None else _PACKED_REPLAY_LIMIT)
+        or not 32 <= len(dag.operations) <= (1024 if tape_bytes is None else limit)
         or (sum(v.nbytes for v in dag.values) if tape_bytes is None else tape_bytes)
         > (_SMALL_TAPE_LIMIT if tape_bytes is None else _SINGLE_REAL_TAPE_LIMIT)
         or torch.is_inference_mode_enabled()

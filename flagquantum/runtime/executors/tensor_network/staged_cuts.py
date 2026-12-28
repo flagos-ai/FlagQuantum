@@ -11,8 +11,9 @@ from flagquantum.simulation.tensor_network.models import (
 )
 from flagquantum.simulation.tensor_network.path_search import _path_score
 
+from .slice_replay import _PACKED_REPLAY_LIMIT
 from .stage_projection import _project_path, _Projection
-from .training_cuts import _restore_bonds
+from .training_cuts import _WIDE_GRID_BITS, _grid_cuts, _restore_bonds
 
 _Operands = tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...]
 _Path = tuple[PairContractionStep, ...]
@@ -76,10 +77,10 @@ def _partition(
     for _, keys, shape in operands:
         excluded.update(k for k, size in zip(keys, shape, strict=True) if size != 2)
     eligible = {k for k, count in counts.items() if count == 2} - excluded
-    # A two-cut baseline may leave an entire heavy section unsliced.
+    # The baseline can leave an entire heavy section unsliced.
     # Rank the remaining bonds by the work they cover there. Only try a
-    # third section if multiple bonds close together on the same pair.
-    if width == 2:
+    # further section if multiple bonds close together on the same pair.
+    if width == 2 or len(operands) > _PACKED_REPLAY_LIMIT:
         uncovered = [
             step
             for step in full
@@ -215,6 +216,20 @@ def staged_training_cuts(
     world_size: int,
 ) -> _StagedCuts | None:
     """Consider only automatic binary plans with one assignment per rank."""
+    if (
+        world_size == 8
+        and slicing.n_slices == 1 << _WIDE_GRID_BITS
+        and slicing.slice_shape == (2,) * _WIDE_GRID_BITS
+        and len(plan.nodes) > _PACKED_REPLAY_LIMIT
+        and slicing.contraction_path_source == "native_training"
+        and not slicing.canonicalize_unit_extent_labels
+    ):
+        # Replan for one assignment per rank. Keep the original plan
+        # intact in case any rank declines graph capture.
+        seed = _grid_cuts(plan, slicing.sliced_labels[:3], stage_seed=True)
+        if seed is None:
+            return None
+        slicing = seed
     if (
         world_size not in (4, 8)
         or slicing.n_slices != world_size

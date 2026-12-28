@@ -401,7 +401,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
         world_size=world_size,
         local_world_size=tasks.local_world_size,
         node_count=tasks.node_count,
-        local_task_count=len(local_tasks),
+        local_task_count=1 if stages else len(local_tasks),
         local_cuda_graph_replays=local.cuda_graph_replays,
         local_real_batches=local.real_batches,
         local_packed_gate_pullbacks=local.packed_gate_pullbacks,

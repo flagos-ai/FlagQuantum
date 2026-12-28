@@ -26,7 +26,7 @@ from flagquantum.simulation.tensor_network.observables import (
     _fixed_gate_matrix_like,
 )
 
-from .slice_replay import _PACKED_REPLAY_LIMIT
+from .slice_replay import _PACKED_REPLAY_LIMIT, _PREPARED_GRID_LIMIT
 from .training_sweep import _SWEEP_NODE_LIMIT
 
 _Axes = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
@@ -225,7 +225,7 @@ class TrainingCone:
                 factors
                 and _SWEEP_NODE_LIMIT
                 < len(plan.nodes)
-                <= _PACKED_REPLAY_LIMIT + 2 * plan.n_qubits
+                <= _PREPARED_GRID_LIMIT + 2 * plan.n_qubits
             ):
                 return _split_grid(
                     plan, count, self.program, *factors[0], z if not x and not y else ()
@@ -572,7 +572,7 @@ def _split_grid(
             elif row < 6 or row >= side - 2:
                 boundary.append(i)
     expanded = len(plan.nodes) + 2 * len(indices)
-    if not indices or expanded - 2 * plan.n_qubits > _PACKED_REPLAY_LIMIT:
+    if not indices or expanded - 2 * plan.n_qubits > _PREPARED_GRID_LIMIT:
         return plan, count
     width = 0
     prepared: tuple[torch.Tensor, ...] = ()
@@ -591,6 +591,13 @@ def _split_grid(
             )
         ):
             return plan, count
+        # Only extend grids that cannot fit the previous layout. Preserve
+        # the existing boundary placement on smaller grids.
+        grid_limit = (
+            _PACKED_REPLAY_LIMIT
+            if expanded - 2 * width <= _PACKED_REPLAY_LIMIT
+            else _PREPARED_GRID_LIMIT
+        )
         # The prepared sweep has spare slots after absorbing the zero
         # states. Expose both rows in the first three row pairs and the
         # last pair, where the sweep builds and closes its boundary.
@@ -599,7 +606,7 @@ def _split_grid(
         if (
             boundary
             and 4 * len(edges) >= 7 * width
-            and expanded - 2 * width + 2 * len(boundary) <= _PACKED_REPLAY_LIMIT
+            and expanded - 2 * width + 2 * len(boundary) <= grid_limit
         ):
             indices = sorted(indices + boundary)
         prepared = _prepared_pairs(a[:pairs], b[:pairs]).unbind()

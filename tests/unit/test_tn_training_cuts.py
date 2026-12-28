@@ -1171,3 +1171,52 @@ def test_grid_stages_bound_peak_and_cover_each_binary_assignment(
         )
         is None
     )
+
+
+def test_wide_grid_checks_fallback_and_staged_tapes_separately(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        _slice_schedule,
+    )
+    from flagquantum.runtime.executors.tensor_network.staged_cuts import (
+        staged_training_cuts,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.simulation.tensor_network.contraction import _slice_nodes
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(24), ((), (), tuple(range(576))), 8)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=8)
+    fallback = automatic_training_cuts(plan, labels, materialize=True)
+    assert fallback.n_slices == 1024 and fallback.peak_size <= 1 << 25
+    assert len(plan.nodes) > 4096
+    staged = staged_training_cuts(plan, fallback, 8)
+    assert staged is not None
+    assert len(staged.groups) == 4 and len(staged.reductions) == 3
+    assert sum(p.estimated_cost for p in staged.path) < 120_000_000_000
+    assert max(p.intermediate_size for p in staged.path) <= 1 << 24
+    for assignment, path in (
+        (dict.fromkeys(fallback.sliced_labels, 0), fallback.contraction_path),
+        (dict(staged.assignment(7)), staged.path),
+    ):
+        local = replace(plan, nodes=_slice_nodes(plan.nodes, assignment), path=())
+        sch = _slice_schedule(local, path, 1, "quality_multistart")
+        assert sch.layout.tape_bytes <= cuts._SINGLE_REAL_TAPE_LIMIT
+        assert sch.layout.elements <= 65536
+        assert max(len(v.shape) for v in (sch.compact or sch).dag.values) <= 25
+    assert staged_training_cuts(plan, fallback, 4) is None
+    assert (
+        staged_training_cuts(
+            plan, replace(fallback, canonicalize_unit_extent_labels=True), 8
+        )
+        is None
+    )
+    assert (
+        staged_training_cuts(plan, replace(fallback, slice_shape=(4,) * 5), 8) is None
+    )
+    monkeypatch.setattr(cuts, "_SINGLE_REAL_TAPE_LIMIT", 1)
+    assert cuts._grid_cuts(plan, labels) is None

@@ -160,7 +160,7 @@ def prepare_staged_grid(
     ids = frozenset(sch.dag.operations[i].output_value_id for i in cuts.reductions)
     angles = batch.angles(cone)
     if angles is None or not _replay_enabled(
-        sch.dag, packing.constants, (packing.constants,), layout.tape_bytes
+        sch.dag, packing.constants, (packing.constants,), layout.tape_bytes, staged=True
     ):
         _agree("", device, world, group)
         return None

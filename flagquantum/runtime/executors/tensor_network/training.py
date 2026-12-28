@@ -770,11 +770,11 @@ def train_distributed_tensor_network(
         gradient_ownership=gradient_ownership,
         optimizer_update_ownership=ownership,
         task_plan_identity=(stages.identity if stages else tasks.identity),
-        slice_tasks=len(tasks.tasks),
+        slice_tasks=world_size if stages else len(tasks.tasks),
         slice_labels=(
             stages.cuts.groups[-1] if stages else tuple(slicing.sliced_labels)
         ),
-        tasks_by_rank=tasks_by_rank,
+        tasks_by_rank=dict.fromkeys(range(world_size), 1) if stages else tasks_by_rank,
         local_memory_bytes_by_rank=local_memory_bytes_by_rank,
         owned_parameter_bytes_by_rank=owned_parameter_bytes_by_rank,
         parameter_owner_ranks=owners,
