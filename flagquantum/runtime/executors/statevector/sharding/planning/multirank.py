@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from functools import cached_property
 from heapq import nsmallest
-from itertools import chain, combinations, groupby
+from itertools import combinations, groupby
 from threading import local as thread_local
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -152,6 +152,39 @@ def _advance(
             ranks, remaining if i + 1 == len(incoming) else state.remaining, state
         )
     return state
+
+
+def _host_candidates(
+    graph: _Dependencies, budget: int, crossings: int
+) -> Iterator[list[_State]]:
+    """Keep successful strict routes before relaxing control dependencies."""
+    if graph.bits == 3 or crossings >= 3:
+        yield from _host_routes(graph, budget, crossings=crossings)
+    if crossings >= 4:
+        yield from _host_routes(graph, budget, crossings=crossings, lookahead=True)
+
+    # Within a run of diagonal operands and controls on a qubit, only
+    # other qubits impose order. A target must still precede the entire
+    # run and the next target, so its cone includes every later use.
+    n = graph.ir.n_wires
+    suffix = [0] * n
+    target = [0] * n
+    cones = [0] * len(graph.cones)
+    for i in reversed(range(len(graph.cones))):
+        bit = 1 << i
+        qubits = graph.ir.instructions[i].wires
+        cone = bit
+        for w in qubits:
+            cone |= suffix[w] if graph.blocking_uses[w] & bit else target[w]
+        for w in qubits:
+            suffix[w] |= cone
+            if graph.blocking_uses[w] & bit:
+                target[w] = cone
+        cones[i] = cone
+    if cones != graph.cones:
+        yield from _host_routes(
+            replace(graph, cones=cones), budget, crossings=crossings, lookahead=True
+        )
 
 
 def _host_routes(
@@ -974,18 +1007,10 @@ def multi_layout(
             best_key = placed_key
             best_placement = placement
 
-    long_route = best_key[2] >= 3
-    if prefer_local and (bits == 3 or long_route) and best_key[0] >= model.shard_bytes:
+    if prefer_local and best_key[0] >= model.shard_bytes:
         crossings = best_key[2]
         budget = min(len(original.swaps), (10 if crossings >= 4 else 8) * bits)
-        # Keep every successful short search unchanged. Only retry long
-        # routes if none of the original proposals reduced host traffic.
-        paths = _host_routes(graph, budget, crossings=crossings)
-        if crossings >= 4:
-            paths = chain(
-                paths, _host_routes(graph, budget, crossings=crossings, lookahead=True)
-            )
-        for host_path in paths:
+        for host_path in _host_candidates(graph, budget, crossings):
             geometry = _geometry(ir, host_path, bits, model)
             # Even with a free projected first boundary, every later swap
             # on the host slot sends half a shard. Reject ties before
