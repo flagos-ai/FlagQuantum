@@ -2,6 +2,7 @@
 
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from math import isqrt
 from typing import Any
 
 import torch
@@ -20,9 +21,13 @@ from flagquantum.simulation.tensor_network.models import (
 )
 from flagquantum.simulation.tensor_network.observables import _bind_expectation
 
+from .slice_replay import _PACKED_REPLAY_LIMIT
+from .training_sweep import _SWEEP_NODE_LIMIT
+
 _Axes = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
 
 
+_Factors = list[tuple[torch.Tensor, torch.Tensor]]
 _LayoutKey = tuple[int, tuple[tuple[str, tuple[int, ...]], ...]]
 _TraceRun = tuple[range, torch.Tensor, torch.Tensor]
 
@@ -48,6 +53,7 @@ class _RotationLayout:
         device: torch.device,
         targets: set[int],
         pairs: list[_TraceRun],
+        factors: _Factors | None = None,
     ) -> TensorNetworkContractionPlan:
         # One rotation family, ordered as unpaired gates, controls and targets.
         ops = program.instructions
@@ -61,6 +67,8 @@ class _RotationLayout:
         single, a, b = matrices.split_with_sizes(
             (len(self.order) - 2 * self.paired, self.paired, self.paired)
         )
+        if factors is not None:
+            factors.append((a, b))
         initial, _ = _initial_state_tensors(
             program,
             bsz=1,
@@ -115,13 +123,18 @@ class TrainingCone:
         """Keep a conjugate prefix for packed replay and trace terminal targets."""
         x, y, z = self.axes
         pairs: list[_TraceRun] = []
-        ket = self._bind(pairs)
+        factors: _Factors = []
+        ket = self._bind(pairs, factors)
         plan = _bind_expectation(ket, x=x, y=y, z=z, share_constants=True)
         count = len(ket.nodes)
-        return _trace_targets(plan, count, pairs) if pairs else plan, count
+        if pairs:
+            plan = _trace_targets(plan, count, pairs)
+            if factors and _SWEEP_NODE_LIMIT < len(plan.nodes) < _PACKED_REPLAY_LIMIT:
+                return _split_grid(plan, count, self.program, *factors[0])
+        return plan, count
 
     def _bind(
-        self, pairs: list[_TraceRun] | None = None
+        self, pairs: list[_TraceRun] | None = None, factors: _Factors | None = None
     ) -> TensorNetworkContractionPlan:
         # Nonfinite angles do not define unitary gates. Never silently discard
         # them, including after an update to a parameter shared with a live gate.
@@ -148,7 +161,7 @@ class TrainingCone:
                     for wire, label in enumerate(cached.template.output_labels[1:])
                     if wire not in observed
                 }
-                return cached.bind(self.program, self.device, targets, pairs)
+                return cached.bind(self.program, self.device, targets, pairs, factors)
         plan = _build_tensor_network_plan(
             self.program,
             bsz=1,
@@ -167,7 +180,7 @@ class TrainingCone:
                 for wire, label in enumerate(plan.output_labels[1:])
                 if wire not in observed
             }
-        return _merge_rotations(plan, targets, pairs, key)
+        return _merge_rotations(plan, targets, pairs, key, factors)
 
 
 def _merge_rotations(
@@ -175,6 +188,7 @@ def _merge_rotations(
     targets: set[int],
     pairs: list[_TraceRun] | None,
     key: _LayoutKey | None,
+    factors: _Factors | None = None,
 ) -> TensorNetworkContractionPlan:
     """Absorb the two incoming rotations of each eligible CX in a single batch.
 
@@ -220,6 +234,8 @@ def _merge_rotations(
             and len(groups) == sum(name == "cx" for name, _ in ops)
             and len({name for name, _ in ops if name != "cx"}) == 1
         ):
+            if factors is not None:
+                factors.append((a, b))
             order = tuple(
                 i - width for i in range(width, len(nodes)) if i not in removed
             )
@@ -399,3 +415,69 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
     return TrainingCone(
         program, (remap(x), remap(y), remap(z)), device, tuple(omitted), fuse
     )
+
+
+def _split_grid(
+    plan: TensorNetworkExpectationPlan,
+    count: int,
+    program: CircuitIR,
+    a: torch.Tensor,
+    b: torch.Tensor,
+) -> tuple[TensorNetworkExpectationPlan, int]:
+    """Expose binary control bonds across alternating two-column boundaries.
+
+    For a row-pair sweep the second row can pass a single control bit
+    into the next column instead of carrying both target legs. Use the
+    original rotation batches to preserve derivatives even at zero angles.
+    """
+    side = isqrt(plan.n_qubits)
+    if side % 2 or side * side != plan.n_qubits:
+        return plan, count
+    start = count - len(a)
+    edges = [op.wires for op in program.instructions if op.name == "cx"]
+    indices = []
+    for i, (u, v) in enumerate(edges):
+        if v == u + side:
+            continue
+        if v != u + 1 or v % side == 0:
+            return plan, count
+        if u % 2 and (u // side) % 2 and len(plan.nodes[start + i].labels) == 4:
+            indices.append(i)
+    if not indices or len(plan.nodes) + 2 * len(indices) > _PACKED_REPLAY_LIMIT:
+        return plan, count
+    # L[c,u,m] = A[c,u] delta(c,m), R[t,v,m] = B[t xor m,v].
+    # Avoid device index uploads during graph capture.
+    aa, bb = a.unbind(), b.unbind()
+    left = torch.stack([aa[i] for i in indices])
+    right = torch.stack([bb[i] for i in indices])
+    controls = torch.diag_embed(left.transpose(1, 2)).transpose(1, 2)
+    targets = torch.stack((right, right.flip(1)), dim=-1)
+    bond = 1 + max(k for node in plan.nodes for k in node.labels)
+    result: list[TensorNetworkNode] = []
+    for offset in (0, count):
+        first = offset
+        for i, ctrl, target in zip(
+            indices, controls.unbind(), targets.unbind(), strict=True
+        ):
+            j = offset + start + i
+            result.extend(plan.nodes[first:j])
+            node = plan.nodes[j]
+            c, t, u, v = node.labels
+            result.append(
+                TensorNetworkNode(
+                    ctrl.conj() if offset else ctrl, (c, u, bond), node.name
+                )
+            )
+            result.append(
+                TensorNetworkNode(
+                    target.conj() if offset else target,
+                    (t, v, bond),
+                    node.name + ":crossing",
+                )
+            )
+            bond += 1
+            first = j + 1
+        result.extend(plan.nodes[first : offset + count])
+    return replace(
+        plan, nodes=tuple(result) + plan.nodes[2 * count :], path=()
+    ), count + len(indices)

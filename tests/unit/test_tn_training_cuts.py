@@ -562,10 +562,10 @@ def test_over_budget_grid_sweeps_pairs_of_rows(monkeypatch: pytest.MonkeyPatch) 
         assert chosen.n_slices == world
         assert len(chosen.contraction_path) == len(plan.nodes) - 1
         assert chosen.peak_size <= 1 << 24
-        assert chosen.per_slice_cost < 120_000_000_000
+        assert chosen.per_slice_cost < 25_000_000_000
         assert (
             sum(step.intermediate_size for step in chosen.contraction_path) * 16
-            < 4 * 1024**3
+            < 5 * 1024**3 // 2
         )
 
 
@@ -602,3 +602,38 @@ def test_binary_rotations_revisit_changed_child_and_parent() -> None:
     torch.testing.assert_close(
         execute_pair_steps(nodes, (), rotated), execute_pair_steps(nodes, (), original)
     )
+
+
+def test_exposed_grid_bonds_preserve_values_and_pullbacks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_cone as binder
+    from flagquantum.runtime.executors.tensor_network.training_sweep import (
+        paired_row_sweep,
+    )
+    from flagquantum.simulation.tensor_network.stages import execute_pair_steps
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = binder.training_cone(_dense_grid(6), ((), (), tuple(range(36))), 4)
+    assert cone is not None
+    angles = [op.params["theta"] for op in cone.program.instructions if op.params]
+    for _ in range(2):
+        with torch.no_grad():
+            angles[2].add_(-0.2)
+        monkeypatch.setattr(binder, "_SWEEP_NODE_LIMIT", 0)
+        plan, count = cone.bind_expectation()
+        assert any(n.name.endswith(":crossing") for n in plan.nodes)
+        assert plan.nodes[2 * count].name == "batch_identity"
+        actual = execute_pair_steps(
+            plan.nodes, plan.output_labels, paired_row_sweep(plan)
+        ).real.sum()
+        monkeypatch.setattr(binder, "_SWEEP_NODE_LIMIT", 3072)
+        original, _ = cone.bind_expectation()
+        expected = original.contract(strategy="quality_greedy").real.sum()
+        torch.testing.assert_close(actual, expected, atol=1e-11, rtol=1e-11)
+        torch.testing.assert_close(
+            torch.autograd.grad(actual, angles),
+            torch.autograd.grad(expected, angles),
+            atol=1e-11,
+            rtol=1e-11,
+        )

@@ -30,10 +30,14 @@ from flagquantum.simulation.tensor_network.path_search import (
 
 from .slice_replay import _PACKED_REPLAY_LIMIT, _SINGLE_REAL_TAPE_LIMIT
 from .training_subtrees import refine_subtrees
-from .training_sweep import _LiveOperands, diagonal_sweep, paired_row_sweep
+from .training_sweep import (
+    _SWEEP_NODE_LIMIT,
+    _LiveOperands,
+    diagonal_sweep,
+    paired_row_sweep,
+)
 
 _GENERAL_NODE_LIMIT = 2048
-_SWEEP_NODE_LIMIT = 3072
 _PROJECTION_NODE_LIMIT = _PACKED_REPLAY_LIMIT
 
 
@@ -795,7 +799,9 @@ def automatic_training_cuts(
         )
     ):
         return cached[2]
-    selected = _wide_training_cuts(plan, labels)
+    selected = _grid_cuts(plan, labels)
+    if selected is None:
+        selected = _wide_training_cuts(plan, labels)
     if selected is None:
         selected = select_training_cuts(plan, plan.slicing_plan(sliced_labels=labels))
     if (
@@ -840,3 +846,63 @@ def training_batch_width(
         ):
             return width
     return 1
+
+
+def _grid_cuts(
+    plan: TensorNetworkExpectationPlan, labels: tuple[int, ...]
+) -> TensorNetworkSlicingPlan | None:
+    """Project exposed control bonds directly without a general tree search."""
+    if (
+        len(labels) not in (2, 3)
+        or len(plan.nodes) <= _SWEEP_NODE_LIMIT
+        or not any(x.name.endswith(":crossing") for x in plan.nodes)
+    ):
+        return None
+    sweep = paired_row_sweep(plan)
+    if not sweep:
+        return None
+    layout = _training_layout(plan.nodes)
+    eligible = (
+        frozenset(k for k, d in layout.dims.items() if d == 2)
+        - frozenset(plan.output_labels)
+        - frozenset(
+            k for node in plan.nodes if node.tensor.numel() < 4 for k in node.labels
+        )
+    )
+    if (
+        not set(labels) <= set(layout.dims)
+        or len(set(labels)) != len(labels)
+        or any(layout.dims[k] != 2 for k in labels)
+        or len(eligible) < len(labels)
+    ):
+        return None
+    specs = tuple(
+        (node.name, node.labels, tuple(node.tensor.shape)) for node in plan.nodes
+    )
+    cuts, path = _choose_cuts(
+        sweep, specs, plan.output_labels, eligible, len(labels), True
+    )
+    peak, cost, writes = _path_score(path)
+    size = max(node.tensor.element_size() for node in plan.nodes)
+    if (
+        peak > 1 << 24
+        or (writes + sum(node.tensor.numel() for node in plan.nodes)) * size
+        > _SINGLE_REAL_TAPE_LIMIT
+    ):
+        return None
+    count = 1 << len(cuts)
+    baseline = _path_score(sweep)[1]
+    return TensorNetworkSlicingPlan(
+        sliced_labels=cuts,
+        slice_shape=(2,) * len(cuts),
+        n_slices=count,
+        per_slice_cost=cost,
+        total_estimated_cost=cost * count,
+        peak_size=peak,
+        peak_bytes=peak * size,
+        element_size_bytes=size,
+        baseline_estimated_cost=baseline,
+        recomputation_factor=cost * count / baseline,
+        contraction_path=path,
+        contraction_path_source="native_training",
+    )

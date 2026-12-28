@@ -10,6 +10,8 @@ from flagquantum.simulation.tensor_network.models import (
     TensorNetworkExpectationPlan,
 )
 
+_SWEEP_NODE_LIMIT = 3072
+
 
 class _LiveOperands:
     """Map append-only operand slots to positions in the shrinking live list."""
@@ -130,7 +132,15 @@ def paired_row_sweep(
     wire = {node.labels[-1]: i for i, node in enumerate(nodes[:width])}
     positions = list(range(half))
     ports: dict[int, int] = {}
-    for i in sorted(range(width, half), key=lambda i: max(nodes[i].labels, default=-1)):
+    crossing = any(node.name.endswith(":crossing") for node in nodes[:half])
+
+    def order(i: int) -> int:
+        labels = nodes[i].labels
+        if crossing and len(labels) == 3 and nodes[i].tensor.shape[0] != 1:
+            return labels[0]
+        return max(labels, default=-1)
+
+    for i in sorted(range(width, half), key=order):
         labels = nodes[i].labels
         if len(labels) == 4:
             a, b, x, y = labels
@@ -175,5 +185,8 @@ def paired_row_sweep(
             first = active.merge(first, other)
         return first
 
+    if crossing:
+        for column in columns:
+            column.sort(key=lambda i: len(nodes[i].labels))
     merge([merge(column) for column in columns])
     return _pair_steps_from_dynamic_path(nodes, plan.output_labels, active.pairs)
