@@ -9,6 +9,24 @@ from ..aot.launch import pack_quad_bits
 from .aot import Functions
 
 
+def _order_wide_factors(
+    bits: tuple[int, ...], matrices: tuple[torch.Tensor, ...]
+) -> tuple[tuple[int, ...], tuple[torch.Tensor, ...]]:
+    """Map low state bits to low lane bits without reversing a gate."""
+    # The last qubit in the tuple supplies the least significant lane bit.
+    # Keep both halves in place unless a low address bit can move down.
+    if min(bits[:4]) >= 2 or min(bits[4:]) < 2:
+        return bits, matrices
+    if len(matrices) == 6:
+        # Exchange whole AB, CD -> BC paths, including their connectors.
+        order = (2, 3, 0, 1, 5, 4)
+        return bits[4:] + bits[:4], tuple(matrices[i] for i in order)
+    return (
+        bits[6:] + bits[4:6] + bits[2:4] + bits[:2],
+        matrices[::-1],
+    )
+
+
 def launch_tile(
     state: torch.Tensor,
     bits: tuple[int, ...],
@@ -44,6 +62,9 @@ def launch_tile(
         raise ValueError("invalid shard factors")
     from .aot import launch
 
+    # Partial bridges have a positional omission mask. Keep their ABI intact.
+    if width == 8 and not omitted and count >= 1 << 23:
+        bits, matrices = _order_wide_factors(bits, matrices)
     kind = artifact_kind("factor-bridge" if bridge else f"shard-tile{width}")
     args = (state, *matrices, state) if bridge else (state, *matrices)
     if bridge and omitted:

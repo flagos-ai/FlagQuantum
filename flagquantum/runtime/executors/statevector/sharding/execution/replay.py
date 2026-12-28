@@ -38,7 +38,10 @@ def exchange_buffers(
     slots: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
     state = sweep.shard_state.amplitudes
-    shape = (state.shape[0], state.shape[1] // 2)
+    from ..communication.joint import compact_joint_buffers
+
+    divisor = 4 if sweep.auto_layout and compact_joint_buffers(sweep) else 2
+    shape = (state.shape[0], state.shape[1] // divisor)
     if (
         sweep.auto_layout
         and sweep.world_size == 2
@@ -287,6 +290,8 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
             two_by_two=sweep.world_size == 4 and sweep.local_world_size == 2,
             dtype=state_dtype,
         ),
+        # Forced pipelining can change peer order even when auto enables it.
+        "FQ_STATEVECTOR_JOINT_PIPELINE" in os.environ,
         get_bool("FQ_STATEVECTOR_SECTOR_COPY", True),
         group,
         get_bool("FQ_STATEVECTOR_TRITON_TRANSPOSE_1Q", True),
@@ -354,7 +359,13 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
         boundary = start in sweep.swaps_before
         if boundary:
             if not sweep.swaps_before[start] or (
-                sweep.layout_slots is None and sweep.world_size == 2
+                sweep.layout_slots is None
+                and sweep.world_size == 2
+                # A projection has no collective slots but must be replayed.
+                and not (
+                    sweep.local_projection is not None
+                    and start == sweep.local_projection.stop
+                )
             ):
                 sweep.index = sweep.step(start)
                 continue

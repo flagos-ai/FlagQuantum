@@ -161,3 +161,23 @@ def test_rank_local_bit_swap_transposes_global_basis_bits(monkeypatch):
 
     assert torch.equal(outputs[0], torch.tensor([[0, 2, 1, 3]], dtype=torch.complex64))
     assert torch.equal(outputs[1], torch.tensor([[4, 6, 5, 7]], dtype=torch.complex64))
+
+
+@pytest.mark.parametrize(
+    ("world_size", "order"),
+    [
+        (2, (1, 2, 3, 4, 6, 7, 8, 0, 5, 9)),
+        (4, (1, 2, 3, 4, 6, 0, 5, 9, 7, 8)),
+        (8, (1, 2, 3, 4, 0, 5, 9, 6, 7, 8)),
+    ],
+)
+def test_dependency_frontier_preserves_residency_and_source_order(
+    world_size: int, order: tuple[int, ...]
+) -> None:
+    # The first CX waits for two separate gates. Both wires then unlock
+    # the same successor, which must enter the frontier exactly once.
+    circuit = fq.Circuit(5).x(4).x(0).x(1).cx(0, 1).cx(0, 1)
+    ir = circuit.cx(4, 1).x(2).x(3).cx(2, 3).x(1).to_ir()
+    scheduled = schedule_statevector_dependency_dag(ir, world_size=world_size)
+    positions = {id(gate): index for index, gate in enumerate(ir.instructions)}
+    assert tuple(positions[id(gate)] for gate in scheduled.instructions) == order

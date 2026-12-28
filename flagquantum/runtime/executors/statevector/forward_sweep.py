@@ -88,6 +88,7 @@ from .sharding.planning.policy import (
     apply_order,
     is_controlled_pair,
     literal_control_pair,
+    literal_forward_program,
     plan_product_suffix,
     select_forward_layout,
     select_product_order,
@@ -231,6 +232,14 @@ class _ShardedForwardSweep:
         if self.backend == "flagos" and self.resolved_device.type != "flagos":
             raise ValueError("FlagOS execution requires a flagos device")
         local_bits = self.ir.n_wires - (self.world_size.bit_length() - 1)
+        placement = self.world_size, self.local_world_size
+        wide_forward = (
+            self.ir.n_wires == 33
+            and placement == (8, 4)
+            and self.dtype == torch.complex64
+            and infer_literals
+            and _ket_checkpoint_mode() != "all"
+        )
         automatic = (
             persistent_wire_layout is None
             and self.backend == "nccl"
@@ -238,11 +247,15 @@ class _ShardedForwardSweep:
             and self.wire_layout == "canonical"
             and not self.preferred_local_wires
             and 20 <= local_bits <= 30
-            and self.ir.n_wires <= 32
+            and (self.ir.n_wires <= 32 or wide_forward)
             and self.fuse_cross_shard_gates
             and get_bool("FQ_STATEVECTOR_PERSISTENT_WIRE_LAYOUT", True)
             and get_bool("FQ_STATEVECTOR_AUTO_LAYOUT", True)
         )
+        if automatic and wide_forward:
+            from .sharding.execution.graph import wide_layout_fits
+
+            automatic = wide_layout_fits(self.resolved_device, self.process_group)
         # All rank factors can be selected before the first entangling
         # phase. Moving a rank bit cannot save a subsequent exchange.
         product_eligible = (
@@ -256,7 +269,6 @@ class _ShardedForwardSweep:
             >= 4 * self.dtype.itemsize * (1 << ((local_bits + 1) // 2))
         )
         self.local_phases = product_eligible and _local_phase_program(self.ir)
-        placement = self.world_size, self.local_world_size
         four_rank_forward = (
             placement == (4, 2)
             and product_eligible
@@ -273,23 +285,12 @@ class _ShardedForwardSweep:
         # A single NCCL rank can use the local tile kernels without a
         # placement plan. Keep the explicit unfused reference independent.
         single = automatic and self.world_size == 1 and self.dtype == torch.complex64
-        if single or (self.auto_layout and torch.is_grad_enabled()):
+        if single or (self.auto_layout and (torch.is_grad_enabled() or wide_forward)):
             literal = (
                 infer_literals
                 and not torch.is_autocast_enabled("cuda")
                 and _PARAMETER_BATCH_WINDOW.get() is None
-                and not self.ir.observables
-                and not self.ir.measurements
-                and 0 < len(self.ir.instructions) <= 4096
-                and all(
-                    gate.matrix is None
-                    and not gate.metadata
-                    and len(gate.wires) <= 2
-                    and all(
-                        type(value) in (int, float) for value in gate.params.values()
-                    )
-                    for gate in self.ir.instructions
-                )
+                and literal_forward_program(self.ir)
             )
             if single:
                 self._single_rank_tiles = literal
@@ -439,7 +440,7 @@ class _ShardedForwardSweep:
         if self.chain_directions or self.product_plan:
             product.allocate(self)
         else:
-            if self.auto_layout and self.swaps_before and self.world_size in (4, 8):
+            if self.auto_layout and self.swaps_before and self.world_size in (2, 4, 8):
                 from .sharding.execution.prefix import local_projection
 
                 self.local_projection = local_projection(self)
