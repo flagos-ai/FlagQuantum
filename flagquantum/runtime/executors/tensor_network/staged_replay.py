@@ -12,6 +12,7 @@ import torch.distributed as dist
 from flagquantum.compute.local.graph_segments import _capture_segments, _GraphSegments
 from flagquantum.compute.local.pytorch import (
     CUDAEvent,
+    cuda_current_stream,
     cuda_graph_device,
     cuda_timing_event,
     record_cuda_event,
@@ -100,6 +101,34 @@ def _agree(token: str, device: torch.device, world: int, group: Any) -> bool:
     return bool(token) and bool((result.view(world, -1) == data).all())
 
 
+def _stage_candidate(nodes: int, per_slice_cost: int) -> bool:
+    # On two hosts the small repeated peaks do not consistently repay
+    # eight additional cross-host sums. Keep those slices independent.
+    return (nodes == 1 and per_slice_cost >= 1 << 30) or (
+        nodes == 2 and per_slice_cost >= 1 << 34
+    )
+
+
+def _fast_stage_link(device: torch.device, group: Any) -> bool:
+    """Require an 8 MiB FP64 sum in at most 1 ms on every rank."""
+    # Placement alone cannot tell whether NCCL selected a fast link.
+    # Warm the actual message size before timing to exclude lazy setup.
+    stream = cuda_current_stream(device)
+    data = torch.zeros(1 << 20, dtype=torch.float64, device=device)
+    start, end = cuda_timing_event(), cuda_timing_event()
+    dist.all_reduce(data, group=group)
+    record_cuda_event(start, stream)
+    dist.all_reduce(data, group=group)
+    record_cuda_event(end, stream)
+    end.synchronize()
+    elapsed: Callable[[CUDAEvent], float] = start.elapsed_time
+    # Use a collective decision even on a cached graph. A local fallback
+    # would strand peers at the first boundary.
+    accept = data[:1].fill_(float(elapsed(end) <= 1.0))
+    dist.all_reduce(accept, op=dist.ReduceOp.MIN, group=group)
+    return bool(accept)
+
+
 def prepare_staged_grid(
     plan: TensorNetworkExpectationPlan,
     slicing: TensorNetworkSlicingPlan,
@@ -108,6 +137,8 @@ def prepare_staged_grid(
     rank: int,
     world: int,
     group: Any,
+    *,
+    node_count: int,
 ) -> _GridReplay | None:
     device = plan.nodes[0].tensor.device
     if (
@@ -196,6 +227,8 @@ def prepare_staged_grid(
             )
         )
         if not _agree(token if ready else "", device, world, group):
+            return None
+        if node_count == 2 and not _fast_stage_link(device, group):
             return None
         if graphs is None:
             _last_segments.set(None)

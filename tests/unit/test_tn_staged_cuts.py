@@ -205,3 +205,45 @@ def test_staged_replay_retains_only_bounded_matching_operand_stacks() -> None:
             assert (
                 tape[dag.output_value_id].item() == (size * (2 if staged else 1)) ** 2
             )
+
+
+def test_staged_candidate_requires_more_work_across_hosts() -> None:
+    from flagquantum.runtime.executors.tensor_network.staged_replay import (
+        _stage_candidate,
+    )
+
+    assert not _stage_candidate(1, (1 << 30) - 1)
+    assert _stage_candidate(1, 1 << 30)
+    assert not _stage_candidate(2, (1 << 34) - 1)
+    assert _stage_candidate(2, 1 << 34)
+    assert not _stage_candidate(4, 1 << 40)
+
+
+@pytest.mark.parametrize("ms,peer", [(0.6, True), (0.6, False), (2.0, True)])
+def test_staged_link_requires_unanimous_fast_ranks(
+    monkeypatch: pytest.MonkeyPatch, ms: float, peer: bool
+) -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import staged_replay as sr
+
+    event = Mock()
+    event.elapsed_time.return_value = ms
+    monkeypatch.setattr(sr, "cuda_current_stream", Mock())
+    monkeypatch.setattr(sr, "cuda_timing_event", Mock(return_value=event))
+    monkeypatch.setattr(sr, "record_cuda_event", Mock())
+    pg = object()
+    sizes = []
+
+    def reduce(x: torch.Tensor, *, group: object, op: object = None) -> None:
+        assert group is pg
+        sizes.append(x.nbytes)
+        if op is not None:
+            assert op == sr.dist.ReduceOp.MIN
+            assert bool(x) == (ms <= 1.0)
+            if not peer:
+                x.zero_()
+
+    monkeypatch.setattr(sr.dist, "all_reduce", reduce)
+    assert sr._fast_stage_link(torch.device("cpu"), pg) == (ms <= 1.0 and peer)
+    assert sizes == [8 << 20, 8 << 20, 8]

@@ -50,7 +50,7 @@ from .distributed_optimizer import (
 from .distributed_sliced_reverse import _execute_validated_sliced_reverse
 from .grid_replay import _GridReplay
 from .sliced_tasks import plan_distributed_tn_slice_tasks
-from .staged_replay import prepare_staged_grid
+from .staged_replay import _stage_candidate, prepare_staged_grid
 from .state import _claim_evidence_type, _communication_tiers
 from .training_cone import training_cone
 from .training_cuts import (
@@ -556,12 +556,11 @@ def train_distributed_tensor_network(
     if (
         factor
         and world_size in (4, 8)
-        and node_count == 1
         and step_count >= 4
         and slice_batch_size == 1
         and parameters[0].is_cuda
         and _collective_backend(process_group) == "nccl"
-        and slicing.per_slice_cost >= 1 << 30
+        and _stage_candidate(node_count, slicing.per_slice_cost)
     ):
         replay = prepare_staged_grid(
             expectation,
@@ -571,6 +570,7 @@ def train_distributed_tensor_network(
             rank,
             world_size,
             process_group,
+            node_count=node_count,
         )
     # Repeated calls can already have a validated slice schedule. Rebuild
     # packing for this rank and these angles, never reuse prior gate values.
