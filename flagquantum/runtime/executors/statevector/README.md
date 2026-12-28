@@ -793,19 +793,38 @@ torchrun --standalone --nproc-per-node=2 benchmarks/statevector_strong_scaling.p
 ### Direct initialization after a layout change
 
 On two hosts with four GPUs each, the default complex64 forward path
-can avoid a simultaneous exchange of all three rank qubits. This applies
-when an initial sequence of up to 256 literal RX, RY, RZ and CX gates
-acts on only the first 3 to 12 qubits from the zero state. The sole
-planned layout change must exchange the first three local qubits with
-the three rank qubits, in any order. The rest of the circuit runs with
-the planned mapping.
+can skip the state transfer at the first layout change. The change
+may exchange one, two or three rank qubits with distinct local qubits.
+Up to 256 gates may precede it. They must act entirely on local qubits
+starting from zero, using CX, CZ or literal RX, RY, RZ, CRX, CRY or CRZ
+rotations with absolute angles at most eight radians.
 
-Each process evolves the small prefix using its prepared gate matrices.
-It writes only its own sector into the zeroed shard. The remaining
-local qubits stay at zero until the suffix acts on them. Replay retains
-at most 4096 complex amplitudes for this initialization. Unsupported
-prefixes and requests for all intermediate checkpoints retain the normal
-exchange path. No extra option or artifact is needed.
+Each process evolves the same prefix in its own shard. At the first
+layout change, rank qubits that stay in place still have value zero.
+A rank requiring one on any such qubit clears its shard. Other ranks
+select the slices matching their exchanged bits, move them to the zero
+positions of the incoming local axes and clear the remaining entries.
+The operation uses disjoint slices of the existing shard. Swapping all
+three leading axes uses a single contiguous sector.
+
+When the only change exchanges all three leading local qubits, a prefix
+covering just the first 3 to 12 qubits with RX, RY, RZ and CX can use a
+smaller initialization. Each process retains at most 4096 complex
+amplitudes and writes only its own sector into the zeroed shard.
+
+Subsequent layout changes use the ordinary exchange path with its
+transport buffers and graph checks. When the first change is also the
+last, no exchange buffers are needed. Unsupported prefixes and requests
+for all intermediate checkpoints retain the ordinary path throughout.
+No extra option or artifact is needed.
+
+The default topology planner scores a layout with one eligible change
+using local copy and clear costs. It can prefer that layout over a route
+that exchanges fewer qubit pairs but transfers data between hosts.
+Multi-boundary plans retain the ordinary placement estimate. Explicit
+`FQ_STATEVECTOR_RANK_COSTS` and full checkpoint requests disable this
+scoring adjustment. The placement cache distinguishes prefix eligibility
+without storing rotation angles.
 
 Zero state exchange bytes in the result describe avoided communication.
 The strong-scaling benchmark still reports missing inter-node communication

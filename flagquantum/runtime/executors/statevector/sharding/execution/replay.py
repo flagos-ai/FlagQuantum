@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from ..communication.hierarchical import HierarchicalExchange
     from ..communication.joint import JointExchange
     from .graph import ShardGraph
-    from .prefix import InitialSectors
+    from .prefix import InitialSectors, LocalProjection
     from .regions import Regions
 
 
@@ -122,9 +122,9 @@ class Step:
 class Replay:
     key: tuple[object, ...]
     steps: dict[int, Step] = field(default_factory=dict)
-    exchanges: dict[int, Exchange | HierarchicalExchange | JointExchange] = field(
-        default_factory=dict
-    )
+    exchanges: dict[
+        int, Exchange | HierarchicalExchange | JointExchange | LocalProjection
+    ] = field(default_factory=dict)
     tails: dict[int, Step] = field(default_factory=dict)
     graph: ShardGraph | None = None
     rank: int = 0
@@ -150,6 +150,16 @@ def reuse_segment(sweep: _ShardedForwardSweep, length: int) -> bool:
         )
         is not None
     )
+
+
+def _initialize_prefix(
+    sweep: _ShardedForwardSweep, sectors: InitialSectors | None
+) -> None:
+    if sectors is not None:
+        sectors.write(sweep)
+    elif getattr(sweep, "local_projection", None) is not None:
+        # All ranks start the local computation at the same basis vector.
+        sweep.shard_state.amplitudes[:, 0].fill_(1)
 
 
 def run_steps(sweep: _ShardedForwardSweep) -> None:
@@ -219,8 +229,7 @@ def run_steps(sweep: _ShardedForwardSweep) -> None:
                 with aot.active_context(device, initialize=False):
                     _execute(sweep, plan, cuda_current_stream(device).cuda_stream)
             return
-        if sectors is not None:
-            sectors.write(sweep)
+        _initialize_prefix(sweep, sectors)
     while sweep.index < len(sweep.ir.instructions):
         sweep.index = sweep.step(sweep.index)
 
@@ -335,8 +344,7 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
     )
 
     plan.complete = True
-    if plan.initial_sectors is not None:
-        plan.initial_sectors.write(sweep)
+    _initialize_prefix(sweep, plan.initial_sectors)
     evidence = sweep.kernel_dispatch_evidence.decisions
     while sweep.index < len(sweep.ir.instructions):
         start = sweep.index
@@ -432,8 +440,7 @@ def _execute(
     from ..communication.hierarchical import HierarchicalExchange
     from ..communication.joint import JointExchange
 
-    if plan.initial_sectors is not None:
-        plan.initial_sectors.write(sweep)
+    _initialize_prefix(sweep, plan.initial_sectors)
     while sweep.index < len(sweep.ir.instructions):
         if (
             regions is not None

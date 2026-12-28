@@ -110,6 +110,12 @@ def distributed_graph_replay(*, reuse_output: bool = False) -> Iterator[None]:
         scope.release()
 
 
+def _projection_only(sweep: _ShardedForwardSweep) -> bool:
+    """Later swaps still require transport buffers and graph eligibility checks."""
+    projection = getattr(sweep, "local_projection", None)
+    return projection is not None and projection.only_boundary
+
+
 def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None:
     """Borrow only private graph buffers. Rebuild caller-visible indices."""
     from ...local_execution import (
@@ -178,7 +184,11 @@ def prepare_storage(sweep: _ShardedForwardSweep, *, fresh: bool = False) -> None
                 configured_dynamic_int8_block_size(),
                 full=get_bool("FQ_STATEVECTOR_DIRECT_4BIT_EXCHANGE", False),
             )
-    elif sweep.persistent_plan is not None and sweep.persistent_plan.swaps:
+    elif (
+        sweep.persistent_plan is not None
+        and sweep.persistent_plan.swaps
+        and not _projection_only(sweep)
+    ):
         sweep.layout_send_buffer, sweep.layout_receive_buffer, sweep.layout_slots = (
             exchange_buffers(sweep, graph.slots if graph else None)
         )
@@ -276,6 +286,7 @@ def try_graph(sweep: _ShardedForwardSweep, plan: Replay | None) -> bool:
         and bool(plan.steps)
         and (
             not sweep.swaps_before
+            or _projection_only(sweep)
             or sweep.layout_slots is not None
             or (
                 sweep.world_size in (4, 8, 16)
@@ -382,7 +393,7 @@ def _capture(
     # every replay. Keep both half-shard buffers and all matrix operands
     # alive until graph reset, including across a preparation-cache miss.
     transport = None
-    if sweep.world_size > 2 and sweep.swaps_before:
+    if sweep.world_size > 2 and sweep.swaps_before and not _projection_only(sweep):
         assert (
             sweep.layout_send_buffer is not None
             and sweep.layout_receive_buffer is not None

@@ -948,25 +948,27 @@ def _cx_sequence_permutation_index(
     if cached is not None:
         return cached
 
-    images = torch.tensor(
-        [1 << (n_wires - 1 - wire) for wire in range(n_wires)],
-        dtype=torch.int64,
-        device=device,
-    )
-    for control, target in zip(
-        reversed(canonical_controls), reversed(canonical_targets), strict=True
-    ):
-        control_mask = 1 << (n_wires - 1 - control)
-        target_mask = 1 << (n_wires - 1 - target)
-        hit = (images & control_mask) != 0
-        images = torch.where(hit, images ^ target_mask, images)
-    # Doubling appends the new bit at the high end of the offset, so the first
-    # step fixes the state index's least significant bit, which belongs to the
-    # last qubit. Consuming the qubits in reverse is what keeps the bit order.
-    table = torch.zeros(1, dtype=torch.int64, device=device)
-    for wire in reversed(range(n_wires)):
-        table = torch.cat((table, table ^ images[wire]))
-    return _store_cx_sequence_index(key, table.to(table_dtype))
+    # A later training call may need to save this cached index for backward.
+    with torch.inference_mode(False):
+        images = torch.tensor(
+            [1 << (n_wires - 1 - wire) for wire in range(n_wires)],
+            dtype=torch.int64,
+            device=device,
+        )
+        for control, target in zip(
+            reversed(canonical_controls), reversed(canonical_targets), strict=True
+        ):
+            control_mask = 1 << (n_wires - 1 - control)
+            target_mask = 1 << (n_wires - 1 - target)
+            hit = (images & control_mask) != 0
+            images = torch.where(hit, images ^ target_mask, images)
+        # Doubling appends the new bit at the high end of the offset, so the first
+        # step fixes the state index's least significant bit, which belongs to the
+        # last qubit. Consuming the qubits in reverse is what keeps the bit order.
+        table = torch.zeros(1, dtype=torch.int64, device=device)
+        for wire in reversed(range(n_wires)):
+            table = torch.cat((table, table ^ images[wire]))
+        return _store_cx_sequence_index(key, table.to(table_dtype))
 
 
 def _apply_cx_sequence_gather(
