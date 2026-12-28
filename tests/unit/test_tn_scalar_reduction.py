@@ -1,5 +1,6 @@
 """Verify scalar packing, empty owners and real-valued sliced contractions."""
 
+from dataclasses import replace
 from unittest.mock import Mock
 
 import pytest
@@ -263,6 +264,10 @@ def test_trainer_skips_only_redundant_scalar_views(
     plan = build_tensor_network_expectation(circuit, z=[1])
     slicing = plan.slicing_plan(sliced_labels=())
     tasks = plan_distributed_tn_slice_tasks(slicing, world_size=1, local_world_size=1)
+    with pytest.raises(ValueError, match="identity does not match"):
+        ds.execute_distributed_sliced_tn_explicit_reverse(
+            plan, slicing, replace(tasks, identity="invalid"), (theta,)
+        )
     args = (plan, slicing, tasks, (theta,))
     public = ds.execute_distributed_sliced_tn_explicit_reverse(
         *args, gradient_reduction=reduction

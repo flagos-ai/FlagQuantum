@@ -226,6 +226,44 @@ def execute_distributed_sliced_tn_explicit_reverse(
         )
     process_group = _resolve_process_group(process_group)
     tasks.validate()
+    return _execute_validated_sliced_reverse(
+        plan,
+        slicing,
+        tasks,
+        parameters,
+        process_group=process_group,
+        output_cotangent=output_cotangent,
+        checkpoint_budget_bytes=checkpoint_budget_bytes,
+        compiled_reverse=compiled_reverse,
+        deferred_parameter_pullback=deferred_parameter_pullback,
+        slice_batch_size=slice_batch_size,
+        gradient_reduction=gradient_reduction,
+        _ket_count=_ket_count,
+        _packed_gradients_only=_packed_gradients_only,
+        _angle_batch=_angle_batch,
+        _grid_replay=_grid_replay,
+    )
+
+
+def _execute_validated_sliced_reverse(
+    plan: TensorNetworkContractionPlan | TensorNetworkExpectationPlan,
+    slicing: TensorNetworkSlicingPlan,
+    tasks: DistributedTNSliceTaskPlan,
+    parameters: Sequence[torch.Tensor],
+    *,
+    process_group: Any | None,
+    output_cotangent: torch.Tensor | None = None,
+    checkpoint_budget_bytes: int | None = None,
+    compiled_reverse: bool = False,
+    deferred_parameter_pullback: bool = False,
+    slice_batch_size: int = 1,
+    gradient_reduction: str = "all_reduce",
+    _ket_count: int = 0,
+    _packed_gradients_only: bool = False,
+    _angle_batch: tuple[torch.Tensor, torch.Tensor] | None = None,
+    _grid_replay: _GridReplay | None = None,
+) -> DistributedSlicedTNReverseResult:
+    """Reuse a validated task plan while checking live placement on each step."""
     world_size = int(dist.get_world_size(group=process_group))
     rank = int(dist.get_rank(group=process_group))
     if gradient_reduction not in GRADIENT_REDUCTION_MODES:

@@ -659,6 +659,35 @@ def test_training_does_not_expand_explicit_labels(
         )
 
 
+def test_training_validates_frozen_tasks_once_per_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.sliced_tasks import (
+        DistributedTNSliceTaskPlan,
+    )
+    from flagquantum.runtime.executors.tensor_network.training import (
+        train_distributed_tensor_network,
+    )
+
+    _install_single_rank_group(monkeypatch)
+    validate = DistributedTNSliceTaskPlan.validate
+    checked: list[DistributedTNSliceTaskPlan] = []
+
+    def record(plan: DistributedTNSliceTaskPlan) -> None:
+        validate(plan)
+        checked.append(plan)
+
+    monkeypatch.setattr(DistributedTNSliceTaskPlan, "validate", record)
+    for i in range(2):
+        circuit, parameters = _training_circuit()
+        result = train_distributed_tensor_network(
+            circuit, parameters, steps=3, observable={0: "z"}
+        )
+        assert len(checked) == i + 1
+        assert checked[-1].identity == result.task_plan_identity
+    assert checked[0] is not checked[1]
+
+
 def test_training_materializes_once_per_step_and_refreshes_after_restore(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

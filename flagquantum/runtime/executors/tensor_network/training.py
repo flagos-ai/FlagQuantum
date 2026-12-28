@@ -47,7 +47,7 @@ from .distributed_optimizer import (
     plan_tn_parameter_owners,
     plan_tn_parameter_ownership,
 )
-from .distributed_sliced_reverse import execute_distributed_sliced_tn_explicit_reverse
+from .distributed_sliced_reverse import _execute_validated_sliced_reverse
 from .grid_replay import _GridReplay
 from .sliced_tasks import plan_distributed_tn_slice_tasks
 from .staged_replay import prepare_staged_grid
@@ -483,6 +483,8 @@ def train_distributed_tensor_network(
         )
     else:
         slicing = expectation.slicing_plan(sliced_labels=labels)
+    # The planner validates the frozen tasks and their identity once. Keep
+    # them local to this call so each step can reuse that validation.
     tasks = plan_distributed_tn_slice_tasks(
         slicing,
         world_size=world_size,
@@ -611,7 +613,7 @@ def train_distributed_tensor_network(
                         updates.publish(parameters)
                         updates = None
                     expectation, ket_count = bind_training()
-            reverse = execute_distributed_sliced_tn_explicit_reverse(
+            reverse = _execute_validated_sliced_reverse(
                 expectation,
                 slicing,
                 tasks,
