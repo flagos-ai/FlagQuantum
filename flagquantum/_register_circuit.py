@@ -10,6 +10,7 @@ import torch
 
 from ._register import Register, RegisterIndex, register_layout
 from .compiler.construction.circuit import gate_instruction
+from .core.ir.mixed import MixedCircuitIR, RegisterSpec, check_layout
 from .core.ir.state_space import ProductStateSpace
 from .core.operators.schema import OPERATOR_ALIASES, OPERATOR_SCHEMAS
 from .core.runtime_config import RuntimeConfig
@@ -175,6 +176,35 @@ class _RegisterCircuit(_BuiltinGateMethods):
         if index >= self.n_subsystems:
             raise ValidationError("Subsystem index outside circuit")
         return index
+
+    def _layout_specs(self) -> tuple[RegisterSpec, ...]:
+        return tuple(RegisterSpec(r.size, r.dim, r.name) for r in self._registers)
+
+    def _register_metadata(self) -> dict[str, Any]:
+        if not self._registers:
+            return {}
+        return {"registers": [r.as_dict() for r in self._layout_specs()]}
+
+    def _restore_layout(self, specs: tuple[RegisterSpec, ...]) -> None:
+        if specs:
+            check_layout(specs, self.dimensions)
+            self._registers = tuple(
+                Register(r.size, dim=r.dim, name=r.name) for r in specs
+            )
+            _, self._offsets = register_layout(self._registers)
+
+    @classmethod
+    def _from_mixed(
+        cls: type[_Builder], ir: MixedCircuitIR, kwargs: dict[str, Any]
+    ) -> _Builder:
+        from .simulation.qudit import QuditCircuit
+
+        if kwargs:
+            raise CapabilityError("Mixed IR fixes its layout, dtype and device")
+        circuit = cls(dimensions=ir.dimensions, dtype=getattr(torch, ir.dtype))
+        circuit._qudit = QuditCircuit.from_ir(ir)
+        circuit._restore_layout(ir.registers)
+        return circuit
 
     def gate(
         self: _Builder,

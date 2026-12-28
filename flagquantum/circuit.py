@@ -43,6 +43,7 @@ from flagquantum.core.operators.schema import (
 from ._register import Register as Register
 from ._register import RegisterIndex
 from ._register_circuit import _count_argument, _RegisterCircuit
+from .core.ir.mixed import MixedCircuitIR, RegisterSpec
 from .core.qubit_mapping import normalize_qubits, qubit_map_from, remap_qubits
 from .core.runtime_config import RuntimeConfig, get_runtime_config
 from .errors import CapabilityError, ValidationError
@@ -779,9 +780,7 @@ class Circuit(_RegisterCircuit):
 
     def to_ir(self) -> CircuitIR:
         if self._qudit is not None:
-            raise CapabilityError(
-                "CircuitIR v1 supports only qubits. Use fq.run for mixed dimensions"
-            )
+            return self._qudit.to_ir(self._layout_specs())
         if self._ir_cache is None:
             # Symbolic large shapes avoid Python's integer-string guard for MPS/TN.
             dense_shape_available = self.n_qubits <= 4096
@@ -795,6 +794,7 @@ class Circuit(_RegisterCircuit):
                     else (self.bsz,)
                 ),
                 metadata={
+                    **self._register_metadata(),
                     "batch_size": self.bsz,
                     "logical_state_shape": (
                         None
@@ -834,12 +834,17 @@ class Circuit(_RegisterCircuit):
 
     @classmethod
     def from_ir(cls, ir: CircuitIR, **kwargs: Any) -> "Circuit":
+        if isinstance(ir, MixedCircuitIR):
+            return cls._from_mixed(ir, kwargs)
         kwargs.pop("n_qubits", None)
         kwargs.pop("n_wires", None)
         kwargs.pop("nqubits", None)
         if "dtype" not in kwargs and "config" not in kwargs:
             kwargs["dtype"] = getattr(torch, ir.dtype)
         circuit = cls(ir.n_wires, **kwargs)
+        circuit._restore_layout(
+            tuple(RegisterSpec(**r) for r in ir.metadata.get("registers", ()))
+        )
         circuit._instructions.extend(ir.instructions)
         return circuit
 

@@ -1119,7 +1119,8 @@ measurements and `python -m examples.simulation.qudit_training` for SGD.
 References resolve by register identity, with zero-based indices. A register
 can have different offsets in different circuits. Names must be unique when
 specified. Use `circuit.index(atom[0])` for outputs taking global indices.
-Group names describe the builder and are not serialized into CircuitIR v1.
+Register names, sizes and order survive circuit serialization. The restored
+builder owns fresh register objects. Use its `registers` property to address them.
 
 `dimensions`, `n_subsystems`, `dimension` and `is_qubit` describe the layout.
 The first subsystem is most significant. A (2, 3, 4) basis tuple (a, b, c)
@@ -1137,5 +1138,41 @@ unitary in that operand order. Mixed circuits check unitarity on each run.
 Rebuild computed non-leaf gate tensors each training step for a fresh graph.
 
 Exact outputs retain gradients. Samples contain integer levels in a
-(batch, shots, subsystems) tensor. No mixed CircuitIR v1 export, sealed plans,
-dynamic control, noise, external initial states or distributed execution.
+(batch, shots, subsystems) tensor. Dynamic control, noise, external initial
+states and distributed execution are unavailable for mixed circuits.
+
+### Save, inspect and replay a mixed circuit
+
+Run `python -m examples.simulation.mixed_plan` for a file round trip.
+Ordinary qubit circuits retain CircuitIR 1.0. Qubit registers add optional
+layout metadata. Higher levels select CircuitIR 2.0, with explicit ordered
+dimensions, register partitions, operand indices and numerical bindings.
+
+```python
+import flagquantum as fq
+
+circuit = fq.Circuit(dimensions=(2, 3, 3)).h(0).fourier(1).sum_gate(1, 2)
+ir = fq.CircuitIR.from_json(circuit.to_ir().to_json())
+assert ir.state_bytes == 288
+plan = fq.plan(ir, outputs=fq.probabilities(1),
+               options=fq.ExecutionOptions(memory_limit_bytes=1 << 20))
+print(plan.summary()["estimated_bytes"])
+saved = plan.to_json()
+result = fq.run(fq.ExecutionPlan.from_json(saved))
+print(result.probabilities)
+```
+
+Use `fq.Circuit.from_ir(ir)` for further edits. Use `fq.run(circuit)` with
+live tensors for training. JSON and mixed execution plans capture numeric
+values, so replay does not follow optimizer updates or restore a gradient
+graph. Set both shots and seed for a sampled plan. Output selections and
+options are fixed at planning time.
+
+The exact size of one state is `product(dimensions) * element_size`, with
+8 bytes for complex64 and 16 for complex128. Read `ir.state_bytes` without
+allocating the state, including for layouts too large to run.
+Both planning and direct execution compare `memory_limit_bytes` against
+`estimated_bytes`, including working tensors, gate scratch and requested
+outputs. This estimate excludes Python and JSON objects, allocator overhead,
+library workspaces and saved autograd history. Leave headroom for those
+costs. No explicit budget means only addressability is checked.

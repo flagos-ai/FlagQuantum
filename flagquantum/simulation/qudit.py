@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import torch
 
 from flagquantum.core.ir.circuit import Instruction
+from flagquantum.core.ir.mixed import MixedCircuitIR, MixedGate, RegisterSpec
 from flagquantum.core.ir.state_space import ProductStateSpace
-from flagquantum.errors import CapabilityError, ValidationError
+from flagquantum.errors import CapabilityError
 
 
 def _indices(values: Sequence[int], size: int) -> tuple[int, ...]:
@@ -99,113 +100,11 @@ class QuditCircuit:
         if dtype not in (torch.complex64, torch.complex128):
             raise ValueError("Expected complex64 or complex128")
         self._dtype = dtype
-        self._steps: list[
-            tuple[tuple[int, ...], Callable[[torch.Tensor], torch.Tensor]]
-        ] = []
+        self._steps: list[MixedGate] = []
 
     @property
     def dimensions(self) -> tuple[int, ...]:
-        """Local dimensions in decreasing order of basis significance."""
         return self._space.dimensions
-
-    def _dim(self, qudit: int) -> int:
-        _indices((qudit,), len(self.dimensions))
-        return self.dimensions[qudit]
-
-    def shift(self, qudit: int) -> None:
-        """Increment the level modulo the local dimension."""
-        self._dim(qudit)
-        self._steps.append(((qudit,), lambda rows: rows.roll(1, 0)))
-
-    def clock(self, qudit: int) -> None:
-        """Multiply level j by exp(2 pi i j / d)."""
-        dim = self._dim(qudit)
-        levels = torch.arange(dim, dtype=torch.float64, device="cpu")
-        phase = torch.exp((2j * math.pi / dim) * levels).to(self._dtype)
-        self._steps.append(((qudit,), lambda rows: phase[:, None] * rows))
-
-    def fourier(self, qudit: int) -> None:
-        """Apply the normalized positive-sign discrete Fourier transform."""
-        self._dim(qudit)
-        self._steps.append(
-            ((qudit,), lambda rows: torch.fft.ifft(rows, dim=0, norm="ortho"))
-        )
-
-    def sum_gate(self, control: int, target: int) -> None:
-        """Add the control level to an equally sized target modulo d."""
-        dim = self._dim(control)
-        if control == target or dim != self._dim(target):
-            raise ValueError("SUM requires distinct qudits of equal dimension")
-        # Gather from the inverse permutation, avoiding a d^2 by d^2 matrix.
-        index = torch.arange(dim * dim, device="cpu")
-        source = index // dim * dim + (index % dim - index // dim) % dim
-        self._steps.append(
-            ((control, target), lambda rows: rows.index_select(0, source))
-        )
-
-    def rxy(
-        self,
-        qudit: int,
-        *,
-        levels: tuple[int, int],
-        theta: float | torch.Tensor,
-        phi: float | torch.Tensor = 0.0,
-    ) -> None:
-        """Rotate an ordered pair about cos(phi) X + sin(phi) Y by theta radians."""
-        dim = self._dim(qudit)
-        a, b = _indices(levels, dim)
-        real = torch.float64 if self._dtype == torch.complex128 else torch.float32
-
-        def scalar(value: float | torch.Tensor) -> torch.Tensor:
-            if isinstance(value, torch.Tensor):
-                if (
-                    value.device.type != "cpu"
-                    or value.ndim
-                    or not value.is_floating_point()
-                ):
-                    raise ValueError("Expected a real floating-point CPU scalar")
-            elif type(value) not in (int, float):
-                raise TypeError("Expected a real angle")
-            angle = torch.as_tensor(value, dtype=real, device="cpu")
-            if not torch.isfinite(angle):
-                raise ValueError("Angles must be finite")
-            return angle
-
-        scalar(theta)
-        scalar(phi)
-
-        def rotate(rows: torch.Tensor) -> torch.Tensor:
-            half = scalar(theta) / 2
-            phase = torch.exp(1j * scalar(phi))
-            c, s = half.cos(), -1j * half.sin()
-            pair = torch.stack(
-                (
-                    c * rows[a] + s * phase.conj() * rows[b],
-                    s * phase * rows[a] + c * rows[b],
-                )
-            )
-            return rows.index_copy(0, torch.tensor([a, b], device="cpu"), pair)
-
-        self._steps.append(((qudit,), rotate))
-
-    def unitary(self, matrix: torch.Tensor, qudits: Sequence[int]) -> None:
-        """Apply a dense CPU unitary with its first operand most significant."""
-        axes = _indices(qudits, len(self.dimensions))
-        size = math.prod(self.dimensions[i] for i in axes)
-
-        def checked() -> torch.Tensor:
-            if matrix.device.type != "cpu" or matrix.shape != (size, size):
-                raise ValueError(f"Expected a {size} by {size} CPU matrix")
-            gate = matrix.to(self._dtype)
-            with torch.no_grad():
-                tol = 1e-5 if self._dtype == torch.complex64 else 1e-10
-                identity = torch.eye(size, dtype=self._dtype, device="cpu")
-                if not torch.allclose(gate.mH @ gate, identity, atol=tol, rtol=0):
-                    raise ValueError("Matrix must be finite and unitary")
-            return gate
-
-        checked()
-        self._steps.append((axes, lambda rows: checked() @ rows))
 
     @property
     def dtype(self) -> torch.dtype:
@@ -215,41 +114,136 @@ class QuditCircuit:
         return len(self._steps)
 
     def copy(self) -> QuditCircuit:
-        """Copy the operation sequence, retaining live tensor bindings."""
-        other = QuditCircuit(self.dimensions, dtype=self._dtype)
+        other = QuditCircuit(self.dimensions, dtype=self.dtype)
         other._steps = self._steps.copy()
         return other
 
+    def to_ir(self, registers: tuple[RegisterSpec, ...] = ()) -> MixedCircuitIR:
+        """Snapshot operation order while retaining tensor bindings."""
+        return MixedCircuitIR(
+            n_wires=len(self.dimensions),
+            dimensions=self.dimensions,
+            registers=registers,
+            dtype=str(self.dtype).removeprefix("torch."),
+            instructions=tuple(self._steps),
+        )
+
+    @classmethod
+    def from_ir(cls, ir: MixedCircuitIR) -> QuditCircuit:
+        ir.validate()
+        circuit = cls(ir.dimensions, dtype=getattr(torch, ir.dtype))
+        for gate in ir.instructions:
+            circuit._append(gate)
+        return circuit
+
+    def _append(self, gate: MixedGate) -> None:
+        gate.validate(self.dimensions)
+        if gate.name == "unitary":
+            self._checked_matrix(gate)
+        self._steps.append(gate)
+
+    def shift(self, qudit: int) -> None:
+        """Increment the level modulo the local dimension."""
+        self._append(MixedGate("shift", (qudit,), {}))
+
+    def clock(self, qudit: int) -> None:
+        """Multiply level j by exp(2 pi i j / d)."""
+        self._append(MixedGate("clock", (qudit,), {}))
+
+    def fourier(self, qudit: int) -> None:
+        """Apply the normalized positive-sign discrete Fourier transform."""
+        self._append(MixedGate("fourier", (qudit,), {}))
+
+    def sum_gate(self, control: int, target: int) -> None:
+        """Add the control level to an equally sized target modulo d."""
+        self._append(MixedGate("sum", (control, target), {}))
+
+    def rxy(
+        self,
+        qudit: int,
+        *,
+        levels: tuple[int, int],
+        theta: float | torch.Tensor,
+        phi: float | torch.Tensor = 0.0,
+    ) -> None:
+        """Rotate two levels around an equatorial axis."""
+        self._append(
+            MixedGate(
+                "rxy", (qudit,), {"levels": tuple(levels), "theta": theta, "phi": phi}
+            )
+        )
+
+    def unitary(self, matrix: torch.Tensor, qudits: Sequence[int]) -> None:
+        """Apply a dense CPU unitary with its first operand most significant."""
+        self._append(MixedGate("unitary", tuple(qudits), {}, matrix))
+
     def append_qubit_gate(self, instruction: Instruction) -> None:
-        """Use the existing gate matrix rules on two-level operands only."""
+        """Restrict built-in qubit operations to two-level operands."""
+        self._append(
+            MixedGate(instruction.name, instruction.wires, dict(instruction.params))
+        )
+
+    def _checked_matrix(self, gate: MixedGate) -> torch.Tensor:
+        matrix = gate.matrix.to(self.dtype)
+        with torch.no_grad():
+            tol = 1e-5 if self.dtype == torch.complex64 else 1e-10
+            eye = torch.eye(matrix.shape[0], dtype=self.dtype, device="cpu")
+            if not torch.allclose(matrix.mH @ matrix, eye, atol=tol, rtol=0):
+                raise ValueError("Matrix must be finite and unitary")
+        return matrix
+
+    def _apply(self, gate: MixedGate, rows: torch.Tensor) -> torch.Tensor:
+        dim = self.dimensions[gate.targets[0]]
+        if gate.name == "shift":
+            return rows.roll(1, 0)
+        if gate.name == "clock":
+            levels = torch.arange(dim, dtype=torch.float64, device="cpu")
+            phase = torch.exp((2j * math.pi / dim) * levels).to(self.dtype)
+            return phase[:, None] * rows
+        if gate.name == "fourier":
+            return torch.fft.ifft(rows, dim=0, norm="ortho")
+        if gate.name == "sum":
+            index = torch.arange(dim * dim, device="cpu")
+            source = index // dim * dim + (index % dim - index // dim) % dim
+            return rows.index_select(0, source)
+        if gate.name == "rxy":
+            a, b = gate.params["levels"]
+            real = torch.float64 if self.dtype == torch.complex128 else torch.float32
+            half = torch.as_tensor(gate.params["theta"], dtype=real, device="cpu") / 2
+            phase = torch.exp(
+                1j * torch.as_tensor(gate.params["phi"], dtype=real, device="cpu")
+            )
+            c, s = half.cos(), -1j * half.sin()
+            pair = torch.stack(
+                (
+                    c * rows[a] + s * phase.conj() * rows[b],
+                    s * phase * rows[a] + c * rows[b],
+                )
+            )
+            return rows.index_copy(0, torch.tensor([a, b], device="cpu"), pair)
+        if gate.name == "unitary":
+            return self._checked_matrix(gate) @ rows
         from flagquantum.simulation.gate_matrix import gate_matrix
 
-        axes = _indices(instruction.wires, len(self.dimensions))
-        if any(self.dimensions[i] != 2 for i in axes):
-            raise ValidationError(f"{instruction.name} requires two-level operands")
-        width = 2 ** len(axes)
-
-        def matrix() -> torch.Tensor:
-            value = gate_matrix(instruction, bsz=1, device="cpu", dtype=self._dtype)
-            if value.shape not in ((width, width), (1, width, width)):
-                raise ValidationError(
-                    "Batched qubit gates are unavailable on mixed circuits"
-                )
-            return value.reshape(width, width)
-
-        matrix()
-        self._steps.append((axes, lambda rows: matrix() @ rows))
+        value = gate_matrix(gate.as_qubit(), bsz=1, device="cpu", dtype=self.dtype)
+        return value.reshape(rows.size(0), rows.size(0)) @ rows
 
     def run(self) -> QuditResult:
         """Evaluate the current parameters from the all-zero product state."""
-        if self._space.dimension * self._dtype.itemsize >= 2**63:
+        if self._space.dimension * self.dtype.itemsize >= 2**63:
             raise CapabilityError(
                 "Qudit state exceeds the addressable tensor storage size"
             )
-        state = torch.zeros(self.dimensions, dtype=self._dtype, device="cpu")
+        state = torch.zeros(self.dimensions, dtype=self.dtype, device="cpu")
         state.flatten()[0] = 1
-        for qudits, apply in self._steps:
-            front = tuple(range(len(qudits)))
-            shape = state.movedim(qudits, front).shape
-            state = apply(_rows(state, qudits)).reshape(shape).movedim(front, qudits)
+        for gate in self._steps:
+            gate.validate(self.dimensions)
+            axes = gate.targets
+            front = tuple(range(len(axes)))
+            shape = state.movedim(axes, front).shape
+            state = (
+                self._apply(gate, _rows(state, axes))
+                .reshape(shape)
+                .movedim(front, axes)
+            )
         return QuditResult(state)

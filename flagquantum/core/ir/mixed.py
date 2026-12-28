@@ -1,0 +1,262 @@
+"""CircuitIR 2.0 for ordered finite products containing higher local levels."""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
+
+from .circuit import (
+    CircuitIR,
+    Instruction,
+    IRSerializationError,
+    IRValidationError,
+    _decode_value,
+    _encode_value,
+)
+from .state_space import ProductStateSpace
+
+
+@dataclass(frozen=True)
+class RegisterSpec:
+    """An ordered partition entry, separate from builder object identity."""
+
+    size: int
+    dim: int
+    name: str | None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"size": self.size, "dim": self.dim, "name": self.name}
+
+
+def check_layout(layout: Sequence[RegisterSpec], dims: tuple[int, ...]) -> None:
+    names: set[str] = set()
+    offset = 0
+    for reg in layout:
+        if (
+            type(reg.size) is not int
+            or reg.size < 1
+            or type(reg.dim) is not int
+            or reg.dim < 2
+        ):
+            raise IRValidationError("Invalid register size or dimension")
+        if reg.name is not None:
+            if (
+                not isinstance(reg.name, str)
+                or not reg.name.strip()
+                or reg.name in names
+            ):
+                raise IRValidationError("Invalid or duplicate register name")
+            names.add(reg.name)
+        stop = offset + reg.size
+        if stop > len(dims) or any(d != reg.dim for d in dims[offset:stop]):
+            raise IRValidationError("Register layout disagrees with dimensions")
+        offset = stop
+    if layout and offset != len(dims):
+        raise IRValidationError("Incomplete register layout")
+
+
+def scalar(value: Any) -> None:
+    if type(value) in (int, float) and math.isfinite(value):
+        return
+    if (
+        hasattr(value, "is_floating_point")
+        and value.is_floating_point()
+        and value.device.type == "cpu"
+        and value.ndim == 0
+        and math.isfinite(value.detach().item())
+    ):
+        return
+    raise IRValidationError("Angles must be finite real CPU scalars")
+
+
+@dataclass(frozen=True)
+class MixedGate(Instruction):
+    """One operation in operand order, retaining live tensors until encoding."""
+
+    def __post_init__(self) -> None:
+        # The enclosing product space supplies the arity and dimension checks.
+        if self.metadata or type(self.name) is not str:
+            raise IRValidationError("Invalid mixed instruction fields")
+
+    @property
+    def targets(self) -> tuple[int, ...]:
+        return self.wires
+
+    def validate(self, dims: tuple[int, ...]) -> None:
+        axes = self.targets
+        if (
+            not axes
+            or any(type(i) is not int or not 0 <= i < len(dims) for i in axes)
+            or len(set(axes)) != len(axes)
+        ):
+            raise IRValidationError("Invalid or duplicate mixed gate targets")
+        sizes = tuple(dims[i] for i in axes)
+        if self.name == "unitary":
+            width = math.prod(sizes)
+            if (
+                self.params
+                or getattr(self.matrix, "shape", None) != (width, width)
+                or self.matrix.device.type != "cpu"
+            ):
+                raise IRValidationError("Invalid local unitary shape or device")
+            return
+        if self.matrix is not None:
+            raise IRValidationError("Only unitary carries a matrix")
+        if self.name == "rxy":
+            if len(axes) != 1 or set(self.params) != {"levels", "theta", "phi"}:
+                raise IRValidationError("Invalid RXY operands")
+            levels = self.params["levels"]
+            if (
+                not isinstance(levels, tuple)
+                or len(levels) != 2
+                or levels[0] == levels[1]
+                or any(type(i) is not int or not 0 <= i < sizes[0] for i in levels)
+            ):
+                raise IRValidationError("Invalid RXY levels")
+            scalar(self.params["theta"])
+            scalar(self.params["phi"])
+        elif self.name in ("shift", "clock", "fourier", "sum"):
+            count = 2 if self.name == "sum" else 1
+            if self.params or len(axes) != count or len(set(sizes)) != 1:
+                raise IRValidationError("Invalid generalized gate dimensions or arity")
+        else:
+            schema = OPERATOR_SCHEMAS.get(self.name)
+            if not schema or not schema.unitary or any(d != 2 for d in sizes):
+                raise IRValidationError(
+                    "Expected a built-in unitary on two-level operands"
+                )
+            for value in self.params.values():
+                scalar(value)
+            self.as_qubit()
+
+    def as_qubit(self) -> Instruction:
+        return Instruction(self.name, self.targets, dict(self.params))
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "targets": list(self.targets),
+            "params": _encode_value(self.params),
+            "matrix": _encode_value(self.matrix),
+        }
+
+
+@dataclass(frozen=True, kw_only=True)
+class MixedCircuitIR(CircuitIR):
+    """A versioned product-space circuit with an explicit subsystem layout."""
+
+    instructions: tuple[MixedGate, ...]
+    dimensions: tuple[int, ...]
+    registers: tuple[RegisterSpec, ...] = ()
+    version: str = "2.0"
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "dimensions", tuple(self.dimensions))
+        object.__setattr__(self, "instructions", tuple(self.instructions))
+        object.__setattr__(self, "registers", tuple(self.registers))
+        object.__setattr__(self, "shape", (1, math.prod(self.dimensions)))
+        self.validate()
+
+    @property
+    def dimension(self) -> int:
+        """Number of amplitudes, including layouts too large for execution."""
+        return self.shape[1]
+
+    @property
+    def state_bytes(self) -> int:
+        """Exact storage of a single dense statevector at the declared precision."""
+        return self.dimension * (8 if self.dtype == "complex64" else 16)
+
+    def validate(self) -> MixedCircuitIR:
+        space = ProductStateSpace(self.dimensions)
+        if (
+            space.is_qubit_space
+            or min(space.dimensions) < 2
+            or type(self.n_wires) is not int
+            or self.n_wires != len(self.dimensions)
+        ):
+            raise IRValidationError(
+                "CircuitIR 2.0 requires at least one higher-dimensional subsystem"
+            )
+        if (
+            self.version != "2.0"
+            or self.dtype not in ("complex64", "complex128")
+            or self.metadata
+            or self.observables
+            or self.measurements
+        ):
+            raise IRValidationError("Unsupported mixed circuit fields")
+        check_layout(self.registers, self.dimensions)
+        for gate in self.instructions:
+            if not isinstance(gate, MixedGate):
+                raise IRValidationError("Expected a mixed gate record")
+            gate.validate(self.dimensions)
+        return self
+
+    def to_dict(self) -> dict[str, Any]:
+        self.validate()
+        return {
+            "kind": "flagquantum.circuit_ir",
+            "version": "2.0",
+            "dimensions": list(self.dimensions),
+            "registers": [r.as_dict() for r in self.registers],
+            "dtype": self.dtype,
+            "instructions": [g.as_dict() for g in self.instructions],
+        }
+
+
+def read_mixed(payload: Mapping[str, Any]) -> MixedCircuitIR:
+    """Require the exact canonical data model, including nested tensor tags."""
+    try:
+        if (
+            not isinstance(payload["dimensions"], (list, tuple))
+            or not isinstance(payload["registers"], (list, tuple))
+            or not isinstance(payload["instructions"], (list, tuple))
+        ):
+            raise IRValidationError(
+                "Dimensions, registers and instructions must be arrays"
+            )
+        dims = tuple(payload["dimensions"])
+        registers = tuple(RegisterSpec(**r) for r in payload["registers"])
+        gates = []
+        for row in payload["instructions"]:
+            if set(row) != {"name", "targets", "params", "matrix"}:
+                raise IRValidationError("Unexpected mixed instruction fields")
+            if not isinstance(row["params"], Mapping) or not isinstance(
+                row["name"], str
+            ):
+                raise IRValidationError("Invalid mixed gate fields")
+            gates.append(
+                MixedGate(
+                    row["name"],
+                    tuple(row["targets"]),
+                    {key: _decode_value(value) for key, value in row["params"].items()},
+                    _decode_value(row["matrix"]),
+                )
+            )
+        ir = MixedCircuitIR(
+            n_wires=len(dims),
+            dimensions=dims,
+            registers=registers,
+            dtype=payload["dtype"],
+            instructions=tuple(gates),
+        )
+        if json.dumps(ir.to_dict(), sort_keys=True, allow_nan=False) != json.dumps(
+            dict(payload), sort_keys=True, allow_nan=False
+        ):
+            raise IRValidationError("Noncanonical mixed circuit fields")
+        return ir
+    except (
+        KeyError,
+        AttributeError,
+        TypeError,
+        ValueError,
+        RuntimeError,
+        OverflowError,
+    ) as exc:
+        raise IRSerializationError(f"Invalid mixed CircuitIR: {exc}") from exc

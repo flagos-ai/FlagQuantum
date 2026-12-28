@@ -1,0 +1,9 @@
+{
+  "status": "candidate",
+  "ir": {"kind":"flagquantum.circuit_ir", "version":"2.0", "fields":["kind","version","dimensions","registers","dtype","instructions"], "instruction_fields":["name","targets","params","matrix"]},
+  "ordering": "First subsystem and first target most significant. Registers partition dimensions in declaration order.",
+  "compatibility": "CircuitIR 1.0 remains the default for qubits. Named or grouped qubit layouts use optional register metadata.",
+  "plan": {"version":"2.0","method":"statevector","device":"cpu","batch_size":1,"backend":"pytorch"},
+  "binding": "Plans capture numerical values. Direct execution retains live tensor bindings. Sampling plans require an explicit seed.",
+  "memory": "state_bytes = product(dimensions) * complex element bytes. Admission also accounts for working buffers, gate scratch and requested outputs. Estimates exclude allocator and autograd overhead."
+}

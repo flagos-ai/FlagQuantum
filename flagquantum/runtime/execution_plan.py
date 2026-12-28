@@ -274,11 +274,16 @@ class ExecutionPlan:
 
         return calibrate_plan_cost(self, artifact)
 
+    def _native_depth(self) -> int:
+        if self.state_mode == "statevector":
+            return cast(int, self._contract_section("decision")["depth"])
+        from ._ising_plan import braid_depth
+
+        return braid_depth(self)
+
     def summary(self) -> dict[str, Any]:
         if self.analysis is None:
-            from ._ising_plan import braid_depth
-
-            depth = braid_depth(self)
+            depth = self._native_depth()
             analysis_fields = {
                 "depth": depth,
                 "n_wires": None,
@@ -332,26 +337,38 @@ class ExecutionPlan:
             ),
         }
         if self._contract_payload_json is not None:
-            program = self.to_dict().get("program")
-            metadata = program.get("metadata") if isinstance(program, Mapping) else None
+            # A payload read validates numerical records. Share it across fields.
+            payload = self.to_dict()
+            program = cast(Mapping[str, Any], payload["program"])
+            decision = cast(Mapping[str, Any], payload["decision"])
+            fingerprints = cast(Mapping[str, str], payload["fingerprints"])
+            metadata = program.get("metadata")
             if isinstance(metadata, Mapping) and "select_lowering" in metadata:
                 summary["select_lowering"] = metadata["select_lowering"]
+            if payload["version"] == "2.0":
+                summary.update(
+                    dimensions=tuple(program["dimensions"]),
+                    registers=program["registers"],
+                    n_instructions=len(program["instructions"]),
+                    n_subsystems=len(program["dimensions"]),
+                    estimated_bytes=decision["estimated_bytes"],
+                    workspace_bytes=decision["workspace_bytes"],
+                    output_bytes=decision["output_bytes"],
+                )
             summary.update(
-                {
-                    "identity": self.identity,
-                    "schema_version": self.schema_version,
-                    "program_fingerprint": self.program_fingerprint,
-                    "options_fingerprint": self.options_fingerprint,
-                    "environment_fingerprint": self.environment_fingerprint,
-                    "compiler_fingerprint": self.compiler_fingerprint,
-                    "method": self.method,
-                    "backend": self.backend,
-                    "device": self.device,
-                    "target": self.target,
-                    "batch_size": self.batch_size,
-                    "precision": self.precision,
-                    "is_distributed": self.is_distributed,
-                }
+                identity=payload["identity"],
+                schema_version=payload["version"],
+                program_fingerprint=fingerprints["program"],
+                options_fingerprint=fingerprints["options"],
+                environment_fingerprint=fingerprints["environment"],
+                compiler_fingerprint=fingerprints["compiler"],
+                method=decision["method"],
+                backend=decision["backend"],
+                device=decision["device"],
+                target=decision["target"],
+                batch_size=decision["batch_size"],
+                precision=decision["precision"],
+                is_distributed=self.is_distributed,
             )
         return summary
 

@@ -264,7 +264,10 @@ def run(
     """
 
     from .circuit import Circuit
+    from .core.ir.mixed import MixedCircuitIR
 
+    if isinstance(program_or_plan, MixedCircuitIR):
+        program_or_plan = Circuit.from_ir(program_or_plan)
     if isinstance(program_or_plan, Circuit) and program_or_plan._qudit is not None:
         from .errors import CapabilityError
         from .runtime._qudit import run_qudit
@@ -404,7 +407,9 @@ def run(
             for value in (compiler, target, target_qubits, shots, name)
         ):
             raise CapabilityError(
-                "native Ising execution has no remote or direct-shot route"
+                "Native plan execution has no remote or direct-shot route"
+                if isinstance(program_or_plan, ExecutionPlan)
+                else "native Ising execution has no remote or direct-shot route"
             )
         if isinstance(program_or_plan, ExecutionPlan):
             if outputs is not None:
@@ -970,14 +975,18 @@ def plan(
     """
 
     from .circuit import Circuit
+    from .core.ir.mixed import MixedCircuitIR
     from .core.ising import IsingBraidProgram
 
     if isinstance(program, Circuit) and program._qudit is not None:
+        program = program.to_ir()
+    if isinstance(program, MixedCircuitIR):
         from .errors import CapabilityError
+        from .runtime._qudit_plan import plan_qudit
 
-        raise CapabilityError(
-            "Qudit circuits support direct fq.run only, without a sealed plan"
-        )
+        if noise_model is not None:
+            raise CapabilityError("Mixed plans support pure states only")
+        return plan_qudit(program, options, outputs)
     if isinstance(program, IsingBraidProgram):
         if noise_model is not None:
             from .errors import CapabilityError

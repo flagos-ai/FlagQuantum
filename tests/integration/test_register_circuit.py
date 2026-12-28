@@ -65,7 +65,20 @@ def test_qubit_registers_retain_original_ir() -> None:
     built = fq.Circuit(left, right).fourier(left[0]).sum_gate(left[0], right[0])
     for c in (built, built.copy(), fq.Circuit(dimensions=(2, 2)).h(0).cx(0, 1)):
         assert c.is_qubit and c.n_qubits == 2
-        assert c.to_ir().content_hash == expected.to_ir().content_hash
+        ir = c.to_ir()
+        if c.registers:
+            from dataclasses import replace
+
+            metadata = dict(ir.metadata)
+            assert (
+                metadata.pop("registers") == [{"size": 1, "dim": 2, "name": None}] * 2
+            )
+            assert (
+                len(fq.Circuit.from_ir(fq.CircuitIR.from_json(ir.to_json())).registers)
+                == 2
+            )
+            ir = replace(ir, metadata=metadata)
+        assert ir.content_hash == expected.to_ir().content_hash
         torch.testing.assert_close(fq.run(c).statevector(), expected.state())
     assert built.copy().index(right[0]) == 1
 
@@ -105,8 +118,11 @@ def test_large_layout_without_state_allocation() -> None:
     spin, atom, photon = fq.Register(50), fq.Register(30, 3), fq.Register(20, 8)
     c = fq.Circuit(spin, atom, photon).h(spin[0]).fourier(atom[2]).shift(photon[5])
     assert c.dimension == 2**50 * 3**30 * 8**20 and c.index(photon[5]) == 85
+    assert c.to_ir().state_bytes == c.dimension * 16
     with pytest.raises(CapabilityError, match="storage"):
         fq.run(c)
+    with pytest.raises(CapabilityError, match="storage"):
+        fq.plan(c)
 
 
 def test_refuse_ambiguous_layouts_and_unsupported_routes() -> None:
@@ -124,9 +140,7 @@ def test_refuse_ambiguous_layouts_and_unsupported_routes() -> None:
     with pytest.raises(ValueError):
         c.sum_gate(0, 1)
     for op in (
-        c.to_ir,
         c.to_qir,
-        c.plan,
         lambda: fq.run(c, target="hardware"),
         lambda: c.run(options=fq.ExecutionOptions(method="mps")),
     ):

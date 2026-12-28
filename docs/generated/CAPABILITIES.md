@@ -130,8 +130,8 @@ This catalog is generated from the machine-validated
 | Write a channel directly in a circuit | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
 | Evaluate low-entanglement noisy circuits with MPS trajectories | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
 | Resume reproducible trajectory ensembles | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
-| Train a qutrit circuit | Experimental mixed-dimensional qudit statevectors | Development evidence | [Run example](../../examples/simulation/qudit_training.py) |
-| Sample mixed-dimensional states | Experimental mixed-dimensional qudit statevectors | Development evidence | [Run example](../../examples/simulation/qudit_training.py) |
+| Train a qutrit circuit | Experimental mixed-dimensional qudit statevectors | Development evidence | [Run example](../../examples/simulation/mixed_plan.py) |
+| Sample mixed-dimensional states | Experimental mixed-dimensional qudit statevectors | Development evidence | [Run example](../../examples/simulation/mixed_plan.py) |
 | Simulate driven amplitude damping | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
 | Inspect time-resolved populations and observables | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
 | Audit trace drift and numerical provenance | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
@@ -858,14 +858,14 @@ Write a channel into a circuit or lower a validated Kraus noise model into FlagQ
 Compose local gates on finite product spaces and train two-level rotations with PyTorch.
 
 - **Maturity:** Development evidence
-- **Public API:** `flagquantum.Circuit`, `flagquantum.Register`, `flagquantum.run`, `flagquantum.experimental.simulation.QuditCircuit`
+- **Public API:** `flagquantum.Circuit`, `flagquantum.Register`, `flagquantum.plan`, `flagquantum.run`, `flagquantum.experimental.simulation.QuditCircuit`
 - **Runtime modes:** `statevector`
 - **Hardware:** `cpu`
 - **Gradient support:** `torch_autograd`
 - **Distribution semantics:** `single_device_fast_path`
-- **Start:** [quick example](../../examples/simulation/qudit_training.py)
+- **Start:** [quick example](../../examples/simulation/mixed_plan.py)
 - **Documentation:** [guide](../../flagquantum/simulation/README.md)
-- **Known boundary:** Experimental CPU complex64/complex128 pure states from zero with terminal sampling only. Register and dimension layouts use direct fq.run. Mixed circuits have no CircuitIR v1 serialization, fq.plan, noise, accelerator or distributed execution.
+- **Known boundary:** CPU complex64/complex128 pure states from zero. Mixed CircuitIR 2.0 and plan 2.0 preserve registers and numerical gates. Seed required for planned sampling. Direct execution retains live gradients. Plans freeze values. Admission estimates tensor storage only. No dynamic control, noise, accelerator or distributed execution.
 
 ### Continuous-time Lindblad density-matrix evolution
 
