@@ -4,7 +4,7 @@
 
 Scope is [PR #1666 at 1b1f435](https://github.com/flagos-ai/FlagQuantum/pull/1666/changes/1b1f4356c433891b3ce825b55ce5f87a8c967eb9).
 The requester approved items 1–3 only in the Codex conversation on
-2026-12-28. Other interfaces require a separate decision. The proposed owner is
+2026-12-28. The [supplement](FQ-MIXED-INTERFACES-20261228.md) records a separate decision. The proposed owner is
 the Stable Core API maintainer, with simulation and serialization reviewers.
 
 ## Decision requested
@@ -136,4 +136,4 @@ A passing candidate alone does not demonstrate backward compatibility.
 | Register and Circuit prefix | Requester, 2026-12-28 | Approved |
 | Spin names, ordering and output conventions | Requester, 2026-12-28 | Approved |
 | IR and numerical plans with v1 preservation | Requester, 2026-12-28 | Approved |
-| Exact gate signatures and remaining surface changes | See supplement | Separate review |
+| Exact gate signatures and remaining surface changes | Requester, 2026-12-28 | Approved as listed in supplement |

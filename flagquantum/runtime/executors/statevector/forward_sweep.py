@@ -363,19 +363,7 @@ class _ShardedForwardSweep:
             self._prepare()
             self.layers = LayerCache()
             if key is not None:
-                recent.entry = (
-                    key,
-                    PreparedForward(
-                        self.ir,
-                        self.logical_to_physical,
-                        self.persistent_plan,
-                        self.plan,
-                        self.validation,
-                        self.matrices,
-                        self.layers,
-                        self.product_prefix,
-                    ),
-                )
+                recent.entry = key, PreparedForward.capture(self, source_ir)
         if (
             fast_cut
             and self.product_plan
@@ -440,7 +428,7 @@ class _ShardedForwardSweep:
         if self.chain_directions or self.product_plan:
             product.allocate(self)
         else:
-            if self.auto_layout and self.swaps_before and self.world_size in (4, 8):
+            if self.auto_layout and self.swaps_before and self.world_size in (2, 4, 8):
                 from .sharding.execution.prefix import local_projection
 
                 self.local_projection = local_projection(self)

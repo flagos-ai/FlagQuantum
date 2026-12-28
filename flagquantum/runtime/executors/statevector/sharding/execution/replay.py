@@ -290,6 +290,8 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
             two_by_two=sweep.world_size == 4 and sweep.local_world_size == 2,
             dtype=state_dtype,
         ),
+        # Forced pipelining can change peer order even when auto enables it.
+        "FQ_STATEVECTOR_JOINT_PIPELINE" in os.environ,
         get_bool("FQ_STATEVECTOR_SECTOR_COPY", True),
         group,
         get_bool("FQ_STATEVECTOR_TRITON_TRANSPOSE_1Q", True),
@@ -357,7 +359,13 @@ def _record(sweep: _ShardedForwardSweep, plan: Replay) -> None:
         boundary = start in sweep.swaps_before
         if boundary:
             if not sweep.swaps_before[start] or (
-                sweep.layout_slots is None and sweep.world_size == 2
+                sweep.layout_slots is None
+                and sweep.world_size == 2
+                # A projection has no collective slots but must be replayed.
+                and not (
+                    sweep.local_projection is not None
+                    and start == sweep.local_projection.stop
+                )
             ):
                 sweep.index = sweep.step(start)
                 continue
