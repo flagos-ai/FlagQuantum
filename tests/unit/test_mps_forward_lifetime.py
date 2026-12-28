@@ -413,3 +413,38 @@ def test_rotation_plan_bounds_and_partition_keys(monkeypatch):
         forward._ordered_plan(gates, **{**opts, "n_qubits": n})
     assert len(cache) == 8
     assert forward._ordered_plan(gates, **opts) is not original
+
+
+def test_capped_planning_reuses_only_matching_shape_decisions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gc
+    import weakref
+
+    cache = forward.OrderedDict()
+    monkeypatch.setattr(forward, "_ROTATION_PLANS", cache)
+    opts = dict(
+        n_qubits=6,
+        world_size=2,
+        batch_size=1,
+        element_size=8,
+        max_bond=4,
+        threshold=1.5,
+        rotation_bonds=None,
+    )
+    angle = torch.tensor(0.3, requires_grad=True)
+    reference = weakref.ref(angle)
+    gates = fq.Circuit(6).rxx(0, 1, angle).rxx(4, 5, 0.5).to_ir().instructions
+    plan = forward._ordered_plan(gates, **opts)
+    del gates, angle
+    gc.collect()
+    assert reference() is None
+    other = fq.Circuit(6).ryy(1, 0, 0.7).rzz(4, 5, 0.2).to_ir().instructions
+    assert forward._ordered_plan(other, **opts) is plan
+    assert not plan[0] and not plan[2]
+    assert forward._ordered_plan(other[::-1], **opts) is not plan
+    for cap in (None, 1, 8):
+        assert forward._ordered_plan(other, **{**opts, "max_bond": cap}) is not plan
+    assert len(cache) == 4
+    forward._ordered_plan(other * 2049, **opts)
+    assert len(cache) == 4
