@@ -1,4 +1,6 @@
-"""Diagonal contraction order for repeated nearest-neighbour sweeps."""
+"""Contraction orders for nearest-neighbour sweeps and folded grids."""
+
+from math import isqrt
 
 from flagquantum.simulation.tensor_network.contraction import (
     _pair_steps_from_dynamic_path,
@@ -96,3 +98,82 @@ def diagonal_sweep(
             [carry] + [merge(ids[j : j + 16]) for j in range(0, len(ids), 16)]
         )
     return _pair_steps_from_dynamic_path(plan.nodes, plan.output_labels, active.pairs)
+
+
+def paired_row_sweep(
+    plan: TensorNetworkExpectationPlan,
+) -> tuple[PairContractionStep, ...]:
+    """Order a folded square grid by column within each pair of rows.
+
+    The cone binder orders single-site gates before fused gates. Recover
+    wire positions in ascending output-label order, then group the ket,
+    bra and traced targets together. Positions only propose a pair order.
+    Contractions and their scores always use the original labels.
+    """
+    width = plan.n_qubits
+    side = isqrt(width)
+    nodes = plan.nodes
+    if side < 2 or side % 2 or side * side != width:
+        return ()
+    split = next(
+        (i for i, node in enumerate(nodes) if node.name == "batch_identity"), -1
+    )
+    half, rem = divmod(split, 2)
+    if (
+        rem
+        or half <= width
+        or not any(node.name.startswith("target:ket:") for node in nodes[split:])
+    ):
+        return ()
+    if any(node.tensor.shape != (1, 2) for node in nodes[:width]):
+        return ()
+    wire = {node.labels[-1]: i for i, node in enumerate(nodes[:width])}
+    positions = list(range(half))
+    ports: dict[int, int] = {}
+    for i in sorted(range(width, half), key=lambda i: max(nodes[i].labels, default=-1)):
+        labels = nodes[i].labels
+        if len(labels) == 4:
+            a, b, x, y = labels
+            if x not in wire or y not in wire:
+                return ()
+            wire[a], wire[b] = wire[x], wire[y]
+        elif len(labels) == 3:
+            if nodes[i].tensor.shape[0] == 1:
+                _, a, x = labels
+            else:
+                a, x, _ = labels
+            if x not in wire:
+                return ()
+            wire[a] = wire[x]
+            if nodes[i].tensor.shape[0] != 1:
+                ports[labels[2]] = wire[x]
+        else:
+            return ()
+        positions[i] = wire[a]
+
+    slots = positions * 2 + [0]
+    for node in nodes[split + 1 :]:
+        if len(node.labels) == 2:
+            position = wire.get(node.labels[1])
+        elif len(node.labels) == 3:
+            key = node.labels[0]
+            position = ports.get(key, wire.get(key))
+        else:
+            return ()
+        if position is None:
+            return ()
+        slots.append(position)
+    columns: list[list[int]] = [[] for _ in range(width // 2)]
+    for i, slot in enumerate(slots):
+        row, col = divmod(slot, side)
+        columns[(row // 2) * side + col].append(i)
+    active = _LiveOperands(len(nodes))
+
+    def merge(group: list[int]) -> int:
+        first = group[0]
+        for other in group[1:]:
+            first = active.merge(first, other)
+        return first
+
+    merge([merge(column) for column in columns])
+    return _pair_steps_from_dynamic_path(nodes, plan.output_labels, active.pairs)

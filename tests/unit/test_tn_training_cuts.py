@@ -509,3 +509,61 @@ def test_large_grid_retries_over_budget_tree_without_extra_slices(
         inputs = sum(node.tensor.numel() for node in plan.nodes)
         writes = sum(step.intermediate_size for step in chosen.contraction_path)
         assert (inputs + writes) * chosen.element_size_bytes < 7 * 1024**3
+
+
+def test_paired_row_order_preserves_grid_gradients(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+        _rotate_binary_path,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_sweep import (
+        paired_row_sweep,
+    )
+    from flagquantum.simulation.tensor_network.stages import execute_pair_steps
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(6), ((), (), tuple(range(36))), 4)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    path = paired_row_sweep(plan)
+    assert len(path) == len(plan.nodes) - 1
+    assert not paired_row_sweep(replace(plan, n_qubits=35))
+    nodes = list(plan.nodes)
+    nodes[-1] = replace(nodes[-1], labels=(-1, *nodes[-1].labels[1:]))
+    assert not paired_row_sweep(replace(plan, nodes=tuple(nodes)))
+    expected = plan.contract(strategy="quality_greedy").real.sum()
+    angles = [op.params["theta"] for op in cone.program.instructions if op.params]
+    reference = torch.autograd.grad(expected, angles, retain_graph=True)
+    specs = tuple((n.name, n.labels, tuple(n.tensor.shape)) for n in plan.nodes)
+    refined = _rotate_binary_path(path, specs, plan.output_labels, frozenset(), True)
+    assert max(step.intermediate_size for step in refined) <= 1 << 18
+    actual = execute_pair_steps(plan.nodes, plan.output_labels, refined)
+    torch.testing.assert_close(actual.real.sum(), expected, atol=1e-11, rtol=1e-11)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual.real.sum(), angles),
+        reference,
+        atol=1e-11,
+        rtol=1e-11,
+    )
+
+
+def test_over_budget_grid_sweeps_pairs_of_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(20), ((), (), tuple(range(400))), 4)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    for world in (4, 8):
+        labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
+        chosen = automatic_training_cuts(plan, labels, materialize=True)
+        assert chosen.n_slices == world
+        assert len(chosen.contraction_path) == len(plan.nodes) - 1
+        assert chosen.peak_size <= 1 << 24
+        assert chosen.per_slice_cost < 120_000_000_000
+        assert (
+            sum(step.intermediate_size for step in chosen.contraction_path) * 16
+            < 4 * 1024**3
+        )

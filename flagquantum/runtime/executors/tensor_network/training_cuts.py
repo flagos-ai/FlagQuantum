@@ -30,7 +30,7 @@ from flagquantum.simulation.tensor_network.path_search import (
 
 from .slice_replay import _PACKED_REPLAY_LIMIT, _SINGLE_REAL_TAPE_LIMIT
 from .training_subtrees import refine_subtrees
-from .training_sweep import _LiveOperands, diagonal_sweep
+from .training_sweep import _LiveOperands, diagonal_sweep, paired_row_sweep
 
 _GENERAL_NODE_LIMIT = 2048
 _SWEEP_NODE_LIMIT = 3072
@@ -637,24 +637,37 @@ def select_training_cuts(
         and slicing.element_size_bytes == 16
         and writes * slicing.element_size_bytes > _SINGLE_REAL_TAPE_LIMIT
     ):
-        alternate = _contract_nodes_quality_multistart(
-            plan.nodes, plan.output_labels, seed=4
-        )
-        if alternate != plan.quality_multistart_path():
+        inputs = sum(node.tensor.numel() for node in plan.nodes)
+        for spatial in (False, True):
+            alternate = (
+                paired_row_sweep(plan)
+                if spatial
+                else _contract_nodes_quality_multistart(
+                    plan.nodes, plan.output_labels, seed=4
+                )
+            )
+            if not alternate or alternate == plan.quality_multistart_path():
+                continue
             cuts, retry = _choose_cuts(
                 alternate, specs, plan.output_labels, eligible, count, True
             )
-            if retry:
-                rank_peak, work, volume = _path_score(retry)
-                inputs = sum(node.tensor.numel() for node in plan.nodes)
-                if (
-                    rank_peak <= min(peak, 1 << 24)
-                    and work <= cost
-                    and (volume + inputs) * slicing.element_size_bytes
-                    <= _SINGLE_REAL_TAPE_LIMIT
-                ):
-                    labels, path = cuts, retry
-                    peak, cost = rank_peak, work
+            if not retry:
+                continue
+            rank_peak, work, volume = _path_score(retry)
+            # The row sweep can trade arithmetic for a much smaller tape.
+            # Require lower weighted cost and cap extra products at 20%.
+            if (
+                rank_peak <= min(peak, 1 << 24)
+                and (volume + inputs) * slicing.element_size_bytes
+                <= _SINGLE_REAL_TAPE_LIMIT
+                and work < slicing.per_slice_cost
+                and work * 5 <= cost * (6 if spatial else 5)
+                and work + DEFAULT_WRITE_WEIGHT * volume
+                <= cost + DEFAULT_WRITE_WEIGHT * writes
+            ):
+                labels, path = cuts, retry
+                peak, cost = rank_peak, work
+                break
     n_slices = 1 << len(labels)
     total = cost * n_slices
     return replace(
