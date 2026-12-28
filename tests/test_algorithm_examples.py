@@ -134,6 +134,7 @@ SCRIPTS = (
     "fermion_pauli_discovery",
     "fermion_pauli_training",
     "fermion_h2_sector_training",
+    "h2_geometry_vqe",
     "fermion_h2_tapered_uccsd",
 )
 
@@ -210,6 +211,7 @@ PREMISE_PHRASES: dict[str, tuple[str, ...]] = {
         "Statevector storage remains exponential",
     ),
     "fermion_hubbard_graph": ("fixed determinant pair", "single_device_fast_path"),
+    "h2_geometry_vqe": ("H2 at 0.74 angstrom", "fixed two-electron sector"),
     "fermion_h2_tapered_uccsd": (
         "explicit odd spin parities",
         "no automatic sector choice or scalability claim",
@@ -2050,6 +2052,16 @@ def test_register_example_executes_its_workflow(name: str) -> None:
         pytest.importorskip("numpy", reason="Typed register builders require NumPy")
     output = _run(name)
     assert REGISTER_EXAMPLES[name] in output, output
+
+
+def test_h2_geometry_vqe_reports_the_fixed_sector_energy() -> None:
+    output = _run("h2_geometry_vqe")
+    _assert_premise("h2_geometry_vqe", output)
+    values = next(line for line in output.splitlines() if line.startswith("H2/STO-3G"))
+    rhf, vqe, fci = (float(value) for value in values.split()[3::2])
+    assert rhf == pytest.approx(-1.116759307, abs=1e-7)
+    assert fci == pytest.approx(-1.137283834, abs=1e-7)
+    assert vqe == pytest.approx(fci, abs=1e-6)
 
 
 def test_the_example_directory_is_covered_and_indexed() -> None:
