@@ -147,7 +147,7 @@ def local_projection(sweep: _ShardedForwardSweep) -> LocalProjection | None:
     """All processes can evolve the same local prefix in their existing shards."""
     single_host = sweep.world_size == sweep.local_world_size
     if single_host and (
-        sweep.world_size not in (4, 8)
+        sweep.world_size not in (2, 4, 8)
         or sweep.ir.n_wires - (sweep.world_size.bit_length() - 1) < 23
         or sweep.backend != "nccl"
     ):

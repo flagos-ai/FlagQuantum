@@ -528,7 +528,7 @@ def test_four_rank_projection_matches_dense_state(order):
     assert initial_sectors(sweep) is None
 
 
-@pytest.mark.parametrize("bits", [2, 3])
+@pytest.mark.parametrize("bits", [1, 2, 3])
 @pytest.mark.parametrize("stop", [1, 256, 257, 512, 513])
 def test_single_host_projection_requires_full_leading_boundary(bits, stop, monkeypatch):
     from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
@@ -569,13 +569,13 @@ def test_single_host_projection_requires_full_leading_boundary(bits, stop, monke
     assert local_projection(sweep) is None
     sweep.ir.instructions = gates + (Instruction("cx", (0, 1)),)
     sweep.local_world_size //= 2
-    assert (local_projection(sweep) is not None) == (stop <= 256)
+    assert (local_projection(sweep) is not None) == (bits > 1 and stop <= 256)
     sweep.local_world_size = sweep.world_size
     monkeypatch.setenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", "all")
     assert local_projection(sweep) is None
 
 
-@pytest.mark.parametrize("world", [4, 8])
+@pytest.mark.parametrize("world", [2, 4, 8])
 @pytest.mark.parametrize("projected", [True, False])
 def test_initial_x_basis_uses_common_source_only_for_projection(
     monkeypatch, world, projected
@@ -618,10 +618,61 @@ def test_initial_x_basis_uses_common_source_only_for_projection(
         sharding.recording.reset(token)
     if projected:
         assert calls == [0] and result == (partition.Tile((0,), ()),)
-    elif world == 4:
+    elif world in (2, 4):
         assert calls == [rank] and result == ()
     else:
         assert not calls and result is None
+
+
+@pytest.mark.parametrize("rank", [0, 1])
+def test_two_rank_projection_replay_without_collective_slots(rank):
+    from flagquantum.runtime.executors.statevector.forward_sweep import (
+        _ShardedForwardSweep,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution import replay
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(4, [0], n=24, bits=1)
+    sweep.backend = "nccl"
+    sweep.rank = rank
+    sweep.local_world_size = 2
+    sweep.layout_slots = None
+    sweep.local_projection = local_projection(sweep)
+    assert sweep.local_projection and sweep.local_projection.only_boundary
+    sweep.kernel_dispatch_evidence = SimpleNamespace(decisions={})
+    sweep._apply_swaps = _ShardedForwardSweep._apply_swaps.__get__(sweep)
+    stop = sweep.local_projection.stop
+    source = torch.arange(16, dtype=torch.float32).to(sweep.dtype)
+    expected = torch.zeros_like(source)
+    expected[:8] = source.chunk(2)[rank]
+
+    def step(index):
+        assert index == 0
+        data = sweep.shard_state.amplitudes
+        assert data[0, 0] == 1 and torch.count_nonzero(data) == 1
+        data[0].copy_(source)
+        return stop
+
+    def after_swap(index):
+        assert index == stop
+        assert sweep.persistent_mapping[0] == 23
+        return stop + 1
+
+    sweep.step = step
+    sweep.after_swap = after_swap
+    plan = replay.Replay(key=())
+    for record in (True, False):
+        sweep.index = sweep.local_count = 0
+        sweep.persistent_mapping = list(range(24))
+        sweep.shard_state = SimpleNamespace(amplitudes=torch.zeros_like(source)[None])
+        if record:
+            replay._record(sweep, plan)
+            assert plan.exchanges == {stop: sweep.local_projection}
+        else:
+            replay._execute(sweep, plan, stream=0)
+        torch.testing.assert_close(sweep.shard_state.amplitudes[0], expected)
 
 
 def test_two_host_four_rank_default_admits_literal_layout(monkeypatch):
