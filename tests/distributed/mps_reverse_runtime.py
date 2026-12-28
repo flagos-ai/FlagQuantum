@@ -417,6 +417,34 @@ def check_compiled_product_scan(device: torch.device) -> None:
     torch.testing.assert_close(theta.grad, grad, atol=2e-6, rtol=2e-6)
 
 
+def check_initial_shape_exchange(device: torch.device) -> None:
+    """One overflowing shard must switch every peer to the same reduction."""
+    from flagquantum.runtime.executors.mps import state
+
+    rank, world = dist.get_rank(), dist.get_world_size()
+    n = 96 * world
+    ownership = initial_mps_ownership(n, world)
+    for varying in (False, True):
+        bonds = [1] + [3] * (n - 1) + [1]
+        if varying:
+            for q in ownership[-1][1:]:
+                bonds[q] = 2 + q % 2
+        expected = {q: (2, bonds[q], 2, bonds[q + 1]) for q in range(n)}
+        local = {q: expected[q] for q in ownership[rank]}
+        with (
+            patch.object(
+                state, "_gather_byte_rows", wraps=state._gather_byte_rows
+            ) as gather,
+            patch.object(dist, "all_reduce", wraps=dist.all_reduce) as reduce,
+        ):
+            shapes = state._reconcile_initial_mps_shapes(
+                local, n_qubits=n, device=device, world=world
+            )
+        assert shapes == expected
+        assert gather.call_count == int(world > 1)
+        assert reduce.call_count == int(world > 1 and varying)
+
+
 def check_untouched_sites(device: torch.device) -> None:
     """Only the inward scan must visit ranks beyond the last requested site."""
     from flagquantum.runtime.executors.mps import reverse_observables as scan
@@ -530,6 +558,7 @@ def main() -> None:
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
         check_compiled_product_scan(device)
+        check_initial_shape_exchange(device)
         check_untouched_sites(device)
         check_return_span(device)
         for driver in ("gesvd", "gesvda"):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from struct import Struct
 from typing import Any
 
 import torch
@@ -15,6 +16,7 @@ from flagquantum.runtime.distributed.scope_state import _resolve_process_group
 from ....simulation.mps.models import MPSConfig, TruncatedGradient
 from ....simulation.mps.rank_local import tensor_nbytes as _tensor_nbytes
 from .errors import MPSFullMaterializationError, MPSReverseContractError
+from .metadata_transport import _gather_byte_rows
 
 
 @dataclass(frozen=True)
@@ -138,29 +140,87 @@ def _clone_rank_owned_initial_tensors(
     return local, shapes
 
 
+# The clone step checks physical dimension two and inserts sites in order.
+# Send at most sixteen (start, stop, batch, left, right) rows per rank.
+_SHAPE_RUN = Struct("<5q")
+_SHAPE_FRAME = 16 * _SHAPE_RUN.size
+_DENSE_SHAPE = Struct("=4q")  # Native int64 storage shared with PyTorch.
+
+
+def _shape_frame(shapes: Mapping[int, tuple[int, int, int, int]]) -> bytearray:
+    frame = bytearray(_SHAPE_FRAME)
+    offset = 0
+    start = stop = -1
+    previous = None
+    for site, shape in shapes.items():
+        if previous != shape or site != stop:
+            if previous is not None:
+                batch, left, _, right = previous
+                _SHAPE_RUN.pack_into(frame, offset, start, stop, batch, left, right)
+                offset += _SHAPE_RUN.size
+                if offset == _SHAPE_FRAME:
+                    # An empty first row asks all peers for the dense exchange.
+                    return bytearray(_SHAPE_FRAME)
+            start, previous = site, shape
+        stop = site + 1
+    if previous is not None:
+        batch, left, _, right = previous
+        _SHAPE_RUN.pack_into(frame, offset, start, stop, batch, left, right)
+    return frame
+
+
+def _expand_shape_frames(
+    frames: bytearray, n_qubits: int
+) -> dict[int, tuple[int, int, int, int]] | None:
+    # Check every overflow marker before interpreting any shard boundaries.
+    if any(
+        _SHAPE_RUN.unpack_from(frames, pos)[1] == 0
+        for pos in range(0, len(frames), _SHAPE_FRAME)
+    ):
+        return None
+    result: dict[int, tuple[int, int, int, int]] = {}
+    for start, stop, batch, left, right in _SHAPE_RUN.iter_unpack(frames):
+        if stop == 0:
+            continue
+        if not len(result) == start < stop <= n_qubits:
+            raise MPSReverseContractError(
+                "initial MPS does not cover every qubit exactly once"
+            )
+        result.update(dict.fromkeys(range(start, stop), (batch, left, 2, right)))
+    return result
+
+
 def _reconcile_initial_mps_shapes(
     shapes: Mapping[int, tuple[int, int, int, int]],
     *,
+    world: int,
     n_qubits: int,
     device: torch.device,
     process_group: Any | None = None,
 ) -> dict[int, tuple[int, int, int, int]]:
     group = _resolve_process_group(process_group)
-    # Shapes already live on the host. Stage all owned rows together instead
-    # of launching a device copy for each individual site.
-    rows = [(0, 0, 0, 0)] * n_qubits
-    for qubit, shape in shapes.items():
-        rows[qubit] = shape
-    shape_table = torch.tensor(rows, dtype=torch.int64, device="cpu").to(
-        device, non_blocking=True
-    )
-    dist.all_reduce(shape_table, op=dist.ReduceOp.SUM, group=group)
-    return {
-        qubit: (int(batch), int(left), int(physical), int(right))
-        for qubit, (batch, left, physical, right) in enumerate(
-            shape_table.cpu().tolist()
+    if world == 1:
+        return dict(shapes)
+    # Only use the bounded exchange when the gathered frames occupy less
+    # than a quarter of the dense table, regardless of the local partition.
+    if _SHAPE_FRAME * world < n_qubits * 8:
+        frames = _gather_byte_rows(
+            _shape_frame(shapes), device=device, group=group, world_size=world
         )
-    }
+        expanded = _expand_shape_frames(frames, n_qubits)
+        if expanded is not None:
+            return expanded
+    # Only serialize owned rows. The remaining bytes already represent
+    # zeros for the sum, and the result can be unpacked without a list copy.
+    data = bytearray(n_qubits * _DENSE_SHAPE.size)
+    for qubit, shape in shapes.items():
+        _DENSE_SHAPE.pack_into(data, qubit * _DENSE_SHAPE.size, *shape)
+    host = torch.frombuffer(data, dtype=torch.int64).view(n_qubits, 4)
+    shape_table = host.to(device, non_blocking=True)
+    dist.all_reduce(shape_table, op=dist.ReduceOp.SUM, group=group)
+    if shape_table is not host:
+        host.copy_(shape_table)
+    return dict(enumerate(_DENSE_SHAPE.iter_unpack(data)))
 
 
 def _validate_initial_mps_shapes(
@@ -201,7 +261,6 @@ def normalize_rank_owned_initial_tensors(
     _share_readonly_runs: bool = False,
 ) -> tuple[dict[int, torch.Tensor], int, dict[int, tuple[int, int, int, int]]]:
     """Validate, clone, and globally reconcile a rank-owned initial MPS."""
-    del world
     local, shapes = _clone_rank_owned_initial_tensors(
         initial_tensors,
         expected=set(ownership[rank]),
@@ -212,6 +271,7 @@ def normalize_rank_owned_initial_tensors(
     )
     global_shapes = _reconcile_initial_mps_shapes(
         shapes,
+        world=world,
         n_qubits=n_qubits,
         device=device,
         process_group=process_group,

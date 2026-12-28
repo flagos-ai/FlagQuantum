@@ -45,7 +45,7 @@ def test_initial_tensor_shapes_and_bond_validation(
         for wire, tensor in tensors.items():
             torch.testing.assert_close(local[wire], tensor)
             assert local[wire].data_ptr() != tensor.data_ptr()
-    collective.assert_called_once()
+    collective.assert_not_called()
 
 
 @pytest.mark.parametrize("share", [True, False])
@@ -104,3 +104,82 @@ def test_custom_mapping_may_reuse_a_mutable_read_buffer() -> None:
     )
     torch.testing.assert_close(local[0], torch.zeros_like(buffer))
     torch.testing.assert_close(local[1], torch.ones_like(buffer))
+
+
+@pytest.mark.parametrize("runs", [1, 16, 17])
+@pytest.mark.parametrize("rank", [0, 1])
+def test_shape_frame_boundary_and_collective_fallback(
+    monkeypatch: pytest.MonkeyPatch, runs: int, rank: int
+) -> None:
+    from flagquantum.runtime.executors.mps import state
+
+    # Only the second shard may overflow. The first must reach the same
+    # decision even though its own shape fits a single row.
+    first = dict.fromkeys(range(181), (3, 1, 2, 1))
+    last = {q: (3, min(q - 180, runs), 2, min(q - 180, runs)) for q in range(181, 256)}
+    frames = state._shape_frame(first) + state._shape_frame(last)
+    group = object()
+    device = torch.device("cpu")
+    local = (first, last)[rank]
+    gather = Mock(return_value=frames)
+    monkeypatch.setattr(state, "_gather_byte_rows", gather)
+
+    def dense(table: torch.Tensor, **kwargs: object) -> None:
+        assert kwargs == {"op": torch.distributed.ReduceOp.SUM, "group": group}
+        assert table.dtype == torch.int64
+        assert table.tolist() == [list(local.get(q, (0, 0, 0, 0))) for q in range(256)]
+        peer = first if local is last else last
+        table.add_(torch.tensor([peer.get(q, (0, 0, 0, 0)) for q in range(256)]))
+
+    reduction = Mock(side_effect=dense)
+    monkeypatch.setattr(torch.distributed, "all_reduce", reduction)
+    assert (
+        state._reconcile_initial_mps_shapes(
+            local, world=2, n_qubits=256, device=device, process_group=group
+        )
+        == first | last
+    )
+    gather.assert_called_once_with(
+        state._shape_frame(local), device=device, group=group, world_size=2
+    )
+    assert reduction.call_count == int(runs > 16)
+
+
+@pytest.mark.parametrize("start", [127, 129])
+def test_shape_frames_reject_overlapping_or_missing_sites(start: int) -> None:
+    from flagquantum.runtime.executors.mps import state
+
+    frames = state._shape_frame(dict.fromkeys(range(128), (2, 1, 2, 1)))
+    frames += state._shape_frame(dict.fromkeys(range(start, 256), (2, 1, 2, 1)))
+    with pytest.raises(MPSReverseContractError, match="cover every qubit"):
+        state._expand_shape_frames(frames, 256)
+
+
+@pytest.mark.parametrize(
+    ("batch", "left", "message"), [(1, 3, "batch"), (2, 4, "bond 127")]
+)
+def test_shape_frames_preserve_remote_validation(
+    monkeypatch: pytest.MonkeyPatch, batch: int, left: int, message: str
+) -> None:
+    from flagquantum.runtime.executors.mps import state
+
+    first = {0: (2, 1, 2, 3), **dict.fromkeys(range(1, 128), (2, 3, 2, 3))}
+    last = {
+        128: (batch, left, 2, 1),
+        **dict.fromkeys(range(129, 256), (batch, 1, 2, 1)),
+    }
+    frames = state._shape_frame(first) + state._shape_frame(last)
+    monkeypatch.setattr(state, "_gather_byte_rows", Mock(return_value=frames))
+    tensors = {
+        q: torch.zeros(shape, dtype=torch.complex64) for q, shape in first.items()
+    }
+    with pytest.raises(MPSReverseContractError, match=message):
+        normalize_rank_owned_initial_tensors(
+            tensors,
+            ownership=(tuple(first), tuple(last)),
+            rank=0,
+            world=2,
+            n_qubits=256,
+            device=torch.device("cpu"),
+            dtype=torch.complex64,
+        )
