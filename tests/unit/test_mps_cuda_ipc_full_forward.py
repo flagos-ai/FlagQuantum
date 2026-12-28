@@ -741,3 +741,27 @@ def test_summary_never_claims_independent_accuracy_or_scalability() -> None:
     assert "not an independent circuit-accuracy certificate" in summary["claim_scope"]
     assert "not a cuQuantum comparison" in summary["claim_scope"]
     assert summary["configuration"]["automatic_transport_drain"] is True
+
+
+@pytest.mark.parametrize("world", [1, 8, 16, 4097])
+def test_current_forward_reports_packed_metrics(world: int) -> None:
+    summary = _accounting(
+        canonicalization_messages=(1 if world <= 4096 else 2,) * world,
+        canonicalization_bytes=(40,) * world,
+    )
+    current = benchmark._result_accounting(SimpleNamespace(summary=lambda: summary))
+    assert benchmark._expected_transport_accounting(current, 0) == (0, 0)
+    current["boundary_messages"] = 4
+    current["boundary_bytes"] = 256
+    assert benchmark._expected_transport_accounting(current, 0) == (4, 256)
+    current["canonicalization_messages_by_rank"] = (0,) * world
+    with pytest.raises(RuntimeError, match="fewer transport messages"):
+        benchmark._expected_transport_accounting(current, 0)
+
+
+def test_legacy_and_unknown_collective_layouts() -> None:
+    record = _accounting(canonicalization_messages=(4,), canonicalization_bytes=(72,))
+    assert benchmark._expected_transport_accounting(record, 0) == (1, 32)
+    record["canonicalization_collective_layout"] = "unsupported"
+    with pytest.raises(RuntimeError, match="unknown canonicalization"):
+        benchmark._expected_transport_accounting(record, 0)
