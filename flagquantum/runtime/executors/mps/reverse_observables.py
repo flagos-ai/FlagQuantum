@@ -10,6 +10,7 @@ import torch
 import torch.distributed as dist
 from torch.profiler import record_function
 
+from flagquantum.compute.local.pytorch import cuda_current_device
 from flagquantum.runtime.distributed.scope_state import _group_global_rank
 
 from ....simulation.matrices import gate_entry
@@ -25,6 +26,7 @@ from ....simulation.mps.observables import (
     transfer_mps_operator_right_environment,
 )
 from ....simulation.mps.reverse import mps_vjp
+from ....simulation.mps.training_policy import cuda_stream_is_capturing
 from .identity_replay import BLOCK, transfer_identity_run
 from .reverse_transport import (
     receive_static_reverse_tensor,
@@ -75,8 +77,8 @@ def _scan_pauli_sites(
             identity is not None
             and environment.is_cuda
             and len(sites) >= BLOCK * 4
-            and environment.device.index == torch.cuda.current_device()
-            and not torch.cuda.is_current_stream_capturing()
+            and environment.device.index == cuda_current_device()
+            and not cuda_stream_is_capturing(environment.device)
             and not torch.is_inference_mode_enabled()
         )
         pending: list[torch.Tensor] = []
