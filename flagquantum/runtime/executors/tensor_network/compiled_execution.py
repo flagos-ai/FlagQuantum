@@ -215,32 +215,39 @@ def _execute_validated_forward(
                     if key not in stacks and key[::-1] in stacks:
                         key = key[::-1]
                         bucket_operations = bucket_operations[::-1]
+                # Budget the actual reverse shape, including both slices.
+                # Each bucket has homogeneous left and right shapes.
+                save = False
+                if stacks and key in stacks:
+                    size = len(bucket_operations) * sum(
+                        tape[k].nbytes for k in bucket_operations[0].input_value_ids
+                    )
+                    save = size <= remaining
+                    if save:
+                        remaining -= size
+                # Stack the slice axis once for the reverse. Expanding after
+                # stacking forces a copy when einsum flattens both batch axes.
+                source = tape if save else values
                 left = torch.stack(
-                    [values[op.input_value_ids[0]] for op in bucket_operations]
+                    [source[op.input_value_ids[0]] for op in bucket_operations]
                 )
                 right = torch.stack(
-                    [values[op.input_value_ids[1]] for op in bucket_operations]
+                    [source[op.input_value_ids[1]] for op in bucket_operations]
                 )
-                if stacks and key in stacks and left.nbytes + right.nbytes <= remaining:
-                    remaining -= left.nbytes + right.nbytes
-                    if reuse:
-                        # Restore the slice axis for the independent reverse seeds.
-                        width = tape[bucket_operations[0].input_value_ids[0]].shape[0]
-                        stacks[key] = (
-                            left.unsqueeze(1).expand(-1, width, *left.shape[1:]),
-                            right.unsqueeze(1).expand(-1, width, *right.shape[1:]),
-                        )
-                    else:
-                        stacks[key] = (left, right)
-                outputs = contract(
-                    (
-                        batched_pair_equation(bucket.batched_equation)
-                        if batched
-                        else bucket.batched_equation
-                    ),
-                    left,
-                    right,
+                equation = (
+                    batched_pair_equation(bucket.batched_equation)
+                    if batched
+                    else bucket.batched_equation
                 )
+                if save and matrix_tape and not reuse:
+                    outputs, left, right = matrix_pair_with_tape(equation, left, right)
+                elif save and reuse:
+                    # The shared forward still contracts just one slice.
+                    outputs = contract(equation, left[:, 0], right[:, 0])
+                else:
+                    outputs = contract(equation, left, right)
+                if save and stacks is not None:
+                    stacks[key] = (left, right)
                 for position, operation in enumerate(bucket_operations):
                     values[operation.output_value_id] = outputs[position]
             if reuse:

@@ -234,6 +234,9 @@ def test_shared_slice_blocks_match_independent_pullbacks(
         assert operands is not None
         operations = {op.output_value_id: op for op in dag.operations}
         for side, operand in enumerate(operands):
+            # Merging the operation and slice axes must not copy shared gates.
+            assert operand.is_contiguous()
+            assert operand.shape[:2] == (len(ids), min(count, 2))
             torch.testing.assert_close(
                 operand,
                 torch.stack([tape[operations[k].input_value_ids[side]] for k in ids]),

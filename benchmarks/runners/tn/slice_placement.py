@@ -1,5 +1,6 @@
 """Isolate slice placement from rank effects during two-device reverse."""
 
+from collections.abc import Callable
 from contextvars import copy_context
 from dataclasses import replace
 from typing import Any
@@ -11,6 +12,7 @@ from benchmarks.runners.tn.default_distributed_training import (
     _reference,
     _training_case,
 )
+from flagquantum.runtime.executors.tensor_network import slice_replay
 from flagquantum.runtime.executors.tensor_network.distributed_sliced_reverse import (
     execute_distributed_sliced_tn_explicit_reverse,
 )
@@ -48,6 +50,33 @@ def measure_slice_placement(
 ) -> dict[str, Any]:
     """Compare the same fixed operands under original and exchanged ownership."""
     return copy_context().run(_measure, device, baseline)
+
+
+def _time_local_graph(device: torch.device, replays: int) -> list[float]:
+    """Time the final uploaded batch alone after all placement measurements."""
+    if device.type != "cuda" or not replays:
+        return []
+    entry = slice_replay._last.get()
+    if entry is None or entry.buffer.device != device:
+        return []
+    # Reuse the final capture and its exact inputs. Time upload, graph and
+    # output clone on the caller stream, excluding gate VJP and collectives.
+    rows = entry.buffer.clone()
+    event: Callable[..., torch.cuda.Event] = torch.cuda.Event
+    start = event(enable_timing=True)
+    end = event(enable_timing=True)
+    stream = torch.cuda.current_stream(device)
+    samples = []
+    expected = entry.graph.replay(upload=(entry.buffer, rows))
+    for index in range(7):
+        start.record(stream)
+        actual = entry.graph.replay(upload=(entry.buffer, rows))
+        end.record(stream)
+        end.synchronize()
+        if index >= 2:
+            samples.append(start.elapsed_time(end))
+        torch.testing.assert_close(actual, expected)
+    return samples
 
 
 def _measure(device: torch.device, baseline: dict[str, Any]) -> dict[str, Any]:
@@ -125,4 +154,5 @@ def _measure(device: torch.device, baseline: dict[str, Any]) -> dict[str, Any]:
         peak_allocated_bytes=(
             torch.cuda.max_memory_allocated(device) if device.type == "cuda" else None
         ),
+        last_batch_replay_ms=_time_local_graph(device, result.local_cuda_graph_replays),
     )
