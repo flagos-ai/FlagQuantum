@@ -682,9 +682,9 @@ def test_prepared_grid_fits_one_real_replay_tape(
         assert max(len(v.shape) for v in compact.dag.values) <= 25
 
 
-@pytest.mark.parametrize("prepare", [True, False])
+@pytest.mark.parametrize("layout", ["prepared", "crossing", "traced"])
 def test_grid_layout_rebinds_new_parameters_and_checks_omissions(
-    monkeypatch: pytest.MonkeyPatch, prepare: bool
+    monkeypatch: pytest.MonkeyPatch, layout: str
 ) -> None:
     from flagquantum.runtime.executors.tensor_network import training_cone as binder
     from flagquantum.simulation.tensor_network.models import (
@@ -692,8 +692,9 @@ def test_grid_layout_rebinds_new_parameters_and_checks_omissions(
     )
 
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
-    monkeypatch.setattr(binder, "_SWEEP_NODE_LIMIT", 0)
-    if prepare:
+    if layout != "traced":
+        monkeypatch.setattr(binder, "_SWEEP_NODE_LIMIT", 0)
+    if layout == "prepared":
         monkeypatch.setattr(binder, "_PACKED_REPLAY_LIMIT", 300)
     axes = ((), (), tuple(range(36)))
     first = binder.training_cone(_dense_grid(6), axes, 4)

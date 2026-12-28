@@ -180,6 +180,23 @@ class TrainingCone:
                 return _split_grid(
                     plan, count, self.program, *factors[0], z if not x and not y else ()
                 )
+            # Smaller folded cones also have a fixed order for their traced
+            # targets. Rebind directly without constructing a temporary ket,
+            # its conjugate, then replacing the traced pairs a second time.
+            if (
+                factors
+                and z
+                and not x
+                and not y
+                and len(plan.nodes) <= _SWEEP_NODE_LIMIT
+            ):
+                layout = _last_rotations.get()
+                if layout is not None:
+                    start = count - layout.paired
+                    traced = [i - start for run, _, _ in pairs for i in run]
+                    _last_grid.set(
+                        _GridLayout.compile(plan, count, layout, z, 0, [], traced)
+                    )
         return plan, count
 
     def _check_omitted(self) -> None:
