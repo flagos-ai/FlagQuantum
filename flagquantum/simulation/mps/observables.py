@@ -99,11 +99,14 @@ def mps_local_observable_adjoint(
     weights: torch.Tensor,
     *,
     hermitian: bool = False,
+    _verified_identity: bool = False,
 ) -> torch.Tensor:
     """Differentiate one local tensor contribution to a weighted observable.
 
     ``hermitian=True`` records that the caller has established the MPS-006
     semantic invariant for both environments and the local operator.
+    Only the scan that verified the identity matrix before casting may
+    set ``_verified_identity``. Catalog dispatch always gets the full operator.
     """
 
     cataloged = _try_apply_cataloged_mps_observable_adjoint(
@@ -124,7 +127,10 @@ def mps_local_observable_adjoint(
         # has PyTorch gradient 2 H|tensor>. The ket index s contracts with
         # R[r,s], hence transpose here, without another conjugation.
         with torch.no_grad():
-            ket = _left_operator_action(left_environment, tensor, operator)
+            if _verified_identity:
+                ket = torch.bmm(left_environment, tensor.flatten(2)).reshape_as(tensor)
+            else:
+                ket = _left_operator_action(left_environment, tensor, operator)
             applied = torch.bmm(ket.flatten(1, 2), right_environment.transpose(1, 2))
             return applied.reshape_as(tensor) * (2 * weights).reshape(-1, 1, 1, 1)
 

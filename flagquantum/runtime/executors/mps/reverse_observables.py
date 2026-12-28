@@ -307,6 +307,7 @@ def mps_expectation_and_adjoints(
                 operator,
                 weights,
                 hermitian=hermitian,
+                _verified_identity=operator is identity,
             )
     return value, adjoints
 

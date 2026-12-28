@@ -158,8 +158,19 @@ def test_sparse_pauli_scan_matches_dense_batch(
     monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, custom: bool
 ) -> None:
     from flagquantum.runtime.executors.mps import reverse_observables as scan
+    from flagquantum.simulation.mps import observables
 
     original = scan.gate_entry
+    action = observables._left_operator_action
+    actions: list[torch.Tensor] = []
+
+    def trace_action(
+        env: torch.Tensor, site: torch.Tensor, operator: torch.Tensor
+    ) -> torch.Tensor:
+        actions.append(operator)
+        return action(env, site, operator)
+
+    monkeypatch.setattr(observables, "_left_operator_action", trace_action)
     master = torch.eye(2, dtype=torch.complex128)
     if custom:
         master[1, 1] = -1
@@ -194,6 +205,9 @@ def test_sparse_pauli_scan_matches_dense_batch(
         state, {1: "Y", 2: "i"}, adjoint_qubits=(0, 2, 3)
     )
     assert directions == ([] if custom else [False] * 3 + [True] * 3)
+    # Y always acts during the inward sweep. A custom I also acts on
+    # three other sites and all three requested adjoints.
+    assert len(actions) == (7 if custom else 1)
     assert set(adjoints) == {0, 2, 3}
     torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-4)
     for index, grad in adjoints.items():
