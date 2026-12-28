@@ -591,3 +591,88 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
         )
         monkeypatch.setattr(forward, "cuda_stream_is_capturing", lambda _: True)
         assert resolve() == "gesvd"
+
+
+@pytest.mark.parametrize(
+    "dtype", [torch.complex64, torch.complex128, torch.float32, torch.float64]
+)
+@pytest.mark.parametrize("shape", [(1, 8, 12), (1, 12, 8)])
+def test_fixed_gram_statistics_match_original_reductions(
+    dtype: torch.dtype, shape: tuple[int, int, int]
+) -> None:
+    matrix = torch.randn(
+        *shape, generator=torch.Generator().manual_seed(89), dtype=dtype
+    )
+    stats: list[tuple[int, float | None, float]] = []
+    _, spectrum, _ = _gram_eigh_projected_svd(
+        matrix, use_fp64=True, rank_limit=3, statistics=stats
+    )
+    expected = mps_factorization._bucket_truncation(
+        spectrum.unsqueeze(0), MPSConfig(max_bond=3)
+    )
+    assert stats == list(zip(*expected, strict=True))
+
+
+@pytest.mark.parametrize("factor", [0, 1, 2])
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -float("inf")])
+def test_nonfinite_gram_statistics_do_not_leak_into_fallback(
+    factor: int,
+    invalid: float,
+) -> None:
+    factors = (
+        torch.ones(1, 8, 3, dtype=torch.complex64),
+        torch.ones(1, 8),
+        torch.ones(1, 3, 8, dtype=torch.complex64),
+    )
+    value = factors[factor]
+    value.reshape(-1)[0] = complex(0, invalid) if value.is_complex() else invalid
+    stats: list[tuple[int, float | None, float]] = []
+    assert not mps_factorization._checked_gram_statistics(factors, 3, stats)
+    assert not stats
+
+
+def test_gram_statistics_check_components_before_magnitude_overflow() -> None:
+    large = torch.finfo(torch.float32).max
+    left = torch.full((1, 4, 2), complex(large, large), dtype=torch.complex64)
+    factors = (left, torch.ones(1, 4), left.mH)
+    stats: list[tuple[int, float | None, float]] = []
+    assert mps_factorization._checked_gram_statistics(factors, 2, stats)
+    assert stats == [(2, 0.0, 2.0)]
+
+
+def test_nonfinite_fixed_gram_recomputes_statistics_after_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    matrix = (
+        torch.diag(torch.arange(8, 0, -1, dtype=torch.float32))
+        .to(torch.complex64)
+        .unsqueeze(0)
+    )
+    eigh = torch.linalg.eigh
+
+    def invalid_basis(gram: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        values, vectors = eigh(gram)
+        vectors[..., 0, -1] = complex(0, float("nan"))
+        return values, vectors
+
+    def fallback(
+        source: torch.Tensor, **kwargs: object
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        assert kwargs["driver"] == "gesvd"
+        return torch.linalg.svd(source, full_matrices=False)
+
+    monkeypatch.setattr(torch.linalg, "eigh", invalid_basis)
+    monkeypatch.setattr(mps_factorization, "_cuda_svd", fallback)
+    mps_factorization.reset_mps_gram_eigh_stats()
+    with torch.no_grad():
+        _, _, info = _split_pair_matrix(
+            matrix,
+            left_dim=4,
+            right_dim=4,
+            config=MPSConfig(max_bond=4, svd_driver="gram_eigh_fp64"),
+        )
+    assert info["svd_driver"] == "gesvd"
+    assert info["singular_value_gap"] == 1.0
+    assert info["discarded_weight"] == 30.0
+    assert mps_factorization.mps_gram_eigh_stats()["nonfinite_outputs"] == 1
