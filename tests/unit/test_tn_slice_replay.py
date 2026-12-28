@@ -631,3 +631,45 @@ def test_four_rows_budget_shared_outputs_and_reverse_space(
     assert not fits(device, 20 * mib, 6 * mib)
     monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: 0)
     assert not fits(device, mib, 0)
+
+
+@pytest.mark.parametrize("admitted", [True, False])
+def test_replay_reconsiders_width_once_when_more_slices_become_local(
+    monkeypatch: pytest.MonkeyPatch, admitted: bool
+) -> None:
+    from contextlib import nullcontext
+    from contextvars import copy_context
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import slice_replay
+
+    dag = Mock(identity="forward")
+    reverse = Mock(identity="reverse")
+    snapshot = Mock(shared_inputs=frozenset(), keys=(), shapes=())
+    graph = Mock()
+    graph.replay.side_effect = lambda upload: upload[1].clone()
+    context = copy_context()
+    context.run(slice_replay._last.set, None)
+    monkeypatch.setattr(slice_replay, "cuda_graph_device", lambda *_: nullcontext())
+    rows = torch.arange(8, dtype=torch.float64).to(torch.complex128).view(8, 1)
+
+    def entry(count: int, width: int) -> slice_replay._Entry:
+        return slice_replay._Entry(
+            (dag.identity, reverse.identity, rows.device),
+            rows[:width].clone(),
+            graph,
+            snapshot,
+            count,
+        )
+
+    capture = Mock(side_effect=[entry(2, 1), entry(4, 4 if admitted else 1)])
+    monkeypatch.setattr(slice_replay, "_capture_slice", capture)
+    monkeypatch.setattr(slice_replay, "_replay_payload", lambda packed, _: packed)
+    for count in (2, 2, 4, 4, 8):
+        result = context.run(
+            slice_replay._run_packed, dag, reverse, (), (), rows[:count]
+        )
+        assert result is not None
+        assert result[3] == (4 if admitted and count >= 4 else 1)
+        torch.testing.assert_close(torch.stack(result[1]), rows[:count])
+    assert capture.call_count == 2

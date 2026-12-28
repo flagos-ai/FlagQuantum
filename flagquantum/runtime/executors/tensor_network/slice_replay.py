@@ -225,6 +225,7 @@ class _Entry:
     buffer: torch.Tensor
     graph: CUDAGraphReplay
     snapshot: _Snapshot
+    local_rows: int
 
 
 _last: ContextVar[_Entry | None] = ContextVar("tn_local_slice_graph", default=None)
@@ -345,7 +346,9 @@ def _capture_slice(
     graph = capture_cuda_graph(device, (buffer,), execute, warmed=True)
     if graph is None:
         return None
-    return _Entry((dag.identity, reverse.identity, device), buffer, graph, snapshot)
+    return _Entry(
+        (dag.identity, reverse.identity, device), buffer, graph, snapshot, len(packed)
+    )
 
 
 def _replay_payload(
@@ -420,6 +423,9 @@ def _run_packed(
             or entry.key != (dag.identity, reverse.identity, device)
             or entry.buffer.dtype not in (packed.dtype, packed.real.dtype)
             or len(packed) % len(entry.buffer) != 0
+            # A smaller rank group may now own four rows. Reconsider width
+            # once, even when the old graph still divides the new workload.
+            or (len(packed) % 4 == 0 and entry.local_rows % 4 != 0)
             or shared_inputs != entry.snapshot.shared_inputs
             or keys != entry.snapshot.keys
             or shapes != entry.snapshot.shapes
