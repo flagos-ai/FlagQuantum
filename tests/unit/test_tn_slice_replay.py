@@ -562,3 +562,24 @@ def test_pack_gate_run_matches_flat_views_and_pullback(dtype: torch.dtype) -> No
             torch.autograd.grad(actual, gate, seed, retain_graph=True),
             torch.autograd.grad(expected, gate, seed),
         )
+
+
+@pytest.mark.parametrize("kind", ["expanded", "sliced", "transposed", "empty"])
+def test_replay_stack_preserves_gate_axes_and_strides(kind: str) -> None:
+    from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        _stack_replay,
+    )
+
+    block = torch.randn(5, 2, 3, 2, 2, 2, dtype=torch.complex128)
+    if kind == "expanded":
+        block = block[:, :1].expand_as(block)
+    elif kind == "sliced":
+        block = block[:, :, ::2]
+    elif kind == "transposed":
+        block = block.transpose(-1, -2)
+    else:
+        block = block[:, :0]
+    gates = list(block.unbind())
+    actual = _stack_replay(gates)
+    assert actual.is_contiguous()
+    torch.testing.assert_close(actual, torch.stack(gates), rtol=0, atol=0)

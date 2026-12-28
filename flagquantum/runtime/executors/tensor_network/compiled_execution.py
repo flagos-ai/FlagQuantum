@@ -153,6 +153,21 @@ _OperandStacks = dict[tuple[str, ...], tuple[torch.Tensor, torch.Tensor] | None]
 _STACK_BYTES = 256 * 1024
 
 
+def _stack_replay(tensors: list[torch.Tensor]) -> torch.Tensor:
+    """Keep CUDA cat within four dimensions when the suffix is a view."""
+    first = tensors[0]
+    if (
+        first.ndim >= 4
+        and first.numel()
+        and all(t[0, 0].is_contiguous() for t in tensors)
+    ):
+        # Keep the first two strides, including broadcast or sliced rows.
+        # Collapse only the dense suffix, then restore the logical axes.
+        rows = [t.view(t.shape[0], t.shape[1], -1) for t in tensors]
+        return torch.stack(rows).view(len(rows), *first.shape)
+    return torch.stack(tensors)
+
+
 def _execute_validated_forward(
     dag: DistributedTNContractionDAG,
     inputs: Mapping[str, torch.Tensor],
@@ -174,6 +189,7 @@ def _execute_validated_forward(
     operations = {operation.operation_id: operation for operation in dag.operations}
     contract = cpu_pair if cpu_bmm else complex_einsum_pair
     tape = dict(inputs)
+    stack = _stack_replay if stacks is not None else torch.stack
     remaining = _STACK_BYTES
     # Share only subtrees whose leaves never touch a cut. Keep a leading
     # slice dimension on the tape so each reverse seed remains independent.
@@ -228,10 +244,10 @@ def _execute_validated_forward(
                 # Stack the slice axis once for the reverse. Expanding after
                 # stacking forces a copy when einsum flattens both batch axes.
                 source = tape if save else values
-                left = torch.stack(
+                left = stack(
                     [source[op.input_value_ids[0]] for op in bucket_operations]
                 )
-                right = torch.stack(
+                right = stack(
                     [source[op.input_value_ids[1]] for op in bucket_operations]
                 )
                 equation = (
@@ -427,6 +443,7 @@ def _propagate_compiled_cotangents(
     ):
         raise ValueError("compiled TN reverse schedule does not match the DAG")
     pullback = cpu_pullback if cpu_bmm else einsum_pair_pullback_by_equations
+    stack = _stack_replay if stacks is not None else torch.stack
     records = {record.reverse_id: record for record in reverse.records}
     output = tape.get(forward.output_value_id)
     if output is None:
@@ -470,7 +487,7 @@ def _propagate_compiled_cotangents(
                 accumulated += _accumulate_cotangent(cotangents, right_id, right_cot)
                 executed.append(record.reverse_id)
                 continue
-            output_cots = torch.stack(
+            output_cots = stack(
                 [cotangents.pop(record.output_value_id) for record in active]
             )
             # Fall back for partial, differently ordered or over-budget buckets.
@@ -482,10 +499,10 @@ def _propagate_compiled_cotangents(
             if operands is not None:
                 left_values, right_values = operands
             else:
-                right_values = torch.stack(
+                right_values = stack(
                     [tape[record.input_value_ids[1]] for record in active]
                 )
-                left_values = torch.stack(
+                left_values = stack(
                     [tape[record.input_value_ids[0]] for record in active]
                 )
             left_cots, right_cots = pullback(
