@@ -402,3 +402,44 @@ def test_two_channel_field_scan_matches_full_mpo_and_vjp(dtype, batch):
         atol=tolerance,
         rtol=tolerance,
     )
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("fits", [True, False])
+def test_field_pullback_publishes_channels_with_bounded_storage(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, fits: bool
+) -> None:
+    from unittest.mock import patch
+
+    from flagquantum.simulation.mps import observables as obs
+
+    rng = torch.Generator().manual_seed(572)
+    inputs = tuple(torch.randn(2, 3, 3, dtype=dtype, generator=rng) for _ in range(2))
+    tensors = (
+        torch.randn(2, 3, 2, 4, dtype=dtype, generator=rng),
+        torch.randn(2, 5, 2, 4, dtype=dtype, generator=rng).transpose(1, 3),
+    )
+    transfers: list[obs.ZFieldTransfer] = []
+    obs.mps_z_field_local_scan(
+        inputs, tensors, (0, 1), torch.tensor([0.3, -0.7]), transfers=transfers
+    )
+    seed = torch.randn(2, 2, 5, 5, dtype=dtype, generator=rng)
+    reference = obs.mps_z_field_pullback(transfers, seed)
+    required = 4 * 2 * (4 * 7 + 5 * 9) * seed.element_size()
+    monkeypatch.setattr(
+        obs, "_FIELD_DEFERRED_BYTES", required if fits else required - 1
+    )
+    published: list[torch.Tensor] = []
+    with patch.object(
+        obs, "_field_site_gradient", wraps=obs._field_site_gradient
+    ) as site:
+
+        def record(value: torch.Tensor) -> None:
+            assert site.call_count == (0 if fits else len(transfers))
+            published.append(value)
+
+        actual = obs.mps_z_field_pullback(transfers, seed, on_channels=record)
+        assert site.call_count == len(transfers)
+    assert len(published) == 1
+    torch.testing.assert_close(published[0], torch.stack(reference[:2]), atol=0, rtol=0)
+    torch.testing.assert_close(actual, reference, atol=0, rtol=0)

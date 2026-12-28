@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import NamedTuple
 
 import torch
@@ -206,15 +206,45 @@ def mps_z_field_local_scan(
     return norm, energy
 
 
+_FIELD_DEFERRED_BYTES = 4 * 1024 * 1024
+
+
+def _field_site_gradient(
+    transfer: ZFieldTransfer, blocks: torch.Tensor, dket: torch.Tensor
+) -> torch.Tensor:
+    tensor, channels, ket, _ = transfer
+    batch, left, _, right = tensor.shape
+    bra_term = torch.bmm(blocks, ket.mH).mH.reshape(batch, 2, left, right)
+    ket_term = torch.bmm(channels.mH, dket).reshape_as(tensor)
+    return bra_term.transpose(1, 2) + ket_term
+
+
 @torch.no_grad()
 def mps_z_field_pullback(
     transfers: Sequence[ZFieldTransfer],
     seed: torch.Tensor,
+    *,
+    on_channels: Callable[[torch.Tensor], None] | None = None,
 ) -> tuple[torch.Tensor, ...]:
-    """Return both input-channel gradients followed by sites in scan order."""
+    """Publish the input channels as soon as the recurrence reaches the edge."""
     norm, energy = seed.unbind(0)
     sites = []
-    for tensor, channels, ket, weight in reversed(transfers):
+    deferred: list[tuple[ZFieldTransfer, torch.Tensor, torch.Tensor]] = []
+    # Only blocks and dket extend their lifetime. Keep large shards streaming.
+    defer = (
+        on_channels is not None
+        and sum(
+            4
+            * t.tensor.shape[0]
+            * t.tensor.shape[3]
+            * (t.tensor.shape[1] + t.tensor.shape[3])
+            * t.tensor.element_size()
+            for t in transfers
+        )
+        <= _FIELD_DEFERRED_BYTES
+    )
+    for transfer in reversed(transfers):
+        tensor, _, _, weight = transfer
         batch, left, _, right = tensor.shape
         # The two physical blocks contribute with opposite signs to Z.
         # Keep the independent bra and ket terms even for non-Hermitian seeds.
@@ -227,9 +257,14 @@ def mps_z_field_pullback(
         dket = dket.permute(0, 3, 2, 1, 4).reshape(batch, 2 * left, 2 * right)
         previous = torch.bmm(dket, tensor.flatten(2).mH)
         norm, energy = previous.chunk(2, dim=1)
-        bra_term = torch.bmm(blocks, ket.mH).mH.reshape(batch, 2, left, right)
-        ket_term = torch.bmm(channels.mH, dket).reshape_as(tensor)
-        sites.append(bra_term.transpose(1, 2) + ket_term)
+        if defer:
+            deferred.append((transfer, blocks, dket))
+        else:
+            sites.append(_field_site_gradient(transfer, blocks, dket))
+    if on_channels is not None:
+        on_channels(torch.stack((norm, energy)))
+        for args in deferred:
+            sites.append(_field_site_gradient(*args))
     return norm, energy, *reversed(sites)
 
 

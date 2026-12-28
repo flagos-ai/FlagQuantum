@@ -85,12 +85,30 @@ def _check_asymmetric_scan(device: torch.device) -> None:
     field_grads = torch.autograd.grad(expected_field, tensors)
     # Exercise both schedules on Gloo as well as accelerator runners.
     for direct in (False, True):
-        with patch.object(
-            reverse_observables, "_use_direct_field_pullback", return_value=direct
+        with (
+            patch.object(
+                reverse_observables, "_use_direct_field_pullback", return_value=direct
+            ),
+            patch.object(
+                reverse_observables,
+                "send_static_reverse_tensor",
+                wraps=reverse_observables.send_static_reverse_tensor,
+            ) as send,
         ):
             field_value, field_adjoints = mps_heisenberg_energy_and_adjoints(
                 state, field_terms, fields_only=True
             )
+        center = reverse_observables._center_rank(state)
+        outer = rank - 1 if rank <= center else rank + 1
+        returned = [
+            c.kwargs["destination"]
+            for c in send.call_args_list
+            if c.kwargs["sequence"] >= 2_800_000
+        ]
+        expected_returns = [center + 1] if rank == center and world > 1 else []
+        if 0 <= outer < world:
+            expected_returns.append(outer)
+        assert returned == expected_returns
         torch.testing.assert_close(
             field_value, expected_field.detach(), rtol=1e-10, atol=1e-11
         )

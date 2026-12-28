@@ -329,12 +329,25 @@ def mps_heisenberg_energy_and_adjoints(
                     sequence=2_800_000 + min(rank, inner),
                     shape=payload.shape,
                 )
+
+        def return_channels(gradients: torch.Tensor) -> None:
+            send_static_reverse_tensor(
+                gradients,
+                destination=outer,
+                sequence=2_800_000 + min(rank, outer),
+                shape=gradients.shape,
+            )
+
         derivatives: tuple[torch.Tensor | None, ...]
         if direct:
             if world == 1:
                 seed = reference.new_zeros((2, state.bsz, 1, 1))
                 seed[1].fill_(1 / state.bsz)
-            gradients_in_order = mps_z_field_pullback(transfers, seed)
+            gradients_in_order = mps_z_field_pullback(
+                transfers,
+                seed,
+                on_channels=return_channels if 0 <= outer < world else None,
+            )
             derivatives = gradients_in_order
             if mirrored:
                 derivatives = gradients_in_order[:2] + tuple(
@@ -346,7 +359,7 @@ def mps_heisenberg_energy_and_adjoints(
             )
         else:
             derivatives = mps_vjp(outputs, inputs, variables, seed.unbind(0))
-        if 0 <= outer < world:
+        if not direct and 0 <= outer < world:
             gradients = torch.stack(
                 [
                     torch.zeros_like(item) if gradient is None else gradient
@@ -355,12 +368,7 @@ def mps_heisenberg_energy_and_adjoints(
                     )
                 ]
             )
-            send_static_reverse_tensor(
-                gradients,
-                destination=outer,
-                sequence=2_800_000 + min(rank, outer),
-                shape=gradients.shape,
-            )
+            return_channels(gradients)
 
     dist.broadcast(
         value,
