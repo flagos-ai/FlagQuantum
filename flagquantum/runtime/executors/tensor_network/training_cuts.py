@@ -433,7 +433,10 @@ def _project_cuts(
 
 
 def select_training_cuts(
-    plan: TensorNetworkExpectationPlan, slicing: TensorNetworkSlicingPlan
+    plan: TensorNetworkExpectationPlan,
+    slicing: TensorNetworkSlicingPlan,
+    *,
+    wide_sweep: tuple[PairContractionStep, ...] = (),
 ) -> TensorNetworkSlicingPlan:
     """Keep the existing cut unless work drops without increasing peak or tape."""
     count = len(slicing.sliced_labels)
@@ -478,7 +481,7 @@ def select_training_cuts(
     labels: tuple[int, ...]
     path: tuple[PairContractionStep, ...]
     if wide:
-        sweep = diagonal_sweep(plan)
+        sweep = wide_sweep or diagonal_sweep(plan)
         if not sweep:
             return slicing
         labels, path = (), ()
@@ -587,11 +590,54 @@ _last_cuts: ContextVar[tuple[tuple[object, ...], TensorNetworkSlicingPlan] | Non
 )
 
 
+def _wide_training_cuts(
+    plan: TensorNetworkExpectationPlan, labels: tuple[int, ...]
+) -> TensorNetworkSlicingPlan | None:
+    """Use the actual unsliced sweep as the work reference on wide plans.
+
+    The unsliced multistart path is never projected above the general node
+    limit. Search the original sliced network as usual, retaining the same
+    acceptance checks. Return to the standard planner on any fallback.
+    """
+    if (
+        not _GENERAL_NODE_LIMIT < len(plan.nodes) <= _SWEEP_NODE_LIMIT
+        or plan.bsz != 1
+        or not 1 <= len(labels) <= 8
+        or len(set(labels)) != len(labels)
+    ):
+        return None
+    layout = _training_layout(plan.nodes)
+    if any(k in plan.output_labels or layout.dims.get(k) != 2 for k in labels):
+        return None
+    sweep = diagonal_sweep(plan)
+    if not sweep:
+        return None
+    sample = _slice_nodes(plan.nodes, dict.fromkeys(labels, 0))
+    previous = _contract_nodes_quality_multistart(sample, plan.output_labels)
+    peak, cost, _ = _path_score(previous)
+    size = max(node.tensor.element_size() for node in plan.nodes)
+    count = 1 << len(labels)
+    original = TensorNetworkSlicingPlan(
+        sliced_labels=labels,
+        slice_shape=(2,) * len(labels),
+        n_slices=count,
+        per_slice_cost=cost,
+        total_estimated_cost=cost * count,
+        peak_size=peak,
+        peak_bytes=peak * size,
+        element_size_bytes=size,
+        baseline_estimated_cost=_path_score(sweep)[1],
+    )
+    selected = select_training_cuts(plan, original, wide_sweep=sweep)
+    return None if selected is original else selected
+
+
 def automatic_training_cuts(
     plan: TensorNetworkExpectationPlan, labels: tuple[int, ...]
 ) -> TensorNetworkSlicingPlan:
     """Reuse the last projected path without retaining the gate tensors."""
     key = (
+        plan.n_qubits,
         plan.bsz,
         plan.output_labels,
         labels,
@@ -609,7 +655,9 @@ def automatic_training_cuts(
     cached = _last_cuts.get()
     if cached is not None and cached[0] == key:
         return cached[1]
-    selected = select_training_cuts(plan, plan.slicing_plan(sliced_labels=labels))
+    selected = _wide_training_cuts(plan, labels)
+    if selected is None:
+        selected = select_training_cuts(plan, plan.slicing_plan(sliced_labels=labels))
     _last_cuts.set((key, selected))
     return selected
 

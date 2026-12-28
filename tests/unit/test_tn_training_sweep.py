@@ -136,3 +136,31 @@ def test_default_sweep_adds_a_cut_only_to_fit_the_replay_tape(
         forced = automatic_training_cuts(plan, more)
         assert selected.sliced_labels == forced.sliced_labels
         assert selected.contraction_path == forced.contraction_path
+
+
+def test_wide_training_keeps_sliced_quality_search_and_uses_sweep_cost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_cuts
+
+    circuit, _ = _ring(80, 6, False)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    labels = _default_sliced_labels(plan, slice_count=2, world_size=4)
+    original = plan.slicing_plan(sliced_labels=labels)
+    reference = training_cuts.select_training_cuts(plan, original)
+    sweep_cost = sum(s.estimated_cost for s in diagonal_sweep(plan))
+    expected = replace(
+        reference,
+        baseline_estimated_cost=sweep_cost,
+        recomputation_factor=reference.total_estimated_cost / sweep_cost,
+    )
+    monkeypatch.setattr(
+        type(plan),
+        "slicing_plan",
+        lambda *_args, **_kwargs: pytest.fail("unexpected unsliced search"),
+    )
+    token = training_cuts._last_cuts.set(None)
+    try:
+        assert automatic_training_cuts(plan, labels) == expected
+    finally:
+        training_cuts._last_cuts.reset(token)
