@@ -83,7 +83,9 @@ def test_drude_and_hamiltonian_gradients():
             "0",
             [0.0, 0.04, 0.08, 0.12],
             coupling=fq.Z(0),
-            bath=dqme.drude_lorentz(*x[1:], matsubara=1),
+            bath=fq.dynamics.DrudeLorentzBath(
+                reorganization_energy=x[1], cutoff=x[2], temperature=x[3]
+            ).decompose("matsubara", order=1),
             max_tier=2,
             outputs=fq.expectation(fq.Y(0), name="y"),
         )
@@ -124,7 +126,9 @@ def test_bad_bath(poles):
 
 def test_refusals():
     with pytest.raises(ValueError, match="coincide"):
-        dqme.drude_lorentz(0.1, 2 * math.pi, 1.0, matsubara=1)
+        fq.dynamics.DrudeLorentzBath(
+            reorganization_energy=0.1, cutoff=2 * math.pi, temperature=1.0
+        ).decompose("matsubara", order=1)
     with pytest.raises(CapabilityError):
         dqme.plan(
             fq.X(0),
@@ -237,7 +241,6 @@ def test_public_runtime_contract():
     assert evolution.dqme is dqme
     assert set(dqme.__all__) == {
         "BosonicBath",
-        "drude_lorentz",
         "plan",
         "run",
         "DQMEPlan",
@@ -266,7 +269,9 @@ def test_unified_dynamics_contract():
     assert list(fq.dynamics.__all__) == contract["exports"]
     assert fq.dynamics.BosonicBath is dqme.BosonicBath
     eta = torch.tensor(0.16, dtype=D, requires_grad=True)
-    bath = fq.dynamics.drude_lorentz(eta, 0.8, 0.6, matsubara=2)
+    bath = fq.dynamics.DrudeLorentzBath(
+        reorganization_energy=eta, cutoff=0.8, temperature=0.6
+    ).decompose("matsubara", order=2)
     model = fq.dynamics.DQME(
         hamiltonian=fq.X(0) + 0.3 * fq.Z(0), coupling=fq.Z(0), bath=bath, max_tier=5
     )

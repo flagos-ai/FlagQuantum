@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 
 import torch
 
-from flagquantum.core.dynamics import BosonicBath, DrudeLorentzBath, Interaction
+from flagquantum.core.dynamics import BosonicBath, Interaction
 
 Scalar = float | complex | torch.Tensor
 
@@ -46,67 +45,13 @@ def coefficients(
     return eta, eta[pairs].conj(), gamma
 
 
-def drude_lorentz(
-    reorganization: float | torch.Tensor,
-    cutoff: float | torch.Tensor,
-    temperature: float | torch.Tensor,
-    *,
-    matsubara: int,
-) -> BosonicBath:
-    """Truncate the Drude-Lorentz Matsubara series after the requested extra poles.
-
-    J(w) = 2 lambda gamma w / (w^2 + gamma^2). No tail correction is applied.
-    """
-    if type(matsubara) is not int or matsubara < 0:
-        raise ValueError("matsubara must be a nonnegative integer")
-    values = (reorganization, cutoff, temperature)
-    anchor = next((x for x in values if isinstance(x, torch.Tensor)), None)
-    device = anchor.device if anchor is not None else torch.device("cpu")
-    dtype = (
-        torch.float32
-        if anchor is not None and anchor.dtype == torch.float32
-        else torch.float64
-    )
-    if any(isinstance(x, torch.Tensor) and x.is_complex() for x in values):
-        raise ValueError("Drude parameters must be real")
-    lam, g, t = (torch.as_tensor(x, device=device, dtype=dtype) for x in values)
-    if any(x.ndim or not torch.isfinite(x) or x <= 0 for x in (lam, g, t)):
-        raise ValueError("Drude parameters must be positive finite scalars")
-    phase = g / (2 * t)
-    if phase >= math.pi / 2 and torch.sin(phase).abs() < math.sqrt(
-        torch.finfo(dtype).eps
-    ):
-        raise ValueError("Drude and Matsubara poles nearly coincide")
-    nu = 2 * math.pi * t * torch.arange(1, matsubara + 1, device=device, dtype=dtype)
-    first = lam * g * (1 / torch.tan(phase) - 1j)
-    tail = 4 * lam * g * t * nu / (nu.square() - g.square())
-    return BosonicBath(torch.cat((first[None], tail)), torch.cat((g[None], nu)))
-
-
 def independent_modes(
     interactions: Sequence[Interaction],
-    matsubara: int | None,
     dtype: torch.dtype,
     device: torch.device,
 ) -> tuple[tuple[int, ...], tuple[torch.Tensor, torch.Tensor, torch.Tensor]]:
     """Match poles within each bath before assigning disjoint mode indices."""
-    reservoirs = []
-    expanded = False
-    for interaction in interactions:
-        bath = interaction.bath
-        if isinstance(bath, DrudeLorentzBath):
-            if matsubara is None:
-                raise ValueError("DrudeLorentzBath requires DQME(matsubara=...)")
-            bath = drude_lorentz(
-                bath.reorganization_energy,
-                bath.cutoff,
-                bath.temperature,
-                matsubara=matsubara,
-            )
-            expanded = True
-        reservoirs.append(coefficients(bath, dtype, device))
-    if matsubara is not None and not expanded:
-        raise ValueError("matsubara only applies to DrudeLorentzBath")
+    reservoirs = [coefficients(item.bath, dtype, device) for item in interactions]
     counts = tuple(len(rates) for _, _, rates in reservoirs)
     if len(reservoirs) == 1:
         return counts, reservoirs[0]

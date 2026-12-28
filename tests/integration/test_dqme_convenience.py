@@ -69,11 +69,11 @@ def test_drude_autograd():
         coupling=fq.Z(0),
         bath=d.DrudeLorentzBath(
             reorganization_energy=energy, cutoff=0.8, temperature=0.6
-        ),
+        ).decompose("matsubara", order=1),
     )
     r = fq.run(
         model,
-        solver=d.DQME(max_tier=2, matsubara=1, integrator="runge-kutta"),
+        solver=d.DQME(max_tier=2, integrator="runge-kutta"),
         initial_state=torch.tensor([1.0, 0.0]),
         times=torch.linspace(0, 0.1, 11),
         outputs=fq.expectation(fq.Z(0)),

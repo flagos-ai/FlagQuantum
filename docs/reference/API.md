@@ -1442,11 +1442,11 @@ system = fq.dynamics.OpenQuantumSystem(
     hamiltonian=fq.X(0),
     interactions=[
         fq.dynamics.Interaction(operator=fq.Z(0), bath=fq.dynamics.DrudeLorentzBath(
-            reorganization_energy=0.16, cutoff=0.8, temperature=0.6)),
+            reorganization_energy=0.16, cutoff=0.8, temperature=0.6).decompose("matsubara", order=2)),
         fq.dynamics.Interaction(operator=fq.X(0), bath=fq.dynamics.BosonicBath([0.1], [1.0])),
     ],
 )
-solver = fq.dynamics.DQME(max_tier=3, matsubara=2)
+solver = fq.dynamics.DQME(max_tier=3)
 plan = fq.plan(system, solver=solver, initial_state="0", times=[0., .01, .02],
                outputs=fq.expectation(fq.Z(0), name="spin"))
 result = fq.run(plan)
@@ -1456,13 +1456,12 @@ print(result.expectation("spin"))
 The in-process `fq.dynamics.DQMEPlan` fixes all execution inputs. Supply
 `method`, `solve_tolerance` and `options` when planning. A
 `fq.dynamics.DQMEResult` contains physical density matrices, probabilities,
-named expectations and diagnostics. Use `fq.dynamics.drude_lorentz` to
-generate a Matsubara decomposition. See the [differentiable CPU example](../../examples/simulation/dqme_spin_boson.py)
+named expectations and diagnostics. Use `fq.dynamics.decompose(bath, "pade", order=4)`
+or the equivalent method on the bath. See the [differentiable CPU example](../../examples/simulation/dqme_spin_boson.py)
 and [convergence guide](../../flagquantum/simulation/dynamics/dqme/README.md).
 
 Each interaction represents an independent environment. The tier is shared
-across all modes. Omit matsubara when using only pre-expanded BosonicBath
-inputs. Legacy programs constructed as DQME with hamiltonian, coupling and
+across all modes. Choose the expansion per bath before planning. Legacy programs constructed as DQME with hamiltonian, coupling and
 bath still accept a string solver in fq.plan.
 
 To run the same system as projected native circuits, set

@@ -103,13 +103,15 @@ def test_circuit(method):
 
 def test_drude_and_mixed_baths():
     drude = DrudeLorentzBath(reorganization_energy=0.16, cutoff=0.8, temperature=0.6)
-    interaction = Interaction(operator=fq.Z(0), bath=drude)
+    interaction = Interaction(
+        operator=fq.Z(0), bath=drude.decompose("matsubara", order=1)
+    )
     model = OpenQuantumSystem(hamiltonian=fq.X(0), interactions=[interaction])
-    solver = DQME(max_tier=2, matsubara=1)
+    solver = DQME(max_tier=2)
     legacy = DQME(
         hamiltonian=fq.X(0),
         coupling=fq.Z(0),
-        bath=fq.dynamics.drude_lorentz(0.16, 0.8, 0.6, matsubara=1),
+        bath=fq.dynamics.decompose(drude, "matsubara", order=1),
         max_tier=2,
     )
     torch.testing.assert_close(
@@ -122,8 +124,8 @@ def test_drude_and_mixed_baths():
     p = plan(both, solver)
     assert p.auxiliary_count == 10 and p.to_dict()["modes_per_interaction"] == [2, 1]
     assert fq.run(p).diagnostics()["maximum_trace_drift"] < 1e-12
-    with pytest.raises(ValueError, match="matsubara"):
-        plan(model, DQME(max_tier=2))
+    with pytest.raises(TypeError, match="decompose"):
+        Interaction(operator=fq.Z(0), bath=drude)
     with pytest.raises(TypeError, match="without physical inputs"):
         plan(model, legacy)
 
@@ -149,8 +151,8 @@ def test_invalid_inputs():
         plan(system(), "direct")
     with pytest.raises(TypeError, match="OpenQuantumSystem"):
         plan(DQME(max_tier=2), "direct")
-    with pytest.raises(ValueError, match="matsubara"):
-        plan(system(), DQME(max_tier=2, matsubara=1))
+    with pytest.raises(TypeError, match="matsubara"):
+        DQME(max_tier=2, **{"matsubara": 1})
     split = OpenQuantumSystem(
         hamiltonian=fq.X(0),
         interactions=[

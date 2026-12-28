@@ -3,17 +3,25 @@
 from .core.dynamics import (
     DQME,
     BosonicBath,
-    DrudeLorentzBath,
     Interaction,
     OpenQuantumSystem,
 )
 from .runtime.evolution.dqme import DQMEPlan, DQMEResult
-from .simulation.dynamics.dqme.bath import drude_lorentz
+from .simulation.dynamics.baths import (
+    DrudeLorentzBath,
+    ExponentialBath,
+    SampledCorrelation,
+    SampledSpectrum,
+    decompose,
+)
 
 __all__ = (
     "DQME",
     "BosonicBath",
-    "drude_lorentz",
+    "decompose",
+    "ExponentialBath",
+    "SampledCorrelation",
+    "SampledSpectrum",
     "DQMEPlan",
     "DQMEResult",
     "OpenQuantumSystem",

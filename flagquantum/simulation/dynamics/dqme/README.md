@@ -26,7 +26,7 @@ by default.
   grid point. Supply one Hermitian operator per independent bath and a static system Hamiltonian using
   FlagQuantum Pauli expressions or matrices. Set `dimensions=(3,)` for a qutrit.
 - Pass `fq.dynamics.BosonicBath(eta, gamma)` for an exponential fit to C(t), or
-  `fq.dynamics.drude_lorentz(reorganization, cutoff, temperature, matsubara=2)`.
+  a prepared `DrudeLorentzBath(...).decompose("matsubara", order=2)`.
   Rates have positive real parts. Supply complex poles in exact conjugate
   pairs, combining duplicate poles first. Use consistent units with ħ = kB = 1.
 - Request named `fq.expectation` outputs. Use `fq.ExecutionOptions` to select
@@ -44,6 +44,39 @@ by default.
   Use RK4 for the validated autograd path. Krylov defect controls integration
   only. Large Matsubara frequencies can make explicit integration unstable.
 
+## Bath preparation
+
+Use `fq.dynamics.decompose(source, method, **options)` or
+`source.decompose(method, **options)`. The returned ExponentialBath is a
+BosonicBath with eta, gamma, n_modes, correlation(times), power_spectrum(w)
+and diagnostics(). Run `python -m examples.simulation.bath_decomposition`.
+
+| Method | Source | Parameters |
+| --- | --- | --- |
+| matsubara | DrudeLorentzBath | order >= 0 extra thermal poles |
+| pade | DrudeLorentzBath | order >= 1 pole pairs for the Bose factor |
+| prony | DrudeLorentzBath or SampledCorrelation(times, values) | n_modes, uniform times for Drude |
+| aaa | DrudeLorentzBath or SampledSpectrum(frequencies, values) | tolerance, max_terms, two-sided frequencies for Drude |
+
+The analytic methods retain PyTorch gradients and omit tail corrections.
+Padé uses the same finite continued fraction at the Drude pole and the
+thermal poles. Near-coincident poles require another order or method.
+Fits require detached data. Use double precision and check stability under
+grid refinement. Prony fits a real recurrence on stacked real and imaginary
+parts. Provide at least twice as many samples as modes, resolving the fastest
+oscillation. For Drude, the positive-time reference is a converged Matsubara
+series. The singular zero sample is omitted only for this analytic source.
+
+AAA fits S(w) = 2 Re integral from zero to infinity of C(t) exp(iwt) dt.
+Give the two-sided nonnegative power spectrum, not the bare spectral density.
+The rational fit vanishes at infinity. Real poles or excessive reconstruction
+error are refused. Zero-amplitude conjugate partners count toward hierarchy
+size. Tolerance defaults to 1e-8 and the support limit to 64.
+For both fits relative_max_error is max(abs(fit-data))/max(abs(data)) on the
+fit grid only. It is absent (None) for analytic expansions. Neither a small
+fit residual nor positive damping guarantees physicality, accuracy outside
+the fitting range or convergence of the hierarchy.
+
 ## Independent reservoirs
 
 Use `OpenQuantumSystem` with one `Interaction` per independent bath. For
@@ -53,9 +86,8 @@ function. For a shared bath coupled to a sum of operators use one interaction
 with the sum. Reusing a bath object in two interactions creates two
 independent copies. Cross-correlated reservoirs are unsupported.
 
-Plan with `solver=fq.dynamics.DQME(max_tier=3, matsubara=2, path="direct")`.
-The Matsubara count applies to all DrudeLorentzBath objects. Omit it for
-pre-expanded baths alone. Set `path="circuit"` for projected circuits.
+Plan with `solver=fq.dynamics.DQME(max_tier=3, path="direct")`.
+Select the decomposition per bath before planning. Set `path="circuit"` for projected circuits.
 Pole pairing is local to each bath. The single shared tier includes mixed
 occupations with total occupation at most L. K is the sum of all mode counts.
 Inspect `plan.to_dict()["modes_per_interaction"]` for the input order.

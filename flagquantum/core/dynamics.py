@@ -23,24 +23,17 @@ class BosonicBath:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
-class DrudeLorentzBath:
-    """Physical Drude parameters in units with hbar = kB = 1."""
-
-    reorganization_energy: float | torch.Tensor
-    cutoff: float | torch.Tensor
-    temperature: float | torch.Tensor
-
-
-@dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class Interaction:
     """One Hermitian system operator coupled to an independent bath."""
 
     operator: Any
-    bath: BosonicBath | DrudeLorentzBath
+    bath: BosonicBath
 
     def __post_init__(self) -> None:
-        if not isinstance(self.bath, (BosonicBath, DrudeLorentzBath)):
-            raise TypeError("expected a BosonicBath or DrudeLorentzBath")
+        if not isinstance(self.bath, BosonicBath):
+            raise TypeError(
+                "expected an exponential BosonicBath. Call bath.decompose(...) first"
+            )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False, init=False)
@@ -56,7 +49,7 @@ class OpenQuantumSystem:
         *,
         hamiltonian: Any,
         coupling: Any = None,
-        bath: BosonicBath | DrudeLorentzBath | None = None,
+        bath: BosonicBath | None = None,
         interactions: Sequence[Interaction] | None = None,
         dimensions: Sequence[int] | None = None,
     ) -> None:
@@ -93,7 +86,6 @@ class DQME:
     """
 
     max_tier: int
-    matsubara: int | None = None
     path: str = "direct"
     integrator: str | None = None
     solve_tolerance: float | None = None
@@ -107,10 +99,6 @@ class DQME:
             raise ValueError("max_tier must be a positive integer")
         if self.path not in ("direct", "circuit"):
             raise ValueError("path must be direct or circuit")
-        if self.matsubara is not None and (
-            type(self.matsubara) is not int or self.matsubara < 0
-        ):
-            raise ValueError("matsubara must be a nonnegative integer")
         if any(
             x is not None
             for x in (self.hamiltonian, self.coupling, self.bath, self.dimensions)
@@ -123,9 +111,7 @@ class DQME:
                 raise TypeError(
                     "legacy DQME requires hamiltonian, coupling and a BosonicBath together"
                 )
-            if self.path != "direct" or self.matsubara is not None:
-                raise ValueError(
-                    "path and matsubara require a separate OpenQuantumSystem"
-                )
+            if self.path != "direct":
+                raise ValueError("path requires a separate OpenQuantumSystem")
         if self.dimensions is not None:
             object.__setattr__(self, "dimensions", tuple(self.dimensions))

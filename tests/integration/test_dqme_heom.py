@@ -27,7 +27,9 @@ def test_drude_against_independent_heom():
     model = fq.dynamics.DQME(
         hamiltonian=fq.X(0) + 0.3 * fq.Z(0),
         coupling=fq.Z(0),
-        bath=fq.dynamics.drude_lorentz(0.16, 0.8, 0.6, matsubara=2),
+        bath=fq.dynamics.DrudeLorentzBath(
+            reorganization_energy=0.16, cutoff=0.8, temperature=0.6
+        ).decompose("matsubara", order=2),
         max_tier=5,
     )
     plan = fq.plan(

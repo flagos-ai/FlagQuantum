@@ -1,7 +1,7 @@
 # Unified dynamics planning
 
 A single stable root namespace, `fq.dynamics`, exposes DQME, BosonicBath,
-drude_lorentz, DQMEPlan and DQMEResult. The first two records belong to Core.
+decompose, DQMEPlan and DQMEResult. The first two records belong to Core.
 The bath builder and propagation belong to Simulation. Runtime prepares the
 request and returns an in-process plan holding live tensors.
 
@@ -37,12 +37,12 @@ Inspect `diagnostics()` before interpreting them. Readout rules are refused.
 `OpenQuantumSystem(hamiltonian=..., interactions=..., dimensions=...)`
 describes a static system with one or more independent bosonic reservoirs.
 Each `Interaction(operator=..., bath=...)` pairs one Hermitian operator with
-a BosonicBath or a DrudeLorentzBath. Equal poles in different interactions
+a BosonicBath or an ExponentialBath. Equal poles in different interactions
 are independent modes. Cross correlations are outside this contract.
 
-Use `fq.plan(system, solver=fq.dynamics.DQME(max_tier=L, matsubara=M, path="direct"), ...)`.
-The solver owns the shared total tier, the optional Drude expansion order and
-the execution path. An explicit order is required for DrudeLorentzBath.
+Use `fq.plan(system, solver=fq.dynamics.DQME(max_tier=L, path="direct"), ...)`.
+The solver owns the shared total tier and the execution path.
+Each DrudeLorentzBath is decomposed separately.
 Legacy DQME programs with all three physical inputs retain their string solver
 selection. Mixed or incomplete calls are rejected. Result types are unchanged.
 
@@ -57,3 +57,12 @@ The new run overload takes an OpenQuantumSystem, solver, initial_state and
 times. Optional outputs, options and noise_model go through the same planner.
 Prepared plans remain sealed. Circuit requests reject solver and times.
 The DQMEResult retains its plan for inspection and replay.
+
+## Independent bath decomposition (supersedes the solver expansion option)
+
+Remove the matsubara keyword on DQME and the drude_lorentz builder.
+DrudeLorentzBath.decompose and dynamics.decompose prepare an ExponentialBath
+before system construction. Each interaction owns its own expansion.
+SampledCorrelation and SampledSpectrum supply data for Prony and AAA.
+The core interaction contract accepts exponential coefficients only, including
+existing BosonicBath inputs. No expansion choice reaches the solver.

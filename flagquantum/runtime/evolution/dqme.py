@@ -18,7 +18,7 @@ from flagquantum.core.measurement import OutputRequest
 from flagquantum.core.noise import NoiseModel
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.runtime.options import ExecutionOptions
-from flagquantum.simulation.dynamics.dqme.bath import drude_lorentz, independent_modes
+from flagquantum.simulation.dynamics.dqme.bath import independent_modes
 from flagquantum.simulation.dynamics.dqme.evolution import Problem, evolve, observe
 from flagquantum.simulation.dynamics.dqme.generator import Operator
 from flagquantum.simulation.dynamics.integrators import (
@@ -37,7 +37,7 @@ from flagquantum.simulation.dynamics.problem import (
 
 from . import _execution_settings, _infer_n_qubits, _observables
 
-__all__ = ("BosonicBath", "drude_lorentz", "plan", "run", "DQMEPlan", "DQMEResult")
+__all__ = ("BosonicBath", "plan", "run", "DQMEPlan", "DQMEResult")
 
 
 @dataclass(frozen=True)
@@ -374,9 +374,7 @@ def plan_model(
         qubit_space=space.is_qubit_space,
         dimensions=dimensions,
     )
-    counts, modes = independent_modes(
-        model.interactions, config.matsubara, dtype, rho.device
-    )
+    counts, modes = independent_modes(model.interactions, dtype, rho.device)
     problem = Problem(
         operator(model.hamiltonian),
         tuple(operator(i.operator) for i in model.interactions),
