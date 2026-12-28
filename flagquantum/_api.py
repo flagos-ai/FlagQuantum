@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from flagquantum.core.ir.circuit import CircuitIR
     from flagquantum.core.measurement import OutputRequest
     from flagquantum.core.noise import NoiseModel
+    from flagquantum.core.operators.observable import Observable
     from flagquantum.runtime.evolution import LindbladPlan
     from flagquantum.runtime.results import ExecutionResult
 
@@ -737,9 +738,9 @@ def run(
 
 
 def gradient(
-    program: Callable[[Tensor], Any],
+    program: Callable[[Tensor], Any] | Circuit,
     parameters: Tensor,
-    loss: Callable[[Any], Tensor] | None = None,
+    loss: Callable[[Any], Tensor] | Observable | None = None,
     *,
     method: str = "auto",
     step: float | None = None,
@@ -752,8 +753,12 @@ def gradient(
     uses reverse-mode PyTorch autograd when the loss at ``parameters`` carries a
     graph, the exact per-opcode parameter-shift rule when a circuit is available,
     and central finite differences otherwise. The resolved method is reported on
-    the result, so a fallback is never silent. ``method="adjoint"`` is refused,
-    because FlagQuantum has no standalone adjoint entry point.
+    the result, so a fallback is never silent.
+
+    For a named static CPU circuit pass an Observable as the third argument.
+    This analytic form supports "adjoint", "autograd" and "auto". Auto tries
+    a reversible sweep first and records any unsupported gate or observable
+    in fallback_reason before using autograd.
 
     Examples:
         >>> import torch

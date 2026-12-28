@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -22,6 +22,10 @@ from .simulation.numerics.finite_differences import (
     central_difference_gradient,
     default_difference_step,
 )
+
+if TYPE_CHECKING:
+    from .circuit import Circuit
+    from .core.operators.observable import Observable
 
 CircuitBuilder = Callable[[torch.Tensor], Any]
 LossFunction = Callable[[Any], torch.Tensor]
@@ -102,12 +106,61 @@ class GradientResult:
     method: str
     exact: bool
     step: float | None
+    fallback_reason: str | None = None
+    evidence: dict[str, Any] | None = None
+
+
+def _expectation_gradient(
+    circuit: Circuit, parameters: torch.Tensor, observable: Observable, method: str
+) -> GradientResult:
+    from ._api import run
+    from .algorithms.adjoint import UnsupportedAdjointError, adjoint_gradient
+    from .circuit import Circuit
+    from .core.classical.control import is_classical_control_instruction
+    from .core.measurement import expectation
+
+    if (
+        type(circuit) is not Circuit
+        or circuit.bsz != 1
+        or any(
+            is_classical_control_instruction(op) for op in circuit.to_ir().instructions
+        )
+    ):
+        raise CapabilityError("analytic gradients require one static circuit")
+    if parameters.shape != (len(circuit.parameter_names),):
+        raise ValidationError("expected one value per named circuit parameter")
+    reason = None
+    if method != "autograd":
+        try:
+            result = adjoint_gradient(circuit, parameters, observable)
+        except UnsupportedAdjointError as error:
+            if method == "adjoint":
+                raise CapabilityError(str(error)) from error
+            reason = str(error)
+        else:
+            return GradientResult(
+                result.gradient, "adjoint", True, None, evidence=result.evidence
+            )
+
+    def evaluate(x: torch.Tensor) -> torch.Tensor:
+        bound = circuit.bind_parameters(
+            dict(zip(circuit.parameter_names, x, strict=True))
+        )
+        return run(bound, outputs=expectation(observable)).expectation().reshape(())
+
+    return GradientResult(
+        _autograd_gradient(evaluate, parameters),
+        "autograd",
+        True,
+        None,
+        fallback_reason=reason,
+    )
 
 
 def gradient(
-    program: CircuitBuilder,
+    program: CircuitBuilder | Circuit,
     parameters: torch.Tensor,
-    loss: LossFunction | None = None,
+    loss: LossFunction | Observable | None = None,
     *,
     method: str = "auto",
     step: float | None = None,
@@ -142,13 +195,31 @@ def gradient(
         The detached gradient and the method that produced it.
 
     Raises:
-        CapabilityError: If ``method="adjoint"`` is requested, or if the chosen
+        CapabilityError: If an adjoint request lacks an analytic circuit or the chosen
             method cannot be applied to this program.
         ValidationError: If an argument is outside its accepted range.
 
     The stable user-facing entry is ``fq.gradient``, which carries the example.
     """
 
+    from .circuit import Circuit
+    from .core.operators.observable import Observable
+
+    if isinstance(program, Circuit) or isinstance(loss, Observable):
+        if not isinstance(program, Circuit) or not isinstance(loss, Observable):
+            raise ValidationError("provide a Circuit and an Observable together")
+        if (
+            method not in ("auto", "adjoint", "autograd")
+            or step is not None
+            or directions != 1
+            or generator is not None
+        ):
+            raise ValidationError(
+                "analytic expectations accept only auto, adjoint or autograd without sampling options"
+            )
+        return _expectation_gradient(
+            program, _validated_parameter_tensor(parameters), loss, method
+        )
     _validate_method(method, directions, generator)
     base = _validated_parameter_tensor(parameters)
     if step is not None and (not math.isfinite(step) or step <= 0.0):
@@ -224,11 +295,8 @@ def _validate_method(
 ) -> None:
     if method == "adjoint":
         raise CapabilityError(
-            "FlagQuantum has no standalone adjoint gradient: the reversible "
-            "adjoint sweep is reachable only as the backward pass behind PyTorch "
-            "autograd, and no result reports whether backward used adjoint "
-            "replay. Use method='autograd' and read the execution mode, or "
-            "method='parameter_shift'."
+            "method='adjoint' requires a Circuit and an Observable. For a "
+            "callable use method='autograd' to run backward."
         )
     if method not in _GRADIENT_METHODS:
         raise ValidationError(
