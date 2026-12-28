@@ -714,6 +714,9 @@ def test_two_host_four_rank_default_admits_literal_layout(monkeypatch):
         (26, 50, 157, 4, 2),
         (26, 50, 777, 4, 3),
         (28, 50, 618, 4, 3),
+        (28, 46, 618, 3, 3),
+        (30, 46, 47, 3, 2),
+        (30, 46, 29, 4, 3),
     ],
 )
 def test_host_residency_reduces_crossings_and_preserves_dependencies(
@@ -786,3 +789,24 @@ def test_host_search_rejects_unreachable_crossing_budget() -> None:
     graph = _dependencies(_random_program(26, 50, 777), 3, cross_node=True)
     assert not list(_host_routes(graph, 30, crossings=4))
     assert list(_host_routes(graph, 30, crossings=5))
+
+
+@pytest.mark.parametrize("depth,expected", [(40, False), (46, True)])
+def test_host_lookahead_is_a_fallback(monkeypatch, depth, expected):
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
+    original = multirank._host_routes
+    calls = []
+
+    def track(*args, **kwargs):
+        calls.append(kwargs.get("lookahead", False))
+        yield from original(*args, **kwargs)
+
+    monkeypatch.setattr(multirank, "_host_routes", track)
+    multirank.multi_layout(
+        _random_program(28, depth, 618), 8, merge=True, local_world_size=4
+    )
+    assert calls == ([False, True] if expected else [False])
