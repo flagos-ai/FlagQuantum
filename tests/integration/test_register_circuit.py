@@ -142,7 +142,7 @@ def test_refuse_ambiguous_layouts_and_unsupported_routes() -> None:
     for op in (
         c.to_qir,
         lambda: fq.run(c, target="hardware"),
-        lambda: c.run(options=fq.ExecutionOptions(method="mps")),
+        lambda: c.run(options=fq.ExecutionOptions(method="stabilizer")),
     ):
         with pytest.raises(CapabilityError):
             op()

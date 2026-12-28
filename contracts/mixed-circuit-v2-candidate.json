@@ -29,7 +29,9 @@
     "version": "2.0",
     "method": [
       "statevector",
-      "density_matrix"
+      "density_matrix",
+      "mps",
+      "tensor_network"
     ],
     "device": [
       "cpu",
@@ -48,5 +50,11 @@
     "depolarizing": "total probability of a nonidentity Weyl error",
     "bit_flip": "qubit only",
     "phase_flip": "qubit only"
+  },
+  "networks": {
+    "selection": "Explicit method only. No truncation or dense fallback. An explicit state target or no requests asks for the full state. Otherwise contract requested outputs only.",
+    "mps": "Pure states with ordered heterogeneous physical axes and exact bond splits.",
+    "tensor_network": "Greedy integer-labelled contractions, including local channels.",
+    "memory": "Shape-only preflight, resident tensors plus contraction scratch and requested outputs."
   }
 }

@@ -1329,3 +1329,59 @@ Both planning and direct execution compare `memory_limit_bytes` against
 outputs. This estimate excludes Python and JSON objects, allocator overhead,
 library workspaces and saved autograd history. Leave headroom for those
 costs. No explicit budget means only addressability is checked.
+
+### Exact mixed MPS and tensor network execution
+
+Use the same circuit with an explicit execution method. The example below
+measures a 64-qutrit GHZ chain and keeps the two end sites in caller order.
+
+```python
+import flagquantum as fq
+
+atoms = fq.Register(64, dim=3)
+c = fq.Circuit(atoms).fourier(atoms[0])
+for i in range(1, len(atoms)):
+    c.sum_gate(atoms[i - 1], atoms[i])
+
+outputs = [
+    fq.expectation(fq.Sz(atoms[0]) * fq.Sz(atoms[63])),
+    fq.probabilities((atoms[63], atoms[0])),
+    fq.vn_entropy(atoms[32], log_base=3),
+]
+for method in ("mps", "tensor_network"):
+    opts = fq.ExecutionOptions(method=method, memory_limit_bytes=16 << 20)
+    plan = fq.plan(c, options=opts, outputs=outputs)
+    print(plan.summary()["estimated_bytes"])
+    result = fq.run(plan)
+    print(result.require_value(), result.vn_entropy)  # 2/3 and 1 trit
+```
+
+Run `python -m examples.simulation.qudit_networks` for a complete replay
+and a noisy variant. Exact here means no deliberate rank truncation or
+stochastic evolution. Requested samples still use a random generator.
+
+- The MPS path evolves batched sites of shape (B, left, d, right). Routing
+  permutes the physical sites while preserving logical indices. Bond splits
+  retain the smaller matrix dimension with an identity factor, which keeps
+  autograd valid even at singular or repeated Schmidt values. This bound
+  can exceed the minimal Schmidt rank. Deep or nonlocal circuits can still
+  require exponential space. Inspect max_bond and routing_swaps in the
+  plan summary. Mixed MPS accepts pure inputs and unitary gates only.
+- The general tensor network represents gates as labelled local tensors.
+  Shared ket and bra contractions support initial density matrices and
+  local channels, including correlated Kraus operators. The greedy path is
+  planned from tensor shapes. Cost depends on the largest intermediates,
+  gate arity and output width. Local channels may require d⁴ entries.
+- Both methods support batches, ordered probabilities, reduced states,
+  entropies, expectations, samples, counts and direct PyTorch gradients.
+  Use a matching RuntimePolicy method for spin training. Plans freeze
+  parameter values. MPS sampling uses right environments, while general
+  networks condition on previous outcomes. Use an explicit seed in plans.
+- For local outputs the default leaves result.state empty. To also request
+  the full pure state use target="state". With no outputs and no shots the
+  default is a full pure state or full density matrix. Full outputs can
+  defeat the space savings. Request small subsets for large systems.
+  Limits apply to estimated tensor storage, excluding allocator overhead,
+  autograd history and library workspaces. The estimate for network methods
+  uses network storage and contraction shapes instead of ir.state_bytes.
+  The local einsum kernel supports up to 52 distinct labels per contraction.

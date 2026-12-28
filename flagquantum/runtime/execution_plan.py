@@ -346,6 +346,11 @@ class ExecutionPlan:
             if isinstance(metadata, Mapping) and "select_lowering" in metadata:
                 summary["select_lowering"] = metadata["select_lowering"]
             if payload["version"] == "2.0":
+                if decision["method"] == "mps":
+                    summary.update(
+                        max_bond=decision["max_bond"],
+                        routing_swaps=decision["routing_swaps"],
+                    )
                 summary.update(
                     dimensions=tuple(program["dimensions"]),
                     registers=program["registers"],

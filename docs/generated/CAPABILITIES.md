@@ -855,17 +855,17 @@ Write a channel into a circuit or lower a validated Kraus noise model into FlagQ
 
 ### Experimental mixed-dimensional qudit simulation
 
-Train batched spin Hamiltonians and replay pure or noisy mixed-dimensional circuits.
+Contract mixed-dimensional circuits with exact MPS or tensor networks and train batched spin Hamiltonians.
 
 - **Maturity:** Development evidence
 - **Public API:** `flagquantum.Circuit`, `flagquantum.Register`, `flagquantum.plan`, `flagquantum.run`, `flagquantum.experimental.simulation.QuditCircuit`
-- **Runtime modes:** `statevector`, `density_matrix`
+- **Runtime modes:** `statevector`, `density_matrix`, `mps`, `tensor_network`
 - **Hardware:** `cpu`
 - **Gradient support:** `torch_autograd`
 - **Distribution semantics:** `single_device_fast_path`
 - **Start:** [quick example](../../examples/simulation/mixed_plan.py)
 - **Documentation:** [guide](../../flagquantum/simulation/README.md)
-- **Known boundary:** Single-device complex64/complex128 statevector and density-matrix batches. CPU tested. CUDA requires hardware validation. Mixed CircuitIR 2.0 and plan 2.0 preserve registers and numerical gates. Seed required for planned sampling. Direct execution retains live gradients. Plans freeze values. Admission estimates tensor storage only. No dynamic control, readout noise, calibration profiles or distributed execution.
+- **Known boundary:** Single-device complex64/complex128 batches. Mixed MPS requires pure circuits and keeps full bonds. Mixed tensor networks accept local noise. Cost depends on contraction width and requested outputs. CPU tested. CUDA requires hardware validation. Mixed CircuitIR 2.0 and plan 2.0 preserve registers and numerical gates. Seed required for planned sampling. Direct execution retains live gradients. Plans freeze values. Admission estimates tensor storage only. No dynamic control, readout noise, calibration profiles or distributed execution.
 
 ### Continuous-time Lindblad density-matrix evolution
 

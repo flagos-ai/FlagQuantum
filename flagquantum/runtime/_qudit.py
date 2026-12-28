@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from typing import Any
 
 import torch
 
@@ -25,6 +26,8 @@ from .results import ExecutionResult, MeasurementResult
 
 
 def method_for(ir: MixedCircuitIR, opts: ExecutionOptions) -> str:
+    if opts.method in ("mps", "tensor_network"):
+        return opts.method
     if ir.requires_density and opts.method == "statevector":
         raise CapabilityError(
             "Noisy circuits and density inputs require density_matrix"
@@ -44,13 +47,20 @@ def preflight(
 ) -> tuple[tuple[OutputRequest, ...], int | None, dict[str, int]]:
     """Validate outputs and bound known tensor storage before allocating the state."""
     opts = options or ExecutionOptions()
-    density = method_for(ir, opts) == "density_matrix"
+    network = opts.method in ("mps", "tensor_network")
+    density = method_for(ir, opts) == "density_matrix" or (
+        network and ir.requires_density
+    )
     if (
-        opts.method not in (None, "auto", "statevector", "density_matrix")
+        opts.method
+        not in (None, "auto", "statevector", "density_matrix", "mps", "tensor_network")
         or opts.device not in (None, "auto", ir.device)
         or opts.batch_size not in (None, ir.batch_size)
         or opts.backend not in (None, "pytorch")
-        or opts.target not in (None, "auto", "state")
+        or (
+            opts.target not in (None, "auto", "state")
+            and not (network and opts.target in ("expectation", "samples"))
+        )
         or opts.precision not in (None, ir.dtype)
     ):
         raise CapabilityError(
@@ -80,6 +90,10 @@ def preflight(
             raise ValidationError("Output subsystem outside circuit")
     if any(r.kind in ("samples", "counts") for r in requests) != (shots is not None):
         raise ValidationError("Sample requests and shots must be supplied together")
+    if network:
+        from ._qudit_network import estimate
+
+        return requests, shots, estimate(ir, opts, requests, shots)
     element = 8 if ir.dtype == "complex64" else 16
     state_bytes = (
         ir.batch_size * ir.dimension * (ir.dimension if density else 1) * element
@@ -174,6 +188,11 @@ def run_qudit(
         circuit.initial_state = initial_state
     ir = circuit.to_ir()
     requests, shots, resources = preflight(ir, opts, outputs, shots)
+    if opts.method in ("mps", "tensor_network"):
+        from ._qudit_network import network_outputs
+
+        vector, values = network_outputs(circuit, ir, opts, requests, shots)
+        return _assemble(ir, opts, requests, shots, resources, vector, values)
     density = method_for(ir, opts) == "density_matrix"
     axes = tuple(range(len(circuit.dimensions)))
     if density:
@@ -200,8 +219,8 @@ def run_qudit(
             )
         else:
             samples = result.draw(shots, generator=generator)
-    measurements = []
-    for index, request in enumerate(requests):
+    values = []
+    for request in requests:
         selected = request.qubits or axes
         if request.kind == "expectation":
             value = expectation(tensor, request.observable, density=density)
@@ -228,6 +247,35 @@ def run_qudit(
                 if density
                 else result.probabilities(selected)
             )
+        values.append(value)
+    return _assemble(
+        ir,
+        opts,
+        requests,
+        shots,
+        resources,
+        None if density else state,
+        values,
+        state.requires_grad,
+    )
+
+
+def _assemble(
+    ir: MixedCircuitIR,
+    opts: ExecutionOptions,
+    requests: tuple[OutputRequest, ...],
+    shots: int | None,
+    resources: dict[str, int],
+    vector: torch.Tensor | None,
+    values: list[Any],
+    live: bool = False,
+) -> ExecutionResult:
+    """Keep output ordering, names and training semantics identical across methods."""
+    method = method_for(ir, opts)
+    axes = tuple(range(len(ir.dimensions)))
+    measurements = []
+    for index, (request, value) in enumerate(zip(requests, values, strict=True)):
+        selected = request.qubits or axes
         measurements.append(
             MeasurementResult(
                 kind=request.kind,
@@ -251,13 +299,14 @@ def run_qudit(
     )
     if (
         opts.require_gradients
-        and not state.requires_grad
-        and (energy is None or not energy.requires_grad)
+        and not live
+        and not (vector is not None and vector.requires_grad)
+        and not any(isinstance(v, torch.Tensor) and v.requires_grad for v in values)
     ):
         raise CapabilityError("No live qudit gradient graph")
     return ExecutionResult(
         value=energy,
-        state=None if density else state,
+        state=vector,
         measurements=tuple(measurements),
         samples=(
             sample_values[0]
@@ -266,13 +315,16 @@ def run_qudit(
         ),
         runtime={
             **resources,
-            "simulation_engine": (
-                "torch_qudit_density_matrix" if density else "torch_qudit_statevector"
-            ),
-            "method": method_for(ir, opts),
-            "dimensions": circuit.dimensions,
-            "device": str(state.device),
-            "batch_size": circuit.batch_size,
+            "simulation_engine": f"torch_qudit_{method}",
+            "method": method,
+            "dimensions": ir.dimensions,
+            "device": ir.device,
+            "batch_size": ir.batch_size,
             "distribution_semantics": "single_device_fast_path",
+            **(
+                {"dense_state_materialized": vector is not None, "truncated": False}
+                if method in ("mps", "tensor_network")
+                else {}
+            ),
         },
     )

@@ -48,6 +48,7 @@ def _snapshot(
         for i in gate.targets:
             depth[i] = layer
     method = method_for(ir, opts)
+    target = (opts.target or "auto") if method in ("mps", "tensor_network") else "state"
     resolved = replace(
         opts,
         method=method,
@@ -55,7 +56,7 @@ def _snapshot(
         backend="pytorch",
         batch_size=ir.batch_size,
         precision=ir.dtype,
-        target="state",
+        target=target,
         require_gradients=False,
         allow_approximate=False,
         allow_backend_fallback=False,
@@ -65,7 +66,7 @@ def _snapshot(
         "method": method,
         "device": ir.device,
         "backend": "pytorch",
-        "target": "state",
+        "target": target,
         "batch_size": ir.batch_size,
         "precision": ir.dtype,
         "world_size": 1,

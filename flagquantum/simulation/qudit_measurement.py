@@ -164,6 +164,20 @@ def reduced(
 def histogram(
     samples: torch.Tensor, dims: tuple[int, ...], axes: tuple[int, ...]
 ) -> list[dict[int, int]]:
+    if math.prod(dims[i] for i in axes) > 2**63:
+        # Network samples may address a basis beyond signed int64.
+        from collections import Counter
+
+        result = []
+        for rows in samples[:, :, list(axes)].tolist():
+            counts: Counter[int] = Counter()
+            for digits in rows:
+                key = 0
+                for i, digit in zip(axes, digits, strict=True):
+                    key = key * dims[i] + digit
+                counts[key] += 1
+            result.append(dict(counts))
+        return result
     ids = samples.new_zeros(samples.shape[:2])
     for i in axes:
         ids = ids * dims[i] + samples[:, :, i]
