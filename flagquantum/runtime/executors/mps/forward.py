@@ -78,6 +78,7 @@ from .p2p_transport import (
 from .records import TorchDistributedMPSForwardResult
 from .scheduling import (
     MPSForwardInstructionSchedule,
+    _can_pipeline_boundary_batches,
     _rank_boundary_gate_batches,
     _rank_local_one_site_batches,
     _rank_local_two_site_batches,
@@ -185,83 +186,6 @@ def _ordered_plan(
             if len(_ROTATION_PLANS) > 8:
                 _ROTATION_PLANS.popitem(last=False)
     return result
-
-
-def _can_pipeline_boundary_batches(
-    transport: object,
-    *,
-    batch_size: int,
-    max_bond: int | None,
-    element_size: int,
-    world_size: int,
-    rank: int,
-    local_world_size: int | None = None,
-    include_cross_host: bool = False,
-) -> bool:
-    """Check the global tensor bound against every transport route."""
-
-    resolved_local_world_size = (
-        world_size if local_world_size is None else local_world_size
-    )
-    if (
-        not bool(
-            getattr(
-                transport,
-                "supports_pipelined_boundary_batches",
-                False,
-            )
-        )
-        or isinstance(batch_size, bool)
-        or not isinstance(batch_size, int)
-        or batch_size <= 0
-        or isinstance(max_bond, bool)
-        or not isinstance(max_bond, int)
-        or max_bond <= 0
-        or isinstance(element_size, bool)
-        or not isinstance(element_size, int)
-        or element_size <= 0
-        or isinstance(world_size, bool)
-        or not isinstance(world_size, int)
-        or world_size <= 1
-        or isinstance(resolved_local_world_size, bool)
-        or not isinstance(resolved_local_world_size, int)
-        or resolved_local_world_size <= 0
-        or resolved_local_world_size > world_size
-        or world_size % resolved_local_world_size != 0
-        or isinstance(rank, bool)
-        or not isinstance(rank, int)
-        or not 0 <= rank < world_size
-    ):
-        return False
-    tensor_bytes = batch_size * 2 * max_bond * max_bond * element_size
-    eligibility = getattr(
-        transport,
-        "can_pipeline_boundary_batch",
-        None,
-    )
-    if not callable(eligibility):
-        return False
-    try:
-        if include_cross_host:
-            return bool(
-                eligibility(
-                    tensor_bytes=tensor_bytes,
-                    world_size=world_size,
-                    rank=rank,
-                    local_world_size=resolved_local_world_size,
-                    include_cross_host=True,
-                )
-            )
-        return bool(
-            eligibility(
-                tensor_bytes=tensor_bytes,
-                world_size=world_size,
-                rank=rank,
-                local_world_size=resolved_local_world_size,
-            )
-        )
-    except TypeError:
-        return False
 
 
 def _forward_svd_driver(
