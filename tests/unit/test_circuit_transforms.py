@@ -97,3 +97,8 @@ def test_dynamic_and_empty_stages_refused():
         transform(DynamicCircuit(1), optimize_gates)
     with pytest.raises(ValueError, match="nonempty"):
         transform(fq.Circuit(1), lambda c: ([], torch.stack))
+
+
+def test_plain_circuit_with_mid_measurement_is_dynamic() -> None:
+    with pytest.raises(TypeError, match="static"):
+        transform(fq.Circuit(1).measure(0))

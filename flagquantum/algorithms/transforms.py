@@ -9,6 +9,7 @@ import torch
 
 from flagquantum.circuit import Circuit
 from flagquantum.compiler import optimize
+from flagquantum.core.classical.control import is_classical_control_instruction
 
 Reducer = Callable[[tuple[torch.Tensor, ...]], torch.Tensor]
 Transform = Callable[[Circuit], tuple[Sequence[Circuit], Reducer]]
@@ -73,7 +74,9 @@ class TransformBatch:
 
 
 def _static_copy(circuit: Circuit) -> Circuit:
-    if type(circuit) is not Circuit:
+    if type(circuit) is not Circuit or any(
+        is_classical_control_instruction(op) for op in circuit.to_ir().instructions
+    ):
         raise TypeError("transforms require a static Circuit")
     return circuit.copy()
 
@@ -111,7 +114,9 @@ def transform(circuit: Circuit, *stages: Transform) -> TransformBatch:
 
 def optimize_gates(circuit: Circuit) -> tuple[tuple[Circuit], Reducer]:
     """Apply the native compiler's optimization passes to one static circuit."""
-    if type(circuit) is not Circuit:
+    if type(circuit) is not Circuit or any(
+        is_classical_control_instruction(op) for op in circuit.to_ir().instructions
+    ):
         raise TypeError("optimization requires a static Circuit")
     optimized = Circuit.from_ir(optimize(circuit.to_ir()), **circuit.circuit_param)
     return (optimized,), _identity
