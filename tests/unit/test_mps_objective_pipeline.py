@@ -220,7 +220,10 @@ def test_untouched_site_honors_custom_identity(monkeypatch: pytest.MonkeyPatch) 
 
 @pytest.mark.parametrize("from_right", [False, True])
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
-def test_identity_replay_refreshes_inputs(device: str, from_right: bool) -> None:
+@pytest.mark.parametrize("count", [8, 16, 24, 32])
+def test_identity_replay_refreshes_inputs(
+    device: str, from_right: bool, count: int
+) -> None:
     from flagquantum.runtime.executors.mps import identity_replay as replay
     from flagquantum.simulation.mps.observables import transfer_identity_environment
 
@@ -231,7 +234,7 @@ def test_identity_replay_refreshes_inputs(device: str, from_right: bool) -> None
     for _ in range(2):
         data = (
             torch.randn(
-                replay.BLOCK + 1,
+                count + 1,
                 2,
                 4,
                 2,
@@ -255,7 +258,10 @@ def test_identity_replay_refreshes_inputs(device: str, from_right: bool) -> None
             )
             assert actual is not None
         else:
-            actual = replay._transfer_block(data, from_right)
+            # Poison the unused graph storage to expose any suffix dependency.
+            buffer = data.new_full((replay.BLOCK + 1, *first.shape), float("nan"))
+            buffer[: count + 1].copy_(replay._pack_inputs(incoming, sites))
+            actual = replay._transfer_prefixes(buffer, from_right)[count // 8 - 1]
         results.append((actual, expected))
         sites[1] = sites[1].detach().requires_grad_()
         assert (
@@ -264,3 +270,38 @@ def test_identity_replay_refreshes_inputs(device: str, from_right: bool) -> None
         )
     for actual, expected in results:
         torch.testing.assert_close(actual, expected, rtol=1e-5, atol=1e-8)
+
+
+@pytest.mark.parametrize("from_right", [False, True])
+def test_identity_tail_keeps_order_across_blocks(
+    monkeypatch: pytest.MonkeyPatch, from_right: bool
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+    from flagquantum.simulation.mps.observables import transfer_identity_environment
+
+    generator = torch.Generator().manual_seed(102)
+    sites = [
+        torch.randn(2, 3, 2, 3, generator=generator, dtype=torch.complex128).transpose(
+            1, 3
+        )
+        / 2.5
+        for _ in range(27)
+    ]
+    seed = torch.randn(2, 3, 3, generator=generator, dtype=torch.complex128)
+    calls: list[int] = []
+
+    def run(
+        environment: torch.Tensor, chunk: list[torch.Tensor], *, from_right: bool
+    ) -> torch.Tensor:
+        calls.append(len(chunk))
+        return replay._transfer_prefixes(
+            replay._pack_inputs(environment, chunk), from_right
+        )[-1]
+
+    monkeypatch.setattr(replay, "_replay_identity_block", run)
+    expected = seed
+    for site in sites:
+        expected = transfer_identity_environment(expected, site, from_right=from_right)
+    actual = replay.transfer_identity_run(seed, sites, from_right=from_right)
+    assert calls == [24]
+    torch.testing.assert_close(actual, expected)
