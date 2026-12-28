@@ -8,11 +8,14 @@ import torch
 
 import flagquantum as fq
 from flagquantum.algorithms.fermion.observables import to_observable
+from flagquantum.core.classical.control import is_classical_control_instruction
 from flagquantum.core.noise import NoiseModel
 from flagquantum.core.operators.pauli import PauliOperator, PauliTerm
 
 
-def _analytic(options: fq.ExecutionOptions | None) -> None:
+def _analytic(circuit: fq.Circuit, options: fq.ExecutionOptions | None) -> None:
+    if any(is_classical_control_instruction(op) for op in circuit.to_ir().instructions):
+        raise ValueError("expected a static circuit")
     if options is not None and options.shots is not None:
         raise ValueError("analytic statistics require shots=None")
 
@@ -33,7 +36,7 @@ def variance(
         >>> round(variance(fq.Circuit(1).h(0), fq.Z(0)).item(), 5)
         1.0
     """
-    _analytic(options)
+    _analytic(circuit, options)
     if not isinstance(observable, fq.Observable):
         raise TypeError("variance requires a Pauli Observable")
     operator = PauliOperator(
@@ -63,7 +66,7 @@ def purity(
         >>> round(purity(fq.Circuit(2).h(0).cx(0, 1), 0).item(), 5)
         0.5
     """
-    _analytic(options)
+    _analytic(circuit, options)
     rho = fq.run(
         circuit,
         options=options,
@@ -90,7 +93,7 @@ def mutual_info(
         >>> round(mutual_info(fq.Circuit(2).h(0).cx(0, 1), 0, 1, log_base=2).item(), 5)
         2.0
     """
-    _analytic(options)
+    _analytic(circuit, options)
     a = fq.vn_entropy(left, log_base=log_base)
     b = fq.vn_entropy(right, log_base=log_base)
     if set(a.qubits).intersection(b.qubits):

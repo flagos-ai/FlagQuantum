@@ -75,3 +75,8 @@ def test_batch_dimension_is_preserved():
     torch.testing.assert_close(
         variance(circuit, fq.Z(0)), torch.tensor([0.0, 1.0, 0.0])
     )
+
+
+def test_plain_circuit_with_mid_measurement_is_dynamic() -> None:
+    with pytest.raises(ValueError, match="static"):
+        purity(fq.Circuit(1).measure(0), 0)
