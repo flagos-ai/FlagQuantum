@@ -657,17 +657,25 @@ def plan_model(
         ),
     )
     if sharded or compression == "mps":
-        if method != "runge-kutta" or drive_terms or checkpoint is not None or grad:
+        if (
+            method != "runge-kutta"
+            or drive_terms
+            or checkpoint is not None
+            or (grad and not sharded)
+        ):
             raise CapabilityError(
-                "MPS and sharding require static forward RK4 with a factorized initial state"
+                "Sharding requires static RK4 and MPS requires static forward RK4, "
+                "both with a factorized initial state"
             )
         if compression == "mps" and rho.ndim != 2:
             raise CapabilityError("MPS requires a single initial state")
         operands = (rho, h, *problem.couplings, *problem.collapse, *modes)
-        if torch.is_grad_enabled() and any(
-            isinstance(v, torch.Tensor) and v.requires_grad for v in operands
+        if (
+            (not sharded or cuda_graph)
+            and torch.is_grad_enabled()
+            and any(isinstance(v, torch.Tensor) and v.requires_grad for v in operands)
         ):
-            raise CapabilityError("MPS and sharding are forward only")
+            raise CapabilityError("MPS and CUDA graph replay are forward only")
         problem = replace(problem, store_hierarchy="none")
         representation = (
             "mps_hierarchy" if compression == "mps" else "sharded_hierarchy"

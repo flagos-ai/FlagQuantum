@@ -152,6 +152,17 @@ class Generator:
                     )
                 )
 
+        self.physical_matrix: torch.Tensor | None = None
+
+    def prepare_local(self, initial: torch.Tensor) -> None:
+        """Tabulate only the small physical map, never the hierarchy generator."""
+        d = initial.size(-1)
+        if d <= 4 and initial.device.type == "cuda":
+            basis = torch.eye(d * d, device=initial.device, dtype=initial.dtype)
+            self.physical_matrix = (
+                self._free(basis.reshape(-1, d, d)).reshape(d * d, d * d).contiguous()
+            )
+
     def _free(self, flat: torch.Tensor) -> torch.Tensor:
         if self.liouvillian is not None:
             free = self.liouvillian.derivative(flat)
@@ -169,8 +180,11 @@ class Generator:
         """Compute local terms while boundary rows are in flight."""
         d = owned.size(-1)
         local = owned.reshape(len(owned), -1, d * d)
-        free = self._free(owned.reshape(-1, d, d))
-        out = free.reshape_as(local) - self.decay[: len(owned), None, None] * local
+        if self.physical_matrix is not None:
+            free = (owned.reshape(-1, d * d) @ self.physical_matrix).reshape_as(local)
+        else:
+            free = self._free(owned.reshape(-1, d, d)).reshape_as(local)
+        out = torch.addcmul(free, self.decay[: len(owned), None, None], local, value=-1)
         halo = finish()
         flat = torch.cat((owned, halo)).reshape(-1, d, d)
         blocks = flat.reshape(len(self.decay), -1, d * d)

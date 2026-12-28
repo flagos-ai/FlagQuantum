@@ -178,8 +178,8 @@ the vacuum coefficient with no trace renormalization or positivity projection.
 The regression fixture uses an independently integrated QuTiP HEOM hierarchy
 with identical modes and cutoff. It checks discretization at that truncation.
 It does not bound the infinite-bath error. No Matsubara terminator, correlated
-initial states, cross-correlated baths, fermionic signs, hardware submission
-or distributed sharding are included. Hardware evidence is limited to CPU.
+initial states, cross-correlated baths, fermionic signs or hardware
+submission are included.
 
 ## Operational checks
 
@@ -331,7 +331,7 @@ when querying operators by register identity.
 ### Large hierarchies
 
 Both options below use static direct RK4 and a factorized initial state.
-They are mutually exclusive and forward only. They do not support
+They are mutually exclusive. MPS is forward only. Neither supports
 hierarchy history, checkpoints, parameter sweeps or steady solves.
 
 - Run `python -m examples.simulation.dqme_mps` for a bond convergence check.
@@ -359,6 +359,28 @@ hierarchy history, checkpoints, parameter sweeps or steady solves.
   in the total and reports them separately under `warmup_exchanges`.
   Measure setup, working memory and communication on the intended topology
   before drawing scaling conclusions.
+
+On CUDA with system dimension at most four, each shard evaluates the static
+Hamiltonian and dissipator on a matrix basis once per solve. The resulting
+small linear map acts on all owned blocks in one matrix multiplication.
+Its size depends only on the physical dimension, independent of tier count.
+
+### Training a sharded hierarchy
+
+Run `torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_training`
+on CPU or append `--cuda`. The example compares six gradients with a local
+reference and central differences, then checks one SGD update.
+
+Use `shard_hierarchy=True`, leave CUDA graph replay disabled and set
+`require_gradients=True` in execution options. Within the same
+`fq.distributed` scope, supply identical parameters and gradient flags,
+evaluate the same scalar loss and call backward in the same order on
+every rank. The physical trajectory is replicated. Backward averages loss
+seeds, reverses boundary exchanges and sums parameter contributions once.
+Do not reduce gradients again. Rebuild the model and plan after each update.
+Only first derivatives are supported. Autograd retains intermediate RK
+states, so the forward memory estimate can substantially understate training
+memory. Check peak allocation on a short trajectory before longer runs.
 
 For a fixed two-qubit model with ten bath modes, compare single-device
 and sharded forward dynamics on two visible GPUs with

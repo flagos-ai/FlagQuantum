@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import torch
@@ -38,6 +38,7 @@ class Shard:
     part: Partition
     block_bytes: int
     samples: int
+    differentiable: bool
 
     @property
     def local_bytes(self) -> int:
@@ -60,7 +61,20 @@ class Shard:
             local_state_bytes=self.local_bytes,
             halo_bytes=sum(p.incoming) * self.block_bytes,
             halo_exchange="async_overlap_local_generator",
+            gradient_mode="first_order" if self.differentiable else "disabled",
             communication=dict(
+                backward_exchanges=calls if self.differentiable else 0,
+                backward_send_bytes=(
+                    calls * sum(p.incoming) * self.block_bytes
+                    if self.differentiable
+                    else 0
+                ),
+                backward_receive_bytes=(
+                    calls * sum(p.outgoing) * self.block_bytes
+                    if self.differentiable
+                    else 0
+                ),
+                backward_reductions=2 if self.differentiable else 0,
                 exchanges=calls,
                 warmup_exchanges=warmup,
                 send_bytes=calls * sum(p.outgoing) * self.block_bytes,
@@ -69,7 +83,8 @@ class Shard:
             ),
             distribution_semantics="sharded_across_ranks",
             scalability_claim_allowed=False,
-            blockers=["forward_only", "scaling_not_established"],
+            blockers=["scaling_not_established"]
+            + (["graph_forward_only"] if cuda_graph else []),
         )
 
 
@@ -82,7 +97,14 @@ def prepare(p: Problem, budget: int | None) -> Shard:
     stop = ((ctx.rank + 1) * n + ctx.world_size - 1) // ctx.world_size
     check_memory(ctx, (stop - start) * block_bytes, budget)
     local = partition(p, ctx.rank, ctx.world_size)
-    return Shard(ctx, local, block_bytes, len(p.times))
+    return Shard(ctx, local, block_bytes, len(p.times), _live(p))
+
+
+def _live(p: Problem) -> bool:
+    return torch.is_grad_enabled() and any(
+        isinstance(v, torch.Tensor) and v.requires_grad
+        for v in (p.initial, *p.coefficients, p.hamiltonian, *p.couplings, *p.collapse)
+    )
 
 
 def check_memory(c: TorchDistributedContext, amount: int, budget: int | None) -> None:
@@ -98,7 +120,7 @@ def check_memory(c: TorchDistributedContext, amount: int, budget: int | None) ->
 def _verify(p: Problem, c: TorchDistributedContext, cuda_graph: bool) -> None:
     """Check identical physical inputs before variable-size collectives."""
     digest = hashlib.sha256(
-        str((p.mode_counts, p.max_tier, len(p.collapse), cuda_graph)).encode()
+        str((p.mode_counts, p.max_tier, len(p.collapse), cuda_graph, _live(p))).encode()
     )
     for value in (
         p.times,
@@ -109,7 +131,7 @@ def _verify(p: Problem, c: TorchDistributedContext, cuda_graph: bool) -> None:
         *p.collapse,
     ):
         if isinstance(value, torch.Tensor):
-            digest.update(str((value.shape, value.dtype)).encode())
+            digest.update(str((value.shape, value.dtype, value.requires_grad)).encode())
             digest.update(
                 value.detach()
                 .resolve_conj()
@@ -137,6 +159,15 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
     from .graph import capture_interval
 
     _verify(p, ctx, cuda_graph)
+    differentiable = _live(p)
+    if differentiable:
+        if cuda_graph:
+            raise CapabilityError("CUDA graph replay is forward only")
+        from . import shard_grad
+
+        if ctx.process_group is None:
+            ctx = replace(ctx, process_group=dist.group.WORLD)
+        p = shard_grad.bind_inputs(p, ctx)
     part = shard.part
     group = ctx.process_group
 
@@ -144,7 +175,7 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
         received = payload.new_empty(sum(part.incoming), *payload.shape[1:])
         work = dist.all_to_all_single(
             torch.view_as_real(received),
-            torch.view_as_real(payload),
+            torch.view_as_real(payload.detach()),
             list(part.incoming),
             list(part.outgoing),
             group=group,
@@ -158,6 +189,8 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
             # NCCL inserts a dependency on the current compute stream.
             # Gloo waits on the host before exposing received data.
             work.wait()
+            if differentiable:
+                return shard_grad.receive(ctx, part, payload, received)
             return received
 
         return finish
@@ -169,6 +202,8 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
     dist.all_reduce(valid, op=dist.ReduceOp.MIN, group=group)
     if not valid.item():
         raise ValueError("nonfinite sharded DQME trajectory")
+    if differentiable:
+        return shard_grad.readout(ctx, result)
     src = 0 if group is None else dist.get_global_rank(group, 0)
     dist.broadcast(torch.view_as_real(result), src=src, group=group)
     return result

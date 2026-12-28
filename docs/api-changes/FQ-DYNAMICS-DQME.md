@@ -140,6 +140,11 @@ DQME(compression="mps", max_bond=..., cutoff=...) contracts a total-tier
 projected MPO against a tensor train over bath modes and the system. This
 is distinct from the qubit circuit path. DQME(shard_hierarchy=True) uses
 an active fq.distributed scope for disjoint ownership of a single trajectory.
-The two options are separate static forward RK4 representations. They
+The two options are separate static RK4 representations. They
 return physical trajectories and execution diagnostics, without retaining
 the full auxiliary history or silently switching to dense propagation.
+
+Sharded eager RK4 supports first derivatives. Every rank must use matching
+gradient flags and run backward on the same loss inside the original group.
+The runtime combines gradients across shards. Rebuild the plan after each
+parameter update. MPS compression and CUDA graph replay remain forward only.

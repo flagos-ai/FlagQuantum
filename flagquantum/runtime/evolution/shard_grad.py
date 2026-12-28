@@ -1,0 +1,151 @@
+"""First-order distributed adjoints for the density hierarchy."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any, cast
+
+import torch
+import torch.distributed as dist
+from torch.autograd.function import once_differentiable
+
+from flagquantum.simulation.dynamics.dqme.evolution import Problem
+from flagquantum.simulation.dynamics.dqme.generator import Operator
+from flagquantum.simulation.dynamics.dqme.shard import Partition
+
+from ..distributed.context import TorchDistributedContext
+
+
+def _scope(ctx: Any) -> TorchDistributedContext:
+    c: TorchDistributedContext = ctx.scope
+    # CUDA autograd may run on a worker without the caller's contextvars.
+    # Use the process group retained by forward, never a new default group.
+    if (
+        not dist.is_initialized()
+        or c.process_group is None
+        or dist.get_rank(c.process_group) != c.rank
+    ):
+        raise RuntimeError("run backward inside the original fq.distributed scope")
+    return c
+
+
+def _sum(gradient: torch.Tensor, group: Any) -> torch.Tensor:
+    grad = gradient.resolve_conj().resolve_neg().contiguous().clone()
+    dist.all_reduce(torch.view_as_real(grad), group=group)
+    return grad
+
+
+class _Replicated(torch.autograd.Function):
+    """Sum contributions from disjoint local equations exactly once."""
+
+    @staticmethod
+    def forward(
+        ctx: Any, c: TorchDistributedContext, inputs: torch.Tensor
+    ) -> torch.Tensor:
+        ctx.scope = c
+        return inputs
+
+    @staticmethod
+    @once_differentiable
+    def backward(ctx: Any, gradient: torch.Tensor) -> tuple[None, torch.Tensor]:
+        return None, _sum(gradient, _scope(ctx).process_group)
+
+
+class _Receive(torch.autograd.Function):
+    """Transpose a completed sparse exchange, swapping its split sizes."""
+
+    @staticmethod
+    def forward(
+        ctx: Any,
+        c: TorchDistributedContext,
+        part: Partition,
+        sent: torch.Tensor,
+        received: torch.Tensor,
+    ) -> torch.Tensor:
+        ctx.scope = c
+        ctx.part = part
+        return received
+
+    @staticmethod
+    @once_differentiable
+    def backward(
+        ctx: Any, gradient: torch.Tensor
+    ) -> tuple[None, None, torch.Tensor, None]:
+        c = _scope(ctx)
+        part: Partition = ctx.part
+        output = gradient.new_empty(sum(part.outgoing), *gradient.shape[1:])
+        dist.all_to_all_single(
+            torch.view_as_real(output),
+            torch.view_as_real(gradient.resolve_conj().resolve_neg().contiguous()),
+            list(part.outgoing),
+            list(part.incoming),
+            group=c.process_group,
+        )
+        # The forward index_select accumulates repeated sends in its backward.
+        return None, None, output, None
+
+
+class _Readout(torch.autograd.Function):
+    """A replicated physical loss seeds only the owner of the vacuum row."""
+
+    @staticmethod
+    def forward(
+        ctx: Any, c: TorchDistributedContext, trajectory: torch.Tensor
+    ) -> torch.Tensor:
+        ctx.scope = c
+        group = c.process_group
+        src = 0 if group is None else dist.get_global_rank(group, 0)
+        output = trajectory.clone()
+        dist.broadcast(torch.view_as_real(output), src=src, group=group)
+        return output
+
+    @staticmethod
+    @once_differentiable
+    def backward(ctx: Any, gradient: torch.Tensor) -> tuple[None, torch.Tensor]:
+        c = _scope(ctx)
+        total = _sum(gradient, c.process_group)
+        return None, total.div_(c.world_size) if c.rank == 0 else total.zero_()
+
+
+def bind_inputs(p: Problem, c: TorchDistributedContext) -> Problem:
+    """Pack small physical inputs so every rank uses the same reduction order."""
+    operators = (p.hamiltonian, *p.couplings)
+    inputs = (
+        p.initial,
+        *p.coefficients,
+        *p.collapse,
+        *(v for v in operators if isinstance(v, torch.Tensor)),
+    )
+    packed = torch.cat([v.reshape(-1) for v in inputs])
+    shared = cast(torch.Tensor, _Replicated.apply(c, packed))
+    pieces = iter(
+        chunk.view_as(v)
+        for chunk, v in zip(
+            torch.split(shared, [v.numel() for v in inputs]), inputs, strict=True
+        )
+    )
+
+    def restore(op: Operator) -> Operator:
+        return next(pieces) if isinstance(op, torch.Tensor) else op
+
+    return replace(
+        p,
+        initial=next(pieces),
+        coefficients=(next(pieces), next(pieces), next(pieces)),
+        collapse=tuple(next(pieces) for _ in p.collapse),
+        hamiltonian=restore(p.hamiltonian),
+        couplings=tuple(restore(op) for op in p.couplings),
+    )
+
+
+def receive(
+    c: TorchDistributedContext,
+    part: Partition,
+    sent: torch.Tensor,
+    received: torch.Tensor,
+) -> torch.Tensor:
+    return cast(torch.Tensor, _Receive.apply(c, part, sent, received))
+
+
+def readout(c: TorchDistributedContext, trajectory: torch.Tensor) -> torch.Tensor:
+    return cast(torch.Tensor, _Readout.apply(c, trajectory))

@@ -145,10 +145,14 @@ def evolve_local(
         p.collapse,
         part.domain,
     )
+    gen.prepare_local(p.initial)
     indices = torch.tensor(part.indices, device=p.initial.device, dtype=torch.long)
     state = p.initial.new_zeros(part.size, *p.initial.shape)
     if part.start == 0:
         state[0] = p.initial
+    elif p.initial.requires_grad:
+        # The first reverse exchange must participate even on non-vacuum ranks.
+        state[0] = p.initial * 0
 
     def derivative(x: torch.Tensor) -> torch.Tensor:
         finish = exchange(x.index_select(0, indices))

@@ -89,15 +89,22 @@ def main() -> None:
             import sys
             from pathlib import Path
 
+            import flagquantum as fq
+
             sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
             try:
                 from benchmarks.runners.tn.distributed_graph_training import (
                     measure_distributed_training,
                 )
                 from benchmarks.runners.tn.slice_comparison import measure_slices
+                from examples.simulation.dqme_training import check_step
             finally:
                 sys.path.pop(0)
             payload["dqme"] = check_dqme(reduced.device)
+            with fq.distributed(
+                device=reduced.device, backend="nccl", process_group=dist.group.WORLD
+            ):
+                payload["dqme_training"] = check_step(reduced.device)
             payload["tn_training"] = measure_distributed_training(reduced.device)
             payload["tn_slices"] = measure_slices(reduced.device, distributed=True)
     finally:
