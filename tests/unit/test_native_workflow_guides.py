@@ -87,3 +87,41 @@ def test_reviewed_examples_have_focused_tests_and_runnable_guides() -> None:
                 or importlib.util.find_spec("pyscf") is not None
             ):
                 exec(code, namespace)
+        _check_workflow_result(name, namespace)
+
+
+def _check_workflow_result(name: str, scope: dict) -> None:
+    if name == "SAMPLED_GRADIENT":
+        import math
+
+        assert math.cos(scope["theta"]) < -0.9
+        assert (scope["plan"].executions, scope["plan"].shots) == (2, 1000)
+        with pytest.raises(ValueError, match="budget"):
+            scope["plan_sampled_jacobian"](scope["jobs"], [scope["fq"].Z(0)], shots=3)
+    elif name == "CIRCUIT_TRANSFORMS":
+        batch, rows = scope["batch"], scope["results"]
+        assert len(rows) == 4
+        assert batch.combine(reversed(rows)).item() == pytest.approx(4, abs=1e-6)
+        with pytest.raises(ValueError, match="missing"):
+            batch.combine(rows[:-1])
+    elif name == "DYNAMIC_MEASUREMENTS":
+        assert scope["selected"].probabilities().tolist() == [1.0, 1.0]
+        with pytest.raises(ValueError, match="undefined"):
+            scope["postselect"](scope["result"], {0: 1})
+
+
+def test_native_geometry_workflow_when_available() -> None:
+    example = _ROOT / "examples/algorithms/h2_geometry_vqe.py"
+    owner = _ROOT / "tests/unit/test_h2_geometry_vqe.py"
+    if not example.exists() and not owner.exists():
+        return
+    assert example.is_file() and owner.is_file()
+    from examples.algorithms.h2_geometry_vqe import solve
+
+    from flagquantum.algorithms.chemistry.molecular.integrals import MolecularGeometry
+
+    geometry = MolecularGeometry.from_angstrom([("H", (0, 0, 0)), ("H", (0, 0, 0.74))])
+    _, vqe, fci = solve(geometry)
+    assert vqe == pytest.approx(fci, abs=1e-6)
+    with pytest.raises(ValueError, match="requires H2"):
+        solve(MolecularGeometry.from_angstrom([("He", (0, 0, 0))]))

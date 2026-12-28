@@ -35,3 +35,21 @@ checkout. It checks relative links and runs selected offline examples.
 CUDA-only blocks are syntax-checked. PySCF execution requires the optional
 chemistry extra. The [capability catalog](../generated/CAPABILITIES.md)
 is the source for support status.
+
+## Reproduce four CPU checks
+
+Use a source checkout with Torch and pytest installed. The checks below apply
+when the corresponding feature is present. Run the command above from the
+repository root. For each available guide the test runs the published code
+before checking the result and deliberately exercising an invalid input.
+
+| Case and entry point | Expected result | Diagnostic and cost |
+| --- | --- | --- |
+| Sampled training in `SAMPLED_GRADIENT.md` | Eight updates give cos(theta) below -0.9 with the documented seeds | Two shifted settings per update consume 8,000 shots overall. A budget of three cannot cover two samples per setting. |
+| Splits in `CIRCUIT_TRANSFORMS.md` | Four leaves reduce to 4 within 1e-6 | Drop one ID to reproduce a missing-result error. Restore the original IDs after reordering. |
+| Feedback in `DYNAMIC_MEASUREMENTS.md` | Both selected bit means equal 1 exactly | Inspect the 128 recorded shots. An unwritten bit fails selection. Use the classical register index, which can differ from the wire. |
+| H2 via `python -m examples.algorithms.h2_geometry_vqe` | At 0.74 angstrom, VQE agrees with fixed-sector FCI within 1e-6 Ha | The four-qubit solver makes 24 angle updates. Substituting a different molecule fails the pair-ansatz check. |
+
+These four checks need no external solver. For the optional RHF gradient guide
+install `python -m pip install '.[chemistry-pyscf]'`. Without PySCF its code
+blocks are compiled only. Hardware results require separate device runs.
