@@ -111,13 +111,19 @@ def test_mps_p2p_timeout_contains_actionable_context(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("cuda", "backend", "seconds", "ready", "sleeps"),
+    ("cuda", "backend", "seconds", "ready", "sleeps", "known_shape"),
     [
-        (False, "nccl", 120, False, 0),
-        (True, "gloo", 120, False, 0),
-        (True, "nccl", 0.001, False, 0),
-        (True, "nccl", 120, True, 1),
-        (True, "nccl", 120, False, 2),
+        (False, "nccl", 120, False, 0, False),
+        (True, "gloo", 120, False, 0, False),
+        (True, "nccl", 0.001, False, 0, False),
+        (True, "nccl", 120, True, 1, False),
+        (True, "nccl", 120, False, 2, False),
+        (True, "nccl", 120, False, 16, True),
+        (True, "nccl", 120, True, 1, True),
+        (True, "nccl", 0.025, False, 5, True),
+        (True, "nccl", 0.001, False, 0, True),
+        (True, "gloo", 120, False, 0, True),
+        (False, "nccl", 120, False, 0, True),
     ],
 )
 def test_short_transfer_probe_retains_timed_wait(
@@ -127,6 +133,7 @@ def test_short_transfer_probe_retains_timed_wait(
     seconds: float,
     ready: bool,
     sleeps: int,
+    known_shape: bool,
 ) -> None:
     pauses: list[float] = []
     waits: list[datetime.timedelta] = []
@@ -149,8 +156,10 @@ def test_short_transfer_probe_retains_timed_wait(
     monkeypatch.setattr(transport.dist, "batch_isend_irecv", lambda ops: [Work()])
     monkeypatch.setattr(transport.time, "monotonic", lambda: len(pauses) * 0.001)
     monkeypatch.setattr(transport.time, "sleep", pauses.append)
-    transport._wait_batched_p2p([], diagnostic="probe", process_group=group, cuda=cuda)
-    assert pauses == [0.00005] * sleeps
+    transport._wait_batched_p2p(
+        [], diagnostic="probe", process_group=group, cuda=cuda, known_shape=known_shape
+    )
+    assert pauses == [0.00001 if known_shape else 0.00005] * sleeps
     assert waits == [datetime.timedelta(seconds=seconds)]
 
 
