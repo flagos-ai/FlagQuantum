@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import torch
 
 from ..aot.catalog import artifact_kind
 from ..aot.launch import pack_quad_bits
 from .aot import Functions
+
+# The four ABI words depend only on the ordered address bits. Never retain
+# matrices, shard storage or device-specific launch state across sweeps.
+_packed_tile_bits = lru_cache(maxsize=1024)(pack_quad_bits)
 
 
 def _order_wide_factors(
@@ -78,26 +84,28 @@ def launch_tile(
         )
         if variant is not None and function(state.device, variant, cache) is not None:
             kind = variant
-    if launch(kind, args, pack_quad_bits(bits), count // (block << width), cache):
+    scalars = _packed_tile_bits(bits)
+    grid = count // (block << width)
+    if launch(kind, args, scalars, grid, cache):
         return None
     if bridge:
         from ..factors.bridge import _apply_factor_bridge
 
         packed = state.view(torch.uint64)
-        return _apply_factor_bridge[(count // (block << width),)](
+        return _apply_factor_bridge[(grid,)](
             packed,
             *(torch.view_as_real(m) for m in matrices),
             packed,
-            *pack_quad_bits(bits),
+            *scalars,
             block,
             num_warps=4,
         )
     from .jit import _tile
 
-    return _tile[(count // (block << width),)](
+    return _tile[(grid,)](
         state.view(torch.uint64),
         tuple(torch.view_as_real(m) for m in matrices),
-        *pack_quad_bits(bits),
+        *scalars,
         width,
         block,
         num_warps=4,

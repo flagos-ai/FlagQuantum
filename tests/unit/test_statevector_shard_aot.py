@@ -630,3 +630,43 @@ def test_control_sector_roundtrip(monkeypatch):
                 expected = torch.zeros_like(state)
                 expected[:, selected] = packed
                 assert torch.equal(out, expected)
+
+
+@pytest.mark.parametrize("factors", [4, 6])
+def test_tile_reuses_only_ordered_bits_across_launches(monkeypatch, factors):
+    import sys
+    from types import SimpleNamespace
+
+    from flagquantum.simulation.kernels.triton.statevector.sharding import tile
+
+    state = torch.zeros((1, 4096), dtype=torch.complex64)
+    bits = tuple(range(8))
+    attempts = []
+    fallback = []
+
+    def launch(kind, args, scalars, grid, cache):
+        attempts.append((args[1], scalars, grid))
+        return len(attempts) == 1
+
+    def jit(*args, **kwargs):
+        start = 8 if factors == 6 else 2
+        first = args[1] if factors == 6 else args[1][0]
+        fallback.append((first.data_ptr(), args[start : start + 4]))
+
+    monkeypatch.setattr(shard_aot, "launch", launch)
+    if factors == 6:
+        module = tile.__package__.rsplit(".", 1)[0] + ".factors.bridge"
+        kernel = SimpleNamespace(_apply_factor_bridge={(2,): jit})
+    else:
+        module = tile.__package__ + ".jit"
+        kernel = SimpleNamespace(_tile={(2,): jit})
+    monkeypatch.setitem(sys.modules, module, kernel)
+    for order in (bits, bits, bits[::-1]):
+        matrices = tuple(torch.eye(4, dtype=state.dtype) for _ in range(factors))
+        tile.launch_tile(state, order, matrices)
+        first, words, grid = attempts[-1]
+        assert first is matrices[0]
+        assert words == pack_quad_bits(order)
+        assert grid == 2
+    assert attempts[0][1] is attempts[1][1]
+    assert fallback == [(m.data_ptr(), words) for m, words, _ in attempts[1:]]
