@@ -129,7 +129,12 @@ class TrainingCone:
         count = len(ket.nodes)
         if pairs:
             plan = _trace_targets(plan, count, pairs)
-            if factors and _SWEEP_NODE_LIMIT < len(plan.nodes) < _PACKED_REPLAY_LIMIT:
+            if (
+                factors
+                and _SWEEP_NODE_LIMIT
+                < len(plan.nodes)
+                <= _PACKED_REPLAY_LIMIT + 2 * plan.n_qubits
+            ):
                 return _split_grid(plan, count, self.program, *factors[0])
         return plan, count
 
@@ -443,8 +448,31 @@ def _split_grid(
             return plan, count
         if u % 2 and (u // side) % 2 and len(plan.nodes[start + i].labels) == 4:
             indices.append(i)
-    if not indices or len(plan.nodes) + 2 * len(indices) > _PACKED_REPLAY_LIMIT:
+    expanded = len(plan.nodes) + 2 * len(indices)
+    if not indices or expanded - 2 * plan.n_qubits > _PACKED_REPLAY_LIMIT:
         return plan, count
+    width = 0
+    prepared: tuple[torch.Tensor, ...] = ()
+    if expanded > _PACKED_REPLAY_LIMIT:
+        # The cone starts in the computational zero state. Contract the
+        # first matching against its two zero inputs in one batched call.
+        width = plan.n_qubits
+        pairs = width // 2
+        if (
+            edges[:pairs] != [(i, i + 1) for i in range(0, width, 2)]
+            or start < width
+            or any(
+                plan.nodes[start + i].labels[2:]
+                != (plan.nodes[2 * i].labels[-1], plan.nodes[2 * i + 1].labels[-1])
+                for i in range(pairs)
+            )
+        ):
+            return plan, count
+        left0 = a[:pairs, :, 0, None]
+        right0 = b[:pairs, :, 0]
+        prepared = (
+            (left0 * torch.stack((right0, right0.flip(1)), dim=1)).unsqueeze(1).unbind()
+        )
     # L[c,u,m] = A[c,u] delta(c,m), R[t,v,m] = B[t xor m,v].
     # Avoid device index uploads during graph capture.
     aa, bb = a.unbind(), b.unbind()
@@ -455,7 +483,20 @@ def _split_grid(
     bond = 1 + max(k for node in plan.nodes for k in node.labels)
     result: list[TensorNetworkNode] = []
     for offset in (0, count):
-        first = offset
+        first = offset + width
+        if prepared:
+            result.extend(plan.nodes[first : offset + start])
+            batch = plan.nodes[offset].labels[0]
+            for j, state in enumerate(prepared):
+                gate = plan.nodes[offset + start + j]
+                result.append(
+                    TensorNetworkNode(
+                        state.conj() if offset else state,
+                        (batch, *gate.labels[:2]),
+                        gate.name + ":prepared",
+                    )
+                )
+            first = offset + start + len(prepared)
         for i, ctrl, target in zip(
             indices, controls.unbind(), targets.unbind(), strict=True
         ):
@@ -478,6 +519,7 @@ def _split_grid(
             bond += 1
             first = j + 1
         result.extend(plan.nodes[first : offset + count])
-    return replace(
-        plan, nodes=tuple(result) + plan.nodes[2 * count :], path=()
-    ), count + len(indices)
+    return (
+        replace(plan, nodes=tuple(result) + plan.nodes[2 * count :], path=()),
+        count + len(indices) - width,
+    )

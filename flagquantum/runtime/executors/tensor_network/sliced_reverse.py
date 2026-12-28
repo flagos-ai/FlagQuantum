@@ -379,13 +379,15 @@ def _slice_schedule(
         batch_size == 1
         and path
         and any(len(step.output_shape) > 25 for step in path)
-        and all(sum(d > 1 for d in step.output_shape) <= 24 for step in path)
+        and all(sum(d > 1 for d in step.output_shape) <= 25 for step in path)
     ):
-        # Packed replay flattens leaves and cotangents. Removing internal
-        # singleton axes preserves their order and the public output shape.
+        # Packed replay flattens leaves and cotangents. When 25 non-unit
+        # axes are live even the singleton output axis has to go. Restore
+        # the public shape after replay, without permuting any elements.
         # Keep the original schedule for eager and checkpointed execution.
         units = {k for k, d in _label_dims(plan.nodes).items() if d == 1}
-        units.difference_update(plan.output_labels)
+        if all(sum(d > 1 for d in step.output_shape) <= 24 for step in path):
+            units.difference_update(plan.output_labels)
         if units:
 
             def keep(labels: tuple[int, ...]) -> tuple[int, ...]:
@@ -422,7 +424,12 @@ def _slice_schedule(
                 for step in path
             )
             compact = _slice_schedule(
-                replace(plan, nodes=nodes, path=()), compact_path, 1, objective
+                replace(
+                    plan, nodes=nodes, path=(), output_labels=keep(plan.output_labels)
+                ),
+                compact_path,
+                1,
+                objective,
             )
             schedule = replace(schedule, compact=compact)
     _last_schedule.set(schedule)
@@ -700,7 +707,7 @@ def execute_sliced_tn_explicit_reverse(
             value, gradients, nonfinite, bad_gradients, real, width = packed_replay
             count = len(assignment_records)
             return SlicedTNExplicitReverseResult(
-                value=value,
+                value=value.reshape(schedule.dag.values[-1].shape),
                 parameter_gradients=gradients,
                 slice_count=count,
                 forward_operation_count=count * len(dag.operations),

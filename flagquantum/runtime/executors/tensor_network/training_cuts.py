@@ -879,13 +879,17 @@ def _grid_cuts(
     specs = tuple(
         (node.name, node.labels, tuple(node.tensor.shape)) for node in plan.nodes
     )
-    cuts, path = _choose_cuts(
-        sweep, specs, plan.output_labels, eligible, len(labels), True
-    )
+    prepared = any(node.name.endswith(":prepared") for node in plan.nodes)
+    # Keep the prepared sweep within one replay tape by distributing
+    # the same eight assignments on four or eight workers.
+    count = 3 if prepared else len(labels)
+    if len(eligible) < count:
+        return None
+    cuts, path = _choose_cuts(sweep, specs, plan.output_labels, eligible, count, True)
     peak, cost, writes = _path_score(path)
     size = max(node.tensor.element_size() for node in plan.nodes)
     if (
-        peak > 1 << 24
+        peak > 1 << (25 if prepared else 24)
         or (writes + sum(node.tensor.numel() for node in plan.nodes)) * size
         > _SINGLE_REAL_TAPE_LIMIT
     ):

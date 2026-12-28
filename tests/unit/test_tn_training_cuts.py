@@ -604,8 +604,10 @@ def test_binary_rotations_revisit_changed_child_and_parent() -> None:
     )
 
 
+@pytest.mark.parametrize("prepare", [False, True])
 def test_exposed_grid_bonds_preserve_values_and_pullbacks(
     monkeypatch: pytest.MonkeyPatch,
+    prepare: bool,
 ) -> None:
     from flagquantum.runtime.executors.tensor_network import training_cone as binder
     from flagquantum.runtime.executors.tensor_network.training_sweep import (
@@ -620,8 +622,11 @@ def test_exposed_grid_bonds_preserve_values_and_pullbacks(
     for _ in range(2):
         with torch.no_grad():
             angles[2].add_(-0.2)
+        if prepare:
+            monkeypatch.setattr(binder, "_PACKED_REPLAY_LIMIT", 300)
         monkeypatch.setattr(binder, "_SWEEP_NODE_LIMIT", 0)
         plan, count = cone.bind_expectation()
+        assert any(n.name.endswith(":prepared") for n in plan.nodes) is prepare
         assert any(n.name.endswith(":crossing") for n in plan.nodes)
         assert plan.nodes[2 * count].name == "batch_identity"
         actual = execute_pair_steps(
@@ -637,3 +642,41 @@ def test_exposed_grid_bonds_preserve_values_and_pullbacks(
             atol=1e-11,
             rtol=1e-11,
         )
+
+
+def test_prepared_grid_fits_one_real_replay_tape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        _slice_schedule,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.simulation.tensor_network.contraction import _slice_nodes
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(22), ((), (), tuple(range(484))), 4)
+    assert cone is not None
+    plan, count = cone.bind_expectation()
+    assert len(plan.nodes) <= 4096
+    assert sum(x.name.endswith(":prepared") for x in plan.nodes[:count]) == 242
+    assert plan.nodes[2 * count].name == "batch_identity"
+    for world in (4, 8):
+        labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
+        chosen = automatic_training_cuts(plan, labels, materialize=True)
+        assert chosen.n_slices == 8
+        assert chosen.peak_size <= 1 << 25
+        assert chosen.per_slice_cost < 150_000_000_000
+        nodes = _slice_nodes(plan.nodes, dict.fromkeys(chosen.sliced_labels, 0))
+        sch = _slice_schedule(
+            replace(plan, nodes=nodes, path=()),
+            chosen.contraction_path,
+            1,
+            "quality_multistart",
+        )
+        assert sch.dag.values[-1].shape == (1,)
+        compact = sch.compact
+        assert compact is not None
+        assert compact.dag.values[-1].shape == ()
+        assert compact.layout.tape_bytes <= 12 * 1024**3
+        assert compact.layout.elements == sch.layout.elements <= 65536
+        assert max(len(v.shape) for v in compact.dag.values) <= 25

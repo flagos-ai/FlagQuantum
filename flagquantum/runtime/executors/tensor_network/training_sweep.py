@@ -127,10 +127,23 @@ def paired_row_sweep(
         or not any(node.name.startswith("target:ket:") for node in nodes[split:])
     ):
         return ()
-    if any(node.tensor.shape != (1, 2) for node in nodes[:width]):
-        return ()
-    wire = {node.labels[-1]: i for i, node in enumerate(nodes[:width])}
+    prepared = [i for i in range(half) if nodes[i].name.endswith(":prepared")]
     positions = list(range(half))
+    wire: dict[int, int] = {}
+    if prepared:
+        if len(prepared) * 2 != width or any(
+            nodes[i].tensor.shape != (1, 2, 2) or len(nodes[i].labels) != 3
+            for i in prepared
+        ):
+            return ()
+        for j, i in enumerate(prepared):
+            _, a, b = nodes[i].labels
+            wire[a], wire[b] = 2 * j, 2 * j + 1
+            positions[i] = 2 * j
+    else:
+        if any(node.tensor.shape != (1, 2) for node in nodes[:width]):
+            return ()
+        wire = {node.labels[-1]: i for i, node in enumerate(nodes[:width])}
     ports: dict[int, int] = {}
     crossing = any(node.name.endswith(":crossing") for node in nodes[:half])
 
@@ -140,7 +153,10 @@ def paired_row_sweep(
             return labels[0]
         return max(labels, default=-1)
 
-    for i in sorted(range(width, half), key=order):
+    first = 0 if prepared else width
+    for i in sorted(range(first, half), key=order):
+        if prepared and nodes[i].name.endswith(":prepared"):
+            continue
         labels = nodes[i].labels
         if len(labels) == 4:
             a, b, x, y = labels
@@ -185,7 +201,9 @@ def paired_row_sweep(
             first = active.merge(first, other)
         return first
 
-    if crossing:
+    if prepared:
+        columns = [columns[i] + columns[i + 1] for i in range(0, len(columns), 2)]
+    elif crossing:
         for column in columns:
             column.sort(key=lambda i: len(nodes[i].labels))
     merge([merge(column) for column in columns])
