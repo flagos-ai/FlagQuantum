@@ -7,7 +7,12 @@ import math
 import torch
 
 
-def parameters(*values: float | torch.Tensor) -> tuple[torch.Tensor, ...]:
+def parameters(
+    lam: float | torch.Tensor,
+    cutoff: float | torch.Tensor,
+    temperature: float | torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    values = (lam, cutoff, temperature)
     device = next(
         (x.device for x in values if isinstance(x, torch.Tensor)), torch.device("cpu")
     )
@@ -19,7 +24,7 @@ def parameters(*values: float | torch.Tensor) -> tuple[torch.Tensor, ...]:
     args = tuple(torch.as_tensor(x, device=device, dtype=torch.float64) for x in values)
     if any(x.ndim or not torch.isfinite(x) or x <= 0 for x in args):
         raise ValueError("Drude parameters must be positive finite scalars")
-    return args
+    return args[0], args[1], args[2]
 
 
 def thermal(
@@ -70,7 +75,7 @@ def drude_samples(
         raise ValueError("Drude series too long. Increase the first sample time")
     eta, gamma = thermal(lam, g, t, "matsubara", order)
     total = torch.zeros_like(times, dtype=eta.dtype)
-    for a, b in zip(eta.split(512), gamma.split(512), strict=True):
+    for a, b in zip(torch.split(eta, 512), torch.split(gamma, 512), strict=True):
         total = total + (a * torch.exp(-times[:, None] * b)).sum(-1)
     return total
 

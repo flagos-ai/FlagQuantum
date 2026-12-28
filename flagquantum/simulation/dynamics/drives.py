@@ -42,7 +42,8 @@ def advance(
 ) -> tuple[torch.Tensor, float]:
     """Integrate a time-dependent commutator alongside the static generator."""
 
-    def rhs(t: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+    def rhs(t: torch.Tensor | None, x: torch.Tensor) -> torch.Tensor:
+        assert t is not None
         out = derivative(x)
         flat = x.reshape(-1, *x.shape[-2:])
         for op, coefficient in drives:

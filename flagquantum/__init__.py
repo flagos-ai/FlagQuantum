@@ -20,15 +20,13 @@ if TYPE_CHECKING:
         IRSerializationError,
         IRValidationError,
     )
-    from .core.measurement import (
-        OutputRequest,
-        counts,
-        density_matrix,
-        expectation,
-        probabilities,
-        samples,
-        vn_entropy,
-    )
+    from .core.measurement import OutputRequest as OutputRequest
+    from .core.measurement import counts as counts
+    from .core.measurement import density_matrix as density_matrix
+    from .core.measurement import expectation as expectation
+    from .core.measurement import probabilities as probabilities
+    from .core.measurement import samples as samples
+    from .core.measurement import vn_entropy as vn_entropy
     from .core.operators.local import Sm, Sp, Sx, Sy, Sz
     from .core.operators.observable import I, Observable, X, Y, Z
     from .core.parameters import Parameter, ParameterExpression

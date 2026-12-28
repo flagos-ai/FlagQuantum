@@ -35,6 +35,7 @@ class EncodedDensity:
             # the largest population using (K sigma)[new,old] = (Kv)[new] v*[old].
             # The clean LCU block K = a I + b P has at most two entries per row.
             first, *controls, last = ir.instructions
+            assert first.matrix is not None and last.matrix is not None
             a, b = first.matrix[:, 0] * last.matrix[0, :]
             row = self.pivot()
             column = row

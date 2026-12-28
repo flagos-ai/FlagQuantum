@@ -149,7 +149,7 @@ class LocalObservable:
 
         if isinstance(other, Observable):
             return as_local(other)._compose(self)
-        return self * other
+        return self.__mul__(other)
 
     def dag(self) -> LocalObservable:
         """Hermitian conjugate, reversing the order of every product."""
@@ -160,9 +160,11 @@ class LocalObservable:
         return LocalObservable(
             tuple(
                 Term(
-                    t.weight.conj()
-                    if hasattr(t.weight, "conj")
-                    else t.weight.conjugate(),
+                    (
+                        t.weight.conj()
+                        if hasattr(t.weight, "conj")
+                        else t.weight.conjugate()
+                    ),
                     tuple(
                         replace(f, kind=adjoint.get(f.kind, f.kind))
                         for f in reversed(t.factors)

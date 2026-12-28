@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import torch
@@ -78,6 +79,7 @@ def solve(
         raise PlanningError(
             f"steady-state workspace estimate {workspace} bytes exceeds remaining memory_limit_bytes"
         )
+    derivative: Callable[[torch.Tensor], torch.Tensor]
     scale = None
     if problem.couplings:
         derivative = problem.generator()

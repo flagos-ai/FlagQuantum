@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import torch
 
 from flagquantum.errors import ExecutionError
 from flagquantum.simulation.mps.state import MPSState
+from flagquantum.simulation.numerics.pauli_lcu import ProjectedBlock
 from flagquantum.simulation.numerics.postselection import project_dense, project_mps
 
 from .density import EncodedDensity
@@ -14,7 +17,11 @@ from .evolution import Problem
 
 
 def evolve_circuit(
-    problem: Problem, representation: str, lower=None
+    problem: Problem,
+    representation: str,
+    lower: (
+        Callable[[tuple[ProjectedBlock, ...]], tuple[ProjectedBlock, ...]] | None
+    ) = None,
 ) -> tuple[torch.Tensor, torch.Tensor, int, torch.Tensor | None]:
     """Carry the conditional state between intervals and restore the LCU scales."""
     rho = problem.initial
@@ -37,11 +44,12 @@ def evolve_circuit(
             initial, (0, ((1 << auxiliary_bits) - 1) * d * d)
         )
     if representation == "density_matrix":
+        assert isinstance(state, torch.Tensor)
         state = EncodedDensity.prepare(state, lower is not None)
     words = terms(problem)
     trajectory = [rho]
     log_weights = []
-    cache = {}
+    cache: dict[float, tuple[ProjectedBlock, ...]] = {}
     for duration in problem.times.diff().tolist():
         if duration not in cache:
             # Bound cached plans on irregular grids.

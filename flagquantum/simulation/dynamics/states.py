@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import torch
 
@@ -62,11 +63,14 @@ def materialize(
     else:
         logs = n * z.abs().log() - 0.5 * torch.lgamma(n + 1)
         ket = torch.polar((logs - logs.max()).exp(), n * z.angle())
-    return ket / torch.linalg.vector_norm(ket)
+    return torch.div(ket, torch.linalg.vector_norm(ket))
 
 
 def product_density(
-    values: tuple, dims: tuple[int, ...], device: torch.device, dtype: torch.dtype
+    values: tuple[Any, ...],
+    dims: tuple[int, ...],
+    device: torch.device,
+    dtype: torch.dtype,
 ) -> torch.Tensor:
     """Check each site separately, including norms before tensoring."""
     if len(values) != len(dims):

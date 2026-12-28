@@ -265,12 +265,9 @@ def run(
     target_qubits: Sequence[int] | None = None,
     shots: int | None = None,
     name: str | None = None,
-    initial_state: Tensor
-    | str
-    | tuple[int, ...]
-    | Mapping[Any, Any]
-    | HierarchyState
-    | None = None,
+    initial_state: (
+        Tensor | str | tuple[int, ...] | Mapping[Any, Any] | HierarchyState | None
+    ) = None,
     inputs: Mapping[str, float | Tensor] | None = None,
     solver: DQME | Lindblad | None = None,
     times: Any = None,
@@ -345,7 +342,7 @@ def run(
             )
         ):
             raise TypeError("a DQMEPlan does not accept execution overrides")
-        return dqme.run(program_or_plan)
+        return cast("DQMEResult", dqme.run(program_or_plan))
 
     # A system instance implies that its Core module is already loaded.
     dynamics_model = sys.modules.get("flagquantum.core.dynamics")

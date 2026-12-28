@@ -88,6 +88,7 @@ def propagate_tensors(
     """Keep finite checks on device until the mapped parameter chunk is complete."""
     rho = problem.initial
     blocks = initial_blocks(problem)
+    generator: Callable[[torch.Tensor], torch.Tensor]
     if not problem.couplings:
         from ..lindblad.generator import Liouvillian
 

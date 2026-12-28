@@ -16,7 +16,7 @@ def _runge_kutta_4_step(
 
 
 def timed_step(
-    derivative: Callable,
+    derivative: Callable[[torch.Tensor | None, torch.Tensor], torch.Tensor],
     time: torch.Tensor | None,
     state: torch.Tensor,
     step: torch.Tensor,

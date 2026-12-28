@@ -68,7 +68,7 @@ class CorrelationResult:
             data = torch.cat(
                 [
                     (torch.exp(1j * w[:, None] * t) * (weights / 2)) @ self.values
-                    for w in omega.split(256)
+                    for w in torch.split(omega, 256)
                 ]
             )
         return Spectrum(omega, 2 * data.real)

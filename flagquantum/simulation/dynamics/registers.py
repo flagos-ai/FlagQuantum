@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 import torch
 
@@ -65,7 +65,7 @@ def bind(value: Any, layout: RegisterLayout, rho: torch.Tensor) -> Any:
         # An index and a register may resolve to the same physical axis.
         if any(layout.index(a) == layout.index(b) for a, b in term.disjoint):
             raise ValueError("Tensor products require disjoint subsystems")
-        factors = []
+        factors: list[tuple[int, str]] = []
         for factor in term.factors:
             i = layout.index(factor.target)
             kind = factor.kind
@@ -89,7 +89,8 @@ def bind(value: Any, layout: RegisterLayout, rho: torch.Tensor) -> Any:
         return Observable(
             tuple(
                 _PauliTerm(
-                    float(w) * 0.5 ** sum(k.startswith("s") for _, k in factors),
+                    float(cast(float, w))
+                    * 0.5 ** sum(k.startswith("s") for _, k in factors),
                     tuple((i, k[-1]) for i, k in sorted(factors)),
                 )
                 for w, factors in bound
@@ -98,7 +99,7 @@ def bind(value: Any, layout: RegisterLayout, rho: torch.Tensor) -> Any:
     result = rho.new_zeros((rho.size(-1), rho.size(-1)))
     cache = {}
     for weight, factors in bound:
-        ops = {}
+        ops: dict[int, torch.Tensor] = {}
         for i, kind in factors:
             key = (dims[i], kind)
             if key not in cache:
@@ -122,14 +123,18 @@ def _matrix(kind: str, d: int, rho: torch.Tensor) -> torch.Tensor:
     from flagquantum.core.operators import boson, fermion
 
     if kind.startswith("boson_"):
-        native = getattr(boson, kind.removeprefix("boson_"))(0)
+        native: boson.BosonOperator = getattr(boson, kind.removeprefix("boson_"))(0)
         return native.to_matrix({0: d}).to(rho)
     if kind == "fermion_number":
         return rho.new_tensor([0, 1]).diag()
     if kind in ("fermion_create", "fermion_annihilate"):
         image = fermion._jordan_wigner_factor(0, kind == "fermion_create")
         return sum(
-            c * _spin(word[0][1], 2, rho.device, rho.dtype) for word, c in image.items()
+            (
+                c * _spin(word[0][1], 2, rho.device, rho.dtype)
+                for word, c in image.items()
+            ),
+            rho.new_zeros((2, 2)),
         )
     if kind not in ("x", "y", "z", "sx", "sy", "sz", "sp", "sm"):
         raise ValueError("unsupported local operator")
@@ -211,7 +216,7 @@ def collapse_operators(
     values: tuple[Any, ...], layout: RegisterLayout, rho: torch.Tensor
 ) -> tuple[torch.Tensor, ...]:
     """Bind jump amplitudes without imposing Hermiticity on ladder operators."""
-    result = []
+    result: list[torch.Tensor] = []
     dims = layout.dimensions
     for raw in values:
         if isinstance(raw, (CollapseOperator, Mapping)):

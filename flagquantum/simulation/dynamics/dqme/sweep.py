@@ -33,6 +33,7 @@ def batch(problems: list[Problem]) -> tuple[torch.Tensor, tuple[torch.Tensor, ..
         coefficients: tuple[torch.Tensor, ...],
         collapse: tuple[torch.Tensor, ...],
     ) -> tuple[torch.Tensor, tuple[torch.Tensor, ...], torch.Tensor]:
+        assert len(coefficients) == 3
         p = replace(
             base,
             hamiltonian=h,
