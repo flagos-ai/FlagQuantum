@@ -43,6 +43,7 @@ class _GridPacking:
         grid: _GridLayout,
         plan: TensorNetworkExpectationPlan,
         assignments: tuple[tuple[tuple[int, int], ...], ...],
+        indices: tuple[torch.Tensor, ...] | None = None,
     ) -> _GridPacking:
         nodes = plan.nodes
         count = len(grid.permutation)
@@ -50,6 +51,8 @@ class _GridPacking:
         tail = 2 * count + 1 + len(grid.observables)
         fixed = (*nodes[:initial], *nodes[2 * count : tail])
         constants = torch.cat([n.tensor.flatten() for n in fixed])
+        if indices is not None:
+            return cls(constants, indices)
         # Invert the slot permutation to follow the producer batches, then
         # read the resulting offsets in the contraction's original leaf order.
         order = [0] * count
@@ -86,8 +89,8 @@ class _GridPacking:
                     if label in selection:
                         view = view.select(axis, selection[label])
                 row.extend(view.flatten().tolist())
-        indices = torch.tensor(rows, dtype=torch.long, device=constants.device)
-        return cls(constants, indices.unbind())
+        table = torch.tensor(rows, dtype=torch.long, device=constants.device)
+        return cls(constants, table.unbind())
 
     def pack(
         self, grid: _GridLayout, cone: TrainingCone, angles: torch.Tensor

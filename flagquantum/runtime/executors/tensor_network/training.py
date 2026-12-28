@@ -551,10 +551,30 @@ def train_distributed_tensor_network(
     ):
         updates = _ScalarUpdates()
     replay = None
+    if (
+        factor
+        and world_size in (4, 8)
+        and node_count == 1
+        and step_count >= 4
+        and slice_batch_size == 1
+        and parameters[0].is_cuda
+        and _collective_backend(process_group) == "nccl"
+        and slicing.per_slice_cost >= 1 << 30
+    ):
+        replay = prepare_staged_grid(
+            expectation,
+            slicing,
+            cone,
+            batch if updates is not None else None,
+            rank,
+            world_size,
+            process_group,
+        )
     # Repeated calls can already have a validated slice schedule. Rebuild
     # packing for this rank and these angles, never reuse prior gate values.
     if (
-        updates is not None
+        replay is None
+        and updates is not None
         and batch is not None
         and cone is not None
         and slice_batch_size == 1
@@ -569,27 +589,6 @@ def train_distributed_tensor_network(
             slicing,
             tuple(t.assignments for t in tasks.tasks if t.owner_rank == rank),
         )
-    if (
-        factor
-        and world_size in (4, 8)
-        and node_count == 1
-        and step_count >= 4
-        and slice_batch_size == 1
-        and parameters[0].is_cuda
-        and _collective_backend(process_group) == "nccl"
-        and slicing.per_slice_cost >= 1 << 30
-    ):
-        staged = prepare_staged_grid(
-            expectation,
-            slicing,
-            cone,
-            batch if updates is not None else None,
-            rank,
-            world_size,
-            process_group,
-        )
-        if staged is not None:
-            replay = staged
     stages = replay.stages if replay is not None else None
     try:
         for step in range(start_step, step_count):

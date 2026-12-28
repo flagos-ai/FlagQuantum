@@ -30,11 +30,27 @@ from .slice_replay import (
     _replay_payload,
     _Snapshot,
 )
-from .sliced_reverse import _slice_schedule
+from .sliced_reverse import _slice_schedule, _SliceSchedule
 from .staged_cuts import _StagedCuts, staged_training_cuts
-from .training_cone import TrainingCone, _GridAngles
+from .training_cone import TrainingCone, _GridAngles, _GridLayout
 
-_last_segments: ContextVar[tuple[str, _GraphSegments] | None] = ContextVar(
+
+@dataclass(frozen=True)
+class _CapturedGrid:
+    """One local capture. Never retain the process group or live parameters."""
+
+    grid: _GridLayout
+    slicing: TensorNetworkSlicingPlan
+    rank: int
+    world: int
+    cuts: _StagedCuts
+    schedule: _SliceSchedule
+    indices: tuple[torch.Tensor, ...]
+    token: str
+    graphs: _GraphSegments
+
+
+_last_segments: ContextVar[_CapturedGrid | None] = ContextVar(
     "tn_grid_segments", default=None
 )
 
@@ -87,10 +103,8 @@ def prepare_staged_grid(
     group: Any,
 ) -> _GridReplay | None:
     device = plan.nodes[0].tensor.device
-    cuts = staged_training_cuts(plan, slicing, world)
     if (
-        cuts is None
-        or cone is None
+        cone is None
         or batch is None
         or not torch.is_grad_enabled()
         or not batch.grid.order
@@ -98,16 +112,39 @@ def prepare_staged_grid(
     ):
         _agree("", device, world, group)
         return None
-    assignment = cuts.assignment(rank)
-    local = replace(plan, nodes=_slice_nodes(plan.nodes, dict(assignment)), path=())
-    schedule = _slice_schedule(local, cuts.path, 1, "quality_multistart")
+    # automatic_training_cuts validates all leaf metadata and output labels
+    # before returning the same slicing object. The grid fixes the producer
+    # permutation. Only gather offsets depend on the local rank.
+    cached = _last_segments.get()
+    cuts: _StagedCuts | None
+    if (
+        cached is not None
+        and cached.grid is batch.grid
+        and cached.slicing is slicing
+        and cached.world == world
+        and cached.rank == rank
+        and cached.graphs.buffer.device == device
+    ):
+        cuts, schedule, token = cached.cuts, cached.schedule, cached.token
+        graphs = cached.graphs
+        packing = _GridPacking.build(batch.grid, plan, (), cached.indices)
+    else:
+        cuts = staged_training_cuts(plan, slicing, world)
+        if cuts is None:
+            _agree("", device, world, group)
+            return None
+        assignment = cuts.assignment(rank)
+        local = replace(plan, nodes=_slice_nodes(plan.nodes, dict(assignment)), path=())
+        schedule = _slice_schedule(local, cuts.path, 1, "quality_multistart")
+        packing = _GridPacking.build(batch.grid, plan, (assignment,))
+        dag = (schedule.compact or schedule).dag
+        token = sha256(
+            repr((dag.identity, cuts.groups, cuts.reductions)).encode()
+        ).hexdigest()
+        graphs = None
     sch = schedule.compact or schedule
     layout = sch.layout
-    packing = _GridPacking.build(batch.grid, plan, (assignment,))
     ids = frozenset(sch.dag.operations[i].output_value_id for i in cuts.reductions)
-    token = sha256(
-        repr((sch.dag.identity, cuts.groups, cuts.reductions)).encode()
-    ).hexdigest()
     angles = batch.angles(cone)
     if angles is None or not _replay_enabled(
         sch.dag, packing.constants, (packing.constants,), layout.tape_bytes
@@ -129,14 +166,8 @@ def prepare_staged_grid(
         return stage.execute_rows(sch.dag, sch.reverse, buffer)
 
     with cuda_graph_device(device, "cannot nest TN stage replay"), torch.no_grad():
-        packed = _replay_payload(packing.pack(batch.grid, cone, angles), sch.dag)
-        cached = _last_segments.get()
-        graphs = (
-            cached[1]
-            if cached is not None
-            and cached[0] == token
-            and cached[1].buffer.device == device
-            else None
+        packed = _replay_payload(
+            packing.pack(batch.grid, cone, angles), sch.dag if graphs is None else None
         )
         ready = (
             packed.dtype == torch.float64
@@ -150,7 +181,19 @@ def prepare_staged_grid(
             graphs = _capture_segments(packed, execute)
             if len(graphs.boundaries) != 2 * len(ids):
                 raise RuntimeError("incomplete staged contraction capture")
-            _last_segments.set((token, graphs))
+            _last_segments.set(
+                _CapturedGrid(
+                    batch.grid,
+                    slicing,
+                    rank,
+                    world,
+                    cuts,
+                    schedule,
+                    packing.indices,
+                    token,
+                    graphs,
+                )
+            )
 
     stages = _StageReplay(graphs, snapshot, cuts, token, group)
     return _GridReplay(cone, batch.grid, schedule, packing, frozenset(), stages)

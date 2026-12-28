@@ -914,6 +914,9 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
     bound = batch.bind(cone)
     assert bound is not None
     fresh, _, angles = bound
+    # A capture reuses only the gather map, even if its old buffer changes.
+    packing.constants.zero_()
+    packing = _GridPacking.build(grid, fresh, (), packing.indices)
     # RY packing can share the real ket and bra. The ordinary binder and
     # traced target products retain the original complex arithmetic.
     blocks, traces = grid.blocks(cone.program, cone.device, angles, packing=True)
