@@ -38,8 +38,8 @@ def diagonal_sweep(
 ) -> tuple[PairContractionStep, ...]:
     """Propose a path without changing operands or assuming any gate values.
 
-    A two-site sweep passes a wire from gate i to gate i-1 in the
-    following layer. Grouping gates by (wire + layer) modulo the width
+    A two-site sweep passes a qubit from gate i to gate i-1 in the
+    following layer. Grouping gates by (qubit index + layer) modulo the width
     puts that bond inside one column. Fold the conjugate half in reverse
     order across the observable. The caller scores the actual bonds and
     compares the sliced candidate with the existing plan.
@@ -47,7 +47,7 @@ def diagonal_sweep(
     width = plan.n_qubits
     if width < 2:
         return ()
-    # Each half starts with one initial tensor per wire. Each layer has
+    # Each half starts with one initial tensor per qubit. Each layer has
     # a row of single-site gates and then a row of neighbouring pairs.
     layers, remainder = divmod(len(plan.nodes) - 3 * width - 1, 4 * width)
     if remainder or not 1 <= layers <= 8 or width <= 2 * layers:
@@ -59,7 +59,7 @@ def diagonal_sweep(
         rank = sum(d == 2 for d in node.tensor.shape)
         if side == 2:
             # The identity joins the batch axes. The closing pair of
-            # each sweep supplies both wire zero and the last wire.
+            # each sweep supplies both qubit zero and the last qubit.
             if rank != (0 if offset == 0 else 2):
                 return ()
             column = (offset - 1 if offset > 1 else width - 1) + layers - 1
@@ -106,7 +106,7 @@ def paired_row_sweep(
     """Order a folded square grid by column within each pair of rows.
 
     The cone binder orders single-site gates before fused gates. Recover
-    wire positions in ascending output-label order, then group the ket,
+    qubit positions in ascending output-label order, then group the ket,
     bra and traced targets together. Positions only propose a pair order.
     Contractions and their scores always use the original labels.
     """

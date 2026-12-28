@@ -370,8 +370,8 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
         return None
     index = {wire: i for i, wire in enumerate(sorted(active))}
 
-    def remap(wires: tuple[int, ...]) -> tuple[int, ...]:
-        return tuple(index[w] for w in wires)
+    def remap(qubits: tuple[int, ...]) -> tuple[int, ...]:
+        return tuple(index[w] for w in qubits)
 
     program = CircuitIR(
         len(index),
