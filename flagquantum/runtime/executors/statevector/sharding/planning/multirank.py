@@ -935,7 +935,7 @@ def multi_layout(
     margin = model.launch + 2 * model.shard_bytes / model.memory
 
     # During a single search adjacent candidates often agree on many
-    # wires. Retain at most one remapping per source instruction.
+    # qubits. Retain at most one remapping per source instruction.
     previous = list(ir.instructions)
     baseline_signature = (
         tuple((s.ranks, s.remaining) for s in baseline_route)
