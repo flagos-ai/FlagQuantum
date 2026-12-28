@@ -255,7 +255,7 @@ only multiply amplitudes, so changing rank ownership would introduce
 unnecessary communication. The sweep applies compact phase tables with
 at most eight local bits and 32 gates per block. This path requires the
 default automatic layout options, complex64 or complex128, 20–30 local
-address bits, at most 32 total qubits and at most 4096 one- or two-qubit
+address bits, the total width limits below and at most 4096 one- or two-qubit
 gates. Explicit layout requests, tensor parameters, custom matrices,
 gate metadata, measurements and observables retain ordinary dispatch.
 Repeated forward calls can reuse up to 64 compact phase tables from the
@@ -290,9 +290,21 @@ placement. Both accept `qubit_layout`, `preferred_local_qubits` and
 False retains the chosen static layout. Automatic placement targets
 2, 4 or 8 NCCL ranks on one host, or two hosts with 4 or 8 ranks each.
 It supports complex64 and complex128, 20–30 local address bits and at
-most 32 total qubits. Use canonical input, no preferred local wires
+most 32 total qubits, with the narrow extension below. Use canonical input,
+no preferred local wires
 and cross-shard fusion. The production runtime reads torchrun placement
 unless a policy or FQ_LOCAL_WORLD_SIZE explicitly sets the local count.
+
+At 33 qubits the default complex64 forward path also considers automatic
+placement on two hosts with four ranks each. Each rank still owns 30 local
+address bits (8 GiB). Use literal gates as described below. Full checkpoint
+retention and CUDA stream capture exclude this extension. Before selecting
+a layout, the group takes a minimum vote on available memory. Each device
+must report at least 20 GiB free to the CUDA driver, allowing another
+8 GiB for the two half-shard buffers and 4 GiB of headroom. Cached allocator
+reservations can make this estimate conservative. A failed free-memory
+query or a low vote keeps the previous static default on every rank.
+The vote is a control collective outside the logical state payload counters.
 
 Passing `process_group=torch.distributed.group.WORLD` uses the same
 launcher placement as omitting the group. An active `fq.distributed`
