@@ -25,6 +25,7 @@ from .distributed_optimizer import (
     _packed_owner_layout,
     plan_tn_parameter_owners,
 )
+from .grid_replay import _GridReplay
 from .sliced_reverse import execute_sliced_tn_explicit_reverse
 from .sliced_tasks import DistributedTNSliceTaskPlan
 
@@ -215,6 +216,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
     _ket_count: int = 0,
     _packed_gradients_only: bool = False,
     _angle_batch: tuple[torch.Tensor, torch.Tensor] | None = None,
+    _grid_replay: _GridReplay | None = None,
 ) -> DistributedSlicedTNReverseResult:
     """Execute only rank-owned slices, then reduce value and all gradients."""
 
@@ -259,18 +261,28 @@ def execute_distributed_sliced_tn_explicit_reverse(
     if cuda_parameter is not None:
         get_platform_runtime("cuda").synchronize(cuda_parameter.device)
     local_start = perf_counter()
-    local = execute_sliced_tn_explicit_reverse(
-        plan,
-        slicing,
-        parameters if _angle_batch is None else (_angle_batch[0],),
-        output_cotangent=output_cotangent,
-        checkpoint_budget_bytes=checkpoint_budget_bytes,
-        compiled_reverse=compiled_reverse,
-        deferred_parameter_pullback=deferred_parameter_pullback,
-        slice_batch_size=slice_batch_size,
-        _ket_count=_ket_count,
-        _task_assignments=tuple(task.assignments for task in local_tasks),
-    )
+    local = None
+    if _grid_replay is not None and _angle_batch is not None:
+        angles = _angle_batch[0]
+        local = _grid_replay.run(angles)
+        if local is None:
+            # The original plan supplied only structural data for replay.
+            # Rebuild fresh gates before falling back to ordinary execution.
+            cone = _grid_replay.cone
+            plan, _ket_count = _grid_replay.grid.bind(cone.program, cone.device, angles)
+    if local is None:
+        local = execute_sliced_tn_explicit_reverse(
+            plan,
+            slicing,
+            parameters if _angle_batch is None else (_angle_batch[0],),
+            output_cotangent=output_cotangent,
+            checkpoint_budget_bytes=checkpoint_budget_bytes,
+            compiled_reverse=compiled_reverse,
+            deferred_parameter_pullback=deferred_parameter_pullback,
+            slice_batch_size=slice_batch_size,
+            _ket_count=_ket_count,
+            _task_assignments=tuple(task.assignments for task in local_tasks),
+        )
     vector = local._scalar_gradients
     nonfinite = local.nonfinite_parameter_gradient_count
     if _angle_batch is not None:

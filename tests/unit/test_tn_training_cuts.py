@@ -842,3 +842,121 @@ def test_grid_angle_pullback_restores_optimizer_order(
     torch.testing.assert_close(actual.parameter_gradients, expected.parameter_gradients)
     assert any(g.abs().item() > 1e-6 for g in actual.parameter_gradients)
     assert all(not g.item() for g in actual.parameter_gradients[: len(cone.omitted)])
+
+
+@pytest.mark.parametrize("family", ["rx", "ry", "rz"])
+@pytest.mark.parametrize("mode", ["traced", "crossing", "prepared"])
+def test_grid_packing_preserves_cut_values_and_angle_gradients(
+    monkeypatch: pytest.MonkeyPatch, family: str, mode: str
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_cone as binder
+    from flagquantum.runtime.executors.tensor_network.grid_replay import _GridPacking
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _pack_expectation_slices,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    if mode != "traced":
+        monkeypatch.setattr(binder, "_SWEEP_NODE_LIMIT", 0)
+    if mode == "prepared":
+        monkeypatch.setattr(binder, "_PACKED_REPLAY_LIMIT", 300)
+    cone = binder.training_cone(_dense_grid(6), ((), (), tuple(range(36))), 4)
+    assert cone is not None
+    ops = tuple(
+        replace(op, name=family) if op.name == "ry" else op
+        for op in cone.program.instructions
+    )
+    cone = replace(cone, program=replace(cone.program, instructions=ops))
+    params = tuple(op.params["theta"] for op in ops if op.params)
+    plan, k = cone.bind_expectation()
+    batch = cone.angle_batch(params)
+    assert batch is not None
+    grid = batch.grid
+    assert bool(grid.initial) == (mode != "prepared")
+    assert bool(grid.groups[-1]) == (mode != "traced")
+    # Slice both halves and the last traced target. Each step must use
+    # the updated angles, even though packing was planned on the first.
+    labels = (
+        plan.nodes[0].labels[-1],
+        plan.nodes[k].labels[-1],
+        plan.nodes[-1].labels[-1],
+    )
+    row = tuple((label, i % 2) for i, label in enumerate(dict.fromkeys(labels)))
+    packing = _GridPacking.build(grid, plan, row)
+    with torch.no_grad():
+        for i, p in enumerate(params):
+            p.fill_((i % 17 - 8) / 5)
+    bound = batch.bind(cone)
+    assert bound is not None
+    fresh, _, angles = bound
+    actual = packing.pack(grid, cone, angles)
+    expected = _pack_expectation_slices(fresh.nodes, [row], k)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    t = torch.arange(actual.numel(), dtype=torch.float64)
+    seed = torch.complex(t.sin(), t.cos())
+    torch.testing.assert_close(
+        torch.autograd.grad(torch.vdot(seed, actual.flatten()).real, angles),
+        torch.autograd.grad(torch.vdot(seed, expected.flatten()).real, angles),
+        atol=1e-12,
+        rtol=1e-12,
+    )
+
+
+def test_grid_replay_fallback_rebinds_current_angles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.distributed import placement
+    from flagquantum.runtime.executors.tensor_network import (
+        distributed_sliced_reverse as reverse,
+    )
+    from flagquantum.runtime.executors.tensor_network.grid_replay import _GridReplay
+    from flagquantum.runtime.executors.tensor_network.sliced_tasks import (
+        plan_distributed_tn_slice_tasks,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(6), ((), (), tuple(range(36))), 4)
+    assert cone is not None
+    params = tuple(op.params["theta"] for op in cone.program.instructions if op.params)
+    initial, k = cone.bind_expectation()
+    batch = cone.angle_batch(params)
+    assert batch is not None
+    labels = training._default_sliced_labels(initial, slice_count=2, world_size=4)
+    cuts = automatic_training_cuts(initial, labels, materialize=True)
+    tasks = plan_distributed_tn_slice_tasks(cuts, world_size=4, local_world_size=4)
+    monkeypatch.setattr(dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(dist, "get_world_size", lambda group: 4)
+    monkeypatch.setattr(dist, "get_rank", lambda group: 0)
+    monkeypatch.setattr(dist, "all_reduce", Mock())
+    monkeypatch.setattr(reverse, "_resolve_process_group", lambda group: group)
+    monkeypatch.setattr(placement, "resolve_local_world_size", lambda world: 4)
+    run = reverse.execute_distributed_sliced_tn_explicit_reverse
+    before = run(initial, cuts, tasks, params, _ket_count=k)
+    replay = _GridReplay.prepare(
+        cone, batch.grid, initial, cuts, tasks.tasks[0].assignments
+    )
+    assert replay is not None
+    with torch.no_grad():
+        for p in params:
+            p.add_(0.08)
+    bound = batch.bind(cone)
+    assert bound is not None
+    fresh, _, angles = bound
+    expected = run(
+        fresh, cuts, tasks, params, _ket_count=k, _angle_batch=(angles, batch.indices)
+    )
+    assert not torch.equal(before.value, expected.value)
+    # CPU cannot use a CUDA graph. The stale initial plan must never
+    # supply the values or the backward graph in this fallback.
+    actual = run(
+        initial,
+        cuts,
+        tasks,
+        params,
+        _ket_count=k,
+        _angle_batch=(angles, batch.indices),
+        _grid_replay=replay,
+    )
+    torch.testing.assert_close(actual.value, expected.value)
+    torch.testing.assert_close(actual.parameter_gradients, expected.parameter_gradients)

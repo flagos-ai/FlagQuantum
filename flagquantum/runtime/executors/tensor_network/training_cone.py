@@ -711,12 +711,12 @@ class _GridLayout:
             gates,
         )
 
-    def bind(
+    def blocks(
         self,
         program: CircuitIR,
         device: torch.device,
         angles: torch.Tensor | None = None,
-    ) -> tuple[TensorNetworkExpectationPlan, int]:
+    ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor]:
         matrices = _rotation_batch(program, self.order, device, angles)
         pairs = sum(self.groups)
         single, a, b = matrices.split_with_sizes(
@@ -724,6 +724,23 @@ class _GridLayout:
         )
         first, full, trace, cross = a.split_with_sizes(self.groups)
         second, other, target, right = b.split_with_sizes(self.groups)
+        blocks = (
+            single.unsqueeze(1),
+            _prepared_pairs(first, second),
+            _cx_matrices(full, other),
+            _control_bonds(torch.cat((trace, cross))),
+            torch.stack((right, right.flip(1)), dim=-1),
+        )
+        return blocks, _target_traces(target)
+
+    def bind(
+        self,
+        program: CircuitIR,
+        device: torch.device,
+        angles: torch.Tensor | None = None,
+    ) -> tuple[TensorNetworkExpectationPlan, int]:
+        blocks, targets = self.blocks(program, device, angles)
+        matrices = blocks[0]
         initial: tuple[torch.Tensor, ...] = ()
         if self.initial:
             initial, _ = _initial_state_tensors(
@@ -733,17 +750,7 @@ class _GridLayout:
                 device=device,
                 dtype=torch.complex128,
             )
-        prepared = _prepared_pairs(first, second)
-        left = _control_bonds(torch.cat((trace, cross)))
-        targets = _target_traces(target)
-        parts = (
-            *initial,
-            *single.unsqueeze(1).unbind(),
-            *prepared.unbind(),
-            *_cx_matrices(full, other).unbind(),
-            *left.unbind(),
-            *torch.stack((right, right.flip(1)), dim=-1).unbind(),
-        )
+        parts = (*initial, *(x for block in blocks for x in block.unbind()))
         ket = [parts[i] for i in self.permutation]
         eye = torch.eye(2, device=device, dtype=matrices.dtype)
         gates = (
@@ -778,14 +785,20 @@ class _GridAngles:
     ordered: tuple[torch.Tensor, ...]
     indices: torch.Tensor
 
-    def bind(
-        self, cone: TrainingCone
-    ) -> tuple[TensorNetworkExpectationPlan, int, torch.Tensor] | None:
+    def angles(self, cone: TrainingCone) -> torch.Tensor | None:
         if any(getattr(p, "_backward_hooks", None) for p in self.ordered):
             return None
         cone._check_omitted()
         with torch.no_grad():
             angles = torch.stack(self.ordered)
         angles.requires_grad_()
+        return angles
+
+    def bind(
+        self, cone: TrainingCone
+    ) -> tuple[TensorNetworkExpectationPlan, int, torch.Tensor] | None:
+        angles = self.angles(cone)
+        if angles is None:
+            return None
         plan, count = self.grid.bind(cone.program, cone.device, angles)
         return plan, count, angles

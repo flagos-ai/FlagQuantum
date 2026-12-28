@@ -47,6 +47,7 @@ from .distributed_optimizer import (
     plan_tn_parameter_ownership,
 )
 from .distributed_sliced_reverse import execute_distributed_sliced_tn_explicit_reverse
+from .grid_replay import _GridReplay
 from .sliced_tasks import plan_distributed_tn_slice_tasks
 from .state import _claim_evidence_type, _communication_tiers
 from .training_cone import training_cone
@@ -533,16 +534,21 @@ def train_distributed_tensor_network(
         if cone is not None and step_count > 1 and cone.device.type == "cuda"
         else None
     )
+    replay = None
     for step in range(start_step, step_count):
         # Planning already materialized the initial parameter values. Only
         # restoring a checkpoint or applying SGD invalidates those tensors.
         angle_batch = None
         if step > 0 or resume:
-            bound = batch.bind(cone) if batch is not None and cone is not None else None
-            if bound is not None and batch is not None:
-                expectation, ket_count, angles = bound
-                angle_batch = (angles, batch.indices)
-            else:
+            if batch is not None and cone is not None:
+                angles = batch.angles(cone)
+                if angles is not None:
+                    angle_batch = (angles, batch.indices)
+                    if replay is None:
+                        expectation, ket_count = batch.grid.bind(
+                            cone.program, cone.device, angles
+                        )
+            if angle_batch is None:
                 expectation, ket_count = bind_training()
         reverse = execute_distributed_sliced_tn_explicit_reverse(
             expectation,
@@ -552,6 +558,7 @@ def train_distributed_tensor_network(
             _ket_count=ket_count,
             _packed_gradients_only=True,
             _angle_batch=angle_batch,
+            _grid_replay=replay,
             process_group=process_group,
             gradient_reduction=gradient_reduction,
             slice_batch_size=slice_batch_size,
@@ -559,6 +566,19 @@ def train_distributed_tensor_network(
             and slicing.contraction_path_source == "native_training",
             checkpoint_budget_bytes=checkpoint_budget_bytes,
         )
+        if (
+            step == 0
+            and batch is not None
+            and cone is not None
+            and step_count >= 4
+            and reverse.local_cuda_graph_replays == 1
+            and reverse.local_task_count == 1
+            and reverse.local_packed_gate_pullbacks == 1
+        ):
+            task = next(t for t in tasks.tasks if t.owner_rank == rank)
+            replay = _GridReplay.prepare(
+                cone, batch.grid, expectation, slicing, task.assignments
+            )
         # The objective is the expectation value the reverse already produced;
         # no separate forward pass is taken, so the value and the gradients it
         # seeded describe the same contraction.
