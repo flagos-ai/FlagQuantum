@@ -358,3 +358,26 @@ def test_busy_pair_is_rechecked_before_launch(
     with pytest.raises(SystemExit, match="eight GPUs per host"):
         series._idle_pair("peer", wait_seconds=300)
     assert clock == [65.0]
+
+
+def test_staged_scan_imports_validation(tmp_path: Path) -> None:
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import benchmarks.mps_scan_pair, flagquantum_validation; print(flagquantum_validation.__file__)",
+        ],
+        cwd=tmp_path,
+        env=dict(os.environ, PYTHONPATH=series._worker_pythonpath(root)),
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=45,
+    )
+    assert (
+        Path(completed.stdout.strip()).resolve()
+        == root / "tools/validation/src/flagquantum_validation/__init__.py"
+    )

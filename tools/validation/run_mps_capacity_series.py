@@ -154,8 +154,14 @@ def point_command(
 
 
 def _worker_pythonpath(staging: Path) -> str:
-    """Resolve both the package and benchmark contract from this revision."""
-    return os.pathsep.join((str(staging), str(staging / "benchmarks" / "src")))
+    """Resolve the package, benchmark contract and validation helpers together."""
+    return os.pathsep.join(
+        (
+            str(staging),
+            str(staging / "benchmarks" / "src"),
+            str(staging / "tools" / "validation" / "src"),
+        )
+    )
 
 
 def worker(args: argparse.Namespace) -> int:
