@@ -5,22 +5,48 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+import torch
+
 from flagquantum.circuit import Circuit
-from flagquantum.core._register import RegisterIndex
+from flagquantum.core.runtime_config import RuntimeConfig
 
 
 class DynamicCircuit(Circuit):
     """Compatible Circuit subtype for existing dynamic program callers."""
 
+    def __init__(
+        self,
+        n_qubits: int | None = None,
+        *,
+        n_wires: int | None = None,
+        nqubits: int | None = None,
+        bsz: int = 1,
+        device: torch.device | str | None = None,
+        dtype: torch.dtype | None = None,
+        inputs: torch.Tensor | None = None,
+        config: RuntimeConfig | None = None,
+    ) -> None:
+        """Keep the stable dynamic constructor independent of mixed layouts."""
+        super().__init__(
+            n_qubits,
+            n_wires=n_wires,
+            nqubits=nqubits,
+            bsz=bsz,
+            device=device,
+            dtype=dtype,
+            inputs=inputs,
+            config=config,
+        )
+
     # Preserve the established fluent return annotations.
     def measure(
-        self, qubit: int | RegisterIndex, *, classical_bit: int | None = None
+        self, qubit: int, *, classical_bit: int | None = None
     ) -> DynamicCircuit:
         """Measure a qubit and store its result in a classical bit."""
         super().measure(qubit, classical_bit=classical_bit)
         return self
 
-    def reset(self, qubit: int | RegisterIndex) -> DynamicCircuit:
+    def reset(self, qubit: int) -> DynamicCircuit:
         """Reset a qubit to the computational zero state."""
         super().reset(qubit)
         return self

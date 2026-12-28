@@ -322,9 +322,7 @@ class Circuit(_RegisterCircuit):
         self._invalidate_execution_cache(instructions_changed=True)
         return self
 
-    def measure(
-        self, qubit: int | RegisterIndex, *, classical_bit: int | None = None
-    ) -> Circuit:
+    def measure(self, qubit: int, *, classical_bit: int | None = None) -> Circuit:
         """Measure a qubit here and store its result in a classical bit.
 
         The destination defaults to the qubit index.
@@ -336,7 +334,7 @@ class Circuit(_RegisterCircuit):
             )
         )
 
-    def reset(self, qubit: int | RegisterIndex) -> Circuit:
+    def reset(self, qubit: int) -> Circuit:
         """Reset a qubit to the computational zero state at this point."""
         return self._append_dynamic(
             reset_instruction(
