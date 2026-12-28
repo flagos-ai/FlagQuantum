@@ -79,7 +79,7 @@ def defer_measurements(circuit: Circuit) -> tuple[Circuit, dict[int, int]]:
     instructions = circuit.to_ir().instructions
     validate_classical_control(instructions, n_qubits=circuit.n_qubits)
     count = sum(op.name == "measure" for op in instructions)
-    params = dict(circuit.circuit_param)
+    params = circuit.circuit_param.copy()
     params["n_qubits"] = circuit.n_qubits + count
     static = Circuit(**params)
     record: dict[int, int] = {}
