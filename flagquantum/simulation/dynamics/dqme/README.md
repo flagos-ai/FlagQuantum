@@ -331,15 +331,15 @@ when querying operators by register identity.
 ### Large hierarchies
 
 Both options below use static direct RK4 and a factorized initial state.
-They are mutually exclusive and forward only. They do not support CUDA
-graphs, hierarchy history, checkpoints, parameter sweeps or steady solves.
+They are mutually exclusive and forward only. They do not support
+hierarchy history, checkpoints, parameter sweeps or steady solves.
 
 - Run `python -m examples.simulation.dqme_mps` for a bond convergence check.
   With `compression="mps"`, bath occupations form the MPS sites followed by
   the vectorized physical density matrix. A sparse MPO enforces the tier
   limit during generator application. Set `max_bond` (default 32) and
   `cutoff` (default 1e-12) and check observables as the bond grows. Supply
-  one initial state. In `result.compression_stats`, `peak_state_bytes` covers
+  one initial state and leave CUDA graphs disabled. In `result.compression_stats`, `peak_state_bytes` covers
   retained cores and `mpo_bytes` covers the sparse transition data. Temporary
   tensors and solver workspace can be larger. The accumulated discarded
   weight is a local diagnostic and provides no global error guarantee.
@@ -351,8 +351,14 @@ graphs, hierarchy history, checkpoints, parameter sweeps or steady solves.
   `result.plan.to_dict()` for local storage and communication estimates.
   Graph setup decodes only the owned lexicographic occupation interval.
   Halo blocks supply inputs, and only owned derivatives are evaluated.
-  Measure setup, working memory
-  and communication on the intended topology before drawing scaling conclusions.
+  Asynchronous exchange begins before local Hamiltonian, dissipator and
+  decay evaluation. The coupling terms wait for the received rows.
+  With CUDA/NCCL, set `cuda_graph=True` on every rank to capture one full
+  interval including exchanges. All ranks must use the same capture mode.
+  Capture adds an initial warm-up interval. The plan includes its exchanges
+  in the total and reports them separately under `warmup_exchanges`.
+  Measure setup, working memory and communication on the intended topology
+  before drawing scaling conclusions.
 
 For a fixed two-qubit model with ten bath modes, compare single-device
 and sharded forward dynamics on two visible GPUs with
@@ -361,7 +367,8 @@ and sharded forward dynamics on two visible GPUs with
 torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_scaling --cuda --tiers 8 10 --steps 100
 ```
 
-Omit `--cuda` for Gloo. Each point warms up once, then reports the median
+Append `--graph` for sharded CUDA graph replay. The single-device reference
+uses eager execution in both runs. Omit both flags for Gloo. Each point warms up once, then reports the median
 of three end-to-end times including planning. The distributed measurement
 takes the slower rank for each trial. Peaks count allocated PyTorch tensor
 bytes per device, excluding external allocations. The separate communication

@@ -51,6 +51,8 @@ from flagquantum.simulation.dynamics.problem import (
 from . import _execution_settings, _infer_n_qubits, _observables
 
 if TYPE_CHECKING:
+    from flagquantum.simulation.numerics.pauli_lcu import ProjectedBlock
+
     from .sharded import Shard
 
 __all__ = ("BosonicBath", "plan", "run", "DQMEPlan", "DQMEResult")
@@ -168,7 +170,7 @@ class DQMEPlan:
         return dict(
             execution_path="distributed" if self.shard else "single_device_fast_path",
             distributed=self.shard is not None,
-            **(self.shard.summary() if self.shard else {}),
+            **(self.shard.summary(cuda_graph=self.cuda_graph) if self.shard else {}),
             dense_hierarchy_bytes=self.auxiliary_count
             * p.initial.numel()
             * p.initial.element_size(),
@@ -182,9 +184,11 @@ class DQMEPlan:
             tensor_order=list(self.layout.labels),
             representation=self.representation,
             noise_model=self.noise_model is not None,
-            readout="density_matrix"
-            if not p.couplings
-            else ("trace_reference" if self.noise_model is not None else "vacuum"),
+            readout=(
+                "density_matrix"
+                if not p.couplings
+                else ("trace_reference" if self.noise_model is not None else "vacuum")
+            ),
             circuit_qubits=self.circuit_qubits if self.solver == "circuit" else None,
             postselection="ancilla_zero" if self.solver == "circuit" else None,
             integrator=p.method,
@@ -332,9 +336,11 @@ class DQMEResult:
     ) -> torch.Tensor:
         """Return von Neumann entropy for a selection or the full system."""
         return registers.entropy(
-            self.density_matrices
-            if target is None
-            else self.reduced_density_matrix(target),
+            (
+                self.density_matrices
+                if target is None
+                else self.reduced_density_matrix(target)
+            ),
             log_base,
         )
 
@@ -437,6 +443,7 @@ def plan_model(
     """Validate and bind one model to a physical trajectory."""
     if initial_state is None or times is None:
         raise TypeError("Dynamics planning requires initial_state and times")
+    config: Lindblad | DQME
     if isinstance(model, OpenQuantumSystem):
         if isinstance(solver, Lindblad):
             if model.interactions:
@@ -569,11 +576,16 @@ def plan_model(
             raise CapabilityError("device conflicts with fq.distributed scope")
         device = ctx.device
     cuda_graph = isinstance(config, DQME) and config.cuda_graph
+    if cuda_graph and sharded and ctx.backend != "nccl":
+        raise CapabilityError("sharded cuda_graph requires CUDA with NCCL")
     if cuda_graph and (device.type != "cuda" or grad or method != "runge-kutta"):
         raise CapabilityError("cuda_graph requires CUDA runge-kutta inference")
+    from flagquantum.core.ir.state_space import ProductStateSpace
+
     space = _resolve_state_space(
         _infer_n_qubits(initial_state) if dimensions is None else None, dimensions
     )
+    assert isinstance(space, ProductStateSpace)
     tol = 1e-5 if dtype == torch.complex64 else 1e-10
     real = torch.float32 if dtype == torch.complex64 else torch.float64
     grid = _normalize_times(
@@ -638,9 +650,11 @@ def plan_model(
         registers.collapse_operators(model.collapse_ops, layout, rho),
         drive_terms,
         compression=compression,
-        store_hierarchy=(config.store_hierarchy or "final")
-        if isinstance(config, DQME) and solver == "direct"
-        else "none",
+        store_hierarchy=(
+            (config.store_hierarchy or "final")
+            if isinstance(config, DQME) and solver == "direct"
+            else "none"
+        ),
     )
     if sharded or compression == "mps":
         if method != "runge-kutta" or drive_terms or checkpoint is not None or grad:
@@ -675,6 +689,7 @@ def plan_model(
 
         prepared = replace(prepared, shard=prepare(problem, budget))
     if compression == "mps":
+        assert isinstance(config, DQME)
         prepared = replace(
             prepared,
             max_bond=config.max_bond or 32,
@@ -697,7 +712,9 @@ def _check_budget(prepared: DQMEPlan) -> DQMEPlan:
     return prepared
 
 
-def _lower_interval(model: NoiseModel, blocks):
+def _lower_interval(
+    model: NoiseModel, blocks: tuple[ProjectedBlock, ...]
+) -> tuple[ProjectedBlock, ...]:
     """Apply the planner at reset boundaries. Rules may match only some blocks."""
     from flagquantum.runtime.planner import lower_noise_model
 
@@ -724,10 +741,11 @@ def run(plan: DQMEPlan) -> DQMEResult:
         if plan.shard:
             from .sharded import run_shard
 
-            states = run_shard(plan.problem, plan.shard)
+            states = run_shard(plan.problem, plan.shard, cuda_graph=plan.cuda_graph)
         else:
             from flagquantum.simulation.dynamics.dqme.tensor_train import evolve_mps
 
+            assert plan.max_bond is not None and plan.cutoff is not None
             states, stats = evolve_mps(plan.problem, plan.max_bond, plan.cutoff)
         return DQMEResult(
             plan,

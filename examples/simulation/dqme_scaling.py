@@ -20,10 +20,15 @@ T = TypeVar("T")
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--cuda", action="store_true")
+    parser.add_argument(
+        "--graph", action="store_true", help="Capture the sharded interval with NCCL"
+    )
     parser.add_argument("--tiers", type=int, nargs="+", default=[3, 5, 6])
     parser.add_argument("--steps", type=int, default=10)
     parser.add_argument("--repeat", type=int, default=3)
     args = parser.parse_args()
+    if args.graph and not args.cuda:
+        parser.error("--graph requires --cuda")
     if min(*args.tiers, args.steps, args.repeat) < 1:
         parser.error("positive tiers, steps and repeat required")
     torch.set_num_threads(1)
@@ -97,7 +102,10 @@ def main() -> None:
                 return fq.run(
                     model,
                     solver=d.DQME(
-                        max_tier=tier, store_hierarchy="none", shard_hierarchy=shard
+                        max_tier=tier,
+                        store_hierarchy="none",
+                        shard_hierarchy=shard,
+                        cuda_graph=shard and args.graph,
                     ),
                     initial_state={a: 0, b: 0},
                     times=[i * 0.005 for i in range(args.steps + 1)],
@@ -160,6 +168,8 @@ def main() -> None:
                             scalability_claim_allowed=info["scalability_claim_allowed"],
                             blockers=info["blockers"],
                             backend=info["backend"],
+                            cuda_graph=info["cuda_graph"],
+                            halo_exchange=info["halo_exchange"],
                             blocks=info["auxiliary_count"],
                             single_s=single,
                             sharded_s=multi,
@@ -169,6 +179,7 @@ def main() -> None:
                             halo_bytes=halos,
                             send_bytes=sum(sent),
                             exchanges=info["communication"]["exchanges"],
+                            warmup_exchanges=info["communication"]["warmup_exchanges"],
                             replay_s=replay_time,
                             max_error=error,
                         )

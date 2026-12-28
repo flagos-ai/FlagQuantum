@@ -9,6 +9,48 @@ import torch
 import torch.distributed as dist
 
 
+@torch.no_grad()
+def check_dqme(device: torch.device) -> dict[str, object]:
+    """Compare NCCL exchange and graph replay against an unsharded CPU solve."""
+    import flagquantum as fq
+
+    d = fq.dynamics
+    model = d.OpenQuantumSystem(
+        hamiltonian=fq.X(0) + 0.3 * fq.Z(0),
+        coupling=fq.Z(0),
+        bath=d.BosonicBath([0.16 - 0.02j, 0.04], [1.0, 2.0]),
+        collapse_ops=[0.1 * fq.Sm(0)],
+    )
+    times = [0.0, 0.005, 0.025, 0.03, 0.06]
+    ref = fq.run(
+        model,
+        solver=d.DQME(max_tier=4),
+        initial_state="0",
+        times=times,
+        options=fq.ExecutionOptions(device="cpu"),
+    )
+    records = {}
+    with fq.distributed(device=device, backend="nccl", process_group=dist.group.WORLD):
+        for graph in (False, True):
+            result = fq.run(
+                model,
+                solver=d.DQME(max_tier=4, shard_hierarchy=True, cuda_graph=graph),
+                initial_state="0",
+                times=times,
+            )
+            assert result.density_matrices.device == device
+            info = result.plan.to_dict()
+            assert info["cuda_graph"] is graph
+            assert info["distribution_semantics"] == "sharded_across_ranks"
+            actual = result.density_matrices.cpu()
+            torch.testing.assert_close(actual, ref.density_matrices, rtol=0, atol=1e-11)
+            records["graph" if graph else "eager"] = {
+                "plan": info,
+                "max_error": (actual - ref.density_matrices).abs().max().item(),
+            }
+    return records
+
+
 def main() -> None:
     if not torch.cuda.is_available():
         raise SystemExit("CUDA is required; a skip is not correctness evidence")
@@ -55,6 +97,7 @@ def main() -> None:
                 from benchmarks.runners.tn.slice_comparison import measure_slices
             finally:
                 sys.path.pop(0)
+            payload["dqme"] = check_dqme(reduced.device)
             payload["tn_training"] = measure_distributed_training(reduced.device)
             payload["tn_slices"] = measure_slices(reduced.device, distributed=True)
     finally:

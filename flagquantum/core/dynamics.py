@@ -76,6 +76,7 @@ class OpenQuantumSystem:
                 "collapse_ops must be a list or tuple of collapse amplitudes"
             )
         object.__setattr__(self, "collapse_ops", tuple(collapse_ops))
+        items: tuple[Interaction, ...]
         if interactions is None and coupling is None and bath is None:
             items = ()
         elif interactions is not None:
@@ -161,11 +162,11 @@ class DQME:
         if self.compression == "mps" or self.shard_hierarchy:
             if (
                 self.path != "direct"
-                or self.cuda_graph
+                or (self.cuda_graph and self.compression == "mps")
                 or self.store_hierarchy not in (None, "none")
             ):
                 raise ValueError(
-                    "MPS and sharding require direct execution without CUDA graphs or hierarchy retention"
+                    "MPS and sharding require direct execution without hierarchy retention. MPS does not support CUDA graphs"
                 )
         if self.shard_hierarchy and self.compression:
             raise ValueError("sharding and compression are separate representations")

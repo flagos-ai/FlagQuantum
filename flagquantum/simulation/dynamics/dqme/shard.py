@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import torch
 
 from ..integrators import advance_interval
-from .evolution import Problem
+from .evolution import Capture, Problem
 from .generator import Domain, Generator
 
 
@@ -70,7 +70,8 @@ def partition(p: Problem, rank: int, world: int) -> Partition:
     rows = torch.arange(start, stop, device="cpu")
     owners = [i for i, size in enumerate(p.mode_counts) for _ in range(size)]
     groups: list[list[torch.Tensor]] = [[] for _ in p.couplings]
-    outgoing, incoming = [], []
+    outgoing: list[torch.Tensor] = []
+    incoming: list[torch.Tensor] = []
     for mode, count, parent, child, can_raise in _neighbors(
         rows, len(owners), p.max_tier
     ):
@@ -128,7 +129,11 @@ def partition(p: Problem, rank: int, world: int) -> Partition:
 
 
 def evolve_local(
-    p: Problem, part: Partition, exchange: Callable[[torch.Tensor], torch.Tensor]
+    p: Problem,
+    part: Partition,
+    exchange: Callable[[torch.Tensor], Callable[[], torch.Tensor]],
+    *,
+    capture: Capture | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Integrate owned rows only. Boundary data are refreshed at every RK stage."""
     gen = Generator(
@@ -146,19 +151,28 @@ def evolve_local(
         state[0] = p.initial
 
     def derivative(x: torch.Tensor) -> torch.Tensor:
-        halo = exchange(x.index_select(0, indices))
-        return gen(torch.cat((x, halo)))
+        finish = exchange(x.index_select(0, indices))
+        return gen.local_derivative(x, finish)
 
-    physical = [state[0].clone()]
-    for dt in p.times.diff():
-        state, _ = advance_interval(
+    def step(x: torch.Tensor, dt: torch.Tensor) -> torch.Tensor:
+        return advance_interval(
             derivative,
-            state,
+            x,
             dt,
             method=p.method,
             solve_tolerance=p.solve_tolerance,
             solve_max_iterations=1,
-        )
+        )[0]
+
+    intervals = p.times.diff()
+    advance = (
+        capture(step, state, intervals[0])
+        if capture is not None and intervals.numel()
+        else step
+    )
+    physical = [state[0].clone()]
+    for dt in intervals:
+        state = advance(state, dt)
         physical.append(state[0].clone())
     trajectory = torch.stack(physical)
     return trajectory, torch.isfinite(state).all() & torch.isfinite(trajectory).all()

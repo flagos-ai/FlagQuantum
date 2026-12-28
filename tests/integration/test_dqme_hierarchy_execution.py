@@ -9,7 +9,7 @@ import torch
 import flagquantum as fq
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.simulation.dynamics.dqme.generator import Generator
-from flagquantum.simulation.dynamics.dqme.shard import partition
+from flagquantum.simulation.dynamics.dqme.shard import evolve_local, partition
 from flagquantum.simulation.dynamics.dqme.tensor_train import mpo_bytes
 
 pytestmark = pytest.mark.integration
@@ -150,6 +150,7 @@ def test_execution_guards():
     with pytest.raises(CapabilityError, match="distributed"):
         plan(shard_hierarchy=True)
     for kwargs in [
+        dict(compression="mps", cuda_graph=True),
         dict(compression="mps", max_bond=0),
         dict(max_bond=2),
         dict(compression="mps", cutoff=-1),
@@ -166,3 +167,45 @@ def test_execution_guards():
             times=[0, 0.01],
             options=fq.ExecutionOptions(require_gradients=True),
         )
+
+
+def test_overlapped_stages_capture_variable_intervals(monkeypatch):
+    """Exercise the capture boundary on CPU without pretending to run CUDA."""
+    reference = plan()
+    problem = reference.problem
+    expected = fq.run(reference).density_matrices
+    part = partition(problem, 0, 1)
+    events = []
+    durations = []
+    free = Generator._free
+
+    def record(self, state):
+        events.append("local")
+        return free(self, state)
+
+    def exchange(payload):
+        events.append("launch")
+        assert payload.numel() == 0
+
+        def finish():
+            events.append("join")
+            return payload
+
+        return finish
+
+    def capture(step, initial, duration):
+        assert len(initial) == part.size
+        torch.testing.assert_close(duration, problem.times.diff()[0])
+
+        def replay(x, dt):
+            durations.append(dt)
+            return step(x, dt)
+
+        return replay
+
+    monkeypatch.setattr(Generator, "_free", record)
+    states, valid = evolve_local(problem, part, exchange, capture=capture)
+    assert valid
+    torch.testing.assert_close(torch.stack(durations), problem.times.diff())
+    assert events == ["launch", "local", "join"] * (8 * len(durations))
+    torch.testing.assert_close(states, expected, atol=1e-11, rtol=0)

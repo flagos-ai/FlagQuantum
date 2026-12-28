@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -42,10 +43,12 @@ class Shard:
     def local_bytes(self) -> int:
         return self.part.size * self.block_bytes
 
-    def summary(self) -> dict[str, Any]:
+    def summary(self, *, cuda_graph: bool) -> dict[str, Any]:
         c = self.context
         p = self.part
-        calls = (self.samples - 1) * 4 * SUBSTEPS_PER_INTERVAL
+        stages = 4 * SUBSTEPS_PER_INTERVAL
+        warmup = stages if cuda_graph and self.samples > 1 else 0
+        calls = (self.samples - 1) * stages + warmup
         return dict(
             world_size=c.world_size,
             local_world_size=c.local_world_size,
@@ -56,8 +59,10 @@ class Shard:
             block_order="occupation_prefix",
             local_state_bytes=self.local_bytes,
             halo_bytes=sum(p.incoming) * self.block_bytes,
+            halo_exchange="async_overlap_local_generator",
             communication=dict(
                 exchanges=calls,
+                warmup_exchanges=warmup,
                 send_bytes=calls * sum(p.outgoing) * self.block_bytes,
                 receive_bytes=calls * sum(p.incoming) * self.block_bytes,
                 physical_broadcast_bytes=self.samples * self.block_bytes,
@@ -90,9 +95,11 @@ def check_memory(c: TorchDistributedContext, amount: int, budget: int | None) ->
         raise PlanningError("a hierarchy shard exceeds memory_limit_bytes")
 
 
-def _verify(p: Problem, c: TorchDistributedContext) -> None:
+def _verify(p: Problem, c: TorchDistributedContext, cuda_graph: bool) -> None:
     """Check identical physical inputs before variable-size collectives."""
-    digest = hashlib.sha256(str((p.mode_counts, p.max_tier, len(p.collapse))).encode())
+    digest = hashlib.sha256(
+        str((p.mode_counts, p.max_tier, len(p.collapse), cuda_graph)).encode()
+    )
     for value in (
         p.times,
         p.initial,
@@ -121,28 +128,43 @@ def _verify(p: Problem, c: TorchDistributedContext) -> None:
         raise ValueError("all ranks must supply identical DQME inputs")
 
 
-def run_shard(p: Problem, shard: Shard) -> torch.Tensor:
+def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
     ctx = scope()
     if ctx is not shard.context:
         raise CapabilityError(
             "execute the sharded plan in its original distributed scope"
         )
-    _verify(p, ctx)
+    from .graph import capture_interval
+
+    _verify(p, ctx, cuda_graph)
     part = shard.part
     group = ctx.process_group
 
-    def exchange(payload: torch.Tensor) -> torch.Tensor:
+    def exchange(payload: torch.Tensor) -> Callable[[], torch.Tensor]:
         received = payload.new_empty(sum(part.incoming), *payload.shape[1:])
-        dist.all_to_all_single(
+        work = dist.all_to_all_single(
             torch.view_as_real(received),
             torch.view_as_real(payload),
             list(part.incoming),
             list(part.outgoing),
             group=group,
+            async_op=True,
         )
-        return received
 
-    result, finite = evolve_local(p, part, exchange)
+        if work is None:
+            raise RuntimeError("asynchronous halo exchange returned no work handle")
+
+        def finish() -> torch.Tensor:
+            # NCCL inserts a dependency on the current compute stream.
+            # Gloo waits on the host before exposing received data.
+            work.wait()
+            return received
+
+        return finish
+
+    result, finite = evolve_local(
+        p, part, exchange, capture=capture_interval if cuda_graph else None
+    )
     valid = finite.to(torch.int32)
     dist.all_reduce(valid, op=dist.ReduceOp.MIN, group=group)
     if not valid.item():
