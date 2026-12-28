@@ -97,7 +97,7 @@ def check_mixed_split_layer(device: torch.device, driver: str) -> None:
     torch.testing.assert_close(parameter.grad, reference_parameter.grad)
 
 
-def check_adjacent_cuts(device: torch.device) -> None:
+def check_adjacent_cuts(device: torch.device, *, capped: bool = False) -> None:
     """A disjoint layer can involve both endpoints of an interior shard."""
     world = dist.get_world_size()
     rank = dist.get_rank()
@@ -121,6 +121,9 @@ def check_adjacent_cuts(device: torch.device) -> None:
             device=device,
             dtype=torch.complex128,
             prefetch_layer_halos=prefetch,
+            max_bond=2 if capped else None,
+            gradient_policy="approximate" if capped else "exact",
+            gradient_tolerance=10.0 if capped else 0.0,
         )
         # Incoming adjoints have even tags, returns have odd tags.
         tags = []
@@ -168,6 +171,8 @@ def check_adjacent_cuts(device: torch.device) -> None:
     )
     assert len(batches) == (6 if 0 < rank < world - 1 and not single_host_cuda else 0)
     assert all(set(ops) == {dist.isend, dist.irecv} for ops in batches)
+    if capped:
+        assert actual.discarded_weight > 0
     assert actual.tape == cold.tape
     torch.testing.assert_close(gradient, cold_gradient, atol=1e-11, rtol=1e-10)
     if world >= 3:
@@ -454,6 +459,8 @@ def main() -> None:
         for driver in ("gesvd", "gesvda"):
             check_mixed_split_layer(device, driver)
         check_adjacent_cuts(device)
+        if world >= 3:
+            check_adjacent_cuts(device, capped=True)
         check_edge_exchange_order(device)
         check_local_pairs(device)
         check_mirrored_sites(device)

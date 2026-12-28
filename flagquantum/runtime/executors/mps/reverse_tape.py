@@ -594,18 +594,17 @@ class ReverseTapeBuilder:
             if not self.compile_site_kernels:
                 if not self.prefetch_layer_halos or len(two_site_layer) == 1:
                     return
-                if self.max_bond is None and self.cutoff <= 0:
-                    # Immediate round trips serialize a whole chain when a
-                    # rank waits on its left before computing its right cut.
-                    # Keep isolated eager cuts on the static transport path.
-                    if self.state.world_size < 3:
-                        return
-                    left_sites = {left for _, _, left in two_site_layer}
-                    if not any(
-                        shard[0] - 1 in left_sites and shard[-1] in left_sites
-                        for shard in self.state.ownership[1:-1]
-                    ):
-                        return
+                # Truncation can change the returned dimensions. The layer
+                # metadata supplies those shapes before any deferred return.
+                left_sites = {left for _, _, left in two_site_layer}
+                adjacent = any(
+                    shard[0] - 1 in left_sites and shard[-1] in left_sites
+                    for shard in self.state.ownership[1:-1]
+                )
+                if not adjacent and self.max_bond is None and self.cutoff <= 0:
+                    # Keep isolated exact cuts on the static transport path.
+                    return
+                if adjacent:
                     # In reverse, exchange both boundary seeds before the
                     # independent local work, even on ranks with one cut.
                     shard = self.state.ownership[self.rank]
