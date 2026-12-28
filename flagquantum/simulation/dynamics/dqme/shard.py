@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import math
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 import torch
 
 from ..integrators import advance_interval
 from .evolution import Problem
-from .generator import Domain, Generator, hierarchy_links
+from .generator import Domain, Generator
 
 
 @dataclass(frozen=True)
@@ -26,44 +27,103 @@ class Partition:
         return self.stop - self.start
 
 
+def _neighbors(
+    rows: torch.Tensor, modes: int, tier: int
+) -> Iterator[tuple[int, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]:
+    """Decode a lexicographic interval of weak compositions in batch.
+
+    Let r[k] be the remaining tier after consuming the mode with k modes
+    left (including itself). Stars and bars gives the reverse row index
+    sum(comb(k + r[k] - 1, k)). Each digit is recovered greedily. Changing
+    one occupation shifts all subsequent remainders by one, so two running
+    suffix sums give the parent and child offsets without a global map.
+    """
+    residual = math.comb(modes + tier, tier) - 1 - rows
+    remaining = []
+    for k in range(modes, 0, -1):
+        table = rows.new_tensor([math.comb(k + r - 1, k) for r in range(tier + 1)])
+        digit = torch.searchsorted(table, residual, right=True) - 1
+        residual = residual - table[digit]
+        remaining.append(digit)
+    remaining.append(torch.full_like(rows, tier))
+    can_raise = remaining[modes - 1] > 0
+    down = torch.zeros_like(rows)
+    up = torch.zeros_like(rows)
+    for mode in reversed(range(modes)):
+        k = modes - mode
+        r = remaining[mode]
+        count = remaining[mode - 1] - r
+        # Pascal's identity gives the finite differences of each digit.
+        delta = rows.new_tensor([math.comb(k + i - 1, k - 1) for i in range(tier + 1)])
+        down = down + delta[r]
+        up = up + delta[(r - 1).clamp_min(0)]
+        yield mode, count, rows - down, rows + up, can_raise
+
+
 def partition(p: Problem, rank: int, world: int) -> Partition:
-    """Each peer receives a needed block once, even for repeated links."""
+    """Build local edges and deduplicated peer lists from owned rows only."""
     n = p.auxiliary_count
     if n < world:
         raise ValueError("each rank must own at least one hierarchy block")
-    start = (rank * n + world - 1) // world
-    stop = ((rank + 1) * n + world - 1) // world
-    sends = [set() for _ in range(world)]
-    receives = [set() for _ in range(world)]
-    local = []
-    for owner, parent, child, mode, count in hierarchy_links(
-        p.mode_counts, p.max_tier, prefix=True
+    bounds = [(i * n + world - 1) // world for i in range(world + 1)]
+    start, stop = bounds[rank : rank + 2]
+    rows = torch.arange(start, stop, device="cpu")
+    owners = [i for i, size in enumerate(p.mode_counts) for _ in range(size)]
+    groups: list[list[torch.Tensor]] = [[] for _ in p.couplings]
+    outgoing, incoming = [], []
+    for mode, count, parent, child, can_raise in _neighbors(
+        rows, len(owners), p.max_tier
     ):
-        i, j = parent * world // n, child * world // n
-        if rank != i and rank != j:
-            continue
-        local.append((owner, parent, child, mode, count))
-        if i != j:
-            peer = j if rank == i else i
-            sends[peer].add((parent if rank == i else child) - start)
-            receives[peer].add(child if rank == i else parent)
-    send = tuple(i for group in sends for i in sorted(group))
-    halo = [i for group in receives for i in sorted(group)]
-    lookup = {i: stop - start + j for j, i in enumerate(halo)}
+        # Include each local edge once, plus either direction across ranks.
+        lower = count > 0
+        upper = can_raise & (child >= stop)
+        local = rows[lower]
+        values = count[lower]
+        group = groups[owners[mode]]
+        group.append(
+            torch.stack((parent[lower], local, torch.full_like(local, mode), values), 1)
+        )
+        remote = rows[upper]
+        group.append(
+            torch.stack(
+                (remote, child[upper], torch.full_like(remote, mode), count[upper] + 1),
+                1,
+            )
+        )
+        cross = lower & (parent < start)
+        outgoing.extend((rows[cross], remote))
+        incoming.extend((parent[cross], child[upper]))
 
-    def index(i: int) -> int:
-        return i - start if start <= i < stop else lookup[i]
-
-    edges = [[] for _ in p.couplings]
-    for owner, parent, child, mode, count in local:
-        edges[owner].append((index(parent), index(child), mode, count))
+    sent = torch.cat(outgoing)
+    received = torch.cat(incoming)
+    peers = torch.searchsorted(rows.new_tensor(bounds[1:]), received, right=True)
+    sends = [torch.unique(sent[peers == peer]) - start for peer in range(world)]
+    halo = torch.unique(received)
+    offsets = torch.searchsorted(halo, rows.new_tensor(bounds))
+    edges = []
+    for group in groups:
+        links = torch.cat(group)
+        for column in (0, 1):
+            values = links[:, column]
+            outside = (values < start) | (values >= stop)
+            indices = torch.searchsorted(halo, values[outside])
+            values.sub_(start)
+            values[outside] = stop - start + indices
+        # A halo endpoint participates only as a source. Order the three
+        # disjoint sets so that each destination slice is contiguous.
+        outside_parent = links[:, 0] >= stop - start
+        outside_child = links[:, 1] >= stop - start
+        interior = ~(outside_parent | outside_child)
+        edges.append(
+            torch.cat((links[outside_child], links[interior], links[outside_parent]))
+        )
     return Partition(
         start,
         stop,
         tuple(map(len, sends)),
-        tuple(map(len, receives)),
-        send,
-        (stop - start + len(halo), edges),
+        tuple(offsets.diff().tolist()),
+        tuple(torch.cat(sends).tolist()),
+        Domain(stop - start, stop - start + len(halo), edges),
     )
 
 
@@ -87,7 +147,7 @@ def evolve_local(
 
     def derivative(x: torch.Tensor) -> torch.Tensor:
         halo = exchange(x.index_select(0, indices))
-        return gen(torch.cat((x, halo)))[: part.size].clone()
+        return gen(torch.cat((x, halo)))
 
     physical = [state[0].clone()]
     for dt in p.times.diff():

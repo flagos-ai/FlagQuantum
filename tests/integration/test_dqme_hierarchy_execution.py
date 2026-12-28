@@ -8,7 +8,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.errors import CapabilityError, PlanningError
-from flagquantum.simulation.dynamics.dqme.generator import Generator, _prefix_rank
+from flagquantum.simulation.dynamics.dqme.generator import Generator
 from flagquantum.simulation.dynamics.dqme.shard import partition
 from flagquantum.simulation.dynamics.dqme.tensor_train import mpo_bytes
 
@@ -94,18 +94,32 @@ def test_large_mode_count():
     )
 
 
-@pytest.mark.parametrize("world", [2, 3, 4])
-def test_exchange_matches_global_generator(world):
-    p = plan().problem
+@pytest.mark.parametrize(
+    ("world", "modes", "depth"),
+    [(2, 3, 2), (3, 3, 2), (4, 3, 2), (3, 1, 7), (5, 4, 1), (4, 5, 4), (7, 3, 5)],
+)
+def test_exchange_matches_global_generator(world, modes, depth):
+    model = (
+        system()
+        if modes == 3
+        else d.OpenQuantumSystem(
+            hamiltonian=fq.Y(0),
+            coupling=fq.X(0),
+            bath=d.BosonicBath([0.1 - 0.03j] * modes, list(range(1, modes + 1))),
+        )
+    )
+    p = fq.plan(
+        model, solver=d.DQME(max_tier=depth), initial_state="0", times=[0, 0.01]
+    ).problem
     n = p.auxiliary_count
-    ranks = [
-        _prefix_rank(node, 3, 2)
-        for tier in range(3)
-        for node in combinations_with_replacement(range(3), tier)
+    occupations = [
+        tuple(node.count(i) for i in range(modes))
+        for tier in range(depth + 1)
+        for node in combinations_with_replacement(range(modes), tier)
     ]
-    assert sorted(ranks) == list(range(n))
+    assert len(set(occupations)) == n
     state = torch.arange(n * 8, dtype=torch.float64).reshape(n, 2, 2, 2) * (1 + 0.2j)
-    perm = torch.argsort(torch.tensor(ranks))
+    perm = torch.tensor(sorted(range(n), key=occupations.__getitem__))
     ordered = state[perm]
     ref = p.generator()(state)[perm]
     parts = [partition(p, i, world) for i in range(world)]
@@ -129,7 +143,7 @@ def test_exchange_matches_global_generator(world):
             p.collapse,
             part.domain,
         )
-        torch.testing.assert_close(gen(block)[: part.size], ref[part.start : part.stop])
+        torch.testing.assert_close(gen(block), ref[part.start : part.stop])
 
 
 def test_execution_guards():

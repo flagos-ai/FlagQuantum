@@ -28,35 +28,39 @@ class Edges:
     right: torch.Tensor
 
 
-Domain: TypeAlias = tuple[int, list[list[tuple[int, int, int, int]]]]
+@dataclass(frozen=True)
+class Domain:
+    """Local output rows followed by read-only halo inputs."""
+
+    owned: int
+    total: int
+    edges: list[torch.Tensor]
 
 
-def _prefix_rank(node: tuple[int, ...], modes: int, depth: int) -> int:
-    """Preorder index of a mode tuple in the bounded occupation tree."""
-    start = 0
-    rank = 0
-    for mode in node:
-        rank += (
-            1
-            + math.comb(modes - start + depth, depth)
-            - math.comb(modes - mode + depth, depth)
-        )
-        start = mode
-        depth -= 1
-    return rank
+@dataclass(frozen=True)
+class LocalEdges:
+    """Pre-sliced views of the two directions ending on owned rows."""
+
+    parent: torch.Tensor
+    from_child: torch.Tensor
+    up: torch.Tensor
+    child: torch.Tensor
+    from_parent: torch.Tensor
+    left: torch.Tensor
+    right: torch.Tensor
 
 
 def hierarchy_links(
-    mode_counts: tuple[int, ...], max_tier: int, *, prefix: bool = False
+    mode_counts: tuple[int, ...], max_tier: int
 ) -> Iterator[tuple[int, int, int, int, int]]:
-    """Use tier-major checkpoint order or prefix-local shard order."""
+    """Enumerate links in tier-major checkpoint order."""
     owners = [i for i, n in enumerate(mode_counts) for _ in range(n)]
     previous = {(): 0}
     child = 0
     for tier in range(1, max_tier + 1):
         current = {}
         for node in combinations_with_replacement(range(len(owners)), tier):
-            child = _prefix_rank(node, len(owners), max_tier) if prefix else child + 1
+            child += 1
             if tier < max_tier:
                 current[node] = child
             for mode, count in Counter(node).items():
@@ -96,22 +100,28 @@ class Generator:
         eta, right, gamma = coefficients
         if domain is None:
             count_nodes = math.comb(len(gamma) + max_tier, max_tier)
-            edges = [[] for _ in couplings]
+            dense: list[list[tuple[int, int, int, int]]] = [[] for _ in couplings]
             for owner, parent, child, mode, count in hierarchy_links(
                 mode_counts, max_tier
             ):
-                edges[owner].append((parent, child, mode, count))
+                dense[owner].append((parent, child, mode, count))
+            edges: Iterator[torch.Tensor] = (
+                torch.tensor(group, device=gamma.device, dtype=torch.long)
+                for group in dense
+            )
         else:
-            count_nodes, edges = domain
+            count_nodes, edges = domain.total, iter(domain.edges)
 
         magnitude = (eta.abs() + right.abs()) / 2
         scale = torch.where(magnitude > 0, magnitude, torch.ones_like(magnitude)).sqrt()
         self.decay = gamma.new_zeros(count_nodes)
         self.groups: list[Edges] = []
+        self.local: list[LocalEdges] = []
+        self.domain = domain
         for operator, group in zip(couplings, edges, strict=True):
-            if not group:
+            if not len(group):
                 continue
-            links = torch.tensor(group, device=gamma.device, dtype=torch.long)
+            links = group.to(gamma.device)
             parent, child, mode, count = links.unbind(1)
             self.decay = self.decay.index_add(0, child, gamma[mode] * count)
             root = count.to(gamma.real.dtype).sqrt()
@@ -126,10 +136,25 @@ class Generator:
                 )
             )
 
-    def __call__(self, state: torch.Tensor) -> torch.Tensor:
-        """Fold physical batches into PauliSum's single leading axis."""
-        d = state.size(-1)
-        flat = state.reshape(-1, d, d)
+            if domain is not None:
+                # Group by remote child, interior, remote parent on the host.
+                # Both directions then share contiguous index storage.
+                end = int((group[:, 0] < domain.owned).sum())
+                start = int((group[:, 1] >= domain.owned).sum())
+                e = self.groups[-1]
+                self.local.append(
+                    LocalEdges(
+                        e.parent[:end],
+                        e.child[:end],
+                        e.up[:end],
+                        e.child[start:],
+                        e.parent[start:],
+                        e.left[start:],
+                        e.right[start:],
+                    )
+                )
+
+    def _free(self, flat: torch.Tensor) -> torch.Tensor:
         if self.liouvillian is not None:
             free = self.liouvillian.derivative(flat)
         else:
@@ -138,7 +163,36 @@ class Generator:
                 if isinstance(self.h, PauliSum)
                 else self.h @ flat - flat @ self.h
             )
+        return free
+
+    def __call__(self, state: torch.Tensor) -> torch.Tensor:
+        """Fold physical batches into PauliSum's single leading axis."""
+        d = state.size(-1)
+        flat = state.reshape(-1, d, d)
         blocks = state.reshape(len(self.decay), -1, d * d)
+        if self.domain is not None:
+            owned = self.domain.owned
+            free = self._free(state[:owned].reshape(-1, d, d))
+            out = (
+                free.reshape_as(blocks[:owned])
+                - self.decay[:owned, None, None] * blocks[:owned]
+            )
+            for group, edge in zip(self.groups, self.local, strict=True):
+                left = (group.operator @ flat).reshape_as(blocks)
+                right = (flat @ group.operator).reshape_as(blocks)
+                out.index_add_(
+                    0,
+                    edge.parent,
+                    edge.up * (left - right).index_select(0, edge.from_child),
+                )
+                source = torch.addcmul(
+                    edge.left * left.index_select(0, edge.from_parent),
+                    edge.right,
+                    right.index_select(0, edge.from_parent),
+                )
+                out.index_add_(0, edge.child, source)
+            return out.reshape_as(state[:owned])
+        free = self._free(flat)
         out = free.reshape_as(blocks) - self.decay[:, None, None] * blocks
         for group in self.groups:
             left = (group.operator @ flat).reshape_as(blocks)

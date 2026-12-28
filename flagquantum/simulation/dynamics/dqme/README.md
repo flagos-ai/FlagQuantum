@@ -349,5 +349,24 @@ graphs, hierarchy history, checkpoints, parameter sweeps or steady solves.
   the same order. Each owns an occupation-prefix interval, exchanges boundary
   blocks at each RK stage and receives the physical trajectory. Inspect
   `result.plan.to_dict()` for local storage and communication estimates.
-  Graph setup visits all edges on every rank. Measure setup, working memory
+  Graph setup decodes only the owned lexicographic occupation interval.
+  Halo blocks supply inputs, and only owned derivatives are evaluated.
+  Measure setup, working memory
   and communication on the intended topology before drawing scaling conclusions.
+
+For a fixed two-qubit model with ten bath modes, compare single-device
+and sharded forward dynamics on two visible GPUs with
+
+```bash
+torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_scaling --cuda --tiers 8 10 --steps 100
+```
+
+Omit `--cuda` for Gloo. Each point warms up once, then reports the median
+of three end-to-end times including planning. The distributed measurement
+takes the slower rank for each trial. Peaks count allocated PyTorch tensor
+bytes per device, excluding external allocations. The separate communication
+replay measures only matching collective sizes and counts. It excludes
+packing, computation and wait time due to load imbalance. The benchmark
+checks physical trajectories against the single-device solver at the same
+tier and step size, with absolute tolerance 1e-11. It does not test
+convergence to the infinite hierarchy or distributed gradients.
