@@ -36,6 +36,7 @@ class _GridPacking:
 
     constants: torch.Tensor
     indices: tuple[torch.Tensor, ...]
+    selectors: torch.Tensor | None = None
 
     @classmethod
     def build(
@@ -102,7 +103,12 @@ class _GridPacking:
         # Gather each assignment separately so repeated source indices
         # across rows do not contend in one scatter-add during backward.
         if len(self.indices) == 1:
-            return flat.index_select(0, self.indices[0]).unsqueeze(0)
+            row = flat.index_select(0, self.indices[0]).unsqueeze(0)
+            return (
+                row
+                if self.selectors is None
+                else torch.cat((row, self.selectors), dim=-1)
+            )
         return torch.stack([flat.index_select(0, row) for row in self.indices])
 
 

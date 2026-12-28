@@ -19,6 +19,7 @@ from flagquantum.compute.local.pytorch import (
 from flagquantum.simulation.tensor_network.contraction import _slice_nodes
 from flagquantum.simulation.tensor_network.models import (
     TensorNetworkExpectationPlan,
+    TensorNetworkNode,
     TensorNetworkSlicingPlan,
 )
 
@@ -46,6 +47,7 @@ class _CapturedGrid:
     cuts: _StagedCuts
     schedule: _SliceSchedule
     indices: tuple[torch.Tensor, ...]
+    selectors: torch.Tensor | None
     token: str
     graphs: _GraphSegments
 
@@ -127,16 +129,27 @@ def prepare_staged_grid(
     ):
         cuts, schedule, token = cached.cuts, cached.schedule, cached.token
         graphs = cached.graphs
-        packing = _GridPacking.build(batch.grid, plan, (), cached.indices)
+        packing = replace(
+            _GridPacking.build(batch.grid, plan, (), cached.indices),
+            selectors=cached.selectors,
+        )
     else:
         cuts = staged_training_cuts(plan, slicing, world)
         if cuts is None:
             _agree("", device, world, group)
             return None
         assignment = cuts.assignment(rank)
-        local = replace(plan, nodes=_slice_nodes(plan.nodes, dict(assignment)), path=())
+        extra: tuple[TensorNetworkNode, ...] = ()
+        selectors = None
+        if cuts.projection is not None:
+            nodes, extra, selectors = cuts.projection.bind(plan.nodes, rank)
+            plan = replace(plan, nodes=nodes)
+        local = replace(
+            plan, nodes=_slice_nodes(plan.nodes, dict(assignment)) + extra, path=()
+        )
         schedule = _slice_schedule(local, cuts.path, 1, "quality_multistart")
         packing = _GridPacking.build(batch.grid, plan, (assignment,))
+        packing = replace(packing, selectors=selectors)
         dag = (schedule.compact or schedule).dag
         token = sha256(
             repr((dag.identity, cuts.groups, cuts.reductions)).encode()
@@ -190,6 +203,7 @@ def prepare_staged_grid(
                     cuts,
                     schedule,
                     packing.indices,
+                    packing.selectors,
                     token,
                     graphs,
                 )

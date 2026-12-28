@@ -1134,19 +1134,23 @@ def test_grid_stages_bound_peak_and_cover_each_binary_assignment(
     original = automatic_training_cuts(plan, labels, materialize=True)
     staged = staged_training_cuts(plan, original, world)
     assert staged is not None
-    assert len(staged.groups) == 3 and len(staged.reductions) == 2
     peak = max(step.intermediate_size for step in staged.path)
     cost = sum(step.estimated_cost for step in staged.path)
     if side == 22:
+        assert len(staged.groups) == 3 and len(staged.reductions) == 2
+        assert staged.projection is None
         assert peak <= original.peak_size // 4
         assert cost < original.per_slice_cost // 2
     else:
-        # The largest pair is outside the selected groups. Include a copy
-        # in each direction at both reductions when checking total volume.
-        assert peak == original.peak_size
+        assert len(staged.groups) == 5 and len(staged.reductions) == 4
+        assert staged.projection is not None
+        assert len(staged.projection.selectors) == 4
+        assert peak <= original.peak_size // 2
+        # Include the forward and reverse copies at all four boundaries.
         before = sum(step.intermediate_size for step in original.contraction_path)
         after = sum(step.intermediate_size for step in staged.path)
         boundaries = sum(staged.path[i].intermediate_size for i in staged.reductions)
+        assert boundaries == 4 * (1 << 20)
         assert after + 2 * boundaries < 0.75 * before
         assert cost < 0.6 * original.per_slice_cost
     for group in staged.groups:

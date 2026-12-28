@@ -94,3 +94,84 @@ def test_rank_bits_are_reused_only_after_reducing_the_previous_pair() -> None:
     torch.testing.assert_close(left + right, expected)
     for x, y, n in zip(a, b, nodes, strict=True):
         torch.testing.assert_close(x + y, n.tensor.grad)
+
+
+def test_projected_stage_adjoint_restores_both_rank_bits() -> None:
+    from flagquantum.runtime.executors.tensor_network.stage_projection import (
+        _project_path,
+    )
+
+    # Each 4x4 transfer carries two binary labels across the preceding sum.
+    # Their storage order differs from the bit significance of the rank.
+    labels = [(1, 2), (1, 2, 3, 4), (3, 4, 5, 6), (5, 6)]
+    generator = torch.Generator().manual_seed(194)
+    nodes = tuple(
+        TensorNetworkNode(
+            torch.randn(
+                (2,) * len(keys),
+                dtype=torch.float64,
+                generator=generator,
+                requires_grad=True,
+            ),
+            keys,
+            str(i),
+        )
+        for i, keys in enumerate(labels)
+    )
+    full = _pair_steps_from_dynamic_path(nodes, (), [(0, 1), (2, 0), (1, 0)])
+    specs = tuple((n.name, n.labels, tuple(n.tensor.shape)) for n in nodes)
+    groups = ((1, 2), (4, 3), (5, 6))
+    projection, path = _project_path(specs, (), full, [0, 1, 2], groups)
+    cuts = _StagedCuts(groups, (0, 2), path, projection)
+    expected = torch.einsum("ab,abcd,cdef,ef->", *(n.tensor for n in nodes))
+    expected.backward()
+    barrier = Barrier(4, timeout=15)
+    parts = [torch.empty(0) for _ in range(4)]
+    rows = []
+    for rank in range(4):
+        renamed, selectors, suffix = projection.bind(nodes, rank)
+        torch.testing.assert_close(
+            torch.cat([s.tensor.flatten() for s in selectors]), suffix.flatten()
+        )
+        rows.append(_slice_nodes(renamed, dict(cuts.assignment(rank))) + selectors)
+    plan = TensorNetworkExpectationPlan(1, 1, rows[0], (), (), ())
+    sch = _slice_schedule(plan, path, 1, "quality_multistart")
+    schedule = compile_tn_reverse_schedule(sch.dag, sch.reverse)
+    ids = frozenset(sch.dag.operations[i].output_value_id for i in cuts.reductions)
+
+    def run(rank: int) -> tuple[torch.Tensor, list[torch.Tensor]]:
+        def exchange(x: torch.Tensor) -> torch.Tensor:
+            parts[rank] = x
+            barrier.wait()
+            total = torch.stack(parts).sum(0)
+            barrier.wait()
+            return total
+
+        row = rows[rank]
+        packed = torch.cat([n.tensor.detach().flatten() for n in row])
+        snapshot = _Snapshot(
+            sch.layout.keys,
+            sch.layout.shapes,
+            torch.Size([]),
+            schedule,
+            sums=_StageSums(ids, exchange),
+        )
+        value, reverse = snapshot.unpack(
+            sch.reverse, snapshot.execute(sch.dag, sch.reverse, packed)
+        )
+        grads = list(
+            torch.autograd.grad(
+                [n.tensor for n in row[: len(nodes)]],
+                [n.tensor for n in nodes],
+                [reverse.input_cotangents[f"input:{i}"] for i in range(len(nodes))],
+            )
+        )
+        return value, grads
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(run, range(4)))
+    torch.testing.assert_close(torch.stack([v for v, _ in results]).sum(), expected)
+    for i, n in enumerate(nodes):
+        torch.testing.assert_close(
+            torch.stack([g[i] for _, g in results]).sum(0), n.tensor.grad
+        )

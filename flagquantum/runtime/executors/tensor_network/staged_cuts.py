@@ -11,6 +11,7 @@ from flagquantum.simulation.tensor_network.models import (
 )
 from flagquantum.simulation.tensor_network.path_search import _path_score
 
+from .stage_projection import _project_path, _Projection
 from .training_cuts import _restore_bonds
 
 _Operands = tuple[tuple[str, tuple[int, ...], tuple[int, ...]], ...]
@@ -22,6 +23,7 @@ class _StagedCuts:
     groups: tuple[tuple[int, ...], ...]
     reductions: tuple[int, ...]
     path: _Path
+    projection: _Projection | None = None
 
     def assignment(self, rank: int) -> tuple[tuple[int, int], ...]:
         return tuple(
@@ -163,7 +165,48 @@ def _partition(
         > 3 * old_writes
     ):
         return None
-    return _StagedCuts(groups, tuple(ends[:-1]), local)
+    baseline = _StagedCuts(groups, tuple(ends[:-1]), local)
+    # Look for an earlier handoff when a large contraction immediately
+    # following a sum is still performed in full by every rank.
+    if not any(
+        step.estimated_cost >= 1 << 30
+        and cut.isdisjoint(step.left_labels + step.right_labels)
+        for step in full[ends[0] + 1 : ends[-1]]
+    ):
+        return baseline
+    limit = 1 << 20
+    if any(full[i].intermediate_size > limit for i in ends[:-1]):
+        return baseline
+    splits = [ends[0]]
+    chain = [groups[0]]
+    for i in range(ends[0] + 1, ends[-1] + 1):
+        step = full[i]
+        if step.estimated_cost < 1 << 30 or step.intermediate_size > limit:
+            continue
+        # A binary internal label open on the previous output and closed
+        # here proves this pair consumes that output through the tree.
+        bonds = eligible.intersection(
+            full[splits[-1]].output_labels, step.left_labels, step.right_labels
+        )
+        bonds.difference_update(step.output_labels)
+        if len(bonds) >= width:
+            chain.append(tuple(sorted(bonds)[:width]))
+            splits.append(i)
+            if len(splits) > 5:
+                return baseline
+    if splits[-1] != ends[-1] or len(chain) <= len(groups):
+        return baseline
+    projection, projected = _project_path(operands, outputs, full, splits, tuple(chain))
+    new_peak, new_cost, new_writes = _path_score(projected)
+    traffic = 2 * sum(full[i].intermediate_size for i in splits[:-1])
+    if new_peak >= peak or 4 * new_cost > 3 * cost or new_writes + traffic >= writes:
+        return baseline
+    return _StagedCuts(
+        tuple(chain),
+        tuple(i + j for j, i in enumerate(splits[:-1])),
+        projected,
+        projection,
+    )
 
 
 def staged_training_cuts(
