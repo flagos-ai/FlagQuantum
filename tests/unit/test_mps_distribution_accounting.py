@@ -571,6 +571,9 @@ def test_capped_report_preserves_double_diagnostics(driver: str | None) -> None:
     assert report is not None
     report.unpack(state, [report.pack(state), [16, 1, 1] + [0] * 6])
     assert report.measured == ([record], [])
+    record["gradient_method"] = "projected_stop_subspace"
+    assert report.pack(state)[1] == 0
+    record["gradient_method"] = "none"
     record["singular_value_gap"] = float("inf")
     assert report.pack(state)[1] == 0
     assert (
