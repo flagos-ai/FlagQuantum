@@ -389,6 +389,7 @@ def _initial_x_basis(
 ) -> tuple[Tile, ...] | None:
     """Replace a long, entirely local zero-state prefix during literal replay binding."""
     from flagquantum.simulation.statevector.triton.sharding import (
+        launch_shared_x_basis,
         launch_x_basis,
         recording,
         x_basis_available,
@@ -414,6 +415,7 @@ def _initial_x_basis(
         return None
     from flagquantum.simulation.statevector.x_basis import (
         hadamard_tiles,
+        share_x_basis_phases,
         x_basis_factors,
         x_basis_program,
         x_basis_tiles,
@@ -427,6 +429,8 @@ def _initial_x_basis(
     # over four streaming Hadamard passes before replacing the original tiles.
     if len(plan.tiles) < 8 + (len(program.terms) + 7) // 8:
         return None
+    if share_x_basis_phases(program, width):
+        launch_x_basis = launch_shared_x_basis
     groups = x_basis_tiles(width)
     if not x_basis_available(state.device, groups, sweep.shard_functions):
         return None

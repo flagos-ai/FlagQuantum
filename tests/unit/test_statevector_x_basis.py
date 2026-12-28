@@ -177,3 +177,78 @@ def test_x_basis_installed_writer_matches_every_amplitude(width):
     )
     assert launch_x_basis(state, factors, 1, cache)
     assert torch.count_nonzero(state).item() == 0
+
+
+@pytest.mark.parametrize("width", range(24, 30))
+def test_shared_phase_groups_preserve_top_bit_and_ignore_padding(width):
+    from flagquantum.simulation.statevector.x_basis import (
+        XBasisProgram,
+        share_x_basis_phases,
+    )
+
+    def allowed(masks):
+        terms = tuple((mask, 0.2) for mask in masks)
+        return share_x_basis_phases(XBasisProgram((), terms), width)
+
+    top = 1 << (width - 1)
+    assert not allowed([top] * 63)
+    assert allowed([top] * 64)
+    for bit in range(width - 4, width - 1):
+        varied = [1 << bit] + [1] * 7
+        assert allowed(varied * 4 + [top] * 32)
+        assert not allowed(varied * 5 + [top] * 24)
+        assert not allowed(varied * 4 + [top] * 32 + [1 << bit])
+        assert allowed(varied * 4 + [top] * 33)
+
+
+@pytest.mark.parametrize(
+    "rank,available,shared", [(0, True, True), (0, False, False), (1, True, False)]
+)
+def test_shared_writer_binds_matching_grid_or_falls_back(
+    monkeypatch, rank, available, shared
+):
+    from flagquantum.simulation.statevector.triton import sharding
+
+    state = torch.empty(4096, dtype=torch.complex64)
+    factors = (torch.ones(8),) * 5
+    cache = {}
+    calls = []
+    monkeypatch.setattr(
+        sharding, "resolve_shard_kernel", lambda *args: 1 if available else None
+    )
+    monkeypatch.setattr(
+        sharding.shard_aot, "launch", lambda *args: calls.append(args) is None
+    )
+    assert sharding.launch_shared_x_basis(state, factors, rank, cache)
+    (call,) = calls
+    assert call[0] == ("shard-x-shared" if shared else "shard-x-basis")
+    assert call[2] == (8, 3, rank)
+    assert call[3] == (4 if shared else 16)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
+@pytest.mark.parametrize("width", [12, 13, 14])
+def test_shared_writer_overwrites_every_word(width):
+    from flagquantum.simulation.statevector.triton import sharding
+
+    device = torch.device("cuda", torch.cuda.current_device())
+    cache = {}
+    for kind in ("shard-x-basis", "shard-x-shared"):
+        if sharding.resolve_shard_kernel(device, kind, cache) is None:
+            pytest.skip("requires both offline writers")
+    gates = _word(width, 618)
+    program = x_basis_program(gates, width)
+    assert program is not None
+    terms = tuple((1, 0.125) for _ in range(32)) + program.terms
+    matrices = tuple(
+        _instruction_matrix(g, device=device, dtype=torch.complex64) for g in gates
+    )
+    factors = x_basis_factors(replace(program, terms=terms), gates, matrices)
+    ref = torch.full(
+        (1, 1 << width), float("nan"), device=device, dtype=torch.complex64
+    )
+    actual = torch.full_like(ref, float("nan"))
+    assert sharding.launch_x_basis(ref, factors, 0, cache)
+    assert sharding.launch_shared_x_basis(actual, factors, 0, cache)
+    assert torch.isfinite(ref).all()
+    assert torch.equal(actual.view(torch.int32), ref.view(torch.int32))
