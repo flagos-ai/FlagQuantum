@@ -70,6 +70,24 @@ def _finish_training_phase(
     return time.perf_counter() - started, peak_memory
 
 
+def _compact_descriptors(
+    descriptors: Mapping[int, Mapping[str, Any]],
+) -> Mapping[int, Mapping[str, Any]] | list[tuple[int, int, Mapping[str, Any]]]:
+    """Coalesce consecutive sites with identical checkpoint metadata."""
+    runs: list[tuple[int, int, Mapping[str, Any]]] = []
+    for site in sorted(descriptors):
+        descriptor = descriptors[site]
+        if runs and runs[-1][1] == site and runs[-1][2] == descriptor:
+            runs[-1] = (runs[-1][0], site + 1, descriptor)
+        else:
+            # Avoid sending two endpoints for each distinct site. Each
+            # rank can fall back independently within the same collective.
+            if len(runs) >= len(descriptors) // 2:
+                return descriptors
+            runs.append((site, site + 1, descriptor))
+    return runs
+
+
 def _initial_state_contract(
     ir: Any,
     initial_mps_tensors: Mapping[int, torch.Tensor] | None,
@@ -108,8 +126,7 @@ def _initial_state_contract(
                 2,
                 1 if wire == ir.n_wires - 1 else initial_bond_dimension,
             )
-            for wire in range(ir.n_wires)
-            if wire in site_ownership[dist.get_rank(_resolve_process_group())]
+            for wire in site_ownership[dist.get_rank(_resolve_process_group())]
         }
         local_descriptors = {
             wire: {
@@ -132,13 +149,19 @@ def _initial_state_contract(
             for wire, tensor in initial_mps_tensors.items()
         }
     gathered = all_gather_json(
-        local_descriptors, process_group=_resolve_process_group()
+        _compact_descriptors(local_descriptors), process_group=_resolve_process_group()
     )
-    global_descriptors = {
-        int(wire): descriptor
-        for payload in gathered
-        for wire, descriptor in payload.items()
-    }
+    # Keep the checkpoint schema and numeric key ordering independent of
+    # partition boundaries, including runs split between neighboring ranks.
+    global_descriptors: dict[int, Any] = {}
+    for payload in gathered:
+        if isinstance(payload, dict):
+            global_descriptors.update(
+                (int(site), desc) for site, desc in payload.items()
+            )
+        else:
+            for start, stop, descriptor in payload:
+                global_descriptors.update(dict.fromkeys(range(start, stop), descriptor))
     content = json.dumps(global_descriptors, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(content.encode()).hexdigest(), local_shapes
 
