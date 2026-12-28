@@ -13,6 +13,7 @@ from flagquantum.algorithms.primitives.ansatz import (
 )
 from flagquantum.algorithms.quantum_ml.encoding import (
     _resolve_qubits,
+    _rotation_gate,
     amplitude_encode,
     angular_encode,
     append_angular_encode,
@@ -100,8 +101,7 @@ def append_entangling_layers(
     expected = entangling_shape(layers, width, style=style)
     if weights.shape != expected:
         raise ValueError(f"expected weights with shape {expected}")
-    if not bool(torch.isfinite(weights).all()):
-        raise ValueError("weights must be finite")
+    torch._assert_async(torch.isfinite(weights).all(), "weights must be finite")
     ordered = _resolve_qubits(qubits, width, noun="weights")
     if max(ordered) >= circuit.n_qubits:
         raise ValueError("qubit outside the circuit")
@@ -119,7 +119,9 @@ def append_entangling_layers(
 
     for layer, angles in enumerate(weights):
         if style == "basic":
-            append_angular_encode(circuit, angles, ordered, rotation=axis or "X")
+            gate = _rotation_gate(axis or "X")
+            for qubit, angle in zip(ordered, angles, strict=True):
+                circuit.gate(gate, qubit, theta=angle)
         else:
             for qubit, (first, middle, last) in zip(ordered, angles, strict=True):
                 circuit.rz(qubit, first).ry(qubit, middle).rz(qubit, last)

@@ -81,3 +81,19 @@ def test_existing_builders_remain_available():
     torch.testing.assert_close(
         fq.run(c).to_statevector(), fq.run(fq.Circuit(2)).to_statevector()
     )
+
+
+@pytest.mark.parametrize("style", ["basic", "strong"])
+def test_module_can_capture_and_train_entanglers(style):
+    shape = t.entangling_shape(2, 2, style=style)
+
+    def build(weights, inputs):
+        program = fq.Circuit(2).ry(0, inputs[0])
+        t.append_entangling_layers(program, weights.reshape(shape), [0, 1], style=style)
+        return program
+
+    weights = t.initial_weights(2, 2, seed=4, style=style).detach().flatten()
+    model = fq.Module(build, weights.numel(), init=weights)
+    loss = model(torch.tensor([0.4])).sum()
+    loss.backward()
+    assert next(model.parameters()).grad.norm() > 0
