@@ -832,7 +832,7 @@ def multi_layout(
         baseline_route = combined
     baseline_key, baseline_placement = place(baseline_candidate, model, links)
 
-    candidates: list[tuple[list[_State] | None, Candidate]] = []
+    candidates: list[list[_State]] = []
     seen: set[tuple[tuple[tuple[int, ...], int], ...]] = set()
 
     def add_route(route: list[_State] | None) -> None:
@@ -842,7 +842,7 @@ def multi_layout(
         if signature in seen:
             return
         seen.add(signature)
-        candidates.append((route.copy(), _materialize(ir, route, bits, model)))
+        candidates.append(route.copy())
         before = tuple(stage.remaining for stage in route)
         _combine(graph.blocking_uses, route)
         if tuple(stage.remaining for stage in route) != before:
@@ -851,7 +851,7 @@ def multi_layout(
             )
             if combined_signature not in seen:
                 seen.add(combined_signature)
-                candidates.append((route.copy(), _materialize(ir, route, bits, model)))
+                candidates.append(route.copy())
 
     add_route(path)
     alternate = _search(ir, graph, reuse=True) if len(path) > 2 else None
@@ -899,8 +899,23 @@ def multi_layout(
     prefer_local = projection_enabled(model, bits)
     margin = model.launch + 2 * model.shard_bytes / model.memory
 
-    for candidate_route, candidate in candidates:
-        placed_key, placement = place(candidate, model, links)
+    baseline_signature = (
+        tuple((s.ranks, s.remaining) for s in baseline_route)
+        if baseline_route is not None
+        else None
+    )
+    for candidate_route in candidates:
+        if baseline_signature is not None and baseline_signature == tuple(
+            (s.ranks, s.remaining) for s in candidate_route
+        ):
+            candidate = baseline_candidate
+            placed_key, placement = baseline_key, baseline_placement
+        else:
+            geometry = _geometry(ir, candidate_route, bits, model)
+            if prefer_local and _host_floor(geometry, local, bits, model) > best_key[0]:
+                continue
+            candidate = _emit(ir, candidate_route, geometry)
+            placed_key, placement = place(candidate, model, links)
         better = placed_key[0] < best_key[0] or (
             placed_key[0] == best_key[0]
             and (
@@ -932,12 +947,7 @@ def multi_layout(
             # Even with a free projected first boundary, every later swap
             # on the host slot sends half a shard. Reject ties before
             # remapping gates or pricing local tiles for each permutation.
-            swaps = geometry[1].swaps
-            changes = [0] * bits
-            for swap in swaps:
-                if swap.before_instruction != swaps[0].before_instruction:
-                    changes[swap.sharded_physical_qubit - local] += 1
-            if min(changes) * (model.shard_bytes // 2) >= best_key[0]:
+            if _host_floor(geometry, local, bits, model) >= best_key[0]:
                 continue
             host_candidate = _emit(ir, host_path, geometry)
             host_key, host_placement = place(host_candidate, model, links)
@@ -962,6 +972,16 @@ def _path(best: _State | None) -> list[_State]:
         best = best.parent
     path.reverse()
     return path
+
+
+def _host_floor(geometry: Geometry, local: int, bits: int, model: ShardCost) -> int:
+    """Bound two-host traffic even if the first boundary is projected for free."""
+    changes = [0] * bits
+    swaps = geometry[1].swaps
+    for swap in swaps:
+        if swap.before_instruction != swaps[0].before_instruction:
+            changes[swap.sharded_physical_qubit - local] += 1
+    return min(changes) * (model.shard_bytes // 2)
 
 
 def _materialize(
