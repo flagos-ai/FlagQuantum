@@ -5,6 +5,10 @@ on:
     - cron: "17 3 * * 1"
   workflow_dispatch:
     inputs:
+      run_mps_capped_pair:
+        description: Compare parent and site contractions on the same reserved devices
+        type: boolean
+        default: false
       run_mps_training_series:
         description: Measure fixed-workload multi-step MPS training and recovery on the reserved pair
         type: boolean
@@ -29,7 +33,7 @@ on:
 
 jobs:
   prepare-mps-source:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series)
+    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series || inputs.run_mps_capped_pair)
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu' || 'ubuntu-latest' }}
     timeout-minutes: 10
     concurrency:
@@ -49,10 +53,11 @@ jobs:
         timeout-minutes: 5
         with:
           persist-credentials: false
-          fetch-depth: ${{ inputs.mps_training_profile == 'exact-paired' && 12 || 1 }}
+          fetch-depth: ${{ (inputs.mps_training_profile == 'exact-paired' || inputs.run_mps_capped_pair) && 12 || 1 }}
       - name: Pack the exact commit and complete tree for the reserved pair
         id: pack-source
         env:
+          CAPPED_PAIR: ${{ inputs.run_mps_capped_pair }}
           TRAINING_PROFILE: ${{ inputs.mps_training_profile }}
           PAIRED_CONTROL: ${{ inputs.mps_paired_control }}
         run: |
@@ -62,6 +67,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD > "$RUNNER_TEMP/mps-source/source.sha"
           revisions=(HEAD)
+          if [ "${CAPPED_PAIR:-}" = true ]; then
+            base=fe97ba1d2f267973012b070667e3d1ebd7c041a2
+            git rev-list --first-parent --max-count=11 --skip=1 HEAD | grep -Fx "$base"
+            revisions+=("$base")
+          fi
           if [ "${TRAINING_PROFILE:-}" = exact-paired ]; then
             [[ "$PAIRED_CONTROL" =~ ^[0-9a-f]{40}$ ]]
             git rev-list --first-parent --max-count=11 --skip=1 HEAD | grep -Fx "$PAIRED_CONTROL"
@@ -76,7 +86,7 @@ jobs:
           compression-level: 0
 
   mps-capacity-series:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series)
+    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series || inputs.run_mps_capped_pair)
     needs: prepare-mps-source
     runs-on: [self-hosted, linux, gpu, flagquantum-local, multinode]
     concurrency:
@@ -128,6 +138,7 @@ jobs:
         env:
           STAGING: /nfs/fq-mps-capacity-${{ github.run_id }}-${{ github.run_attempt }}
           OUTPUT: /nfs/fq-mps-capacity-${{ github.run_id }}-${{ github.run_attempt }}-out
+          CAPPED_PAIR: ${{ inputs.run_mps_capped_pair }}
           TRAINING_PROFILE: ${{ inputs.mps_training_profile }}
           PAIRED_CONTROL: ${{ inputs.mps_paired_control }}
           TRAINING_SERIES: ${{ inputs.run_mps_training_series }}
@@ -138,6 +149,10 @@ jobs:
             exit 1
           fi
           extra=()
+          if [ "$CAPPED_PAIR" = true ]; then
+            test "$TRAINING_SERIES" != true && test "$CAPACITY_SERIES" != true || exit 1
+            extra+=(--capped-pair)
+          fi
           if [ "$TRAINING_SERIES" = true ]; then
             extra+=(--training-series --training-profile "$TRAINING_PROFILE")
             if [ "$TRAINING_PROFILE" = exact-paired ]; then
@@ -163,7 +178,7 @@ jobs:
           retention-days: 30
 
   gpu-scheduled:
-    if: ${{ !inputs.run_capacity_series && !inputs.run_mps_training_series }}
+    if: ${{ !inputs.run_capacity_series && !inputs.run_mps_training_series && !inputs.run_mps_capped_pair }}
     runs-on: [self-hosted, linux, gpu, flagquantum-local, a800-172]
     # Every accelerator job here measures a device that the others also measure,
     # and the repository registers its runners onto shared hosts. Nothing
@@ -237,7 +252,7 @@ jobs:
           path: hardware-run/
 
   local-scale-scheduled:
-    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && !inputs.run_capacity_series && !inputs.run_mps_training_series
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && !inputs.run_capacity_series && !inputs.run_mps_training_series && !inputs.run_mps_capped_pair
     runs-on: [self-hosted, linux, gpu, flagquantum-local, a800-172]
     concurrency:
       group: flagquantum-accelerator
@@ -342,7 +357,7 @@ jobs:
 
   multinode:
     # The weekly run reserves both shared hosts for the cross-node checks.
-    if: (github.event_name == 'schedule' || inputs.run_multinode) && !inputs.run_capacity_series && !inputs.run_mps_training_series
+    if: (github.event_name == 'schedule' || inputs.run_multinode) && !inputs.run_capacity_series && !inputs.run_mps_training_series && !inputs.run_mps_capped_pair
     # Only the launch host carries `multinode`. SSH reaches the peer from there
     # and not the other way round, so a job that lands on the peer cannot start
     # the pair at all; `--preflight` is what notices if that label ever moves.
