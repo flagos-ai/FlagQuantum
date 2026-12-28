@@ -217,3 +217,29 @@ def test_training_rebuilds_when_the_cached_batch_axis_differs() -> None:
     fresh = local.ensure_local_tensor_network_plan(circuit, training=True)
     assert fresh.path == expected.path
     assert circuit._backend_programs[key] is cached
+
+
+def test_wide_training_prefix_rebinds_fresh_differentiable_views() -> None:
+    from flagquantum.simulation.tensor_network.observables import _bind_expectation
+
+    circuit = fq.Circuit(4, device="cpu", dtype=torch.complex128)
+    theta = torch.tensor(0.31, dtype=torch.float64, requires_grad=True)
+    circuit.rx(0, theta=theta)
+    for _ in range(1024):
+        circuit.cx(0, 1)
+    previous = None
+    for _ in range(2):
+        ket = local.ensure_local_tensor_network_plan(circuit, training=True)
+        private = _bind_expectation(ket, x=(), y=(), z=[0], share_constants=True)
+        public = build_tensor_network_expectation(ket, z=[0])
+        assert private.path == public.path
+        bra = private.nodes[len(ket.nodes) + 4].tensor
+        torch.testing.assert_close(bra, ket.nodes[4].tensor.conj())
+        if previous is not None:
+            assert private.path[4] is previous.path[4]
+            assert not torch.equal(bra, previous.nodes[len(ket.nodes) + 4].tensor)
+        gradient = torch.autograd.grad(bra.imag.sum(), theta)[0]
+        torch.testing.assert_close(gradient, (theta / 2).cos())
+        previous = private
+        with torch.no_grad():
+            theta.add_(0.2)

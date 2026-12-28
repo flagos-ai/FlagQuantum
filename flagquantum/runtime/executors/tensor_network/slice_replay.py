@@ -387,12 +387,11 @@ def _replay_payload(
     Leave complex64 alone to avoid lower-precision float32 matmul modes.
     Reserve one axis for staged pairs within the native einsum rank limit.
     """
+    rank_limit = 25 if len(packed) == 1 else 24
     if (
         packed.dtype == torch.complex128
         and packed.numel() <= 65536
-        and all(
-            len(value.shape) <= (25 if len(packed) == 1 else 24) for value in dag.values
-        )
+        and all(len(value.shape) <= rank_limit for value in dag.values)
         and bool(torch.isfinite(packed.real).all() & (packed.imag == 0).all())
     ):
         return packed.real.contiguous()
