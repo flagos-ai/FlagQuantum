@@ -30,7 +30,7 @@ from flagquantum.simulation.tensor_network.path_search import (
 
 from .slice_replay import _PACKED_REPLAY_LIMIT, _SINGLE_REAL_TAPE_LIMIT
 from .training_subtrees import refine_subtrees
-from .training_sweep import diagonal_sweep
+from .training_sweep import _LiveOperands, diagonal_sweep
 
 _GENERAL_NODE_LIMIT = 2048
 _SWEEP_NODE_LIMIT = 3072
@@ -201,15 +201,12 @@ def _rotate_binary_path(
         if index >= n:
             order.append(index)
             pending.extend(best[index])
-    active = list(range(n))
-    dynamic = []
+    active = _LiveOperands(n)
+    slots = list(range(len(best)))
     for index in reversed(order):
         x, y = best[index]
-        dynamic.append((active.index(x), active.index(y)))
-        active.remove(x)
-        active.remove(y)
-        active.append(index)
-    return _pair_steps_from_dynamic_path(leaves, outputs, dynamic)
+        slots[index] = active.merge(slots[x], slots[y])
+    return _pair_steps_from_dynamic_path(leaves, outputs, active.pairs)
 
 
 @lru_cache(maxsize=8)
@@ -318,25 +315,19 @@ def _restore_bonds(
         )
         for name, labels, shape in operands
     ]
-    active = [node.name for node in leaves]
-    known = set(active)
-    if len(known) != len(active) or len(projected) != len(active) - 1:
+    slots = {node.name: i for i, node in enumerate(leaves)}
+    if len(slots) != len(leaves) or len(projected) != len(leaves) - 1:
         return ()
-    dynamic = []
+    active = _LiveOperands(len(leaves))
     for step in projected:
         name = f"({step.left},{step.right})"
-        if name in known or step.left == step.right:
+        if name in slots:
             return ()
         try:
-            i, j = active.index(step.left), active.index(step.right)
-        except ValueError:
+            slots[name] = active.merge(slots[step.left], slots[step.right])
+        except (KeyError, ValueError):
             return ()
-        dynamic.append((i, j))
-        active.pop(max(i, j))
-        active.pop(min(i, j))
-        active.append(name)
-        known.add(name)
-    return _pair_steps_from_dynamic_path(leaves, outputs, dynamic)
+    return _pair_steps_from_dynamic_path(leaves, outputs, active.pairs)
 
 
 @lru_cache(maxsize=2)

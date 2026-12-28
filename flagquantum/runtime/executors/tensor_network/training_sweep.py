@@ -9,6 +9,28 @@ from flagquantum.simulation.tensor_network.models import (
 )
 
 
+class _LiveOperands:
+    """Map append-only operand slots to positions in the shrinking live list."""
+
+    def __init__(self, leaves: int) -> None:
+        self._next = leaves
+        self._live = (1 << leaves) - 1
+        self.pairs: list[tuple[int, int]] = []
+
+    def merge(self, left: int, right: int) -> int:
+        # Both positions refer to the same list before the contraction.
+        # Count live slots below each operand, then append the result.
+        a, b = 1 << left, 1 << right
+        live = self._live
+        if left == right or not (live & a and live & b):
+            raise ValueError("contraction requires two live operands")
+        self.pairs.append(((live & (a - 1)).bit_count(), (live & (b - 1)).bit_count()))
+        slot = self._next
+        self._next += 1
+        self._live = (live ^ a ^ b) | (1 << slot)
+        return slot
+
+
 def diagonal_sweep(
     plan: TensorNetworkExpectationPlan,
 ) -> tuple[PairContractionStep, ...]:
@@ -57,17 +79,12 @@ def diagonal_sweep(
         # Start just beyond the columns containing the wrap-around bonds.
         columns[(column - layers) % width].append((depth, index))
 
-    active = list(range(len(plan.nodes)))
-    pairs: list[tuple[int, int]] = []
+    active = _LiveOperands(len(plan.nodes))
 
     def merge(indices: list[int]) -> int:
         left = indices[0]
         for right in indices[1:]:
-            pairs.append((active.index(left), active.index(right)))
-            active.remove(left)
-            active.remove(right)
-            left = -len(pairs)
-            active.append(left)
+            left = active.merge(left, right)
         return left
 
     # Bound local blocks so a full column need not expose all incoming
@@ -78,4 +95,4 @@ def diagonal_sweep(
         carry = merge(
             [carry] + [merge(ids[j : j + 16]) for j in range(0, len(ids), 16)]
         )
-    return _pair_steps_from_dynamic_path(plan.nodes, plan.output_labels, pairs)
+    return _pair_steps_from_dynamic_path(plan.nodes, plan.output_labels, active.pairs)

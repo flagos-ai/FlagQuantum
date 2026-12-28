@@ -209,3 +209,38 @@ def test_cached_frontier_rechecks_branch_cost_and_peak() -> None:
     assert _solve_frontier.cache_info().hits == 2
     assert links != original
     assert all(masks[i] == masks[x] ^ masks[y] for i, (x, y) in enumerate(links[4:], 4))
+
+
+@pytest.mark.parametrize("leaves", [2, 31, 65, 513, 4096])
+def test_live_operands_match_dynamic_pair_positions(leaves: int) -> None:
+    import random
+
+    from flagquantum.runtime.executors.tensor_network.training_sweep import (
+        _LiveOperands,
+    )
+
+    rng = random.Random(45)
+    live = _LiveOperands(leaves)
+    reference = list(range(leaves))
+    for slot in range(leaves, 2 * leaves - 1):
+        i, j = rng.sample(range(len(reference)), 2)
+        assert live.merge(reference[i], reference[j]) == slot
+        assert live.pairs[-1] == (i, j)
+        reference.pop(max(i, j))
+        reference.pop(min(i, j))
+        reference.append(slot)
+    assert len(live.pairs) == leaves - 1
+
+
+def test_live_operands_reject_reused_or_unavailable_slots() -> None:
+    from flagquantum.runtime.executors.tensor_network.training_sweep import (
+        _LiveOperands,
+    )
+
+    live = _LiveOperands(3)
+    assert live.merge(2, 0) == 3
+    for left, right in [(1, 1), (1, 4), (2, 3), (3, 0)]:
+        with pytest.raises(ValueError, match="two live operands"):
+            live.merge(left, right)
+    assert live.merge(3, 1) == 4
+    assert live.pairs == [(2, 0), (1, 0)]
