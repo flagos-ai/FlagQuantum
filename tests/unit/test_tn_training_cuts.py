@@ -729,3 +729,72 @@ def test_grid_layout_rebinds_new_parameters_and_checks_omissions(
     torch.testing.assert_close(
         pullback(fresh), pullback(cached), atol=1e-12, rtol=1e-12
     )
+
+
+def test_grid_angle_pullback_restores_optimizer_order(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.distributed import placement
+    from flagquantum.runtime.executors.tensor_network import (
+        distributed_sliced_reverse as reverse,
+    )
+    from flagquantum.runtime.executors.tensor_network.sliced_tasks import (
+        plan_distributed_tn_slice_tasks,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(6), ((), (), tuple(range(36))), 4)
+    assert cone is not None
+    cone.bind_expectation()
+    live = tuple(op.params["theta"] for op in cone.program.instructions if op.params)
+    params = (*cone.omitted, *reversed(live))
+    batch = cone.angle_batch(params)
+    assert batch is not None
+    assert cone.angle_batch(params[:-1]) is None
+    assert cone.angle_batch((*params, params[0])) is None
+    instructions = list(cone.program.instructions)
+    index = batch.grid.order[0]
+    instructions[index] = replace(
+        instructions[index], params={"theta": batch.ordered[1]}
+    )
+    shared = replace(
+        cone, program=replace(cone.program, instructions=tuple(instructions))
+    )
+    assert shared.angle_batch(params) is None
+    hook = live[0].register_hook(lambda grad: grad * 2)
+    try:
+        assert batch.bind(cone) is None
+    finally:
+        hook.remove()
+    with torch.no_grad():
+        for i, angle in enumerate(params):
+            angle.fill_(0.005 * (i % 23))
+    plan, count = cone.bind_expectation()
+    bound = batch.bind(cone)
+    assert bound is not None
+    packed, n, angles = bound
+    assert n == count
+    cuts = training._default_sliced_labels(plan, slice_count=2, world_size=1)
+    slicing = automatic_training_cuts(plan, cuts, materialize=True)
+    tasks = plan_distributed_tn_slice_tasks(slicing, world_size=1, local_world_size=1)
+    monkeypatch.setattr(dist, "is_initialized", lambda: True)
+    monkeypatch.setattr(dist, "get_world_size", lambda group: 1)
+    monkeypatch.setattr(dist, "get_rank", lambda group: 0)
+    monkeypatch.setattr(dist, "all_reduce", Mock())
+    monkeypatch.setattr(reverse, "_resolve_process_group", lambda group: group)
+    monkeypatch.setattr(placement, "resolve_local_world_size", lambda world: 1)
+    run = reverse.execute_distributed_sliced_tn_explicit_reverse
+    expected = run(plan, slicing, tasks, params, _ket_count=count)
+    actual = run(
+        packed,
+        slicing,
+        tasks,
+        params,
+        _ket_count=n,
+        _angle_batch=(angles, batch.indices),
+    )
+    torch.testing.assert_close(actual.value, expected.value)
+    torch.testing.assert_close(actual.parameter_gradients, expected.parameter_gradients)
+    assert any(g.abs().item() > 1e-6 for g in actual.parameter_gradients)
+    assert all(not g.item() for g in actual.parameter_gradients[: len(cone.omitted)])

@@ -214,6 +214,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
     gradient_reduction: str = "all_reduce",
     _ket_count: int = 0,
     _packed_gradients_only: bool = False,
+    _angle_batch: tuple[torch.Tensor, torch.Tensor] | None = None,
 ) -> DistributedSlicedTNReverseResult:
     """Execute only rank-owned slices, then reduce value and all gradients."""
 
@@ -261,7 +262,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
     local = execute_sliced_tn_explicit_reverse(
         plan,
         slicing,
-        parameters,
+        parameters if _angle_batch is None else (_angle_batch[0],),
         output_cotangent=output_cotangent,
         checkpoint_budget_bytes=checkpoint_budget_bytes,
         compiled_reverse=compiled_reverse,
@@ -271,6 +272,17 @@ def execute_distributed_sliced_tn_explicit_reverse(
         _task_assignments=tuple(task.assignments for task in local_tasks),
     )
     vector = local._scalar_gradients
+    nonfinite = local.nonfinite_parameter_gradient_count
+    if _angle_batch is not None:
+        # Restore optimizer order before reduction. A rotation outside
+        # the observable support has a zero gradient on every rank.
+        angles, indices = _angle_batch
+        vector = angles.new_zeros(len(parameters))
+        (gradient,) = local.parameter_gradients
+        if gradient is not None:
+            vector.index_copy_(0, indices, gradient)
+            if nonfinite:
+                nonfinite = int((~torch.isfinite(gradient)).sum().item())
     gradients = (
         _fill_unused(parameters, local.parameter_gradients) if vector is None else ()
     )
@@ -299,6 +311,8 @@ def execute_distributed_sliced_tn_explicit_reverse(
         gradients = () if _packed_gradients_only else scalar_gradients.unbind()
         gradient_collective_count = 0
     else:
+        if _angle_batch is not None:
+            raise RuntimeError("expected a scalar reduction for batched grid angles")
         if vector is not None:
             gradients = _fill_unused(parameters, local.parameter_gradients)
         value = local.value.clone()
@@ -378,7 +392,7 @@ def execute_distributed_sliced_tn_explicit_reverse(
         collective_count=1 + gradient_collective_count,
         collective_payload_bytes_per_rank=payload_bytes,
         nonfinite_cotangent_count=local.nonfinite_cotangent_count,
-        nonfinite_parameter_gradient_count=(local.nonfinite_parameter_gradient_count),
+        nonfinite_parameter_gradient_count=nonfinite,
         local_saved_tape_bytes=local.saved_tape_bytes,
         local_peak_slice_tensor_bytes=local.peak_slice_tensor_bytes,
         local_rematerialized_operation_count=(local.rematerialized_operation_count),

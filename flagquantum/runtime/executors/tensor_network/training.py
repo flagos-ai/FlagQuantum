@@ -528,11 +528,22 @@ def train_distributed_tensor_network(
     communication_bytes = 0
     nonfinite_gradients = 0
     peak_local_tape_bytes = 0
+    batch = (
+        cone.angle_batch(parameters)
+        if cone is not None and step_count > 1 and cone.device.type == "cuda"
+        else None
+    )
     for step in range(start_step, step_count):
         # Planning already materialized the initial parameter values. Only
         # restoring a checkpoint or applying SGD invalidates those tensors.
+        angle_batch = None
         if step > 0 or resume:
-            expectation, ket_count = bind_training()
+            bound = batch.bind(cone) if batch is not None and cone is not None else None
+            if bound is not None and batch is not None:
+                expectation, ket_count, angles = bound
+                angle_batch = (angles, batch.indices)
+            else:
+                expectation, ket_count = bind_training()
         reverse = execute_distributed_sliced_tn_explicit_reverse(
             expectation,
             slicing,
@@ -540,6 +551,7 @@ def train_distributed_tensor_network(
             parameters,
             _ket_count=ket_count,
             _packed_gradients_only=True,
+            _angle_batch=angle_batch,
             process_group=process_group,
             gradient_reduction=gradient_reduction,
             slice_batch_size=slice_batch_size,

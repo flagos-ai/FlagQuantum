@@ -38,10 +38,14 @@ _TraceRun = tuple[range, torch.Tensor, torch.Tensor]
 
 
 def _rotation_batch(
-    program: CircuitIR, order: tuple[int, ...], device: torch.device
+    program: CircuitIR,
+    order: tuple[int, ...],
+    device: torch.device,
+    angles: torch.Tensor | None = None,
 ) -> torch.Tensor:
     ops = program.instructions
-    angles = torch.stack([ops[i].params["theta"] for i in order])
+    if angles is None:
+        angles = torch.stack([ops[i].params["theta"] for i in order])
     return gate_matrix(
         replace(ops[order[0]], params={"theta": angles}),
         bsz=len(order),
@@ -154,8 +158,7 @@ class TrainingCone:
     def bind(self) -> TensorNetworkContractionPlan:
         return self._bind()
 
-    def bind_expectation(self) -> tuple[TensorNetworkExpectationPlan, int]:
-        """Keep a conjugate prefix for packed replay and trace terminal targets."""
+    def _grid(self) -> "_GridLayout | None":
         x, y, z = self.axes
         grid = _last_grid.get()
         if (
@@ -168,6 +171,47 @@ class TrainingCone:
             and _PARAMETER_BATCH_WINDOW.get() is None
             and grid.key == self._layout_key
         ):
+            return grid
+        return None
+
+    def angle_batch(self, parameters: tuple[torch.Tensor, ...]) -> "_GridAngles | None":
+        """Map unique live leaf angles to the caller's optimizer slots once."""
+        grid = self._grid()
+        if grid is None or not parameters:
+            return None
+        device = parameters[0].device
+        if any(
+            type(p) not in (torch.Tensor, torch.nn.Parameter)
+            or p.ndim
+            or p.device != device
+            or p.dtype != torch.float64
+            or p.layout != torch.strided
+            or not p.is_leaf
+            or not p.requires_grad
+            for p in parameters
+        ):
+            return None
+        slots = {id(p): i for i, p in enumerate(parameters)}
+        ops = self.program.instructions
+        ordered = tuple(ops[i].params["theta"] for i in grid.order)
+        indices = [slots.get(id(p), -1) for p in ordered]
+        # Shared angles need accumulation. Subsets, duplicate optimizer
+        # slots and hooks retain the ordinary leaf-by-leaf pullback.
+        if (
+            len(slots) != len(parameters)
+            or -1 in indices
+            or len(set(indices)) != len(indices)
+        ):
+            return None
+        return _GridAngles(
+            grid, ordered, torch.tensor(indices, device=device, dtype=torch.long)
+        )
+
+    def bind_expectation(self) -> tuple[TensorNetworkExpectationPlan, int]:
+        """Keep a conjugate prefix for packed replay and trace terminal targets."""
+        x, y, z = self.axes
+        grid = self._grid()
+        if grid is not None:
             self._check_omitted()
             return grid.bind(self.program, self.device)
         pairs: list[_TraceRun] = []
@@ -660,9 +704,12 @@ class _GridLayout:
         )
 
     def bind(
-        self, program: CircuitIR, device: torch.device
+        self,
+        program: CircuitIR,
+        device: torch.device,
+        angles: torch.Tensor | None = None,
     ) -> tuple[TensorNetworkExpectationPlan, int]:
-        matrices = _rotation_batch(program, self.order, device)
+        matrices = _rotation_batch(program, self.order, device, angles)
         pairs = sum(self.groups)
         single, a, b = matrices.split_with_sizes(
             (len(self.order) - 2 * pairs, pairs, pairs)
@@ -713,3 +760,24 @@ class _GridLayout:
 _last_grid: ContextVar[_GridLayout | None] = ContextVar(
     "tn_training_grid", default=None
 )
+
+
+@dataclass(frozen=True)
+class _GridAngles:
+    # Only the current step owns a backward graph.
+
+    grid: _GridLayout
+    ordered: tuple[torch.Tensor, ...]
+    indices: torch.Tensor
+
+    def bind(
+        self, cone: TrainingCone
+    ) -> tuple[TensorNetworkExpectationPlan, int, torch.Tensor] | None:
+        if any(getattr(p, "_backward_hooks", None) for p in self.ordered):
+            return None
+        cone._check_omitted()
+        with torch.no_grad():
+            angles = torch.stack(self.ordered)
+        angles.requires_grad_()
+        plan, count = self.grid.bind(cone.program, cone.device, angles)
+        return plan, count, angles
