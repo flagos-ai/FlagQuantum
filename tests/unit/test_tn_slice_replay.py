@@ -673,3 +673,20 @@ def test_replay_reconsiders_width_once_when_more_slices_become_local(
         assert result[3] == (4 if admitted and count >= 4 else 1)
         torch.testing.assert_close(torch.stack(result[1]), rows[:count])
     assert capture.call_count == 2
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
+def test_large_replay_uses_one_row_with_headroom(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import slice_replay
+
+    rows = torch.ones(4, 7, dtype=dtype)
+    limit = 768 * 1024**2
+    free = 64 * limit
+    monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: free)
+    assert slice_replay._capture_width(rows, limit) == 1
+    assert slice_replay._capture_width(rows, limit + 1) == 0
+    assert slice_replay._capture_width(rows.to(torch.complex64), limit) == 0
+    free -= 1
+    assert slice_replay._capture_width(rows, limit) == 0

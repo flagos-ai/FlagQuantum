@@ -1,4 +1,4 @@
-"""Check the public TN training defaults against a dense CPU trajectory."""
+"""Check the public TN training defaults against a CPU reference trajectory."""
 
 from __future__ import annotations
 
@@ -38,7 +38,11 @@ def _reference(
     layers: int,
     rx_readout: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Use the statevector path with the previous reference update."""
+    """Use an independent transfer matrix for wide, shallow RY rings."""
+    if qubits >= 32 and not rx_readout and 1 <= layers <= 4:
+        from benchmarks.runners.tn.ring_reference import ring_reference
+
+        return ring_reference(angles, qubits, layers)
     circuit, parameters = _training_case(
         qubits, layers, torch.device("cpu"), rx_readout
     )

@@ -246,15 +246,28 @@ class _Warmup(local):
 _warmup = _Warmup()
 
 
+_SMALL_TAPE_LIMIT = 64 * 1024**2
+_PACKED_TAPE_LIMIT = 768 * 1024**2
+
+
 def _capture_fits(device: torch.device, tape_bytes: int) -> bool:
     """Allow larger local tapes only with ample space for graph temporaries."""
     return tape_bytes <= 32 * 1024**2 or (
-        tape_bytes <= 64 * 1024**2 and cuda_free_bytes(device) >= 32 * tape_bytes
+        tape_bytes <= _SMALL_TAPE_LIMIT and cuda_free_bytes(device) >= 32 * tape_bytes
     )
 
 
 def _capture_width(packed: torch.Tensor, tape_bytes: int) -> int:
     """Bound the combined tape and preserve the single-slice memory guard."""
+    # A packed replay can stream multiple assignments through one graph.
+    # Keep one row for larger contractions and reserve room for the
+    # reverse pass, staged operands, workspaces and the training process.
+    if tape_bytes > _SMALL_TAPE_LIMIT:
+        return int(
+            tape_bytes <= _PACKED_TAPE_LIMIT
+            and packed.dtype in (torch.float64, torch.complex128)
+            and cuda_free_bytes(packed.device) >= 64 * tape_bytes
+        )
     if not _capture_fits(packed.device, tape_bytes):
         return 0
     # The DAG counts complex128 elements. Two verified FP64 slices fit
@@ -320,6 +333,7 @@ def _capture_slice(
         width = 1
     elif (
         batchable
+        and tape_bytes <= _SMALL_TAPE_LIMIT
         and len(packed) % 4 == 0
         and packed.dtype in (torch.float64, torch.complex128)
     ):
@@ -391,9 +405,9 @@ def _replay_enabled(
     return not (
         device.type != "cuda"
         or dtype not in (torch.complex64, torch.complex128)
-        or not 32 <= len(dag.operations) <= 1024
+        or not 32 <= len(dag.operations) <= (1024 if tape_bytes is None else 1536)
         or (sum(v.nbytes for v in dag.values) if tape_bytes is None else tape_bytes)
-        > 64 * 1024**2
+        > (_SMALL_TAPE_LIMIT if tape_bytes is None else _PACKED_TAPE_LIMIT)
         or torch.is_inference_mode_enabled()
         or torch.compiler.is_compiling()
         or torch.is_autocast_enabled("cuda")

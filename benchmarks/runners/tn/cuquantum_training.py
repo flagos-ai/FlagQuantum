@@ -6,6 +6,7 @@ Run the following with METHOD=native first, then matched and auto, respectively.
     torchrun --standalone --nproc-per-node=2 -m benchmarks.runners.tn.cuquantum_training \
         "$METHOD" "run-$METHOD" --baseline run-native
 
+Pass --wide to all three commands for four-layer RY rings on 32 to 64 qubits.
 Use the same visible devices and --cuts value for all three runs. The
 default requests two cuts. To test four local slices per worker on two or
 four GPUs, request three or four cuts respectively. Each control keeps the
@@ -150,11 +151,13 @@ def _check_baseline(
     n: int,
     rx: bool,
     cuts: int = 2,
+    *,
+    layers: int = 6,
 ) -> None:
     expected = dict(
         method="native",
         qubits=n,
-        layers=6,
+        layers=layers,
         rx_readout=rx,
         dtype="complex128",
         rank=rank,
@@ -182,6 +185,11 @@ def main() -> None:
     parser.add_argument("directory", type=Path)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--cuts", type=int, default=2, choices=range(1, 6))
+    parser.add_argument(
+        "--wide",
+        action="store_true",
+        help="four-layer RY rings on 32, 40, 48, 56 and 64 qubits",
+    )
     args = parser.parse_args()
     if args.method != "native" and not args.baseline:
         parser.error("controls require --baseline pointing to native rank files")
@@ -196,22 +204,26 @@ def main() -> None:
             raise ValueError("expected 1, 2, 4 or 8 ranks on one node")
         args.directory.mkdir(exist_ok=True)
         dist.barrier()
-        for name, n, rx in (
-            ("ry14", 14, False),
-            ("ry16", 16, False),
-            ("rx14", 14, True),
-        ):
+        layers = 4 if args.wide else 6
+        cases = (
+            [(f"ry{n}", n, False) for n in (32, 40, 48, 56, 64)]
+            if args.wide
+            else [("ry14", 14, False), ("ry16", 16, False), ("rx14", 14, True)]
+        )
+        for name, n, rx in cases:
             gc.collect()
             torch.cuda.empty_cache()
             file = f"{name}-{rank}.json"
             if args.method == "native":
                 row = copy_context().run(
-                    _native, device, None, n, 6, None, rx, args.cuts
+                    _native, device, None, n, layers, None, rx, args.cuts
                 )
                 row.update(method="native")
             else:
                 prior = json.loads((args.baseline / file).read_text())
-                _check_baseline(prior, rank, world, uuid, n, rx, args.cuts)
+                _check_baseline(
+                    prior, rank, world, uuid, n, rx, args.cuts, layers=layers
+                )
                 row = measure_cuquantum(device, prior, args.method)
             row.update(gpu_name=torch.cuda.get_device_name(device), gpu_uuid=uuid)
             with (args.directory / file).open("x") as f:

@@ -55,3 +55,28 @@ def test_controls_require_same_native_trajectory(field: str, value: Any) -> None
     row[field] = value
     with pytest.raises(ValueError):
         _check_baseline(row, 0, 2, "device", 14, False)
+
+
+@pytest.mark.parametrize("qubits", [3, 8, 12])
+@pytest.mark.parametrize("layers", [1, 2, 3, 4])
+def test_ring_transfer_matches_statevector(qubits: int, layers: int) -> None:
+    from benchmarks.runners.tn.default_distributed_training import _reference
+    from benchmarks.runners.tn.ring_reference import ring_reference
+
+    angles = torch.randn(
+        qubits * layers,
+        generator=torch.Generator().manual_seed(37),
+        dtype=torch.float64,
+    )
+    expected = _reference(angles, qubits, layers)
+    actual = ring_reference(angles, qubits, layers)
+    torch.testing.assert_close(actual, expected, rtol=1e-12, atol=1e-12)
+
+
+def test_wide_reference_handles_zero_angles() -> None:
+    from benchmarks.runners.tn.default_distributed_training import _reference
+
+    angles = torch.zeros(64 * 4, dtype=torch.float64)
+    loss, grad = _reference(angles, 64, 4)
+    assert loss.item() == 1
+    torch.testing.assert_close(grad, angles)
