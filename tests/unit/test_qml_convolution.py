@@ -38,3 +38,12 @@ def test_feedback_and_unitary_keep_the_same_active_qubit():
     assert result.require_samples()[:, 0].tolist() == [1] * 32
     with pytest.raises(ValueError, match="detached"):
         quantum_convolution(x, w.requires_grad_(), pooling="feedback")
+
+
+def test_module_capture_with_unitary_pooling() -> None:
+    def build(parameters, inputs):
+        return quantum_convolution(inputs, parameters.reshape(2, 3))
+
+    model = fq.Module(build, 6, init=torch.full((6,), 0.3))
+    model(torch.tensor([0.1, 0.3, -0.2, 0.4])).sum().backward()
+    assert next(model.parameters()).grad.norm() > 0

@@ -16,11 +16,9 @@ def _prepare(
 ) -> tuple[Circuit, list[int]]:
     if features.ndim not in (1, 2) or not features.numel():
         raise ValueError("expected a feature vector or nonempty batch of vectors")
-    if (
-        features.dtype not in (torch.float32, torch.float64)
-        or not torch.isfinite(features).all()
-    ):
+    if features.dtype not in (torch.float32, torch.float64):
         raise ValueError("features must be finite float32 or float64 values")
+    torch._assert_async(torch.isfinite(features).all(), "features must be finite")
     selected = _resolve_qubits(qubits, features.shape[-1], noun="features")
     circuit = Circuit(
         max(selected) + 1,
@@ -88,12 +86,9 @@ def data_reuploading(
         or weights.shape[1:] != (len(selected), 2)
     ):
         raise ValueError("expected weights of shape (layers, features, 2)")
-    if (
-        weights.dtype != features.dtype
-        or weights.device != features.device
-        or not torch.isfinite(weights).all()
-    ):
+    if weights.dtype != features.dtype or weights.device != features.device:
         raise ValueError("weights must be finite and match feature dtype and device")
+    torch._assert_async(torch.isfinite(weights).all(), "weights must be finite")
     for layer in weights:
         for i, q in enumerate(selected):
             circuit.ry(q, features[..., i]).rz(q, layer[i, 0]).ry(q, layer[i, 1])

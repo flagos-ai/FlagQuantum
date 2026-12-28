@@ -6,7 +6,6 @@ from typing import Literal
 
 import torch
 
-from flagquantum.algorithms.quantum_ml.encoding import append_angular_encode
 from flagquantum.circuit import Circuit
 from flagquantum.dynamic import DynamicCircuit
 
@@ -38,7 +37,6 @@ def quantum_convolution(
         features.dtype not in (torch.float32, torch.float64)
         or features.dtype != weights.dtype
         or features.device != weights.device
-        or not torch.isfinite(weights).all()
     ):
         raise ValueError("use finite weights and matching real precision and device")
     if pooling not in ("unitary", "feedback"):
@@ -53,7 +51,10 @@ def quantum_convolution(
         device=features.device,
         dtype=torch.complex128 if features.dtype == torch.float64 else torch.complex64,
     )
-    append_angular_encode(circuit, features, range(width))
+    torch._assert_async(torch.isfinite(features).all(), "features must be finite")
+    torch._assert_async(torch.isfinite(weights).all(), "weights must be finite")
+    for i, angle in enumerate(features):
+        circuit.ry(i, angle)
     active = list(range(width))
     for left_angle, right_angle, interaction in weights:
         for left, right in zip(active[::2], active[1::2], strict=True):

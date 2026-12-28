@@ -57,3 +57,12 @@ def test_invalid_edges(pairs):
 def test_invalid_weight_width():
     with pytest.raises(ValueError, match="weights"):
         data_reuploading(torch.ones(3), torch.ones(1, 2, 2))
+
+
+def test_module_capture_with_batched_reuploading() -> None:
+    def build(parameters, inputs):
+        return data_reuploading(inputs, parameters.reshape(2, 2, 2))
+
+    model = fq.Module(build, 8, init=torch.full((8,), 0.3))
+    model(torch.tensor([[0.1, 0.3], [-0.2, 0.4]])).sum().backward()
+    assert next(model.parameters()).grad.norm() > 0
