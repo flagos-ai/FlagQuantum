@@ -116,10 +116,9 @@ def test_native_geometry_workflow_when_available() -> None:
     if not example.exists() and not owner.exists():
         return
     assert example.is_file() and owner.is_file()
-    from examples.algorithms.h2_geometry_vqe import solve
-
     from flagquantum.algorithms.chemistry.molecular.integrals import MolecularGeometry
 
+    solve = importlib.import_module("examples.algorithms.h2_geometry_vqe").solve
     geometry = MolecularGeometry.from_angstrom([("H", (0, 0, 0)), ("H", (0, 0, 0.74))])
     _, vqe, fci = solve(geometry)
     assert vqe == pytest.approx(fci, abs=1e-6)
