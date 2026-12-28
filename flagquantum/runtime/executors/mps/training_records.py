@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
+from itertools import pairwise
 from typing import Any
 
 from flagquantum.runtime.distributed import placement as _placement
@@ -28,6 +31,53 @@ def _compact_descriptors(
                 return descriptors
             runs.append((site, site + 1, descriptor))
     return runs
+
+
+def _descriptor_digest(gathered: Sequence[Any]) -> str:
+    """Hash the original numeric-key JSON without expanding repeated descriptors."""
+    if all(isinstance(payload, list) for payload in gathered):
+        runs = sorted(
+            (run for payload in gathered for run in payload), key=lambda run: run[0]
+        )
+        # Per-run JSON calls cost more than bulk encoding on short runs.
+        sites = sum(stop - start for start, stop, _ in runs)
+        if sites >= 6 * len(runs) and all(
+            left[1] <= right[0] for left, right in pairwise(runs)
+        ):
+            digest = hashlib.sha256(b"{")
+            separator = b""
+            for start, stop, descriptor in runs:
+                suffix = (
+                    b'":'
+                    + json.dumps(
+                        descriptor, sort_keys=True, separators=(",", ":")
+                    ).encode()
+                )
+                # Bound scratch storage even for a single very long run.
+                for first in range(start, stop, 1024):
+                    digest.update(separator)
+                    digest.update(
+                        b",".join(
+                            b'"%d' % site + suffix
+                            for site in range(first, min(first + 1024, stop))
+                        )
+                    )
+                    separator = b","
+            digest.update(b"}")
+            return digest.hexdigest()
+
+    # Mixed representations or overlapping sites retain rank-order overwrite semantics.
+    global_descriptors: dict[int, Any] = {}
+    for payload in gathered:
+        if isinstance(payload, dict):
+            global_descriptors.update(
+                (int(site), desc) for site, desc in payload.items()
+            )
+        else:
+            for start, stop, descriptor in payload:
+                global_descriptors.update(dict.fromkeys(range(start, stop), descriptor))
+    content = json.dumps(global_descriptors, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(content.encode()).hexdigest()
 
 
 def summarize_owned_reverse_work(
