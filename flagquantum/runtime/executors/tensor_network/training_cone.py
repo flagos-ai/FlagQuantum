@@ -513,15 +513,23 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
         dtype="complex128",
     )
     x, y, z = axes
-    # Target deep, densely paired networks. A full initial matching keeps
-    # the first row uniform. Leave shallow or ragged cones unchanged.
+    # A full first matching keeps the initial row uniform. Two matchings'
+    # worth of CX gates already amortize fusion for one rotation family:
+    # its live angles can share a single matrix batch. Keep the higher
+    # density threshold for mixed families without that fast path.
     width = ir.n_wires
     first = program.instructions[width : width + width // 2]
+    pairs = len(kept) - rotations
     fuse = (
         folded
         and len(index) == width
         and width % 2 == 0
-        and 4 * (len(kept) - rotations) >= 7 * width
+        and (
+            4 * pairs >= 7 * width
+            or (
+                pairs >= width and len({op.name for op in kept if op.name != "cx"}) == 1
+            )
+        )
         and all(len(op.wires) == 1 for op in program.instructions[:width])
         and all(op.name == "cx" for op in first)
         and len({i for op in first for i in op.wires}) == width

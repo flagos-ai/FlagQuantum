@@ -413,10 +413,10 @@ def test_cut_cache_checks_the_last_operand_and_input_count() -> None:
     assert automatic_training_cuts(longer, labels) is not first
 
 
-def _dense_grid(side: int) -> fq.Circuit:
+def _dense_grid(side: int, depth: int = 6) -> fq.Circuit:
     width = side**2
     circuit = fq.Circuit(width, device="cpu", dtype=torch.complex128)
-    for layer in range(6):
+    for layer in range(depth):
         for wire in range(width):
             circuit.ry(
                 wire, theta=torch.tensor(0.2, dtype=torch.float64, requires_grad=True)
@@ -431,6 +431,50 @@ def _dense_grid(side: int) -> fq.Circuit:
                     circuit.cx(start, start + 1)
 
     return circuit
+
+
+@pytest.mark.parametrize("depth", [4, 5])
+def test_short_grid_fusion_preserves_pullback(
+    monkeypatch: pytest.MonkeyPatch, depth: int
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(8, depth), ((), (), tuple(range(64))), 4)
+    assert cone is not None and cone.fuse_pairs
+    params = tuple(op.params["theta"] for op in cone.program.instructions if op.params)
+    plain, _ = replace(cone, fuse_pairs=False).bind_expectation()
+    fused, _ = cone.bind_expectation()
+    assert len(fused.nodes) < len(plain.nodes)
+    results = []
+    for plan in (plain, fused):
+        labels = training._default_sliced_labels(plan, slice_count=2, world_size=4)
+        cuts = automatic_training_cuts(plan, labels, materialize=True)
+        results.append(execute_sliced_tn_explicit_reverse(plan, cuts, params))
+    expected, actual = results
+    torch.testing.assert_close(actual.value, expected.value, atol=1e-12, rtol=1e-11)
+    torch.testing.assert_close(
+        actual.parameter_gradients,
+        expected.parameter_gradients,
+        atol=1e-12,
+        rtol=1e-11,
+    )
+
+
+def test_five_layer_grid_limits_projected_tape(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(16, 5), ((), (), tuple(range(256))), 4)
+    assert cone is not None
+    plan, _ = cone.bind_expectation()
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=4)
+    chosen = automatic_training_cuts(plan, labels, materialize=True)
+    assert chosen.n_slices == 4 and chosen.contraction_path
+    assert chosen.peak_bytes <= 16 * 1024**2
+    assert (
+        sum(s.intermediate_size for s in chosen.contraction_path) * 16 < 128 * 1024**2
+    )
 
 
 def test_terminal_target_traces_bound_wide_grid_tape(
