@@ -287,3 +287,117 @@ def test_projection_replay_matches_complete_circuit():
             atol=1e-6,
             rtol=1e-6,
         )
+
+
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        [(0, 9)],
+        [(8, 11)],
+        [(3, 10)],
+        [(1, 11), (8, 9)],
+        [(0, 9), (4, 10), (6, 11)],
+        [(7, 10), (0, 11), (2, 9)],
+    ],
+)
+def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs):
+    from flagquantum.runtime.executors.statevector.forward_sweep import (
+        _ShardedForwardSweep,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.graph import (
+        _projection_only,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, range(3))
+    (stop,) = sweep.swaps_before
+    sweep.ir.instructions += (Instruction("cx", (4, 5)),)
+    # Put the later boundary first in the dictionary.
+    later = StatevectorLayoutSwap(stop + 1, 5, 9, 5, 9)
+    sweep.swaps_before = {
+        stop + 1: [later],
+        stop: [StatevectorLayoutSwap(stop, a, b, a, b) for a, b in pairs],
+    }
+    projection = local_projection(sweep)
+    assert projection is not None and projection.stop == stop
+    sweep.local_projection = projection
+    assert not _projection_only(sweep)
+    assert initial_sectors(sweep) is None
+    source = torch.randn(
+        512, dtype=sweep.dtype, generator=torch.Generator().manual_seed(17)
+    )
+    dense = torch.zeros(512, 8, dtype=sweep.dtype)
+    dense[:, 0] = source
+    expected = dense.view((2,) * 12)
+    for a, b in pairs:
+        expected = expected.transpose(a, b)
+    for rank in range(8):
+        sweep.rank = rank
+        data = source.clone()
+        sweep.shard_state = SimpleNamespace(amplitudes=data[None, :])
+        assert _ShardedForwardSweep._apply_swaps(sweep, stop) == 0
+        assert sweep.last_exchange is projection
+        assert sweep.shard_state.amplitudes.data_ptr() == data.data_ptr()
+        torch.testing.assert_close(
+            data, expected.reshape(-1, 8)[:, rank], rtol=0, atol=0
+        )
+        for a, b in pairs:
+            assert sweep.persistent_mapping[a] == b and sweep.persistent_mapping[b] == a
+
+
+@pytest.mark.parametrize(
+    "pairs", [[(0, 9), (0, 10)], [(0, 10), (1, 10)], [(0, 8)], [(9, 10)], [(2, 12)], []]
+)
+def test_projection_rejects_invalid_first_boundary(pairs):
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, range(3))
+    (stop,) = sweep.swaps_before
+    sweep.swaps_before[stop] = [
+        StatevectorLayoutSwap(stop, a, b, a, b) for a, b in pairs
+    ]
+    assert local_projection(sweep) is None
+
+
+def test_projection_dispatches_later_exchange(monkeypatch):
+    from flagquantum.runtime.executors.statevector.forward_sweep import (
+        _ShardedForwardSweep,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.communication import (
+        exchange,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, range(3))
+    (stop,) = sweep.swaps_before
+    sweep.ir.instructions += (Instruction("cx", (4, 5)),)
+    later = StatevectorLayoutSwap(stop + 1, 4, 2, 4, 11)
+    sweep.swaps_before[stop + 1] = [later]
+    sweep.local_projection = local_projection(sweep)
+    assert sweep.local_projection is not None
+    sweep.rank = 0
+    sweep.local_compilation = False
+    sweep.shard_state = SimpleNamespace(
+        amplitudes=torch.zeros(1, 512, dtype=sweep.dtype)
+    )
+    sweep.matrices += (torch.eye(4), torch.eye(4))
+    sweep.persistent_plan = object()
+    calls = []
+
+    def bind(bound, swap, decision):
+        assert bound is sweep and swap is later
+        return SimpleNamespace(
+            consumed=1, submit=lambda s: calls.append(tuple(s.persistent_mapping))
+        )
+
+    monkeypatch.setattr(exchange, "bind", bind)
+    assert _ShardedForwardSweep._apply_swaps(sweep, stop) == 0
+    assert not calls
+    assert _ShardedForwardSweep._apply_swaps(sweep, stop + 1) == 1
+    assert calls == [sweep.local_projection.mapping]

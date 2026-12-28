@@ -34,21 +34,40 @@ class LocalProjection:
 
     mapping: tuple[int, ...]
     local: tuple[int, ...]
+    rank_bits: tuple[int, ...]
+    stop: int
+    only_boundary: bool
     parts = 0
     consumed = 0
 
+    @property
+    def leading(self) -> bool:
+        return sorted(self.local) == [0, 1, 2]
+
     def submit(self, sweep: _ShardedForwardSweep) -> bool:
-        # Each old rank axis was zero. Its replacement therefore has
-        # support only in sector zero. The three sources are leading
-        # axes, so every copy uses disjoint contiguous slices.
-        source = sum(
-            ((sweep.rank >> (2 - i)) & 1) << (2 - axis)
-            for i, axis in enumerate(self.local)
-        )
-        sectors = sweep.shard_state.amplitudes.view(8, -1)
-        if source:
-            sectors[0].copy_(sectors[source])
-        sectors[1:].zero_()
+        state = sweep.shard_state.amplitudes
+        # Unswapped rank bits still contain zero. An owner requiring a one
+        # on any of those axes has no support until a later exchange.
+        if sweep.rank & ~sum(1 << bit for bit in self.rank_bits):
+            state.zero_()
+        elif self.leading:
+            source = sum(
+                ((sweep.rank >> bit) & 1) << (2 - axis)
+                for axis, bit in zip(self.local, self.rank_bits, strict=True)
+            )
+            sectors = state.view(8, -1)
+            if source:
+                sectors[0].copy_(sectors[source])
+            sectors[1:].zero_()
+        else:
+            # Each selected rank bit moves to a distinct local axis. Keep
+            # the requested slice at index zero and clear its complement.
+            width = len(self.mapping) - 3
+            for axis, bit in zip(self.local, self.rank_bits, strict=True):
+                pair = state.view(-1, 2, 1 << (width - 1 - axis))
+                if sweep.rank & (1 << bit):
+                    pair[:, 0].copy_(pair[:, 1])
+                pair[:, 1].zero_()
         sweep.persistent_mapping[:] = self.mapping
         return False
 
@@ -60,27 +79,37 @@ def _boundary(sweep: _ShardedForwardSweep) -> tuple[int, LocalProjection] | None
         (sweep.world_size, sweep.local_world_size) != (8, 4)
         or not sweep.forward_only
         or sweep.dtype != torch.complex64
-        or len(sweep.swaps_before) != 1
+        or not sweep.swaps_before
         or _ket_checkpoint_mode() == "all"
     ):
         return None
-    stop, swaps = next(iter(sweep.swaps_before.items()))
+    stop = min(sweep.swaps_before)
+    swaps = sorted(sweep.swaps_before[stop], key=lambda s: s.sharded_physical_qubit)
     n = sweep.ir.n_wires
-    if not 0 < stop <= 256 or stop >= len(sweep.ir.instructions) or len(swaps) != 3:
+    if (
+        not 0 < stop <= 256
+        or stop >= len(sweep.ir.instructions)
+        or not 1 <= len(swaps) <= 3
+    ):
         return None
-    ordered = sorted(swaps, key=lambda s: s.sharded_physical_qubit)
-    local = [s.local_physical_qubit for s in ordered]
-    if sorted(local) != [0, 1, 2] or [
-        s.sharded_physical_qubit for s in ordered
-    ] != list(range(n - 3, n)):
+    local = tuple(s.local_physical_qubit for s in swaps)
+    bits = tuple(n - 1 - s.sharded_physical_qubit for s in swaps)
+    if (
+        len(set(local)) != len(swaps)
+        or len(set(bits)) != len(swaps)
+        or any(not 0 <= a < n - 3 for a in local)
+        or any(not 0 <= b < 3 for b in bits)
+    ):
         return None
     mapping = list(range(n))
-    for swap in ordered:
+    for swap in swaps:
         a, b = swap.local_logical_qubit, swap.sharded_logical_qubit
         if (a, b) != (swap.local_physical_qubit, swap.sharded_physical_qubit):
             return None
         mapping[a], mapping[b] = b, a
-    return stop, LocalProjection(tuple(mapping), tuple(local))
+    return stop, LocalProjection(
+        tuple(mapping), local, bits, stop, len(sweep.swaps_before) == 1
+    )
 
 
 def local_projection(sweep: _ShardedForwardSweep) -> LocalProjection | None:
@@ -120,6 +149,8 @@ def initial_sectors(sweep: _ShardedForwardSweep) -> InitialSectors | None:
     if entry is None:
         return None
     stop, projection = entry
+    if not projection.leading or not projection.only_boundary:
+        return None
     n = sweep.ir.n_wires
     gates = sweep.ir.instructions[:stop]
     active = sorted({w for g in gates for w in g.wires})

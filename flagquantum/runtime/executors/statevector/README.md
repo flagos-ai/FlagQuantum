@@ -793,25 +793,29 @@ torchrun --standalone --nproc-per-node=2 benchmarks/statevector_strong_scaling.p
 ### Direct initialization after a layout change
 
 On two hosts with four GPUs each, the default complex64 forward path
-can avoid the sole planned layout change's state transfer. The change
-must swap the first three local qubits with the three rank qubits in
-any order. Up to 256 gates may precede the swap. They must act entirely
-on local qubits starting from zero, using CX, CZ or literal RX, RY, RZ,
-CRX, CRY or CRZ rotations with absolute angles at most eight radians.
+can skip the state transfer at the first layout change. The change
+may exchange one, two or three rank qubits with distinct local qubits.
+Up to 256 gates may precede it. They must act entirely on local qubits
+starting from zero, using CX, CZ or literal RX, RY, RZ, CRX, CRY or CRZ
+rotations with absolute angles at most eight radians.
 
-When the prefix covers just the first 3 to 12 qubits using RX, RY, RZ
-and CX, each process computes the small prefix and writes only its
-own sector into the zeroed shard. Replay retains at most 4096 complex
-amplitudes for this initialization.
+Each process evolves the same prefix in its own shard. At the first
+layout change, rank qubits that stay in place still have value zero.
+A rank requiring one on any such qubit clears its shard. Other ranks
+select the slices matching their exchanged bits, move them to the zero
+positions of the incoming local axes and clear the remaining entries.
+The operation uses disjoint slices of the existing shard. Swapping all
+three leading axes uses a single contiguous sector.
 
-For other eligible prefixes, every process evolves the same local
-state in its existing shard. Each rank selects one of eight contiguous
-sectors according to the planned permutation. The three old rank
-qubits were zero, so the process moves its selected sector to the start
-of the shard and clears the remainder. Both paths preserve the planned
-layout for the suffix and skip allocating send and receive buffers.
-The exchange path remains available for multiple layout changes,
-unsupported prefixes and requests for all intermediate checkpoints.
+When the only change exchanges all three leading local qubits, a prefix
+covering just the first 3 to 12 qubits with RX, RY, RZ and CX can use a
+smaller initialization. Each process retains at most 4096 complex
+amplitudes and writes only its own sector into the zeroed shard.
+
+Subsequent layout changes use the ordinary exchange path with its
+transport buffers and graph checks. When the first change is also the
+last, no exchange buffers are needed. Unsupported prefixes and requests
+for all intermediate checkpoints retain the ordinary path throughout.
 No extra option or artifact is needed.
 
 Zero state exchange bytes in the result describe avoided communication.
