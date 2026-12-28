@@ -26,7 +26,7 @@ actions and numerical propagation. It never selects hardware or submits jobs.
 - Inspect `plan.to_dict()` before running. One hierarchy contains
   binomial(K + L, L) blocks for K modes and total tier L, including vacuum.
   The directed parent-to-child edge count is K binomial(K + L - 1, L - 1).
-  The memory_limit_bytes preflight counts one state, damping, edge indices
+  For direct evolution the memory_limit_bytes preflight counts one state, damping, edge indices
   and weights. This lower bound excludes construction, solver workspace,
   output history and autograd. Those allocations can dominate peak memory.
 - Use `result.diagnostics()` for trace, Hermiticity and positivity checks.
@@ -37,12 +37,47 @@ actions and numerical propagation. It never selects hardware or submits jobs.
 
 ## Representation and integration
 
-`plan.to_dict()["representation"]` reports `density_matrix_hierarchy`.
-`ExecutionOptions(method="auto")` and `method="density_matrix"` both select
-the same sparse total-tier layout. Statevector, MPS and tensor-network requests
-fail during planning. The separate `fq.plan(..., method="krylov-exponential")`
-keyword selects time integration. Its linear algebra flattens the hierarchy
-temporarily without invoking a circuit simulator.
+The default `solver="direct"` uses the sparse total-tier hierarchy.
+The `method` argument selects RK4, Crank-Nicolson or Krylov integration.
+The `solver="circuit"` path uses symmetric second-order Pauli products
+(`method="trotter"`). Set `options=fq.ExecutionOptions(method=...)` to
+select the circuit representation. The default and auto select statevector.
+There is no fallback when a representation is incompatible with the solver.
+
+Run `python -m examples.simulation.dqme_circuit` to compare the three
+representations with the native direct solver. Use qubit systems with one
+coupling. Each circuit step uses a leading auxiliary qubit, a binary label
+for each retained hierarchy block, then row and column registers. The vacuum
+has label zero. The generator vanishes on the unused label sector except for
+the free Hamiltonian, which never mixes labels. Refine the grid to check
+splitting error, including leakage into unused labels.
+
+Each factor exp(z P) is cosh(z) I + sinh(z) P. The two branches use
+controlled Pauli gates in CircuitIR. We prepare the ancilla, apply the
+controlled word and close the zero outcome after a final rotation. This is
+a termwise linear combination of unitaries, with the classical scale restored
+in log space. The input Frobenius norm is also restored. Only the conditional
+state is normalized. Physical trace and positivity are left untouched.
+Repeated time increments reuse compiled blocks within the run (eight cached
+interval sizes). The result reports conditional success for each interval in
+`success_probabilities`. Sum `log_success_probabilities` along time before
+exponentiating for a whole trajectory. These are dilation probabilities,
+independent of any actual sampling or device submission.
+
+| Representation | State carried between factors |
+| --- | --- |
+| statevector | Dense normalized data register, leading ancilla attached for each block |
+| mps | Native MPS with untruncated bonds, direct contraction of vacuum amplitudes |
+| tensor_network | Native greedy contraction of each block with a dense open boundary |
+
+All three support gradients of bath parameters. MPS requires a fixed initial
+state because its preparation uses an SVD. No physical or virtual bond cap is
+imposed. For circuits, the memory check counts a minimal state (unit bonds
+for MPS) and three padded auxiliary matrices. It excludes gate storage, Pauli
+expansion, contraction workspace, bond growth and autograd. A large number of
+tiers can make this path substantially more expensive than direct evolution.
+Use CPU complex128 for the checked workloads. Test with
+`python -m pytest -q tests/unit/test_pauli_lcu.py tests/integration/test_dqme_circuit.py`.
 
 ## Numerical convention
 
@@ -58,7 +93,7 @@ the vacuum coefficient with no trace renormalization or positivity projection.
 The regression fixture uses an independently integrated QuTiP HEOM hierarchy
 with identical modes and cutoff. It checks discretization at that truncation.
 It does not bound the infinite-bath error. No Matsubara terminator, correlated
-initial states, multiple coupling operators, fermionic signs, circuit encoding
+initial states, multiple coupling operators, fermionic signs, hardware submission
 or distributed sharding are included. Hardware evidence is limited to CPU.
 
 ## Operational checks

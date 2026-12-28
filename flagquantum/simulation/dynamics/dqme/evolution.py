@@ -67,6 +67,11 @@ def evolve(problem: Problem) -> tuple[torch.Tensor, dict[str, torch.Tensor], flo
         raise _error(
             "non_finite_value", "nonfinite evolution; refine the time grid", "times"
         )
+    return physical, observe(problem, physical), defect
+
+
+def observe(problem: Problem, physical: torch.Tensor) -> dict[str, torch.Tensor]:
+    """Use the physical vacuum trajectory for either solver."""
     if problem.require_gradients and not physical.requires_grad:
         raise _error(
             "gradients_not_available",
@@ -77,4 +82,4 @@ def evolve(problem: Problem) -> tuple[torch.Tensor, dict[str, torch.Tensor], flo
         name: torch.einsum("...ij,ji->...", physical, matrix).real
         for name, matrix in problem.observables.items()
     }
-    return physical, outputs, defect
+    return outputs

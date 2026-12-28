@@ -3,8 +3,8 @@
   "proposal": "docs/api-changes/FQ-DYNAMICS-DQME.md",
   "root_addition": "dynamics",
   "exports": ["DQME", "BosonicBath", "drude_lorentz", "DQMEPlan", "DQMEResult"],
-  "plan_keywords": ["initial_state", "times", "method", "solve_tolerance"],
-  "plan": "(program: 'Circuit | CircuitIR | IsingBraidProgram | DQME', *, options: 'ExecutionOptions | None' = None, outputs: 'OutputRequest | Sequence[OutputRequest] | None' = None, noise_model: 'NoiseModel | None' = None, initial_state: 'Any' = None, times: 'Any' = None, method: 'str | None' = None, solve_tolerance: 'float | None' = None) -> 'ExecutionPlan | DQMEPlan'",
+  "plan_keywords": ["initial_state", "times", "solver", "method", "solve_tolerance"],
+  "plan": "(program: 'Circuit | CircuitIR | IsingBraidProgram | DQME', *, options: 'ExecutionOptions | None' = None, outputs: 'OutputRequest | Sequence[OutputRequest] | None' = None, noise_model: 'NoiseModel | None' = None, initial_state: 'Any' = None, times: 'Any' = None, solver: 'str' = 'direct', method: 'str | None' = None, solve_tolerance: 'float | None' = None) -> 'ExecutionPlan | DQMEPlan'",
   "run_admission": "DQMEPlan",
   "run_result": "DQMEResult"
 }

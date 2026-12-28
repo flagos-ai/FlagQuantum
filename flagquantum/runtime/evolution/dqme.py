@@ -14,7 +14,7 @@ from flagquantum.core.measurement import OutputRequest
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.runtime.options import ExecutionOptions
 from flagquantum.simulation.dynamics.dqme.bath import coefficients, drude_lorentz
-from flagquantum.simulation.dynamics.dqme.evolution import Problem, evolve
+from flagquantum.simulation.dynamics.dqme.evolution import Problem, evolve, observe
 from flagquantum.simulation.dynamics.dqme.generator import Operator
 from flagquantum.simulation.dynamics.integrators import (
     DEFAULT_INTEGRATOR,
@@ -41,6 +41,17 @@ class DQMEPlan:
 
     problem: Problem
     memory_limit_bytes: int | None = None
+    solver: str = "direct"
+    representation: str = "density_matrix_hierarchy"
+
+    @property
+    def circuit_qubits(self) -> int:
+        """Leading ancilla, auxiliary bits and two system registers."""
+        return (
+            1
+            + (self.auxiliary_count - 1).bit_length()
+            + 2 * (self.problem.initial.size(-1).bit_length() - 1)
+        )
 
     @property
     def edge_count(self) -> int:
@@ -51,8 +62,13 @@ class DQMEPlan:
 
     @property
     def minimum_bytes(self) -> int:
-        """One state, damping vector, edge indices and three complex edge weights."""
+        """Lower bound for the working state and solver-specific operator storage."""
         size = self.problem.initial.element_size()
+        if self.solver == "circuit":
+            return (
+                self.state_bytes
+                + 3 * size * (1 << (self.auxiliary_count - 1).bit_length()) ** 2
+            )
         return (
             self.state_bytes
             + size * self.auxiliary_count
@@ -65,8 +81,22 @@ class DQMEPlan:
 
     @property
     def state_bytes(self) -> int:
-        """Storage of one hierarchy, excluding solver workspaces and gradients."""
+        """State storage lower bound. MPS uses the minimum possible bond dimension."""
         rho = self.problem.initial
+        if self.solver == "circuit":
+            if self.representation == "mps":
+                return (
+                    2
+                    * self.circuit_qubits
+                    * rho.element_size()
+                    * (rho.numel() // rho.size(-1) ** 2)
+                )
+            return (
+                (2 if self.representation == "statevector" else 1)
+                * (1 << (self.auxiliary_count - 1).bit_length())
+                * rho.numel()
+                * rho.element_size()
+            )
         return self.auxiliary_count * rho.numel() * rho.element_size()
 
     def to_dict(self) -> dict[str, object]:
@@ -75,7 +105,10 @@ class DQMEPlan:
         return dict(
             execution_path="single_device_fast_path",
             distributed=False,
-            representation="density_matrix_hierarchy",
+            solver=self.solver,
+            representation=self.representation,
+            circuit_qubits=self.circuit_qubits if self.solver == "circuit" else None,
+            postselection="ancilla_zero" if self.solver == "circuit" else None,
             integrator=p.method,
             method=p.method,
             device=str(p.initial.device),
@@ -88,7 +121,7 @@ class DQMEPlan:
             edge_count=self.edge_count,
             minimum_bytes=self.minimum_bytes,
             memory_limit_bytes=self.memory_limit_bytes,
-            solve_tolerance=p.solve_tolerance,
+            solve_tolerance=p.solve_tolerance if self.solver == "direct" else None,
             require_gradients=p.require_gradients,
             truncation="total_tier",
             approximate=True,
@@ -103,7 +136,18 @@ class DQMEResult:
     times: torch.Tensor
     density_matrices: torch.Tensor
     observables: dict[str, torch.Tensor]
-    maximum_relative_defect: float
+    maximum_relative_defect: float | None
+    log_success_probabilities: torch.Tensor | None = None
+    pauli_terms: int | None = None
+
+    @property
+    def success_probabilities(self) -> torch.Tensor | None:
+        """Conditional success for each output interval, with optional batch axis."""
+        return (
+            None
+            if self.log_success_probabilities is None
+            else self.log_success_probabilities.exp()
+        )
 
     @property
     def probabilities(self) -> torch.Tensor:
@@ -140,7 +184,8 @@ def plan(
     max_tier: int,
     outputs: OutputRequest | Sequence[OutputRequest] | None = None,
     dimensions: Sequence[int] | None = None,
-    method: str = DEFAULT_INTEGRATOR,
+    solver: str = "direct",
+    method: str | None = None,
     solve_tolerance: float | None = None,
     options: ExecutionOptions | None = None,
 ) -> DQMEPlan:
@@ -166,6 +211,7 @@ def plan(
         times=times,
         outputs=outputs,
         options=options,
+        solver=solver,
         method=method,
         solve_tolerance=solve_tolerance,
     )
@@ -178,6 +224,7 @@ def plan_model(
     times: Any,
     outputs: OutputRequest | Sequence[OutputRequest] | None,
     options: ExecutionOptions | None,
+    solver: str,
     method: str | None,
     solve_tolerance: float | None,
 ) -> DQMEPlan:
@@ -185,8 +232,16 @@ def plan_model(
     if initial_state is None or times is None:
         raise TypeError("DQME planning requires initial_state and times")
     dimensions = model.dimensions
+    if solver not in ("direct", "circuit"):
+        raise ValueError("solver must be direct or circuit")
+    representation = "density_matrix_hierarchy"
+    if solver == "circuit":
+        if method not in (None, "trotter") or solve_tolerance is not None:
+            raise CapabilityError("circuit DQME uses trotter without solve_tolerance")
+        method = "trotter"
+        representation = "statevector"
     method = DEFAULT_INTEGRATOR if method is None else method
-    if method not in INTEGRATOR_NAMES:
+    if solver == "direct" and method not in INTEGRATOR_NAMES:
         raise ValueError(f"unsupported method {method!r}")
     budget = None
     if options is not None:
@@ -194,7 +249,20 @@ def plan_model(
             raise TypeError("expected fq.ExecutionOptions")
         if options.allow_approximate is False:
             raise CapabilityError("DQME requires a finite hierarchy truncation")
-        if options.method not in (None, "auto", "density_matrix"):
+        if solver == "circuit":
+            if options.method not in (
+                None,
+                "auto",
+                "statevector",
+                "mps",
+                "tensor_network",
+            ):
+                raise CapabilityError(
+                    "circuit DQME requires statevector, mps or tensor_network"
+                )
+            if options.method not in (None, "auto"):
+                representation = options.method
+        elif options.method not in (None, "auto", "density_matrix"):
             raise CapabilityError(
                 f"DQME does not support method={options.method!r}. "
                 "Use the density_matrix hierarchy or auto."
@@ -258,7 +326,14 @@ def plan_model(
         _solve_tolerance(solve_tolerance, dtype=dtype, method=method),
         grad,
     )
-    prepared = DQMEPlan(problem, budget)
+    if solver == "circuit":
+        if not space.is_qubit_space:
+            raise CapabilityError("circuit DQME requires qubit system registers")
+        if representation == "mps" and rho.requires_grad:
+            raise CapabilityError(
+                "MPS DQME requires a fixed initial state for SVD preparation"
+            )
+    prepared = DQMEPlan(problem, budget, solver, representation)
     if budget is not None and prepared.minimum_bytes > budget:
         raise PlanningError(
             f"DQME hierarchy needs at least {prepared.minimum_bytes} bytes, "
@@ -271,5 +346,18 @@ def run(plan: DQMEPlan) -> DQMEResult:
     """Execute a prepared hierarchy on the requested device."""
     if not isinstance(plan, DQMEPlan):
         raise TypeError("expected a DQMEPlan")
+    if plan.solver == "circuit":
+        from flagquantum.simulation.dynamics.dqme.circuit import evolve_circuit
+
+        states, logs, count = evolve_circuit(plan.problem, plan.representation)
+        return DQMEResult(
+            plan,
+            plan.problem.times,
+            states,
+            observe(plan.problem, states),
+            None,
+            logs,
+            count,
+        )
     states, outputs, defect = evolve(plan.problem)
     return DQMEResult(plan, plan.problem.times, states, outputs, defect)

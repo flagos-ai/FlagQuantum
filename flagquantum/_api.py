@@ -992,6 +992,7 @@ def plan(
     times: Any,
     options: ExecutionOptions | None = None,
     outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    solver: str = "direct",
     method: str | None = None,
     solve_tolerance: float | None = None,
 ) -> DQMEPlan: ...
@@ -1015,13 +1016,16 @@ def plan(
     noise_model: NoiseModel | None = None,
     initial_state: Any = None,
     times: Any = None,
+    solver: str = "direct",
     method: str | None = None,
     solve_tolerance: float | None = None,
 ) -> ExecutionPlan | DQMEPlan:
     """Build a circuit execution plan or bind a DQME model to a time grid.
 
     DQME requires initial_state and times. Its optional method and
-    solve_tolerance use the continuous-time integrator conventions.
+    solve_tolerance use the continuous-time integrator conventions. Choose
+    solver="circuit" for native Pauli products and select a representation
+    with ExecutionOptions.method.
 
     Examples:
         >>> import flagquantum as fq
@@ -1049,14 +1053,15 @@ def plan(
             times=times,
             outputs=outputs,
             options=options,
+            solver=solver,
             method=method,
             solve_tolerance=solve_tolerance,
         )
-    if any(
+    if solver != "direct" or any(
         value is not None for value in (initial_state, times, method, solve_tolerance)
     ):
         raise TypeError(
-            "initial_state, times, method and solve_tolerance in plan require DQME"
+            "initial_state, times, solver, method and solve_tolerance in plan require DQME"
         )
 
     if isinstance(program, IsingBraidProgram):

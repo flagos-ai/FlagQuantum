@@ -1435,3 +1435,12 @@ The in-process `fq.dynamics.DQMEPlan` fixes all execution inputs. Supply
 named expectations and diagnostics. Use `fq.dynamics.drude_lorentz` to
 generate a Matsubara decomposition. See the [differentiable CPU example](../../examples/simulation/dqme_spin_boson.py)
 and [convergence guide](../../flagquantum/simulation/dynamics/dqme/README.md).
+
+To run the same model as projected native circuits, pass
+`solver="circuit"` to `fq.plan` and select `"statevector"`, `"mps"` or
+`"tensor_network"` through `fq.ExecutionOptions(method=...)`. A circuit
+uses one symmetric product step per output interval. See the
+[backend comparison](../../examples/simulation/dqme_circuit.py).
+The optional result fields `pauli_terms`, `log_success_probabilities` and
+`success_probabilities` describe the projected circuit path. Direct runs
+retain `maximum_relative_defect`, which is absent for product formulas.

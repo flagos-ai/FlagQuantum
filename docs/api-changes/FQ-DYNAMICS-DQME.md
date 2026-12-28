@@ -16,3 +16,12 @@ the same planner and solver. No root solver-specific functions are added.
 
 The public API snapshots track this addition on top of the runtime-input
 signature. Prior circuit, synthesis and execution-input records remain intact.
+
+## Native circuit evolution
+
+The additive planning keyword `solver="circuit"` selects an ordered Pauli
+product formula. The default `solver="direct"` preserves the existing
+hierarchy path. The circuit path accepts `method="trotter"` (symmetric
+second order) and ExecutionOptions.method selects statevector, mps or
+tensor_network. Each interval has one conditional branch probability per
+initial state. No physical measurements or shots are requested.
