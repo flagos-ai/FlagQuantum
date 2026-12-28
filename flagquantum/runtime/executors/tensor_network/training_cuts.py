@@ -28,12 +28,13 @@ from flagquantum.simulation.tensor_network.path_search import (
     _SearchNode,
 )
 
-from .slice_replay import _SINGLE_REAL_TAPE_LIMIT
+from .slice_replay import _PACKED_REPLAY_LIMIT, _SINGLE_REAL_TAPE_LIMIT
 from .training_subtrees import refine_subtrees
 from .training_sweep import diagonal_sweep
 
 _GENERAL_NODE_LIMIT = 2048
 _SWEEP_NODE_LIMIT = 3072
+_PROJECTION_NODE_LIMIT = _PACKED_REPLAY_LIMIT
 
 
 @dataclass(frozen=True)
@@ -72,7 +73,7 @@ def _training_layout(nodes: Sequence[TensorNetworkNode]) -> _TrainingLayout:
         tuple(k for k, count in counts.items() if count >= 2 and k not in fixed),
         max(dims, default=-1) + 1,
     )
-    if len(nodes) <= _SWEEP_NODE_LIMIT:
+    if len(nodes) <= _PROJECTION_NODE_LIMIT:
         _last_layout.set(layout)
     return layout
 
@@ -92,7 +93,7 @@ def _rotate_binary_path(
     axes do not affect the score but must be restored for the reverse DAG.
     """
     n = len(operands)
-    if n > _SWEEP_NODE_LIMIT or len(path) != n - 1 or not path:
+    if n > _PROJECTION_NODE_LIMIT or len(path) != n - 1 or not path:
         return path
     leaves = [
         _SearchNode(
@@ -432,6 +433,37 @@ def _project_cuts(
     )
 
 
+def _brickwork_layers(plan: TensorNetworkExpectationPlan) -> bool:
+    """Recognize alternating open-chain pairs after complete single-site rows."""
+    width = plan.n_qubits
+    if width < 2:
+        return False
+    half, remainder = divmod(len(plan.nodes) - width - 1, 2)
+    if remainder or half <= width:
+        return False
+    for offset in (0, half):
+        position = offset + width
+        parity = 0
+        while position < offset + half:
+            row = plan.nodes[position : position + width]
+            position += width
+            stop = position + (width - parity) // 2
+            if stop > offset + half or any(
+                sum(dim == 2 for dim in node.tensor.shape) != 2 for node in row
+            ):
+                return False
+            for wire, gate in zip(
+                range(parity, width - 1, 2), plan.nodes[position:stop], strict=True
+            ):
+                if sum(dim == 2 for dim in gate.tensor.shape) != 4:
+                    return False
+                if gate.labels[-2:] != (row[wire].labels[-2], row[wire + 1].labels[-2]):
+                    return False
+            position = stop
+            parity ^= 1
+    return True
+
+
 def select_training_cuts(
     plan: TensorNetworkExpectationPlan,
     slicing: TensorNetworkSlicingPlan,
@@ -442,7 +474,7 @@ def select_training_cuts(
     count = len(slicing.sliced_labels)
     if (
         plan.bsz != 1
-        or len(plan.nodes) > _SWEEP_NODE_LIMIT
+        or len(plan.nodes) > _PROJECTION_NODE_LIMIT
         or not 1 <= count <= 8
         or slicing.slice_shape != (2,) * count
         or not slicing.budget_satisfied
@@ -475,9 +507,11 @@ def select_training_cuts(
     specs = tuple(
         (node.name, node.labels, tuple(node.tensor.shape)) for node in plan.nodes
     )
-    # Above the general search limit only project a recognized sweep.
-    # Keep the same peak, work and intermediate-write checks below.
-    wide = len(plan.nodes) > _GENERAL_NODE_LIMIT
+    # Keep general tree refinement bounded. Alternating disjoint pairs
+    # have no diagonal sweep, but the unsliced tree is already available.
+    wide = len(plan.nodes) > _GENERAL_NODE_LIMIT and not _brickwork_layers(plan)
+    if wide and len(plan.nodes) > _SWEEP_NODE_LIMIT:
+        return slicing
     labels: tuple[int, ...]
     path: tuple[PairContractionStep, ...]
     if wide:

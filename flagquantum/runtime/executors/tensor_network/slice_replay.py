@@ -247,6 +247,7 @@ class _Warmup(local):
 _warmup = _Warmup()
 
 
+_PACKED_REPLAY_LIMIT = 4096
 _SMALL_TAPE_LIMIT = 64 * 1024**2
 _PACKED_TAPE_LIMIT = 768 * 1024**2
 # This limit counts the complex128 DAG before conversion to real storage.
@@ -425,7 +426,9 @@ def _replay_enabled(
     return not (
         device.type != "cuda"
         or dtype not in (torch.complex64, torch.complex128)
-        or not 32 <= len(dag.operations) <= (1024 if tape_bytes is None else 3072)
+        or not 32
+        <= len(dag.operations)
+        <= (1024 if tape_bytes is None else _PACKED_REPLAY_LIMIT)
         or (sum(v.nbytes for v in dag.values) if tape_bytes is None else tape_bytes)
         > (_SMALL_TAPE_LIMIT if tape_bytes is None else _SINGLE_REAL_TAPE_LIMIT)
         or torch.is_inference_mode_enabled()

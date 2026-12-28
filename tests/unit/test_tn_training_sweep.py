@@ -164,3 +164,62 @@ def test_wide_training_keeps_sliced_quality_search_and_uses_sweep_cost(
         assert automatic_training_cuts(plan, labels) == expected
     finally:
         training_cuts._last_cuts.reset(token)
+
+
+def _brickwork(width: int, layers: int) -> tuple[fq.Circuit, list[torch.Tensor]]:
+    circuit = fq.Circuit(width, device="cpu", dtype=torch.complex128)
+    parameters = []
+    for layer in range(layers):
+        for wire in range(width):
+            angle = torch.tensor(
+                0.05 * (layer + 1) + 0.01 * wire,
+                dtype=torch.float64,
+                requires_grad=True,
+            )
+            parameters.append(angle)
+            circuit.ry(wire, theta=angle)
+        for wire in range(layer % 2, width - 1, 2):
+            circuit.cx(wire, wire + 1)
+    return circuit, parameters
+
+
+@pytest.mark.parametrize("width", [64, 100])
+def test_wide_brickwork_refines_the_existing_tree(width: int) -> None:
+    circuit, _ = _brickwork(width, 10)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    labels = _default_sliced_labels(plan, slice_count=2, world_size=4)
+    original = plan.slicing_plan(sliced_labels=labels)
+    selected = automatic_training_cuts(plan, labels)
+    assert not diagonal_sweep(plan)
+    assert selected.n_slices == original.n_slices == 4
+    assert len(selected.contraction_path) == len(plan.nodes) - 1 > 2048
+    assert selected.peak_bytes <= 8 * 1024**2 < original.peak_bytes
+    assert selected.total_estimated_cost * 10 < original.total_estimated_cost
+    assert selected.baseline_estimated_cost == original.baseline_estimated_cost
+
+
+def test_brickwork_recognition_and_projected_gradients(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_cuts
+
+    circuit, parameters = _brickwork(15, 10)
+    plan = build_tensor_network_expectation(circuit, z=[6])
+    assert training_cuts._brickwork_layers(plan)
+    nodes = list(plan.nodes)
+    nodes[30], nodes[31] = nodes[31], nodes[30]
+    assert not training_cuts._brickwork_layers(replace(plan, nodes=tuple(nodes)))
+    assert not training_cuts._brickwork_layers(replace(plan, nodes=plan.nodes[:-2]))
+    labels = _default_sliced_labels(plan, slice_count=2, world_size=4)
+    monkeypatch.setattr(training_cuts, "_GENERAL_NODE_LIMIT", 128)
+    selected = training_cuts.select_training_cuts(
+        plan, plan.slicing_plan(sliced_labels=labels)
+    )
+    assert selected.contraction_path
+    actual = execute_sliced_tn_explicit_reverse(plan, selected, parameters)
+    loss = circuit.expectation_ps(z=[6]).real.sum()
+    gradients = torch.autograd.grad(loss, parameters)
+    torch.testing.assert_close(actual.value.real.sum(), loss, atol=1e-11, rtol=1e-11)
+    torch.testing.assert_close(
+        actual.parameter_gradients, gradients, atol=1e-11, rtol=1e-11
+    )
