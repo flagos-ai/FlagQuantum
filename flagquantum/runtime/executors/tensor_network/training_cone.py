@@ -10,8 +10,10 @@ from flagquantum.simulation.gate_matrix import _PARAMETER_BATCH_WINDOW
 from flagquantum.simulation.tensor_network.local import _build_tensor_network_plan
 from flagquantum.simulation.tensor_network.models import (
     TensorNetworkContractionPlan,
+    TensorNetworkExpectationPlan,
     TensorNetworkNode,
 )
+from flagquantum.simulation.tensor_network.observables import _bind_expectation
 
 _Axes = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
 
@@ -28,6 +30,20 @@ class TrainingCone:
     fuse_pairs: bool = False
 
     def bind(self) -> TensorNetworkContractionPlan:
+        return self._bind()
+
+    def bind_expectation(self) -> tuple[TensorNetworkExpectationPlan, int]:
+        """Keep a conjugate prefix for packed replay and trace terminal targets."""
+        x, y, z = self.axes
+        pairs: list[tuple[int, torch.Tensor, torch.Tensor]] = []
+        ket = self._bind(pairs)
+        plan = _bind_expectation(ket, x=x, y=y, z=z, share_constants=True)
+        count = len(ket.nodes)
+        return _trace_targets(plan, count, pairs) if pairs else plan, count
+
+    def _bind(
+        self, pairs: list[tuple[int, torch.Tensor, torch.Tensor]] | None = None
+    ) -> TensorNetworkContractionPlan:
         # Nonfinite angles do not define unitary gates. Never silently discard
         # them, including after an update to a parameter shared with a live gate.
         with torch.no_grad():
@@ -44,11 +60,23 @@ class TrainingCone:
             training=True,
         )
 
-        return _merge_rotations(plan) if self.fuse_pairs else plan
+        if not self.fuse_pairs:
+            return plan
+        targets = set()
+        if pairs is not None:
+            observed = {wire for axis in self.axes for wire in axis}
+            targets = {
+                label
+                for wire, label in enumerate(plan.output_labels[1:])
+                if wire not in observed
+            }
+        return _merge_rotations(plan, targets, pairs)
 
 
 def _merge_rotations(
     plan: TensorNetworkContractionPlan,
+    targets: set[int],
+    pairs: list[tuple[int, torch.Tensor, torch.Tensor]] | None,
 ) -> TensorNetworkContractionPlan:
     """Absorb the two incoming rotations of each eligible CX in a single batch.
 
@@ -81,8 +109,48 @@ def _merge_rotations(
     for (i, j, k), matrix in zip(groups, matrices.unbind(), strict=True):
         gate = nodes[k]
         labels = (*gate.labels[:2], nodes[i].labels[-1], nodes[j].labels[-1])
+        if pairs is not None and labels[1] in targets:
+            pairs.append((len(result), nodes[i].tensor, nodes[j].tensor))
         result.append(TensorNetworkNode(matrix, labels, gate.name))
     return replace(plan, nodes=tuple(result), path=())
+
+
+def _trace_targets(
+    plan: TensorNetworkExpectationPlan,
+    count: int,
+    pairs: list[tuple[int, torch.Tensor, torch.Tensor]],
+) -> TensorNetworkExpectationPlan:
+    """Replace the two CX target paths by a single binary parity bond.
+
+    For control outputs c and d the target trace is B† X^(c xor d) B.
+    Keep both matrix indices, including for nonunitary numerical inputs,
+    so the gate pullback differentiates the complete contraction.
+    """
+    nodes = list(plan.nodes)
+    identity = {node.labels[1]: i for i, node in enumerate(nodes) if i > 2 * count}
+    bond = 1 + max(k for node in nodes for k in node.labels)
+    eye = nodes[identity[nodes[pairs[0][0]].labels[1]]].tensor
+    xor = torch.stack((eye, eye.flip(0)), dim=-1)
+    a = torch.cat([left for _, left, _ in pairs])
+    b = torch.cat([right for _, _, right in pairs])
+    controls = torch.diag_embed(a.transpose(1, 2)).transpose(1, 2)
+    # Store target axes in ket, bra, parity order.
+    targets = torch.stack(
+        (b.transpose(1, 2) @ b.conj(), b.transpose(1, 2) @ b.flip(1).conj()), dim=-1
+    )
+    for (i, _, _), control, target in zip(
+        pairs, controls.unbind(), targets.unbind(), strict=True
+    ):
+        ket, bra = nodes[i], nodes[i + count]
+        c, t, u, v = ket.labels
+        d, s, w, x = bra.labels
+        nodes[i] = TensorNetworkNode(control, (c, u, t), ket.name)
+        nodes[i + count] = TensorNetworkNode(control.conj(), (d, w, s), bra.name)
+        j = identity[t]
+        nodes[j] = TensorNetworkNode(xor, (t, s, bond), nodes[j].name)
+        nodes.append(TensorNetworkNode(target, (v, x, bond), "target:" + ket.name))
+        bond += 1
+    return replace(plan, nodes=tuple(nodes), path=())
 
 
 def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | None:

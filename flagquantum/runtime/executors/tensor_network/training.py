@@ -456,17 +456,17 @@ def train_distributed_tensor_network(
         and not isinstance(circuit_or_ir, TensorNetworkContractionPlan)
     )
     cone = training_cone(circuit_or_ir, (x, y, z), world_size) if factor else None
-    if cone is not None:
-        x, y, z = cone.axes
 
-    def bind_ket() -> TensorNetworkContractionPlan:
+    def bind_training() -> tuple[TensorNetworkExpectationPlan, int]:
         if cone is not None:
-            return cone.bind()
+            return cone.bind_expectation()
         full = ensure_local_tensor_network_plan(circuit_or_ir, training=True)
-        return factor_cx_layers(full) if factor else full
+        ket = factor_cx_layers(full) if factor else full
+        return _bind_expectation(ket, x=x, y=y, z=z, share_constants=True), len(
+            ket.nodes
+        )
 
-    ket = bind_ket()
-    expectation = _bind_expectation(ket, x=x, y=y, z=z, share_constants=True)
+    expectation, ket_count = bind_training()
     labels = (
         tuple(int(label) for label in sliced_labels)
         if sliced_labels is not None
@@ -532,20 +532,13 @@ def train_distributed_tensor_network(
         # Planning already materialized the initial parameter values. Only
         # restoring a checkpoint or applying SGD invalidates those tensors.
         if step > 0 or resume:
-            ket = bind_ket()
-            expectation = _bind_expectation(
-                ket,
-                x=x,
-                y=y,
-                z=z,
-                share_constants=True,
-            )
+            expectation, ket_count = bind_training()
         reverse = execute_distributed_sliced_tn_explicit_reverse(
             expectation,
             slicing,
             tasks,
             parameters,
-            _ket_count=len(ket.nodes),
+            _ket_count=ket_count,
             process_group=process_group,
             gradient_reduction=gradient_reduction,
             slice_batch_size=slice_batch_size,

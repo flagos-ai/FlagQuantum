@@ -159,14 +159,13 @@ def _trajectory(
         default = native["requested_slice_count"] == 2
         cone = training_cone(circuit, ((), (), z_wires), world) if default else None
         if cone is not None:
-            ket = cone.bind()
+            plan, ket_count = cone.bind_expectation()
         else:
             ket = ensure_local_tensor_network_plan(circuit, training=True)
             if default:
                 ket = factor_cx_layers(ket)
-        plan = build_tensor_network_expectation(
-            ket, z=cone.axes[2] if cone is not None else z_wires
-        )
+            plan = build_tensor_network_expectation(ket, z=z_wires)
+            ket_count = len(ket.nodes)
         cuts = _default_sliced_labels(
             plan, slice_count=native["requested_slice_count"], world_size=world
         )
@@ -185,7 +184,7 @@ def _trajectory(
                 "matched training needs the same evenly distributed projected plan"
             )
         packed = _pack_expectation_slices(
-            plan.nodes, [t.assignments for t in owned], len(ket.nodes)
+            plan.nodes, [t.assignments for t in owned], ket_count
         )
         payload = packed.detach()
         if not rx:

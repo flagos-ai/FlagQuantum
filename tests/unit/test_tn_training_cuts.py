@@ -413,17 +413,7 @@ def test_cut_cache_checks_the_last_operand_and_input_count() -> None:
     assert automatic_training_cuts(longer, labels) is not first
 
 
-def test_dense_grid_splits_high_rank_tape_for_real_replay(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
-        _slice_schedule,
-    )
-    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
-    from flagquantum.simulation.tensor_network.contraction import _slice_nodes
-
-    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
-    side = 12
+def _dense_grid(side: int) -> fq.Circuit:
     width = side**2
     circuit = fq.Circuit(width, device="cpu", dtype=torch.complex128)
     for layer in range(6):
@@ -440,7 +430,40 @@ def test_dense_grid_splits_high_rank_tape_for_real_replay(
                     start = line * side + i
                     circuit.cx(start, start + 1)
 
-    cone = training_cone(circuit, ((), (), tuple(range(width))), 4)
+    return circuit
+
+
+def test_terminal_target_traces_bound_wide_grid_tape(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(16), ((), (), tuple(range(256))), 4)
+    assert cone is not None
+    plan, count = cone.bind_expectation()
+    assert len(plan.nodes) > 2048
+    assert len(plan.nodes) == 2 * count + 257 + 112
+    for world in (4, 8):
+        labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
+        chosen = automatic_training_cuts(plan, labels, materialize=True)
+        assert chosen.n_slices == world
+        assert chosen.peak_bytes <= 32 * 1024**2
+        assert chosen.contraction_path
+        assert sum(s.intermediate_size for s in chosen.contraction_path) * 16 < 1024**3
+
+
+def test_dense_grid_splits_high_rank_tape_for_real_replay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        _slice_schedule,
+    )
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+    from flagquantum.simulation.tensor_network.contraction import _slice_nodes
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(12), ((), (), tuple(range(144))), 4)
     assert cone is not None
     plan = build_tensor_network_expectation(cone.bind(), z=cone.axes[2])
     for world in (4, 8):
