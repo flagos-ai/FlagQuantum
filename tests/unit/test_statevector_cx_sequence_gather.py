@@ -711,3 +711,12 @@ def test_every_distinct_control_target_pair_is_allowed() -> None:
             gather_directly(state, controls, targets, n_wires),
             per_gate_loop(state, controls, targets, n_wires),
         )
+
+
+def test_inference_cache_can_be_reused_during_backward() -> None:
+    with torch.inference_mode():
+        gather_directly(torch.ones(1, 4), (0,), (1,), 2)
+    state = torch.ones(1, 4, requires_grad=True)
+    result = gather_directly(state, (0,), (1,), 2)
+    result.backward(torch.tensor([[1.0, 2.0, 3.0, 4.0]]))
+    torch.testing.assert_close(state.grad, torch.tensor([[1.0, 2.0, 4.0, 3.0]]))
