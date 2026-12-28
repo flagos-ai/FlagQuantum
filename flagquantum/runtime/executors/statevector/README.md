@@ -799,6 +799,14 @@ Up to 256 gates may precede it. They must act entirely on local qubits
 starting from zero, using CX, CZ or literal RX, RY, RZ, CRX, CRY or CRZ
 rotations with absolute angles at most eight radians.
 
+On a single NCCL host with four or eight ranks and at least 23 local
+qubits, the same optimization applies when the first change swaps all
+rank qubits with the leading local axes. This path accepts up to 512
+gates under the same gate restrictions. If the X-basis writer is selected,
+every rank builds the common state and applies the Hadamard passes before
+selecting its own sector. Without projection only rank zero has support
+before the first exchange.
+
 Each process evolves the same prefix in its own shard. At the first
 layout change, rank qubits that stay in place still have value zero.
 A rank requiring one on any such qubit clears its shard. Other ranks
@@ -807,7 +815,7 @@ positions of the incoming local axes and clear the remaining entries.
 The operation uses disjoint slices of the existing shard. Swapping all
 rank qubits with the leading local axes uses one contiguous sector.
 
-When this contiguous change is the only one, a prefix using RX, RY, RZ
+On two hosts, when this is the only change, a prefix using RX, RY, RZ
 and CX on the first local qubits can use a smaller initialization. It
 must cover at least as many qubits as there are rank bits and at most 12.
 Each process retains at most 4096 complex

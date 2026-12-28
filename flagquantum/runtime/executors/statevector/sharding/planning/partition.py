@@ -403,7 +403,10 @@ def _initial_x_basis(
         or sweep.partition_width != 8
         or not sweep.forward_only
         or not sweep.auto_layout
-        or sweep.world_size not in (2, 4)
+        or (
+            sweep.world_size not in (2, 4)
+            and not (sweep.world_size == 8 and sweep.local_projection is not None)
+        )
         or sweep.local_world_size != sweep.world_size
         or 0 in sweep.swaps_before
         or sweep.persistent_mapping != list(range(sweep.ir.n_wires))
@@ -432,13 +435,15 @@ def _initial_x_basis(
         return None
     tiles = tuple(Tile(*entry) for entry in hadamard_tiles(state, groups))
     factors = x_basis_factors(program, gates, sweep.matrices)
-    if not launch_x_basis(state, factors, sweep.rank, sweep.shard_functions):
+    # Projection selects each rank's sector only after the common prefix.
+    # The writer and its Hadamard passes must build that prefix on every rank.
+    source_rank = 0 if sweep.local_projection is not None else sweep.rank
+    if not launch_x_basis(state, factors, source_rank, sweep.shard_functions):
         return None
     sweep.kernel_dispatch_evidence.record(
         replace(sweep._local_1q, feature="local_x_basis")
     )
-    # All other ranks remain identically zero until the first exchange.
-    return tiles if sweep.rank == 0 else ()
+    return tiles if source_rank == 0 else ()
 
 
 def try_partition(sweep: _ShardedForwardSweep, index: int) -> int | None:
