@@ -413,14 +413,17 @@ def test_cut_cache_checks_the_last_operand_and_input_count() -> None:
     assert automatic_training_cuts(longer, labels) is not first
 
 
-def _dense_grid(side: int, depth: int = 6) -> fq.Circuit:
+def _dense_grid(side: int, depth: int = 6, *, mixed: bool = False) -> fq.Circuit:
     width = side**2
     circuit = fq.Circuit(width, device="cpu", dtype=torch.complex128)
     for layer in range(depth):
         for wire in range(width):
-            circuit.ry(
-                wire, theta=torch.tensor(0.2, dtype=torch.float64, requires_grad=True)
+            gate = (
+                (circuit.ry, circuit.rx, circuit.rz)[(wire + layer) % 3]
+                if mixed
+                else circuit.ry
             )
+            gate(wire, theta=torch.tensor(0.2, dtype=torch.float64, requires_grad=True))
         for line in range(side):
             for i in range((layer // 2) % 2, side - 1, 2):
                 if layer % 2:
@@ -768,8 +771,9 @@ def test_prepared_grid_fits_one_real_replay_tape(
 
 
 @pytest.mark.parametrize("layout", ["prepared", "crossing", "traced"])
+@pytest.mark.parametrize("mixed", [False, True])
 def test_grid_layout_rebinds_new_parameters_and_checks_omissions(
-    monkeypatch: pytest.MonkeyPatch, layout: str
+    monkeypatch: pytest.MonkeyPatch, layout: str, mixed: bool
 ) -> None:
     from flagquantum.runtime.executors.tensor_network import training_cone as binder
     from flagquantum.simulation.tensor_network.models import (
@@ -782,8 +786,8 @@ def test_grid_layout_rebinds_new_parameters_and_checks_omissions(
     if layout == "prepared":
         monkeypatch.setattr(binder, "_PACKED_REPLAY_LIMIT", 300)
     axes = ((), (), tuple(range(36)))
-    first = binder.training_cone(_dense_grid(6), axes, 4)
-    second = binder.training_cone(_dense_grid(6), axes, 4)
+    first = binder.training_cone(_dense_grid(6, mixed=mixed), axes, 4)
+    second = binder.training_cone(_dense_grid(6, mixed=mixed), axes, 4)
     assert first is not None and second is not None
     first.bind_expectation()
     angles = [op.params["theta"] for op in second.program.instructions if op.params]
@@ -889,7 +893,7 @@ def test_grid_angle_pullback_restores_optimizer_order(
     assert all(not g.item() for g in actual.parameter_gradients[: len(cone.omitted)])
 
 
-@pytest.mark.parametrize("family", ["rx", "ry", "rz"])
+@pytest.mark.parametrize("family", ["rx", "ry", "rz", "mixed"])
 @pytest.mark.parametrize("mode", ["traced", "crossing", "prepared"])
 def test_grid_packing_preserves_cut_values_and_angle_gradients(
     monkeypatch: pytest.MonkeyPatch, family: str, mode: str
@@ -907,16 +911,28 @@ def test_grid_packing_preserves_cut_values_and_angle_gradients(
         monkeypatch.setattr(binder, "_PACKED_REPLAY_LIMIT", 300)
     cone = binder.training_cone(_dense_grid(6), ((), (), tuple(range(36))), 4)
     assert cone is not None
-    ops = tuple(
-        replace(op, name=family) if op.name == "ry" else op
-        for op in cone.program.instructions
-    )
+    if family == "mixed":
+        # One RX surrounded by RY rotations must retain complex storage
+        # even if the first producer is real.
+        ops = tuple(
+            replace(op, name="rx") if i == 1 else op
+            for i, op in enumerate(cone.program.instructions)
+        )
+    else:
+        ops = tuple(
+            replace(op, name=family) if op.name == "ry" else op
+            for op in cone.program.instructions
+        )
     cone = replace(cone, program=replace(cone.program, instructions=ops))
     params = tuple(op.params["theta"] for op in ops if op.params)
     plan, k = cone.bind_expectation()
     batch = cone.angle_batch(params)
     assert batch is not None
     grid = batch.grid
+    if family == "mixed":
+        assert ops[grid.order[0]].name == "ry"
+        assert len(grid.rotations[1]) == 1
+        assert not grid.real_rotations
     assert bool(grid.initial) == (mode != "prepared")
     assert bool(grid.groups[-1]) == (mode != "traced")
     # Slice both halves and the last traced target. Each step must use

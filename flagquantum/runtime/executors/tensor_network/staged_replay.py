@@ -179,11 +179,14 @@ def prepare_staged_grid(
         or batch is None
         or not torch.is_grad_enabled()
         or not batch.grid.order
-        or cone.program.instructions[batch.grid.order[0]].name not in ("rx", "ry")
+        or (
+            len(batch.grid.rotations) == 1
+            and cone.program.instructions[batch.grid.order[0]].name == "rz"
+        )
     ):
         _agree("", device, world, group)
         return None
-    real = cone.program.instructions[batch.grid.order[0]].name == "ry"
+    real = batch.grid.real_rotations
     # automatic_training_cuts validates all leaf metadata and output labels
     # before returning the same slicing object. The grid fixes the producer
     # permutation. Only gather offsets depend on the local rank.
@@ -251,7 +254,7 @@ def prepare_staged_grid(
 
     with cuda_graph_device(device, "cannot nest TN stage replay"), torch.no_grad():
         packed = packing.pack(batch.grid, cone, angles)
-        # Even at zero angles an RX capture must retain imaginary lanes
+        # Even at zero angles a mixed or RX capture must retain imaginary lanes
         # for subsequent uploads. Only the RY family is structurally real.
         if real:
             packed = _replay_payload(packed, sch.dag if graphs is None else None)

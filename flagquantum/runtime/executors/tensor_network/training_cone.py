@@ -37,21 +37,48 @@ _LayoutKey = tuple[int, tuple[tuple[str, tuple[int, ...]], ...]]
 _TraceRun = tuple[range, torch.Tensor, torch.Tensor]
 
 
+_RotationGroups = tuple[tuple[int, ...], ...]
+
+
+def _rotation_groups(key: _LayoutKey, order: tuple[int, ...]) -> _RotationGroups:
+    """Group rows of the final producer order, retaining no device tensors."""
+    groups: dict[str, list[int]] = {}
+    for row, index in enumerate(order):
+        groups.setdefault(key[1][index][0], []).append(row)
+    return tuple(tuple(rows) for rows in groups.values())
+
+
 def _rotation_batch(
     program: CircuitIR,
     order: tuple[int, ...],
+    groups: _RotationGroups,
     device: torch.device,
     angles: torch.Tensor | None = None,
 ) -> torch.Tensor:
     ops = program.instructions
     if angles is None:
         angles = torch.stack([ops[i].params["theta"] for i in order])
-    return gate_matrix(
-        replace(ops[order[0]], params={"theta": angles}),
-        bsz=len(order),
-        device=device,
-        dtype=torch.complex128,
+
+    def matrices(row: int, values: torch.Tensor) -> torch.Tensor:
+        return gate_matrix(
+            replace(ops[order[row]], params={"theta": values}),
+            bsz=len(values),
+            device=device,
+            dtype=torch.complex128,
+        )
+
+    if len(groups) == 1:
+        return matrices(0, angles)
+    # Apply each native rotation once per family. Restore the CX producer
+    # order before splitting controls and targets, including singleton groups.
+    rows = torch.tensor(
+        [row for group in groups for row in group], device=device, dtype=torch.long
     )
+    chunks = angles.index_select(0, rows).split([len(group) for group in groups])
+    grouped = torch.cat(
+        [matrices(group[0], part) for group, part in zip(groups, chunks, strict=True)]
+    )
+    return torch.empty_like(grouped).index_copy_(0, rows, grouped)
 
 
 def _prepared_pairs(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -84,6 +111,10 @@ class _RotationLayout:
     order: tuple[int, ...]
     paired: int
 
+    @cached_property
+    def rotations(self) -> _RotationGroups:
+        return _rotation_groups(self.key, self.order)
+
     def bind(
         self,
         program: CircuitIR,
@@ -92,8 +123,8 @@ class _RotationLayout:
         pairs: list[_TraceRun],
         factors: _Factors | None = None,
     ) -> TensorNetworkContractionPlan:
-        # One rotation family, ordered as unpaired gates, controls and targets.
-        matrices = _rotation_batch(program, self.order, device)
+        # Order rows as unpaired gates, controls and targets.
+        matrices = _rotation_batch(program, self.order, self.rotations, device)
         single, a, b = matrices.split_with_sizes(
             (len(self.order) - 2 * self.paired, self.paired, self.paired)
         )
@@ -354,12 +385,10 @@ def _merge_rotations(
     merged = replace(plan, nodes=tuple(result), path=())
     if key is not None:
         width, ops = key
-        # Only fully matched CX gates and homogeneous scalar rotations have
-        # a single dense matrix batch. Mixed circuits keep the ordinary binder.
-        if (
-            len(nodes) == width + len(ops)
-            and len(groups) == sum(name == "cx" for name, _ in ops)
-            and len({name for name, _ in ops if name != "cx"}) == 1
+        # Every CX must have two rotation producers. Unmatched rotations
+        # occupy the leading rows of the dense batch.
+        if len(nodes) == width + len(ops) and len(groups) == sum(
+            name == "cx" for name, _ in ops
         ):
             if factors is not None:
                 factors.append((a, b))
@@ -525,9 +554,8 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
     )
     x, y, z = axes
     # A full first matching keeps the initial row uniform. Two matchings'
-    # worth of CX gates already amortize fusion for one rotation family:
-    # its live angles can share a single matrix batch. Keep the higher
-    # density threshold for mixed families without that fast path.
+    # worth of CX gates amortize fusion for a single rotation family.
+    # Keep the higher density threshold for mixed batches.
     width = ir.n_wires
     first = program.instructions[width : width + width // 2]
     pairs = len(kept) - rotations
@@ -698,6 +726,14 @@ class _GridLayout:
     initial: int
     observables: tuple[int, ...]
 
+    @cached_property
+    def rotations(self) -> _RotationGroups:
+        return _rotation_groups(self.key, self.order)
+
+    @property
+    def real_rotations(self) -> bool:
+        return len(self.rotations) == 1 and self.key[1][self.order[0]][0] == "ry"
+
     @classmethod
     def compile(
         cls,
@@ -753,19 +789,16 @@ class _GridLayout:
         *,
         packing: bool = False,
     ) -> tuple[tuple[torch.Tensor, ...], torch.Tensor]:
-        # The layout compiler only admits a single rotation family.
         # Keep RY batches real until the packed complex upload. No
         # imaginary derivative is needed for a real angle and RY matrix.
-        if (
-            packing
-            and angles is not None
-            and program.instructions[self.order[0]].name == "ry"
-        ):
+        if packing and angles is not None and self.real_rotations:
             half = angles / 2
             c, s = half.cos(), half.sin()
             matrices = torch.stack((c, -s, s, c), dim=-1).view(-1, 2, 2)
         else:
-            matrices = _rotation_batch(program, self.order, device, angles)
+            matrices = _rotation_batch(
+                program, self.order, self.rotations, device, angles
+            )
         pairs = sum(self.groups)
         single, a, b = matrices.split_with_sizes(
             (len(self.order) - 2 * pairs, pairs, pairs)

@@ -242,22 +242,22 @@ def test_traced_cx_targets_preserve_complex_pullback(
     try:
         _, ket_size = cone.bind_expectation()
         layout = _last_rotations.get()
-        assert (layout is None) == (family == "mixed")
-        if layout is not None:
-            # Exercise gaps and both endpoints independently of the observable.
-            start = ket_size - layout.paired
-            indices = (start, start + 1, ket_size - 1)
-            ket = layout.bind(cone.program, cone.device, set(), [])
-            targets = {ket.nodes[i].labels[1] for i in indices}
-            runs: list[tuple[range, torch.Tensor, torch.Tensor]] = []
-            batch = layout.bind(cone.program, cone.device, targets, runs)
-            assert [tuple(run) for run, _, _ in runs] == [indices[:2], indices[2:]]
-            for run, left, right in runs:
-                for i, a, b in zip(run, left, right, strict=True):
-                    expected_gate = torch.kron(a, b)[[0, 1, 3, 2]]
-                    torch.testing.assert_close(
-                        batch.nodes[i].tensor.reshape(4, 4), expected_gate
-                    )
+        assert layout is not None
+        assert len(layout.rotations) == (3 if family == "mixed" else 1)
+        # Exercise gaps and both endpoints independently of the observable.
+        start = ket_size - layout.paired
+        indices = (start, start + 1, ket_size - 1)
+        ket = layout.bind(cone.program, cone.device, set(), [])
+        targets = {ket.nodes[i].labels[1] for i in indices}
+        runs: list[tuple[range, torch.Tensor, torch.Tensor]] = []
+        batch = layout.bind(cone.program, cone.device, targets, runs)
+        assert [tuple(run) for run, _, _ in runs] == [indices[:2], indices[2:]]
+        for run, left, right in runs:
+            for i, a, b in zip(run, left, right, strict=True):
+                expected_gate = torch.kron(a, b)[[0, 1, 3, 2]]
+                torch.testing.assert_close(
+                    batch.nodes[i].tensor.reshape(4, 4), expected_gate
+                )
         for _ in range(2):
             plan, count = cone.bind_expectation()
             assert _last_rotations.get() is layout
