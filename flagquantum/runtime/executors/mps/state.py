@@ -95,6 +95,7 @@ def _clone_rank_owned_initial_tensors(
     rank: int,
     device: torch.device,
     dtype: torch.dtype,
+    _share_readonly_runs: bool = False,
 ) -> tuple[dict[int, torch.Tensor], dict[int, tuple[int, int, int, int]]]:
     actual = {int(qubit) for qubit in initial_tensors}
     if actual != expected:
@@ -105,8 +106,16 @@ def _clone_rank_owned_initial_tensors(
     local: dict[int, torch.Tensor] = {}
     shapes: dict[int, tuple[int, int, int, int]] = {}
     batch_size: int | None = None
+    previous: torch.Tensor | None = None
+    previous_site = -1
     for qubit in sorted(expected):
         tensor = initial_tensors[qubit]
+        # Reverse replay replaces sites and leaves their input storage intact.
+        # Snapshot each repeated object once, never key by shape or data pointer.
+        if tensor is previous and previous_site >= 0:
+            local[qubit] = local[previous_site]
+            shapes[qubit] = shapes[previous_site]
+            continue
         if tensor.ndim != 4 or int(tensor.shape[2]) != 2:
             raise MPSReverseContractError(
                 f"initial MPS tensor {qubit} must have shape [batch,left,2,right]"
@@ -123,6 +132,9 @@ def _clone_rank_owned_initial_tensors(
         batch, left, physical, right = tensor.shape
         shapes[qubit] = (int(batch), int(left), int(physical), int(right))
         local[qubit] = tensor.detach().clone()
+        if _share_readonly_runs and type(initial_tensors) is dict:
+            previous = tensor
+            previous_site = qubit
     return local, shapes
 
 
@@ -186,6 +198,7 @@ def normalize_rank_owned_initial_tensors(
     device: torch.device,
     dtype: torch.dtype,
     process_group: Any | None = None,
+    _share_readonly_runs: bool = False,
 ) -> tuple[dict[int, torch.Tensor], int, dict[int, tuple[int, int, int, int]]]:
     """Validate, clone, and globally reconcile a rank-owned initial MPS."""
     del world
@@ -195,6 +208,7 @@ def normalize_rank_owned_initial_tensors(
         rank=rank,
         device=device,
         dtype=dtype,
+        _share_readonly_runs=_share_readonly_runs,
     )
     global_shapes = _reconcile_initial_mps_shapes(
         shapes,
@@ -471,6 +485,7 @@ def initialize_reverse_mps_state(
     site_ownership: Sequence[Sequence[int]] | None,
     truncated_gradient: TruncatedGradient = "refuse",
     process_group: Any | None = None,
+    _share_readonly_runs: bool = False,
 ) -> ReverseMPSInitialization:
     """Resolve ownership and construct the rank-local initial MPS."""
 
@@ -491,6 +506,7 @@ def initialize_reverse_mps_state(
             n_qubits=ir.n_wires,
             device=resolved_device,
             dtype=resolved_dtype,
+            _share_readonly_runs=_share_readonly_runs,
             process_group=resolved_group,
         )
         declared_batch = int(ir.metadata.get("batch_size", batch_size))

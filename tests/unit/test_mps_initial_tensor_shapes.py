@@ -46,3 +46,61 @@ def test_initial_tensor_shapes_and_bond_validation(
             torch.testing.assert_close(local[wire], tensor)
             assert local[wire].data_ptr() != tensor.data_ptr()
     collective.assert_called_once()
+
+
+@pytest.mark.parametrize("share", [True, False])
+def test_initial_snapshot_reuses_only_consecutive_identical_objects(
+    share: bool,
+) -> None:
+    from flagquantum.runtime.executors.mps.state import (
+        _clone_rank_owned_initial_tensors,
+    )
+
+    value = torch.tensor([1 + 2j, 3 + 4j], dtype=torch.complex128).reshape(1, 1, 2, 1)
+    conjugate = value.conj()
+    assert conjugate.data_ptr() == value.data_ptr()
+    source = {0: value, 1: value, 2: conjugate, 3: conjugate, 4: value}
+    local, shapes = _clone_rank_owned_initial_tensors(
+        source,
+        expected=set(source),
+        rank=0,
+        device=value.device,
+        dtype=value.dtype,
+        _share_readonly_runs=share,
+    )
+    assert shapes == dict.fromkeys(source, tuple(value.shape))
+    assert (local[0] is local[1]) == share
+    assert (local[2] is local[3]) == share
+    assert local[4] is not local[0]
+    assert len({v.data_ptr() for v in local.values()}) == (3 if share else 5)
+    original = value.clone()
+    value.zero_()
+    torch.testing.assert_close(local[0], original)
+    torch.testing.assert_close(local[2], original.conj())
+    local[0] = torch.zeros_like(original)
+    torch.testing.assert_close(local[1], original)
+    torch.testing.assert_close(local[4], original)
+
+
+def test_custom_mapping_may_reuse_a_mutable_read_buffer() -> None:
+    from flagquantum.runtime.executors.mps.state import (
+        _clone_rank_owned_initial_tensors,
+    )
+
+    buffer = torch.zeros((1, 1, 2, 1), dtype=torch.complex64)
+
+    class Source(dict[int, torch.Tensor]):
+        def __getitem__(self, index: int) -> torch.Tensor:
+            return buffer.fill_(index)
+
+    source = Source({0: buffer, 1: buffer})
+    local, _ = _clone_rank_owned_initial_tensors(
+        source,
+        expected=set(source),
+        rank=0,
+        device=buffer.device,
+        dtype=buffer.dtype,
+        _share_readonly_runs=True,
+    )
+    torch.testing.assert_close(local[0], torch.zeros_like(buffer))
+    torch.testing.assert_close(local[1], torch.ones_like(buffer))
