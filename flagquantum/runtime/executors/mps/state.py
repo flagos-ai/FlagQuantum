@@ -499,6 +499,23 @@ def initialize_reverse_mps_state(
                 f"circuit batch size {declared_batch} differs from initial MPS "
                 f"{batch_size}"
             )
+    elif initial_bond_dimension == 1:
+        batch_size = int(ir.metadata.get("batch_size", 1))
+        shape = (batch_size, 1, 2, 1)
+        global_shapes = dict.fromkeys(range(ir.n_wires), shape)
+        local_tensors = {}
+        owned = ownership[rank]
+        # One write per block prepares disjoint, contiguous site views.
+        # Bound retained storage when only a few original sites survive.
+        site_bytes = 2 * batch_size * resolved_dtype.itemsize
+        block_size = max(1, min(1024, (1 << 20) // max(1, site_bytes)))
+        for start in range(0, len(owned), block_size):
+            sites = owned[start : start + block_size]
+            block = torch.zeros(
+                (len(sites), *shape), dtype=resolved_dtype, device=resolved_device
+            )
+            block[:, :, 0, 0, 0] = 1
+            local_tensors.update(zip(sites, block.unbind(), strict=True))
     else:
         batch_size = int(ir.metadata.get("batch_size", 1))
         global_shapes = {}

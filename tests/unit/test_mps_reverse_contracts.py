@@ -765,3 +765,48 @@ def test_mirrored_sites_respect_budget_and_cache_identity() -> None:
         )
         assert hit is expected_hit
         assert list(map(len, segments)) == sizes
+
+
+@pytest.mark.parametrize("batch,dtype", [(1, torch.complex64), (3, torch.complex128)])
+def test_generated_product_shard_has_independent_sites(
+    batch: int, dtype: torch.dtype, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.core.ir.circuit import CircuitIR
+    from flagquantum.runtime.executors.mps.state import initialize_reverse_mps_state
+
+    ownership = ((0, 1), tuple(range(2, 1031)), (1031,))
+    calls = []
+    zeros = torch.zeros
+
+    def allocate(shape: tuple[int, ...], **kwargs: Any) -> torch.Tensor:
+        calls.append(shape)
+        return zeros(shape, **kwargs)
+
+    monkeypatch.setattr(torch, "zeros", allocate)
+    init = initialize_reverse_mps_state(
+        CircuitIR(1032, (), metadata={"batch_size": batch}),
+        rank=1,
+        world_size=3,
+        device="cpu",
+        dtype=dtype,
+        max_bond=None,
+        cutoff=0.0,
+        svd_driver=None,
+        initial_bond_dimension=1,
+        initial_mps_tensors=None,
+        site_ownership=ownership,
+    )
+    shape = (batch, 1, 2, 1)
+    assert calls == [(1024, *shape), (5, *shape)]
+    assert init.global_shapes == dict.fromkeys(range(1032), shape)
+    local = init.state.local_tensors
+    assert tuple(local) == ownership[1]
+    assert all(t.is_contiguous() and not t.requires_grad for t in local.values())
+    local[1025].zero_()
+    local[1026].fill_(2)
+    expected = torch.tensor([1, 0], dtype=dtype).expand(len(local), batch, 2).clone()
+    expected[1023].zero_()
+    expected[1024].fill_(2)
+    torch.testing.assert_close(
+        torch.stack(list(local.values())).reshape_as(expected), expected
+    )
