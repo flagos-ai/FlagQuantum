@@ -9,7 +9,7 @@ import math
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
@@ -26,6 +26,7 @@ from flagquantum.runtime.distributed.scope_state import (
     _collective_enabled,
     _collective_rank,
     _collective_world_size,
+    _group_global_rank,
     _resolve_process_group,
 )
 
@@ -47,6 +48,7 @@ from .training_records import (
     ShardedMPSTrainingResult,
     _compact_descriptors,
     _descriptor_digest,
+    _ParameterAllGatherBucket,
     summarize_boundary_reverse_work,
     summarize_owned_reverse_work,
 )
@@ -213,18 +215,6 @@ def _resolve_compile_site_kernels(
     return True, "auto_cuda_repeated_training"
 
 
-@dataclass(frozen=True)
-class _ParameterAllGatherBucket:
-    indices_by_owner: tuple[tuple[int, ...], ...]
-    input_buffer: torch.Tensor
-    output_buffer: torch.Tensor
-    pack_targets: tuple[torch.Tensor, ...]
-    pack_sources: tuple[torch.Tensor, ...]
-    unpack_targets: tuple[torch.Tensor, ...]
-    unpack_sources: tuple[torch.Tensor, ...]
-    payload_bytes: int
-
-
 def _allocate_parameter_all_gather_bucket(
     parameters: tuple[torch.Tensor, ...],
     indices_by_owner: tuple[tuple[int, ...], ...],
@@ -240,8 +230,14 @@ def _allocate_parameter_all_gather_bucket(
     ]
     stride = max(owner_elements)
     input_buffer = torch.empty(stride, dtype=dtype, device=device)
-    output_buffer = torch.empty(
-        len(indices_by_owner) * stride, dtype=dtype, device=device
+    active = [owner for owner, indices in enumerate(indices_by_owner) if indices]
+    broadcast_owner = (
+        active[0] if len(active) == 1 and len(indices_by_owner) > 1 else None
+    )
+    output_buffer = (
+        input_buffer
+        if broadcast_owner is not None
+        else torch.empty(len(indices_by_owner) * stride, dtype=dtype, device=device)
     )
     pack_targets = []
     pack_sources = []
@@ -261,7 +257,7 @@ def _allocate_parameter_all_gather_bucket(
         for index in owner_indices:
             parameter = parameters[index]
             count = parameter.numel()
-            start = owner * stride + offset
+            start = offset if broadcast_owner is not None else owner * stride + offset
             unpack_targets.append(parameter)
             unpack_sources.append(
                 output_buffer[start : start + count].reshape_as(parameter)
@@ -276,6 +272,7 @@ def _allocate_parameter_all_gather_bucket(
         unpack_targets=tuple(unpack_targets),
         unpack_sources=tuple(unpack_sources),
         payload_bytes=sum(owner_elements) * element_size,
+        broadcast_owner=broadcast_owner,
     )
 
 
@@ -359,21 +356,28 @@ def _broadcast_parameters(
     parameters: tuple[torch.Tensor, ...],
     buckets: tuple[_ParameterAllGatherBucket, ...],
 ) -> tuple[int, int]:
-    """Synchronize owner shards with bounded, reusable flat all-gathers."""
+    """Synchronize owner shards with one collective per reusable bucket."""
 
     byte_count = 0
     with torch.no_grad():
         for bucket in buckets:
             buffer = bucket.input_buffer
-            buffer.zero_()
+            if bucket.broadcast_owner is None:
+                buffer.zero_()
             if bucket.pack_targets:
                 torch._foreach_copy_(bucket.pack_targets, bucket.pack_sources)
-            all_gather = getattr(dist, "all_gather_single", dist.all_gather_into_tensor)
-            all_gather(
-                bucket.output_buffer,
-                buffer,
-                group=_resolve_process_group(),
-            )
+            group = _resolve_process_group()
+            if bucket.broadcast_owner is not None:
+                dist.broadcast(
+                    buffer,
+                    src=_group_global_rank(group, bucket.broadcast_owner),
+                    group=group,
+                )
+            else:
+                all_gather = getattr(
+                    dist, "all_gather_single", dist.all_gather_into_tensor
+                )
+                all_gather(bucket.output_buffer, buffer, group=group)
             byte_count += bucket.payload_bytes
             if bucket.unpack_targets:
                 torch._foreach_copy_(bucket.unpack_targets, bucket.unpack_sources)
@@ -1160,13 +1164,23 @@ def train_distributed_mps(
         if len(stable_memories) > 1
         else 0
     )
+    broadcast_indices = {
+        index
+        for bucket in parameter_broadcast_buckets
+        if bucket.broadcast_owner is not None
+        for index in bucket.indices_by_owner[bucket.broadcast_owner]
+    }
     ownership = tuple(
         MPSOptimizerOwnership(
             parameter_index=index,
             owner_rank=owner,
             optimizer_state_local=owner == rank,
             gradient_route="bounded_dtype_owner_reduce",
-            update_route="owner_step_then_bounded_dtype_all_gather",
+            update_route=(
+                "owner_step_then_bounded_dtype_broadcast"
+                if index in broadcast_indices
+                else "owner_step_then_bounded_dtype_all_gather"
+            ),
         )
         for index, owner in enumerate(owners)
     )

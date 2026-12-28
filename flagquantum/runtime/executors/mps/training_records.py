@@ -10,9 +10,24 @@ from dataclasses import asdict, dataclass
 from itertools import pairwise
 from typing import Any
 
+import torch
+
 from flagquantum.runtime.distributed import placement as _placement
 
 from .records import MPSReverseTapeRecord
+
+
+@dataclass(frozen=True)
+class _ParameterAllGatherBucket:
+    indices_by_owner: tuple[tuple[int, ...], ...]
+    input_buffer: torch.Tensor
+    output_buffer: torch.Tensor
+    pack_targets: tuple[torch.Tensor, ...]
+    pack_sources: tuple[torch.Tensor, ...]
+    unpack_targets: tuple[torch.Tensor, ...]
+    unpack_sources: tuple[torch.Tensor, ...]
+    payload_bytes: int
+    broadcast_owner: int | None
 
 
 def _compact_descriptors(
