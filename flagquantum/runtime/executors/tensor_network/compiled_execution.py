@@ -160,6 +160,7 @@ def execute_compiled_tn_forward_with_tape(
 # Private to one replay capture. Bound the extra lifetime of forward stacks.
 _OperandStacks = dict[tuple[str, ...], tuple[torch.Tensor, torch.Tensor] | None]
 _STACK_BYTES = 256 * 1024
+_STAGED_STACK_BYTES = 4 * 1024**2
 
 
 def _stack_replay(tensors: list[torch.Tensor]) -> torch.Tensor:
@@ -210,7 +211,9 @@ def _execute_validated_forward(
     contract = cpu_pair if cpu_bmm else complex_einsum_pair
     tape = dict(inputs)
     stack = _stack_replay if stacks is not None else torch.stack
-    remaining = _STACK_BYTES
+    # Single-row staged captures can retain more forward matrices for
+    # the adjoint products. Keep the packing and scheduling limits separate.
+    remaining = _STAGED_STACK_BYTES if sums is not None else _STACK_BYTES
     # Share only subtrees whose leaves never touch a cut. Keep a leading
     # slice dimension on the tape so each reverse seed remains independent.
     shared = {key: inputs[key][0] for key in shared_inputs} if slice_axis else {}

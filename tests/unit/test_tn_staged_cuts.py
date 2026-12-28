@@ -175,3 +175,33 @@ def test_projected_stage_adjoint_restores_both_rank_bits() -> None:
         torch.testing.assert_close(
             torch.stack([g[i] for _, g in results]).sum(0), n.tensor.grad
         )
+
+
+def test_staged_replay_retains_only_bounded_matching_operand_stacks() -> None:
+    from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        _execute_validated_forward,
+        _OperandStacks,
+    )
+
+    # Two independent dot products share one bucket. Their four FP64
+    # vectors together occupy 1 MiB or 8 MiB respectively.
+    for size in (32768, 262144):
+        nodes = tuple(
+            TensorNetworkNode(torch.ones(size, dtype=torch.float64), (i // 2,), str(i))
+            for i in range(4)
+        )
+        path = _pair_steps_from_dynamic_path(nodes, (), [(0, 1), (0, 1), (0, 1)])
+        plan = TensorNetworkExpectationPlan(1, 1, nodes, (), (), ())
+        dag = _slice_schedule(plan, path, 1, "quality_multistart").dag
+        inputs = {f"input:{i}": n.tensor for i, n in enumerate(nodes)}
+        key = tuple(op.output_value_id for op in dag.operations[:2])
+        for staged in (False, True):
+            stacks: _OperandStacks = {key: None}
+            sums = _StageSums(frozenset(key), lambda x: x * 2) if staged else None
+            tape = _execute_validated_forward(
+                dag, inputs, stacks=stacks, matrix_tape=True, sums=sums
+            )
+            assert (stacks[key] is not None) == (staged and size == 32768)
+            assert (
+                tape[dag.output_value_id].item() == (size * (2 if staged else 1)) ** 2
+            )
