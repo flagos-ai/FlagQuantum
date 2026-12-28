@@ -303,6 +303,30 @@ def _paired_identity(path: Path, commit: str, world: int) -> tuple[str, ...]:
     )
 
 
+def _idle_pair(peer: str, *, wait_seconds: int) -> list[list[dict[str, str]]]:
+    """Wait only for transient use, never for a malformed reservation."""
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        inventory = [_inventory(), _inventory(peer)]
+        if any(len(node) != 8 for node in inventory):
+            raise SystemExit("the reserved pair must contain eight GPUs per host")
+        busy = [
+            [
+                i
+                for i, gpu in enumerate(node)
+                if int(gpu["memory_mib"]) > 256 or int(gpu["utilization"])
+            ]
+            for node in inventory
+        ]
+        if not any(busy):
+            return inventory
+        print(f"Busy GPU indices by host: {busy}", flush=True)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SystemExit("the reserved pair must contain sixteen idle GPUs")
+        time.sleep(min(30, remaining))
+
+
 def campaign(args: argparse.Namespace) -> int:
     if not args.staging.name.startswith("fq-mps-capacity-") or args.staging.exists():
         raise SystemExit(
@@ -311,13 +335,7 @@ def campaign(args: argparse.Namespace) -> int:
     if _run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT):
         raise SystemExit("capacity measurements require committed, clean source")
     revision = _run(["git", "rev-parse", "HEAD"], cwd=ROOT)
-    inventory = [_inventory(), _inventory(args.peer)]
-    if any(len(node) != 8 for node in inventory) or any(
-        int(gpu["memory_mib"]) > 256 or int(gpu["utilization"])
-        for node in inventory
-        for gpu in node
-    ):
-        raise SystemExit("the reserved pair must contain sixteen idle GPUs")
+    inventory = _idle_pair(args.peer, wait_seconds=300 if args.capped_pair else 0)
     args.output.mkdir(parents=True, exist_ok=False)
     if args.capped_pair:
         control_module = subprocess.check_output(
