@@ -711,6 +711,9 @@ def test_two_host_four_rank_default_admits_literal_layout(monkeypatch):
         (26, 32, 157, 2, 3),
         (28, 28, 71, 2, 2),
         (28, 36, 29, 3, 2),
+        (26, 50, 157, 4, 2),
+        (26, 50, 777, 4, 3),
+        (28, 50, 618, 4, 3),
     ],
 )
 def test_host_residency_reduces_crossings_and_preserves_dependencies(
@@ -730,12 +733,10 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
     original = _random_program(n, depth, seed)
     world = 1 << bits
     graph = _dependencies(original, bits, cross_node=True)
-    assert not list(_host_routes(graph, 1, allow_replacement=True))
+    assert not list(_host_routes(graph, 1, crossings=6))
     if crossings > 1:
-        assert not list(_host_routes(graph, 8 * bits))
-        assert (
-            1 <= len(list(_host_routes(graph, 8 * bits, allow_replacement=True))) <= 8
-        )
+        assert not list(_host_routes(graph, 8 * bits, crossings=2))
+        assert 1 <= len(list(_host_routes(graph, 10 * bits, crossings=6))) <= 8
     for _ in range(2):
         program, order, plan = multi_layout(
             original, world, merge=True, local_world_size=world // 2
@@ -774,3 +775,14 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
                 if order[q] in g.wires
             ]
             assert actual == expected
+
+
+def test_host_search_rejects_unreachable_crossing_budget() -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _dependencies,
+        _host_routes,
+    )
+
+    graph = _dependencies(_random_program(26, 50, 777), 3, cross_node=True)
+    assert not list(_host_routes(graph, 30, crossings=4))
+    assert list(_host_routes(graph, 30, crossings=5))

@@ -913,9 +913,15 @@ When all remaining gates depend on bringing the host qubit
 back and no finished qubit is available, the planner tries the local
 qubit that blocks the fewest remaining gates. It keeps the new route
 only when the placed schedule sends fewer bytes across hosts. This can
-increase local traffic. The search uses the existing swap budget and
-stops after eight boundaries per candidate. The same checkpoint and
-rank-cost exclusions apply.
+increase local traffic.
+
+When the current plan still needs at least four cross-host boundaries,
+the planner can extend a search from eight to twelve boundaries, with
+at most ten swaps per rank bit and no more swaps than the original
+fixed-order plan. Shorter routes retain priority. The search skips
+candidates when even a free initial projection and unrestricted
+within-host exchanges cannot reduce the crossing count. The same
+checkpoint and rank-cost exclusions apply.
 
 To exercise this search with four GPUs per host, run
 `benchmarks/statevector_strong_scaling.py` under two-node torchrun

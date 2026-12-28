@@ -155,9 +155,13 @@ def _advance(
 
 
 def _host_routes(
-    graph: _Dependencies, budget: int, *, allow_replacement: bool = False
+    graph: _Dependencies,
+    budget: int,
+    *,
+    crossings: int,
 ) -> Iterator[list[_State]]:
     """Reserve one rank slot for a long interval between host transfers."""
+    allow_replacement = crossings >= 3
     n = graph.ir.n_wires
     full = (1 << len(graph.ir.instructions)) - 1
     roots = [graph.blocked(w, full) for w in range(n)]
@@ -207,12 +211,51 @@ def _host_routes(
         )
     # A short first suffix can force an early second host swap. On long
     # routes try a bounded set of alternate anchors from the same prefix scan.
-    for _, _, _, anchor, ranks, mask in nsmallest(8 if allow_replacement else 1, seeds):
+    choices = nsmallest(8 if allow_replacement else 1, seeds)
+    if allow_replacement and not _can_reduce_crossings(
+        graph, {seed[-1] for seed in choices}, crossings
+    ):
+        return
+    deferred: list[list[_State]] = []
+    for _, _, _, anchor, ranks, mask in choices:
         path = _extend_host_route(
             graph, budget, _State(ranks, mask), anchor, allow_replacement
         )
         if path:
-            yield path
+            # Preserve the original preference among shorter routes.
+            if (
+                len(path) <= 8 * graph.bits + 1
+                and len({s.remaining for s in path}) <= 9
+            ):
+                yield path
+            elif crossings >= 4:
+                deferred.append(path)
+    yield from deferred
+
+
+def _can_reduce_crossings(
+    graph: _Dependencies, frontier: set[int], crossings: int
+) -> bool:
+    # Relax all local-rank constraints. After projection and each host
+    # exchange we may choose any qubit and execute its entire free prefix.
+    # A larger remaining suffix cannot finish sooner than its subset.
+    # One free projection and fewer than "crossings" transfers must
+    # suffice. No candidate has more than twelve boundaries.
+    for _ in range(min(crossings, 12)):
+        tails = {
+            graph.blocked(w, mask) for mask in frontier for w in range(graph.ir.n_wires)
+        }
+        if 0 in tails:
+            return True
+        frontier = set()
+        for tail in sorted(tails, key=int.bit_count):
+            if not any(head & tail == head for head in frontier):
+                frontier.add(tail)
+                # Give up pruning on a wide frontier. Exact placement
+                # still checks the payload before adopting any route.
+                if len(frontier) > 16:
+                    return True
+    return False
 
 
 def _extend_host_route(
@@ -223,7 +266,7 @@ def _extend_host_route(
     allow_replacement: bool,
 ) -> list[_State] | None:
     n = graph.ir.n_wires
-    for step in range(8):
+    for step in range(12):
         todo = state.remaining
         heads = [graph.blocked(w, todo) for w in range(n)]
         available = [w for w in range(n) if w not in state.ranks]
@@ -882,8 +925,8 @@ def multi_layout(
     if prefer_local and (bits == 3 or long_route) and best_key[0] >= model.shard_bytes:
         for host_path in _host_routes(
             graph,
-            min(len(original.swaps), 8 * bits),
-            allow_replacement=long_route,
+            min(len(original.swaps), (10 if best_key[2] >= 4 else 8) * bits),
+            crossings=best_key[2],
         ):
             geometry = _geometry(ir, host_path, bits, model)
             # Even with a free projected first boundary, every later swap
