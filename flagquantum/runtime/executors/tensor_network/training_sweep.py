@@ -202,7 +202,21 @@ def paired_row_sweep(
         return first
 
     if prepared:
-        columns = [columns[i] + columns[i + 1] for i in range(0, len(columns), 2)]
+        # Keep each wire together and alternate the leading column of
+        # successive 2x2 cells. Snake across row pairs so the next cell
+        # touches the previous one even at a row boundary.
+        for column in columns:
+            column.sort(key=slots.__getitem__)
+        cells: list[list[int]] = []
+        for i in range(0, len(columns), 2):
+            left, right = columns[i : i + 2]
+            if (i // 2) % 2:
+                left, right = right, left
+            cells.append(left + right)
+        stride = side // 2
+        for i in range(stride, len(cells), side):
+            cells[i : i + stride] = reversed(cells[i : i + stride])
+        columns = cells
     elif crossing:
         for column in columns:
             column.sort(key=lambda i: len(nodes[i].labels))

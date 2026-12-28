@@ -664,8 +664,8 @@ def test_prepared_grid_fits_one_real_replay_tape(
         labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
         chosen = automatic_training_cuts(plan, labels, materialize=True)
         assert chosen.n_slices == 8
-        assert chosen.peak_size <= 1 << 25
-        assert chosen.per_slice_cost < 150_000_000_000
+        assert chosen.peak_size <= 1 << 24
+        assert chosen.per_slice_cost < 125_000_000_000
         nodes = _slice_nodes(plan.nodes, dict.fromkeys(chosen.sliced_labels, 0))
         sch = _slice_schedule(
             replace(plan, nodes=nodes, path=()),
@@ -676,8 +676,8 @@ def test_prepared_grid_fits_one_real_replay_tape(
         assert sch.dag.values[-1].shape == (1,)
         compact = sch.compact
         assert compact is not None
-        assert compact.dag.values[-1].shape == ()
-        assert compact.layout.tape_bytes <= 12 * 1024**3
+        assert compact.dag.values[-1].shape == (1,)
+        assert compact.layout.tape_bytes <= 6 * 1024**3
         assert compact.layout.elements == sch.layout.elements <= 65536
         assert max(len(v.shape) for v in compact.dag.values) <= 25
 
