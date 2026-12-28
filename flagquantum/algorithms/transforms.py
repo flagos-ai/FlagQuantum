@@ -27,6 +27,8 @@ class TransformBatch:
     stage_counts: tuple[tuple[int, ...], ...]
     _levels: tuple[tuple[tuple[int, Reducer], ...], ...]
 
+    snapshots: tuple[tuple[Circuit, ...], ...] = ()
+
     @property
     def parameter_names(self) -> tuple[tuple[str, ...], ...]:
         """Return the symbolic inputs required by each leaf, in leaf order."""
@@ -81,11 +83,16 @@ def _static_copy(circuit: Circuit) -> Circuit:
     return circuit.copy()
 
 
-def transform(circuit: Circuit, *stages: Transform) -> TransformBatch:
+def transform(
+    circuit: Circuit, *stages: Transform, capture: bool = False
+) -> TransformBatch:
     """Apply each stage to every current leaf, copying circuit structure per child.
 
     Each stage returns one or more circuits and a tensor reducer. Tensor inputs
     remain shared to preserve autograd and must be treated as read-only.
+
+    Set capture=True to retain structural copies of the input and each level.
+    Copies share parameter tensors. Leave it off to release intermediate circuits.
 
     Examples:
         >>> batch = transform(Circuit(1).h(0).h(0), optimize_gates)
@@ -94,6 +101,7 @@ def transform(circuit: Circuit, *stages: Transform) -> TransformBatch:
     """
     current: tuple[Circuit, ...] = (_static_copy(circuit),)
     counts: list[tuple[int, ...]] = [(len(circuit),)]
+    snapshots: list[tuple[Circuit, ...]] = [(current[0].copy(),)] if capture else []
     levels = []
     for stage in stages:
         level = []
@@ -109,7 +117,9 @@ def transform(circuit: Circuit, *stages: Transform) -> TransformBatch:
         current = tuple(children)
         counts.append(tuple(map(len, current)))
         levels.append(tuple(level))
-    return TransformBatch(current, tuple(counts), tuple(levels))
+        if capture:
+            snapshots.append(tuple(c.copy() for c in current))
+    return TransformBatch(current, tuple(counts), tuple(levels), tuple(snapshots))
 
 
 def optimize_gates(circuit: Circuit) -> tuple[tuple[Circuit], Reducer]:
