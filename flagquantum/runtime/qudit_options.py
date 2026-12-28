@@ -44,9 +44,11 @@ class QuditOptions(ExecutionOptions):
     def from_dict(cls, payload: Mapping[str, Any]) -> QuditOptions:
         if payload.get("schema") != _SCHEMA:
             raise ValidationError("Invalid qudit options schema")
-        return super(QuditOptions, cls).from_dict(
+        options = super(QuditOptions, cls).from_dict(
             {**payload, "schema": EXECUTION_OPTIONS_SCHEMA}
         )
+        assert isinstance(options, cls)
+        return options
 
 
 def read_options(payload: Mapping[str, Any]) -> ExecutionOptions:
