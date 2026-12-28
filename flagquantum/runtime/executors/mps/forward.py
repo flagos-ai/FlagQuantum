@@ -73,6 +73,7 @@ from .p2p_transport import (
     TORCH_DISTRIBUTED_P2P,
     MPSTensorTransport,
     TorchDistributedMPSTensorTransport,
+    _CappedGateTransport,
     _SquareTransferTransport,
 )
 from .records import TorchDistributedMPSForwardResult
@@ -576,6 +577,17 @@ def execute_torch_distributed_mps_forward(
         layer_sequence = 0
         outputs: tuple[torch.Tensor, ...]
         split_info: Mapping[str, Any] | None
+        capped_transport = (
+            _CappedGateTransport(
+                rank, p2p_transport.process_group, ir.n_wires, bsz, max_bond
+            )
+            if world_size > 1
+            and plan_rebalances
+            and type(max_bond) is int
+            and max_bond > 0
+            and type(p2p_transport) is TorchDistributedMPSTensorTransport
+            else None
+        )
         two_site_gate_index = 0
         # The ordered schedule keeps migration checkpoints in input order.
         # A local rotation run never crosses a two-site gate, so ownership
@@ -824,6 +836,8 @@ def execute_torch_distributed_mps_forward(
                 layer_sequence += 1
             wires = instruction.wires
             owners = {owner_by_wire[wire] for wire in wires}
+            if capped_transport is not None and len(wires) == 2:
+                capped_transport.advance(min(wires), boundary=len(owners) == 2)
             if len(wires) == 1:
                 if rank in owners:
                     if instruction_index in precomputed:
@@ -942,7 +956,10 @@ def execute_torch_distributed_mps_forward(
                     dtype=resolved_dtype,
                 )
                 event_messages, event_bytes, record = apply_rank_boundary_gate(
-                    state, instruction, matrix, transport=p2p_transport
+                    state,
+                    instruction,
+                    matrix,
+                    transport=capped_transport or p2p_transport,
                 )
                 del matrix
                 boundary_count += 1
@@ -1052,14 +1069,15 @@ def execute_torch_distributed_mps_forward(
             options["report"] = report
         # Starting at unit bonds, every cut D obeys D <= 2*min(L,R).
         # An exact split sets D to that bound or doubles D without exceeding
-        # it. Neither update shrinks D, so both neighbors keep their bounds.
+        # it. A fixed cap also preserves this invariant because the previous
+        # dimension never exceeded the cap. No update shrinks D.
         # Consequently neither QR sweep reduces a bond and the receiver
         # knows the square transfer shape from its own site, even after moves.
         sweep_transport = p2p_transport
         if (
             world_size > 1
             and plan_rebalances
-            and max_bond is None
+            and (max_bond is None or capped_transport is not None)
             and type(p2p_transport) is TorchDistributedMPSTensorTransport
         ):
             sweep_transport = _SquareTransferTransport(
