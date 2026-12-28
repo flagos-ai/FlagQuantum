@@ -41,7 +41,7 @@ def dense_z(circuit: Circuit, wires: tuple[int, ...]) -> torch.Tensor:
     return torch.sum(state.abs().square() * sign, dim=-1).mean()
 
 
-def check_mixed_split_layer(device: torch.device) -> None:
+def check_mixed_split_layer(device: torch.device, driver: str) -> None:
     """Check disjoint SVD and QR records against gate-at-a-time exchange."""
 
     def evaluate(theta: torch.Tensor):
@@ -59,6 +59,7 @@ def check_mixed_split_layer(device: torch.device) -> None:
             circuit,
             device=device,
             max_bond=2,
+            svd_driver=driver,
             observable={5: "z", 6: "z"},
             gradient_policy="approximate",
             gradient_tolerance=10.0,
@@ -450,7 +451,8 @@ def main() -> None:
     try:
         check_compiled_product_scan(device)
         check_untouched_sites(device)
-        check_mixed_split_layer(device)
+        for driver in ("gesvd", "gesvda"):
+            check_mixed_split_layer(device, driver)
         check_adjacent_cuts(device)
         check_edge_exchange_order(device)
         check_local_pairs(device)

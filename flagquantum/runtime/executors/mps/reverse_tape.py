@@ -157,9 +157,8 @@ def _reserve_reverse_two_site_layer(
             optional = 4 * pair_bytes
         reservations.append((index, required, optional))
     selected: set[int] = set()
-    if (
-        checkpoint_budget.policy.max_saved_factorization_bytes is None
-        and state.config.svd_driver != "gesvda"
+    if checkpoint_budget.policy.max_saved_factorization_bytes is None and (
+        state.config.svd_driver != "gesvda" or not save_exact_factorizations
     ):
         # A disjoint layer cannot change the input shapes of later gates.
         # Keep required and optional charges in their original order so an
@@ -559,7 +558,11 @@ class ReverseTapeBuilder:
         ):
             if not self.compile_site_kernels and (
                 instruction_index < self._unbatched_stop
-                or self.state.config.svd_driver == "gesvda"
+                # Keep the per-gate optional allocation order for saved SVDs.
+                or (
+                    self.state.config.svd_driver == "gesvda"
+                    and self.save_exact_factorizations
+                )
                 or self.checkpoint_budget.policy.max_saved_factorization_bytes
                 is not None
             ):
