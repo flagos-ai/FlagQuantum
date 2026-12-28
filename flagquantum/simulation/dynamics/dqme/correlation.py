@@ -107,6 +107,7 @@ def correlation(
         initial_blocks=inserted,
         times=grid,
         store_hierarchy="none",
+        compression=None,
     )
     rho, defect, _ = propagate(response)
     values = torch.einsum("...ij,ji->...", rho[offset:], left)

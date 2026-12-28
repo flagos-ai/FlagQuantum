@@ -34,6 +34,7 @@ from flagquantum.simulation.dynamics.dqme.evolution import (
     propagate,
 )
 from flagquantum.simulation.dynamics.dqme.generator import Operator
+from flagquantum.simulation.dynamics.dqme.packing import HermitianPacking
 from flagquantum.simulation.dynamics.integrators import (
     DEFAULT_INTEGRATOR,
     INTEGRATOR_NAMES,
@@ -63,6 +64,7 @@ class DQMEPlan:
     representation: str = "density_matrix_hierarchy"
 
     noise_model: NoiseModel | None = None
+    cuda_graph: bool = False
 
     @property
     def circuit_qubits(self) -> int:
@@ -132,7 +134,10 @@ class DQMEPlan:
                 * rho.numel()
                 * rho.element_size()
             )
-        return self.auxiliary_count * rho.numel() * rho.element_size()
+        size = (
+            rho.real.element_size() if self.problem.compression else rho.element_size()
+        )
+        return self.auxiliary_count * rho.numel() * size
 
     def to_dict(self) -> dict[str, object]:
         """Report execution properties without serializing the live graph."""
@@ -165,6 +170,8 @@ class DQMEPlan:
             batch_size=p.initial.numel() // p.initial.size(-1) ** 2,
             state_bytes=self.state_bytes,
             store_hierarchy=self.problem.store_hierarchy,
+            compression=p.compression,
+            cuda_graph=self.cuda_graph,
             history_bytes=self.history_bytes,
             edge_count=self.edge_count,
             minimum_bytes=self.minimum_bytes,
@@ -223,6 +230,8 @@ class DQMEResult:
             blocks = self._snapshots[-1]
         else:
             raise ValueError("time not retained. Run with store_hierarchy='all'")
+        if not blocks.is_complex():
+            blocks = HermitianPacking(blocks).unpack(blocks)
         return HierarchyState(
             float(self.times[i]),
             blocks,
@@ -510,6 +519,9 @@ def plan_model(
     if checkpoint is not None and (options is None or options.precision is None):
         dtype = checkpoint.blocks.dtype
     device = torch.device(target)
+    cuda_graph = isinstance(config, DQME) and config.cuda_graph
+    if cuda_graph and (device.type != "cuda" or grad or method != "runge-kutta"):
+        raise CapabilityError("cuda_graph requires CUDA runge-kutta inference")
     space = _resolve_state_space(
         _infer_n_qubits(initial_state) if dimensions is None else None, dimensions
     )
@@ -546,6 +558,22 @@ def plan_model(
     h, drive_terms = drives.split(model.hamiltonian, operator, rho)
     if drive_terms and method != "runge-kutta":
         raise CapabilityError("TimeDependent requires direct runge-kutta evolution")
+    if cuda_graph and drive_terms:
+        raise CapabilityError("cuda_graph requires a static Hamiltonian")
+    compression = config.compression if isinstance(config, DQME) else None
+    if compression:
+        if method != "runge-kutta" or drive_terms:
+            raise CapabilityError(
+                "Hermitian compression requires static runge-kutta evolution"
+            )
+        if (modes[2].imag != 0).any():
+            raise CapabilityError(
+                "Hermitian compression requires real bath decay rates"
+            )
+        if checkpoint is not None and not torch.allclose(
+            checkpoint.blocks, checkpoint.blocks.mH, atol=tol, rtol=0
+        ):
+            raise ValueError("compression requires Hermitian checkpoint blocks")
     problem = Problem(
         h,
         tuple(operator(i.operator) for i in model.interactions),
@@ -560,6 +588,7 @@ def plan_model(
         grad,
         registers.collapse_operators(model.collapse_ops, layout, rho),
         drive_terms,
+        compression=compression,
         store_hierarchy=(config.store_hierarchy or "final")
         if isinstance(config, DQME) and solver == "direct"
         else "none",
@@ -573,7 +602,9 @@ def plan_model(
             raise CapabilityError(
                 "MPS DQME requires a fixed initial state for SVD preparation"
             )
-    prepared = DQMEPlan(problem, layout, budget, solver, representation, noise_model)
+    prepared = DQMEPlan(
+        problem, layout, budget, solver, representation, noise_model, cuda_graph
+    )
     return _check_budget(prepared)
 
 
@@ -632,7 +663,11 @@ def run(plan: DQMEPlan) -> DQMEResult:
             count,
             encoded,
         )
-    states, defect, snapshots = propagate(plan.problem)
+    from .graph import capture_interval
+
+    states, defect, snapshots = propagate(
+        plan.problem, capture=capture_interval if plan.cuda_graph else None
+    )
     return DQMEResult(
         plan,
         plan.problem.times,

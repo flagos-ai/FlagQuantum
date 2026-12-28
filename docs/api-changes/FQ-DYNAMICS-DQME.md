@@ -118,3 +118,18 @@ check numerical rank. Matrix-free GMRES reports uniqueness as unchecked.
 SteadyStateResult exposes single-state queries and retains the complete
 hierarchy for checkpoints, time evolution and stationary correlations.
 Circuit execution and time-dependent Hamiltonians are outside this contract.
+
+## Batched parameter scans and Hermitian hierarchy storage
+
+dynamics.sweep binds a model factory at each parameter point and vectorizes
+the static direct RK4 propagation of compatible points in bounded chunks.
+The leading result axes are time and parameter point. Existing trajectories
+remain accessible individually. The device is selected by ExecutionOptions.
+DQME(compression="hermitian") stores real coordinates for Hermitian blocks
+with real decay poles. General response operators use complex storage.
+The physical trajectory and checkpoint interchange format stay complex.
+
+Single-trajectory DQME can opt into cuda_graph=True to capture one static
+inference interval with FlagQuantum's existing CUDA graph adapter. Each
+replay stages the current state and duration and returns independent storage.
+Parameter scans use vectorization separately from CUDA graph replay.

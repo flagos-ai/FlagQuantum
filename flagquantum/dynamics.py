@@ -10,6 +10,7 @@ from .core.dynamics import (
 )
 from .runtime.evolution.dqme import DQMEPlan, DQMEResult
 from .runtime.evolution.steady import SteadyStateResult, steadystate
+from .runtime.evolution.sweep import SweepResult, sweep
 from .simulation.dynamics.baths import (
     DrudeLorentzBath,
     ExponentialBath,
@@ -24,6 +25,8 @@ DynamicsPlan = DQMEPlan
 DynamicsResult = DQMEResult
 
 __all__ = (
+    "sweep",
+    "SweepResult",
     "steadystate",
     "SteadyStateResult",
     "HierarchyState",

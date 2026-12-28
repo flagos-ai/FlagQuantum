@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import torch
@@ -11,6 +12,7 @@ from ..drives import Drive, advance
 from ..integrators import advance_interval
 from ..problem import _error, _solve_max_iterations
 from .generator import Generator, Operator
+from .packing import HermitianPacking
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,7 @@ class Problem:
     drives: tuple[Drive, ...] = ()
     initial_blocks: torch.Tensor | None = None
     store_hierarchy: str = "final"
+    compression: str | None = None
 
     def generator(self) -> Generator:
         return Generator(
@@ -59,8 +62,30 @@ def initial_blocks(problem: Problem) -> torch.Tensor:
     )
 
 
-def propagate(problem: Problem) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...]]:
+Step = Callable[[torch.Tensor, torch.Tensor], torch.Tensor]
+Capture = Callable[[Step, torch.Tensor, torch.Tensor], Step]
+
+
+def propagate(
+    problem: Problem, *, capture: Capture | None = None
+) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...]]:
     """Advance physical or operator-inserted blocks without normalization."""
+    physical, defect, snapshots, finite = propagate_tensors(problem, capture=capture)
+    check_finite(finite)
+    return physical, defect, snapshots
+
+
+def check_finite(finite: torch.Tensor) -> None:
+    if not finite.all():
+        raise _error(
+            "non_finite_value", "nonfinite evolution; refine the time grid", "times"
+        )
+
+
+def propagate_tensors(
+    problem: Problem, *, capture: Capture | None = None
+) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...], torch.Tensor]:
+    """Keep finite checks on device until the mapped parameter chunk is complete."""
     rho = problem.initial
     blocks = initial_blocks(problem)
     if not problem.couplings:
@@ -73,12 +98,42 @@ def propagate(problem: Problem) -> tuple[torch.Tensor, float, tuple[torch.Tensor
     else:
         generator = problem.generator()
         state = blocks
+    packing = None
+    if problem.compression:
+        packing = HermitianPacking(rho)
+        full = generator
+        state = packing.pack(state)
+
+        def packed_derivative(x: torch.Tensor) -> torch.Tensor:
+            return packing.pack(full(packing.unpack(x)))
+
+        generator = packed_derivative
     keep_all = problem.store_hierarchy == "all" and bool(problem.couplings)
-    snapshots = [blocks] if keep_all else []
-    trajectory = [blocks[0]]
+    snapshots = [state] if keep_all else []
+    trajectory = [rho]
+    del blocks
     defect = 0.0
-    for index, duration in enumerate(problem.times.diff()):
-        if problem.drives:
+    intervals = problem.times.diff()
+    replay = None
+    if capture is not None and intervals.numel():
+
+        def step(x: torch.Tensor, dt: torch.Tensor) -> torch.Tensor:
+            return advance_interval(
+                generator,
+                x,
+                dt,
+                method=problem.method,
+                solve_tolerance=problem.solve_tolerance,
+                solve_max_iterations=_solve_max_iterations(
+                    math.ceil(math.sqrt(x.numel()))
+                ),
+            )[0]
+
+        replay = capture(step, state, intervals[0])
+    for index, duration in enumerate(intervals):
+        if replay is not None:
+            state, residual = replay(state, duration), 0.0
+        elif problem.drives:
             state, residual = advance(
                 generator, problem.drives, state, problem.times[index], duration
             )
@@ -103,15 +158,15 @@ def propagate(problem: Problem) -> tuple[torch.Tensor, float, tuple[torch.Tensor
         if keep_all:
             snapshots.append(state)
         # A view alone would retain every full hierarchy in inference mode.
-        trajectory.append(state[0].clone() if problem.couplings else state)
+        if packing is not None:
+            trajectory.append(packing.unpack(state[0]))
+        else:
+            trajectory.append(state[0].clone() if problem.couplings else state)
     physical = torch.stack(trajectory)
-    if not torch.isfinite(physical).all() or not torch.isfinite(state).all():
-        raise _error(
-            "non_finite_value", "nonfinite evolution; refine the time grid", "times"
-        )
+    finite = torch.isfinite(physical).all() & torch.isfinite(state).all()
     if problem.couplings and problem.store_hierarchy == "final":
         snapshots.append(state)
-    return physical, defect, tuple(snapshots)
+    return physical, defect, tuple(snapshots), finite
 
 
 def observe(problem: Problem, physical: torch.Tensor) -> dict[str, torch.Tensor]:

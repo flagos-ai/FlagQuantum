@@ -289,3 +289,41 @@ evolution and correlation functions.
   not bound the error from bath decomposition or hierarchy truncation.
 - Only static direct models are supported. The solver rejects nonphysical
   density matrices outside tolerance. It does not clip eigenvalues.
+
+## Parameter sweeps, compression and CUDA execution
+
+Run `python -m examples.simulation.dqme_sweep` for a differentiable scan.
+Use `d.sweep(factory, values, solver=..., initial_state=..., times=...)`
+with a function returning an OpenQuantumSystem for each scalar or parameter
+record. The same static RK4 model structure, registers, mode counts, collapse
+counts and initial conditions must apply to every point. The parameter axis
+follows time and precedes the optional initial-state batch. Retrieve one
+trajectory with `scan.results[i]` or stack named outputs with
+`scan.expectation("name")`. Keep register objects shared across the models
+when querying operators by register identity.
+
+- The parameter points are bound individually and then mapped together
+  using torch.vmap over a shared RK4 loop. Each chunk builds the hierarchy
+  topology once. Local Pauli terms are materialized as system matrices for
+  batching. No dense hierarchy generator is formed.
+- Choose `chunk_size` to cap concurrent points. The execution memory limit
+  accounts for the trajectory and retained hierarchy storage lower bound.
+  Temporary operator matrices, stacked outputs, gradient graphs and solver
+  workspace can require more memory. A smaller chunk cannot free retained
+  histories. Use `store_hierarchy="none"` when they are unnecessary.
+- For real decay poles, the left and right source coefficients are conjugate
+  partners and each physical auxiliary block remains Hermitian. Opt into
+  `compression="hermitian"` for direct static DQME RK4. Store real entries on
+  and above the diagonal and imaginary entries below it. Reconstruct the
+  complex matrix for derivative evaluation. This halves the carried state
+  and saved hierarchy tensors at the same precision, with extra computation.
+  Checkpoints and physical trajectories remain complex. Operator-inserted
+  correlations require general complex blocks and disable packing.
+- Choose `fq.ExecutionOptions(device="cuda")` to run on one CUDA device.
+  For a single static DQME trajectory under torch.no_grad(), set
+  `cuda_graph=True` to capture one RK4 interval and replay with the current
+  state and interval length. Capture is local to one run. Variable grid
+  spacing is supported. Drives, circuit execution, steady solves, live
+  gradients and parameter sweeps do not use this option. Use a sufficiently
+  long grid to amortize setup. Test with
+  `python -m pytest -q tests/integration/test_dynamics_sweep.py`.

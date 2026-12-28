@@ -136,6 +136,8 @@ class DQME:
     max_tier: int
     path: str = "direct"
     store_hierarchy: str | None = None
+    compression: str | None = None
+    cuda_graph: bool = False
     integrator: str | None = None
     solve_tolerance: float | None = None
     hamiltonian: Any = None
@@ -146,6 +148,14 @@ class DQME:
     def __post_init__(self) -> None:
         if type(self.max_tier) is not int or self.max_tier < 1:
             raise ValueError("max_tier must be a positive integer")
+        if type(self.cuda_graph) is not bool:
+            raise TypeError("cuda_graph must be boolean")
+        if self.cuda_graph and self.path != "direct":
+            raise ValueError("cuda_graph requires direct DQME")
+        if self.compression not in (None, "hermitian"):
+            raise ValueError("compression must be None or hermitian")
+        if self.compression and self.path != "direct":
+            raise ValueError("Hermitian compression requires direct DQME")
         if self.store_hierarchy not in (None, "none", "final", "all"):
             raise ValueError("store_hierarchy must be none, final or all")
         if self.path == "circuit" and self.store_hierarchy not in (None, "none"):

@@ -137,6 +137,12 @@ def steadystate(
         if system.interactions:
             raise TypeError("supply solver=DQME(max_tier=...) for memory baths")
         solver = Lindblad()
+    if isinstance(solver, DQME) and solver.cuda_graph:
+        raise CapabilityError("cuda_graph is for direct time evolution")
+    if isinstance(solver, DQME) and solver.compression:
+        raise CapabilityError(
+            "steady-state linear solves require uncompressed complex blocks"
+        )
     if isinstance(solver, DQME) and solver.path == "circuit":
         raise CapabilityError("steadystate requires direct evolution")
     if isinstance(system.hamiltonian, (DrivenHamiltonian, TimeDependent)):
