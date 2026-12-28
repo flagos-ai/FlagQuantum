@@ -41,10 +41,11 @@ class Interaction:
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False, init=False)
 class OpenQuantumSystem:
-    """Static system Hamiltonian and independent reservoir interactions."""
+    """Hamiltonian, Markovian collapse amplitudes and independent memory baths."""
 
     hamiltonian: Any
     interactions: Sequence[Interaction]
+    collapse_ops: tuple[Any, ...]
     registers: tuple[Register, ...] | None = None
     dimensions: Sequence[int] | None = None
 
@@ -53,6 +54,7 @@ class OpenQuantumSystem:
         *,
         registers: Sequence[Register] | None = None,
         hamiltonian: Any,
+        collapse_ops: Sequence[Any] = (),
         coupling: Any = None,
         bath: BosonicBath | None = None,
         interactions: Sequence[Interaction] | None = None,
@@ -68,7 +70,14 @@ class OpenQuantumSystem:
                 raise ValueError("dimensions conflict with register order")
             dimensions = dims
         object.__setattr__(self, "registers", registers)
-        if interactions is not None:
+        if not isinstance(collapse_ops, (list, tuple)):
+            raise TypeError(
+                "collapse_ops must be a list or tuple of collapse amplitudes"
+            )
+        object.__setattr__(self, "collapse_ops", tuple(collapse_ops))
+        if interactions is None and coupling is None and bath is None:
+            items = ()
+        elif interactions is not None:
             if coupling is not None or bath is not None:
                 raise TypeError(
                     "choose either interactions or the coupling and bath pair"
@@ -80,7 +89,7 @@ class OpenQuantumSystem:
                     "provide coupling and bath together, or supply interactions"
                 )
             items = (Interaction(operator=coupling, bath=bath),)
-        if not items:
+        if interactions is not None and not items and not collapse_ops:
             raise ValueError("at least one interaction is required")
         if not all(isinstance(item, Interaction) for item in items):
             raise TypeError("interactions must contain Interaction objects")
@@ -108,6 +117,7 @@ class OpenQuantumSystem:
         return (
             f"OpenQuantumSystem\n  Tensor order (most significant first): {order}"
             f"\n  Dimensions: {self.dimensions}   Total dimension: {self.dimension}"
+            f"\n  Collapse operators: {len(self.collapse_ops)}"
             f"\n  Interactions: {len(self.interactions)}   Bath modes: {modes}"
         )
 
@@ -153,3 +163,11 @@ class DQME:
                 raise ValueError("path requires a separate OpenQuantumSystem")
         if self.dimensions is not None:
             object.__setattr__(self, "dimensions", tuple(self.dimensions))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Lindblad:
+    """Direct density-matrix solver for systems without memory baths."""
+
+    integrator: str | None = None
+    solve_tolerance: float | None = None

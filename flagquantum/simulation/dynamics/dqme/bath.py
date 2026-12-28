@@ -53,6 +53,9 @@ def independent_modes(
     """Match poles within each bath before assigning disjoint mode indices."""
     reservoirs = [coefficients(item.bath, dtype, device) for item in interactions]
     counts = tuple(len(rates) for _, _, rates in reservoirs)
+    if not reservoirs:
+        empty = torch.empty(0, dtype=dtype, device=device)
+        return (), (empty, empty, empty)
     if len(reservoirs) == 1:
         return counts, reservoirs[0]
     eta, right, gamma = zip(*reservoirs, strict=True)

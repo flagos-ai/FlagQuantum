@@ -59,6 +59,11 @@ class LocalObservable:
             raise ValueError("An observable requires at least one term")
 
     def __add__(self, other: object) -> LocalObservable:
+        if not isinstance(other, LocalObservable):
+            from .observable import Observable
+
+            if not isinstance(other, Observable):
+                return NotImplemented
         rhs = as_local(other)
         return LocalObservable(self.terms + rhs.terms)
 

@@ -87,3 +87,13 @@ Hermiticity is checked on the assembled expression. Jordan-Wigner strings
 follow the ordered two-level sites. Entropy, purity and mutual information
 use stored reduced states without rerunning evolution. This adds no solver,
 circuit representation, fermionic bath or runtime execution mode.
+
+## Shared open-system evolution
+
+OpenQuantumSystem accepts static collapse_ops with amplitudes including the
+square root of each rate. Lindblad handles systems without explicit memory
+baths. Direct DQME adds the same Liouvillian to every hierarchy block.
+TimeDependent pairs a Hermitian operator with a real scalar function of
+absolute time. Stage-resolved RK4 is required for drives. Circuit DQME
+rejects both extensions. DynamicsPlan and DynamicsResult expose the common
+plan and trajectory contract while preserving the original DQME names.

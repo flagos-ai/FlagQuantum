@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 import torch
 
+from ..drives import Drive, advance
 from ..integrators import advance_interval
 from ..problem import _error, _solve_max_iterations
 from .generator import Generator, Operator
@@ -25,6 +26,8 @@ class Problem:
     method: str
     solve_tolerance: float
     require_gradients: bool
+    collapse: tuple[torch.Tensor, ...] = ()
+    drives: tuple[Drive, ...] = ()
 
     def generator(self) -> Generator:
         return Generator(
@@ -33,6 +36,7 @@ class Problem:
             self.mode_counts,
             self.coefficients,
             self.max_tier,
+            self.collapse,
         )
 
     @property
@@ -43,24 +47,37 @@ class Problem:
 
 def evolve(problem: Problem) -> tuple[torch.Tensor, dict[str, torch.Tensor], float]:
     """Propagate all initial states together without trace or positivity repair."""
-    generator = problem.generator()
     rho = problem.initial
-    state = torch.cat(
-        (rho[None], rho.new_zeros((problem.auxiliary_count - 1, *rho.shape)))
-    )
+    if not problem.couplings:
+        from ..lindblad.generator import Liouvillian
+
+        generator = Liouvillian(
+            problem.hamiltonian, problem.collapse, hilbert_dimension=rho.size(-1)
+        ).derivative
+        state = rho
+    else:
+        generator = problem.generator()
+        state = torch.cat(
+            (rho[None], rho.new_zeros((problem.auxiliary_count - 1, *rho.shape)))
+        )
     trajectory = [rho]
     defect = 0.0
-    for duration in problem.times.diff():
-        state, residual = advance_interval(
-            generator,
-            state,
-            duration,
-            method=problem.method,
-            solve_tolerance=problem.solve_tolerance,
-            solve_max_iterations=_solve_max_iterations(
-                math.ceil(math.sqrt(state.numel()))
-            ),
-        )
+    for index, duration in enumerate(problem.times.diff()):
+        if problem.drives:
+            state, residual = advance(
+                generator, problem.drives, state, problem.times[index], duration
+            )
+        else:
+            state, residual = advance_interval(
+                generator,
+                state,
+                duration,
+                method=problem.method,
+                solve_tolerance=problem.solve_tolerance,
+                solve_max_iterations=_solve_max_iterations(
+                    math.ceil(math.sqrt(state.numel()))
+                ),
+            )
         if not math.isfinite(residual) or residual > problem.solve_tolerance:
             raise _error(
                 "integration_not_converged",
@@ -69,7 +86,7 @@ def evolve(problem: Problem) -> tuple[torch.Tensor, dict[str, torch.Tensor], flo
             )
         defect = max(defect, residual)
         # A view alone would retain every full hierarchy in inference mode.
-        trajectory.append(state[0].clone())
+        trajectory.append(state[0].clone() if problem.couplings else state)
     physical = torch.stack(trajectory)
     if not torch.isfinite(physical).all() or not torch.isfinite(state).all():
         raise _error(

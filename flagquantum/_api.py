@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from flagquantum.runtime.results import ExecutionResult
 
     from .circuit import Circuit
-    from .core.dynamics import DQME, OpenQuantumSystem
+    from .core.dynamics import DQME, Lindblad, OpenQuantumSystem
     from .core.ising import IsingBraidProgram
     from .gradients import GradientResult
     from .runtime.evolution.dqme import DQMEPlan, DQMEResult
@@ -207,7 +207,7 @@ def compile(
 def run(
     program_or_plan: OpenQuantumSystem,
     *,
-    solver: DQME,
+    solver: DQME | Lindblad,
     initial_state: Tensor | str | tuple[int, ...] | Mapping[Any, Any],
     times: Any,
     outputs: OutputRequest | Sequence[OutputRequest] | None = None,
@@ -266,12 +266,12 @@ def run(
     name: str | None = None,
     initial_state: Tensor | str | tuple[int, ...] | Mapping[Any, Any] | None = None,
     inputs: Mapping[str, float | Tensor] | None = None,
-    solver: DQME | None = None,
+    solver: DQME | Lindblad | None = None,
     times: Any = None,
 ) -> ExecutionResult | DQMEResult:
     """Execute locally, or compile and execute on one named remote target.
 
-    For an OpenQuantumSystem, supply a DQME solver, initial_state and times.
+    For an OpenQuantumSystem, supply a DQME or Lindblad solver, initial_state and times.
     This plans and executes once. Inspect the bound plan on the result.
     Pass a DQMEPlan with no overrides to return a DQMEResult. Its initial
     state and time grid are already bound by plan.
@@ -346,9 +346,9 @@ def run(
     if dynamics_model is not None and isinstance(
         program_or_plan, dynamics_model.OpenQuantumSystem
     ):
-        if not isinstance(solver, dynamics_model.DQME):
+        if not isinstance(solver, (dynamics_model.DQME, dynamics_model.Lindblad)):
             raise TypeError(
-                "OpenQuantumSystem requires solver=fq.dynamics.DQME(max_tier=...)"
+                "OpenQuantumSystem requires solver=fq.dynamics.DQME(max_tier=...) or fq.dynamics.Lindblad()"
             )
         for key, value in (
             ("compiler", compiler),
@@ -1048,7 +1048,7 @@ def plan(
     options: ExecutionOptions | None = None,
     outputs: OutputRequest | Sequence[OutputRequest] | None = None,
     noise_model: NoiseModel | None = None,
-    solver: DQME,
+    solver: DQME | Lindblad,
     method: str | None = None,
     solve_tolerance: float | None = None,
 ) -> DQMEPlan: ...
@@ -1087,13 +1087,13 @@ def plan(
     noise_model: NoiseModel | None = None,
     initial_state: Any = None,
     times: Any = None,
-    solver: str | DQME = "direct",
+    solver: str | DQME | Lindblad = "direct",
     method: str | None = None,
     solve_tolerance: float | None = None,
 ) -> ExecutionPlan | DQMEPlan:
     """Build a circuit execution plan or bind a DQME model to a time grid.
 
-    OpenQuantumSystem requires a DQME solver object. Legacy DQME programs use a string path.
+    OpenQuantumSystem requires a DQME or Lindblad solver object. Legacy DQME programs use a string path.
     DQME requires initial_state and times. Its optional method and
     solve_tolerance use the continuous-time integrator conventions. Choose
     solver="circuit" for native Pauli products and select a representation

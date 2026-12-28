@@ -1,4 +1,4 @@
-"""Single-device bosonic dissipaton workflow."""
+"""Single-device Lindblad and bosonic dissipaton workflows."""
 
 from __future__ import annotations
 
@@ -13,13 +13,14 @@ from flagquantum._register import RegisterLayout
 from flagquantum.core.dynamics import (
     DQME,
     BosonicBath,
+    Lindblad,
     OpenQuantumSystem,
 )
 from flagquantum.core.measurement import OutputRequest
 from flagquantum.core.noise import NoiseModel
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.runtime.options import ExecutionOptions
-from flagquantum.simulation.dynamics import registers
+from flagquantum.simulation.dynamics import drives, registers
 from flagquantum.simulation.dynamics.dqme.bath import independent_modes
 from flagquantum.simulation.dynamics.dqme.evolution import Problem, evolve, observe
 from flagquantum.simulation.dynamics.dqme.generator import Operator
@@ -67,11 +68,15 @@ class DQMEPlan:
         """Each mode has one incoming edge for each block below the top tier."""
         k = len(self.problem.coefficients[0])
         tier = self.problem.max_tier
+        if not k:
+            return 0
         return k * math.comb(k + tier - 1, tier - 1)
 
     @property
     def minimum_bytes(self) -> int:
         """Lower bound for the working state and solver-specific operator storage."""
+        if not self.problem.couplings:
+            return self.state_bytes
         size = self.problem.initial.element_size()
         if self.solver == "circuit":
             return (
@@ -118,11 +123,16 @@ class DQMEPlan:
             execution_path="single_device_fast_path",
             distributed=False,
             solver=self.solver,
+            equation="dqme" if p.couplings else "lindblad",
+            collapse_count=len(p.collapse),
+            drive_count=len(p.drives),
             dimensions=list(self.layout.dimensions),
             tensor_order=list(self.layout.labels),
             representation=self.representation,
             noise_model=self.noise_model is not None,
-            readout="trace_reference" if self.noise_model is not None else "vacuum",
+            readout="density_matrix"
+            if not p.couplings
+            else ("trace_reference" if self.noise_model is not None else "vacuum"),
             circuit_qubits=self.circuit_qubits if self.solver == "circuit" else None,
             postselection="ancilla_zero" if self.solver == "circuit" else None,
             integrator=p.method,
@@ -141,7 +151,7 @@ class DQMEPlan:
             memory_limit_bytes=self.memory_limit_bytes,
             solve_tolerance=p.solve_tolerance if self.solver == "direct" else None,
             require_gradients=p.require_gradients,
-            truncation="total_tier",
+            truncation="total_tier" if p.couplings else None,
             approximate=True,
         )
 
@@ -287,20 +297,32 @@ def plan_model(
     outputs: OutputRequest | Sequence[OutputRequest] | None,
     options: ExecutionOptions | None,
     noise_model: NoiseModel | None = None,
-    solver: str | DQME,
+    solver: str | DQME | Lindblad,
     method: str | None,
     solve_tolerance: float | None,
 ) -> DQMEPlan:
     """Validate and bind one model to a physical trajectory."""
     if initial_state is None or times is None:
-        raise TypeError("DQME planning requires initial_state and times")
+        raise TypeError("Dynamics planning requires initial_state and times")
     if isinstance(model, OpenQuantumSystem):
-        if not isinstance(solver, DQME) or solver.bath is not None:
+        if isinstance(solver, Lindblad):
+            if model.interactions:
+                raise CapabilityError(
+                    "Lindblad cannot ignore bath interactions. Use DQME"
+                )
+            config = solver
+            solver = "direct"
+        elif not isinstance(solver, DQME) or solver.bath is not None:
             raise TypeError(
                 "OpenQuantumSystem requires solver=DQME(max_tier=...) without physical inputs"
             )
-        config = solver
-        solver = config.path
+        else:
+            if not model.interactions:
+                raise ValueError(
+                    "DQME requires a bath interaction. Use Lindblad for collapse_ops alone"
+                )
+            config = solver
+            solver = config.path
     else:
         if model.bath is None or not isinstance(solver, str):
             raise TypeError("pass OpenQuantumSystem as the program and DQME as solver")
@@ -313,17 +335,23 @@ def plan_model(
         )
     if config.integrator is not None:
         if method is not None:
-            raise TypeError("choose DQME(integrator=...) or plan(method=...), not both")
+            raise TypeError(
+                "choose integrator on the solver or method on the plan, not both"
+            )
         method = config.integrator
     if config.solve_tolerance is not None:
         if solve_tolerance is not None:
-            raise TypeError("set solve_tolerance only once on DQME or plan")
+            raise TypeError("set solve_tolerance only once on the solver or plan")
         solve_tolerance = config.solve_tolerance
     dimensions = model.dimensions
     if solver not in ("direct", "circuit"):
         raise ValueError("solver must be direct or circuit")
-    representation = "density_matrix_hierarchy"
+    representation = (
+        "density_matrix_hierarchy" if model.interactions else "density_matrix"
+    )
     if solver == "circuit":
+        if model.collapse_ops:
+            raise CapabilityError("collapse_ops require direct evolution")
         if method not in (None, "trotter") or solve_tolerance is not None:
             raise CapabilityError("circuit DQME uses trotter without solve_tolerance")
         method = "trotter"
@@ -337,6 +365,8 @@ def plan_model(
     if options is not None:
         if not isinstance(options, ExecutionOptions):
             raise TypeError("expected fq.ExecutionOptions")
+        if options.allow_approximate is False and not model.interactions:
+            raise CapabilityError("Lindblad evolution requires numerical integration")
         if options.allow_approximate is False:
             raise CapabilityError("DQME requires a finite hierarchy truncation")
         if solver == "circuit":
@@ -355,8 +385,8 @@ def plan_model(
                 representation = options.method
         elif options.method not in (None, "auto", "density_matrix"):
             raise CapabilityError(
-                f"DQME does not support method={options.method!r}. "
-                "Use the density_matrix hierarchy or auto."
+                f"Direct evolution does not support method={options.method!r}. "
+                "Use density_matrix or auto."
             )
         budget = options.memory_limit_bytes
         options = replace(
@@ -366,7 +396,7 @@ def plan_model(
             memory_limit_bytes=None,
         )
     if noise_model is not None:
-        if representation != "density_matrix":
+        if solver != "circuit" or representation != "density_matrix":
             raise CapabilityError(
                 "noise_model requires circuit DQME with method='density_matrix'"
             )
@@ -414,18 +444,23 @@ def plan_model(
 
     measured = registers.measurements(_observables(outputs), layout, rho)
     counts, modes = independent_modes(model.interactions, dtype, rho.device)
+    h, drive_terms = drives.split(model.hamiltonian, operator, rho)
+    if drive_terms and method != "runge-kutta":
+        raise CapabilityError("TimeDependent requires direct runge-kutta evolution")
     problem = Problem(
-        operator(model.hamiltonian),
+        h,
         tuple(operator(i.operator) for i in model.interactions),
         counts,
         modes,
         rho,
         grid,
         measured,
-        config.max_tier,
+        config.max_tier if isinstance(config, DQME) else 0,
         method,
         _solve_tolerance(solve_tolerance, dtype=dtype, method=method),
         grad,
+        registers.collapse_operators(model.collapse_ops, layout, rho),
+        drive_terms,
     )
     if solver == "circuit":
         if not space.is_qubit_space:
@@ -437,7 +472,7 @@ def plan_model(
     prepared = DQMEPlan(problem, layout, budget, solver, representation, noise_model)
     if budget is not None and prepared.minimum_bytes > budget:
         raise PlanningError(
-            f"DQME hierarchy needs at least {prepared.minimum_bytes} bytes, "
+            f"Evolution needs at least {prepared.minimum_bytes} bytes, "
             f"exceeding memory_limit_bytes={budget} before solver workspace"
         )
     return prepared

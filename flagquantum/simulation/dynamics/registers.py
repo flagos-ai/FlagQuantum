@@ -13,7 +13,13 @@ from flagquantum.core.ir.state_space import ProductStateSpace
 from flagquantum.core.operators.local import LocalObservable, as_local
 from flagquantum.core.operators.observable import Observable, _PauliTerm
 
-from .problem import _normalize_observables
+from .problem import (
+    CollapseOperator,
+    _as_complex_matrix,
+    _normalize_collapse_operators,
+    _normalize_observables,
+    _observable_matrix,
+)
 from .states import product_density
 
 
@@ -199,3 +205,45 @@ def entropy(rho: torch.Tensor, log_base: float | None) -> torch.Tensor:
             "entropy requires positive semidefinite states. Check convergence"
         )
     return entropy_from_probabilities(spectrum.clamp_min(0), log_base=log_base)
+
+
+def collapse_operators(
+    values: tuple[Any, ...], layout: RegisterLayout, rho: torch.Tensor
+) -> tuple[torch.Tensor, ...]:
+    """Bind jump amplitudes without imposing Hermiticity on ladder operators."""
+    result = []
+    dims = layout.dimensions
+    for raw in values:
+        if isinstance(raw, (CollapseOperator, Mapping)):
+            result.extend(
+                _normalize_collapse_operators(
+                    [raw],
+                    n_wires=len(dims),
+                    dim=rho.size(-1),
+                    device=rho.device,
+                    dtype=rho.dtype,
+                    dimensions=dims,
+                    qubit_space=all(d == 2 for d in dims),
+                )
+            )
+            continue
+        value = bind(raw, layout, rho)
+        if isinstance(value, Observable):
+            matrix = _observable_matrix(
+                value,
+                n_wires=len(dims),
+                dtype=rho.dtype,
+                device=rho.device,
+                field="collapse_ops",
+            )
+        else:
+            matrix = _as_complex_matrix(
+                value,
+                name="collapse_ops",
+                dim=rho.size(-1),
+                dtype=rho.dtype,
+                device=rho.device,
+                dimensions=dims,
+            )
+        result.append(matrix)
+    return tuple(result)

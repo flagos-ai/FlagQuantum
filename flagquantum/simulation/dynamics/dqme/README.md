@@ -23,7 +23,7 @@ selects the state representation. The circuit path uses `integrator="trotter"`
 by default.
 
 - Start from a factorized state with zero auxiliary occupations at the first
-  grid point. Supply one Hermitian operator per independent bath and a static system Hamiltonian using
+  grid point. Supply one Hermitian operator per independent bath and a system Hamiltonian using
   FlagQuantum Pauli expressions or matrices. Set `dimensions=(3,)` for a qutrit.
 - Pass `fq.dynamics.BosonicBath(eta, gamma)` for an exponential fit to C(t), or
   a prepared `DrudeLorentzBath(...).decompose("matsubara", order=2)`.
@@ -202,3 +202,27 @@ or run `python -m examples.simulation.dqme_registers`. Register references
 apply to the physical space only. Auxiliary modes are internal. Constant
 qubit products retain the matrix-free Pauli path. Mixed-dimensional and
 tensor-weighted local operators currently lower to dense system matrices.
+
+## Driven systems and Markovian loss
+
+Run `python -m examples.simulation.driven_open_system` to compare a driven
+spin and cavity with and without a memory bath. The two systems share the
+same registers, Hamiltonian, local losses, initial state and output grid.
+
+- Pass `collapse_ops=[kappa**0.5 * a]` for photon leakage at rate kappa.
+  Each entry L contributes L rho L† minus half the anticommutator of L†L
+  with rho. These terms act on every hierarchy block, including the vacuum.
+- Use `solver=d.Lindblad()` without bath interactions and
+  `solver=d.DQME(max_tier=3)` with one or more explicit memory baths.
+  Both support `fq.plan`, `fq.run`, batched inputs and subsystem queries.
+  The summary reports the equation, drive count and collapse count.
+- Add `d.TimeDependent(operator, coefficient)` to the static Hamiltonian
+  or use it alone. The operator must be Hermitian. The callback receives
+  absolute time as a real scalar tensor on the execution device and returns
+  a finite real scalar. Use pure functions of time and live parameters.
+  Rebuild the plan after updating trainable parameters.
+- Driven systems use direct Runge-Kutta evolution. Each interval has two
+  RK4 substeps. Resolve the shortest pulse features on the output grid
+  and check convergence by halving the spacing. Static loss also supports
+  the Krylov and Crank-Nicolson integrators. Circuit DQME rejects drives
+  and physical collapse channels. Circuit noise remains a separate input.

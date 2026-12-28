@@ -42,8 +42,16 @@ class Generator:
         mode_counts: tuple[int, ...],
         coefficients: tuple[torch.Tensor, torch.Tensor, torch.Tensor],
         max_tier: int,
+        collapse: tuple[torch.Tensor, ...] = (),
     ) -> None:
         self.h = h
+        self.liouvillian = None
+        if collapse:
+            from ..lindblad.generator import Liouvillian
+
+            self.liouvillian = Liouvillian(
+                h, collapse, hilbert_dimension=collapse[0].size(-1)
+            )
         eta, right, gamma = coefficients
         indices: dict[tuple[int, ...], int] = {}
         owners = [i for i, n in enumerate(mode_counts) for _ in range(n)]
@@ -81,13 +89,16 @@ class Generator:
         """Fold physical batches into PauliSum's single leading axis."""
         d = state.size(-1)
         flat = state.reshape(-1, d, d)
-        free = (
-            self.h.commutator(flat)
-            if isinstance(self.h, PauliSum)
-            else self.h @ flat - flat @ self.h
-        )
+        if self.liouvillian is not None:
+            free = self.liouvillian.derivative(flat)
+        else:
+            free = -1j * (
+                self.h.commutator(flat)
+                if isinstance(self.h, PauliSum)
+                else self.h @ flat - flat @ self.h
+            )
         blocks = state.reshape(len(self.decay), -1, d * d)
-        out = -1j * free.reshape_as(blocks) - self.decay[:, None, None] * blocks
+        out = free.reshape_as(blocks) - self.decay[:, None, None] * blocks
         for group in self.groups:
             left = (group.operator @ flat).reshape_as(blocks)
             right = (flat @ group.operator).reshape_as(blocks)
