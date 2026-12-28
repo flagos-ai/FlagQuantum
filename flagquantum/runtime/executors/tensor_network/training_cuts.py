@@ -139,11 +139,13 @@ def _rotate_binary_path(
     best_masks = initial
     best_score = cost + write_weight * writes
 
-    def score(a: int, b: int, c: int, weight: int) -> int:
+    # |A union B| = (|A| + |B| + |A xor B|) / 2. Reuse the
+    # boundary ranks so each alternative needs only one large XOR.
+    def score(a: int, b: int, c: int, mid: int, out: int, weight: int) -> int:
         return (
-            (1 << (a | b).bit_count())
-            + (1 << ((a ^ b) | c).bit_count())
-            + weight * (1 << (a ^ b).bit_count())
+            (1 << ((a + b + mid) // 2))
+            + (1 << ((mid + c + out) // 2))
+            + (weight << mid)
         )
 
     # Try other write penalties if a lower product count would grow
@@ -152,34 +154,56 @@ def _rotate_binary_path(
         links = tree.copy()
         masks = initial.copy()
 
+        ranks = [mask.bit_count() for mask in masks]
+        parents = [-1] * len(tree)
+        for parent in range(n, len(tree)):
+            left, right = links[parent]
+            parents[left] = parents[right] = parent
+        dirty = [True] * len(tree)
         for _ in range(12):
             changed = False
             for root in range(len(links) - 1, n - 1, -1):
+                if not dirty[root]:
+                    continue
+                dirty[root] = False
                 i, j = links[root]
+                out = ranks[root]
                 for child, z in ((i, j), (j, i)):
                     if child < n:
                         continue
                     a, b = links[child]
-                    current = score(masks[a], masks[b], masks[z], weight)
+                    current = score(
+                        ranks[a], ranks[b], ranks[z], ranks[child], out, weight
+                    )
                     choice = None
                     for x, y in ((a, b), (b, a)):
-                        if (1 << (masks[x] ^ masks[z]).bit_count()) > peak:
+                        mask = masks[x] ^ masks[z]
+                        mid = mask.bit_count()
+                        if (1 << mid) > peak:
                             continue
-                        value = score(masks[x], masks[z], masks[y], weight)
+                        value = score(ranks[x], ranks[z], ranks[y], mid, out, weight)
                         if value < current:
                             current = value
-                            choice = (x, y)
+                            choice = (x, y, mask, mid)
                     if choice is not None:
-                        x, y = choice
+                        x, y, masks[child], ranks[child] = choice
                         links[child] = (x, z)
                         links[root] = (child, y)
-                        masks[child] = masks[x] ^ masks[z]
+                        parents[z], parents[y] = child, root
+                        # Only these two links and the parent's view of
+                        # this root change. The root boundary is invariant.
+                        dirty[root] = dirty[child] = True
+                        if parents[root] >= 0:
+                            dirty[parents[root]] = True
                         changed = True
                         break
             if not changed:
                 break
-        products = sum(1 << (masks[x] | masks[y]).bit_count() for x, y in links[n:])
-        volume = sum(1 << mask.bit_count() for mask in masks[n:])
+        products = sum(
+            1 << ((ranks[x] + ranks[y] + ranks[i]) // 2)
+            for i, (x, y) in enumerate(links[n:], n)
+        )
+        volume = sum(1 << rank for rank in ranks[n:])
         total = products + write_weight * volume
         if products <= cost and volume <= writes and total < best_score:
             best = links

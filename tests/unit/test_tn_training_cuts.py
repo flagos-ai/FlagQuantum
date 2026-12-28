@@ -567,3 +567,38 @@ def test_over_budget_grid_sweeps_pairs_of_rows(monkeypatch: pytest.MonkeyPatch) 
             sum(step.intermediate_size for step in chosen.contraction_path) * 16
             < 4 * 1024**3
         )
+
+
+def test_binary_rotations_revisit_changed_child_and_parent() -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cuts import (
+        _rotate_binary_path,
+    )
+    from flagquantum.simulation.tensor_network.contraction import (
+        _pair_steps_from_dynamic_path,
+    )
+    from flagquantum.simulation.tensor_network.models import TensorNetworkNode
+    from flagquantum.simulation.tensor_network.stages import execute_pair_steps
+
+    # Seven sites on a ring with extra bonds (4,6), (0,6) and (2,3).
+    # The first pass changes both a previously scored child and the
+    # grandchildren of its parent. Both need another look to reach this tree.
+    labels = ((0, 6, 8), (0, 1), (1, 2, 9), (2, 3, 9), (3, 4, 7), (4, 5), (5, 6, 7, 8))
+    rng = torch.Generator().manual_seed(6)
+    nodes = tuple(
+        TensorNetworkNode(
+            torch.randn((2,) * len(row), dtype=torch.float64, generator=rng),
+            row,
+            str(i),
+        )
+        for i, row in enumerate(labels)
+    )
+    specs = tuple((n.name, n.labels, tuple(n.tensor.shape)) for n in nodes)
+    order = [(0, 6), (1, 4), (3, 2), (2, 0), (1, 2), (0, 1)]
+    original = _pair_steps_from_dynamic_path(nodes, (), order)
+    rotated = _rotate_binary_path(original, specs, (), frozenset(), False)
+    assert (rotated[-1].left, rotated[-1].right) == ("(2,3)", "((((0,6),1),5),4)")
+    assert sum(step.estimated_cost for step in rotated) == 100
+    assert sum(step.intermediate_size for step in rotated) == 33
+    torch.testing.assert_close(
+        execute_pair_steps(nodes, (), rotated), execute_pair_steps(nodes, (), original)
+    )
