@@ -316,3 +316,87 @@ def test_captured_matrix_rechecks_live_launch_controls(offline, monkeypatch):
     monkeypatch.setattr(aot, "_can_skip_triton_import", lambda: False)
     monkeypatch.setattr(aot, "_triton_allows_aot", lambda: False)
     assert not aot.matrix_replay_allowed(DEVICE, 7)
+
+
+@pytest.mark.parametrize(
+    "name, version, provider, expected",
+    [
+        ("triton", "3.7.1", "direct", True),
+        ("triton", "3.8.0", "direct", True),
+        ("triton", "3.8.1", "direct", False),
+        ("flagtree", "3.8.0", "flagtree", False),
+    ],
+)
+def test_aot_runtime_and_compiler_versions_are_independent(
+    tmp_path, monkeypatch, name, version, provider, expected
+):
+    from importlib import metadata
+    from types import SimpleNamespace
+
+    from flagquantum.simulation.kernels import provenance
+
+    origin = tmp_path / "triton/__init__.py"
+    monkeypatch.setattr(
+        provenance,
+        "triton_compiler_provenance",
+        lambda: (name, version, provider, "resolved"),
+    )
+    monkeypatch.setattr(
+        metadata,
+        "distribution",
+        lambda _: SimpleNamespace(locate_file=lambda _: origin),
+    )
+    check = aot._is_direct_triton_installation.__wrapped__
+    assert check(str(origin)) is expected
+    assert not check(str(tmp_path / "shadow/triton/__init__.py"))
+    identity = validation._identity("hash", kind="matrix1", source_file=True, arch=80)
+    assert identity["triton"] == catalog.TRITON_VERSION == "3.7.1"
+
+
+def test_triton_380_live_hooks_require_jit(monkeypatch):
+    from types import SimpleNamespace
+
+    runtime = SimpleNamespace(
+        debug=False,
+        interpret=False,
+        override_arch=None,
+        jit_cache_hook=None,
+        jit_post_compile_hook=None,
+        add_stages_inspection_hook=None,
+        launch_enter_hook=SimpleNamespace(calls=[]),
+        launch_exit_hook=SimpleNamespace(calls=[]),
+        kernel_load_start_hook=SimpleNamespace(calls=[]),
+        kernel_load_end_hook=SimpleNamespace(calls=[]),
+        kernel_unload_hook=SimpleNamespace(calls=[]),
+    )
+    compilation = SimpleNamespace(
+        listener=None,
+        always_compile=False,
+        instrumentation_mode="",
+        override=False,
+        dump_ir=False,
+        enable_asan=False,
+        front_end_debugging=False,
+    )
+    triton = SimpleNamespace(
+        __version__="3.8.0",
+        __file__="triton/__init__.py",
+        knobs=SimpleNamespace(runtime=runtime, compilation=compilation),
+    )
+    monkeypatch.setitem(sys.modules, "triton", triton)
+    monkeypatch.setattr(
+        aot, "_is_direct_triton_installation", lambda origin: origin == triton.__file__
+    )
+    assert aot._triton_allows_aot()
+    for target, name, value in [
+        (runtime, "debug", True),
+        (runtime.kernel_unload_hook, "calls", [object()]),
+        (compilation, "listener", object()),
+        (runtime.launch_exit_hook, "calls", [object()]),
+        (triton, "__version__", "3.8.1"),
+    ]:
+        with monkeypatch.context() as changed:
+            changed.setattr(target, name, value)
+            assert not aot._triton_allows_aot()
+    monkeypatch.setattr(aot, "_is_direct_triton_installation", lambda _: False)
+    assert not aot._triton_allows_aot()
