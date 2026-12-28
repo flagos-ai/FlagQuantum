@@ -923,6 +923,17 @@ candidates when even a free initial projection and unrestricted
 within-host exchanges cannot reduce the crossing count. The same
 checkpoint and rank-cost exclusions apply.
 
+If that search cannot reduce a plan with four or more cross-host
+boundaries, a second pass checks which host qubits can still finish
+with fewer transfers. It tries up to eight such starting qubits and
+checks each temporary replacement against the remaining transfer
+budget. This estimate assumes free within-host swaps. The planner
+still verifies the actual cross-host bytes before accepting a route.
+For example, with four GPUs per host, try `--family random --seed 618
+--n-wires 28 --depth 46 --dtype complex64`. The projected first
+boundary and three subsequent exchanges send 384 MiB per rank
+across hosts. No environment settings are required.
+
 To exercise this search with four GPUs per host, run
 `benchmarks/statevector_strong_scaling.py` under two-node torchrun
 with `--family random --seed 29 --n-wires 28 --depth 26 --dtype complex64`.
