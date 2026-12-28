@@ -256,16 +256,16 @@ class _ShardedForwardSweep:
             >= 4 * self.dtype.itemsize * (1 << ((local_bits + 1) // 2))
         )
         self.local_phases = product_eligible and _local_phase_program(self.ir)
+        placement = self.world_size, self.local_world_size
+        four_rank_forward = (
+            placement == (4, 2)
+            and product_eligible
+            and self.dtype == torch.complex64
+            and _ket_checkpoint_mode() != "all"
+        )
+        standard = placement in ((2, 2), (4, 4), (8, 8), (8, 4), (16, 8))
         self.auto_layout = (
-            automatic
-            and not self.local_phases
-            and (
-                (
-                    self.world_size == self.local_world_size
-                    and self.world_size in (2, 4, 8)
-                )
-                or (self.world_size, self.local_world_size) in ((8, 4), (16, 8))
-            )
+            automatic and not self.local_phases and (standard or four_rank_forward)
         )
         # A tensor can carry forward-mode tangents even when requires_grad
         # is false. Admit only plain scalar gates on the forward entry point.
@@ -439,7 +439,7 @@ class _ShardedForwardSweep:
         if self.chain_directions or self.product_plan:
             product.allocate(self)
         else:
-            if self.auto_layout and self.swaps_before and self.world_size == 8:
+            if self.auto_layout and self.swaps_before and self.world_size in (4, 8):
                 from .sharding.execution.prefix import local_projection
 
                 self.local_projection = local_projection(self)

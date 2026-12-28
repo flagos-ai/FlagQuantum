@@ -16,7 +16,7 @@ from flagquantum.simulation.statevector.operations import _instruction_matrix
 pytestmark = pytest.mark.unit
 
 
-def _sweep(width, order, n=12):
+def _sweep(width, order, n=12, *, bits=3):
     gates = [Instruction("ry", (i,), {"theta": (i + 1) * 0.27}) for i in range(width)]
     for i in range(width):
         gates.extend(
@@ -28,15 +28,15 @@ def _sweep(width, order, n=12):
         )
     stop = len(gates)
     swaps = [
-        StatevectorLayoutSwap(stop, a, b, a, b) for b, a in enumerate(order, n - 3)
+        StatevectorLayoutSwap(stop, a, b, a, b) for b, a in enumerate(order, n - bits)
     ]
     return SimpleNamespace(
         ir=SimpleNamespace(
             n_wires=n, instructions=tuple(gates + [Instruction("cx", (3, 4))])
         ),
         forward_only=True,
-        world_size=8,
-        local_world_size=4,
+        world_size=1 << bits,
+        local_world_size=1 << (bits - 1),
         dtype=torch.complex64,
         swaps_before={stop: swaps[::-1]},
         matrices=tuple(
@@ -47,10 +47,13 @@ def _sweep(width, order, n=12):
     )
 
 
-@pytest.mark.parametrize("order", list(itertools.permutations(range(3))))
+@pytest.mark.parametrize(
+    "order", list(itertools.permutations(range(3))) + [(0, 1), (1, 0)]
+)
 @pytest.mark.parametrize("width", [3, 6, 9])
 def test_direct_sectors_match_full_transpose(width, order):
-    sweep = _sweep(width, order)
+    bits = len(order)
+    sweep = _sweep(width, order, bits=bits)
     plan = initial_sectors(sweep)
     assert plan is not None
     n = sweep.ir.n_wires
@@ -66,17 +69,17 @@ def test_direct_sectors_match_full_transpose(width, order):
             .view(block.shape)
             .movedim(front, gate.wires)
         )
-    for b, a in enumerate(order, n - 3):
+    for b, a in enumerate(order, n - bits):
         state = state.transpose(a, b)
-    expected = state.reshape(-1, 8).T
-    for rank in range(8):
+    expected = state.reshape(-1, sweep.world_size).T
+    for rank in range(sweep.world_size):
         sweep.rank = rank
         dest = torch.zeros_like(expected[rank], memory_format=torch.contiguous_format)
         dest[0] = int(rank == 0)
         sweep.shard_state = SimpleNamespace(amplitudes=dest[None, :])
         plan.write(sweep)
         assert sweep.local_count == sweep.index == plan.stop
-        for b, a in enumerate(order, n - 3):
+        for b, a in enumerate(order, n - bits):
             assert sweep.persistent_mapping[b] == a and sweep.persistent_mapping[a] == b
         torch.testing.assert_close(dest, expected[rank], atol=1e-6, rtol=1e-6)
 
@@ -290,17 +293,21 @@ def test_projection_replay_matches_complete_circuit():
 
 
 @pytest.mark.parametrize(
-    "pairs",
+    "bits,pairs",
     [
-        [(0, 9)],
-        [(8, 11)],
-        [(3, 10)],
-        [(1, 11), (8, 9)],
-        [(0, 9), (4, 10), (6, 11)],
-        [(7, 10), (0, 11), (2, 9)],
+        (2, [(0, 9)]),
+        (2, [(8, 10)]),
+        (2, [(1, 10), (8, 9)]),
+        (2, [(0, 9), (4, 10)]),
+        (3, [(0, 9)]),
+        (3, [(8, 11)]),
+        (3, [(3, 10)]),
+        (3, [(1, 11), (8, 9)]),
+        (3, [(0, 9), (4, 10), (6, 11)]),
+        (3, [(7, 10), (0, 11), (2, 9)]),
     ],
 )
-def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs):
+def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs, bits):
     from flagquantum.runtime.executors.statevector.forward_sweep import (
         _ShardedForwardSweep,
     )
@@ -311,7 +318,7 @@ def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs):
         local_projection,
     )
 
-    sweep = _sweep(9, range(3))
+    sweep = _sweep(9, range(bits), n=9 + bits, bits=bits)
     (stop,) = sweep.swaps_before
     sweep.ir.instructions += (Instruction("cx", (4, 5)),)
     # Put the later boundary first in the dictionary.
@@ -328,12 +335,12 @@ def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs):
     source = torch.randn(
         512, dtype=sweep.dtype, generator=torch.Generator().manual_seed(17)
     )
-    dense = torch.zeros(512, 8, dtype=sweep.dtype)
+    dense = torch.zeros(512, sweep.world_size, dtype=sweep.dtype)
     dense[:, 0] = source
-    expected = dense.view((2,) * 12)
+    expected = dense.view((2,) * (9 + bits))
     for a, b in pairs:
         expected = expected.transpose(a, b)
-    for rank in range(8):
+    for rank in range(sweep.world_size):
         sweep.rank = rank
         data = source.clone()
         sweep.shard_state = SimpleNamespace(amplitudes=data[None, :])
@@ -341,7 +348,7 @@ def test_first_projection_matches_dense_permutation_with_a_later_swap(pairs):
         assert sweep.last_exchange is projection
         assert sweep.shard_state.amplitudes.data_ptr() == data.data_ptr()
         torch.testing.assert_close(
-            data, expected.reshape(-1, 8)[:, rank], rtol=0, atol=0
+            data, expected.reshape(-1, sweep.world_size)[:, rank], rtol=0, atol=0
         )
         for a, b in pairs:
             assert sweep.persistent_mapping[a] == b and sweep.persistent_mapping[b] == a
@@ -403,11 +410,28 @@ def test_projection_dispatches_later_exchange(monkeypatch):
     assert calls == [sweep.local_projection.mapping]
 
 
-def test_projected_placement_tracks_checkpoint_and_gate_eligibility(monkeypatch):
+def _random_program(n, depth):
     import random
-    from dataclasses import replace
 
     import flagquantum as fq
+
+    rng = random.Random(618)
+    circuit = fq.Circuit(n, device="cpu", dtype=torch.complex64)
+    for q in range(n):
+        circuit.ry(q, rng.uniform(-2, 2))
+    for _ in range(depth):
+        order = list(range(n))
+        rng.shuffle(order)
+        for i in range(0, n, 2):
+            target, control = order[i : i + 2]
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+    return circuit.to_ir()
+
+
+def test_projected_placement_tracks_checkpoint_and_gate_eligibility(monkeypatch):
+    from dataclasses import replace
+
     from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
         _placement_key,
         multi_layout,
@@ -415,18 +439,7 @@ def test_projected_placement_tracks_checkpoint_and_gate_eligibility(monkeypatch)
 
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
-    rng = random.Random(618)
-    circuit = fq.Circuit(30, device="cpu", dtype=torch.complex64)
-    for q in range(30):
-        circuit.ry(q, rng.uniform(-2, 2))
-    for _ in range(7):
-        order = list(range(30))
-        rng.shuffle(order)
-        for i in range(0, 30, 2):
-            target, control = order[i : i + 2]
-            circuit.gate("cry", (control, target), theta=rng.random())
-            circuit.cz(control, target).rx(target, rng.random())
-    ir = circuit.to_ir()
+    ir = _random_program(30, 7)
 
     def key(theta):
         first = replace(ir.instructions[0], params={"theta": theta})
@@ -450,3 +463,91 @@ def test_projected_placement_tracks_checkpoint_and_gate_eligibility(monkeypatch)
     monkeypatch.setenv("FQ_STATEVECTOR_RANK_COSTS", "[[28,180],[28,180],[28,45]]")
     assert key(0.25) is None
     assert len(boundaries()) > 1
+
+
+@pytest.mark.parametrize("depth, expected", [(7, 0), (14, 1)])
+def test_rank_traffic_excludes_only_the_projected_change(monkeypatch, depth, expected):
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        boundary_transport,
+        link_times,
+        place,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.cost import (
+        ShardCost,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        multi_layout,
+    )
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    model = ShardCost.for_topology(23, world_size=8, local_world_size=4)
+    links = link_times(model, 3)
+    candidate = multi_layout(
+        _random_program(26, depth), 8, merge=True, local_world_size=4
+    )
+    key, (_, _, plan) = place(candidate, model, links)
+    groups = [
+        tuple(group)
+        for _, group in itertools.groupby(plan.swaps, lambda s: s.before_instruction)
+    ]
+    assert len(groups) == 1 + expected
+    transfers = [boundary_transport(model, 3, g, links=links) for g in groups[1:]]
+    assert key[0] == sum(t.inter_node_bytes for t in transfers) == expected * (1 << 25)
+    assert key[3] == sum(t.sent_bytes for t in transfers)
+    assert key[1] > sum(t.cost for t in transfers)
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0), (4, 7)])
+def test_four_rank_projection_matches_dense_state(order):
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+
+    sweep = _sweep(9, order, n=11, bits=2)
+    projection = local_projection(sweep)
+    assert projection is not None
+    source = torch.randn(
+        512, dtype=sweep.dtype, generator=torch.Generator().manual_seed(45)
+    )
+    dense = torch.zeros(512, 4, dtype=sweep.dtype)
+    dense[:, 0] = source
+    expected = dense.view((2,) * 11)
+    for b, a in enumerate(order, 9):
+        expected = expected.transpose(a, b)
+    for rank in range(4):
+        sweep.rank = rank
+        data = source.clone()
+        sweep.shard_state = SimpleNamespace(amplitudes=data[None, :])
+        projection.submit(sweep)
+        torch.testing.assert_close(
+            data, expected.reshape(-1, 4)[:, rank], rtol=0, atol=0
+        )
+    sweep.local_world_size = 4
+    assert local_projection(sweep) is None
+    assert initial_sectors(sweep) is None
+
+
+def test_two_host_four_rank_default_admits_literal_layout(monkeypatch):
+    from flagquantum.runtime.executors.statevector import forward_sweep as fs
+
+    monkeypatch.setattr(fs, "_collective_backend", lambda group: "nccl")
+    monkeypatch.setattr(fs, "_collective_world_size", lambda group: 4)
+    monkeypatch.setattr(fs, "_collective_rank", lambda group: 0)
+    monkeypatch.setattr(
+        fs._ShardedForwardSweep, "_initialize_execution", lambda self, full: None
+    )
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    ir = _random_program(28, 7)
+
+    def automatic(**kwargs):
+        return fs._ShardedForwardSweep(
+            ir, device="cuda:0", local_world_size=2, infer_literals=True, **kwargs
+        ).auto_layout
+
+    assert automatic()
+    assert not automatic(persistent_wire_layout=False)
+    assert not automatic(fuse_cross_shard_gates=False)
+    assert not automatic(dtype=torch.complex128)
+    monkeypatch.setenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", "all")
+    assert not automatic()
