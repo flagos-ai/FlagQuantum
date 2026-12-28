@@ -158,14 +158,21 @@ def _evaluate_reverse_objective(
     return value, adjoints, execution
 
 
-def _exact_forward_checkpoint_bound(
+def _forward_checkpoint_bound(
     instructions: Sequence[Instruction],
     state: RankOwnedMPSState,
     initial_shapes: Mapping[int, tuple[int, int, int, int]],
     limit: int,
+    *,
+    save_factorizations: bool,
 ) -> int | None:
-    """Bound rank-local saved bytes for an uncapped, zero-cutoff tape."""
-    shapes = dict(initial_shapes)
+    """Bound local reservations without predicting the realized SVD ranks."""
+    cap = state.config.max_bond
+    if cap is not None and cap < 1:
+        return None
+    # Only touched sites need an updated bound. The original shapes can
+    # exceed the cap until a split actually replaces their shared bond.
+    shapes: dict[int, tuple[int, int, int, int]] = {}
     size = next(iter(state.local_tensors.values())).element_size()
     total = 0
     for instruction in instructions:
@@ -173,17 +180,19 @@ def _exact_forward_checkpoint_bound(
         if len(sites) == 1:
             q = int(sites[0])
             if q in state.local_tensors:
-                total += math.prod(shapes[q]) * size
+                total += math.prod(shapes.get(q, initial_shapes[q])) * size
         elif len(sites) == 2 and sites[1] == sites[0] + 1:
             q = int(sites[0])
-            left, right = shapes[q], shapes[q + 1]
+            left = shapes.get(q, initial_shapes[q])
+            right = shapes.get(q + 1, initial_shapes[q + 1])
             batch, rows, cols = state.bsz, 2 * left[1], 2 * right[3]
             if q in state.local_tensors:
-                # Charge both operands and the full optional split reservation.
-                total += size * (
-                    math.prod(left) + math.prod(right) + 4 * batch * rows * cols
-                )
-            bond = min(rows, cols)
+                total += size * (math.prod(left) + math.prod(right))
+                if save_factorizations:
+                    total += size * 4 * batch * rows * cols
+            # The retained rank cannot exceed either matrix dimension or
+            # the cap. A positive cutoff can only reduce it further.
+            bond = min(rows, cols) if cap is None else min(rows, cols, cap)
             shapes[q] = (batch, left[1], 2, bond)
             shapes[q + 1] = (batch, bond, 2, right[3])
         else:
@@ -371,19 +380,23 @@ def execute_torch_distributed_mps_reverse(
         prefetched_rxx_indices=prefetched_rxx_indices,
         prefetched_rxx_halos=prefetched_rxx_halos,
     )
+    if _tape_cache is not None and policy.max_saved_factorization_bytes is None:
+        # Vote even when a local placement hint declines the fast path.
+        bound = None
+        if not prefer_ordered_cuda_layers(resolved_device, world):
+            bound = _forward_checkpoint_bound(
+                ir.instructions,
+                state,
+                global_shapes,
+                policy.max_saved_bytes,
+                save_factorizations=save_exact_factorizations,
+            )
+        checkpoint_budget.preflight_forward(bound)
+    # A bound on storage does not make the realized split records static.
     if gradient_policy != "exact" or max_bond is not None or cutoff != 0:
         _tape_cache = None
     if _tape_cache is not None:
         builder.previous_records = _tape_cache.records
-        if policy.max_saved_factorization_bytes is None:
-            # Placement is a local hint. Vote even when declining so that a
-            # missing launcher variable cannot change collective ordering.
-            bound = None
-            if not prefer_ordered_cuda_layers(resolved_device, world):
-                bound = _exact_forward_checkpoint_bound(
-                    ir.instructions, state, global_shapes, policy.max_saved_bytes
-                )
-            checkpoint_budget.preflight_forward(bound)
     for instruction_index, instruction in enumerate(ir.instructions):
         builder.record(instruction_index, instruction)
     checkpoint_budget.finish_forward()

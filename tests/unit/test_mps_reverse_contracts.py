@@ -810,3 +810,38 @@ def test_generated_product_shard_has_independent_sites(
     torch.testing.assert_close(
         torch.stack(list(local.values())).reshape_as(expected), expected
     )
+
+
+@pytest.mark.parametrize("save", [False, True])
+def test_capped_forward_bound_charges_input_shapes_before_shrinking(save: bool) -> None:
+    from flagquantum.circuit import Circuit
+    from flagquantum.core.ir.circuit import ensure_circuit_ir
+    from flagquantum.runtime.executors.mps.reverse import _forward_checkpoint_bound
+    from flagquantum.runtime.executors.mps.state import RankOwnedMPSState
+    from flagquantum.simulation.mps.models import MPSConfig
+
+    shapes = {0: (2, 1, 2, 6), 1: (2, 6, 2, 8), 2: (2, 8, 2, 5), 3: (2, 5, 2, 1)}
+    initial = shapes.copy()
+    local = {q: torch.zeros(shapes[q], dtype=torch.complex64) for q in (0, 1)}
+    state = RankOwnedMPSState(
+        4, 2, 0, 2, MPSConfig(max_bond=3, cutoff=0.1), local, ((0, 1), (2, 3))
+    )
+    theta = torch.tensor(0.2, requires_grad=True)
+    circuit = Circuit(4).rxx(1, 2, theta).ry(1, theta).ry(2, theta).rxx(0, 1, theta)
+    gates = ensure_circuit_ir(circuit).instructions
+    # The first pair straddles the partition. Only its left owner stores
+    # both inputs. The next local gate sees a bond of at most three.
+    required = 8 * (192 + 160 + 72 + 24 + 72)
+    optional = 8 * 4 * 2 * (12 * 10 + 2 * 6)
+    limit = required + (optional if save else 0)
+    assert (
+        _forward_checkpoint_bound(gates, state, shapes, limit, save_factorizations=save)
+        == limit
+    )
+    assert (
+        _forward_checkpoint_bound(
+            gates, state, shapes, limit - 1, save_factorizations=save
+        )
+        is None
+    )
+    assert shapes == initial

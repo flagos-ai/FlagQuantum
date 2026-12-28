@@ -134,10 +134,61 @@ def main() -> None:
             assert len(checks) == 2 and checks[0] == 0
             assert planned.tape == eager.tape
             torch.testing.assert_close(planned.value, eager.value)
+
+            def evaluate_capped(
+                cutoff: float,
+                save: bool,
+                capped_cache: _StaticTapeCache | None,
+            ) -> tuple[torch.Tensor, torch.Tensor, int]:
+                theta.grad = None
+                result = execute_torch_distributed_mps_reverse(
+                    layer,
+                    dtype=torch.complex64,
+                    max_bond=1,
+                    cutoff=cutoff,
+                    gradient_policy="approximate",
+                    gradient_tolerance=10.0,
+                    checkpoint_policy=MPSReverseCheckpointPolicy(
+                        save_two_site_factorizations=save
+                    ),
+                    canonicalization_policy="none",
+                    _tape_cache=capped_cache,
+                )
+                result.backward()
+                assert theta.grad is not None
+                return result.value, theta.grad, result.tape.saved_tensor_bytes
+
+            # A capped shape bound must not enable static split records.
+            for cutoff, save in ((0.0, False), (0.01, False), (0.0, True)):
+                capped_cache = _StaticTapeCache()
+
+                checks.clear()
+                with patch.object(ReverseCheckpointBudget, "_collective_max", track):
+                    baseline = evaluate_capped(cutoff, save, None)
+                    assert len(checks) > 1
+                    checks.clear()
+                    optimized = evaluate_capped(cutoff, save, capped_cache)
+                assert checks == [0]
+                assert not capped_cache.records
+                torch.testing.assert_close(optimized, baseline, rtol=0, atol=0)
+
             # A rank-local overflow forces every rank back to ordered checks.
             asymmetric = Circuit(8)
             asymmetric.ry(0, theta)
             asymmetric.ry(1, theta)
+            try:
+                execute_torch_distributed_mps_reverse(
+                    asymmetric,
+                    dtype=torch.complex64,
+                    max_bond=2,
+                    gradient_policy="approximate",
+                    _tape_cache=_StaticTapeCache(),
+                    checkpoint_policy=MPSReverseCheckpointPolicy(max_saved_bytes=16),
+                )
+            except MPSReverseContractError as error:
+                assert "require 32 bytes, limit is 16" in str(error)
+            else:
+                raise AssertionError("capped preflight did not fall back")
             try:
                 execute_torch_distributed_mps_reverse(
                     asymmetric,
