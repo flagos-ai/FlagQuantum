@@ -3,7 +3,7 @@
 import torch
 
 import flagquantum as fq
-from flagquantum.experimental.simulation import dqme
+from flagquantum.runtime.evolution import dqme
 
 
 def main() -> None:

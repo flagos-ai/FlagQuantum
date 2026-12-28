@@ -22,3 +22,11 @@ for compatibility ownership and removal gates.
 
 CPU tests establish behavior and fixture conformance; physical hardware and
 distributed capacity require their separate evidence gates.
+
+## Bosonic dissipaton evolution
+
+Use `from flagquantum.runtime.evolution import dqme` and pass a
+`dqme.plan(...)` to `dqme.run`. The physical trajectory belongs to
+`DQMEResult`. The in-process `DQMEPlan` carries live tensors and uses its own
+workflow. The Lindblad plan serialization and execution contracts are unchanged.
+See the [numerical guide](../../simulation/dynamics/dqme/README.md).

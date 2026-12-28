@@ -1,11 +1,11 @@
-"""Continuous-time Lindblad evolution using FlagQuantum public contracts."""
+"""Continuous-time Lindblad and bosonic dissipaton evolution."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import torch
 
@@ -32,6 +32,19 @@ from flagquantum.simulation.dynamics.lindblad.evolution import (
     amplitude_damping as _amplitude_damping,
 )
 from flagquantum.simulation.dynamics.rydberg.model import native_record
+
+if TYPE_CHECKING:
+    from . import dqme as dqme
+
+
+def __getattr__(name: str) -> Any:
+    """Load the bosonic workflow only when requested."""
+    if name == "dqme":
+        from importlib import import_module
+
+        return import_module(".dqme", __name__)
+    raise AttributeError(name)
+
 
 _MISSING = object()
 
@@ -470,6 +483,7 @@ __all__ = (
     "LindbladPlan",
     "adjoint_gradient",
     "amplitude_damping",
+    "dqme",
     "plan",
     "run",
 )

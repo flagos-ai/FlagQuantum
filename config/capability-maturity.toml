@@ -985,18 +985,20 @@ title = "Bosonic DQME-SQ dynamics"
 summary = "Propagate a total-tier hierarchy for a finite exponential bath and differentiate physical observables."
 category = "simulation_and_training"
 user_goals = ["Model non-Markovian spin dynamics", "Differentiate bath parameters", "Check hierarchy convergence"]
-public_apis = ["experimental.simulation.dqme.plan", "experimental.simulation.dqme.run", "experimental.simulation.dqme.BosonicBath", "experimental.simulation.dqme.drude_lorentz"]
+public_apis = ["flagquantum.runtime.evolution.dqme.plan", "flagquantum.runtime.evolution.dqme.run", "flagquantum.runtime.evolution.dqme.BosonicBath", "flagquantum.runtime.evolution.dqme.drude_lorentz", "flagquantum.runtime.evolution.dqme.DQMEPlan", "flagquantum.runtime.evolution.dqme.DQMEResult"]
 runtime_modes = ["bosonic_dqme"]
 hardware = ["cpu"]
 gradient_support = "discretized_autograd"
 distribution_semantics = "single_device_fast_path"
 quick_start = "examples/simulation/dqme_spin_boson.py"
 documentation = "flagquantum/simulation/dynamics/dqme/README.md"
-level = "experimental"
+level = "production_supported"
 owner = "simulation maintainers"
 limitations = "One Hermitian coupling, factorized initial states and a finite total tier. Drude-Lorentz Matsubara tails are omitted. Validate tier, bath and step convergence independently. RK4 autograd checked on CPU. No fermionic bath, distributed execution or accelerator evidence."
 focused_tests = "tests/unit/test_dqme.py"
 integration_tests = "tests/integration/test_dqme_heom.py"
+hardware_evidence = "artifacts/validation/dqme_cpu/README.md"
+operational_runbook = "flagquantum/simulation/dynamics/dqme/README.md"
 
 [capabilities.continuous_time_lindblad]
 title = "Continuous-time Lindblad density-matrix evolution"

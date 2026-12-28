@@ -8,7 +8,7 @@ at the stated finite cutoff. Run the reference checks with
 
 ## Workflow
 
-Use `from flagquantum.experimental.simulation import dqme`. Runtime owns
+Use `from flagquantum.runtime.evolution import dqme`. Runtime owns
 `dqme.plan` and `dqme.run`. This package owns bath coefficients, hierarchy
 actions and numerical propagation. It never selects hardware or submits jobs.
 
@@ -50,3 +50,15 @@ with identical modes and cutoff. It checks discretization at that truncation.
 It does not bound the infinite-bath error. No Matsubara terminator, correlated
 initial states, multiple coupling operators, fermionic signs, circuit encoding
 or distributed sharding are included. Hardware evidence is limited to CPU.
+
+## Operational checks
+
+Use the CPU path for supported workloads. Start with complex128 and a short
+time grid. If planning rejects a memory budget, inspect a plan without a
+budget before executing it. Reduce the batch or tier and check convergence
+again. If a Krylov defect exceeds tolerance, refine the grid. For nonfinite
+RK4 output, reduce the interval relative to the fastest retained decay.
+Reject trajectories whose trace, Hermiticity or positivity errors exceed the
+application tolerance. Keep the bath coefficients and time grid with the
+output so another run can reconstruct the request. See the
+[CPU reference](../../../../artifacts/validation/dqme_cpu/README.md).

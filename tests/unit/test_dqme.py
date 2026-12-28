@@ -7,7 +7,7 @@ import torch
 
 import flagquantum as fq
 from flagquantum.errors import CapabilityError
-from flagquantum.experimental.simulation import dqme
+from flagquantum.runtime.evolution import dqme
 
 pytestmark = pytest.mark.unit
 D = torch.float64
@@ -228,3 +228,29 @@ def test_missing_gradient_graph_is_refused():
     )
     with pytest.raises(ValueError, match="gradient graph"):
         dqme.run(p)
+
+
+def test_public_runtime_contract():
+    import flagquantum.runtime.evolution as evolution
+
+    assert "dqme" in evolution.__all__
+    assert evolution.dqme is dqme
+    assert set(dqme.__all__) == {
+        "BosonicBath",
+        "drude_lorentz",
+        "plan",
+        "run",
+        "DQMEPlan",
+        "DQMEResult",
+    }
+    assert "dqme" not in fq.experimental.simulation.__all__
+    p = dqme.plan(
+        fq.X(0),
+        "0",
+        [0.0, 0.01],
+        coupling=fq.Z(0),
+        bath=dqme.BosonicBath([0.1], [1.0]),
+        max_tier=2,
+    )
+    assert isinstance(p, dqme.DQMEPlan)
+    assert isinstance(dqme.run(p), dqme.DQMEResult)

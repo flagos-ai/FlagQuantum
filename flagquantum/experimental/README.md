@@ -59,7 +59,7 @@ guard: it covers the stable migration destinations, not this package.
 | [`distributed.py`](distributed.py) | `train_distributed_statevector`, `train_distributed_mps` | `flagquantum.runtime.executors.statevector.training`, `…mps.training` |
 | [`dynamic.py`](dynamic.py) | `run_dynamic`, `assess_dynamic_backend` | `flagquantum.runtime.dynamic.execution`, `…deployment` |
 | [`numerics.py`](numerics.py) | `execute_split_real_imag_expectation`, `execute_split_real_imag_statevector`, `parameter_shift_split_real_imag_gradient` | `flagquantum.runtime.executors.statevector.split_real_imag` |
-| [`simulation.py`](simulation.py) | `dqme`, `run_tebd` | `flagquantum.runtime.evolution.dqme`, `flagquantum.simulation.mps.tebd` |
+| [`simulation.py`](simulation.py) | `run_tebd` | `flagquantum.simulation.mps.tebd` |
 | [`interop.py`](interop.py) | `braket`, `cirq`, `cudaq`, `pennylane`, `qiskit` | `flagquantum.ecosystem.<name>` — adapters, not feature functions |
 | [`planning.py`](planning.py) | *(none)* | Reserved; use `flagquantum.plan` |
 | [`execution.py`](execution.py) | *(none)* | Reserved; no public entry points |

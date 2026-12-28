@@ -130,9 +130,9 @@ This catalog is generated from the machine-validated
 | Write a channel directly in a circuit | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
 | Evaluate low-entanglement noisy circuits with MPS trajectories | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
 | Resume reproducible trajectory ensembles | Exact and trajectory-based noisy simulation | Experimental | [Run example](../../examples/simulation/noisy_simulation_v1.py) |
-| Model non-Markovian spin dynamics | Bosonic DQME-SQ dynamics | Experimental | [Run example](../../examples/simulation/dqme_spin_boson.py) |
-| Differentiate bath parameters | Bosonic DQME-SQ dynamics | Experimental | [Run example](../../examples/simulation/dqme_spin_boson.py) |
-| Check hierarchy convergence | Bosonic DQME-SQ dynamics | Experimental | [Run example](../../examples/simulation/dqme_spin_boson.py) |
+| Model non-Markovian spin dynamics | Bosonic DQME-SQ dynamics | Production supported | [Run example](../../examples/simulation/dqme_spin_boson.py) |
+| Differentiate bath parameters | Bosonic DQME-SQ dynamics | Production supported | [Run example](../../examples/simulation/dqme_spin_boson.py) |
+| Check hierarchy convergence | Bosonic DQME-SQ dynamics | Production supported | [Run example](../../examples/simulation/dqme_spin_boson.py) |
 | Simulate driven amplitude damping | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
 | Inspect time-resolved populations and observables | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
 | Audit trace drift and numerical provenance | Continuous-time Lindblad density-matrix evolution | Production supported | [Run example](../../examples/simulation/lindblad_evolution.py) |
@@ -858,8 +858,8 @@ Write a channel into a circuit or lower a validated Kraus noise model into FlagQ
 
 Propagate a total-tier hierarchy for a finite exponential bath and differentiate physical observables.
 
-- **Maturity:** Experimental
-- **Public API:** `fq.experimental.simulation.dqme.plan`, `fq.experimental.simulation.dqme.run`, `fq.experimental.simulation.dqme.BosonicBath`, `fq.experimental.simulation.dqme.drude_lorentz`
+- **Maturity:** Production supported
+- **Public API:** `flagquantum.runtime.evolution.dqme.plan`, `flagquantum.runtime.evolution.dqme.run`, `flagquantum.runtime.evolution.dqme.BosonicBath`, `flagquantum.runtime.evolution.dqme.drude_lorentz`, `flagquantum.runtime.evolution.dqme.DQMEPlan`, `flagquantum.runtime.evolution.dqme.DQMEResult`
 - **Runtime modes:** `bosonic_dqme`
 - **Hardware:** `cpu`
 - **Gradient support:** `discretized_autograd`

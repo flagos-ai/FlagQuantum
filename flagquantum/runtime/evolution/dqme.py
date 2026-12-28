@@ -1,4 +1,4 @@
-"""Experimental single-device bosonic dissipaton workflow."""
+"""Single-device bosonic dissipaton workflow."""
 
 from __future__ import annotations
 
@@ -145,7 +145,7 @@ def plan(
 
     Examples:
         >>> import flagquantum as fq
-        >>> from flagquantum.experimental.simulation import dqme
+        >>> from flagquantum.runtime.evolution import dqme
         >>> bath = dqme.BosonicBath([0.1], [1.0])
         >>> p = dqme.plan(fq.X(0), "0", [0., .01], coupling=fq.Z(0), bath=bath, max_tier=3)
         >>> dqme.run(p).probabilities.shape

@@ -1408,3 +1408,12 @@ builds and installed native acceptance passed, including an environment without
 the Stim Python package. See the implementation acceptance record in
 `docs/development/QEC_COMPILED_DEM_SAMPLING_PROPOSAL.md`. This bounded
 capability makes no performance, threshold, full-parity or scalability claim.
+
+## Bosonic DQME-SQ evolution
+
+Import `dqme` from `flagquantum.runtime.evolution`. Build a `BosonicBath`
+from exponential coefficients or call `dqme.drude_lorentz`. Prepare a
+`DQMEPlan` with `dqme.plan`, then call `dqme.run(plan)` to obtain a
+`DQMEResult` with physical density matrices, probabilities, named
+expectations and diagnostics. See the [CPU example](../../examples/simulation/dqme_spin_boson.py)
+and [convergence guide](../../flagquantum/simulation/dynamics/dqme/README.md).
