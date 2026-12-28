@@ -95,7 +95,7 @@ _prepare_compiled_layer = prepare_compiled_mps_layer
 _ROTATION_NAMES = frozenset(("rx", "ry", "rz", "rxx", "ryy", "rzz"))
 _Migration = tuple[int, tuple[tuple[int, ...], ...]]
 _Plan = tuple[Mapping[int, int], _Migration | None, tuple[_MigrationBatch, ...]]
-_PlanKey = tuple[int, int, int, int, float, tuple[tuple[int, int], ...]]
+_PlanKey = tuple[int, int, int, int, float, int | None, tuple[tuple[int, int], ...]]
 _ROTATION_PLANS: OrderedDict[_PlanKey, _Plan] = OrderedDict()
 _PLAN_LOCK = threading.Lock()
 
@@ -113,22 +113,36 @@ def _ordered_plan(
 ) -> _Plan:
     """Reuse shape decisions only. No circuit, parameter or device is retained."""
     key = None
+    topology = rotation_bonds if max_bond is None else None
     if (
-        rotation_bonds
-        and max_bond is None
-        and len(rotation_bonds) <= 4096
+        type(max_bond) is int
+        and world_size > 1
+        and len(instructions) <= 4096
+        and n_qubits <= 8192
+    ):
+        # At zero cutoff the capped planner uses only the ordered cuts and
+        # the cap. It never selects product splits or migration batches.
+        # Store plain integers so even tensor-valued indices cannot retain
+        # a device allocation or an autograd graph.
+        topology = [
+            (index, min(int(site) for site in gate.wires))
+            for index, gate in enumerate(instructions)
+            if len(gate.wires) == 2
+        ]
+    if (
+        topology
+        and len(topology) <= 4096
         and type(threshold) in (int, float)
         and n_qubits <= 8192
     ):
-        # All eligible rotations have identical shape rules, including
-        # reversed operands. Positions preserve the original split indices.
         key = (
             n_qubits,
             world_size,
             batch_size,
             element_size,
             threshold,
-            tuple(rotation_bonds),
+            max_bond,
+            tuple(topology),
         )
         with _PLAN_LOCK:
             cached = _ROTATION_PLANS.get(key)
