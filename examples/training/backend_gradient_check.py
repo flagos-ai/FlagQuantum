@@ -97,9 +97,9 @@ def check(backend: str, device: str, *, repeats: int = 3) -> dict[str, Any]:
         "torch": str(torch.__version__),
         "flagquantum": fq.__version__,
         "backend_version": importlib.metadata.version(backend),
-        "hardware": torch.cuda.get_device_name()
-        if device == "cuda"
-        else platform.machine(),
+        "hardware": (
+            torch.cuda.get_device_name() if device == "cuda" else platform.machine()
+        ),
     }
 
 
