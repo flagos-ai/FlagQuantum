@@ -284,15 +284,18 @@ def run(
                 target,
                 target_qubits,
                 name,
-                initial_state,
                 inputs,
             )
         ):
             raise CapabilityError(
-                "Qudit execution supports local pure states from zero only"
+                "Qudit execution supports local pure states and tensor gate parameters only"
             )
         return run_qudit(
-            program_or_plan._qudit, options=options, outputs=outputs, shots=shots
+            program_or_plan._qudit,
+            options=options,
+            outputs=outputs,
+            shots=shots,
+            initial_state=initial_state,
         )
 
     if inputs is not None:

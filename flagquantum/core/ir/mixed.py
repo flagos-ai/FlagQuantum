@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -60,18 +61,20 @@ def check_layout(layout: Sequence[RegisterSpec], dims: tuple[int, ...]) -> None:
         raise IRValidationError("Incomplete register layout")
 
 
-def scalar(value: Any) -> None:
+def scalar(value: Any, batch_size: int | None = None) -> None:
     if type(value) in (int, float) and math.isfinite(value):
         return
     if (
         hasattr(value, "is_floating_point")
         and value.is_floating_point()
-        and value.device.type == "cpu"
-        and value.ndim == 0
-        and math.isfinite(value.detach().item())
+        and value.device.type in ("cpu", "cuda")
+        and (
+            value.ndim == 0 or (batch_size is not None and value.shape == (batch_size,))
+        )
+        and value.detach().isfinite().all().item()
     ):
         return
-    raise IRValidationError("Angles must be finite real CPU scalars")
+    raise IRValidationError("Expected a finite real scalar or an angle per batch item")
 
 
 @dataclass(frozen=True)
@@ -87,7 +90,7 @@ class MixedGate(Instruction):
     def targets(self) -> tuple[int, ...]:
         return self.wires
 
-    def validate(self, dims: tuple[int, ...]) -> None:
+    def validate(self, dims: tuple[int, ...], batch_size: int = 1) -> None:
         axes = self.targets
         if (
             not axes
@@ -111,7 +114,7 @@ class MixedGate(Instruction):
             if (
                 (self.params and not controlled)
                 or getattr(self.matrix, "shape", None) != (width, width)
-                or self.matrix.device.type != "cpu"
+                or self.matrix.device.type not in ("cpu", "cuda")
             ):
                 raise IRValidationError("Invalid local unitary shape or device")
             return
@@ -125,7 +128,7 @@ class MixedGate(Instruction):
                 {"theta", key},
             ):
                 raise IRValidationError("Invalid phase operands")
-            scalar(self.params["theta"])
+            scalar(self.params["theta"], batch_size)
             if key in self.params:
                 levels = (self.params[key],) if key == "level" else self.params[key]
                 bounds = sizes * 2 if self.name == "rz" else sizes
@@ -156,9 +159,9 @@ class MixedGate(Instruction):
                 or any(type(i) is not int or not 0 <= i < sizes[0] for i in levels)
             ):
                 raise IRValidationError("Invalid RXY levels")
-            scalar(self.params["theta"])
+            scalar(self.params["theta"], batch_size)
             if self.name == "rxy":
-                scalar(self.params["phi"])
+                scalar(self.params["phi"], batch_size)
         elif self.name in ("shift", "clock", "fourier", "sum", "swap"):
             count = 2 if self.name in ("sum", "swap") else 1
             if self.params or len(axes) != count or len(set(sizes)) != 1:
@@ -170,7 +173,7 @@ class MixedGate(Instruction):
                     "Expected a built-in unitary on two-level operands"
                 )
             for value in self.params.values():
-                scalar(value)
+                scalar(value, batch_size)
             self.as_qubit()
 
     def as_qubit(self) -> Instruction:
@@ -193,12 +196,15 @@ class MixedCircuitIR(CircuitIR):
     dimensions: tuple[int, ...]
     registers: tuple[RegisterSpec, ...] = ()
     version: str = "2.0"
+    batch_size: int = 1
+    device: str = "cpu"
+    initial_state: Any = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "dimensions", tuple(self.dimensions))
         object.__setattr__(self, "instructions", tuple(self.instructions))
         object.__setattr__(self, "registers", tuple(self.registers))
-        object.__setattr__(self, "shape", (1, math.prod(self.dimensions)))
+        object.__setattr__(self, "shape", (self.batch_size, math.prod(self.dimensions)))
         self.validate()
 
     @property
@@ -208,8 +214,10 @@ class MixedCircuitIR(CircuitIR):
 
     @property
     def state_bytes(self) -> int:
-        """Exact storage of a single dense statevector at the declared precision."""
-        return self.dimension * (8 if self.dtype == "complex64" else 16)
+        """Exact storage of the statevector batch at the declared precision."""
+        return (
+            self.batch_size * self.dimension * (8 if self.dtype == "complex64" else 16)
+        )
 
     def validate(self) -> MixedCircuitIR:
         space = ProductStateSpace(self.dimensions)
@@ -230,11 +238,30 @@ class MixedCircuitIR(CircuitIR):
             or self.measurements
         ):
             raise IRValidationError("Unsupported mixed circuit fields")
+        if type(self.batch_size) is not int or self.batch_size < 1:
+            raise IRValidationError("Expected a positive batch size")
+        if not isinstance(self.device, str) or not re.fullmatch(
+            r"cpu|cuda(?::(?:0|[1-9][0-9]*))?", self.device
+        ):
+            raise IRValidationError("Expected cpu, cuda or cuda:N")
+        if self.initial_state is not None:
+            x = self.initial_state
+            if (
+                getattr(x, "shape", None) not in ((self.dimension,), self.shape)
+                or x.device.type not in ("cpu", "cuda")
+                or not (x.is_complex() or x.is_floating_point())
+            ):
+                raise IRValidationError(
+                    "Expected floating or complex amplitudes shaped (D,) or (batch,D)"
+                )
+            norms = x.detach().abs().square().sum(-1)
+            if not ((norms - 1).abs() <= 1e-5).all().item():
+                raise IRValidationError("Every initial state must have unit norm")
         check_layout(self.registers, self.dimensions)
         for gate in self.instructions:
             if not isinstance(gate, MixedGate):
                 raise IRValidationError("Expected a mixed gate record")
-            gate.validate(self.dimensions)
+            gate.validate(self.dimensions, self.batch_size)
         return self
 
     def to_dict(self) -> dict[str, Any]:
@@ -243,6 +270,13 @@ class MixedCircuitIR(CircuitIR):
             "kind": "flagquantum.circuit_ir",
             "version": "2.0",
             "dimensions": list(self.dimensions),
+            **({"batch_size": self.batch_size} if self.batch_size != 1 else {}),
+            **({"device": self.device} if self.device != "cpu" else {}),
+            **(
+                {"initial_state": _encode_value(self.initial_state)}
+                if self.initial_state is not None
+                else {}
+            ),
             "registers": [r.as_dict() for r in self.registers],
             "dtype": self.dtype,
             "instructions": [g.as_dict() for g in self.instructions],
@@ -281,6 +315,9 @@ def read_mixed(payload: Mapping[str, Any]) -> MixedCircuitIR:
         ir = MixedCircuitIR(
             n_wires=len(dims),
             dimensions=dims,
+            batch_size=payload.get("batch_size", 1),
+            device=payload.get("device", "cpu"),
+            initial_state=_decode_value(payload.get("initial_state")),
             registers=registers,
             dtype=payload["dtype"],
             instructions=tuple(gates),

@@ -1129,17 +1129,61 @@ without padding. Building a large register does not allocate a statevector.
 Check the required space before execution, including workspace and gradients.
 
 All-two layouts use the existing qubit path. For any higher local dimension,
-`n_qubits` is undefined. Direct `fq.run` uses a single CPU statevector starting
-at zero, complex128 by default or complex64 on request. Regular qubit gates
+`n_qubits` is undefined. Direct `fq.run` uses PyTorch statevectors starting
+at zero by default, complex128 by default or complex64 on request. Regular qubit gates
 require two-level operands. Generalized gates include shift, clock, positive
 Fourier, equal-dimension SUM and two-level RXY rotations with angles in radians.
-Use `circuit.unitary(atom[0], spin[0], matrix=matrix)` for a dense 6 by 6 CPU
+Use `circuit.unitary(atom[0], spin[0], matrix=matrix)` for a dense 6 by 6
 unitary in that operand order. Mixed circuits check unitarity on each run.
 Rebuild computed non-leaf gate tensors each training step for a fresh graph.
 
 Exact outputs retain gradients. Samples contain integer levels in a
-(batch, shots, subsystems) tensor. Dynamic control, noise, external initial
-states and distributed execution are unavailable for mixed circuits.
+(batch, shots, subsystems) tensor. Dynamic control, noise
+and distributed execution are unavailable for mixed circuits.
+
+### Device and batch execution
+
+`c.state_space` exposes the same ProductStateSpace ordering for qubit and
+mixed layouts. All-two layouts retain the optimized qubit executor. A mixed
+layout uses a leading batch axis followed by the declared local dimensions.
+Direct execution stays on one device. Set device="cuda" or "cuda:0" on a
+CUDA-capable PyTorch installation. An unavailable device raises an error.
+CUDA parity tests are conditional and need a CUDA host.
+
+```python
+import flagquantum as fq
+import torch
+
+atoms = fq.Register(2, dim=3)
+device = "cuda" if torch.cuda.is_available() else "cpu"
+theta = torch.linspace(0.1, 0.4, 128, device=device, requires_grad=True)
+c = fq.Circuit(atoms, bsz=128, device=device)
+c.givens(atoms[0], levels=(0, 2), theta=theta).sum_gate(*atoms)
+result = fq.run(c, outputs=fq.expectation(fq.Sz(atoms[1])))
+result.value.mean().backward()
+assert theta.grad.shape == (128,)
+```
+
+Use scalar angles for shared gates or shape (B,) for per-sample angles.
+Dense unitary and observable matrices are shared across the batch. Pass
+normalized real or complex amplitudes via `Circuit(..., inputs=amplitudes)`
+to include them in IR, or via `fq.run(c, initial_state=amplitudes)` for one
+call. Supply only one of these. Shape (D,) broadcasts to all batch items
+and shape (B,D) supplies independent states. D is the product of the local
+dimensions. States and probabilities have shapes (B,D) and (B,K), respectively,
+where K is the selected dimension. Reduced states use (B,K,K). Counts return
+one dictionary per item. Sampled numerical plans fix the device and seed.
+
+Run `python -m examples.simulation.qudit_batch` to train a shared parameter
+with fq.Module and fq.train. Pass a callable returning a mixed Circuit,
+a local spin Hamiltonian and RuntimePolicy(observable="hamiltonian").
+Use float64 parameters with complex128 circuits, or float32 with complex64.
+The builder runs eagerly on every step. Mixed module compilation, distributed
+training and checkpoint replay of the Python builder are outside this path.
+Run `python -m examples.simulation.qudit_benchmark` for median forward times
+on CPU and available CUDA devices. The script checks the batch against the
+same independent qutrit circuits. The separate seven-qubit case uses another
+Hilbert dimension and is a reference workload only.
 
 ### Spin observables and reduced states
 
@@ -1168,9 +1212,9 @@ A spin has s = (d-1)/2 and computational levels label m = s, s-1, ..., -s
 in units of hbar. For dimension two, spin components equal half the Pauli
 matrices. X, Y and Z require dimension two. On all-qubit circuits use the
 existing result.expectations property and constant spin weights. On mixed
-circuits, result.value has shape (1,) for a single energy and (1, n) for n
+circuits, result.value has shape (B,) for a single energy and (B, n) for n
 energies. Local products use `*` or `@` on disjoint sites. Real coefficients
-may be live CPU scalar tensors. Rebuild derived expressions at each optimizer
+may be live scalar tensors. Rebuild derived expressions at each optimizer
 step. Each product is contracted locally without building a global operator.
 
 Mixed circuits also accept `fq.Observable.number(a)`, `projector(a, level)`,
@@ -1180,7 +1224,7 @@ d²-1 in successive blocks for j = 1 through d-1. Each block alternates symmetri
 and antisymmetric pairs (i, j) for i below j, then a traceless diagonal.
 All have squared Hilbert-Schmidt norm two. For W = shift^p clock^q, the real
 and imaginary quadratures are (W + W†)/2 and (W - W†)/(2i). A dense full-space
-Hermitian CPU tensor can also be passed directly to `fq.expectation`.
+Hermitian tensor can also be passed directly to `fq.expectation`.
 
 Selections accept one register, one element or an ordered sequence of elements
 and global indices. Use global indices for raw IR. Density matrices trace out
@@ -1224,7 +1268,7 @@ values, so replay does not follow optimizer updates or restore a gradient
 graph. Set both shots and seed for a sampled plan. Output selections and
 options are fixed at planning time.
 
-The exact size of one state is `product(dimensions) * element_size`, with
+The exact size of the batch is `bsz * product(dimensions) * element_size`, with
 8 bytes for complex64 and 16 for complex128. Read `ir.state_bytes` without
 allocating the state, including for layouts too large to run.
 Both planning and direct execution compare `memory_limit_bytes` against

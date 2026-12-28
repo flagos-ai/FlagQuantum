@@ -1,4 +1,4 @@
-"""Sealed numerical CPU plans for mixed-dimensional circuit IR."""
+"""Sealed numerical PyTorch plans for mixed-dimensional circuit IR."""
 
 from __future__ import annotations
 
@@ -50,9 +50,9 @@ def _snapshot(
     resolved = replace(
         opts,
         method="statevector",
-        device="cpu",
+        device=ir.device,
         backend="pytorch",
-        batch_size=1,
+        batch_size=ir.batch_size,
         precision=ir.dtype,
         target="state",
         require_gradients=False,
@@ -62,10 +62,10 @@ def _snapshot(
     decision = {
         **resources,
         "method": "statevector",
-        "device": "cpu",
+        "device": ir.device,
         "backend": "pytorch",
         "target": "state",
-        "batch_size": 1,
+        "batch_size": ir.batch_size,
         "precision": ir.dtype,
         "world_size": 1,
         "recommended_mode": "statevector",
@@ -225,7 +225,12 @@ def execute_qudit_plan(
         raise ExecutionPlanContractError(
             "identity_mismatch", "Mixed plan fields differ from its sealed decision"
         )
-    circuit = QuditCircuit.from_ir(read_mixed(payload["program"]))
+    ir = read_mixed(payload["program"])
+    if ir.device != "cpu":
+        from ..compute.local import resolve_platform_device
+
+        resolve_platform_device(ir.device)
+    circuit = QuditCircuit.from_ir(ir)
     result = run_qudit(
         circuit,
         options=ExecutionOptions.from_dict(payload["resolved_options"]),

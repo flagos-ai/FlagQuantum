@@ -855,7 +855,7 @@ Write a channel into a circuit or lower a validated Kraus noise model into FlagQ
 
 ### Experimental mixed-dimensional qudit statevectors
 
-Train spin Hamiltonians, measure reduced states and replay mixed-dimensional circuits on CPU.
+Train batched spin Hamiltonians and replay mixed-dimensional PyTorch circuits.
 
 - **Maturity:** Development evidence
 - **Public API:** `flagquantum.Circuit`, `flagquantum.Register`, `flagquantum.plan`, `flagquantum.run`, `flagquantum.experimental.simulation.QuditCircuit`
@@ -865,7 +865,7 @@ Train spin Hamiltonians, measure reduced states and replay mixed-dimensional cir
 - **Distribution semantics:** `single_device_fast_path`
 - **Start:** [quick example](../../examples/simulation/mixed_plan.py)
 - **Documentation:** [guide](../../flagquantum/simulation/README.md)
-- **Known boundary:** CPU complex64/complex128 pure states from zero. Mixed CircuitIR 2.0 and plan 2.0 preserve registers and numerical gates. Seed required for planned sampling. Direct execution retains live gradients. Plans freeze values. Admission estimates tensor storage only. No dynamic control, noise, accelerator or distributed execution.
+- **Known boundary:** Single-device complex64/complex128 pure-state batches. CPU tested. CUDA requires hardware validation. Mixed CircuitIR 2.0 and plan 2.0 preserve registers and numerical gates. Seed required for planned sampling. Direct execution retains live gradients. Plans freeze values. Admission estimates tensor storage only. No dynamic control, noise or distributed execution.
 
 ### Continuous-time Lindblad density-matrix evolution
 

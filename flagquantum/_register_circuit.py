@@ -99,19 +99,32 @@ class _RegisterCircuit(_BuiltinGateMethods):
             if not space.is_qubit_space:
                 from .simulation.qudit import QuditCircuit
 
-                if (
-                    _count_argument("bsz", bsz) != 1
-                    or inputs is not None
-                    or config is not None
-                ):
-                    raise CapabilityError(
-                        "Qudit circuits require batch size one, no inputs or config"
+                if config is not None:
+                    raise CapabilityError("Specify mixed device and dtype directly")
+                requested = torch.device("cpu" if device is None else device)
+                if requested.type not in ("cpu", "cuda"):
+                    raise CapabilityError("Mixed execution supports CPU and CUDA")
+                if requested.type == "cuda" or requested.index is not None:
+                    from .compute.local import (
+                        PlatformUnavailableError,
+                        resolve_platform_device,
                     )
-                if device is not None and torch.device(device).type != "cpu":
-                    raise CapabilityError("Qudit circuits support CPU execution only")
-                device = "cpu"
+
+                    try:
+                        requested = resolve_platform_device(requested)
+                    except PlatformUnavailableError as exc:
+                        raise CapabilityError(
+                            f"CPU or CUDA device {requested} unavailable"
+                        ) from exc
+                device = str(requested)
                 dtype = torch.complex128 if dtype is None else dtype
-                self._qudit = QuditCircuit(space.dimensions, dtype=dtype)
+                self._qudit = QuditCircuit(
+                    space.dimensions,
+                    dtype=dtype,
+                    device=device,
+                    batch_size=_count_argument("bsz", bsz),
+                    initial_state=inputs,
+                )
 
         for alias, value in (("n_wires", legacy_width), ("nqubits", nqubits)):
             if value is not None:
@@ -151,6 +164,11 @@ class _RegisterCircuit(_BuiltinGateMethods):
         )
 
     @property
+    def state_space(self) -> ProductStateSpace:
+        """Tensor-product ordering shared by qubit and mixed executors."""
+        return ProductStateSpace(self.dimensions)
+
+    @property
     def n_subsystems(self) -> int:
         return (
             len(self._qudit.dimensions) if self._qudit is not None else self._n_qubits
@@ -159,9 +177,12 @@ class _RegisterCircuit(_BuiltinGateMethods):
     @property
     def dimension(self) -> int:
         """Total Hilbert-space dimension."""
-        from math import prod
 
-        return prod(self.dimensions) if self._qudit is not None else 1 << self._n_qubits
+        return (
+            self.state_space.dimension
+            if self._qudit is not None
+            else 1 << self._n_qubits
+        )
 
     @property
     def is_qubit(self) -> bool:
@@ -202,7 +223,13 @@ class _RegisterCircuit(_BuiltinGateMethods):
 
         if kwargs:
             raise CapabilityError("Mixed IR fixes its layout, dtype and device")
-        circuit = cls(dimensions=ir.dimensions, dtype=getattr(torch, ir.dtype))
+        circuit = cls(
+            dimensions=ir.dimensions,
+            dtype=getattr(torch, ir.dtype),
+            bsz=ir.batch_size,
+            device=ir.device,
+            inputs=ir.initial_state,
+        )
         circuit._qudit = QuditCircuit.from_ir(ir)
         circuit._restore_layout(ir.registers)
         return circuit
@@ -232,9 +259,7 @@ class _RegisterCircuit(_BuiltinGateMethods):
                     "Use unitary(..., matrix=...) for custom mixed gates"
                 )
             if params or kwargs or not isinstance(matrix, torch.Tensor):
-                raise ValidationError(
-                    "Supply only a dense CPU tensor for a qudit unitary"
-                )
+                raise ValidationError("Supply only a dense tensor for a qudit unitary")
             axes = (qubits,) if isinstance(qubits, int) else tuple(qubits)
             self._qudit.unitary(matrix, axes)
             return self
@@ -267,9 +292,7 @@ class _RegisterCircuit(_BuiltinGateMethods):
         theta: float | torch.Tensor,
     ) -> _Builder:
         """Apply a real plane rotation with first column (cos theta, sin theta)."""
-        from .core.ir.mixed import scalar
 
-        scalar(theta)
         if self._qudit is not None:
             self._qudit._append(
                 MixedGate(

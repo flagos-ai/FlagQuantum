@@ -144,7 +144,11 @@ def _training_signature(
 def _training_exclusion(
     module: Module, optimizer: torch.optim.Optimizer, tensors: tuple[torch.Tensor, ...]
 ) -> str:
+    from ...core.operators.local import LocalObservable
     from .module import Module
+
+    if isinstance(module.hamiltonian, LocalObservable):
+        return "mixed_local_observable"
 
     if (
         type(module) is not Module

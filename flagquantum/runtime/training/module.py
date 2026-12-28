@@ -628,6 +628,10 @@ class Module(_ModuleRuntimeSupport, torch.nn.Module):
         parameters: torch.Tensor | Mapping[str, torch.Tensor] | None = None,
     ) -> ExecutionResult:
         _validate_module_call_arguments(inputs, parameters)
+        from ...core.operators.local import LocalObservable
+
+        if isinstance(self.hamiltonian, LocalObservable):
+            return self._execute_spin(inputs, parameters)
         try:
             try:
                 if self.policy.method == "auto":
@@ -1004,6 +1008,10 @@ class Module(_ModuleRuntimeSupport, torch.nn.Module):
         parameters: torch.Tensor | Mapping[str, torch.Tensor] | None = None,
     ) -> torch.Tensor:
         _validate_module_call_arguments(inputs, parameters)
+        from ...core.operators.local import LocalObservable
+
+        if isinstance(self.hamiltonian, LocalObservable):
+            return self._execute_spin(inputs, parameters).require_value()
         try:
             if self.policy.backend == "auto" or self.policy.method == "auto":
                 return self._forward_auto_tensor(inputs, parameters)

@@ -19,12 +19,12 @@ def _check_matrix(matrix: Any, d: int) -> None:
     if (
         not isinstance(matrix, torch.Tensor)
         or matrix.layout != torch.strided
-        or matrix.device.type != "cpu"
+        or matrix.device.type not in ("cpu", "cuda")
         or matrix.shape != (d, d)
         or matrix.dtype == torch.bool
     ):
         raise ValidationError(
-            "Expected a square dense CPU matrix matching the subsystem dimension"
+            "Expected a square dense matrix matching the subsystem dimension"
         )
     with torch.no_grad():
         if not torch.isfinite(matrix).all() or not torch.allclose(matrix, matrix.mH):
@@ -44,8 +44,9 @@ def validate_observable(obs: Any, dims: tuple[int, ...]) -> int:
             if type(f.target) is not int or not 0 <= f.target < len(dims):
                 raise ValidationError("Observable target outside circuit")
             d = dims[f.target]
-            largest = max(largest, d)
             k, args = f.kind, f.args
+            # Keep the conservative v2 bound for sealed single-state plans.
+            largest = max(largest, d)
             if k in ("sx", "sy", "sz", "number") and not args:
                 continue
             if k in ("x", "y", "z") and d == 2 and not args:
@@ -73,11 +74,13 @@ def validate_observable(obs: Any, dims: tuple[int, ...]) -> int:
     return largest
 
 
-def _matrix(f: Factor, d: int, dtype: torch.dtype) -> torch.Tensor:
+def _matrix(
+    f: Factor, d: int, dtype: torch.dtype, device: torch.device
+) -> torch.Tensor:
     k, args = f.kind, f.args
     if k == "hermitian":
-        return args[0].to(dtype)
-    levels = torch.arange(d, dtype=torch.float64, device="cpu")
+        return args[0].to(device=device, dtype=dtype)
+    levels = torch.arange(d, dtype=torch.float64, device=device)
     if k == "number":
         return levels.diag().to(dtype)
     if k == "projector":
@@ -89,7 +92,7 @@ def _matrix(f: Factor, d: int, dtype: torch.dtype) -> torch.Tensor:
     if k == "gell_mann":
         j = math.isqrt(args[0])
         offset = args[0] - j * j
-        m = torch.zeros((d, d), dtype=dtype, device="cpu")
+        m = torch.zeros((d, d), dtype=dtype, device=device)
         if offset == 2 * j:
             m.diagonal()[:j] = 1
             m[j, j] = -j
@@ -107,18 +110,32 @@ def _matrix(f: Factor, d: int, dtype: torch.dtype) -> torch.Tensor:
 
 
 def expectation(state: torch.Tensor, obs: Any) -> torch.Tensor:
-    psi = state.reshape(-1)
+    psi = state.flatten(1)
     if isinstance(obs, torch.Tensor):
-        return torch.vdot(psi, obs.to(state.dtype) @ psi).real.reshape(1)
-    total = psi.real.new_zeros(1)
+        transformed = psi @ obs.to(state).T
+        return (psi.conj() * transformed).sum(-1).real
+    total = psi.real.new_zeros(psi.size(0))
     for term in as_local(obs).terms:
         out = state
         for f in term.factors:
-            front = out.movedim(f.target, 0)
-            d = front.shape[0]
-            product = _matrix(f, d, state.dtype) @ front.reshape(d, -1)
-            out = product.reshape(front.shape).movedim(0, f.target)
-        total = total + term.weight * torch.vdot(psi, out.reshape(-1)).real
+            front = out.movedim(f.target + 1, -1)
+            d = front.size(-1)
+            if f.kind in ("number", "sz", "z", "projector"):
+                levels = torch.arange(d, device=state.device, dtype=state.real.dtype)
+                if f.kind == "projector":
+                    levels = levels == f.args[0]
+                elif f.kind != "number":
+                    levels = ((d - 1) / 2 - levels) * (2 if f.kind == "z" else 1)
+                product = front * levels
+            else:
+                product = front @ _matrix(f, d, state.dtype, state.device).T
+            out = product.movedim(-1, f.target + 1)
+        weight = (
+            term.weight.to(state.device)
+            if isinstance(term.weight, torch.Tensor)
+            else term.weight
+        )
+        total = total + weight * (psi.conj() * out.flatten(1)).sum(-1).real
     return total
 
 
@@ -126,17 +143,20 @@ def reduced(
     state: torch.Tensor, axes: tuple[int, ...], entropy: bool, base: float | None
 ) -> torch.Tensor:
     rows = _rows(state, axes)
-    if entropy and rows.size(0) > rows.size(1):
+    if entropy and rows.size(1) > rows.size(2):
         rows = rows.mH
-    rho = (rows @ rows.mH).unsqueeze(0)
+    rho = rows @ rows.mH
     return entropy_from_density_matrix(rho, log_base=base) if entropy else rho
 
 
 def histogram(
     samples: torch.Tensor, dims: tuple[int, ...], axes: tuple[int, ...]
 ) -> list[dict[int, int]]:
-    ids = samples.new_zeros(samples.shape[1])
+    ids = samples.new_zeros(samples.shape[:2])
     for i in axes:
-        ids = ids * dims[i] + samples[0, :, i]
-    keys, counts = torch.unique(ids, return_counts=True)
-    return [dict(zip(keys.tolist(), counts.tolist(), strict=True))]
+        ids = ids * dims[i] + samples[:, :, i]
+    outputs = []
+    for row in ids:
+        keys, counts = torch.unique(row, return_counts=True)
+        outputs.append(dict(zip(keys.tolist(), counts.tolist(), strict=True)))
+    return outputs

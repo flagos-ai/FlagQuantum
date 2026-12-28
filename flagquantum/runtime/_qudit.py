@@ -1,4 +1,4 @@
-"""Direct CPU execution of finite product-space circuits."""
+"""Batched PyTorch execution of finite product-space circuits."""
 
 from __future__ import annotations
 
@@ -32,14 +32,14 @@ def preflight(
     opts = options or ExecutionOptions()
     if (
         opts.method not in (None, "auto", "statevector")
-        or opts.device not in (None, "cpu")
-        or opts.batch_size not in (None, 1)
+        or opts.device not in (None, "auto", ir.device)
+        or opts.batch_size not in (None, ir.batch_size)
         or opts.backend not in (None, "pytorch")
         or opts.target not in (None, "auto", "state")
         or opts.precision not in (None, ir.dtype)
     ):
         raise CapabilityError(
-            "Qudit execution requires a single CPU PyTorch statevector at circuit precision"
+            "Qudit execution requires PyTorch statevectors matching circuit batch, device and precision"
         )
     if shots is not None and opts.shots is not None and shots != opts.shots:
         raise ValidationError("Conflicting shot counts")
@@ -108,6 +108,8 @@ def preflight(
             )
     if shots:
         workspace = max(workspace, 8 * shots * (2 * len(axes) + 2))
+    output_bytes *= ir.batch_size
+    workspace *= ir.batch_size
     # State, reordered input and result can coexist during a contraction.
     working_bytes = (2 * state_bytes if ir.instructions or requests else 0) + workspace
     total = state_bytes + working_bytes + output_bytes
@@ -135,22 +137,28 @@ def run_qudit(
     options: ExecutionOptions | None,
     outputs: OutputRequest | Sequence[OutputRequest] | None,
     shots: int | None,
+    initial_state: torch.Tensor | None = None,
 ) -> ExecutionResult:
     """Adapt local statevectors and measurement axes to the public batch convention."""
     opts = options or ExecutionOptions()
+    if initial_state is not None:
+        if circuit.initial_state is not None:
+            raise ValidationError("Initial amplitudes supplied twice")
+        circuit = circuit.copy()
+        circuit.initial_state = initial_state
     requests, shots, resources = preflight(circuit.to_ir(), opts, outputs, shots)
     axes = tuple(range(len(circuit.dimensions)))
-    result = circuit.run()
-    state = result.statevector().unsqueeze(0)
+    result = circuit.execute()
+    state = result.statevector()
 
     samples = None
     if shots is not None:
         generator = (
             None
             if opts.seed is None
-            else torch.Generator(device="cpu").manual_seed(opts.seed)
+            else torch.Generator(device=circuit.device).manual_seed(opts.seed)
         )
-        samples = result.draw(shots, generator=generator).unsqueeze(0)
+        samples = result.draw(shots, generator=generator)
     measurements = []
     for index, request in enumerate(requests):
         selected = request.qubits or axes
@@ -167,7 +175,7 @@ def run_qudit(
             assert samples is not None
             value = samples[:, :, list(selected)]
         else:
-            value = result.probabilities(selected).unsqueeze(0)
+            value = result.probabilities(selected)
         measurements.append(
             MeasurementResult(
                 kind=request.kind,
@@ -208,7 +216,8 @@ def run_qudit(
             **resources,
             "simulation_engine": "torch_qudit_statevector",
             "dimensions": circuit.dimensions,
-            "device": "cpu",
+            "device": str(state.device),
+            "batch_size": circuit.batch_size,
             "distribution_semantics": "single_device_fast_path",
         },
     )

@@ -193,7 +193,7 @@ def expectation(
 
     Dense matrices use the existing CPU ``flagquantum.runtime.evolution`` path. They
     follow the declared state-space basis and do not accept local selectors.
-    Mixed circuits accept Hermitian CPU matrices. Ordinary qubit circuits and remote outputs refuse dense matrices.
+    Mixed circuits accept Hermitian CPU or CUDA matrices. Ordinary qubit circuits and remote outputs refuse dense matrices.
 
     Examples:
         >>> import flagquantum as fq

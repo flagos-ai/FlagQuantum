@@ -95,13 +95,10 @@ def _composition_source(other: Any) -> tuple[int, Any, tuple[Instruction, ...]]:
     )
 
 
-class _MixedConstructionOptions(TypedDict):
-    dimensions: tuple[int, ...]
-    dtype: torch.dtype
-
-
-class _CircuitConstructionOptions(TypedDict):
+class _CircuitConstructionOptions(TypedDict, total=False):
     """Configuration retained when binding or copying a circuit."""
+
+    dimensions: tuple[int, ...]
 
     n_qubits: int
     bsz: int
@@ -190,9 +187,15 @@ class Circuit(_RegisterCircuit):
             tuple[tuple[int, ...], str, torch.dtype], torch.Tensor
         ] = {}
         self._inputs = inputs
-        self.circuit_param: _CircuitConstructionOptions | _MixedConstructionOptions
+        self.circuit_param: _CircuitConstructionOptions
         if self._qudit is not None:
-            self.circuit_param = {"dimensions": self.dimensions, "dtype": self.dtype}
+            self.circuit_param = dict(
+                dimensions=self.dimensions,
+                dtype=self.dtype,
+                device=self.device,
+                bsz=self.bsz,
+                inputs=inputs,
+            )
             return
         self.circuit_param = {
             "n_qubits": self._n_qubits,
@@ -905,7 +908,7 @@ class Circuit(_RegisterCircuit):
 
     def state(self, *, refresh: bool = False) -> torch.Tensor:
         if self._qudit is not None:
-            return self._qudit.run().statevector().unsqueeze(0)
+            return self._qudit.execute().statevector()
         from .simulation.statevector.local import state
 
         return state(self, refresh=refresh)
@@ -1108,10 +1111,8 @@ class Circuit(_RegisterCircuit):
         if self._qudit is not None:
             if format not in {"bits", "index", "levels"}:
                 raise ValidationError("Expected levels or index sampling")
-            result = self._qudit.run()
-            return result.draw(
-                shots, generator=generator, flat=format == "index"
-            ).unsqueeze(0)
+            result = self._qudit.execute()
+            return result.draw(shots, generator=generator, flat=format == "index")
         from .simulation.statevector.measurement_ops import _sample_statevector
 
         if format not in {"bits", "index"}:
@@ -1214,7 +1215,7 @@ class Circuit(_RegisterCircuit):
 
     def copy(self) -> "Circuit":
         if self._qudit is not None:
-            other = type(self)(dimensions=self.dimensions, dtype=self.dtype)
+            other = type(self)(**self.circuit_param)
             other._qudit = self._qudit.copy()
         else:
             other = type(self).from_ir(self.to_ir(), **dict(self.circuit_param))

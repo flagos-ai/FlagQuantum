@@ -983,7 +983,7 @@ integration_tests = "tests/test_noise.py"
 [capabilities.experimental_qudit_statevector]
 development_artifact = "flagquantum/simulation/README.md"
 title = "Experimental mixed-dimensional qudit statevectors"
-summary = "Train spin Hamiltonians, measure reduced states and replay mixed-dimensional circuits on CPU."
+summary = "Train batched spin Hamiltonians and replay mixed-dimensional PyTorch circuits."
 category = "simulation_and_training"
 user_goals = ["Train a qutrit circuit", "Sample mixed-dimensional states"]
 public_apis = ["flagquantum.Circuit", "flagquantum.Register", "flagquantum.plan", "flagquantum.run", "flagquantum.experimental.simulation.QuditCircuit"]
@@ -995,7 +995,7 @@ quick_start = "examples/simulation/mixed_plan.py"
 documentation = "flagquantum/simulation/README.md"
 level = "development_evidence"
 owner = "simulation maintainers"
-limitations = "CPU complex64/complex128 pure states from zero. Mixed CircuitIR 2.0 and plan 2.0 preserve registers and numerical gates. Seed required for planned sampling. Direct execution retains live gradients. Plans freeze values. Admission estimates tensor storage only. No dynamic control, noise, accelerator or distributed execution."
+limitations = "Single-device complex64/complex128 pure-state batches. CPU tested. CUDA requires hardware validation. Mixed CircuitIR 2.0 and plan 2.0 preserve registers and numerical gates. Seed required for planned sampling. Direct execution retains live gradients. Plans freeze values. Admission estimates tensor storage only. No dynamic control, noise or distributed execution."
 focused_tests = "tests/unit/test_qudit.py"
 integration_tests = "tests/integration/test_mixed_circuit_plan.py"
 
