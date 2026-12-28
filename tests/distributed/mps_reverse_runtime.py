@@ -154,7 +154,18 @@ def check_adjacent_cuts(device: torch.device, *, capped: bool = False) -> None:
             assert order == ([0, 0, 1, 1] if prefetch else [0, 1, 0, 1]) * 2
         return result, angle.grad
 
-    cold, cold_gradient = evaluate(True)
+    with patch.object(
+        reverse_replay,
+        "replay_projected_pair",
+        wraps=reverse_replay.replay_projected_pair,
+    ) as replay:
+        cold, cold_gradient = evaluate(True)
+    if capped:
+        calls = torch.tensor(replay.call_count, device=device)
+        dist.all_reduce(calls)
+        assert calls.item() > 0
+    else:
+        replay.assert_not_called()
     with patch.object(
         transport, "_run_batched_p2p", wraps=transport._run_batched_p2p
     ) as trace_batch:
@@ -187,7 +198,9 @@ def check_adjacent_cuts(device: torch.device, *, capped: bool = False) -> None:
         torch.testing.assert_close(
             mixed_gradient, cold_gradient, atol=1e-11, rtol=1e-10
         )
-    serial, reference = evaluate(False)
+    # The control also rematerializes every split, including overwritten sites.
+    with patch.object(reverse_replay, "_projected_bases", return_value={}):
+        serial, reference = evaluate(False)
     cuts = int(rank > 0) + int(rank + 1 < world)
     assert actual.layer_halo_message_count == (2 * cuts if world >= 3 else 0)
     assert serial.layer_halo_message_count == 0

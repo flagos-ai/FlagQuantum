@@ -90,3 +90,44 @@ def test_rank_local_contractions_and_gradients(
         torch.autograd.grad(actual, inputs, probe),
         torch.autograd.grad(expected, inputs, probe),
     )
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("batch", [1, 3])
+def test_replay_projected_pair_uses_forward_subspace(
+    reverse: bool, batch: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.simulation.mps import rank_local
+
+    generator = torch.Generator().manual_seed(104)
+    left = torch.randn(
+        batch, 3, 2, 5, generator=generator, dtype=torch.complex128, requires_grad=True
+    )
+    right = torch.randn(
+        batch, 5, 2, 4, generator=generator, dtype=torch.complex128, requires_grad=True
+    )
+    angle = torch.tensor(0.271, dtype=torch.float64, requires_grad=True)
+    gate = Instruction("rxx", (1, 0) if reverse else (0, 1), params={"theta": angle})
+    config = MPSConfig(max_bond=2, truncated_gradient="projected_stop_subspace")
+    (basis, expected), info = apply_rank_local_mps_instruction(
+        gate, (left, right), config, bsz=batch, device="cpu", dtype=left.dtype
+    )
+    assert info and info["method"] == "svd" and info["discarded_weight"] > 0
+
+    def forbidden(*args: object, **kwargs: object) -> None:
+        pytest.fail("replay attempted a second split")
+
+    monkeypatch.setattr(rank_local, "_split_pair_matrix", forbidden)
+    retained, actual = rank_local.replay_projected_pair(
+        gate, (left, right), basis, config
+    )
+    assert not retained.requires_grad and retained.data_ptr() == basis.data_ptr()
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    seed = torch.randn(actual.shape, dtype=actual.dtype, generator=generator)
+    inputs = (left, right, angle)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, inputs, seed),
+        torch.autograd.grad(expected, inputs, seed),
+        rtol=0,
+        atol=0,
+    )

@@ -16,7 +16,10 @@ from ....simulation.mps.compiled_layers import (
     apply_mps_one_site_bucket,
     contract_mps_two_site_bucket,
 )
-from ....simulation.mps.rank_local import apply_rank_local_mps_instruction
+from ....simulation.mps.rank_local import (
+    apply_rank_local_mps_instruction,
+    replay_projected_pair,
+)
 from ....simulation.mps.reverse import mps_rotation_saved_vjp, mps_ry_vjp, mps_vjp
 from .errors import MPSReverseContractError
 from .factorization import mps_qr_forward
@@ -157,6 +160,38 @@ def _write_scalar_gradients(
         parameter.grad.add_(value)
 
 
+def _projected_bases(
+    records: Sequence[MPSReverseTapeRecord],
+    payloads: Mapping[int, Any],
+    local_tensors: Mapping[int, torch.Tensor],
+) -> dict[int, torch.Tensor]:
+    """Locate left factors in existing rank-local storage without saving a split."""
+    next_inputs: dict[int, torch.Tensor | None] = {}
+    bases: dict[int, torch.Tensor] = {}
+    for record in reversed(records):
+        index = record.forward_sequence
+        payload = payloads.get(index)
+        # Payloads keep sites in spatial order, even for reversed gates.
+        sites = sorted(record.wires)
+        if payload is None:
+            # A remote owner consumed the site. Its input is unavailable here.
+            for site in sites:
+                next_inputs[site] = None
+            continue
+        if (
+            record.kind == "two_site"
+            and record.factorization_method == "svd"
+            and payload.factorization_pair is None
+        ):
+            left = sites[0]
+            basis = next_inputs.get(left, local_tensors.get(left))
+            if basis is not None and tuple(basis.shape) == record.output_shapes[0]:
+                bases[index] = basis
+        for site, tensor in zip(sites, payload.inputs, strict=True):
+            next_inputs[site] = tensor
+    return bases
+
+
 def build_mps_reverse_backward(
     *,
     state: RankOwnedMPSState,
@@ -200,6 +235,7 @@ def build_mps_reverse_backward(
                 )
             return value.detach()
 
+        bases: dict[int, torch.Tensor] | None = None
         local_gradients: list[torch.Tensor | None] = [None] * len(parameters)
 
         def accumulate(parameter_index: int, value: torch.Tensor) -> None:
@@ -454,6 +490,7 @@ def build_mps_reverse_backward(
                 )
                 active = tuple(parameters[index] for index in record.parameter_indices)
                 derivatives = None
+                outputs: tuple[torch.Tensor, ...]
                 if payload.kind == "one_site":
                     try:
                         derivatives = replay_sites(
@@ -480,15 +517,30 @@ def build_mps_reverse_backward(
                             f"local MPS VJP failed at {record.operation_id}: {error}"
                         ) from error
                 elif payload.kind == "two_site":
-                    output_tensors, _ = apply_rank_local_mps_instruction(
-                        payload.instruction,
-                        inputs,
-                        state.config,
-                        bsz=batch_size,
-                        device=device,
-                        dtype=dtype,
-                    )
-                    outputs = output_tensors
+                    if bases is None:
+                        bases = (
+                            _projected_bases(
+                                result.tape.records, payloads, local_tensors
+                            )
+                            if not compile_site_kernels
+                            and state.config.truncated_gradient
+                            == "projected_stop_subspace"
+                            else {}
+                        )
+                    basis = bases.pop(record.forward_sequence, None)
+                    if basis is not None:
+                        outputs = replay_projected_pair(
+                            payload.instruction, inputs, basis, state.config
+                        )
+                    else:
+                        outputs, _ = apply_rank_local_mps_instruction(
+                            payload.instruction,
+                            inputs,
+                            state.config,
+                            bsz=batch_size,
+                            device=device,
+                            dtype=dtype,
+                        )
                 else:
                     outputs = mps_qr_forward(inputs[0], inputs[1])
                 if derivatives is None:
