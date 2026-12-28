@@ -46,7 +46,12 @@ from .reverse_dag import (
     _execute_validated_reverse,
     _plan_validated_reverse,
 )
-from .slice_replay import _replay_local_slices, _replay_slice, _ReplayLayout
+from .slice_replay import (
+    _PACKED_TAPE_LIMIT,
+    _replay_local_slices,
+    _replay_slice,
+    _ReplayLayout,
+)
 from .training_cuts import _training_layout, _TrainingLayout
 
 
@@ -614,7 +619,7 @@ def execute_sliced_tn_explicit_reverse(
         _task_assignments is not None
         and slicing.contraction_path_source == "native_training"
         and batch_size == 1
-        and 1 <= len(assignment_batches) <= 4
+        and 1 <= len(assignment_batches) <= 8
         and not deferred_parameter_pullback
         and checkpoint_budget_bytes is None
         and output_cotangent is None
@@ -623,8 +628,13 @@ def execute_sliced_tn_explicit_reverse(
     )
     # One slice can use packed CUDA replay too. Keep the original
     # per-slice fallback if graph capture is unavailable.
-    joint_pullback = packed_candidate and len(assignment_batches) > 1
-    if packed_candidate and not compiled_reverse and source_nodes[0].tensor.is_cuda:
+    joint_pullback = packed_candidate and 1 < len(assignment_batches) <= 4
+    if (
+        packed_candidate
+        and not compiled_reverse
+        and source_nodes[0].tensor.is_cuda
+        and (len(assignment_batches) <= 4 or full_tape_bytes > _PACKED_TAPE_LIMIT)
+    ):
         packed_replay = _replay_local_slices(
             dag,
             reverse,

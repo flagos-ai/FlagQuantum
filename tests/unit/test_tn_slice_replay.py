@@ -152,7 +152,7 @@ def test_replay_replaces_real_capture_on_complex_inputs() -> None:
 
 
 @pytest.mark.parametrize("gate", ["rx", "ry"])
-@pytest.mark.parametrize("count", [1, 2, 3, 4])
+@pytest.mark.parametrize("count", [1, 2, 3, 4, 8])
 @pytest.mark.parametrize("share", [False, True])
 @pytest.mark.parametrize("paired", [False, True])
 def test_shared_slice_blocks_match_independent_pullbacks(
@@ -183,11 +183,12 @@ def test_shared_slice_blocks_match_independent_pullbacks(
             circuit.cx(wire, (wire + 1) % 6)
     params = (shared, independent, unused)
     plan = build_tensor_network_expectation(circuit, z=[0])
-    slicing = plan.slicing_plan(sliced_labels=(7, 8))
+    cuts = (7, 8, 9) if count == 8 else (7, 8)
+    slicing = plan.slicing_plan(sliced_labels=cuts)
     dag = _sliced_tn_dag(plan, slicing, None)
     reverse = plan_explicit_tn_reverse_dag(dag)
     schedule = compile_tn_reverse_schedule(dag, reverse)
-    tasks = [((7, i % 2), (8, i // 2)) for i in range(count)]
+    tasks = [tuple((k, (i >> j) & 1) for j, k in enumerate(cuts)) for i in range(count)]
     expected = execute_sliced_tn_explicit_reverse(
         plan, slicing, params, _task_assignments=tasks
     )
@@ -209,7 +210,7 @@ def test_shared_slice_blocks_match_independent_pullbacks(
         frozenset(
             f"input:{i}"
             for i, node in enumerate(plan.nodes)
-            if share and {7, 8}.isdisjoint(node.labels)
+            if share and set(cuts).isdisjoint(node.labels)
         ),
     )
     payload = _replay_payload(packed.detach(), dag)
@@ -258,9 +259,10 @@ def test_shared_slice_blocks_match_independent_pullbacks(
         assert _shared_output_bytes(dag, snapshot.shared_inputs) == expanded
     assert payload.is_complex() == (gate == "rx")
     results = [snapshot.execute(dag, reverse, row) for row in payload.unbind()]
-    if gate == "ry" and count == 1:
+    if gate == "ry" and count in (1, 8):
         matrix = replace(snapshot, large_real=True)
-        torch.testing.assert_close(matrix.execute(dag, reverse, payload[0]), results[0])
+        for row, result in zip(payload, results, strict=True):
+            torch.testing.assert_close(matrix.execute(dag, reverse, row), result)
     grouped = [
         row
         for chunk in torch.split(payload, 2)
@@ -713,3 +715,80 @@ def test_single_real_replay_limits_physical_storage(
     assert width(rows[:1], limit + 1) == 0
     available -= 1
     assert width(rows[:1], limit) == 0
+
+
+def test_streamed_real_rows_use_one_buffer_and_validate_every_upload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+    from contextvars import copy_context
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import slice_replay as replay
+
+    # Small actual operands, large logical tape. The mock graph echoes the
+    # uploaded row to expose accidental aliasing and changes in slice order.
+    tape = 4 * 1024**3
+    dag = Mock(identity="forward", values=[Mock(nbytes=tape, shape=(1,) * 25)])
+    reverse = Mock(identity="reverse", records=[Mock()])
+    graph = Mock()
+    graph.replay.side_effect = lambda upload: upload[1].clone()
+    capture = Mock(return_value=graph)
+    monkeypatch.setattr(replay, "cuda_graph_device", lambda *_: nullcontext())
+    monkeypatch.setattr(replay, "cuda_warmup_stream", lambda *_: nullcontext())
+    monkeypatch.setattr(replay, "_warmup", Mock())
+    monkeypatch.setattr(replay, "capture_cuda_graph", capture)
+    monkeypatch.setattr(
+        replay, "_compile_validated_reverse", lambda *_: Mock(kernel_launch_count=1)
+    )
+    monkeypatch.setattr(
+        replay._Snapshot, "execute_rows", lambda self, dag, reverse, rows: rows.clone()
+    )
+    available = 6 * tape
+    monkeypatch.setattr(replay, "cuda_free_bytes", lambda _: available)
+    context = copy_context()
+    context.run(replay._last.set, None)
+    rows = torch.arange(8 * 9000, dtype=torch.float64).to(torch.complex128).view(8, -1)
+    for _ in range(2):
+        result = context.run(replay._run_packed, dag, reverse, (), (), rows)
+        assert result is not None
+        snapshot, outputs, real, width = result
+        assert real and width == 1 and snapshot.large_real
+        torch.testing.assert_close(torch.stack(outputs), rows.real)
+        rows.add_(1)
+    assert capture.call_count == 1 and graph.replay.call_count == 16
+    assert capture.call_args.args[1][0].shape == (1, 9000)
+    rows[-1, -1] = rows.new_tensor(1j)
+    assert context.run(replay._run_packed, dag, reverse, (), (), rows) is None
+    rows[-1, -1] = 0
+    available -= 1
+    assert context.run(replay._run_packed, dag, reverse, (), (), rows) is None
+    assert capture.call_count == 1 and graph.replay.call_count == 16
+
+
+def test_rank_25_replay_never_adds_a_slice_axis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import slice_replay as replay
+
+    dag = Mock(identity="dag", values=[Mock(nbytes=512, shape=(1,) * 25)])
+    reverse = Mock(identity="reverse", records=[Mock()])
+    packed = torch.ones(4, 8, dtype=torch.complex128)
+    payload = replay._replay_payload(packed, dag)
+    assert payload.dtype == torch.float64
+    monkeypatch.setattr(replay, "cuda_warmup_stream", lambda _: nullcontext())
+    monkeypatch.setattr(replay, "_warmup", Mock())
+    monkeypatch.setattr(replay, "capture_cuda_graph", Mock())
+    monkeypatch.setattr(
+        replay, "_compile_validated_reverse", lambda *_: Mock(kernel_launch_count=1)
+    )
+    monkeypatch.setattr(
+        replay._Snapshot, "execute_rows", lambda self, dag, reverse, rows: rows.clone()
+    )
+    entry = replay._capture_slice(dag, reverse, (), (), payload, frozenset())
+    assert entry is not None and entry.buffer.shape == (1, 8)
+    dag.values[0].shape = (1,) * 26
+    assert replay._replay_payload(packed, dag) is packed

@@ -327,7 +327,11 @@ def _capture_slice(
     device = packed.device
     # Query driver memory on a cache miss only. Replays reuse the pool.
     tape_bytes = sum(value.nbytes for value in dag.values)
-    width = _capture_width(packed, tape_bytes)
+    # Large real contractions stream assignments through the same one-row
+    # graph. Only the flat leaf seeds survive between replays. Keep the
+    # full row count on the entry so the width check remains stable.
+    capture_rows = packed[:1] if tape_bytes > _PACKED_TAPE_LIMIT else packed
+    width = _capture_width(capture_rows, tape_bytes)
     batchable = all(len(value.shape) <= 24 for value in dag.values)
     if width == 2 and not batchable:
         width = 1
@@ -362,7 +366,7 @@ def _capture_slice(
         )
         if _four_rows_fit(device, row_bytes, shared):
             width = 4
-    buffer = packed[:width].clone()
+    buffer = capture_rows[:width].clone()
 
     def execute() -> torch.Tensor:
         return snapshot.execute_rows(dag, reverse, buffer)
@@ -385,13 +389,14 @@ def _replay_payload(
     """Use FP64 only for finite real operands with the implicit unit seed.
 
     Leave complex64 alone to avoid lower-precision float32 matmul modes.
-    Reserve one axis for staged pairs within the native einsum rank limit.
+    Reserve one axis for staged pairs. Capture already forces a one-row
+    graph when a rank-25 operand leaves no room for a slice axis.
     """
-    rank_limit = 25 if len(packed) == 1 else 24
+    rows = len(packed) if packed.ndim == 2 else 1
     if (
         packed.dtype == torch.complex128
-        and packed.numel() <= 65536
-        and all(len(value.shape) <= rank_limit for value in dag.values)
+        and packed.numel() <= min(65536 * rows, 262144)
+        and all(len(value.shape) <= 25 for value in dag.values)
         and bool(torch.isfinite(packed.real).all() & (packed.imag == 0).all())
     ):
         return packed.real.contiguous()
@@ -689,7 +694,7 @@ def _replay_local_slices(
         or not parameters
         or (
             layout.tape_bytes > _PACKED_TAPE_LIMIT
-            and (len(assignments) != 1 or nodes[0].tensor.dtype != torch.complex128)
+            and nodes[0].tensor.dtype != torch.complex128
         )
         or not any(node.tensor.requires_grad for node in nodes)
         or not _replay_enabled(
