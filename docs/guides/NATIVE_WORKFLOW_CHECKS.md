@@ -53,3 +53,11 @@ before checking the result and deliberately exercising an invalid input.
 These four checks need no external solver. For the optional RHF gradient guide
 install `python -m pip install '.[chemistry-pyscf]'`. Without PySCF its code
 blocks are compiled only. Hardware results require separate device runs.
+
+Run `python -m pytest -q tests/unit/test_native_workflow_coverage.py` for
+the reviewed module inventory. For each present module the test checks
+public top-level function names against calls in the listed test files,
+both inside and outside `pytest.raises`. This is a source check, so it
+cannot resolve aliases, distinguish unrelated functions with the same name,
+or establish runtime coverage. Run the focused suites as well. Absent
+feature modules are skipped during independent branch review.
