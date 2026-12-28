@@ -29,6 +29,22 @@ def is_controlled_pair(gate: Instruction) -> bool:
     )
 
 
+def literal_forward_program(ir: CircuitIR) -> bool:
+    """Only scalar gates can opt into the automatic inference sweep."""
+    return (
+        not ir.observables
+        and not ir.measurements
+        and 0 < len(ir.instructions) <= 4096
+        and all(
+            gate.matrix is None
+            and not gate.metadata
+            and len(gate.wires) <= 2
+            and all(type(value) in (int, float) for value in gate.params.values())
+            for gate in ir.instructions
+        )
+    )
+
+
 def literal_control_pair(gate: Instruction) -> bool:
     """Prove the inactive block is identity without inspecting device tensors."""
     return (
