@@ -487,14 +487,19 @@ def test_terminal_target_traces_bound_wide_grid_tape(
     assert cone is not None
     plan, count = cone.bind_expectation()
     assert len(plan.nodes) > 2048
+    assert any(node.name.endswith(":crossing") for node in plan.nodes)
     assert len(plan.nodes) == 2 * count + 257 + 112
     for world in (4, 8):
         labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
         chosen = automatic_training_cuts(plan, labels, materialize=True)
         assert chosen.n_slices == world
-        assert chosen.peak_bytes <= 32 * 1024**2
+        assert chosen.peak_bytes <= 8 * 1024**2
+        assert chosen.per_slice_cost < 500_000_000
         assert chosen.contraction_path
-        assert sum(s.intermediate_size for s in chosen.contraction_path) * 16 < 1024**3
+        assert (
+            sum(s.intermediate_size for s in chosen.contraction_path) * 16
+            < 128 * 1024**2
+        )
 
 
 def test_dense_grid_splits_high_rank_tape_for_real_replay(
@@ -534,7 +539,7 @@ def test_dense_grid_splits_high_rank_tape_for_real_replay(
         ]
 
 
-def test_large_grid_retries_over_budget_tree_without_extra_slices(
+def test_dense_grid_uses_crossing_bonds_before_sweep_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
@@ -548,11 +553,11 @@ def test_large_grid_retries_over_budget_tree_without_extra_slices(
         chosen = automatic_training_cuts(plan, labels, materialize=True)
         assert chosen.n_slices == world
         assert chosen.contraction_path_source == "native_training"
-        assert chosen.peak_size <= 1 << 24
-        assert chosen.per_slice_cost < 10_000_000_000
+        assert chosen.peak_size <= 1 << 21
+        assert chosen.per_slice_cost < 4_000_000_000
         inputs = sum(node.tensor.numel() for node in plan.nodes)
         writes = sum(step.intermediate_size for step in chosen.contraction_path)
-        assert (inputs + writes) * chosen.element_size_bytes < 7 * 1024**3
+        assert (inputs + writes) * chosen.element_size_bytes < 640 * 1024**2
 
 
 def test_paired_row_order_preserves_grid_gradients(

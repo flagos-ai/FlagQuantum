@@ -35,6 +35,7 @@ from .slice_replay import (
 )
 from .training_subtrees import refine_subtrees
 from .training_sweep import (
+    _GENERAL_NODE_LIMIT,
     _SWEEP_NODE_LIMIT,
     _LiveOperands,
     diagonal_sweep,
@@ -44,7 +45,6 @@ from .training_sweep import (
 # Bound ordinary execution when a wide prepared grid cannot replay.
 # Ten binary cuts cap the fallback task list at 1024 assignments.
 _WIDE_GRID_BITS = 10
-_GENERAL_NODE_LIMIT = 2048
 _PROJECTION_NODE_LIMIT = _PACKED_REPLAY_LIMIT
 
 
@@ -869,7 +869,7 @@ def _grid_cuts(
     """
     if (
         len(labels) not in (2, 3)
-        or len(plan.nodes) <= _SWEEP_NODE_LIMIT
+        or len(plan.nodes) <= min(_GENERAL_NODE_LIMIT, _SWEEP_NODE_LIMIT)
         or not any(x.name.endswith(":crossing") for x in plan.nodes)
     ):
         return None

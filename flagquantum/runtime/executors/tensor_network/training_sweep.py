@@ -10,6 +10,7 @@ from flagquantum.simulation.tensor_network.models import (
     TensorNetworkExpectationPlan,
 )
 
+_GENERAL_NODE_LIMIT = 2048
 _SWEEP_NODE_LIMIT = 3072
 
 

@@ -27,7 +27,7 @@ from flagquantum.simulation.tensor_network.observables import (
 )
 
 from .slice_replay import _PACKED_REPLAY_LIMIT, _PREPARED_GRID_LIMIT
-from .training_sweep import _SWEEP_NODE_LIMIT
+from .training_sweep import _GENERAL_NODE_LIMIT, _SWEEP_NODE_LIMIT
 
 _Axes = tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
 
@@ -221,15 +221,26 @@ class TrainingCone:
         count = len(ket.nodes)
         if pairs:
             plan = _trace_targets(plan, count, pairs)
+            # Dense grids can build a large diagonal boundary before
+            # reaching the sweep limit. Expose crossing controls as soon
+            # as they outgrow the general search, keeping shallow cones on
+            # their original path. A failed grid match still permits rebinding.
+            wide = len(plan.nodes) > _SWEEP_NODE_LIMIT
+            dense = (
+                bool(factors)
+                and len(plan.nodes) > _GENERAL_NODE_LIMIT
+                and 4 * len(factors[0][0]) >= 7 * plan.n_qubits
+            )
             if (
                 factors
-                and _SWEEP_NODE_LIMIT
-                < len(plan.nodes)
-                <= _PREPARED_GRID_LIMIT + 2 * plan.n_qubits
+                and (wide or dense)
+                and len(plan.nodes) <= _PREPARED_GRID_LIMIT + 2 * plan.n_qubits
             ):
-                return _split_grid(
+                folded, size = _split_grid(
                     plan, count, self.program, *factors[0], z if not x and not y else ()
                 )
+                if wide or folded is not plan:
+                    return folded, size
             # Smaller folded cones also have a fixed order for their traced
             # targets. Rebind directly without constructing a temporary ket,
             # its conjugate, then replacing the traced pairs a second time.
