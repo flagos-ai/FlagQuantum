@@ -16,6 +16,7 @@ from flagquantum.simulation.kernels.complex_bmm import (
 )
 from flagquantum.simulation.kernels.real_imag import complex_einsum_pair
 
+from .binary_search import _binary_graph, binary_order
 from .models import (
     DEFAULT_WRITE_WEIGHT,
     CompiledTNStagePlan,
@@ -508,6 +509,20 @@ def _contract_nodes_quality_multistart(
             return cached
     elif triton_device.type != "cuda":
         raise ValueError("Triton path scoring requires a CUDA device")
+    if triton_device is None and 256 <= len(nodes) <= 4096:
+        graph = _binary_graph(nodes, _label_dims(nodes), set(output_labels))
+        if graph is not None:
+            order = binary_order(graph, repeats, seed, random_pool_size, write_weight)
+            if order is not None:
+                _, winner = _contract_nodes_greedy(
+                    nodes,
+                    output_labels,
+                    dry_run=True,
+                    objective="quality",
+                    replay_pairs=order,
+                )
+                _QUALITY_MULTISTART_PATH_CACHE[cache_key] = winner
+                return winner
     _, baseline = _contract_nodes_greedy(
         nodes,
         output_labels,
