@@ -11,6 +11,7 @@ import torch.distributed as dist
 from flagquantum.runtime.distributed.scope_state import _group_global_rank
 
 from ...environment import get_bool
+from .topology import joint_pipeline
 
 if TYPE_CHECKING:
     from ctypes import c_void_p
@@ -353,7 +354,11 @@ def bind_joint(
     if (
         not direct
         and state.numel() >= _MIN_PIPELINE_ELEMENTS
-        and get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
+        and joint_pipeline(
+            two_by_two=sweep.plan.rank_address_bits == 2
+            and sweep.local_world_size == 2,
+            dtype=state.dtype,
+        )
     ):
         if axes[0][0] == 0:
             # Pattern bit zero flips the high local bit. Exchange the
