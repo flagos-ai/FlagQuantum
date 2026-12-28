@@ -305,3 +305,31 @@ def test_identity_tail_keeps_order_across_blocks(
     actual = replay.transfer_identity_run(seed, sites, from_right=from_right)
     assert calls == [24]
     torch.testing.assert_close(actual, expected)
+
+
+@pytest.mark.parametrize("requests", [(), (2,), (1, 3), (0, 3)])
+def test_shared_return_stops_before_last_contraction(
+    requests: tuple[int, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    site = torch.tensor([1, 0], dtype=torch.complex128).reshape(1, 1, 2, 1)
+    state = RankOwnedMPSState(
+        4, 1, 0, 1, MPSConfig(), dict.fromkeys(range(4), site), ((0, 1, 2, 3),)
+    )
+    expected = mps_expectation_and_adjoints(state, {}, adjoint_qubits=requests)
+    directions: list[bool] = []
+    transfer = scan.transfer_identity_environment
+
+    def trace(
+        env: torch.Tensor, tensor: torch.Tensor, *, from_right: bool
+    ) -> torch.Tensor:
+        directions.append(from_right)
+        return transfer(env, tensor, from_right=from_right)
+
+    monkeypatch.setattr(scan, "transfer_identity_environment", trace)
+    actual = mps_expectation_and_adjoints(
+        state, {}, adjoint_qubits=requests, _shared_requests=True
+    )
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    assert directions == [False] * 4 + [True] * (3 - min(requests, default=3))

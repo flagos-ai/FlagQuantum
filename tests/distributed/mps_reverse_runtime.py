@@ -418,7 +418,7 @@ def check_compiled_product_scan(device: torch.device) -> None:
 
 
 def check_untouched_sites(device: torch.device) -> None:
-    """A rank with no gates still relays both environments and applies observables."""
+    """Only the inward scan must visit ranks beyond the last requested site."""
     from flagquantum.runtime.executors.mps import reverse_observables as scan
 
     rank, world = dist.get_rank(), dist.get_world_size()
@@ -446,12 +446,74 @@ def check_untouched_sites(device: torch.device) -> None:
                 initial_mps_tensors=initial,
                 canonicalization_policy="none",
             )
-        assert transfer.call_count == (2 * (4 - int(rank == 0)) if supplied else 0)
+        center = world // 2 - 1
+        visits = 1 + int(rank <= center)
+        assert transfer.call_count == (visits * (4 - int(rank == 0)) if supplied else 0)
         result.backward()
         factor = 4 if supplied else int(axis == "i")
         torch.testing.assert_close(result.value, factor * angle.cos())
         assert angle.grad is not None
         torch.testing.assert_close(angle.grad, -factor * angle.sin())
+
+
+def check_return_span(device: torch.device) -> None:
+    """Match a full exchange with uneven shards and different local requests."""
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+    from flagquantum.runtime.executors.mps.state import RankOwnedMPSState
+    from flagquantum.simulation.mps.models import MPSConfig
+
+    rank, world = dist.get_rank(), dist.get_world_size()
+    n = 3 * world + 1
+    shards = tuple(
+        tuple(range(3 * r, 3 * r + 3 + int(r == world - 1))) for r in range(world)
+    )
+    generator = torch.Generator(device=device).manual_seed(411 + rank)
+    local = {
+        q: torch.randn(
+            2,
+            1 if q == 0 else 2,
+            2,
+            1 if q == n - 1 else 2,
+            dtype=torch.complex128,
+            device=device,
+            generator=generator,
+        )
+        / 2
+        for q in shards[rank]
+    }
+    state = RankOwnedMPSState(n, 2, rank, world, MPSConfig(), local, shards)
+    center = scan._center_rank(state)
+    target = torch.tensor([0.2, -0.1], device=device, dtype=torch.float64)
+    observable = {0: "x", n // 2: "y", n - 1: "z"}
+    for requested in ((), (1,), (n - 2,), (n // 2,), (1, n - 2)):
+        expected = scan.mps_expectation_and_adjoints(
+            state,
+            observable,
+            target,
+            adjoint_qubits=tuple(q for q in requested if q in local),
+        )
+        with patch.object(
+            scan, "send_static_reverse_tensor", wraps=scan.send_static_reverse_tensor
+        ) as sends:
+            actual = scan.mps_expectation_and_adjoints(
+                state,
+                observable,
+                target,
+                adjoint_qubits=requested,
+                _shared_requests=True,
+            )
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        destinations = sorted(
+            call.kwargs["destination"]
+            for call in sends.call_args_list
+            if call.kwargs["sequence"] >= 2_100_000
+        )
+        wanted = []
+        if rank <= center and any(q < shards[rank][0] for q in requested):
+            wanted.append(rank - 1)
+        if rank >= center and any(q > shards[rank][-1] for q in requested):
+            wanted.append(rank + 1)
+        assert destinations == wanted, (rank, requested, destinations, wanted)
 
 
 def main() -> None:
@@ -469,6 +531,7 @@ def main() -> None:
     try:
         check_compiled_product_scan(device)
         check_untouched_sites(device)
+        check_return_span(device)
         for driver in ("gesvd", "gesvda"):
             check_mixed_split_layer(device, driver)
         check_adjacent_cuts(device)

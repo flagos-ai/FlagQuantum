@@ -120,6 +120,7 @@ def _evaluate_reverse_objective(
     compile_observables: bool,
     fields_only: bool,
     initial_zero_product: bool,
+    shared_tape: bool,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor], str]:
     if hamiltonian_terms is not None:
         coefficients = parse_mps_heisenberg_terms(state, hamiltonian_terms)
@@ -146,6 +147,7 @@ def _evaluate_reverse_objective(
             # The tape includes canonicalization pairs as well as gates.
             # Only sites absent from every record retain their initial state.
             _untouched_zero=initial_zero_product,
+            _shared_requests=shared_tape,
         )
         return value, adjoints, "single_observable_scan"
     fused = parse_mps_z_zz_terms(state, observable_terms) is not None
@@ -475,6 +477,7 @@ def execute_torch_distributed_mps_reverse(
         hamiltonian_terms=hamiltonian_terms,
         compile_observables=compile_observables,
         fields_only=fields_only,
+        shared_tape=tape_identity_override is None,
         initial_zero_product=initial_mps_tensors is None
         and initial_bond_dimension == 1,
     )

@@ -66,6 +66,7 @@ def _scan_pauli_sites(
     from_right: bool,
     identity: torch.Tensor | None,
     sites: tuple[int, ...],
+    stop_at: int | None = None,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Store only the incoming environments needed for local adjoints."""
     saved = {}
@@ -99,6 +100,8 @@ def _scan_pauli_sites(
                 pending.clear()
             if wire in requested:
                 saved[wire] = environment
+                if wire == stop_at:
+                    break
             site = state.local_tensors[wire]
             operator = operators[wire]
             if operator is identity:
@@ -127,6 +130,7 @@ def mps_expectation_and_adjoints(
     *,
     adjoint_qubits: Sequence[int] | None = None,
     _untouched_zero: bool = False,
+    _shared_requests: bool = False,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Evaluate one Pauli observable and its rank-local tensor adjoints."""
 
@@ -199,10 +203,19 @@ def mps_expectation_and_adjoints(
         identity=identity,
         sites=scan_sites,
     )
+    # Only the validated tape guarantees identical requests on every rank.
+    # Other callers can supply local subsets and must agree on all exchanges.
+    low, high = 0, state.n_qubits - 1
+    if _shared_requests:
+        low = min(requested_adjoint_qubits, default=state.n_qubits)
+        high = max(requested_adjoint_qubits, default=-1)
+    owned = state.ownership[rank]
+    relay = high > owned[-1] if mirrored else low < owned[0]
+    needs_return = high >= owned[0] if mirrored else low <= owned[-1]
+    returning = unit
     # The two half chains meet at one cut. Both environments already carry
     # the conjugated bra, so their contraction uses no further conjugation.
     if world == 1:
-        returning = unit
         expectation = inward[:, 0, 0].real.detach().contiguous()
     elif rank == center:
         returning = receive_static_reverse_tensor(
@@ -211,12 +224,13 @@ def mps_expectation_and_adjoints(
             sequence=2_000_000 + rank,
             shape=(*inward.shape, 1),
         ).squeeze(-1)
-        send_static_reverse_tensor(
-            inward.unsqueeze(-1),
-            destination=rank + 1,
-            sequence=2_100_000 + rank,
-            shape=(*inward.shape, 1),
-        )
+        if high > owned[-1]:
+            send_static_reverse_tensor(
+                inward.unsqueeze(-1),
+                destination=rank + 1,
+                sequence=2_100_000 + rank,
+                shape=(*inward.shape, 1),
+            )
         expectation = (inward * returning).real.sum((1, 2)).detach()
     else:
         cut = min(rank, inner)
@@ -226,27 +240,35 @@ def mps_expectation_and_adjoints(
             sequence=2_000_000 + cut,
             shape=(*inward.shape, 1),
         )
-        returning = receive_static_reverse_tensor(
-            reference, source=inner, sequence=2_100_000 + cut, shape=(*inward.shape, 1)
-        ).squeeze(-1)
+        if needs_return:
+            returning = receive_static_reverse_tensor(
+                reference,
+                source=inner,
+                sequence=2_100_000 + cut,
+                shape=(*inward.shape, 1),
+            ).squeeze(-1)
         expectation = reference.real.new_empty(state.bsz)
 
-    outward, second = _scan_pauli_sites(
-        state,
-        operators,
-        local_adjoint_qubits,
-        returning,
-        from_right=not mirrored,
-        identity=identity,
-        sites=scan_sites,
-    )
-    if 0 <= outer < world:
-        send_static_reverse_tensor(
-            outward.unsqueeze(-1),
-            destination=outer,
-            sequence=2_100_000 + min(rank, outer),
-            shape=(*outward.shape, 1),
+    second: dict[int, torch.Tensor] = {}
+    if needs_return:
+        # The last adjoint needs its incoming environment only.
+        outward, second = _scan_pauli_sites(
+            state,
+            operators,
+            local_adjoint_qubits,
+            returning,
+            from_right=not mirrored,
+            identity=identity,
+            sites=scan_sites,
+            stop_at=(high if mirrored else low) if _shared_requests else None,
         )
+        if relay:
+            send_static_reverse_tensor(
+                outward.unsqueeze(-1),
+                destination=outer,
+                sequence=2_100_000 + min(rank, outer),
+                shape=(*outward.shape, 1),
+            )
     left_envs, right_envs = (second, first) if mirrored else (first, second)
     if world > 1:
         dist.broadcast(
