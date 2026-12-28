@@ -124,7 +124,13 @@ def _prepare(
 
 
 def _trajectory(
-    device: torch.device, group: Any, native: dict[str, Any], cotengra: bool
+    device: torch.device,
+    group: Any,
+    native: dict[str, Any],
+    cotengra: bool,
+    *,
+    prepare: Callable[..., Callable[[torch.Tensor], torch.Tensor]] = _prepare,
+    method: str | None = None,
 ) -> dict[str, Any]:
     n, layers, rx = native["qubits"], native["layers"], native["rx_readout"]
     circuit, params = _training_case(n, layers, device, rx)
@@ -157,7 +163,7 @@ def _trajectory(
         owned = [t for t in tasks.tasks if t.owner_rank == rank]
         if (
             tasks.identity != native["task_plan_identity"]
-            or slicing.sliced_labels != native["slice_labels"]
+            or slicing.sliced_labels != tuple(native["slice_labels"])
             or not slicing.contraction_path
             or len(owned) * world != slicing.n_slices
         ):
@@ -174,7 +180,7 @@ def _trajectory(
             payload = payload.real.contiguous()
         if run is None:
             sample = _slice_nodes(plan.nodes, dict(owned[0].assignments))
-            run = _prepare(
+            run = prepare(
                 payload, sample, slicing.contraction_path, plan.output_labels, cotengra
             )
             del sample
@@ -228,7 +234,7 @@ def _trajectory(
     ):
         raise RuntimeError("mismatched ownership or reverse payload")
     return dict(
-        method="cotengra_torch" if cotengra else "torch_einsum",
+        method=method or ("cotengra_torch" if cotengra else "torch_einsum"),
         device=str(device),
         torch_version=str(torch.__version__),
         qubits=n,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from math import prod
 from typing import Any
 
 import torch
@@ -154,17 +155,27 @@ _STACK_BYTES = 256 * 1024
 
 
 def _stack_replay(tensors: list[torch.Tensor]) -> torch.Tensor:
-    """Keep CUDA cat within four dimensions when the suffix is a view."""
+    """Keep replay packing within four dimensions for small gate blocks."""
     first = tensors[0]
-    if (
-        first.ndim >= 4
-        and first.numel()
-        and all(t[0, 0].is_contiguous() for t in tensors)
-    ):
+    if first.ndim < 4 or first.numel() == 0:
+        return torch.stack(tensors)
+    if all(t[0, 0].is_contiguous() for t in tensors):
         # Keep the first two strides, including broadcast or sliced rows.
         # Collapse only the dense suffix, then restore the logical axes.
         rows = [t.view(t.shape[0], t.shape[1], -1) for t in tensors]
         return torch.stack(rows).view(len(rows), *first.shape)
+    if len(tensors) >= 4 and first.nbytes * len(tensors) <= _STACK_BYTES:
+        # Mixed strides can prevent a common dense suffix. Remove singleton
+        # axes and split a small leading prefix into views so one cat can
+        # pack the remaining axes in gate-major, then slice-major order.
+        shape = tuple(d for d in first.shape if d != 1)
+        prefix = shape[:-4]
+        views = prod(prefix)
+        if views <= 8 and len(tensors) * views <= 256:
+            parts = [t.squeeze() for t in tensors]
+            for _ in prefix:
+                parts = [row for t in parts for row in t.unbind()]
+            return torch.cat(parts).contiguous().view(len(tensors), *first.shape)
     return torch.stack(tensors)
 
 

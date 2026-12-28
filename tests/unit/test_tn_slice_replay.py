@@ -583,3 +583,21 @@ def test_replay_stack_preserves_gate_axes_and_strides(kind: str) -> None:
     actual = _stack_replay(gates)
     assert actual.is_contiguous()
     torch.testing.assert_close(actual, torch.stack(gates), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("prefix", [(), (2,), (2, 1, 2, 2), (3, 2, 2)])
+def test_strided_replay_stack_keeps_gate_and_slice_order(
+    prefix: tuple[int, ...],
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.compiled_execution import (
+        _stack_replay,
+    )
+
+    values = torch.randn((7, *prefix, 2, 2, 2, 2), dtype=torch.complex128)
+    gates = [
+        gate.transpose(-1, -2) if i % 2 else gate.transpose(-4, -1).conj()
+        for i, gate in enumerate(values.unbind())
+    ]
+    actual = _stack_replay(gates)
+    assert actual.is_contiguous()
+    torch.testing.assert_close(actual, torch.stack(gates), rtol=0, atol=0)
