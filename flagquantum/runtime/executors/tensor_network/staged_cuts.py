@@ -153,7 +153,15 @@ def _partition(
     peak, cost, writes = _path_score(local)
     old_peak, old_cost, old_writes = _path_score(path)
     # Require headroom for both the forward and adjoint communication.
-    if peak >= old_peak or 4 * cost > 3 * old_cost or writes >= old_writes:
+    if peak > old_peak or 4 * cost > 3 * old_cost or writes >= old_writes:
+        return None
+    # The peak can sit between stages. In that case require savings in
+    # both work and tape volume after charging for the boundary copies.
+    if peak == old_peak and (
+        5 * cost > 3 * old_cost
+        or 4 * (writes + 2 * sum(local[i].intermediate_size for i in ends[:-1]))
+        > 3 * old_writes
+    ):
         return None
     return _StagedCuts(groups, tuple(ends[:-1]), local)
 

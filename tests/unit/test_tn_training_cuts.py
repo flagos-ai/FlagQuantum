@@ -1112,9 +1112,11 @@ def test_grid_replay_reverse_budget_tracks_row_count(
 
 
 @pytest.mark.parametrize("world", [4, 8])
-def test_grid_stages_reduce_peak_and_cover_each_binary_assignment(
+@pytest.mark.parametrize("side", [20, 22])
+def test_grid_stages_bound_peak_and_cover_each_binary_assignment(
     monkeypatch: pytest.MonkeyPatch,
     world: int,
+    side: int,
 ) -> None:
     from flagquantum.runtime.executors.tensor_network.staged_cuts import (
         staged_training_cuts,
@@ -1122,7 +1124,7 @@ def test_grid_stages_reduce_peak_and_cover_each_binary_assignment(
     from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
 
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
-    cone = training_cone(_dense_grid(22), ((), (), tuple(range(484))), world)
+    cone = training_cone(_dense_grid(side), ((), (), tuple(range(side**2))), world)
     assert cone is not None
     plan, _ = cone.bind_expectation()
     labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
@@ -1130,12 +1132,20 @@ def test_grid_stages_reduce_peak_and_cover_each_binary_assignment(
     staged = staged_training_cuts(plan, original, world)
     assert staged is not None
     assert len(staged.groups) == 3 and len(staged.reductions) == 2
-    assert (
-        max(step.intermediate_size for step in staged.path) <= original.peak_size // 4
-    )
-    assert (
-        sum(step.estimated_cost for step in staged.path) < original.per_slice_cost // 2
-    )
+    peak = max(step.intermediate_size for step in staged.path)
+    cost = sum(step.estimated_cost for step in staged.path)
+    if side == 22:
+        assert peak <= original.peak_size // 4
+        assert cost < original.per_slice_cost // 2
+    else:
+        # The largest pair is outside the selected groups. Include a copy
+        # in each direction at both reductions when checking total volume.
+        assert peak == original.peak_size
+        before = sum(step.intermediate_size for step in original.contraction_path)
+        after = sum(step.intermediate_size for step in staged.path)
+        boundaries = sum(staged.path[i].intermediate_size for i in staged.reductions)
+        assert after + 2 * boundaries < 0.75 * before
+        assert cost < 0.6 * original.per_slice_cost
     for group in staged.groups:
         assert len(group) == world.bit_length() - 1
         assert (
