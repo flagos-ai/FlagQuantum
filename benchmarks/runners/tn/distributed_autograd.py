@@ -32,6 +32,7 @@ from flagquantum.runtime.executors.tensor_network.sliced_tasks import (
     plan_distributed_tn_slice_tasks,
 )
 from flagquantum.runtime.executors.tensor_network.training import _default_sliced_labels
+from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
 from flagquantum.runtime.executors.tensor_network.training_cuts import (
     automatic_training_cuts,
 )
@@ -154,14 +155,19 @@ def _trajectory(
             initial.append(torch.cuda.memory_allocated(device))
             torch.cuda.reset_peak_memory_stats(device)
         start = perf_counter()
-        ket = ensure_local_tensor_network_plan(circuit, training=True)
-        if native["requested_slice_count"] == 2:
-            ket = factor_cx_layers(ket)
+        default = native["requested_slice_count"] == 2
+        cone = training_cone(circuit, ((), (), (0,)), world) if default else None
+        if cone is not None:
+            ket = cone.bind()
+        else:
+            ket = ensure_local_tensor_network_plan(circuit, training=True)
+            if default:
+                ket = factor_cx_layers(ket)
         plan = build_tensor_network_expectation(ket, z=[0])
         cuts = _default_sliced_labels(
             plan, slice_count=native["requested_slice_count"], world_size=world
         )
-        slicing = automatic_training_cuts(plan, cuts)
+        slicing = automatic_training_cuts(plan, cuts, materialize=cone is not None)
         tasks = plan_distributed_tn_slice_tasks(
             slicing, world_size=world, local_world_size=world
         )
@@ -195,8 +201,15 @@ def _trajectory(
         # reading the finite flag but still fail before any SGD update.
         finite = torch.isfinite(output).all()
         local = torch.autograd.grad(
-            torch.vdot(output[1:], packed.flatten()).real, params
+            torch.vdot(output[1:], packed.flatten()).real,
+            params,
+            allow_unused=cone is not None,
         )
+        if cone is not None:
+            local = tuple(
+                torch.zeros_like(p) if g is None else g
+                for p, g in zip(params, local, strict=True)
+            )
         if not bool(finite):
             raise RuntimeError("nonfinite autograd control")
         owners = plan_tn_parameter_owners(len(params), world)

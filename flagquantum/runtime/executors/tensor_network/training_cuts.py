@@ -682,10 +682,13 @@ def _wide_training_cuts(
 
 
 def automatic_training_cuts(
-    plan: TensorNetworkExpectationPlan, labels: tuple[int, ...]
+    plan: TensorNetworkExpectationPlan,
+    labels: tuple[int, ...],
+    *,
+    materialize: bool = False,
 ) -> TensorNetworkSlicingPlan:
     """Reuse the last projected path without retaining the gate tensors."""
-    key = (plan.n_qubits, plan.bsz, plan.output_labels, labels)
+    key = (plan.n_qubits, plan.bsz, plan.output_labels, labels, materialize)
     cached = _last_cuts.get()
     # Compare one input at a time. Materializing thousands of temporary
     # tuples on every hit can stall a rank before the next collective.
@@ -702,6 +705,18 @@ def automatic_training_cuts(
     selected = _wide_training_cuts(plan, labels)
     if selected is None:
         selected = select_training_cuts(plan, plan.slicing_plan(sliced_labels=labels))
+    if (
+        materialize
+        and not selected.contraction_path
+        and len(plan.nodes) <= _PROJECTION_NODE_LIMIT
+    ):
+        # A small cone often needs no path refinement. Preserve the default
+        # sliced order explicitly so it is eligible for packed graph replay.
+        sample = _slice_nodes(plan.nodes, dict.fromkeys(selected.sliced_labels, 0))
+        path = replace(plan, nodes=sample, path=()).quality_multistart_path()
+        selected = replace(
+            selected, contraction_path=path, contraction_path_source="native_training"
+        )
     _last_cuts.set((key, tuple(map(_cut_input, plan.nodes)), selected))
     return selected
 

@@ -49,6 +49,7 @@ from .distributed_optimizer import (
 from .distributed_sliced_reverse import execute_distributed_sliced_tn_explicit_reverse
 from .sliced_tasks import plan_distributed_tn_slice_tasks
 from .state import _claim_evidence_type, _communication_tiers
+from .training_cone import training_cone
 from .training_cuts import (
     _training_layout,
     automatic_training_cuts,
@@ -449,14 +450,22 @@ def train_distributed_tensor_network(
         and checkpoint_budget_bytes is None
         and slice_batch_size in (None, 1)
     )
-    ket = ensure_local_tensor_network_plan(circuit_or_ir, training=True)
     factor = (
         automatic
         and slice_count == 2
         and not isinstance(circuit_or_ir, TensorNetworkContractionPlan)
     )
-    if factor:
-        ket = factor_cx_layers(ket)
+    cone = training_cone(circuit_or_ir, (x, y, z), world_size) if factor else None
+    if cone is not None:
+        x, y, z = cone.axes
+
+    def bind_ket() -> TensorNetworkContractionPlan:
+        if cone is not None:
+            return cone.bind()
+        full = ensure_local_tensor_network_plan(circuit_or_ir, training=True)
+        return factor_cx_layers(full) if factor else full
+
+    ket = bind_ket()
     expectation = _bind_expectation(ket, x=x, y=y, z=z, share_constants=True)
     labels = (
         tuple(int(label) for label in sliced_labels)
@@ -466,7 +475,9 @@ def train_distributed_tensor_network(
         )
     )
     if automatic:
-        slicing = automatic_training_cuts(expectation, labels)
+        slicing = automatic_training_cuts(
+            expectation, labels, materialize=cone is not None
+        )
     else:
         slicing = expectation.slicing_plan(sliced_labels=labels)
     tasks = plan_distributed_tn_slice_tasks(
@@ -521,9 +532,7 @@ def train_distributed_tensor_network(
         # Planning already materialized the initial parameter values. Only
         # restoring a checkpoint or applying SGD invalidates those tensors.
         if step > 0 or resume:
-            ket = ensure_local_tensor_network_plan(circuit_or_ir, training=True)
-            if factor:
-                ket = factor_cx_layers(ket)
+            ket = bind_ket()
             expectation = _bind_expectation(
                 ket,
                 x=x,
