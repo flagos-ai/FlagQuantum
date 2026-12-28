@@ -33,7 +33,10 @@ from flagquantum.runtime.distributed.scope_state import (
     _resolve_process_group,
 )
 from flagquantum.simulation.tensor_network.local import ensure_local_tensor_network_plan
-from flagquantum.simulation.tensor_network.models import TensorNetworkExpectationPlan
+from flagquantum.simulation.tensor_network.models import (
+    TensorNetworkContractionPlan,
+    TensorNetworkExpectationPlan,
+)
 from flagquantum.simulation.tensor_network.observables import (
     _bind_expectation,
 )
@@ -51,6 +54,7 @@ from .training_cuts import (
     automatic_training_cuts,
     training_batch_width,
 )
+from .training_fusion import factor_cx_layers
 
 TN_TRAINING_CHECKPOINT_SCHEMA = "flagquantum.tn_training_checkpoint.v1"
 
@@ -437,7 +441,22 @@ def train_distributed_tensor_network(
     node_count = _placement.resolve_node_count(world_size, local_world_size)
 
     x, y, z = _observable_axes(observable)
+    # Persisted checkpoints identify their original task plan. Preserve
+    # that identity and all explicit slicing and memory controls.
+    automatic = (
+        sliced_labels is None
+        and checkpoint_directory is None
+        and checkpoint_budget_bytes is None
+        and slice_batch_size in (None, 1)
+    )
     ket = ensure_local_tensor_network_plan(circuit_or_ir, training=True)
+    factor = (
+        automatic
+        and slice_count == 2
+        and not isinstance(circuit_or_ir, TensorNetworkContractionPlan)
+    )
+    if factor:
+        ket = factor_cx_layers(ket)
     expectation = _bind_expectation(ket, x=x, y=y, z=z, share_constants=True)
     labels = (
         tuple(int(label) for label in sliced_labels)
@@ -446,14 +465,7 @@ def train_distributed_tensor_network(
             expectation, slice_count=slice_count, world_size=world_size
         )
     )
-    # Persisted checkpoints identify their original task plan. Preserve
-    # that identity and all explicit slicing and memory controls.
-    if (
-        sliced_labels is None
-        and checkpoint_directory is None
-        and checkpoint_budget_bytes is None
-        and slice_batch_size in (None, 1)
-    ):
+    if automatic:
         slicing = automatic_training_cuts(expectation, labels)
     else:
         slicing = expectation.slicing_plan(sliced_labels=labels)
@@ -510,6 +522,8 @@ def train_distributed_tensor_network(
         # restoring a checkpoint or applying SGD invalidates those tensors.
         if step > 0 or resume:
             ket = ensure_local_tensor_network_plan(circuit_or_ir, training=True)
+            if factor:
+                ket = factor_cx_layers(ket)
             expectation = _bind_expectation(
                 ket,
                 x=x,

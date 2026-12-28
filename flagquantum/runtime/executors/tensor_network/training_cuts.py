@@ -507,7 +507,11 @@ def select_training_cuts(
     )
     # Keep general tree refinement bounded. Alternating disjoint pairs
     # have no diagonal sweep, but the unsliced tree is already available.
-    wide = len(plan.nodes) > _GENERAL_NODE_LIMIT and not _brickwork_layers(plan)
+    wide = (
+        len(plan.nodes) > _GENERAL_NODE_LIMIT
+        and not _brickwork_layers(plan)
+        and not any(n.name.startswith("ket:control:") for n in plan.nodes)
+    )
     if wide and len(plan.nodes) > _SWEEP_NODE_LIMIT:
         return slicing
     labels: tuple[int, ...]

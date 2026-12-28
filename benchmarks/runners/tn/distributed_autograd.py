@@ -35,6 +35,9 @@ from flagquantum.runtime.executors.tensor_network.training import _default_slice
 from flagquantum.runtime.executors.tensor_network.training_cuts import (
     automatic_training_cuts,
 )
+from flagquantum.runtime.executors.tensor_network.training_fusion import (
+    factor_cx_layers,
+)
 from flagquantum.simulation.tensor_network.contraction import (
     _dynamic_path_from_pair_steps,
     _slice_nodes,
@@ -152,6 +155,8 @@ def _trajectory(
             torch.cuda.reset_peak_memory_stats(device)
         start = perf_counter()
         ket = ensure_local_tensor_network_plan(circuit, training=True)
+        if native["requested_slice_count"] == 2:
+            ket = factor_cx_layers(ket)
         plan = build_tensor_network_expectation(ket, z=[0])
         cuts = _default_sliced_labels(
             plan, slice_count=native["requested_slice_count"], world_size=world
