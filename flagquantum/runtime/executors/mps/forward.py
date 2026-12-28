@@ -512,6 +512,11 @@ def execute_torch_distributed_mps_forward(
             and type(p2p_transport) is TorchDistributedMPSTensorTransport
             else None
         )
+        capped_counts = (
+            [0] * world_size
+            if capped_transport is not None and 0 < two_site_count <= 8192 // 6
+            else None
+        )
         two_site_gate_index = 0
         # The ordered schedule keeps migration checkpoints in input order.
         # A local rotation run never crosses a two-site gate, so ownership
@@ -761,7 +766,10 @@ def execute_torch_distributed_mps_forward(
             wires = instruction.wires
             owners = {owner_by_wire[wire] for wire in wires}
             if capped_transport is not None and len(wires) == 2:
-                capped_transport.advance(min(wires), boundary=len(owners) == 2)
+                left = min(wires)
+                if capped_counts is not None:
+                    capped_counts[owner_by_wire[left]] += 1
+                capped_transport.advance(left, boundary=len(owners) == 2)
             if len(wires) == 1:
                 if rank in owners:
                     if instruction_index in precomputed:
@@ -972,9 +980,13 @@ def execute_torch_distributed_mps_forward(
         )
         report = (
             _ForwardReport.prepare(
-                state, measured_slots, local_truncation_records, backend=backend
+                state,
+                measured_slots,
+                local_truncation_records,
+                backend=backend,
+                capped_counts=capped_counts,
             )
-            if world_size > 1 and product_splits
+            if world_size > 1 and (product_splits or capped_counts is not None)
             else None
         )
         # Only commute scalar factors for unitary product components.
