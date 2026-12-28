@@ -34,10 +34,29 @@ from flagquantum.runtime.executors.mps.training_engine import (
 from flagquantum.runtime.executors.mps.training_records import (
     MPSStepMetrics,
     ShardedMPSTrainingResult,
+    _descriptor_digest,
 )
 from flagquantum.simulation.mps.state import MPSState
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("overlap", [False, True])
+def test_descriptor_digest_numeric_order_and_chunk_boundaries(overlap: bool) -> None:
+    first = {"shape": [1, 1, 2, 1], "initializer": 'a"β'}
+    second = {"shape": [1, 2, 2, 2], "dtype": "torch.complex64"}
+    end = 1027 if overlap else 1026
+    gathered = ([[1026, 2079, second]], [], [[2, end, first]])
+    expected = dict.fromkeys(range(1026, 2079), second)
+    expected.update(dict.fromkeys(range(2, end), first))
+    content = json.dumps(expected, sort_keys=True, separators=(",", ":")).encode()
+    assert _descriptor_digest(gathered) == hashlib.sha256(content).hexdigest()
+    short = [[[i, i + 2, first] for i in range(0, 64, 2)]]
+    content = json.dumps(
+        dict.fromkeys(range(64), first), sort_keys=True, separators=(",", ":")
+    ).encode()
+    assert _descriptor_digest(short) == hashlib.sha256(content).hexdigest()
+    assert _descriptor_digest([[], []]) == hashlib.sha256(b"{}").hexdigest()
 
 
 def test_initial_state_contract_hashes_reused_tensor_once(monkeypatch):

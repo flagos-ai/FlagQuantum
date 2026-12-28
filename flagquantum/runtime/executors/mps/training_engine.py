@@ -46,6 +46,7 @@ from .training_records import (
     MPSStepMetrics,
     ShardedMPSTrainingResult,
     _compact_descriptors,
+    _descriptor_digest,
     summarize_boundary_reverse_work,
     summarize_owned_reverse_work,
 )
@@ -134,19 +135,7 @@ def _initial_state_contract(
     gathered = all_gather_json(
         _compact_descriptors(local_descriptors), process_group=_resolve_process_group()
     )
-    # Keep the checkpoint schema and numeric key ordering independent of
-    # partition boundaries, including runs split between neighboring ranks.
-    global_descriptors: dict[int, Any] = {}
-    for payload in gathered:
-        if isinstance(payload, dict):
-            global_descriptors.update(
-                (int(site), desc) for site, desc in payload.items()
-            )
-        else:
-            for start, stop, descriptor in payload:
-                global_descriptors.update(dict.fromkeys(range(start, stop), descriptor))
-    content = json.dumps(global_descriptors, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(content.encode()).hexdigest(), local_shapes
+    return _descriptor_digest(gathered), local_shapes
 
 
 def _contract(
