@@ -1,0 +1,88 @@
+"""Validate the diagonal sweep with independent statevector derivatives."""
+
+from dataclasses import replace
+
+import pytest
+import torch
+
+import flagquantum as fq
+from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+    execute_sliced_tn_explicit_reverse,
+)
+from flagquantum.runtime.executors.tensor_network.training import (
+    _default_sliced_labels,
+)
+from flagquantum.runtime.executors.tensor_network.training_cuts import (
+    automatic_training_cuts,
+)
+from flagquantum.runtime.executors.tensor_network.training_sweep import diagonal_sweep
+from flagquantum.simulation.tensor_network.contraction import (
+    _dynamic_path_from_pair_steps,
+)
+from flagquantum.simulation.tensor_network.observables import (
+    build_tensor_network_expectation,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def _ring(
+    n: int, layers: int, complex_gates: bool
+) -> tuple[fq.Circuit, list[torch.Tensor]]:
+    circuit = fq.Circuit(n, device="cpu", dtype=torch.complex128)
+    angles = []
+    for layer in range(layers):
+        for wire in range(n):
+            theta = torch.tensor(
+                0.12 * layer + 0.03 * wire, dtype=torch.float64, requires_grad=True
+            )
+            angles.append(theta)
+            if complex_gates and layer % 2:
+                circuit.rx(wire, theta=theta)
+            else:
+                circuit.ry(wire, theta=theta)
+        for wire in range(n):
+            circuit.cx(wire, (wire + 1) % n)
+    return circuit, angles
+
+
+@pytest.mark.parametrize("complex_gates", [False, True])
+def test_projected_sweep_preserves_gradients(complex_gates: bool) -> None:
+    circuit, parameters = _ring(16, 4, complex_gates)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    path = diagonal_sweep(plan)
+    assert len(path) == len(plan.nodes) - 1
+    assert len(_dynamic_path_from_pair_steps(plan.nodes, path)) == len(path)
+    labels = _default_sliced_labels(plan, slice_count=2, world_size=4)
+    selected = automatic_training_cuts(plan, labels)
+    assert selected.peak_size <= 32768
+    actual = execute_sliced_tn_explicit_reverse(plan, selected, parameters)
+    loss = circuit.expectation_ps(z=[0]).real.sum()
+    gradients = torch.autograd.grad(loss, parameters)
+    torch.testing.assert_close(actual.value.real.sum(), loss, atol=1e-11, rtol=1e-11)
+    torch.testing.assert_close(
+        actual.parameter_gradients, gradients, atol=1e-11, rtol=1e-11
+    )
+
+
+def test_sweep_rejects_an_incomplete_or_disconnected_row() -> None:
+    circuit, _ = _ring(12, 3, False)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    assert diagonal_sweep(plan)
+    assert not diagonal_sweep(replace(plan, nodes=plan.nodes[:-1]))
+    nodes = list(plan.nodes)
+    nodes[25], nodes[29] = nodes[29], nodes[25]
+    assert not diagonal_sweep(replace(plan, nodes=tuple(nodes)))
+
+
+def test_deep_ring_limits_projected_peak_without_more_tasks() -> None:
+    circuit, _ = _ring(32, 6, False)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    labels = _default_sliced_labels(plan, slice_count=2, world_size=8)
+    selected = automatic_training_cuts(plan, labels)
+    assert selected.n_slices == 8
+    assert len(selected.contraction_path) == len(plan.nodes) - 1
+    assert selected.peak_bytes <= 64 * 1024**2
+    assert (
+        sum(x.intermediate_size for x in selected.contraction_path) * 16 < 2 * 1024**3
+    )

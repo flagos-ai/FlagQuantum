@@ -103,6 +103,7 @@ class _Snapshot:
     output_shape: torch.Size
     schedule: CompiledTNReverseSchedule | None = None
     shared_inputs: frozenset[str] = frozenset()
+    large_real: bool = False
 
     def _execution_order(self, reverse: DistributedTNReverseDAG) -> tuple[str, ...]:
         if self.schedule is None:
@@ -133,12 +134,12 @@ class _Snapshot:
         # operation buckets stack on a separate axis before the slice axis.
         batched = packed.ndim == 2
         prefix = packed.shape[:-1]
-        # Keep paired real slices on the staged einsum path. Only the
-        # single complex128 replay benefits from saving the bmm layout.
+        # Keep the forward matrix layouts for the two adjoint products
+        # when reordering large real or complex operands would require copies.
         matrix_tape = (
             self.schedule is not None
             and not batched
-            and packed.dtype == torch.complex128
+            and (packed.dtype == torch.complex128 or self.large_real)
         )
         stacks: _OperandStacks = {}
         if self.schedule is not None:
@@ -248,6 +249,8 @@ _warmup = _Warmup()
 
 _SMALL_TAPE_LIMIT = 64 * 1024**2
 _PACKED_TAPE_LIMIT = 768 * 1024**2
+# This limit counts the complex128 DAG before conversion to real storage.
+_SINGLE_REAL_TAPE_LIMIT = 12 * 1024**3
 
 
 def _capture_fits(device: torch.device, tape_bytes: int) -> bool:
@@ -262,6 +265,16 @@ def _capture_width(packed: torch.Tensor, tape_bytes: int) -> int:
     # A packed replay can stream multiple assignments through one graph.
     # Keep one row for larger contractions and reserve room for the
     # reverse pass, staged operands, workspaces and the training process.
+    # A single verified real assignment needs neither a slice axis nor
+    # extra rows. Its FP64 forward tape is half the complex128 estimate.
+    # Leave at least eleven more tapes free for backward and capture.
+    if tape_bytes > _PACKED_TAPE_LIMIT:
+        return int(
+            len(packed) == 1
+            and packed.dtype == torch.float64
+            and tape_bytes <= _SINGLE_REAL_TAPE_LIMIT
+            and cuda_free_bytes(packed.device) >= 6 * tape_bytes
+        )
     if tape_bytes > _SMALL_TAPE_LIMIT:
         return int(
             tape_bytes <= _PACKED_TAPE_LIMIT
@@ -328,6 +341,7 @@ def _capture_slice(
         torch.Size(dag.values[-1].shape),
         schedule if schedule.kernel_launch_count < 2 * len(reverse.records) else None,
         shared_inputs,
+        large_real=packed.dtype == torch.float64 and tape_bytes > _PACKED_TAPE_LIMIT,
     )
     if snapshot.schedule is None:
         width = 1
@@ -376,7 +390,9 @@ def _replay_payload(
     if (
         packed.dtype == torch.complex128
         and packed.numel() <= 65536
-        and all(len(value.shape) <= 24 for value in dag.values)
+        and all(
+            len(value.shape) <= (25 if len(packed) == 1 else 24) for value in dag.values
+        )
         and bool(torch.isfinite(packed.real).all() & (packed.imag == 0).all())
     ):
         return packed.real.contiguous()
@@ -405,9 +421,9 @@ def _replay_enabled(
     return not (
         device.type != "cuda"
         or dtype not in (torch.complex64, torch.complex128)
-        or not 32 <= len(dag.operations) <= (1024 if tape_bytes is None else 1536)
+        or not 32 <= len(dag.operations) <= (1024 if tape_bytes is None else 2048)
         or (sum(v.nbytes for v in dag.values) if tape_bytes is None else tape_bytes)
-        > (_SMALL_TAPE_LIMIT if tape_bytes is None else _PACKED_TAPE_LIMIT)
+        > (_SMALL_TAPE_LIMIT if tape_bytes is None else _SINGLE_REAL_TAPE_LIMIT)
         or torch.is_inference_mode_enabled()
         or torch.compiler.is_compiling()
         or torch.is_autocast_enabled("cuda")
@@ -672,6 +688,10 @@ def _replay_local_slices(
     if (
         not torch.is_grad_enabled()
         or not parameters
+        or (
+            layout.tape_bytes > _PACKED_TAPE_LIMIT
+            and (len(assignments) != 1 or nodes[0].tensor.dtype != torch.complex128)
+        )
         or not any(node.tensor.requires_grad for node in nodes)
         or not _replay_enabled(
             dag, nodes[0].tensor, (n.tensor for n in nodes), layout.tape_bytes

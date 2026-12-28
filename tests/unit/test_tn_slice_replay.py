@@ -1,5 +1,7 @@
 """The packed graph payload must reproduce the explicit reverse on fresh gates."""
 
+from dataclasses import replace
+
 import pytest
 import torch
 
@@ -256,6 +258,9 @@ def test_shared_slice_blocks_match_independent_pullbacks(
         assert _shared_output_bytes(dag, snapshot.shared_inputs) == expanded
     assert payload.is_complex() == (gate == "rx")
     results = [snapshot.execute(dag, reverse, row) for row in payload.unbind()]
+    if gate == "ry" and count == 1:
+        matrix = replace(snapshot, large_real=True)
+        torch.testing.assert_close(matrix.execute(dag, reverse, payload[0]), results[0])
     grouped = [
         row
         for chunk in torch.split(payload, 2)
@@ -690,3 +695,21 @@ def test_large_replay_uses_one_row_with_headroom(
     assert slice_replay._capture_width(rows.to(torch.complex64), limit) == 0
     free -= 1
     assert slice_replay._capture_width(rows, limit) == 0
+
+
+def test_single_real_replay_limits_physical_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import slice_replay
+
+    width = slice_replay._capture_width
+    rows = torch.ones(2, 9, dtype=torch.float64)
+    limit = 12 * 1024**3
+    available = 6 * limit
+    monkeypatch.setattr(slice_replay, "cuda_free_bytes", lambda device: available)
+    assert width(rows[:1], limit) == 1
+    assert width(rows, limit) == 0
+    assert width(rows[:1].to(torch.complex128), limit) == 0
+    assert width(rows[:1], limit + 1) == 0
+    available -= 1
+    assert width(rows[:1], limit) == 0

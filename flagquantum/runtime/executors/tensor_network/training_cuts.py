@@ -29,6 +29,7 @@ from flagquantum.simulation.tensor_network.path_search import (
 )
 
 from .training_subtrees import refine_subtrees
+from .training_sweep import diagonal_sweep
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ def _rotate_binary_path(
     outputs: tuple[int, ...],
     cut: frozenset[int],
     refine: bool,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[PairContractionStep, ...]:
     """Regroup adjacent pairs on an already sliced binary network.
 
@@ -123,7 +125,7 @@ def _rotate_binary_path(
     peak, cost, writes = _path_score(path)
     best = tree
     best_masks = initial
-    best_score = cost + DEFAULT_WRITE_WEIGHT * writes
+    best_score = cost + write_weight * writes
 
     def score(a: int, b: int, c: int, weight: int) -> int:
         return (
@@ -132,9 +134,9 @@ def _rotate_binary_path(
             + weight * (1 << (a ^ b).bit_count())
         )
 
-    # Try stronger write penalties if a lower product count would grow
+    # Try other write penalties if a lower product count would grow
     # the tape. The original peak is a hard limit at every rotation.
-    for weight in (DEFAULT_WRITE_WEIGHT, 32, 64, 128):
+    for weight in dict.fromkeys((write_weight, 32, 64, 128)):
         links = tree.copy()
         masks = initial.copy()
 
@@ -166,7 +168,7 @@ def _rotate_binary_path(
                 break
         products = sum(1 << (masks[x] | masks[y]).bit_count() for x, y in links[n:])
         volume = sum(1 << mask.bit_count() for mask in masks[n:])
-        total = products + DEFAULT_WRITE_WEIGHT * volume
+        total = products + write_weight * volume
         if products <= cost and volume <= writes and total < best_score:
             best = links
             best_masks = masks
@@ -358,6 +360,7 @@ def _project_cuts(
     refine: bool,
     *,
     skip_cut: frozenset[int] | None = None,
+    write_weight: int = DEFAULT_WRITE_WEIGHT,
 ) -> tuple[tuple[int, ...], tuple[PairContractionStep, ...]]:
     """Project a fixed unsliced topology and optimize its sliced tree."""
     chosen: list[int] = []
@@ -374,7 +377,7 @@ def _project_cuts(
             uses.setdefault(label, []).append(i)
             value = products[i]
             if label in path[i].output_labels:
-                value += DEFAULT_WRITE_WEIGHT * writes[i]
+                value += write_weight * writes[i]
             savings[label] = savings.get(label, 0) + value
     if len(savings) < count:
         return (), ()
@@ -392,7 +395,7 @@ def _project_cuts(
                 if label in savings:
                     savings[label] -= products[i]
                     if written and label in out:
-                        savings[label] -= DEFAULT_WRITE_WEIGHT * writes[i]
+                        savings[label] -= write_weight * writes[i]
 
     cut = frozenset(chosen)
     # Preserve an established execution order when reselection found
@@ -421,7 +424,7 @@ def _project_cuts(
             )
         )
     return tuple(chosen), _rotate_binary_path(
-        tuple(projected), operands_spec, outputs, cut, refine
+        tuple(projected), operands_spec, outputs, cut, refine, write_weight
     )
 
 
@@ -468,6 +471,36 @@ def select_training_cuts(
     labels, path = _project_binary_cuts(
         plan.quality_multistart_path(), specs, plan.output_labels, eligible, count
     )
+    if path and _path_score(path)[0] >= 65536:
+        sweep = diagonal_sweep(plan)
+        if sweep:
+            # For wide sweeps the reverse needs each intermediate again.
+            # Favor larger matrix products over writing a long chain of
+            # nearly identical frontiers. Each binary cut can reduce each
+            # write by at most half. Use the strongest rotation penalty if
+            # even that optimistic estimate exceeds two GiB per slice.
+            weight = (
+                128
+                if _path_score(sweep)[2] * slicing.element_size_bytes
+                > (2 << 30) * slicing.n_slices
+                else DEFAULT_WRITE_WEIGHT
+            )
+            alternative, candidate = _project_cuts(
+                sweep,
+                specs,
+                plan.output_labels,
+                eligible,
+                count,
+                True,
+                write_weight=weight,
+            )
+            if candidate:
+                current = _path_score(path)
+                proposed = _path_score(candidate)
+                if proposed != current and all(
+                    x <= y for x, y in zip(proposed, current, strict=True)
+                ):
+                    labels, path = alternative, candidate
     if not path:
         return slicing
     peak, cost, writes = _path_score(path)
