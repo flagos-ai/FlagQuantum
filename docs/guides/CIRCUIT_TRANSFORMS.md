@@ -27,3 +27,9 @@ original indices within this batch. Missing, duplicate or unknown IDs fail
 before reduction. Each stage receives its own circuit structure. Treat
 shared tensors as read-only to preserve gradients. Static circuits and
 tensor outputs only. This helper neither dispatches jobs nor selects devices.
+
+For debugging, pass `capture=True` to `transform`. Inspect
+`batch.snapshots[stage][child]` alongside `batch.stage_counts[stage][child]`.
+Stage zero holds the input. Snapshots own circuit structure and share tensor
+storage with the original, so treat parameter tensors as read-only. Capture
+is off by default to avoid retaining every intermediate circuit.
