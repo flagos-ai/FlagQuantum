@@ -315,9 +315,8 @@ def _comparison_python() -> Iterator[str]:
             timeout=90,
         )
         python = str(Path(tmp) / "bin" / "python")
-        install_env = os.environ.copy()
-        if index := os.getenv("FORWARD_PYPI_INDEX"):
-            install_env["PIP_INDEX_URL"] = index
+        wheel_dir = os.getenv("FORWARD_WHEELS")
+        source = ["--no-index", "--find-links", wheel_dir] if wheel_dir else []
         subprocess.run(
             [
                 python,
@@ -326,16 +325,11 @@ def _comparison_python() -> Iterator[str]:
                 "install",
                 "--disable-pip-version-check",
                 "--only-binary=:all:",
-                "--retries",
-                "1",
-                "--timeout",
-                "45",
+                *source,
                 "cuquantum-python-cu13==26.12.0",
             ],
             check=True,
-            env=install_env,
-            # Cold CUDA wheel downloads can exceed 10 minutes on the reserved pair.
-            timeout=2700,
+            timeout=600,
         )
         yield python
 

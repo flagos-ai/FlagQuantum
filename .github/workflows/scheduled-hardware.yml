@@ -79,9 +79,38 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  prepare-forward-wheels:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_mps_forward_series
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 15
+    concurrency:
+      group: flagquantum-gh-3
+      queue: max
+    outputs:
+      artifact-key: ${{ steps.wheels.outputs.artifact-key }}
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - id: wheels
+        run: |
+          echo "artifact-key=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          python -m pip download --only-binary=:all: --dest "$RUNNER_TEMP/wheels" cuquantum-python-cu13==26.12.0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: forward-wheels-${{ steps.wheels.outputs.artifact-key }}
+          path: ${{ runner.temp }}/wheels/*.whl
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
   mps-capacity-series:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series || inputs.run_mps_forward_series)
-    needs: prepare-mps-source
+    if: >-
+      github.event_name == 'workflow_dispatch' && !cancelled() && needs.prepare-mps-source.result == 'success' &&
+      ((inputs.run_mps_forward_series && needs.prepare-forward-wheels.result == 'success') ||
+       (!inputs.run_mps_forward_series && needs.prepare-forward-wheels.result == 'skipped'))
+    needs: [prepare-mps-source, prepare-forward-wheels]
     runs-on: [self-hosted, linux, gpu, flagquantum-local, multinode]
     concurrency:
       group: flagquantum-accelerator
@@ -105,6 +134,12 @@ jobs:
           digest-mismatch: error
           name: mps-source-${{ needs.prepare-mps-source.outputs.artifact-key }}
           path: ${{ runner.temp }}/mps-source/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.run_mps_forward_series
+        with:
+          digest-mismatch: error
+          name: forward-wheels-${{ needs.prepare-forward-wheels.outputs.artifact-key }}
+          path: ${{ runner.temp }}/forward-wheels-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Restore and verify this run's exact source commit
         run: |
           sha="$(cat "$RUNNER_TEMP/mps-source/source.sha")"
@@ -136,7 +171,7 @@ jobs:
           PAIRED_CONTROL: ${{ inputs.mps_paired_control }}
           TRAINING_SERIES: ${{ inputs.run_mps_training_series }}
           FORWARD_SERIES: ${{ inputs.run_mps_forward_series }}
-          FORWARD_PYPI_INDEX: ${{ vars.FQ_CI_PYPI_MIRROR || 'https://mirrors.aliyun.com/pypi/simple' }}
+          FORWARD_WHEELS: ${{ runner.temp }}/forward-wheels-${{ github.run_id }}-${{ github.run_attempt }}
           CAPACITY_SERIES: ${{ inputs.run_capacity_series }}
         run: |
           selected=0
