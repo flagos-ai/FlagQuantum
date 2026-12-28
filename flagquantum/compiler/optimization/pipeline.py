@@ -140,6 +140,16 @@ def _optimize_to_fixed_point(
 
             scope.enter_context(_track_run_edits())
             optimized = manager._to_fixed_point(ir, sequence, reuse_unchanged=True)
+        elif any(
+            isinstance(value, torch.Tensor) and value.numel() != 1
+            for gate in ir
+            for value in gate.params.values()
+        ):
+            # Dataclass equality coerces batched angle comparisons to a single
+            # bool. Reuse the native comparison, including its autograd guard.
+            optimized = manager._to_fixed_point(
+                ir, sequence, equivalent=_same_round_value
+            )
         else:
             optimized = manager.to_fixed_point(ir, sequence)
     return _with_recorded_level(optimized, optimization_level, admitted)
