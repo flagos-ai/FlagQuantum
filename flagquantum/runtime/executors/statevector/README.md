@@ -661,6 +661,14 @@ and IEEE float32 dot products. The ordered operations can therefore vary
 without compiling another kernel. Products and prepared schedules follow
 the existing parameter invalidation rules.
 
+Control-one packing and unpacking reuse the bundled two- and three-bit
+sector copies for aligned half-, quarter- and eighth-shard intervals.
+For a full control-one subspace, the two slots follow the highest free
+bit in increasing order. This preserves compressed indexing even when
+the control is the highest bit. Batches, smaller sectors (under 256
+amplitudes), irregular chunks and unsupported layouts retain the existing
+Triton path.
+
 A missing or incompatible artifact, a source or binary digest mismatch,
 or an incompatible Triton configuration selects the existing JIT path.
 Function handles belong to the CUDA context. A forward sweep reuses its
@@ -790,11 +798,40 @@ torchrun --standalone --nproc-per-node=2 benchmarks/statevector_strong_scaling.p
   --warmup 3 --repetitions 10 --json-output chain-2.json
 ```
 
+### Benchmark an installed wheel
+
+Use an isolated worker interpreter to exclude the checkout and PYTHONPATH.
+Set `WHEEL` to the local path of the same wheel on each host. Install it
+in a fresh environment with a supported CUDA PyTorch runtime. For two hosts
+with two visible GPUs each, set `NODE_RANK` to 0 or 1 and use the same
+rendezvous address and port. Run from the repository root on each host.
+
+```bash
+python -m pip install "$WHEEL"
+export TRITON_CACHE_DIR="$(mktemp -d)"
+python -I -m torch.distributed.run --nnodes=2 --nproc-per-node=2 \
+  --node-rank="$NODE_RANK" --master-addr="$MASTER_ADDR" --master-port="$MASTER_PORT" \
+  --no-python "$(command -v python)" -I -B benchmarks/statevector_strong_scaling.py \
+  --installed-wheel "$WHEEL" --family random --n-wires 28 --depth 14 \
+  --dtype complex64 --warmup 3 --repetitions 10 --json-output wheel-4.json
+```
+
+Before timing, each worker checks the imported package location, distribution
+version and package files against the wheel, excluding Python bytecode.
+Leave `FQ_TRITON_AOT_DIRECTORY` unset so external kernels cannot replace
+the bundle. Workers compare wheel and runner digests before simulation.
+The JSON includes `installed_wheel` on each rank and in the summary.
+With an explicit Triton cache directory, each rank also reports newly
+observed cubin files during execution and validation separately. Use a
+fresh directory per host per launch. Ranks sharing a cache can observe
+each other’s files. This check covers package contents. It does not establish which kernels
+ran or qualify the measurement as release evidence.
+
 ### Direct initialization after a layout change
 
-On two hosts with four GPUs each, the default complex64 forward path
+On two hosts with two or four GPUs each, the default complex64 forward path
 can skip the state transfer at the first layout change. The change
-may exchange one, two or three rank qubits with distinct local qubits.
+may exchange any subset of rank qubits with distinct local qubits.
 Up to 256 gates may precede it. They must act entirely on local qubits
 starting from zero, using CX, CZ or literal RX, RY, RZ, CRX, CRY or CRZ
 rotations with absolute angles at most eight radians.
@@ -805,11 +842,12 @@ A rank requiring one on any such qubit clears its shard. Other ranks
 select the slices matching their exchanged bits, move them to the zero
 positions of the incoming local axes and clear the remaining entries.
 The operation uses disjoint slices of the existing shard. Swapping all
-three leading axes uses a single contiguous sector.
+rank qubits with the leading local axes uses one contiguous sector.
 
-When the only change exchanges all three leading local qubits, a prefix
-covering just the first 3 to 12 qubits with RX, RY, RZ and CX can use a
-smaller initialization. Each process retains at most 4096 complex
+When this contiguous change is the only one, a prefix using RX, RY, RZ
+and CX on the first local qubits can use a smaller initialization. It
+must cover at least as many qubits as there are rank bits and at most 12.
+Each process retains at most 4096 complex
 amplitudes and writes only its own sector into the zeroed shard.
 
 Subsequent layout changes use the ordinary exchange path with its
@@ -818,10 +856,11 @@ last, no exchange buffers are needed. Unsupported prefixes and requests
 for all intermediate checkpoints retain the ordinary path throughout.
 No extra option or artifact is needed.
 
-The default topology planner scores a layout with one eligible change
-using local copy and clear costs. It can prefer that layout over a route
-that exchanges fewer qubit pairs but transfers data between hosts.
-Multi-boundary plans retain the ordinary placement estimate. Explicit
+For each rank assignment the default topology planner scores an eligible
+first change using local copy and clear costs. It charges the full transport
+cost of subsequent changes. This can place the inter-host rank bit in the
+first change and keep later exchanges within each host. A route requiring
+no state transfers takes priority to avoid exchange buffers. Explicit
 `FQ_STATEVECTOR_RANK_COSTS` and full checkpoint requests disable this
 scoring adjustment. The placement cache distinguishes prefix eligibility
 without storing rotation angles.
@@ -905,7 +944,11 @@ affects preparation time and leaves peer order, message size, and exchange
 buffers unchanged. Direct exchanges and smaller
 shards keep their original schedule. Set `FQ_STATEVECTOR_JOINT_PIPELINE=0`
 on all workers to disable this optimization independently of pairwise
-pipelining.
+pipelining. For complex64 on two hosts with two ranks each, joint
+exchanges default to one wave. Keeping each peer transfer intact avoids
+extra messages when both halves would contact every peer. Set
+`FQ_STATEVECTOR_JOINT_PIPELINE=1` on every rank to restore two waves
+for eligible exchanges. Scratch capacity and payload stay the same.
 
 On four or eight workers the default `FQ_STATEVECTOR_JOINT_EXCHANGE=auto`
 considers independent swaps at one instruction with at least 25 local

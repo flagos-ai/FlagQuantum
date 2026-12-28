@@ -64,6 +64,14 @@ def link_times(model: ShardCost, bits: int) -> tuple[float, ...]:
     )
 
 
+def joint_pipeline(*, two_by_two: bool, dtype: torch.dtype) -> bool:
+    """Keep each peer transfer intact on two hosts with two ranks each."""
+    return get_bool(
+        "FQ_STATEVECTOR_JOINT_PIPELINE",
+        not (two_by_two and dtype == torch.complex64),
+    )
+
+
 def joint_mode() -> bool | None:
     """None selects the deterministic automatic policy on all workers."""
     if os.getenv("FQ_STATEVECTOR_JOINT_EXCHANGE", "auto").strip().lower() == "auto":
@@ -270,7 +278,11 @@ def boundary_transport(
             split = (
                 not direct
                 and model.local_bits >= 24
-                and get_bool("FQ_STATEVECTOR_JOINT_PIPELINE", True)
+                and joint_pipeline(
+                    two_by_two=bits == 2
+                    and model.cross_node_rank_bits == frozenset({1}),
+                    dtype=model.state_dtype,
+                )
                 and min(wires) != 0
             )
             messages = ((1 << width) - 1) * (2 if split else 1)
@@ -345,6 +357,8 @@ def place(
     n = ir.n_wires
     slots = tuple(range(model.local_bits, n))
 
+    project = projection_enabled(model, len(links))
+
     def evaluate(
         item: Candidate,
     ) -> tuple[tuple[int, float, int, int, int], float, Candidate]:
@@ -354,10 +368,17 @@ def place(
         cross_messages = 0
         sent = 0
         transport_cost = 0.0
-        for _, group in groupby(
-            current_plan.swaps, key=lambda swap: swap.before_instruction
-        ):
-            measured = boundary_transport(model, len(links), tuple(group), links=links)
+        groups = groupby(current_plan.swaps, key=lambda swap: swap.before_instruction)
+        for index, (_, group) in enumerate(groups):
+            swaps = tuple(group)
+            # Rank-slot permutations can put an inexpensive initial change
+            # on the inter-host bit and keep subsequent exchanges local.
+            if project and index == 0:
+                cost = _projection_cost(current_ir, swaps, model)
+                if cost is not None:
+                    transport_cost += cost
+                    continue
+            measured = boundary_transport(model, len(links), swaps, links=links)
             sent += measured.sent_bytes
             inter += measured.inter_node_bytes
             transport_cost += measured.cost
@@ -386,39 +407,35 @@ def place(
         if best is None or result[0] < best[0]:
             best = result
     assert best is not None
-    # Preserve slot ordering. Only a single projected boundary removes
-    # all traffic, so later exchanges keep their full topology ranking.
-    selected = best[2]
-    if projection_enabled(model, len(links)) and selected[2].swaps:
-        from ..execution.prefix import projection_boundary, projection_gate
+    return best[0], best[2]
 
-        program, _, layout = selected
-        swaps = layout.swaps
-        stop = swaps[0].before_instruction
-        if (
-            all(s.before_instruction == stop for s in swaps)
-            and (entry := projection_boundary(program, stop, swaps, True)) is not None
-            and all(
-                projection_gate(g, model.local_bits)
-                for g in program.instructions[:stop]
-            )
-        ):
-            # Charge the busiest rank for slice copies and clearing.
-            passes = 1 if entry[1].leading else len(swaps)
-            projection = passes * (
-                2 * model.launch + 1.5 * model.shard_bytes / model.memory
-            )
-            cost = _local_tile_cost(program, layout, model) + projection
-            return (0, cost, 0, 0, 0), selected
-    return best[0], selected
+
+def _projection_cost(
+    program: CircuitIR,
+    swaps: tuple[StatevectorLayoutSwap, ...],
+    model: ShardCost,
+) -> float | None:
+    from ..execution.prefix import projection_boundary, projection_gate
+
+    stop = swaps[0].before_instruction
+    entry = projection_boundary(
+        program, stop, swaps, False, rank_width=program.n_wires - model.local_bits
+    )
+    if entry is None or not all(
+        projection_gate(g, model.local_bits) for g in program.instructions[:stop]
+    ):
+        return None
+    # Charge the busiest rank for slice copies and clearing.
+    passes = 1 if entry[1].leading else len(swaps)
+    return passes * (2 * model.launch + 1.5 * model.shard_bytes / model.memory)
 
 
 def projection_enabled(model: ShardCost, bits: int) -> bool:
     from ...forward import _ket_checkpoint_mode
 
     return (
-        bits == 3
-        and model.cross_node_rank_bits == frozenset({2})
+        bits in (2, 3)
+        and model.cross_node_rank_bits == frozenset({bits - 1})
         and model.state_dtype == torch.complex64
         and "FQ_STATEVECTOR_RANK_COSTS" not in os.environ
         and _ket_checkpoint_mode() != "all"
