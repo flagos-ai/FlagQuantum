@@ -665,13 +665,14 @@ def test_training_materializes_once_per_step_and_refreshes_after_restore(
     from unittest.mock import patch
 
     from flagquantum.runtime.executors.tensor_network import training
+    from flagquantum.simulation.tensor_network.observables import _bind_expectation
 
     _install_single_rank_group(monkeypatch)
     circuit, parameters = _training_circuit()
     with patch.object(
         training,
-        "build_tensor_network_expectation",
-        wraps=training.build_tensor_network_expectation,
+        "_bind_expectation",
+        wraps=_bind_expectation,
     ) as build:
         full = training.train_distributed_tensor_network(
             circuit,

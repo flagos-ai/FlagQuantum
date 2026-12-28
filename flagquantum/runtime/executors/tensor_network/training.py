@@ -35,7 +35,7 @@ from flagquantum.runtime.distributed.scope_state import (
 from flagquantum.simulation.tensor_network.local import ensure_local_tensor_network_plan
 from flagquantum.simulation.tensor_network.models import TensorNetworkExpectationPlan
 from flagquantum.simulation.tensor_network.observables import (
-    build_tensor_network_expectation,
+    _bind_expectation,
 )
 
 from .distributed_optimizer import (
@@ -437,7 +437,7 @@ def train_distributed_tensor_network(
 
     x, y, z = _observable_axes(observable)
     ket = ensure_local_tensor_network_plan(circuit_or_ir, training=True)
-    expectation = build_tensor_network_expectation(ket, x=x, y=y, z=z)
+    expectation = _bind_expectation(ket, x=x, y=y, z=z, share_constants=True)
     labels = (
         tuple(int(label) for label in sliced_labels)
         if sliced_labels is not None
@@ -509,11 +509,12 @@ def train_distributed_tensor_network(
         # restoring a checkpoint or applying SGD invalidates those tensors.
         if step > 0 or resume:
             ket = ensure_local_tensor_network_plan(circuit_or_ir, training=True)
-            expectation = build_tensor_network_expectation(
+            expectation = _bind_expectation(
                 ket,
                 x=x,
                 y=y,
                 z=z,
+                share_constants=True,
             )
         reverse = execute_distributed_sliced_tn_explicit_reverse(
             expectation,

@@ -140,3 +140,36 @@ def test_training_binds_fresh_operands_to_compiled_slots(
         return torch.autograd.grad(loss, angle)[0]
 
     torch.testing.assert_close(gradient(actual), gradient(expected))
+
+
+def test_private_training_observables_share_only_within_one_binding() -> None:
+    from flagquantum.simulation.tensor_network.observables import _bind_expectation
+
+    circuit = fq.Circuit(5, device="cpu", dtype=torch.complex128)
+    theta = torch.tensor(0.21, dtype=torch.float64, requires_grad=True)
+    circuit.rx(0, theta=theta).cx(0, 1).cx(1, 2)
+    previous = None
+    for _ in range(2):
+        ket = local.ensure_local_tensor_network_plan(circuit, training=True)
+        public = build_tensor_network_expectation(ket, y=[0], x=[1, 2])
+        private = _bind_expectation(ket, x=[1, 2], y=[0], z=(), share_constants=True)
+        assert public.path == private.path
+        assert public.nodes[-1].tensor is not public.nodes[-2].tensor
+        assert private.nodes[-1].tensor is private.nodes[-2].tensor
+        assert private.nodes[-3].tensor is private.nodes[-4].tensor
+        assert private.nodes[-5].tensor is not private.nodes[-4].tensor
+        bra = private.nodes[len(ket.nodes) : 2 * len(ket.nodes)]
+        assert bra[-1].tensor is bra[-2].tensor
+        if previous is not None:
+            assert previous.nodes[-1].tensor is not private.nodes[-1].tensor
+        for a, b in zip(public.nodes, private.nodes, strict=True):
+            torch.testing.assert_close(a.tensor, b.tensor)
+        expected = public.contract().real.sum()
+        actual = private.contract().real.sum()
+        torch.testing.assert_close(actual, expected)
+        gradient = torch.autograd.grad(actual, theta, retain_graph=True)[0]
+        torch.testing.assert_close(gradient, torch.autograd.grad(expected, theta)[0])
+        torch.testing.assert_close(gradient, -theta.cos())
+        previous = private
+        with torch.no_grad():
+            theta.add_(0.5)

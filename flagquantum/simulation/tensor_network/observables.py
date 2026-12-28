@@ -194,7 +194,20 @@ def build_tensor_network_expectation(
 ) -> TensorNetworkExpectationPlan:
     """Build a direct tensor-network expectation plan for a Pauli product."""
 
-    ket_plan = ensure_local_tensor_network_plan(plan_or_circuit)
+    return _bind_expectation(
+        ensure_local_tensor_network_plan(plan_or_circuit), x=x, y=y, z=z
+    )
+
+
+def _bind_expectation(
+    ket_plan: TensorNetworkContractionPlan,
+    *,
+    x: Sequence[int] | None,
+    y: Sequence[int] | None,
+    z: Sequence[int] | None,
+    share_constants: bool = False,
+) -> TensorNetworkExpectationPlan:
+    """Only the trainer consumes a private, read-only plan within one step."""
     x_set, y_set, z_set = set(x or ()), set(y or ()), set(z or ())
     if (x_set & y_set) or (x_set & z_set) or (y_set & z_set):
         raise ValueError("A qubit can appear in only one of x, y, or z.")
@@ -216,10 +229,18 @@ def build_tensor_network_expectation(
             TensorNetworkNode(n.tensor, step.labels, step.name, n.metadata)
             for n, step in zip(source, prefix[: len(source)], strict=True)
         ]
-        nodes.extend(
-            TensorNetworkNode(torch.conj(n.tensor), step.labels, step.name, n.metadata)
-            for n, step in zip(source, prefix[len(source) :], strict=True)
-        )
+        # The training ket already shares zero states and fixed gates.
+        # Reuse their conjugate views by object identity within this binding.
+        views: dict[int, torch.Tensor] = {}
+        for n, step in zip(source, prefix[len(source) :], strict=True):
+            if share_constants and not n.tensor.requires_grad:
+                key = id(n.tensor)
+                if key not in views:
+                    views[key] = torch.conj(n.tensor)
+                bra = views[key]
+            else:
+                bra = torch.conj(n.tensor)
+            nodes.append(TensorNetworkNode(bra, step.labels, step.name, n.metadata))
     else:
         offset = 1 + max((label for n in source for label in n.labels), default=0)
         nodes = list(_clone_nodes_with_offset(source, offset=0, conjugate=False))
@@ -240,17 +261,20 @@ def build_tensor_network_expectation(
         )
     )
     observable_qubits = tuple(sorted(x_set | y_set | z_set))
+    matrices: dict[str | None, torch.Tensor] = {}
     for qubit in range(ket_plan.n_qubits):
         name = (
             "x"
             if qubit in x_set
             else "y" if qubit in y_set else "z" if qubit in z_set else None
         )
-        matrix = (
-            _identity_matrix_like(reference)
-            if name is None
-            else _fixed_gate_matrix_like(name, reference)
-        )
+        if name not in matrices or not share_constants:
+            matrices[name] = (
+                _identity_matrix_like(reference)
+                if name is None
+                else _fixed_gate_matrix_like(name, reference)
+            )
+        matrix = matrices[name]
         nodes.append(
             TensorNetworkNode(
                 tensor=matrix,
