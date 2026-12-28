@@ -92,12 +92,12 @@ def transform(circuit: Circuit, *stages: Transform) -> TransformBatch:
         >>> batch.stage_counts
         ((2,), (0,))
     """
-    current = (_static_copy(circuit),)
-    counts = [(len(circuit),)]
+    current: tuple[Circuit, ...] = (_static_copy(circuit),)
+    counts: list[tuple[int, ...]] = [(len(circuit),)]
     levels = []
     for stage in stages:
         level = []
-        children = []
+        children: list[Circuit] = []
         for parent in current:
             outputs, reduce = stage(parent)
             if not outputs or not callable(reduce):
