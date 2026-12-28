@@ -880,19 +880,24 @@ def _grid_cuts(
         (node.name, node.labels, tuple(node.tensor.shape)) for node in plan.nodes
     )
     prepared = any(node.name.endswith(":prepared") for node in plan.nodes)
-    # Keep the prepared sweep within one replay tape by distributing
-    # the same eight assignments on four or eight workers.
-    count = 3 if prepared else len(labels)
-    if len(eligible) < count:
-        return None
-    cuts, path = _choose_cuts(sweep, specs, plan.output_labels, eligible, count, True)
-    peak, cost, writes = _path_score(path)
+    # Compact replay can drop the batch axis even for a rank-25
+    # intermediate. Avoid doubling the slice count just to fit that
+    # axis. If one row exceeds the replay budget, retry with a third
+    # cut. Only use shared layout metadata so all ranks agree.
     size = max(node.tensor.element_size() for node in plan.nodes)
-    if (
-        peak > 1 << (25 if prepared else 24)
-        or (writes + sum(node.tensor.numel() for node in plan.nodes)) * size
-        > _SINGLE_REAL_TAPE_LIMIT
-    ):
+    inputs = sum(node.tensor.numel() for node in plan.nodes)
+    peak_limit = 1 << (25 if prepared else 24)
+    counts = (2, 3) if prepared and len(labels) == 2 else (len(labels),)
+    for count in counts:
+        if len(eligible) < count:
+            return None
+        cuts, path = _choose_cuts(
+            sweep, specs, plan.output_labels, eligible, count, True
+        )
+        peak, cost, writes = _path_score(path)
+        if peak <= peak_limit and (writes + inputs) * size <= _SINGLE_REAL_TAPE_LIMIT:
+            break
+    else:
         return None
     count = 1 << len(cuts)
     baseline = _path_score(sweep)[1]

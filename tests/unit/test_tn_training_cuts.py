@@ -691,6 +691,7 @@ def test_exposed_grid_bonds_preserve_values_and_pullbacks(
 def test_prepared_grid_fits_one_real_replay_tape(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from flagquantum.runtime.executors.tensor_network import training_cuts as cuts
     from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
         _slice_schedule,
     )
@@ -704,12 +705,18 @@ def test_prepared_grid_fits_one_real_replay_tape(
     assert len(plan.nodes) <= 4096
     assert sum(x.name.endswith(":prepared") for x in plan.nodes[:count]) == 242
     assert plan.nodes[2 * count].name == "batch_identity"
-    for world in (4, 8):
+
+    for world in (2, 4, 8):
         labels = training._default_sliced_labels(plan, slice_count=2, world_size=world)
         chosen = automatic_training_cuts(plan, labels, materialize=True)
-        assert chosen.n_slices == 8
-        assert chosen.peak_size <= 1 << 24
-        assert chosen.per_slice_cost < 125_000_000_000
+        if world == 8:
+            assert chosen.n_slices == 8
+            assert chosen.peak_size <= 1 << 24
+            assert chosen.per_slice_cost < 125_000_000_000
+        else:
+            assert chosen.n_slices == 4
+            assert chosen.peak_size == 1 << 25
+            assert chosen.total_estimated_cost < 600_000_000_000
         nodes = _slice_nodes(plan.nodes, dict.fromkeys(chosen.sliced_labels, 0))
         sch = _slice_schedule(
             replace(plan, nodes=nodes, path=()),
@@ -720,10 +727,18 @@ def test_prepared_grid_fits_one_real_replay_tape(
         assert sch.dag.values[-1].shape == (1,)
         compact = sch.compact
         assert compact is not None
-        assert compact.dag.values[-1].shape == (1,)
-        assert compact.layout.tape_bytes <= 6 * 1024**3
+        assert compact.dag.values[-1].shape == ((1,) if world == 8 else ())
+        assert compact.layout.tape_bytes <= (6 if world == 8 else 8) * 1024**3
         assert compact.layout.elements == sch.layout.elements <= 65536
         assert max(len(v.shape) for v in compact.dag.values) <= 25
+
+    # Both the four-rank retry and the eight-rank default fit six GiB.
+    monkeypatch.setattr(cuts, "_SINGLE_REAL_TAPE_LIMIT", 6 * 1024**3)
+    labels = training._default_sliced_labels(plan, slice_count=2, world_size=4)
+    retry = cuts._grid_cuts(plan, labels)
+    assert retry is not None and retry.n_slices == 8
+    monkeypatch.setattr(cuts, "_SINGLE_REAL_TAPE_LIMIT", 1)
+    assert cuts._grid_cuts(plan, labels) is None
 
 
 @pytest.mark.parametrize("layout", ["prepared", "crossing", "traced"])
