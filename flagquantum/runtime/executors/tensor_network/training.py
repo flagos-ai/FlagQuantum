@@ -550,12 +550,30 @@ def train_distributed_tensor_network(
     ):
         updates = _ScalarUpdates()
     replay = None
+    # Repeated calls can already have a validated slice schedule. Rebuild
+    # packing for this rank and these angles, never reuse prior gate values.
+    if (
+        updates is not None
+        and batch is not None
+        and cone is not None
+        and slice_batch_size == 1
+        and tasks_by_rank[rank] <= 4
+        and torch.is_grad_enabled()
+        and not torch.are_deterministic_algorithms_enabled()
+    ):
+        replay = _GridReplay.prepare(
+            cone,
+            batch.grid,
+            expectation,
+            slicing,
+            tuple(t.assignments for t in tasks.tasks if t.owner_rank == rank),
+        )
     try:
         for step in range(start_step, step_count):
             # Planning already materialized the initial parameter values. Only
             # restoring a checkpoint or applying SGD invalidates those tensors.
             angle_batch = None
-            if step > 0 or resume:
+            if step > 0 or resume or replay is not None:
                 if batch is not None and cone is not None:
                     angles = batch.angles(
                         cone, None if updates is None else updates.values
@@ -589,6 +607,7 @@ def train_distributed_tensor_network(
             )
             if (
                 step == 0
+                and replay is None
                 and batch is not None
                 and cone is not None
                 and step_count >= 4

@@ -978,6 +978,27 @@ def test_grid_replay_fallback_rebinds_current_angles(
         tuple(t.assignments for t in tasks.tasks if t.owner_rank == 0),
     )
     assert replay is not None
+    # A warm call must reject unrelated schedules before packing new angles.
+    from flagquantum.runtime.executors.tensor_network.sliced_reverse import (
+        _last_schedule,
+    )
+
+    assignments = tuple(t.assignments for t in tasks.tasks if t.owner_rank == 0)
+    for invalid in (
+        replace(replay.schedule, objective="external_cotengra"),
+        replace(
+            replay.schedule,
+            layout=replace(replay.schedule.layout, elements=262145),
+        ),
+    ):
+        token = _last_schedule.set(invalid)
+        try:
+            assert (
+                _GridReplay.prepare(cone, batch.grid, initial, cuts, assignments)
+                is None
+            )
+        finally:
+            _last_schedule.reset(token)
     assert len(replay.packing.indices) == 4 // world
     assert bool(replay.shared) == (world == 2)
     with torch.no_grad():

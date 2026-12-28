@@ -122,6 +122,8 @@ class _GridReplay:
         if (
             schedule is None
             or schedule.batch_size != 1
+            or schedule.objective != "quality_multistart"
+            or len(assignments) * schedule.layout.elements > 262144
             or slicing.canonicalize_unit_extent_labels
             or slicing.contraction_path_source != "native_training"
             or schedule.path != slicing.contraction_path
