@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any
 
 import torch
 import torch.distributed as dist
@@ -117,7 +118,11 @@ def bind_inputs(p: Problem, c: TorchDistributedContext) -> Problem:
         *(v for v in operators if isinstance(v, torch.Tensor)),
     )
     packed = torch.cat([v.reshape(-1) for v in inputs])
-    shared = cast(torch.Tensor, _Replicated.apply(c, packed))
+    # Older PyTorch releases do not annotate Function.apply.
+    replicate: Callable[[TorchDistributedContext, torch.Tensor], torch.Tensor] = (
+        _Replicated.apply
+    )
+    shared = replicate(c, packed)
     pieces = iter(
         chunk.view_as(v)
         for chunk, v in zip(
@@ -144,8 +149,14 @@ def receive(
     sent: torch.Tensor,
     received: torch.Tensor,
 ) -> torch.Tensor:
-    return cast(torch.Tensor, _Receive.apply(c, part, sent, received))
+    exchange: Callable[
+        [TorchDistributedContext, Partition, torch.Tensor, torch.Tensor], torch.Tensor
+    ] = _Receive.apply
+    return exchange(c, part, sent, received)
 
 
 def readout(c: TorchDistributedContext, trajectory: torch.Tensor) -> torch.Tensor:
-    return cast(torch.Tensor, _Readout.apply(c, trajectory))
+    collect: Callable[[TorchDistributedContext, torch.Tensor], torch.Tensor] = (
+        _Readout.apply
+    )
+    return collect(c, trajectory)
