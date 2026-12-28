@@ -136,8 +136,10 @@ def test_refusals_and_defaults():
         )
     with pytest.raises(PlanningError):
         prepare(options=fq.ExecutionOptions(memory_limit_bytes=1))
-    with pytest.raises(CapabilityError):
-        prepare(options=fq.ExecutionOptions(method="density_matrix"))
+    assert (
+        prepare(options=fq.ExecutionOptions(method="density_matrix")).representation
+        == "density_matrix"
+    )
     with pytest.raises(TypeError):
         fq.plan(fq.Circuit(1), solver="circuit")
     with pytest.raises(ValueError, match="solver"):

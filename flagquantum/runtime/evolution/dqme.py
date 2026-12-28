@@ -11,6 +11,7 @@ import torch
 
 from flagquantum.core.dynamics import DQME, BosonicBath
 from flagquantum.core.measurement import OutputRequest
+from flagquantum.core.noise import NoiseModel
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.runtime.options import ExecutionOptions
 from flagquantum.simulation.dynamics.dqme.bath import coefficients, drude_lorentz
@@ -43,6 +44,8 @@ class DQMEPlan:
     memory_limit_bytes: int | None = None
     solver: str = "direct"
     representation: str = "density_matrix_hierarchy"
+
+    noise_model: NoiseModel | None = None
 
     @property
     def circuit_qubits(self) -> int:
@@ -84,6 +87,9 @@ class DQMEPlan:
         """State storage lower bound. MPS uses the minimum possible bond dimension."""
         rho = self.problem.initial
         if self.solver == "circuit":
+            if self.representation == "density_matrix":
+                batch = rho.numel() // rho.size(-1) ** 2
+                return batch * rho.element_size() * (1 << (2 * self.circuit_qubits))
             if self.representation == "mps":
                 return (
                     2
@@ -107,6 +113,8 @@ class DQMEPlan:
             distributed=False,
             solver=self.solver,
             representation=self.representation,
+            noise_model=self.noise_model is not None,
+            readout="trace_reference" if self.noise_model is not None else "vacuum",
             circuit_qubits=self.circuit_qubits if self.solver == "circuit" else None,
             postselection="ancilla_zero" if self.solver == "circuit" else None,
             integrator=p.method,
@@ -139,6 +147,7 @@ class DQMEResult:
     maximum_relative_defect: float | None
     log_success_probabilities: torch.Tensor | None = None
     pauli_terms: int | None = None
+    final_encoded_density_matrix: torch.Tensor | None = None
 
     @property
     def success_probabilities(self) -> torch.Tensor | None:
@@ -188,6 +197,7 @@ def plan(
     method: str | None = None,
     solve_tolerance: float | None = None,
     options: ExecutionOptions | None = None,
+    noise_model: NoiseModel | None = None,
 ) -> DQMEPlan:
     """Prepare a factorized initial state and a finite total-tier hierarchy.
 
@@ -211,6 +221,7 @@ def plan(
         times=times,
         outputs=outputs,
         options=options,
+        noise_model=noise_model,
         solver=solver,
         method=method,
         solve_tolerance=solve_tolerance,
@@ -224,6 +235,7 @@ def plan_model(
     times: Any,
     outputs: OutputRequest | Sequence[OutputRequest] | None,
     options: ExecutionOptions | None,
+    noise_model: NoiseModel | None = None,
     solver: str,
     method: str | None,
     solve_tolerance: float | None,
@@ -254,11 +266,12 @@ def plan_model(
                 None,
                 "auto",
                 "statevector",
+                "density_matrix",
                 "mps",
                 "tensor_network",
             ):
                 raise CapabilityError(
-                    "circuit DQME requires statevector, mps or tensor_network"
+                    "circuit DQME requires statevector, density_matrix, mps or tensor_network"
                 )
             if options.method not in (None, "auto"):
                 representation = options.method
@@ -273,6 +286,20 @@ def plan_model(
             method="density_matrix",
             allow_approximate=None,
             memory_limit_bytes=None,
+        )
+    if noise_model is not None:
+        if representation != "density_matrix":
+            raise CapabilityError(
+                "noise_model requires circuit DQME with method='density_matrix'"
+            )
+        if not isinstance(noise_model, NoiseModel):
+            raise TypeError("expected a NoiseModel")
+        if noise_model.readout_rules:
+            raise CapabilityError("DQME postselection requires ideal readout")
+        if not noise_model.rules and noise_model.device_profile is None:
+            raise ValueError("empty DQME noise_model")
+        noise_model = replace(
+            noise_model, rules=list(noise_model.rules), readout_rules=[]
         )
     target, dtype, batch, grad = _execution_settings(options)
     device = torch.device(target)
@@ -333,7 +360,7 @@ def plan_model(
             raise CapabilityError(
                 "MPS DQME requires a fixed initial state for SVD preparation"
             )
-    prepared = DQMEPlan(problem, budget, solver, representation)
+    prepared = DQMEPlan(problem, budget, solver, representation, noise_model)
     if budget is not None and prepared.minimum_bytes > budget:
         raise PlanningError(
             f"DQME hierarchy needs at least {prepared.minimum_bytes} bytes, "
@@ -342,14 +369,41 @@ def plan_model(
     return prepared
 
 
+def _lower_interval(model: NoiseModel, blocks):
+    """Apply the planner at reset boundaries. Rules may match only some blocks."""
+    from flagquantum.runtime.planner import lower_noise_model
+
+    idle_only = replace(model, rules=[])
+    matched = False
+    result = []
+    for block in blocks:
+        ir = block.circuit
+        active = any(any(model.channels_for(gate)) for gate in ir)
+        matched |= active
+        lowered = lower_noise_model(ir, model if active else idle_only)
+        result.append(replace(block, circuit=lowered))
+    if model.rules and not matched:
+        raise ValueError("noise model has no effect on this DQME interval")
+    return tuple(result)
+
+
 def run(plan: DQMEPlan) -> DQMEResult:
     """Execute a prepared hierarchy on the requested device."""
     if not isinstance(plan, DQMEPlan):
         raise TypeError("expected a DQMEPlan")
     if plan.solver == "circuit":
+        from functools import partial
+
         from flagquantum.simulation.dynamics.dqme.circuit import evolve_circuit
 
-        states, logs, count = evolve_circuit(plan.problem, plan.representation)
+        lower = (
+            partial(_lower_interval, plan.noise_model)
+            if plan.noise_model is not None
+            else None
+        )
+        states, logs, count, encoded = evolve_circuit(
+            plan.problem, plan.representation, lower
+        )
         return DQMEResult(
             plan,
             plan.problem.times,
@@ -358,6 +412,7 @@ def run(plan: DQMEPlan) -> DQMEResult:
             None,
             logs,
             count,
+            encoded,
         )
     states, outputs, defect = evolve(plan.problem)
     return DQMEResult(plan, plan.problem.times, states, outputs, defect)

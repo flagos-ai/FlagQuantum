@@ -1,4 +1,4 @@
-"""Compare three native projected circuits with FlagQuantum direct evolution."""
+"""Compare four native projected circuits with FlagQuantum direct evolution."""
 
 import torch
 
@@ -25,7 +25,7 @@ def main() -> None:
     )
     print("Direct final Z", reference.expectation("spin")[-1].item())
     print("backend          steps    final Z         max error      success")
-    for backend in ("statevector", "mps", "tensor_network"):
+    for backend in ("statevector", "density_matrix", "mps", "tensor_network"):
         for steps in (2, 4, 8):
             plan = fq.plan(
                 model,

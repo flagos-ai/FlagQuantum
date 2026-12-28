@@ -8,13 +8,14 @@ from flagquantum.errors import ExecutionError
 from flagquantum.simulation.mps.state import MPSState
 from flagquantum.simulation.numerics.postselection import project_dense, project_mps
 
+from .density import EncodedDensity
 from .encoding import compile_interval, terms
 from .evolution import Problem
 
 
 def evolve_circuit(
-    problem: Problem, representation: str
-) -> tuple[torch.Tensor, torch.Tensor, int]:
+    problem: Problem, representation: str, lower=None
+) -> tuple[torch.Tensor, torch.Tensor, int, torch.Tensor | None]:
     """Carry the conditional state between intervals and restore the LCU scales."""
     rho = problem.initial
     d = rho.size(-1)
@@ -24,7 +25,7 @@ def evolve_circuit(
     norms = torch.linalg.vector_norm(initial, dim=1)
     initial = initial / norms[:, None]
     log_norm = norms.log()
-    state: torch.Tensor | MPSState
+    state: torch.Tensor | MPSState | EncodedDensity
     if representation == "mps":
         data = MPSState.from_statevector(initial, 2 * (d.bit_length() - 1))
         empty = MPSState.zero(
@@ -35,6 +36,8 @@ def evolve_circuit(
         state = torch.nn.functional.pad(
             initial, (0, ((1 << auxiliary_bits) - 1) * d * d)
         )
+    if representation == "density_matrix":
+        state = EncodedDensity.prepare(state, lower is not None)
     words = terms(problem)
     trajectory = [rho]
     log_weights = []
@@ -44,10 +47,13 @@ def evolve_circuit(
             # Bound cached plans on irregular grids.
             if len(cache) == 8:
                 cache.pop(next(iter(cache)))
-            cache[duration] = compile_interval(words, duration)
+            blocks = compile_interval(words, duration)
+            cache[duration] = blocks if lower is None else lower(blocks)
         log_mass = torch.zeros_like(log_norm)
         for block in cache[duration]:
-            if isinstance(state, MPSState):
+            if isinstance(state, EncodedDensity):
+                p = state.project(block.circuit)
+            elif isinstance(state, MPSState):
                 state, p = project_mps(state, block.circuit)
             else:
                 state, p = project_dense(
@@ -57,6 +63,9 @@ def evolve_circuit(
             log_mass = log_mass + logp
             log_norm = log_norm + block.log_scale + logp / 2
         log_weights.append(log_mass.reshape(rho.shape[:-2]))
+        if isinstance(state, EncodedDensity):
+            trajectory.append(state.vacuum(d, log_norm).reshape_as(rho))
+            continue
         vacuum = (
             state.amplitudes(list(range(d * d)))
             if isinstance(state, MPSState)
@@ -71,4 +80,7 @@ def evolve_circuit(
         if log_weights
         else rho.real.new_empty((0, *rho.shape[:-2]))
     )
-    return physical, logs, len(words)
+    encoded = None
+    if isinstance(state, EncodedDensity):
+        encoded = state.matrix if rho.ndim == 3 else state.matrix[0]
+    return physical, logs, len(words), encoded

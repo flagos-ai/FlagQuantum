@@ -992,6 +992,7 @@ def plan(
     times: Any,
     options: ExecutionOptions | None = None,
     outputs: OutputRequest | Sequence[OutputRequest] | None = None,
+    noise_model: NoiseModel | None = None,
     solver: str = "direct",
     method: str | None = None,
     solve_tolerance: float | None = None,
@@ -1041,10 +1042,6 @@ def plan(
     from .core.ising import IsingBraidProgram
 
     if isinstance(program, DQME):
-        if noise_model is not None:
-            from .errors import CapabilityError
-
-            raise CapabilityError("DQME planning does not accept circuit noise_model")
         from .runtime.evolution.dqme import plan_model
 
         return plan_model(
@@ -1053,6 +1050,7 @@ def plan(
             times=times,
             outputs=outputs,
             options=options,
+            noise_model=noise_model,
             solver=solver,
             method=method,
             solve_tolerance=solve_tolerance,

@@ -44,7 +44,7 @@ The `solver="circuit"` path uses symmetric second-order Pauli products
 select the circuit representation. The default and auto select statevector.
 There is no fallback when a representation is incompatible with the solver.
 
-Run `python -m examples.simulation.dqme_circuit` to compare the three
+Run `python -m examples.simulation.dqme_circuit` to compare the four
 representations with the native direct solver. Use qubit systems with one
 coupling. Each circuit step uses a leading auxiliary qubit, a binary label
 for each retained hierarchy block, then row and column registers. The vacuum
@@ -67,17 +67,40 @@ independent of any actual sampling or device submission.
 | Representation | State carried between factors |
 | --- | --- |
 | statevector | Dense normalized data register, leading ancilla attached for each block |
+| density_matrix | Encoded register density matrix, including gate noise when supplied |
 | mps | Native MPS with untruncated bonds, direct contraction of vacuum amplitudes |
 | tensor_network | Native greedy contraction of each block with a dense open boundary |
 
-All three support gradients of bath parameters. MPS requires a fixed initial
+All four support gradients of bath parameters. MPS requires a fixed initial
 state because its preparation uses an SVD. No physical or virtual bond cap is
 imposed. For circuits, the memory check counts a minimal state (unit bonds
 for MPS) and three padded auxiliary matrices. It excludes gate storage, Pauli
 expansion, contraction workspace, bond growth and autograd. A large number of
 tiers can make this path substantially more expensive than direct evolution.
 Use CPU complex128 for the checked workloads. Test with
-`python -m pytest -q tests/unit/test_pauli_lcu.py tests/integration/test_dqme_circuit.py`.
+`python -m pytest -q tests/unit/test_pauli_lcu.py tests/integration/test_dqme_circuit.py tests/integration/test_dqme_dm.py`.
+
+## Encoded density matrices
+
+Direct `density_matrix` uses one system matrix per hierarchy label. Circuit
+`density_matrix` instead evolves a projector on the normalized vectorized
+hierarchy. For w circuit wires including the ancilla, budget at least 4^w
+complex entries per batch row plus operator storage and workspace. Each
+factor projects the leading ancilla onto zero and divides the selected
+block by its trace. The final conditional register without ancilla is
+`final_encoded_density_matrix`. Clean runs track one pivot amplitude to
+restore global phase and use the same unnormalized vacuum as statevector.
+
+Pass `noise_model` to `fq.plan` only with circuit DM. Native NoiseModel rules
+apply to `unitary` on wire 0 and to controlled `cx`, `cy`, `cz` gates.
+Device timing restarts per block. Preparation of the initial vector,
+postselection and reset are ideal. Classical readout rules are refused.
+A noisy encoded state σ has no unique vector. With V selecting the vacuum
+and t = V† vec(I), the reported matrix is reshape(V σ t / (t† σ t)).
+This convention returns a trace-one estimate even for an identity channel.
+A negligible denominator raises an error. The estimate may be non-Hermitian
+or indefinite. Expectations use the real part and probabilities the real
+diagonal. Check diagnostics before use. The bath and gate noise are distinct.
 
 ## Numerical convention
 
@@ -87,7 +110,7 @@ with s = 1 for a zero pair. The source from the parent is
 −i sqrt(n) (η_k Qρ − η_bar* ρQ)/s. The source back to the parent is
 −i sqrt(n) s [Q,ρ]. The child has damping −Σ n_k γ_k. This diagonal change
 of auxiliary basis preserves the physical vacuum and handles purely imaginary
-residues. Edges beyond the selected total tier are omitted. Physical output is
+residues. Edges beyond the selected total tier are omitted. Clean physical output is
 the vacuum coefficient with no trace renormalization or positivity projection.
 
 The regression fixture uses an independently integrated QuTiP HEOM hierarchy

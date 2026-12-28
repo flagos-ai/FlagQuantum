@@ -866,7 +866,7 @@ Propagate a total-tier hierarchy for a finite exponential bath and differentiate
 - **Distribution semantics:** `single_device_fast_path`
 - **Start:** [quick example](../../examples/simulation/dqme_spin_boson.py)
 - **Documentation:** [guide](../../flagquantum/simulation/dynamics/dqme/README.md)
-- **Known boundary:** One Hermitian coupling, factorized initial states and a finite total tier. Drude-Lorentz Matsubara tails are omitted. Validate tier, bath and step convergence independently. CPU RK4 and circuit bath gradients checked. Qubit circuit mode uses native SV, untruncated MPS with fixed initial state or blockwise TN with a dense boundary. No fermionic bath, distributed execution or accelerator evidence.
+- **Known boundary:** One Hermitian coupling, factorized initial states and a finite total tier. Drude-Lorentz Matsubara tails are omitted. Validate tier, bath and step convergence independently. CPU RK4 and circuit bath gradients checked. Qubit circuit mode uses native SV, encoded density matrices with optional gate noise and ideal postselection, untruncated MPS with fixed initial state or blockwise TN with a dense boundary. No fermionic bath, distributed execution or accelerator evidence.
 
 ### Continuous-time Lindblad density-matrix evolution
 

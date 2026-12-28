@@ -76,3 +76,17 @@ def project_mps(state: MPSState, ir: CircuitIR) -> tuple[MPSState, torch.Tensor]
     _check(probability)
     branch.tensors[0] = head / probability.sqrt()[:, None, None, None]
     return branch, probability
+
+
+def project_density(
+    state: torch.Tensor, ir: CircuitIR
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Run a fresh leading ancilla with native gate/channel evolution and select 0."""
+    from flagquantum.simulation.density_matrix.torch.evolution import _execute_density
+
+    size = state.size(-1)
+    joint = torch.nn.functional.pad(state, (0, size, 0, size))
+    branch = _execute_density(ir, joint)[:, :size, :size]
+    probability = branch.diagonal(dim1=-2, dim2=-1).real.sum(-1)
+    _check(probability)
+    return branch / probability[:, None, None], probability
