@@ -793,19 +793,26 @@ torchrun --standalone --nproc-per-node=2 benchmarks/statevector_strong_scaling.p
 ### Direct initialization after a layout change
 
 On two hosts with four GPUs each, the default complex64 forward path
-can avoid a simultaneous exchange of all three rank qubits. This applies
-when an initial sequence of up to 256 literal RX, RY, RZ and CX gates
-acts on only the first 3 to 12 qubits from the zero state. The sole
-planned layout change must exchange the first three local qubits with
-the three rank qubits, in any order. The rest of the circuit runs with
-the planned mapping.
+can avoid the sole planned layout change's state transfer. The change
+must swap the first three local qubits with the three rank qubits in
+any order. Up to 256 gates may precede the swap. They must act entirely
+on local qubits starting from zero, using CX, CZ or literal RX, RY, RZ,
+CRX, CRY or CRZ rotations with absolute angles at most eight radians.
 
-Each process evolves the small prefix using its prepared gate matrices.
-It writes only its own sector into the zeroed shard. The remaining
-local qubits stay at zero until the suffix acts on them. Replay retains
-at most 4096 complex amplitudes for this initialization. Unsupported
-prefixes and requests for all intermediate checkpoints retain the normal
-exchange path. No extra option or artifact is needed.
+When the prefix covers just the first 3 to 12 qubits using RX, RY, RZ
+and CX, each process computes the small prefix and writes only its
+own sector into the zeroed shard. Replay retains at most 4096 complex
+amplitudes for this initialization.
+
+For other eligible prefixes, every process evolves the same local
+state in its existing shard. Each rank selects one of eight contiguous
+sectors according to the planned permutation. The three old rank
+qubits were zero, so the process moves its selected sector to the start
+of the shard and clears the remainder. Both paths preserve the planned
+layout for the suffix and skip allocating send and receive buffers.
+The exchange path remains available for multiple layout changes,
+unsupported prefixes and requests for all intermediate checkpoints.
+No extra option or artifact is needed.
 
 Zero state exchange bytes in the result describe avoided communication.
 The strong-scaling benchmark still reports missing inter-node communication
