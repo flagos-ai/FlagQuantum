@@ -150,10 +150,8 @@ class _Anchor:
 
     def _unrestricted(self, a: _Ids, b: _Ids, c: _Ids) -> NDArray[np.bool_]:
         stop = self.stop[a]
-        return cast(
-            NDArray[np.bool_],
-            np.minimum(np.minimum(self.other[a], self.other[b]), stop)
-            == np.minimum(self.first[c], stop),
+        return np.minimum(np.minimum(self.other[a], self.other[b]), stop) == np.minimum(
+            self.first[c], stop
         )
 
     def contains(self, projected: _Ids) -> NDArray[np.bool_]:
