@@ -124,6 +124,7 @@ def _evaluate_reverse_objective(
     initial_zero_product: bool,
     shared_tape: bool,
     active_ranks: bytearray | None,
+    batch_parts: int,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor], str]:
     if hamiltonian_terms is not None:
         coefficients = parse_mps_heisenberg_terms(state, hamiltonian_terms)
@@ -152,6 +153,7 @@ def _evaluate_reverse_objective(
             _untouched_zero=initial_zero_product,
             _shared_requests=shared_tape,
             _active_ranks=active_ranks,
+            _batch_parts=batch_parts,
         )
         return value, adjoints, "single_observable_scan"
     fused = parse_mps_z_zz_terms(state, observable_terms) is not None
@@ -335,6 +337,20 @@ def execute_torch_distributed_mps_reverse(
     bsz = initialization.batch_size
     resolved_device = initialization.device
     resolved_dtype = initialization.dtype
+    # Plan from globally reconciled initial shapes before any gate updates.
+    # Leave at least two samples per slice to retain batched matrix products.
+    batch_parts = 1
+    if (
+        world >= 4
+        and bsz >= 4
+        and resolved_device.type == "cpu"
+        and initial_mps_tensors is not None
+        and all(
+            len(shard) >= 128 and global_shapes[shard[len(shard) // 2]][1] >= 16
+            for shard in state.ownership
+        )
+    ):
+        batch_parts = min(4, bsz // 2, world // 2)
     records: list[MPSReverseTapeRecord] = []
     payloads: dict[int, _ReversePayload] = {}
     checkpoint_budget = ReverseCheckpointBudget(policy, resolved_device)
@@ -525,6 +541,7 @@ def execute_torch_distributed_mps_reverse(
         fields_only=fields_only,
         shared_tape=tape_identity_override is None,
         active_ranks=active_ranks,
+        batch_parts=batch_parts,
         initial_zero_product=initial_mps_tensors is None
         and initial_bond_dimension == 1,
     )

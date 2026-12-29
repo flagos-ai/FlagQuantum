@@ -78,7 +78,7 @@ def _scan_neighbors(rank: int, center: int, active: bytearray) -> tuple[int, int
 
 
 def _scan_pauli_sites(
-    state: RankOwnedMPSState,
+    tensors: Mapping[int, torch.Tensor],
     operators: Mapping[int, torch.Tensor],
     requested: set[int],
     environment: torch.Tensor,
@@ -107,7 +107,7 @@ def _scan_pauli_sites(
         pending: list[torch.Tensor] = []
         for wire in sites:
             if group_runs and wire not in requested and operators[wire] is identity:
-                pending.append(state.local_tensors[wire])
+                pending.append(tensors[wire])
                 if len(pending) < BLOCK:
                     continue
                 environment = transfer_identity_run(
@@ -124,7 +124,7 @@ def _scan_pauli_sites(
                 saved[wire] = environment
                 if wire == stop_at:
                     break
-            site = state.local_tensors[wire]
+            site = tensors[wire]
             operator = operators[wire]
             if operator is identity:
                 environment = transfer_identity_environment(
@@ -145,6 +145,83 @@ def _scan_pauli_sites(
     return environment, saved
 
 
+def _batch_views(
+    tensors: dict[int, torch.Tensor], start: int, stop: int
+) -> dict[int, torch.Tensor]:
+    """Keep consecutive shared sites identical for repeated transfers."""
+    views: dict[int, torch.Tensor] = {}
+    previous: torch.Tensor | None = None
+    for q, tensor in tensors.items():
+        if tensor is not previous:
+            view = tensor[start:stop]
+            previous = tensor
+        views[q] = view
+    return views
+
+
+def _sweep_pauli(
+    state: RankOwnedMPSState,
+    operators: Mapping[int, torch.Tensor],
+    requested: set[int],
+    boundary: torch.Tensor,
+    *,
+    from_right: bool,
+    identity: torch.Tensor | None,
+    sites: tuple[int, ...],
+    source: int,
+    destination: int,
+    sequence: int,
+    parts: int,
+    stop_at: int | None = None,
+) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
+    """Forward each batch slice before computing the next one on this shard."""
+    rank = state.rank
+    tensors = state.local_tensors
+    if source >= 0:
+        owned = state.ownership[rank]
+        edge = tensors[owned[-1] if from_right else owned[0]]
+        dim = edge.shape[3] if from_right else edge.shape[1]
+    outputs: list[torch.Tensor] = []
+    saved: list[dict[int, torch.Tensor]] = []
+    for i in range(parts):
+        start = i * state.bsz // parts
+        stop = (i + 1) * state.bsz // parts
+        if source >= 0:
+            incoming = receive_static_reverse_tensor(
+                boundary,
+                source=source,
+                sequence=sequence + min(rank, source),
+                shape=(stop - start, dim, dim, 1),
+            ).squeeze(-1)
+        else:
+            incoming = boundary if parts == 1 else boundary[start:stop]
+        result, local = _scan_pauli_sites(
+            tensors if parts == 1 else _batch_views(tensors, start, stop),
+            operators,
+            requested,
+            incoming,
+            from_right=from_right,
+            identity=identity,
+            sites=sites,
+            stop_at=stop_at,
+        )
+        if destination >= 0:
+            send_static_reverse_tensor(
+                result.unsqueeze(-1),
+                destination=destination,
+                sequence=sequence + min(rank, destination),
+                shape=(*result.shape, 1),
+            )
+        if parts == 1:
+            return result, local
+        outputs.append(result)
+        saved.append(local)
+    # Release each set of slices as soon as its full environment is ready.
+    return torch.cat(outputs), {
+        q: torch.cat([item.pop(q) for item in saved]) for q in requested
+    }
+
+
 def mps_expectation_and_adjoints(
     state: RankOwnedMPSState,
     observable: Mapping[int, str],
@@ -154,6 +231,7 @@ def mps_expectation_and_adjoints(
     _untouched_zero: bool = False,
     _shared_requests: bool = False,
     _active_ranks: bytearray | None = None,
+    _batch_parts: int = 1,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Evaluate one Pauli observable and its rank-local tensor adjoints."""
 
@@ -214,25 +292,21 @@ def mps_expectation_and_adjoints(
     if _active_ranks is not None:
         outer, inner = _scan_neighbors(rank, center, _active_ranks)
     unit = reference.new_ones((state.bsz, 1, 1))
-    incoming = unit
-    if 0 <= outer < world:
-        sites = state.ownership[rank]
-        edge = state.local_tensors[sites[-1] if mirrored else sites[0]]
-        dim = edge.shape[3] if mirrored else edge.shape[1]
-        incoming = receive_static_reverse_tensor(
-            reference,
-            source=outer,
-            sequence=2_000_000 + min(rank, outer),
-            shape=(state.bsz, dim, dim, 1),
-        ).squeeze(-1)
-    inward, first = _scan_pauli_sites(
+    # Join full batches across the meeting cut. Within either half, every
+    # edge carries slices in the same order, first inward and then outward.
+    at_cut = rank in (center, center + 1)
+    inward, first = _sweep_pauli(
         state,
         operators,
         local_adjoint_qubits,
-        incoming,
+        unit,
         from_right=mirrored,
         identity=identity,
         sites=scan_sites,
+        source=outer if outer < world else -1,
+        destination=-1 if at_cut else inner,
+        sequence=2_000_000,
+        parts=_batch_parts,
     )
     # Only the validated tape guarantees identical requests on every rank.
     # Other callers can supply local subsets and must agree on all exchanges.
@@ -267,26 +341,26 @@ def mps_expectation_and_adjoints(
             )
         expectation = (inward * returning).real.sum((1, 2)).detach()
     else:
-        cut = min(rank, inner)
-        send_static_reverse_tensor(
-            inward.unsqueeze(-1),
-            destination=inner,
-            sequence=2_000_000 + cut,
-            shape=(*inward.shape, 1),
-        )
-        if needs_return:
-            returning = receive_static_reverse_tensor(
-                reference,
-                source=inner,
-                sequence=2_100_000 + cut,
+        if at_cut:
+            send_static_reverse_tensor(
+                inward.unsqueeze(-1),
+                destination=inner,
+                sequence=2_000_000 + center,
                 shape=(*inward.shape, 1),
-            ).squeeze(-1)
+            )
+            if needs_return:
+                returning = receive_static_reverse_tensor(
+                    reference,
+                    source=inner,
+                    sequence=2_100_000 + center,
+                    shape=(*inward.shape, 1),
+                ).squeeze(-1)
         expectation = reference.real.new_empty(state.bsz)
 
     second: dict[int, torch.Tensor] = {}
     if needs_return:
         # The last adjoint needs its incoming environment only.
-        outward, second = _scan_pauli_sites(
+        _, second = _sweep_pauli(
             state,
             operators,
             local_adjoint_qubits,
@@ -294,15 +368,12 @@ def mps_expectation_and_adjoints(
             from_right=not mirrored,
             identity=identity,
             sites=scan_sites,
+            source=-1 if at_cut else inner,
+            destination=outer if relay else -1,
+            sequence=2_100_000,
+            parts=_batch_parts,
             stop_at=(high if mirrored else low) if _shared_requests else None,
         )
-        if relay:
-            send_static_reverse_tensor(
-                outward.unsqueeze(-1),
-                destination=outer,
-                sequence=2_100_000 + min(rank, outer),
-                shape=(*outward.shape, 1),
-            )
     left_envs, right_envs = (second, first) if mirrored else (first, second)
     if world > 1:
         dist.broadcast(

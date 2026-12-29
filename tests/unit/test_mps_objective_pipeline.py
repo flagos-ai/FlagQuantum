@@ -577,3 +577,17 @@ def test_repeated_right_operand_layout(
     assert operands[1].is_contiguous() == packed
     torch.testing.assert_close((seed, site), inputs, rtol=0, atol=0)
     torch.testing.assert_close(actual, expected)
+
+
+def test_batch_views_preserve_shared_sites_and_sample_order() -> None:
+    from flagquantum.runtime.executors.mps.reverse_observables import _batch_views
+
+    site = torch.randn(7, 3, 2, 3, dtype=torch.complex128)
+    tensors = {0: site, 1: site, 2: site.conj(), 3: site.clone()}
+    chunks = [_batch_views(tensors, a, b) for a, b in ((0, 2), (2, 4), (4, 7))]
+    for part in chunks:
+        assert part[0] is part[1]
+        assert part[2] is not part[0] and part[3] is not part[0]
+    for q, original in tensors.items():
+        actual = torch.cat([part[q] for part in chunks])
+        torch.testing.assert_close(actual, original, rtol=0, atol=0)

@@ -539,13 +539,14 @@ def check_sparse_relays(device: torch.device) -> None:
             assert sends.call_count == int(rank in active)
 
 
-def check_return_span(device: torch.device) -> None:
+def check_return_span(device: torch.device, parts: int = 1) -> None:
     """Match a full exchange with uneven shards and different local requests."""
     from flagquantum.runtime.executors.mps import reverse_observables as scan
     from flagquantum.runtime.executors.mps.state import RankOwnedMPSState
     from flagquantum.simulation.mps.models import MPSConfig
 
     rank, world = dist.get_rank(), dist.get_world_size()
+    batch = 5 if parts > 1 else 2
     n = 3 * world + 1
     shards = tuple(
         tuple(range(3 * r, 3 * r + 3 + int(r == world - 1))) for r in range(world)
@@ -553,7 +554,7 @@ def check_return_span(device: torch.device) -> None:
     generator = torch.Generator(device=device).manual_seed(411 + rank)
     local = {
         q: torch.randn(
-            2,
+            batch,
             1 if q == 0 else 2,
             2,
             1 if q == n - 1 else 2,
@@ -564,9 +565,9 @@ def check_return_span(device: torch.device) -> None:
         / 2
         for q in shards[rank]
     }
-    state = RankOwnedMPSState(n, 2, rank, world, MPSConfig(), local, shards)
+    state = RankOwnedMPSState(n, batch, rank, world, MPSConfig(), local, shards)
     center = scan._center_rank(state)
-    target = torch.tensor([0.2, -0.1], device=device, dtype=torch.float64)
+    target = torch.linspace(0.2, -0.1, batch, device=device, dtype=torch.float64)
     observable = {0: "x", n // 2: "y", n - 1: "z"}
     for requested in ((), (1,), (n - 2,), (n // 2,), (1, n - 2)):
         expected = scan.mps_expectation_and_adjoints(
@@ -584,6 +585,7 @@ def check_return_span(device: torch.device) -> None:
                 target,
                 adjoint_qubits=requested,
                 _shared_requests=True,
+                _batch_parts=parts,
             )
         torch.testing.assert_close(actual, expected, rtol=0, atol=0)
         destinations = sorted(
@@ -593,10 +595,61 @@ def check_return_span(device: torch.device) -> None:
         )
         wanted = []
         if rank <= center and any(q < shards[rank][0] for q in requested):
-            wanted.append(rank - 1)
+            wanted.extend([rank - 1] * parts)
         if rank >= center and any(q > shards[rank][-1] for q in requested):
-            wanted.append(rank + 1)
+            wanted.extend([rank + 1] * (1 if rank == center else parts))
         assert destinations == wanted, (rank, requested, destinations, wanted)
+        for call in sends.call_args_list:
+            peer = call.kwargs["destination"]
+            width = call.kwargs["shape"][0]
+            if parts > 1 and min(rank, peer) != center:
+                assert width in (2, 3)
+            else:
+                assert width == batch
+
+
+def check_batch_pipeline(device: torch.device) -> None:
+    """Validate automatic slicing and a shared-angle gradient across the chain."""
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    world, rank = dist.get_world_size(), dist.get_rank()
+    n = 128 * world
+    for batch, parts in ((3, 1), (5, 2)):
+        # Rectangular isometries select the all-zero path from the open end.
+        cache: dict[tuple[int, int], torch.Tensor] = {}
+        sites: dict[int, torch.Tensor] = {}
+        for q in initial_mps_ownership(n, world)[rank]:
+            left = 1 << min(q, n - q, 4)
+            right = 1 << min(q + 1, n - q - 1, 4)
+            if (left, right) not in cache:
+                matrix = torch.eye(
+                    2 * left, right, dtype=torch.complex128, device=device
+                )
+                cache[left, right] = matrix.reshape(1, left, 2, right).repeat(
+                    batch, 1, 1, 1
+                )
+            sites[q] = cache[left, right]
+        angle = torch.tensor(
+            0.41, device=device, dtype=torch.float64, requires_grad=True
+        )
+        circuit = Circuit(n, bsz=batch, device=device, dtype=torch.complex128)
+        circuit.ry(32, angle)
+        circuit.ry(n - 32, angle)
+        with patch.object(
+            scan, "_scan_pauli_sites", wraps=scan._scan_pauli_sites
+        ) as scans:
+            result = execute_torch_distributed_mps_reverse(
+                circuit,
+                device=device,
+                dtype=torch.complex128,
+                observable={32: "z", n - 32: "z"},
+                initial_mps_tensors=sites,
+                initial_mps_left_canonical=True,
+            )
+        result.backward()
+        assert scans.call_count == 2 * parts
+        torch.testing.assert_close(result.value, angle.cos().square())
+        torch.testing.assert_close(angle.grad, -(2 * angle).sin())
 
 
 def main() -> None:
@@ -616,6 +669,9 @@ def main() -> None:
         check_initial_shape_exchange(device)
         check_untouched_sites(device)
         check_return_span(device)
+        if device.type == "cpu" and world >= 4:
+            check_return_span(device, parts=2)
+            check_batch_pipeline(device)
         check_sparse_relays(device)
         for driver in ("gesvd", "gesvda"):
             check_mixed_split_layer(device, driver)
