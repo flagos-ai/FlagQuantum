@@ -3,10 +3,23 @@
 from __future__ import annotations
 
 import math
+from typing import Protocol
 
 import torch
 
 from .factorization import _gram_eigh_projected_svd, _is_linalg_error
+
+
+class SpectrumGroup(Protocol):
+    """Coordinate a single truncation across independently factored charges."""
+
+    full_rank: int
+
+    def norm(self, matrices: list[torch.Tensor]) -> torch.Tensor: ...
+
+    def select(
+        self, spectra: list[torch.Tensor], cap: int, cutoff: float
+    ) -> tuple[float, float, list[int]]: ...
 
 
 def _exact(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -23,18 +36,25 @@ def factor_blocks(
     cap: int,
     cutoff: float,
     driver: str,
+    group: SpectrumGroup | None = None,
 ) -> tuple[list[tuple[torch.Tensor, torch.Tensor]], float, str]:
     """Factor oriented blocks and normalize the retained state across charges."""
-    full_rank = sum(min(matrix.shape) for matrix in matrices)
+    full_rank = (
+        group.full_rank if group else sum(min(matrix.shape) for matrix in matrices)
+    )
     if cutoff == 0 and cap >= full_rank:
-        norm = (
-            torch.stack([matrix.norm().double().square() for matrix in matrices])
-            .sum()
-            .sqrt()
+        length = (
+            group.norm(matrices)
+            if group
+            else (
+                torch.stack([matrix.norm().double().square() for matrix in matrices])
+                .sum()
+                .sqrt()
+            )
         )
-        if not 0 < float(norm) < math.inf:
+        if not 0 < float(length) < math.inf:
             raise ValueError("Invalid retained U(1) norm.")
-        return [(q, r / norm) for q, r in map(_exact, matrices)], 0.0, "u1_exact"
+        return [(q, r / length) for q, r in map(_exact, matrices)], 0.0, "u1_exact"
 
     factors = []
     spectra = []
@@ -71,6 +91,19 @@ def factor_blocks(
         used_gram |= gram
         factors.append((u, s, v, gram))
         spectra.append(s)
+    norm, loss, ranks = (group.select if group else select_ranks)(spectra, cap, cutoff)
+    result = []
+    for (u, s, v, gram), rank in zip(factors, ranks, strict=True):
+        k = int(rank)
+        right = v[:k] if gram else s[:k, None] * v[:k]
+        result.append((u[:, :k], right / norm**0.5))
+    return result, loss, "u1_gram_eigh_fp64" if used_gram else "u1_svd"
+
+
+def select_ranks(
+    spectra: list[torch.Tensor], cap: int, cutoff: float
+) -> tuple[float, float, list[int]]:
+    """Apply the cutoff and stable top-k in ascending charge order."""
     spectrum = torch.cat(spectra)
     order = torch.argsort(spectrum, descending=True, stable=True)[:cap]
     keep = (
@@ -93,9 +126,4 @@ def factor_blocks(
     ).tolist()
     if not 0 < norm < math.inf:
         raise ValueError("Invalid retained U(1) norm.")
-    result = []
-    for (u, s, v, gram), rank in zip(factors, ranks, strict=True):
-        k = int(rank)
-        right = v[:k] if gram else s[:k, None] * v[:k]
-        result.append((u[:, :k], right / norm**0.5))
-    return result, loss, "u1_gram_eigh_fp64" if used_gram else "u1_svd"
+    return norm, loss, [int(k) for k in ranks]

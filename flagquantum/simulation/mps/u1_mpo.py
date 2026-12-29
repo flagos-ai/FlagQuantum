@@ -157,29 +157,7 @@ class Action:
     def __init__(self, window: Window, env: Environments, i: int) -> None:
         self.window = window
         left, right = env.outside(i)
-        self.paths: list[Path] = []
-        for key in window.parts:
-            q, p, r = key
-            for a in env.cores[i]:
-                if a.ket != p or (a.left, q) not in left:
-                    continue
-                for b in env.cores[i + 1]:
-                    if (
-                        b.left != a.right
-                        or b.ket != r
-                        or (b.right, q + p + r) not in right
-                    ):
-                        continue
-                    out = (q + _FLOW[a.left], a.bra, b.bra)
-                    self.paths.append(
-                        (
-                            key,
-                            out,
-                            left[a.left, q],
-                            right[b.right, q + p + r],
-                            a.weight * b.weight,
-                        )
-                    )
+        self.paths = paths(window, env, i, left, right)
         self.batch = (
             Batch.bind(window, self.paths)
             if env.state.device.type == "cuda" and env.state.dtype == torch.complex128
@@ -278,3 +256,29 @@ def variance(state: U1State, cores: list[Core], energy: float) -> float:
             )
     result = carry.get(("done", state.n_particles))
     return 0.0 if result is None else float(result.abs().square().sum())
+
+
+def paths(
+    window: Window, env: Environments, i: int, left: Environment, right: Environment
+) -> list[Path]:
+    """Enumerate transitions before selecting an execution layout."""
+    result: list[Path] = []
+    for key in window.parts:
+        q, p, r = key
+        for a in env.cores[i]:
+            if a.ket != p or (a.left, q) not in left:
+                continue
+            for b in env.cores[i + 1]:
+                if b.left != a.right or b.ket != r or (b.right, q + p + r) not in right:
+                    continue
+                out = (q + _FLOW[a.left], a.bra, b.bra)
+                result.append(
+                    (
+                        key,
+                        out,
+                        left[a.left, q],
+                        right[b.right, q + p + r],
+                        a.weight * b.weight,
+                    )
+                )
+    return result

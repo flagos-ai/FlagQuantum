@@ -1,10 +1,11 @@
-"""Single-device finite-chain two-site density matrix renormalization group."""
+"""Finite-chain two-site density matrix renormalization group."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, fields, replace
+from typing import TYPE_CHECKING
 
 import torch
 
@@ -22,6 +23,9 @@ from .factorization import _balanced_forward
 from .models import MPSConfig
 from .mpo import MPOEnvironment, local_mpo
 from .state import MPSState
+
+if TYPE_CHECKING:
+    from .u1_sharded import Mesh
 
 
 @dataclass(frozen=True)
@@ -60,6 +64,7 @@ class DMRGResult:
     n_particles: int | None = None
     peak_window_elements: int | None = None
     peak_dense_window_elements: int | None = None
+    distribution: dict[str, object] | None = field(default=None, hash=False)
 
     @property
     def energy(self) -> float:
@@ -80,8 +85,11 @@ class DMRGResult:
             )
         return {
             **storage,
+            **(self.distribution or {}),
             **{
-                f.name: getattr(self, f.name) for f in fields(self) if f.name != "state"
+                f.name: getattr(self, f.name)
+                for f in fields(self)
+                if f.name not in ("state", "distribution")
             },
             "split_counts": self.split_counts.copy(),
             "energy": self.energy,
@@ -292,6 +300,7 @@ def _sweep_blocks(
     split_counts: dict[str, int],
     iterations: list[int],
     peaks: list[int],
+    mesh: Mesh | None,
 ) -> tuple[float, float, int]:
     residual = discarded = 0.0
     peak = state.max_bond
@@ -305,33 +314,49 @@ def _sweep_blocks(
             peaks[1] = max(
                 peaks[1], 4 * sum(window.left.values()) * sum(window.right.values())
             )
-            theta = window.join(state.blocks[i], state.blocks[i + 1])
-            if perturb is not None and not move_left:
-                theta += 0.01 * _normalize(
-                    torch.empty_like(theta).normal_(generator=perturb)
+            if mesh is not None:
+                from .u1_sharded import Shard
+
+                shard = Shard(mesh, window)
+                pair = shard.solve(
+                    env,
+                    i,
+                    None if move_left else perturb,
+                    max_iterations,
+                    krylov_dim,
+                    local_tolerance,
                 )
-            action = u1_mpo.Action(window, env, i)
-            pair = _solve_local(
-                action,
-                theta,
-                solver,
-                max_iterations,
-                krylov_dim,
-                local_tolerance,
-                action if theta.dtype == torch.complex64 else None,
-                action.diagonal(theta) if solver == "davidson" else None,
-            )
-            del action, theta
+                first, second, bond, loss = shard.split(
+                    pair.vector, cap, state.config.cutoff, move_left, split_counts
+                )
+            else:
+                theta = window.join(state.blocks[i], state.blocks[i + 1])
+                if perturb is not None and not move_left:
+                    theta += 0.01 * _normalize(
+                        torch.empty_like(theta).normal_(generator=perturb)
+                    )
+                action = u1_mpo.Action(window, env, i)
+                pair = _solve_local(
+                    action,
+                    theta,
+                    solver,
+                    max_iterations,
+                    krylov_dim,
+                    local_tolerance,
+                    action if theta.dtype == torch.complex64 else None,
+                    action.diagonal(theta) if solver == "davidson" else None,
+                )
+                del action, theta
+                first, second, bond, loss = window.split(
+                    pair.vector,
+                    cap,
+                    state.config.cutoff,
+                    move_left,
+                    driver=state.config.svd_driver or "gesvd",
+                    counts=split_counts,
+                )
             iterations[-1] += pair.iterations
             residual = max(residual, pair.residual)
-            first, second, bond, loss = window.split(
-                pair.vector,
-                cap,
-                state.config.cutoff,
-                move_left,
-                driver=state.config.svd_driver or "gesvd",
-                counts=split_counts,
-            )
             del pair
             state.blocks[i : i + 2] = [first, second]
             state.bonds[i + 1] = bond
@@ -381,8 +406,13 @@ def run_dmrg(
     solver: str = "lanczos",
     adaptive: bool = False,
     n_particles: int | None = None,
+    process_group: torch.distributed.ProcessGroup | None = None,
 ) -> DMRGResult:
     """Estimate a ground state of an open chain by two-site variational sweeps.
+
+    Pass a caller-owned single-node process_group on all ranks with identical
+    inputs to shard U(1) Lanczos vectors and charge factorizations. This mode
+    requires complex128 and gesvd. MPS and environments remain replicated.
 
     Each sweep includes both directions. Convergence requires an absolute energy
     change within tolerance and every local residual within local_tolerance.
@@ -468,6 +498,42 @@ def run_dmrg(
     like = torch.empty((), device=target, dtype=dtype)
     generator = torch.Generator(device=like.device).manual_seed(seed)
     terms = [(_coefficient(t.coefficient), t.ops) for t in hamiltonian.terms]
+    mesh = None
+    if process_group is not None:
+        from .u1_sharded import Mesh
+
+        mesh = Mesh(
+            process_group,
+            like,
+            (
+                terms,
+                n_qubits,
+                n_particles,
+                max_bond,
+                max_sweeps,
+                cutoff,
+                tolerance,
+                seed,
+                max_iterations,
+                local_tolerance,
+                krylov_dim,
+                adaptive,
+                solver,
+                svd_driver,
+                dtype,
+                target.type,
+                type(initial_state).__name__,
+            ),
+        )
+        if (
+            n_particles is None
+            or solver != "lanczos"
+            or dtype != torch.complex128
+            or svd_driver != "gesvd"
+        ):
+            raise ValueError(
+                "Sharding requires n_particles, complex128, lanczos and gesvd."
+            )
     # Accumulate environments and measure the original coefficients in double
     # precision. Single-precision solves cast only the centered local operator.
     state: MPSState | u1.U1State
@@ -483,10 +549,14 @@ def run_dmrg(
         block_cores, offset = u1_mpo.compile_mpo(terms, n_qubits)
         if isinstance(initial_state, u1.U1State):
             state = initial_state.copy_for_sweep(n_qubits, n_particles, like, config)
+            if mesh is not None:
+                mesh.synchronize_start(state)
         elif isinstance(initial_state, str) and initial_state == "random":
             state = u1.random_state(n_qubits, n_particles, like, config, generator)
         else:
             raise ValueError("Expected 'random' or a matching U(1) state.")
+        if mesh is not None:
+            generator.manual_seed((seed + mesh.rank + 1) % (1 << 63))
         env = u1_mpo.Environments(state, block_cores)
     energies: list[float] = []
     residuals = []
@@ -524,6 +594,7 @@ def run_dmrg(
                 split_counts=split_counts,
                 iterations=iterations,
                 peaks=peaks,
+                mesh=mesh,
             )
         else:
             assert isinstance(env, MPOEnvironment)
@@ -573,6 +644,10 @@ def run_dmrg(
         raise RuntimeError("Non-finite DMRG variance.")
     return DMRGResult(
         state=state,
+        distribution_semantics=(
+            "sharded_across_ranks" if mesh else "single_device_fast_path"
+        ),
+        distribution=mesh.report() if mesh else None,
         n_particles=n_particles,
         peak_window_elements=peaks[0] or None,
         peak_dense_window_elements=peaks[1] or None,

@@ -1,6 +1,6 @@
 # Two-site DMRG on open chains
 
-Use the experimental single-device solver to minimize a static spin Hamiltonian.
+Use the experimental solver to minimize a static spin Hamiltonian.
 For two spins with unit antiferromagnetic Pauli couplings the singlet energy is −3.
 
 ```python
@@ -55,7 +55,7 @@ adjacent two-site terms on an open chain. Use CPU or one CUDA device,
 `torch.complex128` or `torch.complex64`. For single precision, start with
 `tolerance=1e-5` and `local_tolerance=1e-5` and check residuals against the
 energy scale. Gradients, batching, arbitrary long-range interactions and
-distributed execution are unsupported. The experimental API may change.
+multi-node execution are unsupported. The experimental API may change.
 
 ## Fix particle number with U(1) blocks
 
@@ -129,6 +129,74 @@ separate maxima over visited two-site windows. These counts exclude
 workspace and metadata. Compare benchmark `peak_allocated_bytes` and
 elapsed time separately. Many small blocks can cost more time than a
 single dense matrix product.
+
+### Shard a U(1) sweep on one node
+
+Pass an initialized PyTorch process group explicitly to
+`fq.experimental.simulation.run_dmrg`. Every rank must call the solver with
+the same valid model, settings and charge layout. Bind each CUDA process to
+a different local GPU before initializing NCCL. CPU runs use Gloo. The
+caller owns group creation, timeout and teardown. Omitting the group keeps
+the single-device path, even under `torchrun`.
+
+| Feature | One device | Single-node process group |
+| --- | --- | --- |
+| Particle number | Optional | Required |
+| Precision | complex64 or complex128 | complex128 |
+| Local solver | Lanczos, thick restart or Davidson | Lanczos with optional restart |
+| Split driver | gesvd, auto or CUDA Gram | gesvd |
+| Storage | Local | Charge-owned Krylov basis and split, replicated MPS and environments |
+
+Save the following as `solve.py` and run
+`torchrun --standalone --nproc-per-node=2 solve.py` on two GPUs.
+
+```python
+import os
+import torch
+import torch.distributed as dist
+import flagquantum as fq
+from flagquantum.algorithms.many_body.spin import heisenberg_chain_hamiltonian
+
+torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))
+dist.init_process_group("nccl")
+try:
+    result = fq.experimental.simulation.run_dmrg(
+        heisenberg_chain_hamiltonian(8),
+        n_qubits=8, n_particles=3, device="cuda",
+        process_group=dist.group.WORLD,
+    )
+    assert abs(result.energy + 11.92896195105) < 1e-8
+    print(result.energy, result.to_dict()["peak_window_elements_by_rank"])
+finally:
+    dist.destroy_process_group()
+```
+
+Each window assigns the largest middle-charge blocks first to the ranks
+holding the fewest elements. The action exchanges only source blocks needed
+for remote outputs. Lanczos reduces inner products, projections and norms.
+All ranks use one global singular-value budget and share retained site
+factors. Rank zero supplies warm-start values. First-pass perturbations use
+rank-specific streams, so changing the group size can change the trajectory.
+
+For a matched full-sweep comparison, run the following once per group size.
+
+```bash
+for ranks in 1 2; do
+  torchrun --standalone --nproc-per-node="$ranks" -m benchmarks.runners.tn.dmrg_u1_sharded \
+    --bond 4096 --krylov-dim 8 --output "/tmp/dmrg-$ranks"
+done
+```
+
+Compare the slowest rank and maximum `peak_allocated_bytes` across rank
+files. The CUDA allocator measures live PyTorch allocations and excludes
+external NCCL allocations. For sharded results, `rank_ownership` and
+`peak_window_elements_by_rank` describe the largest global window.
+`memory.peak_local_vector_bytes` covers one vector at the local maximum.
+Communication counts solver collective inputs and explicit halo sends and
+receives in bytes. They exclude launcher barriers and transport overhead.
+A narrow sector can leave ranks empty. Replicated boundaries and final
+variance contractions limit capacity. These diagnostics do not certify a
+speedup or a larger maximum solvable chain.
 
 ### Measure a full U(1) window
 
