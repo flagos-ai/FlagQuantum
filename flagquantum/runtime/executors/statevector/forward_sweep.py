@@ -881,11 +881,19 @@ class _ShardedForwardSweep:
         consumed = self._local(index, instruction, matrix, touched)
         if consumed:
             return index + consumed
-        # A static product layout already owns the control bit. Reuse
-        # the prepared CX block and the sweep's sharded 1q dispatch.
+        # Product and projected layouts can leave the control on a rank
+        # bit. Reuse the prepared block and the sharded 1q dispatch.
+        projected_cx = (
+            instruction.name == "cx"
+            and self.local_projection is not None
+            and literal_control_pair(instruction)
+        )
         if (
             instruction.name != "cx"
-            or (self.product_order is not None and _cross_shard_cx_packing_enabled())
+            or (
+                (self.product_order is not None or projected_cx)
+                and _cross_shard_cx_packing_enabled()
+            )
         ) and forward_fusion._rank_controlled(
             self, instruction.wires, (instruction,), matrix
         ):

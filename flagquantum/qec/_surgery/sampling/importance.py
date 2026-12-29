@@ -197,7 +197,8 @@ def _fit_strategies(prior: _Floats, second: _Floats, ess: float) -> _Floats:
     # Responsibilities smoothly divide contributions on overlapping supports.
     score = np.sqrt(prior * (second / second.max()))
     strength = 0.6 * ess / (ess + 8)
-    return (1 - strength) * prior + strength * score / score.sum()
+    result: _Floats = (1 - strength) * prior + strength * score / score.sum()
+    return result
 
 
 def _weights(log_ratio: _Floats, nominal: float) -> _Floats:

@@ -6,7 +6,7 @@ from functools import lru_cache
 
 import torch
 
-from ..aot.catalog import SHARD_ABI, artifact_kind
+from ..aot.catalog import BRIDGE_MASKS, LOW_BRIDGE_MASKS, SHARD_ABI, artifact_kind
 from ..aot.launch import pack_quad_bits
 from .aot import Functions
 
@@ -71,7 +71,8 @@ def launch_tile(
         )
     ):
         raise ValueError("invalid shard factors")
-    from .aot import launch
+    from .. import runtime_tile_aot
+    from .aot import function, launch
 
     # Partial bridges have a positional omission mask. Keep their ABI intact.
     if width == 8 and not omitted and count >= 1 << 23:
@@ -82,10 +83,24 @@ def launch_tile(
         matrices = matrices[2:] + matrices[:2]
     kind = artifact_kind("factor-bridge" if bridge else f"shard-tile{width}")
     args = (state, *matrices, state) if bridge else (state, *matrices)
-    if bridge and omitted:
-        from ..aot.catalog import BRIDGE_MASKS
-        from .aot import function
-
+    grid = count // (block << width)
+    aot_grid = grid
+    # Resolve the optional geometry before consuming the zero-start grid.
+    # Keep the four-warp grid for older bundles and rejected AOT launches.
+    if (
+        width == 8
+        and (not bridge or omitted in LOW_BRIDGE_MASKS)
+        and 1 << 23 <= count <= 1 << 27
+        and sum(bit < 4 for bit in bits) >= 3
+        and runtime_tile_aot._device_arch(state.device) == 80
+    ):
+        low = artifact_kind(
+            f"shard-bridge{omitted}-low" if bridge else "shard-tile8-low"
+        )
+        if function(state.device, low, cache) is not None:
+            kind = low
+            aot_grid = count // (SHARD_ABI[kind][2] << width)
+    if kind == "factor-bridge" and omitted:
         # Resolve before launch so the zero-state grid is consumed once.
         # The dense identity operands remain valid for older bundles.
         variant = (
@@ -94,8 +109,7 @@ def launch_tile(
         if variant is not None and function(state.device, variant, cache) is not None:
             kind = variant
     scalars = _packed_tile_bits(bits)
-    grid = count // (block << width)
-    if launch(kind, args, scalars, grid, cache):
+    if launch(kind, args, scalars, aot_grid, cache):
         return None
     if bridge:
         from ..factors.bridge import _apply_factor_bridge

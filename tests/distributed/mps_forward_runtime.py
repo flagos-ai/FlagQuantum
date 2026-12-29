@@ -56,6 +56,55 @@ def schedulable_circuit_for_world(world: int, *, device: torch.device) -> Circui
     return circuit
 
 
+def check_pauli_product_boundaries(device: torch.device) -> None:
+    """Exercise gates crossing all rank cuts, including reversed operands."""
+    world = dist.get_world_size()
+    n = 2 * world
+    circuit = Circuit(n, device=device)
+    for q in range(n):
+        circuit.ry(q, 0.16 + q * 0.12)
+    for q in range(0, n, 2):
+        circuit.rxx(q, q + 1, 0.37)
+    for q in range(1, n - 1, 2):
+        circuit.ryy(q + 1, q, -0.21)
+    for q in range(0, n, 2):
+        circuit.rzz(q, q + 1, 0.71)
+    result = execute_torch_distributed_mps_forward(
+        circuit, device=device, dtype=torch.complex64
+    )
+    assert result.boundary_gate_count == world - 1
+    assert result.boundary_messages == result.boundary_bytes == 0
+    assert (
+        sum(r["method"] == "pauli_product" for r in result.truncation_records) >= n - 1
+    )
+    assert all(r["discarded_weight"] == 0 for r in result.truncation_records)
+    gathered = gather_mps_for_validation(result)
+    if dist.get_rank() == 0:
+        torch.testing.assert_close(
+            gathered.to_statevector(), circuit.state(), atol=3e-5, rtol=3e-5
+        )
+
+
+def check_forward_report_fallback(device: torch.device) -> None:
+    """One unsupported rank must force all peers to exchange full records."""
+    from unittest.mock import patch
+
+    from flagquantum.runtime.executors.mps.distribution import _ForwardReport
+
+    circuit = Circuit(2 * dist.get_world_size(), device=device)
+    circuit.rxx(0, 1, 0.31).rxx(0, 1, -0.27)
+    original = _ForwardReport.pack
+
+    def extended(self, state):
+        if state.rank == 0:
+            self.records[0]["extra_field"] = "preserved"
+        return original(self, state)
+
+    with patch.object(_ForwardReport, "pack", extended):
+        result = execute_torch_distributed_mps_forward(circuit, device=device)
+    assert result.truncation_records[1]["extra_field"] == "preserved"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -78,6 +127,8 @@ def main() -> None:
     dist.all_gather_object = forbidden_object_collective
     dist.gather_object = forbidden_object_collective
     try:
+        check_pauli_product_boundaries(device)
+        check_forward_report_fallback(device)
         circuit = circuit_for_world(world, device=device)
         result = execute_torch_distributed_mps_forward(
             circuit,
@@ -96,6 +147,19 @@ def main() -> None:
             wire in result.shard_state.ownership[rank]
             for wire in result.shard_state.local_tensors
         )
+        # Check the packed reduction against an independent per-rank gather.
+        local_bytes = sum(
+            t.numel() * t.element_size()
+            for t in result.shard_state.local_tensors.values()
+        )
+        footprint = torch.tensor([local_bytes], device=device, dtype=torch.int64)
+        footprints = [torch.empty_like(footprint) for _ in range(world)]
+        dist.all_gather(footprints, footprint)
+        assert result.rank_tensor_bytes == tuple(t.item() for t in footprints)
+        assert len(result.bond_dimensions) == circuit.n_qubits - 1
+        for wire, tensor in result.shard_state.local_tensors.items():
+            if wire < circuit.n_qubits - 1:
+                assert result.bond_dimensions[wire] == tensor.shape[3]
         reference_mps = run_mps(circuit, max_bond=8)
         shards = tuple(
             DistributedShardPlan(
