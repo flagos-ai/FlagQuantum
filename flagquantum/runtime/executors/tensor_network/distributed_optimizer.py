@@ -309,7 +309,15 @@ def execute_rank_owned_tn_sgd_step(
         chunk_size, offsets = _packed_owner_layout(parameters, owners, world_size)
     platform = get_platform_runtime(reference.device.type)
 
-    if reference.is_cuda:
+    # Chain training has just read the loss on the host. Queue the
+    # finite check and owner update on that same stream without waiting
+    # for unrelated CUDA work. The gathered finite flag fences both.
+    packed_chain = (
+        _updates is not None
+        and _updates.chain_parameters is parameters
+        and scalar_gradients is not None
+    )
+    if reference.is_cuda and not packed_chain:
         platform.synchronize(reference.device)
     started = perf_counter()
     with torch.no_grad():
@@ -380,7 +388,10 @@ def execute_rank_owned_tn_sgd_step(
                 parameter.copy_(
                     gathered[start : start + parameter.numel()].view_as(parameter)
                 )
-    if reference.is_cuda:
+    # Removing padding queues a concatenation after the finite check.
+    if reference.is_cuda and not (
+        packed_chain and len(parameters) == world_size * chunk_size
+    ):
         platform.synchronize(reference.device)
     elapsed = perf_counter() - started
     return DistributedTNOptimizerStepResult(

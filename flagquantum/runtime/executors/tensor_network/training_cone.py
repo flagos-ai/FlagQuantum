@@ -238,7 +238,10 @@ class TrainingCone:
         ):
             return None
         return _GridAngles(
-            grid, ordered, torch.tensor(indices, device=device, dtype=torch.long)
+            grid,
+            ordered,
+            torch.tensor(indices, device=device, dtype=torch.long),
+            all(id(p) in slots for p in self.omitted),
         )
 
     def bind_expectation(self) -> tuple[TensorNetworkExpectationPlan, int]:
@@ -913,6 +916,13 @@ class _GridAngles:
     grid: _GridLayout
     ordered: tuple[torch.Tensor, ...]
     indices: torch.Tensor
+    omitted_in_optimizer: bool
+
+    def gathered_angles(self, cone: TrainingCone, values: torch.Tensor) -> torch.Tensor:
+        """Read a finite owner gather after the initial leaf checks."""
+        if not self.omitted_in_optimizer:
+            cone._check_omitted()
+        return values.index_select(0, self.indices).requires_grad_()
 
     def angles(
         self, cone: TrainingCone, values: torch.Tensor | None = None

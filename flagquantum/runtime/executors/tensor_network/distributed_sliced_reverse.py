@@ -320,7 +320,7 @@ def _execute_validated_sliced_reverse(
     cuda_parameter = next(
         (parameter for parameter in parameters if parameter.is_cuda), None
     )
-    if cuda_parameter is not None:
+    if cuda_parameter is not None and _chain_replay is None:
         get_platform_runtime("cuda").synchronize(cuda_parameter.device)
     local_start = perf_counter()
     local = None
@@ -351,6 +351,10 @@ def _execute_validated_sliced_reverse(
             _ket_count=_ket_count,
             _task_assignments=tuple(task.assignments for task in local_tasks),
         )
+    # ChainReplay.run reads the local nonfinite count on the host after
+    # joining the replay stream. Start timing reduction packing here so
+    # the index copy can flow directly into the collective.
+    collective_start = perf_counter() if _chain_replay is not None else 0.0
     vector = local._scalar_gradients
     nonfinite = local.nonfinite_parameter_gradient_count
     if _angle_batch is not None:
@@ -361,14 +365,15 @@ def _execute_validated_sliced_reverse(
         (gradient,) = local.parameter_gradients
         if gradient is not None:
             vector.index_copy_(0, indices, gradient)
-            if nonfinite:
+            if nonfinite and _chain_replay is None:
                 nonfinite = int((~torch.isfinite(gradient)).sum().item())
     gradients = (
         _fill_unused(parameters, local.parameter_gradients) if vector is None else ()
     )
-    if local.value.is_cuda:
-        get_platform_runtime("cuda").synchronize(local.value.device)
-    collective_start = perf_counter()
+    if _chain_replay is None:
+        if local.value.is_cuda:
+            get_platform_runtime("cuda").synchronize(local.value.device)
+        collective_start = perf_counter()
     local_seconds = collective_start - local_start
     gradient_owners = (
         plan_tn_parameter_owners(len(parameters), world_size) if parameters else ()

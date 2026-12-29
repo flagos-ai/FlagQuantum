@@ -659,10 +659,8 @@ def train_distributed_tensor_network(
                     if chain is not None and values is not None:
                         # The captured interval only sees packed inputs. The
                         # first step checked the leaves and no caller hooks
-                        # run between owner gathers. Omitted parameters can
-                        # still be outside the optimizer tuple.
-                        cone._check_omitted()
-                        angles = values.index_select(0, batch.indices).requires_grad_()
+                        # run between owner gathers.
+                        angles = batch.gathered_angles(cone, values)
                     else:
                         angles = batch.angles(cone, values)
                     if angles is not None:

@@ -1334,3 +1334,35 @@ def test_wide_grid_checks_fallback_and_staged_tapes_separately(
     )
     monkeypatch.setattr(cuts, "_SINGLE_REAL_TAPE_LIMIT", 1)
     assert cuts._grid_cuts(plan, labels) is None
+
+
+@pytest.mark.parametrize("include_omitted", [False, True])
+def test_only_gathered_omissions_can_reuse_the_finite_check(
+    monkeypatch: pytest.MonkeyPatch, include_omitted: bool
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.training_cone import training_cone
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    cone = training_cone(_dense_grid(6), ((), (), tuple(range(36))), 4)
+    assert cone is not None and cone.omitted
+    cone.bind_expectation()
+    live = tuple(op.params["theta"] for op in cone.program.instructions if op.params)
+    params = (*cone.omitted, *reversed(live)) if include_omitted else live
+    batch = cone.angle_batch(params)
+    assert batch is not None
+    values = torch.stack(params).detach() + 0.25
+    expected = batch.angles(cone, values)
+    assert expected is not None
+    with torch.no_grad():
+        cone.omitted[0].fill_(float("nan"))
+    # Initial binding must still validate the original leaves. On later steps
+    # only a checked gather can supersede those stale leaves.
+    with pytest.raises(ValueError, match="nonfinite rotation"):
+        batch.angles(cone)
+    if not include_omitted:
+        with pytest.raises(ValueError, match="nonfinite rotation"):
+            batch.gathered_angles(cone, values)
+    else:
+        actual = batch.gathered_angles(cone, values)
+        assert actual.is_leaf and actual.requires_grad
+        torch.testing.assert_close(actual, expected)
