@@ -163,11 +163,26 @@ def mps_expectation_and_adjoints(
         if adjoint_qubits is None
         else {int(qubit) for qubit in adjoint_qubits}
     )
-    local_adjoint_qubits = requested_adjoint_qubits.intersection(state.local_tensors)
+    local_adjoint_qubits = {
+        q for q in requested_adjoint_qubits if q in state.local_tensors
+    }
+    rank, world = state.rank, state.world_size
+    scan_sites = state.ownership[rank]
+    # Untouched product sites need no operator entry if the registry
+    # still provides the standard identity. Preserve custom mapping lookups.
+    if (
+        _untouched_zero
+        and type(observable) is dict
+        and len(observable) + len(local_adjoint_qubits) < len(scan_sites)
+        and all(type(q) is int for q in observable)
+        and _standard_identity(gate_entry("i"))
+    ):
+        explicit = {q for q in observable if q in state.local_tensors}
+        scan_sites = tuple(sorted(explicit | local_adjoint_qubits))
     operators = {}
     cache: dict[str, torch.Tensor] = {}
     identity = None
-    for qubit in state.local_tensors:
+    for qubit in scan_sites:
         name = str(observable.get(qubit, "i")).lower()
         if name not in cache:
             matrix = gate_entry(name)
@@ -183,8 +198,6 @@ def mps_expectation_and_adjoints(
         str(name).lower() in {"i", "x", "y", "z"} for name in observable.values()
     )
 
-    rank, world = state.rank, state.world_size
-    scan_sites = state.ownership[rank]
     if _untouched_zero and identity is not None:
         # An untouched |0> with an identity insertion passes the scalar
         # environment through exactly. Preserve the real shard edges for P2P

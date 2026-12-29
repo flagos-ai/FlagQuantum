@@ -508,3 +508,35 @@ def test_repeated_cpu_preserves_forward_derivatives(from_right: bool) -> None:
             torch.autograd.forward_ad.unpack_dual(actual),
             torch.autograd.forward_ad.unpack_dual(ref),
         )
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_zero_scan_uses_only_local_insertions_and_requested_sites(custom: bool) -> None:
+    from unittest.mock import patch
+
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    class Custom(dict[int, str]):
+        def get(self, key: int, default: str = "i") -> str:
+            return "x" if key == 4 else super().get(key, default)
+
+    seed = torch.tensor([1, 0], dtype=torch.complex128).reshape(1, 1, 2, 1)
+    sites = dict.fromkeys(range(64), seed)
+    sites[3] = torch.tensor([0, 1], dtype=seed.dtype).reshape_as(seed)
+    state = RankOwnedMPSState(64, 1, 0, 1, MPSConfig(), sites, (tuple(sites),))
+    operators = {12: "i", 3: "Z", 1: "z"}
+    observable = Custom(operators) if custom else operators
+    requested = (3, 6)
+    expected = scan.mps_expectation_and_adjoints(
+        state, observable, adjoint_qubits=requested
+    )
+
+    with patch.object(scan, "_scan_pauli_sites", wraps=scan._scan_pauli_sites) as calls:
+        actual = scan.mps_expectation_and_adjoints(
+            state, observable, adjoint_qubits=requested, _untouched_zero=True
+        )
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    assert len(calls.call_args_list) == 2
+    for call in calls.call_args_list:
+        assert len(call.args[1]) == (64 if custom else 4)
+        assert call.kwargs["sites"] == ((1, 3, 4, 6) if custom else (1, 3, 6))

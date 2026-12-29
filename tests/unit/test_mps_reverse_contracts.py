@@ -881,3 +881,38 @@ def test_tape_digest_mismatch_keeps_rank_order(
             tape.validate_distributed()
     expected = (digest.hex(), peer.hex(), digest.hex())
     assert str(exc.value) == f"distributed MPS reverse tape mismatch: {expected}"
+
+
+@pytest.mark.parametrize("batch,dtype", [(1, torch.complex64), (3, torch.complex128)])
+def test_readonly_product_shard_shares_only_within_one_call(
+    batch: int, dtype: torch.dtype
+) -> None:
+    from flagquantum.core.ir.circuit import CircuitIR
+    from flagquantum.runtime.executors.mps.state import initialize_reverse_mps_state
+
+    def initialize() -> dict[int, torch.Tensor]:
+        return initialize_reverse_mps_state(
+            CircuitIR(1032, (), metadata={"batch_size": batch}),
+            rank=1,
+            world_size=3,
+            device="cpu",
+            dtype=dtype,
+            max_bond=None,
+            cutoff=0.0,
+            svd_driver=None,
+            initial_bond_dimension=1,
+            initial_mps_tensors=None,
+            site_ownership=((0,), tuple(range(1, 1031)), (1031,)),
+            _share_readonly_runs=True,
+        ).state.local_tensors
+
+    local = initialize()
+    seed = local[1]
+    assert seed.is_contiguous() and not seed.requires_grad
+    assert seed.shape == (batch, 1, 2, 1)
+    assert all(value is seed for value in local.values())
+    assert initialize()[1].data_ptr() != seed.data_ptr()
+    local[1] = torch.zeros_like(seed)
+    torch.testing.assert_close(
+        local[2].reshape(batch, 2), torch.tensor([1, 0], dtype=dtype).expand(batch, 2)
+    )
