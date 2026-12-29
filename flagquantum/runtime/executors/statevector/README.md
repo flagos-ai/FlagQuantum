@@ -193,6 +193,14 @@ penalty and leaves rank placement unchanged. A missing bridge manifest
 disables partial bridges. Set `FQ_STATEVECTOR_SHARD_PATHS=0` before
 preparing a new plan to restore the previous local schedule and scoring.
 
+On supported SM80 devices, the CUDA wheel automatically uses a one-warp
+kernel for eight-wire tiles on shards of 2^23 through 2^27 amplitudes
+when at least three of address bits 0 through 3 are active. This also
+applies to full bridges and the partial bridges listed in
+`LOW_BRIDGE_MASKS`. Both direct execution and recorded replay use two
+groups per block for these kernels. Older bundles without the matching
+variant retain the regular launch geometry. No tuning flag is required.
+
 Within a fixed local interval the replay planner can retain up to four
 partial schedules, comparing independent tiles with connected paths.
 Candidate orders for the same ready gates share connector checks. Each
