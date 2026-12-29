@@ -39,6 +39,8 @@ class DMRGResult:
     local_tolerance: float
     seed: int
     initial_state: str
+    svd_driver: str
+    split_counts: dict[str, int] = field(hash=False)
     distribution_semantics: str = "single_device_fast_path"
     scalability_claim_allowed: bool = False
 
@@ -56,6 +58,7 @@ class DMRGResult:
             **{
                 f.name: getattr(self, f.name) for f in fields(self) if f.name != "state"
             },
+            "split_counts": self.split_counts.copy(),
             "energy": self.energy,
             "sweeps": self.sweeps,
             "backend": "mps_dmrg",
@@ -125,6 +128,7 @@ def _sweep(
     state: MPSState,
     env: MPOEnvironment,
     *,
+    split_counts: dict[str, int],
     perturb: torch.Generator | None,
     max_iterations: int,
     local_tolerance: float,
@@ -156,10 +160,10 @@ def _sweep(
                 verify=verify,
             )
             residual = max(residual, pair.residual)
-            before = len(state.truncation_records)
-            state._split_pair(pair.vector.unsqueeze(0), i, move_left=move_left)
-            if len(state.truncation_records) > before:
-                discarded += state.truncation_records[-1].discarded_weight
+            info = state._split_pair(pair.vector.unsqueeze(0), i, move_left=move_left)
+            method = info.get("svd_driver", info["method"])
+            split_counts[method] = split_counts.get(method, 0) + 1
+            discarded += info["discarded_weight"]
             center = i if move_left else i + 1
             state.tensors[center] = _normalize(state.tensors[center])
             peak = max(peak, state.tensors[i].shape[-1])
@@ -202,6 +206,7 @@ def run_dmrg(
     seed: int = 0,
     max_iterations: int = 64,
     local_tolerance: float = 1e-10,
+    svd_driver: str = "gesvd",
 ) -> DMRGResult:
     """Estimate a ground state of an open chain by two-site variational sweeps.
 
@@ -210,6 +215,9 @@ def run_dmrg(
     Energy and variance use normalized complex128 contractions on the same
     device. For complex64 states the local basis and repeated operator
     applications use complex64, with complex128 environments and verification.
+    On CUDA, svd_driver="gram_eigh_fp64" opts into a projected split using
+    a double-precision Gram matrix. Small singular values can lose accuracy.
+    The result reports the requested driver and actual split counts.
     Check the final variance and bond dependence before interpreting the result.
 
     Examples:
@@ -242,7 +250,11 @@ def run_dmrg(
         torch.complex128,
     ):
         raise ValueError("DMRG requires CPU or CUDA and complex64 or complex128.")
-    config = MPSConfig(max_bond=max_bond, cutoff=cutoff)
+    if svd_driver not in ("gesvd", "gram_eigh_fp64"):
+        raise ValueError("DMRG svd_driver must be gesvd or gram_eigh_fp64.")
+    if svd_driver != "gesvd" and target.type != "cuda":
+        raise ValueError("DMRG Gram factorization requires CUDA.")
+    config = MPSConfig(max_bond=max_bond, cutoff=cutoff, svd_driver=svd_driver)
     if _balanced_forward(config):
         raise ValueError("Balanced splitting does not preserve the DMRG center.")
     like = torch.empty((), device=target, dtype=dtype)
@@ -257,11 +269,13 @@ def run_dmrg(
     residuals = []
     weights = []
     peak = state.max_bond
+    split_counts: dict[str, int] = {}
     converged = False
     for sweep in range(max_sweeps):
         residual, discarded, bond = _sweep(
             state,
             env,
+            split_counts=split_counts,
             perturb=generator if sweep == 0 else None,
             max_iterations=max_iterations,
             local_tolerance=local_tolerance,
@@ -286,6 +300,8 @@ def run_dmrg(
         raise RuntimeError("Non-finite DMRG variance.")
     return DMRGResult(
         state=state,
+        svd_driver=svd_driver,
+        split_counts=split_counts,
         energy_history=tuple(e + offset for e in energies),
         residual_history=tuple(residuals),
         discarded_weights=tuple(weights),

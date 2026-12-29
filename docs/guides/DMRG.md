@@ -84,3 +84,29 @@ b.diagonal(1).fill_(1.0)
 reference = -torch.linalg.svdvals(b).sum().item()
 print(result.converged, abs(result.energy - reference))
 ```
+
+## Choose a CUDA bond decomposition
+
+The default `svd_driver="gesvd"` uses the standard SVD path. On CUDA,
+`svd_driver="gram_eigh_fp64"` opts into a double-precision eigendecomposition
+of the smaller Gram matrix. This can speed up large bond splits on devices
+with high FP64 throughput. It can also increase temporary memory or take
+longer than the default. Compare both settings on the same device.
+
+The Gram path retains the complete spectrum for cutoff selection and
+discarded weight, but forms projected factors only up to the bond cap.
+Forming a Gram matrix squares the condition number. Small singular values
+near the cutoff can lose accuracy, particularly for nearly rank-deficient
+states. Check the retained bonds, variance and energy against the default
+before adopting this option. Use the standard driver when the smallest
+singular values matter.
+
+`result.svd_driver` records the request. `result.split_counts` counts the
+actual decompositions over all sweeps, including QR for untruncated splits
+with zero cutoff and `gesvd` when the Gram path is ineligible or fails.
+For example, the following command reports both fields alongside the
+solver diagnostics and a small dense reference.
+
+```sh
+python -m benchmarks.runners.tn.benchmark_dmrg --device cuda --model heisenberg --sites 8 --bond 16 --precision complex64 --svd-driver gram_eigh_fp64 --exact --output /tmp/dmrg-gram.json
+```

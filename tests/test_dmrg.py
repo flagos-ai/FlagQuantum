@@ -155,6 +155,8 @@ def test_reject_invalid_hamiltonian(h: Hamiltonian) -> None:
         {"initial_state": "unknown"},
         {"dtype": torch.float32},
         {"device": "meta"},
+        {"svd_driver": "gram_eigh"},
+        {"svd_driver": "gram_eigh_fp64", "device": "cpu"},
     ],
 )
 def test_reject_invalid_options(kwargs: dict[str, object]) -> None:
@@ -179,6 +181,8 @@ def test_cli_reference_is_separate(
     data = json.loads(output.read_text())
     assert data["absolute_error"] < 1e-9
     assert data["converged"] and data["actual_device"] == "cpu"
+    assert data["svd_driver"] == "gesvd"
+    assert data["split_counts"] == {"gesvd": 6 * data["sweeps"]}
     assert data["schema"] == "flagquantum.dmrg_benchmark.v1"
 
 
@@ -311,3 +315,36 @@ def test_single_precision_ising_residuals() -> None:
     )
     assert result.converged and result.residual_history[-1] <= 1e-5
     assert all(site.dtype == torch.complex64 for site in result.state.tensors)
+
+
+@pytest.mark.gpu
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("cutoff", [0.0, 1e-6])
+def test_cuda_gram_truncation_readout(cutoff: float) -> None:
+    h = heisenberg_chain_hamiltonian(6)
+    result = fq.experimental.simulation.run_dmrg(
+        h,
+        n_qubits=6,
+        max_bond=2,
+        max_sweeps=2,
+        cutoff=cutoff,
+        device="cuda",
+        dtype=torch.complex64,
+        svd_driver="gram_eigh_fp64",
+        local_tolerance=1e-5,
+    )
+    assert result.svd_driver == "gram_eigh_fp64"
+    assert result.split_counts["gram_eigh_fp64"] > 0
+    assert sum(result.split_counts.values()) == 10 * result.sweeps
+    assert ("qr" in result.split_counts) == (cutoff == 0)
+    assert sum(result.discarded_weights) > 0
+    psi = (
+        result.state.to_statevector().flatten().to(device="cpu", dtype=torch.complex128)
+    )
+    psi = psi / psi.norm()
+    applied = h.matrix() @ psi
+    energy = torch.vdot(psi, applied).real.item()
+    assert result.energy == pytest.approx(energy, abs=1e-6)
+    assert result.energy_variance == pytest.approx(
+        (applied - energy * psi).norm().square().item(), abs=2e-6
+    )

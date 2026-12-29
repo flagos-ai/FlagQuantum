@@ -346,7 +346,7 @@ def _gram_eigh_projected_svd(
                 )
             raise
         eigenvalues = torch.flip(eigenvalues, dims=(-1,)).real
-        left = torch.flip(vectors, dims=(-1,))[..., :factor_rank]
+        left = torch.flip(vectors[..., -factor_rank:], dims=(-1,))
         singular = torch.sqrt(torch.clamp(eigenvalues, min=0.0))
     else:
         gram = torch.matmul(work.conj().transpose(-2, -1), work)
@@ -367,7 +367,7 @@ def _gram_eigh_projected_svd(
             raise
         eigenvalues = torch.flip(eigenvalues, dims=(-1,)).real
         singular = torch.sqrt(torch.clamp(eigenvalues, min=0.0))
-        retained_vectors = torch.flip(vectors, dims=(-1,))[..., :factor_rank]
+        retained_vectors = torch.flip(vectors[..., -factor_rank:], dims=(-1,))
         projected = torch.matmul(work, retained_vectors)
         left, _ = torch.linalg.qr(projected, mode="reduced")
     right = torch.matmul(left.conj().transpose(-2, -1), work)
@@ -403,7 +403,9 @@ def _gram_eigh_projected_svd(
 
 
 def _projected_rank_limit(full_rank: int, *, config: MPSConfig) -> int | None:
-    if config.cutoff > 0.0 or config.max_bond is None:
+    # The cutoff can only lower the retained rank. Keep the complete spectrum
+    # for rank selection, the boundary gap and discarded weight.
+    if config.max_bond is None:
         return None
     requested = int(config.max_bond)
     if 1 <= requested < full_rank:

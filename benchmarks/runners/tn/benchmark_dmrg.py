@@ -19,6 +19,9 @@ from flagquantum.algorithms.many_body.spin import (
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=("tfim", "heisenberg"), default="tfim")
+    parser.add_argument(
+        "--svd-driver", choices=("gesvd", "gram_eigh_fp64"), default="gesvd"
+    )
     parser.add_argument("--sites", type=int, default=8)
     parser.add_argument("--bond", type=int, default=16)
     parser.add_argument("--sweeps", type=int, default=6)
@@ -51,6 +54,7 @@ def main() -> None:
         max_sweeps=args.sweeps,
         max_iterations=args.iterations,
         seed=args.seed,
+        svd_driver=args.svd_driver,
         device=args.device,
         dtype=torch.complex64 if single else torch.complex128,
         cutoff=1e-6 if single else 1e-12,
