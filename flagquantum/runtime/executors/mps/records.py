@@ -243,6 +243,7 @@ class _StaticTapeCache:
 
     def __init__(self) -> None:
         self._tape: MPSReverseTape | None = None
+        self.initial_shapes: dict[int, tuple[int, int, int, int]] | None = None
 
     @property
     def records(self) -> tuple[MPSReverseTapeRecord, ...]:

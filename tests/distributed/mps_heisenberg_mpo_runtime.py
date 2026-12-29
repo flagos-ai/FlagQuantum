@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from types import MappingProxyType
 from unittest.mock import patch
 
 import torch
@@ -10,7 +11,11 @@ import torch.distributed as dist
 import flagquantum as fq
 import flagquantum.runtime.executors.mps.records as fqxm
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.runtime.executors.mps import reverse_observables
+from flagquantum.runtime.executors.mps import (
+    reverse_observables,
+    state,
+    training_engine,
+)
 from flagquantum.runtime.executors.mps.reverse import (
     execute_torch_distributed_mps_reverse,
 )
@@ -308,6 +313,45 @@ def main() -> None:
         torch.cuda.set_device(device)
     dist.init_process_group(backend)
     _check_asymmetric_scan(device)
+    # Two-site gates change the working layout. Each training step must
+    # start with the original shapes, even after a split across a rank cut.
+    cached = None
+
+    for dynamic in (False, True):
+        initial = _initial(device)
+        supplied = (
+            MappingProxyType(initial) if dynamic and dist.get_rank() == 0 else initial
+        )
+        angle = torch.tensor(0.17, device=device, requires_grad=True)
+        with patch.object(
+            state,
+            "_reconcile_initial_mps_shapes",
+            wraps=state._reconcile_initial_mps_shapes,
+        ) as reconcile:
+            trained = training_engine.train_distributed_mps(
+                _circuit(angle),
+                steps=2,
+                hamiltonian_terms=_terms(),
+                device=device,
+                initial_mps_tensors=supplied,
+                max_bond=8,
+                record_parameter_gradients=True,
+            )
+        assert reconcile.call_count == (
+            2 if dynamic or dist.get_world_size() == 1 else 0
+        )
+        audit = (
+            trained.checkpoint_contract_fingerprint,
+            [
+                (step.loss, step.parameter_gradients, step.parameter_values)
+                for step in trained.steps
+            ],
+            angle.item(),
+        )
+        if dynamic:
+            assert audit == cached
+        else:
+            cached = audit
     _check_near_product_rotations(device)
     # Only the last site's gate consumes an adjoint. A Z on the
     # opposite end also tests the identity channel across idle ranks.

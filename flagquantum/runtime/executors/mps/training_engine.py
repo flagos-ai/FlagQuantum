@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ctypes
 import hashlib
 import json
 import math
@@ -47,8 +46,10 @@ from .training_records import (
     MPSStepMetrics,
     ShardedMPSTrainingResult,
     _compact_descriptors,
+    _contract_shapes,
     _descriptor_digest,
     _ParameterAllGatherBucket,
+    _tensor_digest,
     summarize_boundary_reverse_work,
     summarize_owned_reverse_work,
 )
@@ -79,30 +80,10 @@ def _initial_state_contract(
     initial_mps_tensors: Mapping[int, torch.Tensor] | None,
     initial_bond_dimension: int,
     site_ownership: tuple[tuple[int, ...], ...],
+    *,
+    tape_cache: _StaticTapeCache | None = None,
 ) -> tuple[str, dict[int, tuple[int, ...]]]:
     digest_cache: dict[tuple[int, int], str] = {}
-
-    def tensor_digest(tensor: torch.Tensor) -> str:
-        cache_key = (id(tensor), int(tensor._version))
-        cached = digest_cache.get(cache_key)
-        if cached is not None:
-            return cached
-        digest = hashlib.sha256()
-        value = tensor.detach().resolve_conj().resolve_neg().contiguous()
-        # PyTorch 2.13 rejects a direct complex-to-byte view for some otherwise
-        # contiguous MPS layouts because the complex element stride is not a
-        # byte stride.  Expose real/imag channels first so checkpoint identity
-        # remains a byte-exact digest for both real and complex tensors.
-        if value.is_complex():
-            value = torch.view_as_real(value)
-        raw = value.contiguous().view(torch.uint8).reshape(-1)
-        chunk_bytes = 8 * 1024 * 1024
-        for start in range(0, raw.numel(), chunk_bytes):
-            chunk = raw[start : start + chunk_bytes].cpu()
-            digest.update(ctypes.string_at(chunk.data_ptr(), chunk.numel()))
-        result = digest.hexdigest()
-        digest_cache[cache_key] = result
-        return result
 
     if initial_mps_tensors is None:
         local_shapes: dict[int, tuple[int, ...]] = {
@@ -130,13 +111,30 @@ def _initial_state_contract(
             int(wire): {
                 "shape": local_shapes[int(wire)],
                 "dtype": str(tensor.dtype),
-                "sha256": tensor_digest(tensor),
+                "sha256": _tensor_digest(tensor, digest_cache),
             }
             for wire, tensor in initial_mps_tensors.items()
         }
-    gathered = all_gather_json(
-        _compact_descriptors(local_descriptors), process_group=_resolve_process_group()
-    )
+    # Share the reuse decision in the same exchange. Custom mappings
+    # can supply different tensors on each read, even on just one rank.
+    payload: Any = _compact_descriptors(local_descriptors)
+    if (
+        tape_cache is not None
+        and len(site_ownership) > 1
+        and type(initial_mps_tensors) is dict
+        and all(type(t) is torch.Tensor for t in initial_mps_tensors.values())
+    ):
+        payload = {"static": payload}
+    gathered = all_gather_json(payload, process_group=_resolve_process_group())
+    if any(isinstance(row, dict) and "static" in row for row in gathered):
+        descriptors = tuple(
+            row.get("static", row) if isinstance(row, dict) else row for row in gathered
+        )
+        if tape_cache is not None and all(
+            isinstance(row, dict) and "static" in row for row in gathered
+        ):
+            tape_cache.initial_shapes = _contract_shapes(descriptors, site_ownership)
+        gathered = descriptors
     return _descriptor_digest(gathered), local_shapes
 
 
@@ -772,8 +770,13 @@ def train_distributed_mps(
         rank=rank,
     )
     optimizer_obj = _create_owned_optimizer(owned, optimizer=optimizer, lr=lr)
+    tape_cache = _StaticTapeCache() if circuit_factory is None else None
     initial_state_fingerprint, local_bond_layout = _initial_state_contract(
-        ir, initial_mps_tensors, initial_bond_dimension, resolved_site_ownership
+        ir,
+        initial_mps_tensors,
+        initial_bond_dimension,
+        resolved_site_ownership,
+        tape_cache=tape_cache,
     )
     selected_reverse_policy = reverse_checkpoint_policy or MPSReverseCheckpointPolicy()
     contract = _contract(
@@ -847,7 +850,6 @@ def train_distributed_mps(
     memories: list[int] = []
     lbfgs_history: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
     previous_lbfgs_state: tuple[torch.Tensor, torch.Tensor] | None = None
-    tape_cache = _StaticTapeCache() if circuit_factory is None else None
     for step in range(start_step, steps):
         if root is not None:
             heartbeat_started = time.perf_counter()

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from itertools import pairwise
 from typing import Any
@@ -14,7 +15,9 @@ import torch
 
 from flagquantum.runtime.distributed import placement as _placement
 
+from .errors import MPSReverseContractError
 from .records import MPSReverseTapeRecord
+from .state import _expand_shape_runs
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,65 @@ class _ParameterAllGatherBucket:
     unpack_sources: tuple[torch.Tensor, ...]
     payload_bytes: int
     broadcast_owner: int | None
+
+
+def _tensor_digest(
+    tensor: torch.Tensor, digest_cache: dict[tuple[int, int], str]
+) -> str:
+    cache_key = (id(tensor), int(tensor._version))
+    cached = digest_cache.get(cache_key)
+    if cached is not None:
+        return cached
+    digest = hashlib.sha256()
+    value = tensor.detach().resolve_conj().resolve_neg().contiguous()
+    # PyTorch 2.13 rejects a direct complex-to-byte view for some otherwise
+    # contiguous MPS layouts because the complex element stride is not a
+    # byte stride.  Expose real/imag channels first so checkpoint identity
+    # remains a byte-exact digest for both real and complex tensors.
+    if value.is_complex():
+        value = torch.view_as_real(value)
+    raw = value.contiguous().view(torch.uint8).reshape(-1)
+    chunk_bytes = 8 * 1024 * 1024
+    for start in range(0, raw.numel(), chunk_bytes):
+        chunk = raw[start : start + chunk_bytes].cpu()
+        digest.update(ctypes.string_at(chunk.data_ptr(), chunk.numel()))
+    result = digest.hexdigest()
+    digest_cache[cache_key] = result
+    return result
+
+
+def _contract_shapes(
+    descriptors: Sequence[Any], ownership: tuple[tuple[int, ...], ...]
+) -> dict[int, tuple[int, int, int, int]]:
+    """Recover the global layout from the existing checkpoint exchange."""
+
+    def runs() -> Iterator[tuple[int, int, int, int, int]]:
+        for payload, sites in zip(descriptors, ownership, strict=True):
+            # The JSON gather sorts integer keys before encoding them.
+            rows = (
+                ((int(q), int(q) + 1, desc) for q, desc in payload.items())
+                if isinstance(payload, dict)
+                else payload
+            )
+            expected = sites[0]
+            for start, stop, desc in rows:
+                if start != expected or not start < stop <= sites[-1] + 1:
+                    raise MPSReverseContractError(
+                        "initial MPS qubits differ from ownership"
+                    )
+                shape = desc["shape"]
+                if len(shape) != 4 or shape[2] != 2:
+                    raise MPSReverseContractError(
+                        f"initial MPS tensor {start} must have shape [batch,left,2,right]"
+                    )
+                yield start, stop, shape[0], shape[1], shape[3]
+                expected = stop
+            if expected != sites[-1] + 1:
+                raise MPSReverseContractError(
+                    "initial MPS qubits differ from ownership"
+                )
+
+    return _expand_shape_runs(runs(), ownership[-1][-1] + 1)
 
 
 def _compact_descriptors(

@@ -331,6 +331,7 @@ def execute_torch_distributed_mps_reverse(
     initialization = initialize_reverse_mps_state(
         ir,
         _share_readonly_runs=True,
+        _initial_shapes=_tape_cache.initial_shapes if _tape_cache is not None else None,
         rank=rank,
         world_size=world,
         device=device,

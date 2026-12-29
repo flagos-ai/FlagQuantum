@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from struct import Struct
 from typing import Any
@@ -178,17 +178,27 @@ def _expand_shape_frames(
         for pos in range(0, len(frames), _SHAPE_FRAME)
     ):
         return None
+    return _expand_shape_runs(_SHAPE_RUN.iter_unpack(frames), n_qubits)
+
+
+def _expand_shape_runs(
+    runs: Iterable[tuple[int, int, int, int, int]], n_qubits: int
+) -> dict[int, tuple[int, int, int, int]]:
+    """Validate a contiguous layout without rechecking identical interior bonds."""
     result: dict[int, tuple[int, int, int, int]] = {}
     bonds: list[int] = []
     batches: set[int] = set()
-    for start, stop, batch, left, right in _SHAPE_RUN.iter_unpack(frames):
+    for start, stop, batch, left, right in runs:
         if stop == 0:
             continue
         if not len(result) == start < stop <= n_qubits:
             raise MPSReverseContractError(
                 "initial MPS does not cover every qubit exactly once"
             )
-        result.update(dict.fromkeys(range(start, stop), (batch, left, 2, right)))
+        if stop == start + 1:
+            result[start] = (batch, left, 2, right)
+        else:
+            result.update(dict.fromkeys(range(start, stop), (batch, left, 2, right)))
         batches.add(batch)
         # All interior bonds in a constant run compare the same dimensions.
         # Check the first for the exact error index, then the outgoing bond.
@@ -287,6 +297,7 @@ def normalize_rank_owned_initial_tensors(
     device: torch.device,
     dtype: torch.dtype,
     process_group: Any | None = None,
+    _initial_shapes: dict[int, tuple[int, int, int, int]] | None = None,
     _share_readonly_runs: bool = False,
 ) -> tuple[dict[int, torch.Tensor], int, dict[int, tuple[int, int, int, int]]]:
     """Validate, clone, and globally reconcile a rank-owned initial MPS."""
@@ -298,6 +309,11 @@ def normalize_rank_owned_initial_tensors(
         dtype=dtype,
         _share_readonly_runs=_share_readonly_runs,
     )
+    if _initial_shapes is not None:
+        if any(_initial_shapes[q] != shape for q, shape in shapes.items()):
+            raise MPSReverseContractError("initial MPS shape changed during training")
+        # Gate splits update the working table. Keep the contract immutable.
+        return local, _initial_shapes[0][0], _initial_shapes.copy()
     global_shapes = _reconcile_initial_mps_shapes(
         shapes,
         world=world,
@@ -573,6 +589,7 @@ def initialize_reverse_mps_state(
     site_ownership: Sequence[Sequence[int]] | None,
     truncated_gradient: TruncatedGradient = "refuse",
     process_group: Any | None = None,
+    _initial_shapes: dict[int, tuple[int, int, int, int]] | None = None,
     _share_readonly_runs: bool = False,
 ) -> ReverseMPSInitialization:
     """Resolve ownership and construct the rank-local initial MPS."""
@@ -594,6 +611,7 @@ def initialize_reverse_mps_state(
             n_qubits=ir.n_wires,
             device=resolved_device,
             dtype=resolved_dtype,
+            _initial_shapes=_initial_shapes,
             _share_readonly_runs=_share_readonly_runs,
             process_group=resolved_group,
         )

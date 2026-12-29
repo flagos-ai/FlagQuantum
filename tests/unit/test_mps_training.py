@@ -694,3 +694,66 @@ def test_checkpoint_restores_optimizer_for_identical_next_update(
     parameter.grad = 2 * parameter.detach()
     optimizer.step()
     torch.testing.assert_close(parameter.detach(), expected_next_parameter)
+
+
+@pytest.mark.parametrize(
+    "bad_shape, message",
+    [
+        ([1, 2, 2], "must have shape"),
+        ([1, 2, 3, 1], "must have shape"),
+        ([2, 2, 2, 1], "batch"),
+        ([1, 3, 2, 1], "bond 1"),
+        ([1, 2, 2, 4], "edge bond"),
+    ],
+)
+def test_contract_layout_validates_peer_shapes(
+    bad_shape: list[int], message: str
+) -> None:
+    from flagquantum.runtime.executors.mps.errors import MPSReverseContractError
+    from flagquantum.runtime.executors.mps.training_records import _contract_shapes
+
+    local = [[0, 1, {"shape": [1, 1, 2, 2]}], [1, 2, {"shape": [1, 2, 2, 2]}]]
+    with pytest.raises(MPSReverseContractError, match=message):
+        _contract_shapes([local, {"2": {"shape": bad_shape}}], ((0, 1), (2,)))
+
+
+def test_contract_layout_rejects_wrong_owner() -> None:
+    from flagquantum.runtime.executors.mps.errors import MPSReverseContractError
+    from flagquantum.runtime.executors.mps.training_records import _contract_shapes
+
+    row = {"shape": [1, 1, 2, 1]}
+    with pytest.raises(MPSReverseContractError, match="ownership"):
+        _contract_shapes([{"1": row}, {"0": row}], ((0,), (1,)))
+
+
+def test_training_layout_is_private_and_checked_on_every_step() -> None:
+    from flagquantum.runtime.executors.mps.errors import MPSReverseContractError
+    from flagquantum.runtime.executors.mps.state import (
+        normalize_rank_owned_initial_tensors,
+    )
+    from flagquantum.runtime.executors.mps.training_records import _contract_shapes
+
+    ownership = (tuple(range(11)), (11, 12))
+    row = {"shape": [2, 1, 2, 1]}
+    layout = _contract_shapes([[[0, 11, row]], {"11": row, "12": row}], ownership)
+    assert layout == dict.fromkeys(range(13), (2, 1, 2, 1))
+    value = torch.ones(2, 1, 2, 1, dtype=torch.complex64)
+
+    def load(tensor: torch.Tensor) -> dict[int, tuple[int, int, int, int]]:
+        _, _, working = normalize_rank_owned_initial_tensors(
+            {11: tensor, 12: tensor},
+            ownership=ownership,
+            rank=1,
+            world=2,
+            n_qubits=13,
+            device=value.device,
+            dtype=value.dtype,
+            _initial_shapes=layout,
+        )
+        return working
+
+    first = load(value)
+    first[11] = (2, 1, 2, 2)
+    assert load(value)[11] == (2, 1, 2, 1)
+    with pytest.raises(MPSReverseContractError, match="shape changed"):
+        load(value[:1])
