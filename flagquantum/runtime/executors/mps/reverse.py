@@ -37,6 +37,7 @@ from .reverse_observables import (
 )
 from .reverse_planning import (
     _gradient_scatter_width,
+    _zero_gradient_buckets,
     build_mps_gradient_ownership,
     build_mps_parameter_layout,
     cached_mps_gradient_buckets,
@@ -635,12 +636,13 @@ def execute_torch_distributed_mps_reverse(
     gradient_buckets, gradient_bucket_cache_hit = cached_mps_gradient_buckets(
         parameters, gradient_owner_ranks, max_bucket_bytes=gradient_bucket_bytes
     )
-    gradient_bucket_payload_bytes = sum(
+    bucket_sizes = tuple(
         sum(end - start for _, start, end in pieces)
         * torch.empty((), dtype=dtype).element_size()
         for dtype, _, pieces in gradient_buckets
     )
 
+    gradient_bucket_payload_bytes = sum(bucket_sizes)
     scatter_width = (
         _gradient_scatter_width(
             parameters,
@@ -654,6 +656,14 @@ def execute_torch_distributed_mps_reverse(
         else 0
     )
 
+    zero_gradients = (
+        _tape_cache.zero_gradients if _tape_cache is not None else frozenset()
+    )
+    zero_buckets = _zero_gradient_buckets(
+        gradient_buckets, zero_gradients, scatter_width
+    )
+    if zero_buckets:
+        scatter_width = 0
     # A fused segment may straddle two disjoint layers. In that case
     # start or finish at the cut itself, never across a layer dependency.
     cut_windows: dict[int, tuple[int, tuple[MPSReverseTapeRecord, ...]]] = {}
@@ -664,9 +674,8 @@ def execute_torch_distributed_mps_reverse(
             end = low if low == 0 or low - 1 in starts else min(indices)
             cut_windows[begin] = (end, tuple(tape.records[i] for i in indices))
     backward = build_mps_reverse_backward(
-        zero_gradients=(
-            _tape_cache.zero_gradients if _tape_cache is not None else frozenset()
-        ),
+        zero_gradients=zero_gradients,
+        zero_buckets=zero_buckets,
         state=state,
         payloads=payloads,
         payload_factory=_ReversePayload,
@@ -710,11 +719,14 @@ def execute_torch_distributed_mps_reverse(
         fused_reverse_segments=fused_segment_count,
         reverse_autograd_grad_invocations=reverse_autograd_calls,
         reverse_python_dispatches=len(reverse_segments),
-        gradient_collective_count=1 if scatter_width else len(gradient_buckets),
+        gradient_collective_count=(
+            1 if scatter_width else len(gradient_buckets) - len(zero_buckets)
+        ),
         gradient_collective_bytes=(
             scatter_width * world * parameters[0].element_size()
             if scatter_width
             else gradient_bucket_payload_bytes
+            - sum(bucket_sizes[i] for i in zero_buckets)
         ),
         gradient_bucket_count=len(gradient_buckets),
         gradient_bucket_fill_ratio=(

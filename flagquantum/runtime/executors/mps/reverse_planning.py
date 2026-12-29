@@ -223,6 +223,25 @@ def plan_mps_gradient_buckets(
     return tuple(buckets)
 
 
+def _zero_gradient_buckets(
+    buckets: Sequence[tuple[torch.dtype, int | None, tuple[tuple[int, int, int], ...]]],
+    zero_gradients: frozenset[int],
+    scatter_width: int,
+) -> frozenset[int]:
+    """Skip only reductions whose entire input is proven zero on every rank."""
+    if not zero_gradients:
+        return frozenset()
+    empty = frozenset(
+        position
+        for position, (_, _, pieces) in enumerate(buckets)
+        if all(index in zero_gradients for index, _, _ in pieces)
+    )
+    # A fused reduce-scatter includes every owner in a single collective.
+    if scatter_width and len(empty) != len(buckets):
+        return frozenset()
+    return empty
+
+
 def _gradient_scatter_width(
     parameters: Sequence[torch.Tensor],
     buckets: Sequence[tuple[torch.dtype, int | None, tuple[tuple[int, int, int], ...]]],

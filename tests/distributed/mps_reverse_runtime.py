@@ -721,12 +721,42 @@ def check_causal_adam(device: torch.device) -> None:
             record_parameter_gradients=True,
         )
         for step in trained.steps:
+            assert step.gradient_collective_count == 1
+            if dist.get_world_size() > 3:
+                assert step.gradient_bucket_count == 3
+                assert step.gradient_collective_bytes == angles[1].element_size()
             for index, grad in step.parameter_gradients:
                 if index != 1:
                     assert grad == 0.0
         for index in (0, 2):
             torch.testing.assert_close(angles[index], original[index], rtol=0, atol=0)
         assert angles[1].item() > original[1].item()
+
+    # One scalar per rank would normally trigger fused reduce-scatter.
+    world = dist.get_world_size()
+    circuit = Circuit(2 * world, device=device)
+    angles = [
+        torch.tensor(0.21, device=device, requires_grad=True) for _ in range(world)
+    ]
+    for rank, theta in enumerate(angles):
+        circuit.ry(2 * rank, theta)
+    result = train_distributed_mps(
+        circuit,
+        steps=2,
+        device=device,
+        optimizer="adam",
+        lr=0.01,
+        observable={1: "z"},
+        record_parameter_gradients=True,
+    )
+    for step in result.steps:
+        assert step.gradient_bucket_count == world
+        assert step.gradient_collective_count == step.gradient_collective_bytes == 0
+        assert step.parameter_gradients == ((dist.get_rank(), 0.0),)
+    for theta in angles:
+        torch.testing.assert_close(
+            theta, torch.tensor(0.21, device=device), rtol=0, atol=0
+        )
 
 
 def main() -> None:

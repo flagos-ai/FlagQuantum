@@ -236,6 +236,7 @@ def build_mps_reverse_backward(
     reverse_segments: Sequence[Sequence[MPSReverseTapeRecord]],
     gradient_buckets: Sequence[Any],
     zero_gradients: frozenset[int] = frozenset(),
+    zero_buckets: frozenset[int] = frozenset(),
     scatter_width: int = 0,
     rank: int,
     batch_size: int,
@@ -650,7 +651,7 @@ def build_mps_reverse_backward(
                 process_group=state.process_group,
             )
             return
-        for bucket_dtype, owner, pieces in gradient_buckets:
+        for position, (bucket_dtype, owner, pieces) in enumerate(gradient_buckets):
             scalar = all(parameters[index].ndim == 0 for index, _, _ in pieces)
             if scalar:
                 flat = _pack_scalar_gradients(
@@ -667,18 +668,20 @@ def build_mps_reverse_backward(
                         for index, start, end in pieces
                     ]
                 )
-            with record_function("flagquantum::mps::gradient_collective"):
-                if owner is None:
-                    dist.all_reduce(
-                        flat, op=dist.ReduceOp.SUM, group=state.process_group
-                    )
-                else:
-                    dist.reduce(
-                        flat,
-                        dst=_group_global_rank(state.process_group, owner),
-                        op=dist.ReduceOp.SUM,
-                        group=state.process_group,
-                    )
+            # Keep normal zero writeback for optimizer state and accumulation.
+            if position not in zero_buckets:
+                with record_function("flagquantum::mps::gradient_collective"):
+                    if owner is None:
+                        dist.all_reduce(
+                            flat, op=dist.ReduceOp.SUM, group=state.process_group
+                        )
+                    else:
+                        dist.reduce(
+                            flat,
+                            dst=_group_global_rank(state.process_group, owner),
+                            op=dist.ReduceOp.SUM,
+                            group=state.process_group,
+                        )
             if owner is None or rank == owner:
                 if scalar:
                     _write_scalar_gradients(parameters, pieces, flat)

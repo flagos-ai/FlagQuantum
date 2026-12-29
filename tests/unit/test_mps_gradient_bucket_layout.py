@@ -200,3 +200,22 @@ def test_owner_scatter_padding_and_accumulation(
     assert parameters[0].grad is None and parameters[2].grad is None
     assert parameters[1].grad is saved and saved.item() == 15.0
     assert parameters[3].grad.item() == 14.0
+
+
+def test_zero_buckets_require_every_piece_and_respect_fused_scatter() -> None:
+    from flagquantum.runtime.executors.mps.reverse_planning import (
+        _zero_gradient_buckets,
+    )
+
+    params = tuple(torch.empty(()) for _ in range(4))
+    buckets = plan_mps_gradient_buckets(params, (1, 0, 1, 0), max_bucket_bytes=64)
+    assert _zero_gradient_buckets(buckets, frozenset(), 0) == set()
+    partial = frozenset({0, 1, 2})
+    assert _zero_gradient_buckets(buckets, partial, 0) == {0}
+    assert _zero_gradient_buckets(buckets, partial, 2) == set()
+    assert _zero_gradient_buckets(buckets, frozenset(range(4)), 2) == {0, 1}
+
+    split = plan_mps_gradient_buckets(
+        (torch.empty(5), torch.empty(2)), (0, 0), max_bucket_bytes=12
+    )
+    assert _zero_gradient_buckets(split, frozenset({0}), 0) == {0, 1}
