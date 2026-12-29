@@ -91,6 +91,21 @@ class _Dependencies:
             cones[i] = cone
         return replace(self, cones=cones) if cones != self.cones else None
 
+    @cached_property
+    def last_blockers(self) -> int:
+        """A cone reaches every active qubit iff it contains all final targets."""
+        mask = 0
+        for uses in self.blocking_uses:
+            if not uses:
+                return 0
+            mask |= 1 << (uses.bit_length() - 1)
+        return mask
+
+    @cached_property
+    def host_successors(self) -> dict[int, set[int]]:
+        """Share only single-cone expansions within this dependency graph."""
+        return {}
+
     def blocked(self, w: int, remaining: int) -> int:
         pending = remaining & self.blocking_uses[w]
         return self.cones[(pending & -pending).bit_length() - 1] if pending else 0
@@ -204,15 +219,16 @@ def _host_routes(
     full = (1 << len(graph.ir.instructions)) - 1
     roots = [graph.blocked(w, full) for w in range(n)]
     seeds: list[tuple[bool, int, int, int, tuple[int, ...], int]] = []
+    last = graph.last_blockers
     for target, uses in enumerate(graph.blocking_uses):
         # A projected prefix can leave target on the host bit until its
         # next blocking gate. Find the earliest such gate whose dependency
         # cone leaves at least one finished qubit to replace target.
         forbidden = 0
-        while uses:
+        while last and uses:
             bit = uses & -uses
             cone = graph.cones[bit.bit_length() - 1]
-            if any(not pending & cone for pending in graph.blocking_uses):
+            if cone & last != last:
                 break
             forbidden |= bit
             uses ^= bit
@@ -298,9 +314,12 @@ def _can_reduce_crossings(graph: _Dependencies, frontier: set[int], steps: int) 
     if steps == 0:
         return 0 in frontier
     for _ in range(min(steps, _MAX_HOST_STEPS)):
-        tails = {
-            graph.blocked(w, mask) for mask in frontier for w in range(graph.ir.n_wires)
-        }
+        tails: set[int] = set()
+        cache = graph.host_successors
+        for mask in frontier:
+            if mask not in cache:
+                cache[mask] = {graph.blocked(w, mask) for w in range(graph.ir.n_wires)}
+            tails.update(cache[mask])
         if 0 in tails:
             return True
         frontier = set()
@@ -389,89 +408,102 @@ def _extend_host_route(
     return None
 
 
+def _grouped_search(
+    graph: _Dependencies, swap_budget: int
+) -> tuple[_State | None, int | None]:
+    """Return the route and the first larger budget that could change the beam."""
+    n = graph.ir.n_wires
+    uses = graph.uses
+    blocked = graph.blocked
+    width = _WIDTH
+    next_budget = None
+    beam = graph.grouped
+    # Each round must release at least one rank qubit. Bound the
+    # depth by the incumbent route as well as the planning budget.
+    for _ in range(min(8, swap_budget)):
+        choices = {}
+        for state in beam:
+            if not state.remaining:
+                return state, next_budget
+            heads = [blocked(w, state.remaining) for w in range(n)]
+            incoming = tuple(w for w in state.ranks if heads[w])
+            spent = 0
+            ancestor = state.parent
+            while ancestor is not None:
+                spent += 1
+                ancestor = ancestor.parent
+            # Every new rank qubit with pending gates will need to
+            # come back at least once before the program ends.
+            available = [w for w in range(n) if w not in state.ranks]
+            # Prefer finished qubits that just arrived in the leading
+            # local slots. Evicting them keeps the next send contiguous.
+            previous = state.parent
+            if previous is not None:
+                while (
+                    previous.parent and previous.parent.remaining == previous.remaining
+                ):
+                    previous = previous.parent
+                available.sort(key=lambda w: w not in previous.ranks)
+            done = [w for w in available if not heads[w]][: len(incoming)]
+            need = len(incoming) - len(done)
+            required = spent + len(incoming) + need
+            if required > swap_budget:
+                if next_budget is None or required < next_budget:
+                    next_budget = required
+                continue
+            pool = nsmallest(
+                width,
+                (w for w in available if heads[w]),
+                key=lambda w: heads[w].bit_count(),
+            )
+            origin = state
+            while origin.parent:
+                origin = origin.parent
+            for extra in combinations(pool, need):
+                remaining = 0
+                for w in extra:
+                    remaining |= heads[w]
+                if remaining == state.remaining:
+                    continue
+                outgoing = (*done, *extra)
+                if not remaining:
+                    return _advance(state, incoming, outgoing, remaining), next_budget
+                ranks = tuple(
+                    sorted((*[w for w in state.ranks if not heads[w]], *outgoing))
+                )
+                key = (remaining, ranks)
+                if key in choices:
+                    continue
+                # All still-active evictions must return. Rank against the
+                # original slots before constructing parent chains.
+                packed = sum(bool(uses[w] & remaining) for w in origin.ranks)
+                priority = (
+                    need,
+                    packed,
+                    remaining.bit_count(),
+                    -(remaining & -remaining).bit_length(),
+                    ranks,
+                )
+                choices[key] = (priority, state, incoming, outgoing, remaining)
+        beam = [
+            _advance(state, incoming, outgoing, mask)
+            for _, state, incoming, outgoing, mask in nsmallest(
+                width, choices.values(), key=lambda item: item[0]
+            )
+        ]
+    return None, next_budget
+
+
 def _search(
     ir: CircuitIR, graph: _Dependencies, *, reuse: bool = False, swap_budget: int = 0
 ) -> _State | None:
     """Expand one swap or one joint boundary per round."""
     n = ir.n_wires
-    uses = graph.uses
     blocked = graph.blocked
 
     width = _WIDTH
     if swap_budget:
-        beam = graph.grouped
-        # Each round must release at least one rank qubit. Bound the
-        # depth by the incumbent route as well as the planning budget.
-        for _ in range(min(8, swap_budget)):
-            choices = {}
-            for state in beam:
-                if not state.remaining:
-                    return state
-                heads = [blocked(w, state.remaining) for w in range(n)]
-                incoming = tuple(w for w in state.ranks if heads[w])
-                spent = 0
-                ancestor = state.parent
-                while ancestor is not None:
-                    spent += 1
-                    ancestor = ancestor.parent
-                # Every new rank qubit with pending gates will need to
-                # come back at least once before the program ends.
-                available = [w for w in range(n) if w not in state.ranks]
-                # Prefer finished qubits that just arrived in the leading
-                # local slots. Evicting them keeps the next send contiguous.
-                previous = state.parent
-                if previous is not None:
-                    while (
-                        previous.parent
-                        and previous.parent.remaining == previous.remaining
-                    ):
-                        previous = previous.parent
-                    available.sort(key=lambda w: w not in previous.ranks)
-                done = [w for w in available if not heads[w]][: len(incoming)]
-                need = len(incoming) - len(done)
-                if spent + len(incoming) + need > swap_budget:
-                    continue
-                pool = nsmallest(
-                    width,
-                    (w for w in available if heads[w]),
-                    key=lambda w: heads[w].bit_count(),
-                )
-                origin = state
-                while origin.parent:
-                    origin = origin.parent
-                for extra in combinations(pool, need):
-                    remaining = 0
-                    for w in extra:
-                        remaining |= heads[w]
-                    if remaining == state.remaining:
-                        continue
-                    outgoing = (*done, *extra)
-                    if not remaining:
-                        return _advance(state, incoming, outgoing, remaining)
-                    ranks = tuple(
-                        sorted((*[w for w in state.ranks if not heads[w]], *outgoing))
-                    )
-                    key = (remaining, ranks)
-                    if key in choices:
-                        continue
-                    # All still-active evictions must return. Rank against the
-                    # original slots before constructing parent chains.
-                    packed = sum(bool(uses[w] & remaining) for w in origin.ranks)
-                    priority = (
-                        need,
-                        packed,
-                        remaining.bit_count(),
-                        -(remaining & -remaining).bit_length(),
-                        ranks,
-                    )
-                    choices[key] = (priority, state, incoming, outgoing, remaining)
-            beam = [
-                _advance(state, incoming, outgoing, mask)
-                for _, state, incoming, outgoing, mask in nsmallest(
-                    width, choices.values(), key=lambda item: item[0]
-                )
-            ]
-        return None
+        return _grouped_search(graph, swap_budget)[0]
     beam = graph.serial
     for _ in range(64):
         if not beam or not beam[0].remaining:
@@ -931,11 +963,16 @@ def multi_layout(
     alternate = _search(ir, graph, reuse=True) if len(path) > 2 else None
     add_route(_path(alternate))
 
-    # Grouped swaps can reduce the number of boundaries. Try each affordable
-    # budget because the first complete route is not necessarily widest.
-    for budget in range(bits, min(len(path) - 1, 8 * bits) + 1):
-        grouped = _search(ir, graph, swap_budget=budget)
+    # Between two admission thresholds every beam sees the same choices.
+    # Each round spends at least one swap, so increasing the depth limit
+    # alone cannot extend a path without admitting a rejected choice.
+    budget = bits
+    while budget <= min(len(path) - 1, 8 * bits):
+        grouped, next_budget = _grouped_search(graph, budget)
         add_route(_path(grouped))
+        if next_budget is None:
+            break
+        budget = next_budget
 
     if pairwise:
         from .cuts import (

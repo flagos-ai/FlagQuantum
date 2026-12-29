@@ -1035,3 +1035,44 @@ def test_search_remaps_follow_source_index_and_destination():
     restored = emit(tuple(range(6)))
     assert restored == (original[1], original[0], *original[2:])
     assert first == _emit(ir, path, (order, None))[0].instructions
+
+
+@pytest.mark.parametrize("bits", [2, 3, 4])
+@pytest.mark.parametrize("depth", [2, 12, 32])
+def test_grouped_search_skips_only_equivalent_budgets(bits, depth):
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    ir = _random_program(16, depth)
+    graph = multirank._dependencies(ir, bits, cross_node=True)
+    limit = 8 * bits
+    budget = bits
+    visited = 0
+    while budget <= limit:
+        route, following = multirank._grouped_search(graph, budget)
+        stop = limit + 1 if following is None else min(following, limit + 1)
+        assert budget < stop
+        for skipped in range(budget + 1, stop):
+            assert multirank._grouped_search(graph, skipped)[0] == route
+        budget = stop
+        visited += 1
+    assert visited < limit - bits + 1
+
+
+def test_host_cone_summary_matches_per_qubit_blockers():
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    ir = _random_program(16, 18)
+    strict = multirank._dependencies(ir, 3, cross_node=True)
+    relaxed = strict.commuting
+    assert relaxed is not None
+    for graph in (strict, relaxed):
+        last = graph.last_blockers
+        for cone in graph.cones:
+            assert bool(last and cone & last == last) == all(
+                cone & uses for uses in graph.blocking_uses
+            )
+        frontier = {graph.cones[0]}
+        expected = multirank._can_reduce_crossings(graph, frontier, 3)
+        assert graph.host_successors
+        assert multirank._can_reduce_crossings(graph, frontier, 3) == expected
+    assert strict.host_successors is not relaxed.host_successors
