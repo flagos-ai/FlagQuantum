@@ -92,11 +92,18 @@ def joint_cost(
     """
     width = len(axes)
     mode = joint_mode()
+    # On four and eight ranks, 32 MiB complex64 shards already benefit
+    # from exchanging the changed sectors together on repeated calls.
+    minimum_bits = 22 if bits in (2, 3) and model.state_dtype == torch.complex64 else 25
     if (
         mode is False
         or not 2 <= width <= bits
         or len(set(axes)) != width
-        or (mode is None and model.local_bits < 25 and not model.cross_node_rank_bits)
+        or (
+            mode is None
+            and model.local_bits < minimum_bits
+            and not model.cross_node_rank_bits
+        )
     ):
         return None
     sectors = 1 << width

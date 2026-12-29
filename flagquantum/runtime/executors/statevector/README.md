@@ -1042,9 +1042,13 @@ receives one sector and the staging buffers keep the same size. Explicit
 `FQ_STATEVECTOR_JOINT_PIPELINE=1` restores half-shard ordering. Direct
 transposes keep their existing peer order.
 
-On four or eight workers the default `FQ_STATEVECTOR_JOINT_EXCHANGE=auto`
-considers independent swaps at one instruction with at least 25 local
-bits. For each sector the planner charges the slowest participating XOR
+On one host with four or eight workers, the default
+`FQ_STATEVECTOR_JOINT_EXCHANGE=auto` considers independent swaps at one
+instruction starting at 22 local bits for complex64 (32 MiB per rank)
+and 25 for complex128. This favors repeated calls. Connecting to more
+peers can increase the first call's latency. Cross-host plans use their
+own link costs without this size cutoff.
+For each sector the planner charges the slowest participating XOR
 link, including its startup, and adds the packing and receive traffic.
 The estimated saving over serial exchange must exceed one launch.
 Without a shared profile all dimensions use the same bandwidth estimate.
