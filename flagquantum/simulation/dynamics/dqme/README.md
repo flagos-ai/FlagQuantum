@@ -422,11 +422,28 @@ convergence to the infinite hierarchy or distributed gradients.
 
 ### Sharded coupling dispatch
 
-For CUDA inference with one interaction, one initial state, dimension two
-or four and at least 1024 owned blocks, the solver can use the optional
-Triton coupling kernel. It groups both directions by owned output row in
-compressed sparse row (CSR) order. One warp gathers and weights neighboring
-blocks and writes the accumulated derivative without edge-sized matrix
-temporaries. Other shapes, training and environments without Triton retain
-the PyTorch path. Inspect `coupling_kernel` and `coupling_csr_bytes` on
-each rank to check dispatch and the additional stored adjacency cost.
+For NVIDIA CUDA with at least 1024 owned blocks and at most 1024 complex
+entries per block (batch size times physical dimension squared), the solver
+can use Triton for both inference and first derivatives. Each interaction
+has its own compressed sparse row (CSR) representation. A masked tile spans
+the batch and matrix axes, including mixed dimensions. The backward kernel
+sums contributions to the complex edge weights and atomically accumulates
+source gradients. Floating-point summation order can vary. Training with
+deterministic algorithms enabled, larger blocks, small partitions and
+environments without Triton retain the PyTorch coupling implementation.
+Inspect `coupling_kernel` and `coupling_csr_bytes` on each rank.
+
+Run `torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_mixed_training --cuda`
+to compare two baths, two initial states and a (2, 3) system against CPU
+autograd, with and without checkpoint replay. Omit `--cuda` for Gloo.
+
+For eager evolution the initial halo is known from the replicated physical
+input and the factorized bath vacuum. Each rank constructs it locally.
+The plan subtracts this exchange from forward, backward and any replay of
+the first interval. CUDA graph capture retains a uniform exchange schedule
+because subsequent intervals start from evolved auxiliary blocks.
+
+With automatic checkpoint selection the plan charges CSR storage once and
+excludes edge-sized matrix gathers from the fused per-stage estimate.
+The PyTorch path retains its own gather estimate. A smaller replay count
+can therefore be appropriate for the same budget after switching kernels.

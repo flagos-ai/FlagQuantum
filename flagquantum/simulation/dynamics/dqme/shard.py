@@ -21,6 +21,7 @@ class Partition:
     incoming: tuple[int, ...]
     indices: tuple[int, ...]
     domain: Domain
+    needs_vacuum: bool
 
     @property
     def size(self) -> int:
@@ -98,7 +99,13 @@ def partition(p: Problem, rank: int, world: int) -> Partition:
     sent = torch.cat(outgoing)
     received = torch.cat(incoming)
     peers = torch.searchsorted(rows.new_tensor(bounds[1:]), received, right=True)
-    sends = [torch.unique(sent[peers == peer]) - start for peer in range(world)]
+    # Sort and deduplicate (peer, owned row) once, avoiding a full scan
+    # of boundary links for each destination rank.
+    stride = stop - start
+    keys = torch.unique(peers * stride + (sent - start))
+    send_offsets = torch.searchsorted(
+        keys, torch.arange(world + 1, device="cpu") * stride
+    )
     halo = torch.unique(received)
     offsets = torch.searchsorted(halo, rows.new_tensor(bounds))
     edges = []
@@ -121,10 +128,11 @@ def partition(p: Problem, rank: int, world: int) -> Partition:
     return Partition(
         start,
         stop,
-        tuple(map(len, sends)),
+        tuple(send_offsets.diff().tolist()),
         tuple(offsets.diff().tolist()),
-        tuple(torch.cat(sends).tolist()),
+        tuple((keys % stride).tolist()),
         Domain(stop - start, stop - start + len(halo), edges),
+        bool(len(halo) and halo[0] == 0),
     )
 
 
@@ -155,11 +163,20 @@ def evolve_local(
         # The first reverse exchange must participate even on non-vacuum ranks.
         state[0] = p.initial * 0
 
-    def derivative(x: torch.Tensor) -> torch.Tensor:
-        finish = exchange(x.index_select(0, indices))
-        return gen.local_derivative(x, finish)
+    def step(x: torch.Tensor, dt: torch.Tensor, first: bool = False) -> torch.Tensor:
+        def derivative(current: torch.Tensor) -> torch.Tensor:
+            nonlocal first
+            if first:
+                # Sorted halo row zero is the only possible nonzero input at
+                # initialization. Every rank already has the physical state.
+                first = False
+                halo = current.new_zeros(sum(part.incoming), *p.initial.shape)
+                if part.needs_vacuum:
+                    halo[0] = p.initial
+                return gen.local_derivative(current, lambda: halo)
+            finish = exchange(current.index_select(0, indices))
+            return gen.local_derivative(current, finish)
 
-    def step(x: torch.Tensor, dt: torch.Tensor) -> torch.Tensor:
         return advance_interval(
             derivative,
             x,
@@ -169,6 +186,10 @@ def evolve_local(
             solve_max_iterations=1,
         )[0]
 
+    def initial_step(x: torch.Tensor, dt: torch.Tensor) -> torch.Tensor:
+        # A fresh invocation also recreates the flag during checkpoint replay.
+        return step(x, dt, first=True)
+
     intervals = p.times.diff()
     advance = (
         capture(step, state, intervals[0])
@@ -177,6 +198,8 @@ def evolve_local(
     )
     physical = [state[0].clone()]
     for index, dt in enumerate(intervals):
+        use_vacuum = index == 0 and capture is None and len(part.incoming) > 1
+        execute = initial_step if use_vacuum else advance
         if index < checkpoint_intervals:
             from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop
 
@@ -184,10 +207,10 @@ def evolve_local(
             # of the interval's saved tensors is needed for a local gradient.
             with set_checkpoint_early_stop(False):
                 state = checkpoint(
-                    advance, state, dt, use_reentrant=False, preserve_rng_state=False
+                    execute, state, dt, use_reentrant=False, preserve_rng_state=False
                 )
         else:
-            state = advance(state, dt)
+            state = execute(state, dt)
         physical.append(state[0].clone())
     trajectory = torch.stack(physical)
     return trajectory, torch.isfinite(state).all() & torch.isfinite(trajectory).all()

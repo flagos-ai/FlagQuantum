@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 import torch
 import triton
 import triton.language as tl
+from torch.autograd.function import once_differentiable
 
 if TYPE_CHECKING:
     from .._jit import jit
@@ -23,12 +25,14 @@ def _accumulate(
     sources: tl.tensor,
     weights: tl.tensor,
     width: tl.constexpr,
+    tile: tl.constexpr,
 ) -> None:
     row = tl.program_id(0)
-    columns = 2 * tl.arange(0, width)
+    columns = 2 * tl.arange(0, tile)
+    mask = columns < 2 * width
     dest = 2 * row * width + columns
-    re = tl.load(out + dest)
-    im = tl.load(out + dest + 1)
+    re = tl.load(out + dest, mask, 0.0)
+    im = tl.load(out + dest + 1, mask, 0.0)
     start = tl.load(offsets + row)
     stop = tl.load(offsets + row + 1)
     for i in range(start, stop):
@@ -38,14 +42,112 @@ def _accumulate(
         b = tl.load(weights + 4 * i + 1)
         c = tl.load(weights + 4 * i + 2)
         d = tl.load(weights + 4 * i + 3)
-        x = tl.load(left + k)
-        y = tl.load(left + k + 1)
-        u = tl.load(right + k)
-        v = tl.load(right + k + 1)
+        x = tl.load(left + k, mask, 0.0)
+        y = tl.load(left + k + 1, mask, 0.0)
+        u = tl.load(right + k, mask, 0.0)
+        v = tl.load(right + k + 1, mask, 0.0)
         re += a * x - b * y + c * u - d * v
         im += a * y + b * x + c * v + d * u
-    tl.store(out + dest, re)
-    tl.store(out + dest + 1, im)
+    tl.store(out + dest, re, mask)
+    tl.store(out + dest + 1, im, mask)
+
+
+@jit
+def _adjoint(
+    grad: tl.tensor,
+    left: tl.tensor,
+    right: tl.tensor,
+    rows: tl.tensor,
+    sources: tl.tensor,
+    weights: tl.tensor,
+    dl: tl.tensor,
+    dr: tl.tensor,
+    dw: tl.tensor,
+    width: tl.constexpr,
+    tile: tl.constexpr,
+) -> None:
+    i = tl.program_id(0)
+    lane = tl.arange(0, tile)
+    mask = lane < width
+    dst = 2 * (tl.load(rows + i) * width + lane)
+    src = 2 * (tl.load(sources + i) * width + lane)
+    gr = tl.load(grad + dst, mask, 0.0)
+    gi = tl.load(grad + dst + 1, mask, 0.0)
+    # For y = w*x, PyTorch uses conjugate(w)*g and conjugate(x)*g.
+    for side in tl.static_range(2):
+        data = left if side == 0 else right
+        result = dl if side == 0 else dr
+        j = 4 * i + 2 * side
+        a = tl.load(weights + j)
+        b = tl.load(weights + j + 1)
+        x = tl.load(data + src, mask, 0.0)
+        y = tl.load(data + src + 1, mask, 0.0)
+        tl.atomic_add(result + src, a * gr + b * gi, mask=mask)
+        tl.atomic_add(result + src + 1, a * gi - b * gr, mask=mask)
+        tl.store(dw + j, tl.sum(x * gr + y * gi, axis=0))
+        tl.store(dw + j + 1, tl.sum(x * gi - y * gr, axis=0))
+
+
+def _launch(
+    out: torch.Tensor,
+    left: torch.Tensor,
+    right: torch.Tensor,
+    offsets: torch.Tensor,
+    sources: torch.Tensor,
+    weights: torch.Tensor,
+) -> torch.Tensor:
+    width = out.numel() // len(out)
+    _accumulate[(len(out),)](
+        torch.view_as_real(out),
+        torch.view_as_real(left),
+        torch.view_as_real(right),
+        offsets,
+        sources,
+        torch.view_as_real(weights),
+        width,
+        triton.next_power_of_2(width),
+        num_warps=1 if width <= 64 else 4,
+    )
+    return out
+
+
+class _Coupling(torch.autograd.Function):
+    @staticmethod
+    def forward(
+        ctx: Any,
+        out: torch.Tensor,
+        left: torch.Tensor,
+        right: torch.Tensor,
+        offsets: torch.Tensor,
+        sources: torch.Tensor,
+        weights: torch.Tensor,
+        rows: torch.Tensor,
+    ) -> torch.Tensor:
+        ctx.save_for_backward(left, right, sources, weights, rows)
+        return _launch(out.clone(), left, right, offsets, sources, weights)
+
+    @staticmethod
+    @once_differentiable
+    def backward(ctx: Any, grad: torch.Tensor) -> tuple[torch.Tensor | None, ...]:
+        left, right, sources, weights, rows = ctx.saved_tensors
+        dl, dr = torch.zeros_like(left), torch.zeros_like(right)
+        dw = torch.empty_like(weights)
+        width = grad.numel() // len(grad)
+        _adjoint[(len(sources),)](
+            torch.view_as_real(grad.resolve_conj().resolve_neg().contiguous()),
+            torch.view_as_real(left),
+            torch.view_as_real(right),
+            rows,
+            sources,
+            torch.view_as_real(weights),
+            torch.view_as_real(dl),
+            torch.view_as_real(dr),
+            torch.view_as_real(dw),
+            width,
+            triton.next_power_of_2(width),
+            num_warps=1 if width <= 64 else 4,
+        )
+        return grad, dl, dr, None, None, dw, None
 
 
 def accumulate(
@@ -55,15 +157,13 @@ def accumulate(
     offsets: torch.Tensor,
     sources: torch.Tensor,
     weights: torch.Tensor,
-) -> None:
-    """Update a fresh contiguous derivative buffer, one warp per owned block."""
-    _accumulate[(len(out),)](
-        torch.view_as_real(out),
-        torch.view_as_real(left.contiguous()),
-        torch.view_as_real(right.contiguous()),
-        offsets,
-        sources,
-        torch.view_as_real(weights),
-        out.size(-1),
-        num_warps=1,
-    )
+    rows: torch.Tensor,
+) -> torch.Tensor:
+    """Apply one interaction across the flattened batch and physical axes."""
+    left, right = left.contiguous(), right.contiguous()
+    if torch.is_grad_enabled() and any(
+        t.requires_grad for t in (out, left, right, weights)
+    ):
+        apply: Callable[..., torch.Tensor] = _Coupling.apply
+        return apply(out, left, right, offsets, sources, weights, rows)
+    return _launch(out, left, right, offsets, sources, weights)

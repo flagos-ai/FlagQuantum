@@ -159,3 +159,8 @@ Sharded training also accepts `gradient_checkpointing="auto"`. Supply
 intervals to recompute. With no budget it defaults to zero. Inspect
 `checkpoint_intervals` for the agreed count. The budget estimate excludes
 temporary workspace and does not impose an allocator limit.
+
+The sharded Triton coupling path supports independent baths, batched
+initial states, mixed dimensions and first derivatives within its tile
+limit. Eager plans report `communication.initial_exchanges_avoided` for
+the known vacuum boundary. CUDA graph replay remains forward only.

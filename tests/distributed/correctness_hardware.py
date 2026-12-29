@@ -97,6 +97,7 @@ def main() -> None:
                     measure_distributed_training,
                 )
                 from benchmarks.runners.tn.slice_comparison import measure_slices
+                from examples.simulation.dqme_mixed_training import check as check_mixed
                 from examples.simulation.dqme_training import check_step
             finally:
                 sys.path.pop(0)
@@ -111,6 +112,7 @@ def main() -> None:
                 adaptive = check_step(reduced.device, checkpointing="auto")
                 assert 0 < adaptive["plan"]["checkpoint_intervals"] < 3
                 payload["dqme_adaptive"] = adaptive
+                payload["dqme_mixed"] = check_mixed(reduced.device)
             payload["tn_training"] = measure_distributed_training(reduced.device)
             payload["tn_slices"] = measure_slices(reduced.device, distributed=True)
     finally:

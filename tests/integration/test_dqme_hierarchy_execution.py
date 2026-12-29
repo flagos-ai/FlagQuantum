@@ -133,6 +133,8 @@ def test_exchange_matches_global_generator(world, modes, depth):
                 other.start + j
                 for j in other.indices[start : start + other.outgoing[rank]]
             )
+        assert rows == sorted(set(rows))
+        assert part.needs_vacuum == (0 in rows)
         block = torch.cat((ordered[part.start : part.stop], ordered[rows]))
         gen = Generator(
             p.hamiltonian,
@@ -308,3 +310,45 @@ def test_fused_local_coupling_matches_index_add(dimension, dtype):
     expected = generator(state)
     atol = 5e-5 if dtype == torch.complex64 else 1e-12
     torch.testing.assert_close(actual, expected, atol=atol, rtol=0)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_fused_batched_mixed_gradient(dtype):
+    pytest.importorskip("triton")
+    if torch.version.cuda is None:
+        pytest.skip("requires NVIDIA CUDA")
+    from flagquantum.simulation.dynamics.dqme.generator import Domain
+
+    n = 1024
+    rows = torch.arange(n)
+    links = torch.stack((rows, rows.roll(1), rows % 2, rows % 3 + 1), dim=1)
+    links = torch.cat(
+        (torch.tensor([[0, n, 0, 2]]), links, torch.tensor([[n + 1, 1, 1, 1]]))
+    )
+    domain = Domain(n, n + 2, [links, links + torch.tensor([0, 0, 2, 0])])
+    rng = torch.Generator(device="cuda").manual_seed(17)
+
+    def rand(*shape):
+        return torch.randn(*shape, device="cuda", dtype=dtype, generator=rng)
+
+    state = rand(n + 2, 2, 6, 6).requires_grad_()
+    h = rand(6, 6)
+    operators = tuple(rand(6, 6).requires_grad_() for _ in range(2))
+    modes = tuple(rand(4).requires_grad_() for _ in range(3))
+    seed = rand(n, 2, 6, 6)
+
+    def evaluate(fused):
+        gen = Generator(h, operators, (2, 2), modes, 3, (), domain)
+        gen.prepare_local(state[0])
+        assert gen.fused is not None
+        if not fused:
+            gen.fused = None
+        result = gen(state)
+        gradients = torch.autograd.grad(result, (state, *operators, *modes), seed)
+        return result.detach(), *gradients
+
+    tolerance = 5e-4 if dtype == torch.complex64 else 1e-11
+    torch.testing.assert_close(
+        evaluate(True), evaluate(False), atol=tolerance, rtol=tolerance
+    )

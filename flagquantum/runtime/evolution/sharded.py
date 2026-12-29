@@ -62,7 +62,8 @@ class Shard:
         p = self.part
         stages = 4 * SUBSTEPS_PER_INTERVAL
         warmup = stages if cuda_graph and self.samples > 1 else 0
-        calls = (self.samples - 1) * stages + warmup
+        saved = int(not cuda_graph and self.samples > 1)
+        calls = (self.samples - 1) * stages + warmup - saved
         return dict(
             world_size=c.world_size,
             local_world_size=c.local_world_size,
@@ -81,7 +82,8 @@ class Shard:
             checkpoint_intervals=self.checkpoint_intervals,
             estimated_saved_bytes_per_interval=self.interval_bytes,
             communication=dict(
-                recompute_exchanges=self.checkpoint_intervals * stages,
+                initial_exchanges_avoided=saved,
+                recompute_exchanges=max(0, self.checkpoint_intervals * stages - saved),
                 backward_exchanges=calls if self.differentiable else 0,
                 backward_send_bytes=(
                     calls * sum(p.incoming) * self.block_bytes
@@ -131,22 +133,31 @@ def prepare(
     intervals = len(p.times) - 1
     boundary = local.size * block_bytes
     edges = sum(map(len, local.domain.edges))
-    # Allow for state and derivative, the extended input and both operator
-    # products per group, and four edge buffers (three gathers and a
-    # weighted source). Workspace and allocator overhead are not bounded.
+    fused_bytes = 0
+    if can_fuse(p.initial, local.domain, live):
+        # Each owned endpoint receives a source and two complex weights.
+        for links in local.domain.edges:
+            if len(links):
+                directed = int((links[:, :2] < local.size).sum())
+                fused_bytes += 8 * (local.size + 1) + directed * (
+                    16 + 2 * p.initial.element_size()
+                )
+    # Both paths retain stage inputs and left/right products. The fused
+    # adjoint reuses its CSR data instead of saving gathered edge matrices.
     stages = 4 * SUBSTEPS_PER_INTERVAL
+    edge_buffers = 0 if fused_bytes else 4 * edges
     saved = (
         stages
         * block_bytes
         * (
             2 * local.size
             + 3 * len(local.domain.edges) * local.domain.total
-            + 4 * edges
+            + edge_buffers
         )
     )
     count = intervals if live and checkpointing is True else 0
     if live and checkpointing == "auto" and budget is not None:
-        fixed = _storage(local, block_bytes, p.initial.element_size())
+        fixed = _storage(local, block_bytes, p.initial.element_size()) + fused_bytes
         count = _checkpoint_count(intervals, budget - fixed, boundary, saved)
     # All ranks participate even when budgets, flags or gradient inputs differ.
     # Reject incompatible modes together before the first variable exchange.
@@ -156,13 +167,6 @@ def prepare(
     count, high, negative_low = request.tolist()
     if high != -negative_low:
         raise ValueError("all ranks must use identical gradient_checkpointing")
-    fused_bytes = 0
-    if can_fuse(p.initial, local.domain, live):
-        # Each owned endpoint receives a source and two complex weights.
-        directed = int((local.domain.edges[0][:, :2] < local.size).sum())
-        fused_bytes = 8 * (local.size + 1) + directed * (
-            8 + 2 * p.initial.element_size()
-        )
     return Shard(
         ctx,
         local,

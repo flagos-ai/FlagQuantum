@@ -72,16 +72,14 @@ def hierarchy_links(
 
 
 def can_fuse(initial: torch.Tensor, domain: Domain, differentiable: bool) -> bool:
-    """Use the inference kernel only for one interaction and one physical state."""
+    """Keep one flattened batch of physical matrices within one Triton tile."""
     return (
-        not differentiable
-        and domain.owned >= 1024
-        and len(domain.edges) == 1
-        and len(domain.edges[0]) > 0
-        and initial.ndim == 2
+        domain.owned >= 1024
+        and any(len(group) for group in domain.edges)
+        and 0 < initial.numel() <= 1024
         and initial.is_cuda
         and torch.version.cuda is not None
-        and initial.size(-1) in (2, 4)
+        and not (differentiable and torch.are_deterministic_algorithms_enabled())
         and find_spec("triton") is not None
     )
 
@@ -169,7 +167,7 @@ class Generator:
                 )
 
         self.physical_matrix: torch.Tensor | None = None
-        self.fused: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = None
+        self.fused: list[tuple[torch.Tensor, ...]] | None = None
 
     def prepare_local(self, initial: torch.Tensor) -> None:
         """Tabulate only the small physical map, never the hierarchy generator."""
@@ -183,16 +181,24 @@ class Generator:
         if self.domain is not None and can_fuse(
             initial, self.domain, torch.is_grad_enabled() and initial.requires_grad
         ):
-            edge = self.local[0]
-            rows = torch.cat((edge.parent, edge.child))
-            order = rows.argsort(stable=True)
-            ends = torch.arange(self.domain.owned + 1, device=rows.device)
-            offsets = torch.searchsorted(rows[order], ends)
-            sources = torch.cat((edge.from_child, edge.from_parent))[order]
-            weights = torch.stack(
-                (torch.cat((edge.up, edge.left)), torch.cat((-edge.up, edge.right))), 1
-            )
-            self.fused = offsets, sources, weights[order].reshape(-1, 2)
+            self.fused = []
+            ends = torch.arange(self.domain.owned + 1, device=initial.device)
+            for edge in self.local:
+                rows = torch.cat((edge.parent, edge.child))
+                order = rows.argsort(stable=True)
+                destinations = rows[order]
+                offsets = torch.searchsorted(destinations, ends)
+                sources = torch.cat((edge.from_child, edge.from_parent))[order]
+                weights = torch.stack(
+                    (
+                        torch.cat((edge.up, edge.left)),
+                        torch.cat((-edge.up, edge.right)),
+                    ),
+                    1,
+                )
+                self.fused.append(
+                    (offsets, sources, weights[order].reshape(-1, 2), destinations)
+                )
 
     def _free(self, flat: torch.Tensor) -> torch.Tensor:
         if self.liouvillian is not None:
@@ -219,14 +225,14 @@ class Generator:
         halo = finish()
         flat = torch.cat((owned, halo)).reshape(-1, d, d)
         blocks = flat.reshape(len(self.decay), -1, d * d)
-        for group, edge in zip(self.groups, self.local, strict=True):
+        for i, (group, edge) in enumerate(zip(self.groups, self.local, strict=True)):
             left = (group.operator @ flat).reshape_as(blocks)
             right = (flat @ group.operator).reshape_as(blocks)
             if self.fused is not None:
                 from ...kernels.triton.numerics.dqme import accumulate
 
                 out = out.contiguous()
-                accumulate(out, left, right, *self.fused)
+                out = accumulate(out, left, right, *self.fused[i])
                 continue
             out.index_add_(
                 0,
