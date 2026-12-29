@@ -388,7 +388,7 @@ def test_paired_grid_requires_isolated_warmup_and_headroom(
 
 
 @pytest.mark.parametrize(
-    ("dtype", "minimum"), [(torch.float64, 44), (torch.complex128, 74)]
+    ("dtype", "minimum"), [(torch.float64, 30), (torch.complex128, 60)]
 )
 def test_extended_capture_limits(
     monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, minimum: int

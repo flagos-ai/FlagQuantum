@@ -297,7 +297,7 @@ def _capture_width(
             and tape_bytes <= _EIGHT_RANK_TAPE_LIMIT
         ):
             return 0
-        required = (74 if packed.is_complex() else 44) * 1024**3
+        required = (60 if packed.is_complex() else 30) * 1024**3
         return int(cuda_free_bytes(packed.device) >= required)
     if (
         staged
