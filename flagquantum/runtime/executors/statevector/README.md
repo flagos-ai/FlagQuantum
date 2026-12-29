@@ -867,7 +867,7 @@ ran or qualify the measurement as release evidence.
 On two hosts with two or four GPUs each, the default complex64 forward path
 can skip the state transfer at the first layout change. The change
 may exchange any subset of rank qubits with distinct local qubits.
-Up to 256 gates may precede it. They must act entirely on local qubits
+Up to 512 gates may precede it. They must act entirely on local qubits
 starting from zero, using CX, CZ or literal RX, RY, RZ, CRX, CRY or CRZ
 rotations with absolute angles at most eight radians.
 
@@ -887,11 +887,16 @@ positions of the incoming local axes and clear the remaining entries.
 The operation uses disjoint slices of the existing shard. Swapping all
 rank qubits with the leading local axes uses one contiguous sector.
 
-On two hosts, when this is the only change, a prefix using RX, RY, RZ
-and CX on the first local qubits can use a smaller initialization. It
+On two hosts, when this is the only change, a prefix of up to 256 RX, RY,
+RZ and CX gates on the first local qubits can use a smaller initialization. It
 must cover at least as many qubits as there are rank bits and at most 12.
 Each process retains at most 4096 complex
 amplitudes and writes only its own sector into the zeroed shard.
+
+After projection, a literal CX with a rank control and a local target
+can reuse the prepared matrix block and the local single-qubit kernel
+selected for the shard. This requires CX packing. A rank with control
+zero can skip the local pass when updating in place.
 
 Subsequent layout changes use the ordinary exchange path with its
 transport buffers and graph checks. When the first change is also the
