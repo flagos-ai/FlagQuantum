@@ -13,7 +13,7 @@ from flagquantum.simulation.tensor_network.chain_transfer import (
 pytestmark = pytest.mark.unit
 
 
-@pytest.mark.parametrize("depth,parts", [(6, 1), (8, 2), (10, 4)])
+@pytest.mark.parametrize("depth,parts", [(6, 1), (8, 2), (10, 4), (10, 2), (10, 1)])
 @pytest.mark.parametrize("seed", [0, 283])
 def test_unequal_rotation_families_and_reordered_angles(
     depth: int, parts: int, seed: int
@@ -55,6 +55,9 @@ def test_unequal_rotation_families_and_reordered_angles(
             ir, permutation, z, i * width, (i + 1) * width, device
         )
         assert transfer is not None
+        assert transfer.transfer_count == (
+            width // 4 if depth == 10 and width % 4 == 0 else width // 2
+        )
         blocks.append(transfer.matrix(packed))
     # Each rank sees all matrices but differentiates only its own
     # interval. The scalar reduction must count the objective once.

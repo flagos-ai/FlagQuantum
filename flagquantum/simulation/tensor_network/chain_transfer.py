@@ -107,6 +107,15 @@ class ChainTransfer:
             stop - start,
         )
 
+    @property
+    def transfer_count(self) -> int:
+        """Number of dense matrices built before the local product tree."""
+        pairs = self.width // 2
+        # At depth ten a dense 256 x 256 complex transfer costs 1 MiB.
+        # Joining equal neighbours first halves that batch. Keep odd
+        # intervals uniform and avoid extra packing on shallower chains.
+        return pairs // 2 if self.depth == 10 and pairs % 2 == 0 else pairs
+
     def matrix(self, angles: torch.Tensor) -> torch.Tensor:
         """Sum internal control histories, then pair bra and ket histories."""
         a = (
@@ -159,14 +168,24 @@ def _matrix(a: torch.Tensor, meta: ChainTransfer) -> torch.Tensor:
         sign = torch.cat([signs.expand(n // 2 - 1, 4), end[None]])[:, None, None]
     else:
         sign = signs
-    # Tracing both output qubits leaves two histories on each
-    # boundary. A batched Gram product avoids materializing four
-    # copies of every transfer element for the output sum.
+    count = meta.transfer_count
+    if count < len(w):
+        # Contract the internal control history on the ket before
+        # forming the double layer. Flatten the two output indices
+        # in the same order for amplitudes and observable signs.
+        lhs = w[::2].transpose(2, 3).reshape(count, 4 * b, b)
+        rhs = w[1::2].reshape(count, b, 4 * b)
+        w = torch.bmm(lhs, rhs).view(count, b, 4, b, 4).transpose(2, 3).flatten(-2)
+        weights = sign.reshape(-1, 4).expand(2 * count, 4)
+        sign = (weights[::2, :, None] * weights[1::2, None, :]).reshape(count, 1, 1, 16)
+    channels = w.shape[-1]
+    # A batched Gram product traces the outputs without materializing
+    # a separate transfer matrix for each output channel.
     gram = torch.bmm(
-        (w * sign).reshape(n // 2, b * b, 4), w.reshape(n // 2, b * b, 4).mH
+        (w * sign).reshape(count, b * b, channels), w.reshape(count, b * b, channels).mH
     )
-    transfer = gram.view(n // 2, b, b, b, b).transpose(2, 3)
-    t = transfer.reshape(n // 2, b * b, b * b)
+    transfer = gram.view(count, b, b, b, b).transpose(2, 3)
+    t = transfer.reshape(count, b * b, b * b)
     while len(t) > 1:
         pair = torch.bmm(t[:-1:2], t[1::2])
         t = torch.cat([pair, t[-1:]]) if len(t) % 2 else pair

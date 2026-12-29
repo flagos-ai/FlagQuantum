@@ -86,7 +86,8 @@ class ChainReplay:
             nonfinite_parameter_gradient_count=bad,
             saved_tape_bytes=0,
             rematerialized_operation_count=0,
-            peak_slice_tensor_bytes=max(pairs, part.world) * self.payload_bytes,
+            peak_slice_tensor_bytes=max(part.transfer.transfer_count, part.world)
+            * self.payload_bytes,
             cuda_graph_replays=2,
             packed_gate_pullbacks=1,
             execution_semantics="open_chain_transfer",
