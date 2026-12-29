@@ -20,11 +20,13 @@ def timed_step(
     time: torch.Tensor | None,
     state: torch.Tensor,
     step: torch.Tensor,
+    *,
+    initial_derivative: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Evaluate the four RK stages, skipping time arithmetic for autonomous systems."""
     middle = None if time is None else time + step / 2
     end = None if time is None else time + step
-    k1 = derivative(time, state)
+    k1 = derivative(time, state) if initial_derivative is None else initial_derivative
     k2 = derivative(middle, state + step * k1 / 2)
     k3 = derivative(middle, state + step * k2 / 2)
     k4 = derivative(end, state + step * k3)

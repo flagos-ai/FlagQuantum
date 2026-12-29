@@ -116,3 +116,21 @@ def test_nonfinite_retries_are_bounded():
         adaptive_interval(
             lambda _, x: x * float("nan"), torch.ones(2), None, torch.tensor(0.1), 1e-6
         )
+
+
+def test_shared_first_stage_keeps_gradient_on_retries():
+    calls = 0
+    rate = torch.tensor(1.0, dtype=torch.float64, requires_grad=True)
+
+    def rhs(t, x):
+        nonlocal calls
+        calls += 1
+        return rate * (1 + t) * x
+
+    result, stats = adaptive_interval(
+        rhs, torch.ones_like(rate), torch.zeros_like(rate), torch.ones_like(rate), 1e-8
+    )
+    assert stats.rejected > 0
+    assert calls == 11 * (stats.accepted + stats.rejected)
+    (grad,) = torch.autograd.grad(result, rate)
+    torch.testing.assert_close(grad, 1.5 * torch.exp(1.5 * rate), atol=1e-7, rtol=0)

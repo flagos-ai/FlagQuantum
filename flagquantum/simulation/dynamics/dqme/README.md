@@ -134,10 +134,10 @@ To pin either representation, set `compression="hermitian"` or
 `shard_hierarchy=True` on DQME. They are separate static RK4 paths.
 Packed error control reconstructs complex magnitudes. Distributed runs
 reduce the largest local error across ranks on each attempt and rebuild
-the partition for each thermal order and tier. A step pair uses twelve
-forward exchanges including the coarse comparison. Only eight fine stages
+the partition for each thermal order and tier. Sharing the first derivative between the coarse
+step and the first half step gives eleven forward exchanges per attempt. Only eight fine stages
 of each accepted pair participate in the reverse pass. Adaptive plans
-report communication per attempt. With a budget, adaptive
+report halo send and receive bytes per attempt. With a budget, adaptive
 `gradient_checkpointing="auto"` checkpoints all output intervals because
 their internal step counts are unknown at planning time.
 
@@ -557,6 +557,26 @@ packing, computation and wait time due to load imbalance. The benchmark
 checks physical trajectories against the single-device solver at the same
 tier and step size, with absolute tolerance 1e-11. It does not test
 convergence to the infinite hierarchy or distributed gradients.
+
+To sweep the Drude bath approximation independently of the hierarchy depth,
+use the Cartesian product of Padé orders and tiers. Add `--packed` to measure
+the single-device Hermitian path against the same dense trajectory.
+
+```bash
+torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_scaling --orders 7 10 --tiers 5 7 --steps 6 --packed
+```
+
+Each order adds one Drude pole to the Padé poles. For these runs the output
+spacing is capped at the reciprocal of the largest decay rate times the
+tier, with a maximum of 0.005. Compare times within a row because different
+rows can span different physical durations. Bath decomposition is outside
+the timed region. The benchmark uses fixed RK4 and includes planning.
+`fastest` identifies the lowest measured median among the paths tested.
+`replay_to_sharded_ratio` compares isolated halo replay time with the full
+distributed solve. Communication can overlap with computation, so this
+ratio cannot measure time lost to communication. For GPU peaks add
+`--cuda` and inspect `single_peak_bytes`, `packed_peak_bytes` and
+`max_rank_peak_bytes`. The reference must fit on one device.
 
 ### Sharded coupling dispatch
 

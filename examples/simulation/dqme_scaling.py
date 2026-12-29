@@ -1,7 +1,9 @@
 """Launch with torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_scaling [--cuda]."""
 
 import argparse
+import itertools
 import json
+import math
 import statistics
 import time
 from collections.abc import Callable
@@ -24,13 +26,24 @@ def main() -> None:
         "--graph", action="store_true", help="Capture the sharded interval with NCCL"
     )
     parser.add_argument("--tiers", type=int, nargs="+", default=[3, 5, 6])
+    parser.add_argument(
+        "--orders",
+        type=int,
+        nargs="+",
+        help="Drude Padé orders in place of the synthetic ten-mode bath",
+    )
+    parser.add_argument(
+        "--packed",
+        action="store_true",
+        help="Also time the single-device Hermitian solver",
+    )
     parser.add_argument("--steps", type=int, default=10)
     parser.add_argument("--repeat", type=int, default=3)
     args = parser.parse_args()
     if args.graph and not args.cuda:
         parser.error("--graph requires --cuda")
-    if min(*args.tiers, args.steps, args.repeat) < 1:
-        parser.error("positive tiers, steps and repeat required")
+    if min(*(args.orders or []), *args.tiers, args.steps, args.repeat) < 1:
+        parser.error("positive orders, tiers, steps and repeat required")
     torch.set_num_threads(1)
     device = "cuda" if args.cuda else "cpu"
     with fq.distributed(device=device, backend="nccl" if args.cuda else "gloo") as ctx:
@@ -71,18 +84,6 @@ def main() -> None:
 
         a = fq.Register(1, name="a")
         b = fq.Register(1, name="b")
-        model = d.OpenQuantumSystem(
-            registers=[a, b],
-            hamiltonian=fq.X(a)
-            + 0.3 * fq.Z(a)
-            + 0.2 * fq.X(b)
-            + 0.1 * fq.Z(a) * fq.Z(b),
-            coupling=fq.Z(a),
-            bath=d.BosonicBath(
-                eta=[(0.16 - 0.02j) / 10] * 10, gamma=torch.linspace(0.5, 2.0, 10)
-            ),
-            collapse_ops=[0.1 * fq.Sm(b)],
-        )
         if not ctx.rank:
             print(
                 json.dumps(
@@ -96,19 +97,54 @@ def main() -> None:
                 ),
                 flush=True,
             )
-        for tier in args.tiers:
+        for order, tier in itertools.product(args.orders or [None], args.tiers):
+            if order is None:
+                bath = d.BosonicBath(
+                    eta=[(0.16 - 0.02j) / 10] * 10, gamma=torch.linspace(0.5, 2.0, 10)
+                )
+            else:
+                bath = d.DrudeLorentzBath(
+                    reorganization_energy=0.1, cutoff=1.0, temperature=0.5
+                ).decompose("pade", order=order)
+            modes = 10 if order is None else order + 1
+            # Bound the fastest decay over a substep for deep Drude hierarchies.
+            dt = (
+                0.005
+                if order is None
+                else min(
+                    0.005, 1.0 / (tier * max(abs(float(x.real)) for x in bath.gamma))
+                )
+            )
+            model = d.OpenQuantumSystem(
+                registers=[a, b],
+                hamiltonian=fq.X(a)
+                + 0.3 * fq.Z(a)
+                + 0.2 * fq.X(b)
+                + 0.1 * fq.Z(a) * fq.Z(b),
+                coupling=fq.Z(a),
+                bath=bath,
+                collapse_ops=[0.1 * fq.Sm(b)],
+            )
+            grid = [i * dt for i in range(args.steps + 1)]
 
-            def execute(shard: bool, tier: int = tier) -> fq.dynamics.DQMEResult:
+            def execute(
+                shard: bool,
+                packed: bool = False,
+                tier: int = tier,
+                model=model,
+                grid=grid,
+            ) -> fq.dynamics.DQMEResult:
                 return fq.run(
                     model,
                     solver=d.DQME(
                         max_tier=tier,
                         store_hierarchy="none",
                         shard_hierarchy=shard,
+                        compression="hermitian" if packed else None,
                         cuda_graph=shard and args.graph,
                     ),
                     initial_state={a: 0, b: 0},
-                    times=[i * 0.005 for i in range(args.steps + 1)],
+                    times=grid,
                     options=fq.ExecutionOptions(device=str(dev)),
                 )
 
@@ -117,9 +153,21 @@ def main() -> None:
                 ref, single, one_peak = measure(lambda: execute(False), False)
                 target = ref.density_matrices.cpu()
                 del ref
+                if not torch.isfinite(target).all():
+                    raise ValueError("Nonfinite reference trajectory")
+                packed_time = packed_peak = packed_error = None
+                if args.packed:
+                    compressed, packed_time, packed_peak = measure(
+                        lambda: execute(False, True), False
+                    )
+                    actual = compressed.density_matrices.cpu()
+                    torch.testing.assert_close(actual, target, atol=1e-11, rtol=0)
+                    packed_error = (actual - target).abs().max().item()
+                    del compressed, actual
             barrier()
             result, multi, local_peak = measure(lambda: execute(True), True)
             info = result.plan.to_dict()
+            assert info["auxiliary_count"] == math.comb(modes + tier, tier)
             part = result.plan.shard.part
             send = torch.zeros(
                 sum(part.outgoing), 4, 4, 2, device=dev, dtype=torch.float64
@@ -155,10 +203,22 @@ def main() -> None:
                 starts, stops, local_bytes, peaks, sent, halos = zip(
                     *(v.tolist() for v in records), strict=True
                 )
+                durations = {"dense": single, "sharded": multi}
+                if packed_time is not None:
+                    durations["hermitian"] = packed_time
                 print(
                     json.dumps(
                         dict(
                             tier=tier,
+                            pade_order=order,
+                            modes=modes,
+                            interval=dt,
+                            packed_s=packed_time,
+                            packed_peak_bytes=packed_peak,
+                            packed_max_error=packed_error,
+                            max_rank_peak_bytes=max(peaks) if args.cuda else None,
+                            replay_to_sharded_ratio=replay_time / multi,
+                            fastest=min(durations, key=durations.__getitem__),
                             world_size=info["world_size"],
                             local_world_size=info["local_world_size"],
                             node_count=info["node_count"],

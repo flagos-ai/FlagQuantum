@@ -119,7 +119,9 @@ class Shard:
         if adaptive:
             info["communication"] = dict(
                 adaptive=True,
-                exchanges_per_attempt=12,
+                exchanges_per_attempt=11,
+                send_bytes_per_attempt=11 * sum(p.outgoing) * self.block_bytes,
+                receive_bytes_per_attempt=11 * sum(p.incoming) * self.block_bytes,
                 error_reductions_per_attempt=1,
                 backward_exchanges_per_accepted_pair=8 if self.differentiable else 0,
                 physical_broadcast_bytes=self.samples * self.block_bytes,

@@ -58,9 +58,14 @@ def adaptive_interval(
         t = None if start is None else start + duration * (pos / ticks)
         half = step / 2
         mid = None if t is None else t + half
+        # Both paths start at (t, state). Keep the shared stage differentiable
+        # for the fine solution, including on distributed checkpoint replay.
+        first = rhs(t, state)
         with torch.no_grad():
-            coarse = timed_step(rhs, t, state, step)
-        fine = timed_step(rhs, mid, timed_step(rhs, t, state, half), half)
+            coarse = timed_step(rhs, t, state, step, initial_derivative=first)
+        midpoint = timed_step(rhs, t, state, half, initial_derivative=first)
+        fine = timed_step(rhs, mid, midpoint, half)
+        del first, midpoint
         # The fine solution's leading local error is the difference / (2^4 - 1).
         delta = fine.detach() - coarse
         error = (
