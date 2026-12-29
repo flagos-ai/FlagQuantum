@@ -143,3 +143,39 @@ def test_capped_statistics_exclude_adaptive_or_batched_rank() -> None:
             )
             is None
         )
+
+
+@pytest.mark.parametrize("rows,columns", [(5, 3), (3, 5)])
+def test_cpu_adjoint_retry_restores_thin_factors(monkeypatch, rows, columns):
+    matrix = torch.randn(2, rows, columns, dtype=torch.complex128)
+    original = torch.linalg.svd
+    calls = []
+
+    def fail_first(value, **kwargs):
+        calls.append(value)
+        if len(calls) == 1:
+            raise torch.linalg.LinAlgError("failed to converge")
+        return original(value, **kwargs)
+
+    monkeypatch.setattr(torch.linalg, "svd", fail_first)
+    u, s, vh = mps_factorization._checked_svd(matrix, driver=None)
+    assert len(calls) == 2
+    torch.testing.assert_close(calls[1], matrix.mH)
+    torch.testing.assert_close((u * s.unsqueeze(-2)) @ vh, matrix)
+
+
+@pytest.mark.parametrize("finite,limit", [(False, 1), (True, 2)])
+def test_cpu_adjoint_retry_is_bounded(monkeypatch, finite, limit):
+    matrix = torch.eye(3)
+    if not finite:
+        matrix[0, 0] = float("nan")
+    calls = []
+
+    def fail(value, **kwargs):
+        calls.append(value)
+        raise torch.linalg.LinAlgError("failed to converge")
+
+    monkeypatch.setattr(torch.linalg, "svd", fail)
+    with pytest.raises(torch.linalg.LinAlgError, match="failed to converge"):
+        mps_factorization._checked_svd(matrix, driver=None)
+    assert len(calls) == limit

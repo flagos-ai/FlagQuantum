@@ -305,6 +305,83 @@ def check_tiled_boundary_statistics(device: torch.device) -> None:
         )
 
 
+def check_canonical_truncation(device: torch.device) -> None:
+    """Compare irregular sweeps with direct dense Schmidt truncation."""
+    import math
+    import random
+
+    rng = random.Random(92)
+    n = 8
+    cap = 3
+    circuit = Circuit(n, device=device, dtype=torch.complex128)
+    reference = torch.zeros((2,) * n, dtype=torch.complex128)
+    reference.flatten()[0] = 1
+    for layer in range(5):
+        for wire in range(n):
+            theta = rng.uniform(-2, 2)
+            circuit.rx(wire, torch.tensor(theta, dtype=torch.float64, device=device))
+            reference = math.cos(theta / 2) * reference - 1j * math.sin(
+                theta / 2
+            ) * reference.flip((wire,))
+        cuts = list(range(n - 1))
+        if layer:
+            rng.shuffle(cuts)
+        for left in cuts:
+            theta = rng.uniform(-2, 2)
+            pair = (left, left + 1)
+            circuit.rzz(
+                *(pair[::-1] if layer % 2 else pair),
+                torch.tensor(theta, dtype=torch.float64, device=device),
+            )
+            zz = torch.tensor([[1.0, -1.0], [-1.0, 1.0]], dtype=torch.float64)
+            phase = torch.exp(-0.5j * theta * zz)
+            reference = reference * phase.reshape(
+                (1,) * left + (2, 2) + (1,) * (n - left - 2)
+            )
+            matrix = reference.reshape(2 ** (left + 1), -1)
+            u, s, vh = torch.linalg.svd(matrix, full_matrices=False)
+            reference = ((u[:, :cap] * s[:cap]) @ vh[:cap]).reshape((2,) * n)
+
+    with torch.enable_grad():
+        try:
+            execute_torch_distributed_mps_forward(
+                circuit, device=device, max_bond=cap, canonical_truncation=True
+            )
+        except ValueError as error:
+            assert "no-grad" in str(error)
+        else:
+            raise AssertionError("canonical inference accepted gradient recording")
+    with torch.no_grad():
+        for center in (None, 2):
+            result = execute_torch_distributed_mps_forward(
+                circuit,
+                device=device,
+                dtype=torch.complex128,
+                max_bond=cap,
+                canonical_center=center,
+                canonical_truncation=True,
+            )
+            assert result.alignment_steps > 0
+            assert sum(r["discarded_weight"] for r in result.truncation_records) > 1e-6
+            assert result.canonicalization.residual < 1e-9
+            summary = result.summary()
+            assert summary["communication_messages"] == (
+                result.boundary_messages
+                + result.rebalance_messages
+                + result.alignment_messages
+                + result.canonicalization.messages_by_rank[dist.get_rank()]
+            )
+            gathered = gather_mps_for_validation(result)
+            if dist.get_rank() == 0:
+                assert gathered is not None
+                torch.testing.assert_close(
+                    gathered.to_statevector().flatten().cpu(),
+                    reference.flatten(),
+                    atol=1e-9,
+                    rtol=1e-9,
+                )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -327,6 +404,7 @@ def main() -> None:
     dist.all_gather_object = forbidden_object_collective
     dist.gather_object = forbidden_object_collective
     try:
+        check_canonical_truncation(device)
         check_tiled_boundary_statistics(device)
         check_ordered_prefetch(device)
         check_scalar_report(device)

@@ -13,6 +13,66 @@ import torch
 
 from flagquantum.core.ir.circuit import Instruction
 
+from .errors import NonlocalMPSCompilationError
+
+_ROTATION_NAMES = frozenset(("rx", "ry", "rz", "rxx", "ryy", "rzz"))
+
+
+def _inspect_forward_gates(
+    instructions: Sequence[Instruction],
+    *,
+    plan_rebalances: bool,
+    compile_site_kernels: bool,
+) -> tuple[list[tuple[int, int]] | None, set[str], int]:
+    """Validate routed instructions and collect cuts for the rotation planner."""
+    rotation_bonds: list[tuple[int, int]] | None = [] if plan_rebalances else None
+    names: set[str] = set()
+    two_site_count = 0
+    for index, instruction in enumerate(instructions):
+        wires = instruction.wires
+        two_site_count += len(wires) == 2
+        if rotation_bonds is not None:
+            if (
+                instruction.name not in _ROTATION_NAMES
+                or instruction.matrix is not None
+                or instruction.metadata
+            ):
+                rotation_bonds = None
+            else:
+                names.add(instruction.name)
+                if len(wires) == 2:
+                    rotation_bonds.append((index, min(wires)))
+        if (
+            compile_site_kernels
+            and instruction.name in {"rxx", "ryy", "rzz"}
+            and wires != tuple(sorted(wires))
+        ):
+            raise NonlocalMPSCompilationError(
+                "compiled site-sharded two-site rotations require ascending adjacent wire order"
+            )
+        if (
+            instruction.metadata.get("is_channel")
+            or len(wires) not in {1, 2}
+            or (len(wires) == 2 and abs(wires[0] - wires[1]) != 1)
+        ):
+            raise NonlocalMPSCompilationError(
+                f"instruction {index}:{instruction.name} on wires {wires} is "
+                "not one-site or adjacent two-site; route it before MPS execution"
+            )
+    return rotation_bonds, names, two_site_count
+
+
+def _fits_exact_sweep(bonds: list[tuple[int, int]], sites: int, cap: int) -> bool:
+    """Prove every original thin split fits before changing any factorization."""
+    dimensions = [1] * (sites + 1)
+    for _, left in bonds:
+        rank = 2 * min(dimensions[left], dimensions[left + 2])
+        if rank > cap:
+            return False
+        dimensions[left + 1] = rank
+    return True
+
+
 # These built-in operators are diagonal in the computational basis for every
 # valid parameter value. Custom matrices take the exact elementwise proof path
 # below, so a matrix-based operation is never classified by its spelling.

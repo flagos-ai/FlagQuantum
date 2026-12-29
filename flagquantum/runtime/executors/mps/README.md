@@ -66,3 +66,29 @@ their previous behavior.
 An explicit workspace policy or `FQ_MPS_SVD_DRIVER` takes precedence.
 Set `FQ_MPS_AUTO=0` to retain the previous default solver, or choose
 `FQ_MPS_SVD_DRIVER=gesvd` explicitly. No training switches are enabled.
+
+## Canonical truncation for ordered inference
+
+Use the same options on every rank in an initialized process group.
+
+```python
+with torch.no_grad():
+    result = execute_torch_distributed_mps_forward(
+        circuit, device=device, max_bond=16, canonical_truncation=True
+    )
+```
+
+This opt-in changes the approximation. It accepts the built-in RX, RY, RZ,
+RXX, RYY and RZZ gates with real angles, adjacent pairs, zero cutoff,
+a positive bond cap, the standard point-to-point transport and the default
+ordered execution settings. Gradient recording, projected training and
+compiled site buckets are unsupported. Existing training and replay use the
+original policy. The cap remains a user choice, with no fidelity guarantee.
+
+The planner tracks the interval between the left and right isometries.
+Before a potentially truncating split, it moves only the necessary transfer
+matrices to the active pair. The final sweep reuses the aligned regions.
+The result reports the global count of extra QR steps in `alignment_steps`
+and local traffic in `alignment_messages` and `alignment_bytes`. These
+messages and bytes are included in the communication totals. Extra QR
+and transfers may increase latency, particularly at small bond dimensions.

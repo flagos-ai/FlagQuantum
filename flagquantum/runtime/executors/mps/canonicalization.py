@@ -123,6 +123,47 @@ def _right_step(
     return messages, communicated, temporary
 
 
+class _TruncationSweep:
+    """Track the interval outside which the MPS is already isometric.
+
+    All ranks simulate the same thin splits. A one-site unitary preserves
+    either isometry. Each ordered QR/SVD places its weights on the right.
+    Only a split that can discard weight needs both environments aligned.
+    """
+
+    def __init__(self, sites: int, cap: int, transport: MPSTensorTransport):
+        self.bonds = [1] * (sites + 1)
+        self.cap = cap
+        self.transport = transport
+        self.first = self.last = 0
+        self.messages = self.bytes = self.steps = 0
+
+    def prepare(self, state: RankOwnedMPSState, left: int) -> None:
+        right = left + 1
+        width = 2 * min(self.bonds[left], self.bonds[right + 1])
+        self.bonds[right] = min(self.cap, width)
+        if width > self.cap:
+            owned = state.ownership[state.rank]
+            start, end = owned[0], owned[-1]
+            self.steps += max(0, left - self.first) + max(0, self.last - right)
+            for step, wires in (
+                (_left_step, range(max(self.first, start - 1), min(left, end + 1))),
+                (
+                    _right_step,
+                    range(min(self.last, end + 1), max(right, start - 1), -1),
+                ),
+            ):
+                for wire in wires:
+                    count, size, _ = step(state, wire, transport=self.transport)
+                    self.messages += count
+                    self.bytes += size
+            self.first = self.last = right
+        else:
+            if self.first >= left:
+                self.first = right
+            self.last = max(self.last, right)
+
+
 def _local_steps(
     state: RankOwnedMPSState,
     qubits: range,
@@ -262,6 +303,7 @@ def canonicalize_rank_owned_mps(
     independent_components: bool = False,
     scale_row_elements: int = 0,
     report: _ForwardReport | None = None,
+    truncation_sweep: _TruncationSweep | None = None,
     transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
 ) -> MPSCanonicalizationMetrics:
     """Move a sharded MPS center using local QR and boundary transfer matrices."""
@@ -278,6 +320,13 @@ def canonicalize_rank_owned_mps(
     outgoing = None
     start = first if scale_row_elements else max(0, first - 1)
     stop = last if scale_row_elements else min(last + 1, state.n_qubits - 1)
+    right_start = min(last + 1, state.n_qubits - 1)
+    if truncation_sweep is not None:
+        # Only the unresolved interval and the path to the requested center
+        # need transfers. Include the neighboring wire for each receive.
+        start = max(start, truncation_sweep.first)
+        stop = min(stop, target)
+        right_start = min(right_start, truncation_sweep.last)
     limit = last + 1 if state.world_size > 1 else stop
     prefix = (
         _independent_prefix(state, first, limit) if independent_components else None
@@ -335,7 +384,7 @@ def canonicalize_rank_owned_mps(
         local_temporary = max(local_temporary, temporary + extra)
     for wire, ready, extra in _local_steps(
         state,
-        range(min(last + 1, state.n_qubits - 1), max(target, first - 1), -1),
+        range(right_start, max(target, first - 1), -1),
         right=True,
         grouped=grouped,
     ):

@@ -175,9 +175,26 @@ def _checked_svd(
     driver: str | None,
     validate: Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    factors = _streamed_svd(matrix, driver)
+    factors: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = _streamed_svd(
+        matrix, driver
+    )
     if factors is None:
-        factors = torch.linalg.svd(matrix, full_matrices=False, driver=driver)
+        try:
+            factors = torch.linalg.svd(matrix, full_matrices=False, driver=driver)
+        except RuntimeError as error:
+            if (
+                matrix.device.type != "cpu"
+                or driver is not None
+                or not _is_linalg_error(error)
+                or not bool(torch.isfinite(matrix).all())
+            ):
+                raise
+            # CPU LAPACK can fail to converge on a nearly degenerate bond.
+            # Factor the adjoint once and restore the original thin shapes.
+            v, singular, uh = torch.linalg.svd(
+                matrix.mH.contiguous(), full_matrices=False
+            )
+            factors = (uh.mH, singular, v.mH)
     u, singular, vh = factors
     result = (u, singular, vh)
     if validate is not None:

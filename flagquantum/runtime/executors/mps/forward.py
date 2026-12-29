@@ -37,7 +37,7 @@ from ....simulation.mps.rank_local import (
 from ....simulation.mps.site_kernels import site_kernel_cache_policy
 from ....simulation.mps.state import MPSState
 from ....simulation.mps.training_policy import cuda_stream_is_capturing, mps_svd_driver
-from .canonicalization import canonicalize_rank_owned_mps
+from .canonicalization import _TruncationSweep, canonicalize_rank_owned_mps
 from .compiled_layers import (
     _PreparedMPSOutput,
     device_memory_metadata,
@@ -81,6 +81,8 @@ from .records import TorchDistributedMPSForwardResult
 from .scheduling import (
     MPSForwardInstructionSchedule,
     _can_pipeline_boundary_batches,
+    _fits_exact_sweep,
+    _inspect_forward_gates,
     _rank_boundary_gate_batches,
     _rank_local_one_site_batches,
     _rank_local_two_site_batches,
@@ -97,23 +99,11 @@ from .state import (
 _prepare_compiled_layer = prepare_compiled_mps_layer
 
 
-_ROTATION_NAMES = frozenset(("rx", "ry", "rz", "rxx", "ryy", "rzz"))
 _Migration = tuple[int, tuple[tuple[int, ...], ...]]
 _Plan = tuple[Mapping[int, int], _Migration | None, tuple[_MigrationBatch, ...]]
 _PlanKey = tuple[int, int, int, int, float, int | None, tuple[tuple[int, int], ...]]
 _ROTATION_PLANS: OrderedDict[_PlanKey, _Plan] = OrderedDict()
 _PLAN_LOCK = threading.Lock()
-
-
-def _fits_exact_sweep(bonds: list[tuple[int, int]], sites: int, cap: int) -> bool:
-    """Prove every original thin split fits before changing any factorization."""
-    dimensions = [1] * (sites + 1)
-    for _, left in bonds:
-        rank = 2 * min(dimensions[left], dimensions[left + 2])
-        if rank > cap:
-            return False
-        dimensions[left + 1] = rank
-    return True
 
 
 def _ordered_plan(
@@ -245,6 +235,7 @@ def execute_torch_distributed_mps_forward(
     cutoff: float = 0.0,
     rebalance_threshold: float = 1.5,
     canonical_center: int | None = None,
+    canonical_truncation: bool = False,
     global_error_budget: float | None = None,
     error_budget_policy: str = "enforce",
     truncation_gradient_policy: str = "unsupported",
@@ -255,7 +246,12 @@ def execute_torch_distributed_mps_forward(
     p2p_transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
     process_group: Any | None = None,
 ) -> TorchDistributedMPSForwardResult:
-    """Execute adjacent-gate IR while retaining only rank-owned MPS sites."""
+    """Execute adjacent-gate IR while retaining only rank-owned MPS sites.
+
+    With canonical_truncation, align the environments before capped SVDs.
+    This changes the approximation and is restricted to ordered inference.
+    All ranks must use the same options.
+    """
 
     primary_error: BaseException | None = None
     try:
@@ -289,46 +285,37 @@ def execute_torch_distributed_mps_forward(
         resolved_dtype = dtype or getattr(torch, ir.dtype)
         bsz = int(ir.metadata.get("batch_size", 1))
         plan_rebalances = cutoff == 0 and rebalance_threshold != float("inf")
-        rotation_bonds: list[tuple[int, int]] | None = [] if plan_rebalances else None
-        names: set[str] = set()
-        two_site_count = 0
-        for index, instruction in enumerate(ir.instructions):
-            wires = instruction.wires
-            two_site_count += len(wires) == 2
-            if rotation_bonds is not None:
-                if (
-                    instruction.name not in _ROTATION_NAMES
-                    or instruction.matrix is not None
-                    or instruction.metadata
-                ):
-                    rotation_bonds = None
-                else:
-                    names.add(instruction.name)
-                    if len(wires) == 2:
-                        rotation_bonds.append((index, min(wires)))
-            if (
-                compile_site_kernels
-                and instruction.name in {"rxx", "ryy", "rzz"}
-                and wires != tuple(sorted(wires))
-            ):
-                raise NonlocalMPSCompilationError(
-                    "compiled site-sharded two-site rotations require ascending adjacent wire order"
-                )
-            if (
-                instruction.metadata.get("is_channel")
-                or len(wires) not in {1, 2}
-                or (len(wires) == 2 and abs(wires[0] - wires[1]) != 1)
-            ):
-                raise NonlocalMPSCompilationError(
-                    f"instruction {index}:{instruction.name} on wires {wires} is "
-                    "not one-site or adjacent two-site; route it before MPS execution"
-                )
+        rotation_bonds, names, two_site_count = _inspect_forward_gates(
+            ir.instructions,
+            plan_rebalances=plan_rebalances,
+            compile_site_kernels=compile_site_kernels,
+        )
         ownership = initial_mps_ownership(ir.n_wires, world_size)
         if rotation_bonds is not None and any(
             matrices.gate_entry(name) is not getattr(matrices, name + "_mat")
             for name in names
         ):
             rotation_bonds = None
+        if canonical_truncation and (
+            torch.is_grad_enabled()
+            or truncation_gradient_policy != "unsupported"
+            or type(max_bond) is not int
+            or max_bond <= 0
+            or rotation_bonds is None
+            or compile_site_kernels
+            or any(
+                isinstance(angle, complex)
+                or (isinstance(angle, torch.Tensor) and angle.is_complex())
+                for gate in ir.instructions
+                for angle in gate.params.values()
+            )
+            or type(p2p_transport) is not TorchDistributedMPSTensorTransport
+        ):
+            raise ValueError(
+                "canonical_truncation requires no-grad inference with built-in "
+                "rotations with real angles, a positive cap, zero cutoff, finite rebalance threshold, "
+                "eager execution and the standard transport"
+            )
         # For built-in rotations the product split never exceeds the thin
         # rank. Induction over the cuts therefore bounds both plans. Even
         # one later truncation would be sensitive to a change of gauge.
@@ -524,6 +511,15 @@ def execute_torch_distributed_mps_forward(
             and type(p2p_transport) is TorchDistributedMPSTensorTransport
             else None
         )
+        sweep = None
+        if canonical_truncation and not exact_plan:
+            assert max_bond is not None
+            assert type(p2p_transport) is TorchDistributedMPSTensorTransport
+            sweep = _TruncationSweep(
+                ir.n_wires,
+                max_bond,
+                _SquareTransferTransport(rank, p2p_transport.process_group),
+            )
         capped_counts = (
             [0] * world_size
             if capped_transport is not None and 0 < two_site_count <= 8192 // 6
@@ -533,6 +529,7 @@ def execute_torch_distributed_mps_forward(
         prefetch_transport = (
             capped_transport
             if capped_transport is not None
+            and sweep is None
             and (backend, resolved_device.type) in {("nccl", "cuda"), ("gloo", "cpu")}
             and factorization_workspace_policy.memory_budget_bytes is None
             and bsz * capped_transport.cap**2 * 2 * resolved_dtype.itemsize
@@ -788,6 +785,8 @@ def execute_torch_distributed_mps_forward(
                 layer_sequence += 1
             wires = instruction.wires
             owners = {owner_by_wire[wire] for wire in wires}
+            if sweep is not None and len(wires) == 2:
+                sweep.prepare(state, min(wires))
             if capped_transport is not None and len(wires) == 2:
                 left_site = min(wires)
                 if capped_counts is not None:
@@ -1051,6 +1050,8 @@ def execute_torch_distributed_mps_forward(
             and rotation_bonds is not None
         )
         options: dict[str, Any] = {}
+        if sweep is not None:
+            options["truncation_sweep"] = sweep
         if independent:
             options["independent_components"] = True
         if report is not None:
@@ -1160,6 +1161,10 @@ def execute_torch_distributed_mps_forward(
             )
         return TorchDistributedMPSForwardResult(
             shard_state=state,
+            canonical_truncation=canonical_truncation,
+            alignment_steps=sweep.steps if sweep else 0,
+            alignment_messages=sweep.messages if sweep else 0,
+            alignment_bytes=sweep.bytes if sweep else 0,
             local_gate_count=local_count,
             boundary_gate_count=boundary_count,
             boundary_messages=messages,
