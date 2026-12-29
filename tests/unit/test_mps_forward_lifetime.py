@@ -448,3 +448,29 @@ def test_capped_planning_reuses_only_matching_shape_decisions(
     assert len(cache) == 4
     forward._ordered_plan(other * 2049, **opts)
     assert len(cache) == 4
+
+
+@torch.no_grad()
+def test_stationary_canonical_sweeps_respect_overrides(monkeypatch):
+    _configure_single_rank_forward(monkeypatch)
+    circuit = fq.Circuit(8)
+    for layer in range(5):
+        for q in range(8):
+            circuit.rx(q, 0.21 * (q + 1))
+        for q in range(7):
+            circuit.rzz(q, q + 1, 0.17 + layer * 0.1)
+    opts = dict(
+        device="cpu", dtype=torch.complex128, max_bond=4, canonical_truncation=True
+    )
+    result = forward.execute_torch_distributed_mps_forward(circuit, **opts)
+    assert result.instruction_schedule_policy == "stationary_canonical_sweeps"
+    assert result.gate_matrix_materialization == "bounded_pair_rotations"
+    assert result.rebalance_count == 0
+    override = forward.execute_torch_distributed_mps_forward(
+        circuit, rebalance_threshold=1.01, **opts
+    )
+    assert override.instruction_schedule_policy == "rebalance_ordered"
+    default = forward.execute_torch_distributed_mps_forward(
+        circuit, device="cpu", max_bond=4
+    )
+    assert default.instruction_schedule_policy == "rebalance_ordered"

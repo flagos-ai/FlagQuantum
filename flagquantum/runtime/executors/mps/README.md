@@ -100,3 +100,22 @@ old bond gives exactly the predicted thin QR width. Its record uses
 An explicit workspace budget disables this shortcut. After alignment a
 local split may overlap receipt of the next boundary site if the center
 is already at that boundary and no transfer or migration can intervene.
+
+### Automatic choices inside canonical inference
+
+For a single sample, at least two complete adjacent sweeps and a potentially
+truncating cap up to 32, the default rebalance threshold keeps the initial
+partition. Each sweep may run in either direction. One-site rotations between
+cuts are allowed. The reported schedule is `stationary_canonical_sweeps`.
+Other patterns, nondefault thresholds and explicit workspace budgets retain
+the existing planner. No cap is raised or chosen for the caller.
+
+When ownership stays fixed, the executor may batch up to 256 local scalar
+two-site rotations on the rank responsible for the split. The result reports
+`bounded_pair_rotations` when this occurs. Parameters are read on each call.
+ZZ phases act directly on the contracted pair. Internal alignment needs only
+isometries, so it can omit diagonal phase normalization in QR. The requested
+final-center sweep retains its usual QR convention. Compare physical
+observables or overlaps when evaluating this path. Individual tensor entries
+depend on the gauge, and ties at a truncation boundary can affect the selected
+subspace.

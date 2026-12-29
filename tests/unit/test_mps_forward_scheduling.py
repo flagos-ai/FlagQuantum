@@ -602,3 +602,18 @@ def test_canonical_product_prefix_preserves_thin_shapes_and_stops_at_cap() -> No
     limited = _TruncationSweep(6, 3, TORCH_DISTRIBUTED_P2P)
     assert limited.product_prefix(cuts) == {2: 2, 5: 2}
     assert _TruncationSweep(6, 1, TORCH_DISTRIBUTED_P2P).product_prefix(cuts) == {}
+
+
+@pytest.mark.parametrize(
+    "cuts,accepted",
+    [
+        ([0, 1, 2, 0, 1, 2], True),
+        ([2, 1, 0, 0, 1, 2], True),
+        ([0, 1, 2, 1, 2], False),
+        ([0, 1, 2, 0, 2, 1], False),
+        ([0, 1, 2], False),
+        ([], False),
+    ],
+)
+def test_stationary_sweep_requires_complete_passes(cuts, accepted):
+    assert scheduling._full_rotation_sweeps(list(enumerate(cuts)), 4) is accepted

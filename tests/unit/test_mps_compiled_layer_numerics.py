@@ -677,3 +677,44 @@ def test_mixed_rotation_shapes_share_columns_within_budget(
         atol=tol,
         rtol=tol,
     )
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("name", ["rxx", "ryy", "rzz"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_packed_owned_pairs_follow_live_scalar_inputs(dtype, name, reverse):
+    from flagquantum.simulation.mps.compiled_layers import pack_owned_pair_rotations
+    from flagquantum.simulation.mps.rank_local import (
+        _contract_pair_matrix,
+        instruction_matrix_for_mps,
+    )
+
+    left = torch.randn(1, 3, 2, 5, dtype=dtype)
+    right = torch.randn(1, 5, 2, 4, dtype=dtype)
+    angles = torch.linspace(-1.0, 1.0, 5, dtype=torch.float64)
+    gates = [
+        Instruction(name, (1, 0) if reverse else (0, 1), params={"theta": a})
+        for a in angles
+    ]
+    for _ in range(2):
+        packed = pack_owned_pair_rotations(gates, [1, 3, 4], left)
+        assert set(packed) == {1, 3, 4}
+        for index, matrix in packed.items():
+            expected = instruction_matrix_for_mps(
+                gates[index], bsz=1, device="cpu", dtype=dtype
+            )
+            torch.testing.assert_close(
+                _contract_pair_matrix(left, right, matrix, reverse=reverse),
+                _contract_pair_matrix(left, right, expected, reverse=reverse),
+            )
+        angles.add_(0.19)
+
+
+def test_packed_pair_bounds_and_vector_fallback():
+    from flagquantum.simulation.mps.compiled_layers import pack_owned_pair_rotations
+
+    gate = Instruction("rzz", (0, 1), params={"theta": 0.5})
+    vector = Instruction("rzz", (0, 1), params={"theta": torch.ones(1)})
+    assert pack_owned_pair_rotations([gate] * 257, list(range(257)), _site(0)) == {}
+    assert pack_owned_pair_rotations([gate], [0], _site(0)) == {}
+    assert pack_owned_pair_rotations([vector] * 2, [0, 1], _site(0)) == {}

@@ -24,24 +24,35 @@ def deterministic_mps_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tens
 
 def factor_left_canonical_site(
     tensor: torch.Tensor,
+    *,
+    normalize_phase: bool = True,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Return a left-canonical site and its right-going transfer matrix."""
 
     bsz, left_dim, physical_dim, right_dim = tensor.shape
-    q, transfer = deterministic_mps_qr(
-        tensor.reshape(bsz, left_dim * physical_dim, right_dim)
+    matrix = tensor.reshape(bsz, left_dim * physical_dim, right_dim)
+    q, transfer = (
+        deterministic_mps_qr(matrix)
+        if normalize_phase
+        else torch.linalg.qr(matrix, mode="reduced")
     )
     return q.reshape(bsz, left_dim, physical_dim, q.shape[-1]), transfer
 
 
 def factor_right_canonical_site(
     tensor: torch.Tensor,
+    *,
+    normalize_phase: bool = True,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Return a left-going transfer matrix and a right-canonical site."""
 
     bsz, left_dim, physical_dim, right_dim = tensor.shape
     matrix_t = tensor.reshape(bsz, left_dim, physical_dim * right_dim).transpose(-2, -1)
-    q, r = deterministic_mps_qr(matrix_t)
+    q, r = (
+        deterministic_mps_qr(matrix_t)
+        if normalize_phase
+        else torch.linalg.qr(matrix_t, mode="reduced")
+    )
     right = q.transpose(-2, -1)
     transfer = r.transpose(-2, -1)
     return transfer, right.reshape(bsz, right.shape[1], physical_dim, right_dim)

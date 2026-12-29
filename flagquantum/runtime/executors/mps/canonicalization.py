@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -24,7 +24,11 @@ from ....simulation.mps.canonicalization import (
 from ....simulation.mps.rank_local import tensor_nbytes
 from ...distributed.scope_state import _group_global_rank
 from .metadata_transport import _gather_equal_rows
-from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
+from .p2p_transport import (
+    TORCH_DISTRIBUTED_P2P,
+    MPSTensorTransport,
+    TorchDistributedMPSTensorTransport,
+)
 
 if TYPE_CHECKING:
     from .distribution import _ForwardReport
@@ -55,13 +59,16 @@ def _left_step(
     *,
     transport: MPSTensorTransport,
     ready: tuple[torch.Tensor, torch.Tensor] | None = None,
+    normalize_phase: bool = True,
 ) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire), _owner(state, wire + 1)
     messages = communicated = temporary = 0
     if state.rank == left_owner:
         tensor = state.local_tensors[wire]
         canonical, transfer = (
-            factor_left_canonical_site(tensor) if ready is None else ready
+            factor_left_canonical_site(tensor, normalize_phase=normalize_phase)
+            if ready is None
+            else ready
         )
         state.local_tensors[wire] = canonical
         temporary = tensor_nbytes(canonical) + tensor_nbytes(transfer)
@@ -91,13 +98,14 @@ def _right_step(
     *,
     transport: MPSTensorTransport,
     ready: tuple[torch.Tensor, torch.Tensor] | None = None,
+    normalize_phase: bool = True,
 ) -> tuple[int, int, int]:
     left_owner, right_owner = _owner(state, wire - 1), _owner(state, wire)
     messages = communicated = temporary = 0
     if state.rank == right_owner:
         tensor = state.local_tensors[wire]
         transfer, canonical = (
-            factor_right_canonical_site(tensor)
+            factor_right_canonical_site(tensor, normalize_phase=normalize_phase)
             if ready is None
             else (ready[1], ready[0])
         )
@@ -121,6 +129,36 @@ def _right_step(
         communicated = tensor_nbytes(transfer)
         temporary = tensor_nbytes(transfer) + tensor_nbytes(updated)
     return messages, communicated, temporary
+
+
+def _validate_canonical_inference(
+    instructions: Sequence[Any],
+    max_bond: int | None,
+    rotation_bonds: list[tuple[int, int]] | None,
+    truncation_gradient_policy: str,
+    compile_site_kernels: bool,
+    p2p_transport: MPSTensorTransport,
+) -> None:
+    if (
+        torch.is_grad_enabled()
+        or truncation_gradient_policy != "unsupported"
+        or type(max_bond) is not int
+        or max_bond <= 0
+        or rotation_bonds is None
+        or compile_site_kernels
+        or any(
+            isinstance(angle, complex)
+            or (isinstance(angle, torch.Tensor) and angle.is_complex())
+            for gate in instructions
+            for angle in gate.params.values()
+        )
+        or type(p2p_transport) is not TorchDistributedMPSTensorTransport
+    ):
+        raise ValueError(
+            "canonical_truncation requires no-grad inference with built-in "
+            "rotations with real angles, a positive cap, zero cutoff, finite rebalance threshold, "
+            "eager execution and the standard transport"
+        )
 
 
 class _TruncationSweep:
@@ -173,7 +211,11 @@ class _TruncationSweep:
                 ),
             ):
                 for wire in wires:
-                    count, size, _ = step(state, wire, transport=self.transport)
+                    # Both environments need isometries only. A diagonal
+                    # unitary cancels against the transfer on the next site.
+                    count, size, _ = step(
+                        state, wire, transport=self.transport, normalize_phase=False
+                    )
                     self.messages += count
                     self.bytes += size
             self.first = self.last = right
