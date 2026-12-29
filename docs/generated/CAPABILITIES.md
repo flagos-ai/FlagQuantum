@@ -118,6 +118,9 @@ This catalog is generated from the machine-validated
 | Preserve parameter updates below one FP32 ULP | Single-device precision-preserving Double-Single SGD P5 | Experimental | [Read guide](../../docs/reference/SPLIT_REAL_IMAG_STATEVECTOR_P5_AUTOGRAD_OPTIMIZER_CONTRACT.md) |
 | Compare Double-Single and FP32-master optimization against complex128 trajectories | Single-device precision-preserving Double-Single SGD P5 | Experimental | [Read guide](../../docs/reference/SPLIT_REAL_IMAG_STATEVECTOR_P5_AUTOGRAD_OPTIMIZER_CONTRACT.md) |
 | Run auditable precision SGD without claiming torch.optim compatibility | Single-device precision-preserving Double-Single SGD P5 | Experimental | [Read guide](../../docs/reference/SPLIT_REAL_IMAG_STATEVECTOR_P5_AUTOGRAD_OPTIMIZER_CONTRACT.md) |
+| Estimate ground energies | Local two-site MPS DMRG | Experimental | [Read guide](../../docs/guides/DMRG.md) |
+| Inspect local residuals and truncation | Local two-site MPS DMRG | Experimental | [Read guide](../../docs/guides/DMRG.md) |
+| Reuse an optimized MPS | Local two-site MPS DMRG | Experimental | [Read guide](../../docs/guides/DMRG.md) |
 | Reproduce small open-chain imaginary-time TEBD studies | Constrained local MPS TEBD | Experimental | [Read guide](../../docs/guides/TEBD.md) |
 | Cross-check MPS evolution against an independent oracle | Constrained local MPS TEBD | Experimental | [Read guide](../../docs/guides/TEBD.md) |
 | Inspect truncation and normalization evidence | Constrained local MPS TEBD | Experimental | [Read guide](../../docs/guides/TEBD.md) |
@@ -808,6 +811,20 @@ Consume explicit P4 high/low parameter-shift gradients and return updated high/l
 - **Start:** [quick-start guide](../../docs/reference/SPLIT_REAL_IMAG_STATEVECTOR_P5_AUTOGRAD_OPTIMIZER_CONTRACT.md)
 - **Documentation:** [guide](../../docs/reference/SPLIT_REAL_IMAG_STATEVECTOR_P5_AUTOGRAD_OPTIMIZER_CONTRACT.md)
 - **Known boundary:** Explicit single-device functional high/low master-parameter SGD using P4 high/low parameter-shift gradients. CPU, native CUDA on A800, and CUDA-backed Torch-FL flagos:0 portability trajectories are recorded; the A800 routes do not certify a domestic accelerator or provider internals. It is not torch.optim compatible and has no momentum, weight decay, loss scaling, Adam-family algorithm, checkpoint/state-dict compatibility, higher-order autograd, FlagCX, distributed execution, automatic selection, convergence certification, hardware certification, performance, or production claim.
+
+### Local two-site MPS DMRG
+
+Minimize the energy of an open spin chain with two-site sweeps and matrix-free Lanczos.
+
+- **Maturity:** Experimental
+- **Public API:** `fq.experimental.simulation.run_dmrg`
+- **Runtime modes:** `mps_dmrg`
+- **Hardware:** `cpu`, `single_gpu`
+- **Gradient support:** `unsupported`
+- **Distribution semantics:** `single_device_fast_path`
+- **Start:** [quick-start guide](../../docs/guides/DMRG.md)
+- **Documentation:** [guide](../../docs/guides/DMRG.md)
+- **Known boundary:** Single MPS on CPU or one CUDA device. Static real Pauli coefficients and open chains with one-site or nearest-neighbor terms only. Sweep convergence does not certify the global ground state. No gradients, symmetry sectors, distributed execution or scalability claims.
 
 ### Constrained local MPS TEBD
 
