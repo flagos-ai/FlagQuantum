@@ -13,6 +13,7 @@ from flagquantum._register import RegisterLayout
 from flagquantum.core.dynamics import (
     DQME,
     BosonicBath,
+    DrudeParameters,
     Lindblad,
     OpenQuantumSystem,
 )
@@ -49,6 +50,7 @@ from flagquantum.simulation.dynamics.problem import (
 )
 
 from . import _execution_settings, _infer_n_qubits, _observables
+from .accuracy import AccuracyPolicy, refine
 from .tiers import TierConvergence, TierSearch, search
 
 if TYPE_CHECKING:
@@ -75,6 +77,7 @@ class DQMEPlan:
     cutoff: float | None = None
     shard: Shard | None = None
     tier_search: TierSearch | None = None
+    accuracy_policy: AccuracyPolicy | None = None
 
     @property
     def circuit_qubits(self) -> int:
@@ -198,6 +201,11 @@ class DQMEPlan:
             modes_per_interaction=list(p.mode_counts),
             max_tier="auto" if self.tier_search else p.max_tier,
             **({"tier_search": self.tier_search.summary()} if self.tier_search else {}),
+            **(
+                {"accuracy": self.accuracy_policy.summary()}
+                if self.accuracy_policy
+                else {}
+            ),
             auxiliary_count=self.auxiliary_count,
             batch_size=p.initial.numel() // p.initial.size(-1) ** 2,
             state_bytes=self.state_bytes,
@@ -503,6 +511,35 @@ def plan_model(
             raise CapabilityError("circuit DQME uses trotter without solve_tolerance")
         method = "trotter"
         representation = "statevector"
+    accuracy = None
+    if isinstance(config, DQME) and config.max_tier is None:
+        if (
+            solver != "direct"
+            or method not in (None, "krylov-exponential")
+            or config.shard_hierarchy
+            or config.compression
+            or config.cuda_graph
+        ):
+            raise CapabilityError(
+                "DQME(tolerance=...) requires uncompressed single-device direct krylov-exponential evolution. Set max_tier='auto' for tier-only selection"
+            )
+        method = "krylov-exponential"
+        automatic = tuple(
+            i
+            for i, item in enumerate(model.interactions)
+            if isinstance(item.bath, DrudeParameters)
+        )
+        if config.order_limit is not None and not automatic:
+            raise ValueError(
+                "order_limit requires a DrudeLorentzBath without prior decomposition"
+            )
+        assert config.tolerance is not None
+        accuracy = AccuracyPolicy(
+            config.tolerance,
+            tuple(model.interactions),
+            automatic,
+            (config.order_limit or 8) if automatic else None,
+        )
     method = DEFAULT_INTEGRATOR if method is None else method
     if solver == "direct" and method not in INTEGRATOR_NAMES:
         raise ValueError(
@@ -615,7 +652,12 @@ def plan_model(
         )
 
     measured = registers.measurements(_observables(outputs), layout, rho)
-    counts, modes = independent_modes(model.interactions, dtype, rho.device)
+    counts, modes = independent_modes(
+        model.interactions,
+        dtype,
+        rho.device,
+        order=2 if accuracy and accuracy.automatic_baths else None,
+    )
     h, drive_terms = drives.split(model.hamiltonian, operator, rho)
     if drive_terms and method != "runge-kutta":
         raise CapabilityError("TimeDependent requires direct runge-kutta evolution")
@@ -638,7 +680,7 @@ def plan_model(
     policy = None
     tier = 0
     if isinstance(config, DQME):
-        if config.max_tier == "auto":
+        if config.max_tier is None or config.max_tier == "auto":
             if solver != "direct" or checkpoint is not None:
                 raise CapabilityError(
                     "automatic tiers require direct evolution from a factorized initial state"
@@ -650,6 +692,20 @@ def plan_model(
             )
             if sharded:
                 policy = policy.for_shards(len(modes[0]), ctx.world_size)
+            if accuracy is not None:
+                defect_target = min(
+                    1e-2, policy.tolerance / (10 * max(1, len(grid) - 1))
+                )
+                if solve_tolerance is None:
+                    solve_tolerance = defect_target
+                elif (
+                    _solve_tolerance(solve_tolerance, dtype=dtype, method=method)
+                    > defect_target
+                ):
+                    raise ValueError(
+                        f"solve_tolerance must be <= {defect_target:g} for this accuracy target"
+                    )
+                policy = replace(policy, tolerance=accuracy.output_tolerance)
             tier = policy.start
         else:
             tier = config.max_tier
@@ -716,6 +772,7 @@ def plan_model(
         noise_model,
         cuda_graph,
         tier_search=policy,
+        accuracy_policy=accuracy,
     )
     if sharded:
         from .sharded import prepare
@@ -773,6 +830,8 @@ def run(plan: DQMEPlan) -> DQMEResult:
     """Execute a prepared hierarchy on the requested device."""
     if not isinstance(plan, DQMEPlan):
         raise TypeError("expected a DQMEPlan")
+    if plan.accuracy_policy is not None:
+        return refine(plan, plan.accuracy_policy)
     if plan.tier_search is not None:
         return search(plan, plan.tier_search)
     if plan.max_bond is not None or plan.shard:

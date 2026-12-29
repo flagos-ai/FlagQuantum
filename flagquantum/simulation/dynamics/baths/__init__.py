@@ -7,7 +7,7 @@ from typing import Any
 
 import torch
 
-from flagquantum.core.dynamics import BosonicBath
+from flagquantum.core.dynamics import BosonicBath, DrudeParameters
 
 from .analytic import drude_samples, drude_spectrum, parameters, thermal
 from .fitting import aaa, prony
@@ -72,10 +72,8 @@ class _Source:
 
 
 @dataclass(frozen=True, kw_only=True, eq=False)
-class DrudeLorentzBath(_Source):
-    reorganization_energy: float | torch.Tensor
-    cutoff: float | torch.Tensor
-    temperature: float | torch.Tensor
+class DrudeLorentzBath(DrudeParameters, _Source):
+    """Drude-Lorentz spectrum with physical parameters in units of hbar = kB = 1."""
 
 
 @dataclass(frozen=True, eq=False)

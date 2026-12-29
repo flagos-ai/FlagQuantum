@@ -26,17 +26,26 @@ class BosonicBath:
     gamma: Sequence[float | complex | torch.Tensor] | torch.Tensor
 
 
+@dataclass(frozen=True, kw_only=True, eq=False)
+class DrudeParameters:
+    """Physical Drude-Lorentz input before selection of thermal poles."""
+
+    reorganization_energy: float | torch.Tensor
+    cutoff: float | torch.Tensor
+    temperature: float | torch.Tensor
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
 class Interaction:
     """One Hermitian system operator coupled to an independent bath."""
 
     operator: Any
-    bath: BosonicBath
+    bath: BosonicBath | DrudeParameters
 
     def __post_init__(self) -> None:
-        if not isinstance(self.bath, BosonicBath):
+        if not isinstance(self.bath, (BosonicBath, DrudeParameters)):
             raise TypeError(
-                "expected an exponential BosonicBath. Call bath.decompose(...) first"
+                "expected BosonicBath or DrudeLorentzBath. Call bath.decompose(...) for sampled data"
             )
 
 
@@ -57,7 +66,7 @@ class OpenQuantumSystem:
         hamiltonian: Any,
         collapse_ops: Sequence[Any] = (),
         coupling: Any = None,
-        bath: BosonicBath | None = None,
+        bath: BosonicBath | DrudeParameters | None = None,
         interactions: Sequence[Interaction] | None = None,
         dimensions: Sequence[int] | None = None,
     ) -> None:
@@ -115,7 +124,14 @@ class OpenQuantumSystem:
         else:
             layout = RegisterLayout(self.registers or (), tuple(self.dimensions))
             order = " ⊗ ".join(layout.labels)
-        modes = sum(len(item.bath.gamma) for item in self.interactions)
+        supplied = [
+            i.bath for i in self.interactions if isinstance(i.bath, BosonicBath)
+        ]
+        modes = (
+            str(sum(len(b.gamma) for b in supplied))
+            if len(supplied) == len(self.interactions)
+            else "determined at execution"
+        )
         return (
             f"OpenQuantumSystem\n  Tensor order (most significant first): {order}"
             f"\n  Dimensions: {self.dimensions}   Total dimension: {self.dimension}"
@@ -131,6 +147,10 @@ class OpenQuantumSystem:
 class DQME:
     """Total-tier solver for an OpenQuantumSystem.
 
+    DQME(tolerance=...) coordinates thermal expansion, hierarchy depth and
+    Krylov accuracy for static direct trajectories. order_limit bounds the
+    adaptive Padé expansion of unprepared Drude-Lorentz baths.
+
     For direct evolution, max_tier="auto" compares successive trajectories
     using an absolute tolerance (default 1e-6) up to tier_limit (default 16).
     Inspect result.convergence before using a limit-capped result.
@@ -139,7 +159,7 @@ class DQME:
     and selects the path with the string solver argument of flagquantum.plan.
     """
 
-    max_tier: int | Literal["auto"]
+    max_tier: int | Literal["auto"] | None = None
     path: str = "direct"
     store_hierarchy: str | None = None
     compression: str | None = None
@@ -157,9 +177,20 @@ class DQME:
 
     tolerance: float | None = None
     tier_limit: int | None = None
+    order_limit: int | None = None
 
     def __post_init__(self) -> None:
-        if self.max_tier == "auto":
+        if self.max_tier is None and self.tolerance is None:
+            raise TypeError("supply max_tier or a positive tolerance")
+        if self.order_limit is not None and (
+            self.max_tier is not None
+            or type(self.order_limit) is not int
+            or self.order_limit < 2
+        ):
+            raise ValueError(
+                "order_limit requires DQME(tolerance=...) and an integer >= 2"
+            )
+        if self.max_tier is None or self.max_tier == "auto":
             if self.path != "direct":
                 raise ValueError("automatic tiers require direct DQME")
             if self.tolerance is not None and (

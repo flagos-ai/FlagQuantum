@@ -44,6 +44,59 @@ by default.
   Use RK4 for the validated autograd path. Krylov defect controls integration
   only. Large Matsubara frequencies can make explicit integration unstable.
 
+## One accuracy target
+
+Run `python -m examples.simulation.dqme_accuracy` for a register-based
+example and a comparison with a higher-order, deeper reference.
+
+```python
+import flagquantum as fq
+
+d = fq.dynamics
+system = d.OpenQuantumSystem(
+    hamiltonian=fq.X(0) + 0.3 * fq.Z(0),
+    coupling=fq.Z(0),
+    bath=d.DrudeLorentzBath(
+        reorganization_energy=0.1, cutoff=1.0, temperature=0.5
+    ),
+)
+result = fq.run(
+    system, solver=d.DQME(tolerance=1e-6), initial_state="0",
+    times=[0, 0.05, 0.1, 0.15, 0.2], outputs=fq.expectation(fq.Z(0)),
+)
+print(result.convergence)
+```
+
+This policy uses static, uncompressed, single-device direct evolution with
+Krylov exponential propagation. The initial state must be factorized.
+For a time-dependent Hamiltonian, sharded or compressed RK4, prepare the
+bath explicitly and use `max_tier="auto"` for hierarchy selection alone.
+
+1. All raw Drude baths start at Padé order 2. Each has one Drude pole
+   plus the chosen number of thermal poles. Each candidate uses automatic
+   total-tier selection. Compare its output with the preceding Padé order
+   at the **same** tier, recomputing the lower order if the tier changes.
+   Increase all raw orders together up to `order_limit` (default 8).
+2. Both successive changes must be at most 0.45 times the requested
+   tolerance. Each uses the maximum absolute difference over all times,
+   batches and requested expectations, or density entries if none are
+   requested. The hierarchy cap is `tier_limit` (default 16). With only
+   supplied baths, the tier threshold is 0.9 times the requested tolerance
+   and `bath_converged` is None. Prony, AAA and other prepared coefficients
+   stay fixed even in mixed models.
+3. With N output intervals, the relative Krylov defect target is the
+   smaller of 0.01 and tolerance divided by 10 times max(1, N).
+   A tighter explicit `solve_tolerance` is allowed. An integration failure
+   raises an error. An unresolved tier or order cap emits a warning and
+   returns the last trajectory with `result.convergence.converged=False`.
+
+These thresholds are heuristics. A relative defect and absolute output
+changes do not form a rigorous global error bound. Check sensitive outputs
+and compare with a tighter reference. Gradients follow the selected
+finite solve. The discrete decisions and gradient accuracy are unchecked.
+Planning estimates the first candidate. Every larger candidate is checked
+again against the memory budget before propagation.
+
 ## Bath preparation
 
 Use `fq.dynamics.decompose(source, method, **options)` or

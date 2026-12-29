@@ -37,7 +37,7 @@ Inspect `diagnostics()` before interpreting them. Readout rules are refused.
 `OpenQuantumSystem(hamiltonian=..., interactions=..., dimensions=...)`
 describes a static system with one or more independent bosonic reservoirs.
 Each `Interaction(operator=..., bath=...)` pairs one Hermitian operator with
-a BosonicBath or an ExponentialBath. Equal poles in different interactions
+a BosonicBath, ExponentialBath or DrudeLorentzBath. Equal poles in different interactions
 are independent modes. Cross correlations are outside this contract.
 
 Use `fq.plan(system, solver=fq.dynamics.DQME(max_tier=L, path="direct"), ...)`.
@@ -64,8 +64,8 @@ Remove the matsubara keyword on DQME and the drude_lorentz builder.
 DrudeLorentzBath.decompose and dynamics.decompose prepare an ExponentialBath
 before system construction. Each interaction owns its own expansion.
 SampledCorrelation and SampledSpectrum supply data for Prony and AAA.
-The core interaction contract accepts exponential coefficients only, including
-existing BosonicBath inputs. No expansion choice reaches the solver.
+Explicit expansions retain their coefficients. A DrudeLorentzBath can also
+be passed directly for the coordinated accuracy policy below.
 
 ## Ordered physical registers
 
@@ -169,7 +169,7 @@ the known vacuum boundary. CUDA graph replay remains forward only.
 
 `DQME(max_tier="auto", tolerance=1e-6, tier_limit=16)` enables successive
 absolute trajectory comparisons for direct evolution from a factorized
-state. The optional tolerance and limit apply only to automatic selection.
+state. These tier-only settings apply when max_tier is explicitly set to auto.
 Keep a fixed integer tier for circuit execution, checkpoint inputs,
 steady states and sweeps. Integrator `solve_tolerance` remains independent.
 
@@ -188,3 +188,23 @@ Trial diagnostics include `elapsed_seconds`, `trace_error`,
 `available_cuda_bytes` and `gradient_free_probe`. The convergence report
 adds optional `replay_seconds` for a selected probe repeated with gradients.
 See `examples/simulation/dqme_tier_scaling.py` for a training benchmark.
+
+
+## Coordinated accuracy for direct evolution
+
+Omit `max_tier` and set `DQME(tolerance=1e-6)` to request automatic
+hierarchy truncation and Krylov defect control. For raw DrudeLorentzBath
+inputs this also selects a common Padé order. The default `order_limit` is
+8 and the default `tier_limit` is 16. Supplying a prepared expansion keeps
+its poles fixed. Fixed tiers and explicit `max_tier="auto"` retain their
+existing behavior and require prepared coefficients.
+
+The new policy supports time-independent, uncompressed single-device
+direct evolution with a factorized initial state and Krylov exponential
+integration. `plan.to_dict()["accuracy"]` reports the settings for the
+first candidate. `result.convergence.converged` covers all enabled checks.
+Inspect `result.convergence.accuracy` for `automatic_baths` (zero-based),
+`bath_order`, `bath_history`, `output_tolerance`, `bath_converged`,
+`tier_converged`, `integration_converged`, `maximum_relative_defect` and
+`solve_tolerance`. A supplied expansion has no automatic accuracy claim.
+The DQME README gives the stopping rules and limitations.

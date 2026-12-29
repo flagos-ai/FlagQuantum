@@ -62,7 +62,7 @@ def sweep(
     apply to all points. Chunking bounds active propagation workspace, while
     trajectories, retained snapshots and live graphs remain in the result.
     """
-    if isinstance(solver, DQME) and solver.max_tier == "auto":
+    if isinstance(solver, DQME) and solver.max_tier in ("auto", None):
         raise CapabilityError("automatic tiers require a single time evolution")
     if isinstance(solver, DQME) and (
         solver.shard_hierarchy or solver.compression == "mps"

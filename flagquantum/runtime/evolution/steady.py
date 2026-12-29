@@ -137,7 +137,7 @@ def steadystate(
         if system.interactions:
             raise TypeError("supply solver=DQME(max_tier=...) for memory baths")
         solver = Lindblad()
-    if isinstance(solver, DQME) and solver.max_tier == "auto":
+    if isinstance(solver, DQME) and solver.max_tier in ("auto", None):
         raise CapabilityError("automatic tiers require a single time evolution")
     if isinstance(solver, DQME) and (
         solver.shard_hierarchy or solver.compression == "mps"

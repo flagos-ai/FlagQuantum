@@ -6,7 +6,9 @@ from collections.abc import Sequence
 
 import torch
 
-from flagquantum.core.dynamics import BosonicBath, Interaction
+from flagquantum.core.dynamics import BosonicBath, DrudeParameters, Interaction
+
+from ..baths import DrudeLorentzBath
 
 Scalar = float | complex | torch.Tensor
 
@@ -49,9 +51,24 @@ def independent_modes(
     interactions: Sequence[Interaction],
     dtype: torch.dtype,
     device: torch.device,
+    *,
+    order: int | None = None,
 ) -> tuple[tuple[int, ...], tuple[torch.Tensor, torch.Tensor, torch.Tensor]]:
     """Match poles within each bath before assigning disjoint mode indices."""
-    reservoirs = [coefficients(item.bath, dtype, device) for item in interactions]
+    reservoirs = []
+    for item in interactions:
+        bath = item.bath
+        if isinstance(bath, DrudeParameters):
+            if order is None:
+                raise TypeError(
+                    "pass DQME(tolerance=...) or call bath.decompose(...) first"
+                )
+            bath = DrudeLorentzBath(
+                reorganization_energy=bath.reorganization_energy,
+                cutoff=bath.cutoff,
+                temperature=bath.temperature,
+            ).decompose("pade", order=order)
+        reservoirs.append(coefficients(bath, dtype, device))
     counts = tuple(len(rates) for _, _, rates in reservoirs)
     if not reservoirs:
         empty = torch.empty(0, dtype=dtype, device=device)

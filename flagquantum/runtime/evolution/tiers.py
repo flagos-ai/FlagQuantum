@@ -15,6 +15,7 @@ from flagquantum.errors import PlanningError
 if TYPE_CHECKING:
     from flagquantum.simulation.dynamics.dqme.evolution import Problem
 
+    from .accuracy import AccuracyReport
     from .dqme import DQMEPlan, DQMEResult
 
 
@@ -76,15 +77,21 @@ class TierConvergence:
     metric: str
     history: tuple[TierTrial, ...]
     replay_seconds: float | None
+    accuracy: AccuracyReport | None = None
 
     @property
     def selected_tier(self) -> int:
         return self.history[-1].tier
 
     def __str__(self) -> str:
-        status = (
-            "converged" if self.converged else "tier limit reached without convergence"
-        )
+        if self.accuracy is not None:
+            status = "converged" if self.converged else "accuracy target unresolved"
+        else:
+            status = (
+                "converged"
+                if self.converged
+                else "tier limit reached without convergence"
+            )
         lines = [f"Tier   Blocks   {self.metric} change"]
         for entry in self.history:
             change = "-" if entry.change is None else f"{entry.change:.4g}"
@@ -92,6 +99,8 @@ class TierConvergence:
         lines.append(
             f"{status} at tier {self.selected_tier} (tolerance={self.tolerance:g})"
         )
+        if self.accuracy is not None:
+            lines.append(str(self.accuracy))
         return "\n".join(lines)
 
 

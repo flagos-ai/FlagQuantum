@@ -124,8 +124,11 @@ def test_drude_and_mixed_baths():
     p = plan(both, solver)
     assert p.auxiliary_count == 10 and p.to_dict()["modes_per_interaction"] == [2, 1]
     assert fq.run(p).diagnostics()["maximum_trace_drift"] < 1e-12
+    raw = OpenQuantumSystem(
+        hamiltonian=fq.X(0), interactions=[Interaction(operator=fq.Z(0), bath=drude)]
+    )
     with pytest.raises(TypeError, match="decompose"):
-        Interaction(operator=fq.Z(0), bath=drude)
+        plan(raw, solver)
     with pytest.raises(TypeError, match="without physical inputs"):
         plan(model, legacy)
 
