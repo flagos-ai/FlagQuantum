@@ -88,7 +88,7 @@ class _CappedGateTransport(TorchDistributedMPSTensorTransport):
         self.batch = batch
         self.cap = cap
         self.dimensions = [1] * (sites + 1)
-        self.before = self.after = (batch, 1, 2, 1)
+        self.left_before = self.before = self.after = (batch, 1, 2, 1)
         self._pending: tuple[int, torch.Tensor] | None = None
 
     @contextmanager
@@ -109,6 +109,7 @@ class _CappedGateTransport(TorchDistributedMPSTensorTransport):
         right = dims[left + 2]
         inner = min(self.cap, 2 * min(dims[left], right))
         if boundary:
+            self.left_before = (self.batch, dims[left], 2, dims[left + 1])
             self.before = (self.batch, dims[left + 1], 2, right)
             self.after = (self.batch, inner, 2, right)
         dims[left + 1] = inner

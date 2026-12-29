@@ -6,7 +6,7 @@ import os
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
-from contextlib import AbstractContextManager, nullcontext
+from functools import partial
 from types import MappingProxyType
 from typing import Any
 
@@ -50,6 +50,7 @@ from .compiled_layers import (
     require_layer_cache_drained,
 )
 from .distribution import (
+    _advance_right_tail,
     _balance_sweep_storage,
     _ForwardReport,
     _global_mps_layout,
@@ -58,6 +59,7 @@ from .distribution import (
     _mps_owner_lookup,
     _plan_migration_batches,
     _plan_mps_rebalance,
+    _prefetch_context,
     apply_rank_boundary_gate,
     apply_rank_boundary_gate_batch,
     migrate_mps_partitions,
@@ -495,6 +497,7 @@ def execute_torch_distributed_mps_forward(
         measured_slots: list[list[int]] = [[] for _ in range(world_size)]
         history = [ownership]
         owner_by_wire = _mps_owner_lookup(ownership, ir.n_wires)
+        early: dict[int, Mapping[str, Any]] = {}
         precomputed: dict[int, _PreparedMPSOutput] = {}
         prepared: set[int] = set()
         layer_ends: dict[int, tuple[int, int, str, int]] = {}
@@ -554,11 +557,8 @@ def execute_torch_distributed_mps_forward(
             <= 8 * 1024 * 1024
             else None
         )
-        no_prefetch = nullcontext()
         two_site_gate_index = 0
-        # The ordered schedule keeps migration checkpoints in input order.
-        # A local rotation run never crosses a two-site gate, so ownership
-        # stays fixed throughout the run even after an earlier migration.
+        # Local rotation runs never cross migration checkpoints.
         pack_rotations = (
             plan_rebalances
             and factorization_workspace_policy.memory_budget_bytes is None
@@ -811,7 +811,7 @@ def execute_torch_distributed_mps_forward(
                     state,
                     min(wires),
                     product,
-                    local_exact=full_sweeps and len(owners) == 1,
+                    local_exact=full_sweeps,
                 )
             if capped_transport is not None and len(wires) == 2:
                 left_site = min(wires)
@@ -896,7 +896,11 @@ def execute_torch_distributed_mps_forward(
                 owner = next(iter(owners))
                 if rank == owner:
                     left_wire = min(wires)
-                    if instruction_index in precomputed:
+                    if instruction_index in early:
+                        split_info = early.pop(instruction_index)
+                        updated_left = state.local_tensors[left_wire]
+                        updated_right = state.local_tensors[left_wire + 1]
+                    elif instruction_index in precomputed:
                         cached_output = precomputed.pop(instruction_index)
                         if len(cached_output) != 3:
                             raise MPSForwardLifetimeError(
@@ -905,36 +909,17 @@ def execute_torch_distributed_mps_forward(
                             )
                         updated_left, updated_right, split_info = cached_output
                     else:
-                        # A pending alignment could consume the same channel.
-                        # Only prefetch at a settled center before a real exchange.
-                        site = state.ownership[rank][-1] + 1
-                        if (
-                            prefetch_transport is not None
-                            and site < ir.n_wires
-                            and (
-                                sweep is None
-                                or (
-                                    sweep.first == sweep.last == site - 1
-                                    and instruction_index + 1 not in product_splits
-                                )
-                            )
-                            and instruction_index + 1 < len(ir.instructions)
-                            and ir.instructions[instruction_index + 1].wires
-                            in ((site - 1, site), (site, site - 1))
-                            and (
-                                planned_rebalance is None
-                                or planned_rebalance[0] != two_site_gate_index + 1
-                            )
-                        ):
-                            overlap: AbstractContextManager[None] = (
-                                prefetch_transport.prefetch(
-                                    owner_by_wire[site],
-                                    site,
-                                    state.local_tensors[left_wire],
-                                )
-                            )
-                        else:
-                            overlap = no_prefetch
+                        overlap = _prefetch_context(
+                            prefetch_transport,
+                            state,
+                            sweep,
+                            instruction_index,
+                            ir.instructions,
+                            product_splits,
+                            planned_rebalance,
+                            two_site_gate_index,
+                            left_wire,
+                        )
                         with overlap:
                             outputs, split_info = _apply_rank_local_instruction(
                                 instruction,
@@ -962,25 +947,39 @@ def execute_torch_distributed_mps_forward(
                     )
                     local_count += 1
             else:
-                matrix = (
-                    pair_rotations.pop(instruction_index)
-                    if instruction_index in pair_rotations
-                    else (
-                        instruction_matrix_for_mps(
-                            instruction,
-                            bsz=bsz,
-                            device=resolved_device,
-                            dtype=resolved_dtype,
-                        )
-                        if capped_transport is None or rank == owner_by_wire[min(wires)]
-                        else None
+                matrix = pair_rotations.pop(instruction_index, None)
+                if matrix is None and (
+                    capped_transport is None or rank == owner_by_wire[min(wires)]
+                ):
+                    matrix = instruction_matrix_for_mps(
+                        instruction,
+                        bsz=bsz,
+                        device=resolved_device,
+                        dtype=resolved_dtype,
                     )
-                )
                 event_messages, event_bytes, record = apply_rank_boundary_gate(
                     state,
                     instruction,
                     matrix,
                     transport=capped_transport or p2p_transport,
+                    identity=sweep is not None and sweep.identity,
+                    right_work=(
+                        partial(
+                            _advance_right_tail,
+                            state,
+                            ir.instructions,
+                            instruction_index,
+                            sweep.bonds,
+                            pair_rotations,
+                            early,
+                        )
+                        if full_sweeps
+                        and sweep is not None
+                        and sweep.cap >= 64
+                        and rank == owner_by_wire[max(wires)]
+                        and sweep.projecting
+                        else None
+                    ),
                 )
                 del matrix
                 boundary_count += 1

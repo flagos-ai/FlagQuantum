@@ -138,14 +138,27 @@ depend on the gauge, and ties at a truncation boundary can affect the selected
 subspace.
 
 For complete single-sample canonical sweeps at caps of at least 64, the
-executor can split exact local pairs with an identity on the smaller axis.
+executor can split exact pairs with an identity on the smaller axis.
 A left identity carries the weights to the right. A right identity keeps
 them on the left when the pair starts at or beyond the right edge of the
 unresolved interval. This preserves the right-isometric suffix and avoids
 realigning it before the next projection. Records identify these splits as
-`identity_left_gauge` or `identity_right_gauge`. Boundary exchanges and
-the order of truncated projections stay unchanged. Nondefault rebalance
-thresholds and explicit workspace budgets disable this optimization.
+`identity_left_gauge` or `identity_right_gauge`. Nondefault rebalance
+thresholds and explicit workspace budgets disable these shortcuts.
+
+At an eligible boundary, the owner of the identity sends its input site
+once and constructs the identity locally. The peer contracts the gate
+and keeps the weighted site. The left owner still reports the split.
+For a left identity this reverses the usual transfer direction, so the
+executor suppresses prefetch of the right site.
+
+At a truncating boundary, the right owner may run exact local rotations
+while waiting for the projected site. The immediate neighbor waits for
+that site. Later rotations can run early only along a contiguous,
+right-isometric tail with unchanged bond dimensions and the same Pauli
+axis as the waiting rotation. A change of axis, another owner or a
+possible truncation stops the run. Reports retain logical gate order.
+The number and order of truncated projections stay unchanged.
 
 On NVIDIA A100-SXM4-40GB, complete canonical sweeps can automatically
 use the FP64 Gram eigensolver at caps 8, 16, 32, 64, 128, 256 and 512.

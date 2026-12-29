@@ -555,6 +555,81 @@ def check_independent_sweeps(device: torch.device) -> None:
         )
 
 
+@torch.no_grad()
+def check_boundary_gauges(device: torch.device) -> None:
+    """Exercise both transfer directions and overlap on a connected chain."""
+    import random
+    from unittest.mock import patch
+
+    world = dist.get_world_size()
+    if world not in (2, 3):
+        return
+    rng = random.Random(407)
+    circuit = Circuit(14, device=device, dtype=torch.complex128)
+    for layer in range(9):
+        for site in range(14):
+            circuit.rx(site, rng.uniform(-2, 2))
+            circuit.ry(site, rng.uniform(-2, 2))
+        for cut in range(13):
+            # A change of axis inside the tail must stop early execution.
+            gate = circuit.ryy if layer == 7 and cut >= 10 else circuit.rzz
+            gate(cut + 1, cut, rng.uniform(1.1, 2))
+    opts = dict(
+        device=device,
+        dtype=torch.complex128,
+        max_bond=64,
+        canonical_center=3,
+        canonical_truncation=True,
+    )
+    advances = []
+    advance = mps_forward._advance_right_tail
+
+    def observe(*args):
+        advance(*args)
+        advances.append(len(args[-1]))
+
+    ownership = mps_forward.initial_mps_ownership(14, world)
+    with (
+        patch.object(mps_forward, "_balance_sweep_storage", return_value=ownership),
+        patch.object(mps_forward, "_advance_right_tail", observe),
+    ):
+        actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    reference = execute_torch_distributed_mps_forward(
+        circuit, rebalance_threshold=1e9, **opts
+    )
+    assert actual.partition_history == reference.partition_history
+    assert actual.canonicalization.residual < 1e-9
+    if world == 2 and dist.get_rank() == 1:
+        assert 2 in advances and max(advances) == 5, advances
+    if world == 3:
+        methods = {
+            r["method"]
+            for r in actual.truncation_records
+            if r["source"] == "rank_boundary_gate"
+        }
+        assert {"identity_left_gauge", "identity_right_gauge"} <= methods
+        assert (
+            actual.summary()["communication_messages"]
+            < reference.summary()["communication_messages"]
+        )
+        assert (
+            actual.summary()["communication_bytes"]
+            < reference.summary()["communication_bytes"]
+        )
+    for a, b in zip(
+        actual.truncation_records, reference.truncation_records, strict=True
+    ):
+        assert (a["bond"], a["rank"]) == (b["bond"], b["rank"])
+        assert abs(a["discarded_weight"] - b["discarded_weight"]) < 1e-9
+    state = gather_mps_for_validation(actual)
+    expected = gather_mps_for_validation(reference)
+    if dist.get_rank() == 0:
+        assert state is not None and expected is not None
+        torch.testing.assert_close(
+            state.to_statevector(), expected.to_statevector(), atol=1e-9, rtol=1e-9
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -580,6 +655,7 @@ def main() -> None:
         check_canonical_truncation(device)
         check_initial_sweep_placement(device)
         check_exact_tail_gauges(device)
+        check_boundary_gauges(device)
         check_independent_sweeps(device)
         check_tiled_boundary_statistics(device)
         check_ordered_prefetch(device)

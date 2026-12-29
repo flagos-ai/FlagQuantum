@@ -186,6 +186,36 @@ def tensor_nbytes(tensor: torch.Tensor) -> int:
     return int(tensor.numel() * tensor.element_size())
 
 
+def identity_gauge_site(reference: torch.Tensor, *, left: bool) -> torch.Tensor:
+    """Reconstruct the gauge of a complete untruncated axis."""
+    outer = reference.shape[1 if left else -1]
+    rank = 2 * outer
+    shape = (1, outer, 2, rank) if left else (1, rank, 2, outer)
+    return torch.eye(rank, device=reference.device, dtype=reference.dtype).reshape(
+        shape
+    )
+
+
+def identity_gauge_weight(
+    instruction: Instruction,
+    left: torch.Tensor,
+    right: torch.Tensor,
+    matrix: torch.Tensor | None,
+) -> torch.Tensor:
+    """Return only the weighted site when the peer constructs the identity."""
+    if matrix is None:
+        matrix = instruction_matrix_for_mps(
+            instruction, bsz=1, device=left.device, dtype=left.dtype
+        )
+    pair = _contract_pair_matrix(
+        left, right, matrix, reverse=instruction.wires[0] > instruction.wires[1]
+    )
+    _, rows, cols = pair.shape
+    if rows <= cols:
+        return pair.reshape(1, rows, 2, cols // 2)
+    return pair.reshape(1, rows // 2, 2, cols)
+
+
 def apply_rank_local_mps_instruction(
     instruction: Instruction,
     tensors: Sequence[torch.Tensor],
@@ -256,5 +286,7 @@ __all__ = (
     "apply_two_mps_tensors",
     "apply_two_mps_tensors_with_info",
     "instruction_matrix_for_mps",
+    "identity_gauge_site",
+    "identity_gauge_weight",
     "tensor_nbytes",
 )

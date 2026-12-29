@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import struct
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from itertools import pairwise
 from math import isfinite, prod
@@ -16,12 +17,22 @@ from flagquantum.core.ir.circuit import Instruction
 
 from ....simulation import matrices
 from ....simulation.mps.rank_local import (
+    apply_rank_local_mps_instruction,
+    identity_gauge_site,
+    identity_gauge_weight,
+)
+from ....simulation.mps.rank_local import (
     apply_two_mps_tensors_with_info as _apply_two_mps_tensors_with_info,
 )
 from ....simulation.mps.rank_local import (
     tensor_nbytes as _tensor_nbytes,
 )
-from .p2p_transport import TORCH_DISTRIBUTED_P2P, MPSTensorTransport
+from .canonicalization import _TruncationSweep
+from .p2p_transport import (
+    TORCH_DISTRIBUTED_P2P,
+    MPSTensorTransport,
+    _CappedGateTransport,
+)
 from .state import RankOwnedMPSState, _owner, _weighted_ownership, initial_mps_ownership
 from .transport import _known_shape_p2p
 
@@ -37,14 +48,155 @@ class _BoundaryGateWork:
     reverse: bool
 
 
+def _prefetch_context(
+    transport: _CappedGateTransport | None,
+    state: RankOwnedMPSState,
+    sweep: _TruncationSweep | None,
+    index: int,
+    instructions: Sequence[Instruction],
+    products: Mapping[int, int],
+    migration: tuple[int, object] | None,
+    pair_index: int,
+    left: int,
+) -> AbstractContextManager[None]:
+    """Only prefetch at a settled center before a real exchange."""
+    site = state.ownership[state.rank][-1] + 1
+    if (
+        transport is not None
+        and site < state.n_qubits
+        and (
+            sweep is None
+            or (sweep.first == sweep.last == site - 1 and index + 1 not in products)
+        )
+        and index + 1 < len(instructions)
+        and instructions[index + 1].wires in ((site - 1, site), (site, site - 1))
+        and (migration is None or migration[0] != pair_index + 1)
+    ):
+        # Exact left gauges reverse the usual transfer direction.
+        if (
+            sweep is not None
+            and sweep.cap >= 64
+            and sweep.bonds[site - 1] <= sweep.bonds[site + 1]
+            and 2 * sweep.bonds[site - 1] <= sweep.cap
+        ):
+            return nullcontext()
+        return transport.prefetch(state.owner(site), site, state.local_tensors[left])
+    return nullcontext()
+
+
+def _advance_right_tail(
+    state: RankOwnedMPSState,
+    instructions: Sequence[Instruction],
+    index: int,
+    dimensions: list[int],
+    rotations: dict[int, torch.Tensor],
+    completed: dict[int, Mapping[str, Any]],
+) -> None:
+    """Run commuting exact gates while the left owner projects the boundary.
+
+    Leave the first neighbor pending because it consumes the returned site.
+    A saturated right-isometric tail can absorb later rotations on the same
+    axis first. No bond shape changes and no projection is reordered.
+    """
+    start = max(instructions[index].wires)
+    local = state.local_tensors
+    for pos in range(index + 1, len(instructions)):
+        gate = instructions[pos]
+        left = start + pos - index - 1
+        if (
+            left + 1 not in local
+            or gate.wires not in ((left, left + 1), (left + 1, left))
+            or gate.name != instructions[index + 1].name
+            or dimensions[left + 1] != 2 * dimensions[left + 2]
+            or dimensions[left] <= dimensions[left + 2]
+        ):
+            break
+        if pos == index + 1:
+            continue
+        ref = local[left]
+        pair, info = apply_rank_local_mps_instruction(
+            gate,
+            (ref, local[left + 1]),
+            state.config,
+            bsz=1,
+            dtype=ref.dtype,
+            device=ref.device,
+            matrix=rotations.pop(pos, None),
+            identity=True,
+        )
+        assert info is not None
+        local[left], local[left + 1] = pair
+        completed[pos] = info
+
+
+def _one_way_split(
+    state: RankOwnedMPSState,
+    instruction: Instruction,
+    matrix: torch.Tensor | None,
+    transport: _CappedGateTransport,
+) -> tuple[int, int, dict[str, Any] | None]:
+    """Send the site whose owner can reconstruct its own output locally."""
+    left, right = sorted(instruction.wires)
+    left_owner, right_owner = state.owner(left), state.owner(right)
+    if state.rank not in (left_owner, right_owner):
+        return 0, 0, None
+    send_left = transport.left_before[1] <= transport.before[3]
+    sender, receiver = (left, right) if send_left else (right, left)
+    local = state.local_tensors
+    if sender in local:
+        site = local[sender]
+        if send_left:
+            _known_shape_p2p(
+                site.contiguous(),
+                peer=right_owner,
+                sending=True,
+                process_group=state.process_group,
+            )
+        else:
+            transport.send(site, dst=left_owner)
+        local[sender] = identity_gauge_site(site, left=send_left)
+    else:
+        if send_left:
+            site = local[right].new_empty(transport.left_before)
+            _known_shape_p2p(
+                site, peer=left_owner, sending=False, process_group=state.process_group
+            )
+        else:
+            site = transport.receive(src=right_owner, reference=local[left])
+        local[receiver] = identity_gauge_weight(
+            instruction,
+            site if send_left else local[left],
+            local[right] if send_left else site,
+            matrix,
+        )
+    # Keep the original report owner and ordering in either direction.
+    record = None
+    if state.rank == left_owner:
+        rank = transport.after[1]
+        record = dict(
+            bond=left,
+            source="rank_boundary_gate",
+            rank=rank,
+            original_rank=rank,
+            discarded_weight=0.0,
+            method="identity_left_gauge" if send_left else "identity_right_gauge",
+        )
+    return 1, _tensor_nbytes(site), record
+
+
 def apply_rank_boundary_gate(
     state: RankOwnedMPSState,
     instruction: Instruction,
     matrix: torch.Tensor | None,
     *,
     transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
+    identity: bool = False,
+    right_work: Callable[[], None] | None = None,
 ) -> tuple[int, int, dict[str, Any] | None]:
     """Execute one adjacent two-site gate whose tensors have different owners."""
+    if identity:
+        assert isinstance(transport, _CappedGateTransport)
+        return _one_way_split(state, instruction, matrix, transport)
     first, second = (int(wire) for wire in instruction.wires)
     left_wire, right_wire = sorted((first, second))
     left_rank = state.owner(left_wire)
@@ -56,6 +208,8 @@ def apply_rank_boundary_gate(
         right = state.local_tensors[right_wire]
         sent_bytes += _tensor_nbytes(right)
         transport.send(right, dst=left_rank)
+        if right_work is not None:
+            right_work()
         updated = transport.receive(src=left_rank, reference=right)
         state.local_tensors[right_wire] = updated
         sent_bytes += _tensor_nbytes(updated)
