@@ -772,8 +772,6 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
     """Replay all 16 rank-local intervals with exact CPU permutations between them."""
     import torch
 
-    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
-
     n = 8
     world = 16
     rng = Random(174)
@@ -788,9 +786,54 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
             circuit.gate(name, ((i + layer) % 4, target), **kwargs).rx(
                 target, rng.random()
             )
+    _replay_two_hosts(monkeypatch, circuit, n, world, torch.complex128, 1e-12)
+
+
+@pytest.mark.parametrize(
+    "world,seed,depth,exchanges",
+    [(4, 1, 12, 1), (8, 1, 12, 1), (4, 100, 22, 2), (8, 6, 22, 2)],
+)
+def test_commuting_controls_reduce_host_exchanges(
+    monkeypatch, world, seed, depth, exchanges
+):
+    """Compare every amplitude after reordering controls separated by CZ gates."""
+    import torch
+
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        place,
+    )
+
+    n = 8
+    rng = Random(seed)
+    circuit = fq.Circuit(n, dtype=torch.complex64)
+    for q in range(n):
+        circuit.ry(q, rng.uniform(-2, 2))
+    for _ in range(depth):
+        qubits = list(range(n))
+        rng.shuffle(qubits)
+        for i in range(0, n, 2):
+            target, control = qubits[i : i + 2]
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+
+    candidate = _replay_two_hosts(monkeypatch, circuit, n, world, torch.complex64, 2e-6)
+    bits = world.bit_length() - 1
+    model = ShardCost.for_topology(
+        n - bits, world_size=world, local_world_size=world // 2
+    )
+    key, _ = place(candidate, model, link_times(model, bits))
+    # The deeper cases needed three half-shard transfers before the retry.
+    assert key[0] == exchanges * (model.shard_bytes // 2)
+
+
+def _replay_two_hosts(monkeypatch, circuit, n, world, dtype, tol):
+    import torch
+
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
     ir = circuit.to_ir()
     scheduled, order, plan = select_forward_layout(
-        ir, merge=True, world_size=world, local_world_size=8
+        ir, merge=True, world_size=world, local_world_size=world // 2
     )
     assert plan is not None and plan.swaps
     monkeypatch.setattr(sweep, "_collective_world_size", lambda group: world)
@@ -801,8 +844,8 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
             sweep._ShardedForwardSweep(
                 scheduled,
                 device="cpu",
-                dtype=torch.complex128,
-                local_world_size=8,
+                dtype=dtype,
+                local_world_size=world // 2,
                 fuse_cross_shard_gates=False,
             )
         )
@@ -822,7 +865,7 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
                 index = worker.after_swap(index)
             assert index == segment.stop_instruction and worker.communication_bytes == 0
         free += sum(
-            local_gate_axes(g, mapping, n - 4) is None
+            local_gate_axes(g, mapping, n - plan.rank_bits) is None
             for g in scheduled.instructions[
                 segment.start_instruction : segment.stop_instruction
             ]
@@ -834,7 +877,8 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
         .permute([mapping[order[q]] for q in range(n)])
         .reshape(1, -1)
     )
-    torch.testing.assert_close(actual, circuit.state(), rtol=1e-12, atol=1e-12)
+    torch.testing.assert_close(actual, circuit.state(), rtol=tol, atol=tol)
+    return scheduled, order, plan
 
 
 @pytest.mark.parametrize("unused,expected", [(0, 1), (3, 2)])
