@@ -219,14 +219,17 @@ dictionary reports `rk4_tolerance`. Fixed tiers and explicit tier-only
 selection retain the existing RK4 step count.
 
 
-## Resource selection for coordinated accuracy
+## Runtime selection for fixed and adaptive DQME
 
-Pass `fq.ExecutionOptions(method="auto")` with `DQME(tolerance=...)`
-to select a representation for an eligible static model. An initialized
-multi-rank scope selects collective sharding when full hierarchy retention
-is unnecessary. Otherwise real rates and a dense cap projection larger
-than the memory budget select Hermitian packing. The plan dictionary
-reports `selection_reason` and, when evaluated, `dense_cap_bytes`.
+Pass `fq.ExecutionOptions(method="auto")` to opt into collective planning
+of eligible static direct trajectories in an initialized multi-rank group.
+This now includes fixed tiers. All ranks must plan together with identical
+inputs. A single decision uses the minimum supplied budget, hierarchy size
+and a bound on halo payload. Adaptive searches use their caps. Small
+problems can execute independently on each rank. The plan dictionary
+reports `selection_reason`, `dense_cap_bytes` and, for group decisions,
+`distribution_estimate` and `distribution_semantics`. Local plans can
+select Hermitian packing for real rates when dense storage exceeds budget.
 Use `method="density_matrix"` for a local reference or explicitly request
 `compression="hermitian"` or `shard_hierarchy=True` on the solver.
 Sharded adaptive RK4 reports communication per attempt and synchronizes

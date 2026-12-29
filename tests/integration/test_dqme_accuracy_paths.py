@@ -114,3 +114,65 @@ def test_adaptive_retry_uses_group_decision_even_when_local_error_is_zero():
         error_norm=norm,
     )
     assert stats.rejected == 1 and stats.accepted == 2 and len(calls) == 3
+
+
+@pytest.mark.parametrize("ranks", [2, 4, 8])
+def test_distribution_crossover_and_storage_priority(ranks):
+    from math import comb
+
+    from flagquantum.runtime.evolution.sharded import select_distribution
+
+    def choose(modes, tier, *, budget=None, feasible=True):
+        return select_distribution(
+            modes=modes,
+            tier=tier,
+            blocks=comb(modes + tier, tier),
+            edges=modes * comb(modes + tier - 1, tier - 1),
+            block_bytes=256,
+            ranks=ranks,
+            cuda=True,
+            dense_bytes=1000000,
+            budget=budget,
+            feasible=feasible,
+        )
+
+    for tier in (4, 5, 6):
+        assert choose(13, tier)[:2] == (False, "small_hierarchy")
+    for tier in (7, 8, 9):
+        assert choose(13, tier)[:2] == (True, "large_hierarchy")
+    assert choose(13, 5, budget=999999)[:2] == (True, "local_storage_exceeds_budget")
+    assert choose(13, 5, budget=999999, feasible=False)[:2] == (
+        False,
+        "insufficient_blocks_for_ranks",
+    )
+    # A one-mode chain only exchanges the two directions of each cut.
+    assert choose(1, 50000)[2]["halo_upper_bytes_per_stage"] == 512 * (ranks - 1)
+    if ranks == 8:
+        assert choose(300, 2)[:2] == (False, "halo_bound_exceeds_savings")
+
+
+def test_fixed_tier_auto_respects_budget_and_explicit_choices():
+    def prepare(method, limit=None, **kwargs):
+        return fq.plan(
+            d.OpenQuantumSystem(
+                hamiltonian=fq.X(0),
+                coupling=fq.Z(0),
+                bath=d.BosonicBath([0.12 - 0.04j], [1.2]),
+            ),
+            initial_state="0",
+            times=[0, 0.01],
+            solver=d.DQME(max_tier=4, store_hierarchy="all", **kwargs),
+            options=fq.ExecutionOptions(method=method, memory_limit_bytes=limit),
+        )
+
+    dense = prepare("density_matrix")
+    limit = dense.minimum_bytes - 1
+    auto = prepare("auto", limit)
+    assert auto.problem.compression == "hermitian"
+    assert auto.to_dict()["dense_cap_bytes"] == dense.minimum_bytes
+    torch.testing.assert_close(
+        fq.run(auto).checkpoint().blocks, fq.run(dense).checkpoint().blocks
+    )
+    with pytest.raises(PlanningError):
+        prepare("density_matrix", limit)
+    assert prepare("auto", compression="hermitian").selection_reason is None

@@ -109,6 +109,7 @@ def sweep(
             raise TypeError("build_system must return OpenQuantumSystem")
         plan = plan_model(
             system,
+            trajectory=False,
             solver=solver,
             initial_state=initial_state,
             times=times,

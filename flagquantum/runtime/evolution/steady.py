@@ -161,6 +161,7 @@ def steadystate(
             raise PlanningError("physical density matrix exceeds memory_limit_bytes")
     plan = plan_model(
         system,
+        trajectory=False,
         initial_state=seed,
         times=[0.0],
         outputs=outputs,

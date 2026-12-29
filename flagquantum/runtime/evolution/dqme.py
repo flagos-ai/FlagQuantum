@@ -95,6 +95,7 @@ class DQMEPlan:
     accuracy_policy: AccuracyPolicy | None = None
     selection_reason: str | None = None
     dense_cap_bytes: int | None = None
+    distribution_estimate: dict[str, int] | None = None
 
     @property
     def circuit_qubits(self) -> int:
@@ -227,7 +228,18 @@ class DQMEPlan:
         """Report execution properties without serializing the live graph."""
         p = self.problem
         kernel = self.local_kernel
+        selection: dict[str, object] = {}
+        if self.selection_reason:
+            selection.update(
+                selection_reason=self.selection_reason,
+                dense_cap_bytes=self.dense_cap_bytes,
+            )
+        if self.distribution_estimate:
+            selection["distribution_estimate"] = dict(self.distribution_estimate)
+            if not self.shard:
+                selection["distribution_semantics"] = "replicated_per_rank"
         return dict(
+            **selection,
             **(
                 dict(
                     coupling_kernel=kernel,
@@ -239,14 +251,6 @@ class DQMEPlan:
             ),
             execution_path="distributed" if self.shard else "single_device_fast_path",
             distributed=self.shard is not None,
-            **(
-                {
-                    "selection_reason": self.selection_reason,
-                    "dense_cap_bytes": self.dense_cap_bytes,
-                }
-                if self.selection_reason
-                else {}
-            ),
             **(
                 self.shard.summary(
                     cuda_graph=self.cuda_graph, adaptive=p.rk_tolerance is not None
@@ -535,6 +539,7 @@ def plan_model(
     solver: str | DQME | Lindblad,
     method: str | None,
     solve_tolerance: float | None,
+    trajectory: bool = True,
 ) -> DQMEPlan:
     """Validate and bind one model to a physical trajectory."""
     if initial_state is None or times is None:
@@ -603,31 +608,34 @@ def plan_model(
     selection_reason = None
     auto_pack = False
     dense_bytes = None
-    if isinstance(config, DQME) and config.max_tier is None:
-        if (
-            isinstance(options, ExecutionOptions)
-            and options.method == "auto"
-            and not config.shard_hierarchy
-            and config.compression is None
-            and not isinstance(model.hamiltonian, (DrivenHamiltonian, TimeDependent))
-            and method in (None, "runge-kutta")
-            and solve_tolerance is None
-            and not config.cuda_graph
-        ):
-            from ..distributed.scope_state import active_distributed_context
+    auto_group = False
+    estimate = None
+    if (
+        trajectory
+        and isinstance(config, DQME)
+        and solver == "direct"
+        and isinstance(options, ExecutionOptions)
+        and options.method == "auto"
+        and not config.shard_hierarchy
+        and config.compression is None
+        and checkpoint is None
+        and not config.cuda_graph
+        and not isinstance(model.hamiltonian, (DrivenHamiltonian, TimeDependent))
+        and method in (None, "runge-kutta")
+        and solve_tolerance is None
+    ):
+        from ..distributed.scope_state import active_distributed_context
 
-            context = active_distributed_context()
-            if (
-                context
-                and context.initialized
-                and context.world_size > 1
-                and config.store_hierarchy in (None, "none")
-            ):
-                config = replace(config, shard_hierarchy=True)
-                selection_reason = "active_distributed_scope"
-            else:
-                auto_pack = options.memory_limit_bytes is not None
-                selection_reason = "single_device_default"
+        context = active_distributed_context()
+        auto_group = bool(
+            context
+            and context.initialized
+            and context.world_size > 1
+            and config.store_hierarchy in (None, "none")
+        )
+        auto_pack = options.memory_limit_bytes is not None
+        selection_reason = "single_device_default"
+    if isinstance(config, DQME) and config.max_tier is None:
         if (
             solver != "direct"
             or method not in (None, "krylov-exponential", "runge-kutta")
@@ -640,7 +648,8 @@ def plan_model(
         if method is None:
             method = (
                 "runge-kutta"
-                if config.shard_hierarchy
+                if auto_group
+                or config.shard_hierarchy
                 or config.compression == "hermitian"
                 or isinstance(model.hamiltonian, (DrivenHamiltonian, TimeDependent))
                 else "krylov-exponential"
@@ -719,7 +728,7 @@ def plan_model(
         dtype = checkpoint.blocks.dtype
     device = torch.device(target)
     sharded = isinstance(config, DQME) and config.shard_hierarchy
-    if sharded:
+    if sharded or auto_group:
         from .sharded import scope
 
         ctx = scope()
@@ -785,27 +794,64 @@ def plan_model(
     if cuda_graph and drive_terms:
         raise CapabilityError("cuda_graph requires a static Hamiltonian")
     compression = config.compression if isinstance(config, DQME) else None
-    if (
-        auto_pack
-        and budget is not None
-        and accuracy is not None
-        and isinstance(config, DQME)
-        and not (modes[2].imag != 0).any()
-    ):
-        # Project the dense hierarchy at the requested caps without allocating it.
-        cap = config.tier_limit or 16
-        mode_cap = sum(counts) + len(accuracy.automatic_baths) * (
-            (accuracy.order_limit or 2) - 2
+    if isinstance(config, DQME) and (auto_group or auto_pack):
+        fixed = isinstance(config.max_tier, int)
+        cap = (
+            config.max_tier
+            if isinstance(config.max_tier, int)
+            else config.tier_limit or 16
         )
+        thermal = len(accuracy.automatic_baths) if accuracy else 0
+        mode_cap = sum(counts) + thermal * ((config.order_limit or 8) - 2)
         blocks = math.comb(mode_cap + cap, cap)
+        edges = _edge_count(mode_cap, cap)
+        block_bytes = rho.numel() * rho.element_size()
         dense_bytes = _direct_storage(
             blocks,
-            _edge_count(mode_cap, cap),
+            edges,
             rho.element_size(),
-            rho.numel() * rho.element_size(),
+            block_bytes,
             len(grid) if config.store_hierarchy == "all" else 1,
         )
-        if dense_bytes > budget:
+        if auto_group:
+            from .sharded import group_budget, select_distribution
+
+            minimum_modes = sum(counts) - thermal
+            budget = group_budget(
+                ctx,
+                budget,
+                (
+                    mode_cap,
+                    cap,
+                    minimum_modes,
+                    int(fixed),
+                    block_bytes,
+                    rho.element_size(),
+                    len(grid),
+                ),
+            )
+            # A search needs a lower tier and at least one higher comparison.
+            feasible = (
+                fixed or math.comb(minimum_modes + cap - 1, cap - 1) >= ctx.world_size
+            )
+            sharded, selection_reason, estimate = select_distribution(
+                modes=mode_cap,
+                tier=cap,
+                blocks=blocks,
+                edges=edges,
+                block_bytes=block_bytes,
+                ranks=ctx.world_size,
+                cuda=rho.is_cuda,
+                dense_bytes=dense_bytes,
+                budget=budget,
+                feasible=feasible,
+            )
+        if (
+            not sharded
+            and budget is not None
+            and dense_bytes > budget
+            and not (modes[2].imag != 0).any()
+        ):
             compression = "hermitian"
             method = "runge-kutta"
             selection_reason = "dense_cap_exceeds_budget"
@@ -933,6 +979,7 @@ def plan_model(
         accuracy_policy=accuracy,
         selection_reason=selection_reason,
         dense_cap_bytes=dense_bytes,
+        distribution_estimate=estimate,
     )
     if sharded:
         from .sharded import prepare

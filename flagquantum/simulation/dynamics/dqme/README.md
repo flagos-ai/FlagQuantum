@@ -98,7 +98,7 @@ finite solve. The discrete decisions and gradient accuracy are unchecked.
 Planning estimates the first candidate. Every larger candidate is checked
 again against the memory budget before propagation.
 
-### Runtime selection for coordinated accuracy
+### Runtime selection for fixed and adaptive hierarchies
 
 ```python
 plan = fq.plan(
@@ -110,25 +110,45 @@ print(plan.to_dict())
 result = fq.run(plan)
 ```
 
-Use `method="auto"` to opt into resource selection. Without this option,
-ordinary calls remain local. Explicit integrator, compression, checkpoint
-retention and solver choices constrain the available paths. For static
-models that allow RK4 the planner uses the following order.
+Use `method="auto"` to opt into resource selection for a static direct
+trajectory compatible with RK4. This works with a fixed `max_tier`,
+`max_tier="auto"` and coordinated `tolerance`. Sweeps, steady states,
+checkpoint inputs, explicit compression and CUDA graph replay keep their
+existing execution paths.
 
-1. Inside an initialized multi-rank `fq.distributed` scope, if full hierarchy
-   retention was not requested, shard the hierarchy across the active group.
-   Every rank must call planning, evolution and backward in the same order.
-   Use `method="density_matrix"` to keep a local reference solve.
-2. Otherwise, if the caller set a memory limit and all bath rates are real,
-   estimate dense storage at both search caps, including retained history
-   and edges. Select Hermitian packing if this projection exceeds the limit.
-   A projection can exceed the actual requirement if refinement stops early.
-   `dense_cap_bytes` reports the projection. Each attempted candidate is
-   checked independently. Workspace, temporary complex tensors and gradient
-   storage can increase actual memory use.
-3. Keep ordinary local evolution otherwise. Inspect `selection_reason` in
-   the plan dictionary for the automatic decision. This policy uses scope
-   and memory, with no prediction of speedup.
+Inside an initialized multi-rank `fq.distributed` scope, **every rank
+must plan the same problem in the same order**. No workers are launched.
+When full hierarchy snapshots have not been requested, planning gathers
+the dimensions and takes the smallest supplied per-rank memory limit.
+It makes one decision for the group. Fixed tiers use the actual size.
+Adaptive searches use the tier and bath order caps so the communication
+pattern stays consistent throughout the search. A cap can overestimate
+the work if refinement stops early.
+
+1. A group needs at least one block per rank and room for two trial tiers
+   during a search. If feasible, a dense storage estimate exceeding the
+   shared limit prioritizes sharding. Exact per-rank storage checks still
+   apply when preparing each partition.
+2. Otherwise, the planner prefers local execution below 32,768 CUDA blocks
+   or 1,024 CUDA blocks per rank. On CPU the floor is 1,024 total blocks.
+   These are heuristics. In a Padé order 12, two-qubit H800 sweep, 27,132
+   blocks gave at most a 1.08× speedup while 77,520 gave at least 1.38×.
+3. Above the floor, compare an upper bound on aggregate halo bytes per
+   RK stage against the ideal reduction in edge input bytes for one rank.
+   Prefer sharding only when the upper bound is smaller. This conservative
+   comparison does not predict wall time. Inspect `distribution_estimate`
+   and `selection_reason` in `plan.to_dict()`.
+4. A local decision inside the group runs a complete solve independently
+   on **each** rank (`replicated_per_rank`). To use just one GPU, run a
+   single process. Use `method="density_matrix"` to pin a local reference
+   without collective planning. For local plans, real decay rates and a
+   dense estimate above the memory limit select Hermitian packing.
+   `dense_cap_bytes` includes edges and retained history. Workspace and
+   gradient storage can increase actual memory use.
+
+Run `torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_auto_dispatch`
+for a Gloo comparison or append `--cuda` for NCCL. The example checks the
+trajectory against a local reference and supplies a budget on one rank only.
 
 To pin either representation, set `compression="hermitian"` or
 `shard_hierarchy=True` on DQME. They are separate static RK4 paths.

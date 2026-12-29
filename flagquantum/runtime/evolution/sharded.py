@@ -35,6 +35,72 @@ def scope() -> TorchDistributedContext:
     return ctx
 
 
+def group_budget(
+    ctx: TorchDistributedContext,
+    budget: int | None,
+    signature: tuple[int, ...],
+) -> int | None:
+    """Agree on a common storage limit before choosing any variable collectives."""
+    value = torch.tensor(
+        [*signature, -1 if budget is None else min(budget, 2**63 - 1)],
+        device=ctx.device,
+        dtype=torch.long,
+    )
+    peers = [torch.empty_like(value) for _ in range(ctx.world_size)]
+    dist.all_gather(peers, value, group=ctx.process_group)
+    rows = torch.stack(peers).cpu().tolist()
+    if any(row[:-1] != rows[0][:-1] for row in rows):
+        raise ValueError("all ranks must use identical DQME planning dimensions")
+    limits = [int(row[-1]) for row in rows if row[-1] >= 0]
+    return min(limits, default=None)
+
+
+def select_distribution(
+    *,
+    modes: int,
+    tier: int,
+    blocks: int,
+    edges: int,
+    block_bytes: int,
+    ranks: int,
+    cuda: bool,
+    dense_bytes: int,
+    budget: int | None,
+    feasible: bool,
+) -> tuple[bool, str, dict[str, int]]:
+    """Compare per-stage work and halo bounds without constructing a partition."""
+    # Each directed edge can send at most one block. Peer deduplication
+    # also limits every source block to one copy per other rank.
+    # In prefix order the largest child offset for a mode with k modes
+    # left is C(k+tier-1,tier). Sum over k by the hockey-stick identity.
+    # At each rank boundary at most that many edges per mode can cross.
+    offsets = blocks * modes // (tier + 1)
+    halo = min(2 * edges, blocks * (ranks - 1), 2 * offsets * (ranks - 1)) * block_bytes
+    saved = 2 * edges * block_bytes * (ranks - 1) // ranks
+    # H800 fixed RK4 crossover was marginal at 27,132 blocks and clear
+    # at 77,520. Avoid splitting below one CSR tile per CUDA rank.
+    floor = max(32768, 1024 * ranks) if cuda else 1024
+    info = dict(
+        ranks=ranks,
+        modes=modes,
+        tier=tier,
+        blocks=blocks,
+        edges=edges,
+        minimum_work_blocks=floor,
+        halo_upper_bytes_per_stage=halo,
+        ideal_saved_edge_bytes_per_rank=saved,
+    )
+    if not feasible or blocks < ranks:
+        return False, "insufficient_blocks_for_ranks", info
+    if budget is not None and dense_bytes > budget:
+        return True, "local_storage_exceeds_budget", info
+    if blocks < floor:
+        return False, "small_hierarchy", info
+    if halo >= saved:
+        return False, "halo_bound_exceeds_savings", info
+    return True, "large_hierarchy", info
+
+
 @dataclass(frozen=True, eq=False)
 class Shard:
     context: TorchDistributedContext
