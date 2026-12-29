@@ -880,17 +880,16 @@ def execute_torch_distributed_mps_forward(
                             )
                         updated_left, updated_right, split_info = cached_output
                     else:
-                        # A local split ending at the partition cut cannot change
-                        # the next owner's input. Post only the immediately following
-                        # receive, without crossing a migration or another P2P call.
-                        site = left_wire + 2
+                        # Any local split leaves the right neighbor's first site
+                        # unchanged. Only overlap the very next exchange, before
+                        # any migration, in either operand order.
+                        site = state.ownership[rank][-1] + 1
                         if (
                             prefetch_transport is not None
                             and site < ir.n_wires
-                            and owner_by_wire[site] != rank
                             and instruction_index + 1 < len(ir.instructions)
                             and ir.instructions[instruction_index + 1].wires
-                            == (site - 1, site)
+                            in ((site - 1, site), (site, site - 1))
                             and (
                                 planned_rebalance is None
                                 or planned_rebalance[0] != two_site_gate_index + 1

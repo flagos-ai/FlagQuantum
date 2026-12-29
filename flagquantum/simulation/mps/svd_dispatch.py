@@ -58,7 +58,7 @@ def _svd_validator(
         or matrix.shape[-3] != 1
         or matrix.shape[0] > 65535
         or not matrix.numel()
-        or max(matrix.shape[-2:]) > 64
+        or max(matrix.shape[-2:]) > 2048
         or cuda_stream_is_capturing(matrix.device)
         or (config.max_bond is not None and config.max_bond < 1)
     ):

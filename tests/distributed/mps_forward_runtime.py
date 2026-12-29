@@ -194,6 +194,9 @@ def check_ordered_prefetch(device: torch.device) -> None:
     for right in range(3, 3 * world, 3):
         circuit.cx(right - 2, right - 1)
         circuit.ryy(right - 1, right, -0.39)
+        # Disjoint local pair, then a reversed boundary instruction.
+        circuit.rxx(right - 3, right - 2, 0.18)
+        circuit.rzz(right, right - 1, 0.27)
     for dtype in (torch.complex64, torch.complex128):
         reset_mps_p2p_stats()
         with patch.object(
@@ -206,7 +209,7 @@ def check_ordered_prefetch(device: torch.device) -> None:
                 max_bond=4,
                 rebalance_threshold=100.0,
             )
-        expected = int(rank < world - 1)
+        expected = 2 * int(rank < world - 1)
         assert skipped.call_count == expected
         control = mps_p2p_stats()
         reset_mps_p2p_stats()
@@ -237,6 +240,71 @@ def check_ordered_prefetch(device: torch.device) -> None:
             torch.testing.assert_close(candidate.shard_state.local_tensors[site], value)
 
 
+def check_tiled_boundary_statistics(device: torch.device) -> None:
+    """Exercise the opted-in large factor check on an actual NCCL split."""
+    from importlib.util import find_spec
+    from unittest.mock import patch
+
+    if (
+        device.type != "cuda"
+        or dist.get_world_size() != 2
+        or find_spec("triton") is None
+    ):
+        return
+    from flagquantum.simulation.mps import svd_dispatch
+
+    circuit = Circuit(16, device=device, dtype=torch.complex64)
+    for layer in range(7):
+        for q in range(16):
+            circuit.ry(q, 0.11 * (q + 1))
+        for q in range(15):
+            circuit.rxx(q, q + 1, 0.29 + layer * 0.071)
+    launch = svd_dispatch._stats_launcher()
+    widths: list[int] = []
+
+    def checked(
+        u: torch.Tensor, s: torch.Tensor, vh: torch.Tensor, limit: int, cutoff: float
+    ) -> list[list[float]]:
+        values = launch(u, s, vh, limit, cutoff)
+        if s.shape[-1] > 64:
+            widths.append(s.shape[-1])
+            assert len(values) == 1
+            rank, gap, weight = values[0]
+            assert rank == limit
+            torch.testing.assert_close(
+                s.new_tensor(gap), (s[0, limit - 1] - s[0, limit]).abs()
+            )
+            torch.testing.assert_close(
+                s.new_tensor(weight), s[0, limit:].square().sum(), rtol=3e-6, atol=1e-12
+            )
+        return values
+
+    with (
+        torch.no_grad(),
+        patch.dict(os.environ, {"FQ_MPS_SVD_STATS": "1", "FQ_MPS_SVD_DRIVER": "gesvd"}),
+        patch.object(svd_dispatch, "_stats_launcher", return_value=checked),
+    ):
+        result = execute_torch_distributed_mps_forward(
+            circuit,
+            device=device,
+            dtype=torch.complex64,
+            max_bond=48,
+            rebalance_threshold=100.0,
+        )
+    assert max(result.bond_dimensions) == 48
+    if dist.get_rank() == 0:
+        assert widths and any(
+            record["bond"] == 7
+            and record["original_rank"] > 64
+            and record["rank"] == 48
+            for record in result.truncation_records
+        )
+        print(
+            f"Tiled boundary SVD statistics checked at widths {sorted(set(widths))}",
+            flush=True,
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -259,6 +327,7 @@ def main() -> None:
     dist.all_gather_object = forbidden_object_collective
     dist.gather_object = forbidden_object_collective
     try:
+        check_tiled_boundary_statistics(device)
         check_ordered_prefetch(device)
         check_scalar_report(device)
         check_pauli_product_boundaries(device)

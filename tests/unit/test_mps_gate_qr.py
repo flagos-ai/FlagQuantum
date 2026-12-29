@@ -91,7 +91,10 @@ def test_svd_window(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.gpu
 @pytest.mark.triton
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
-@pytest.mark.parametrize("m,n", [(2, 4), (7, 5), (16, 16), (32, 64), (64, 64)])
+@pytest.mark.parametrize(
+    "m,n",
+    [(2, 4), (7, 5), (16, 16), (32, 64), (64, 64), (65, 79), (128, 128), (257, 96)],
+)
 def test_svd_statistics(m: int, n: int) -> None:
     from flagquantum.simulation.mps.svd_dispatch import _stats_launcher
 
@@ -107,9 +110,9 @@ def test_svd_statistics(m: int, n: int) -> None:
         assert rank == k
         assert gap == pytest.approx(float(row[k - 1] - row[k]), abs=1e-6)
         assert weight == pytest.approx(float(row[k:].square().sum()), rel=2e-6)
-    u[0, 0, 0, 0] = float("inf")
+    u[0, 0, -1, -1] = float("inf")
     s[1, 0, 0] = float("nan")
-    vh[2, 0, 0, 0] = float("nan")
+    vh[2, 0, -1, -1] = float("nan")
     assert all(row[0] == 0 for row in launch(u, s, vh, cap, 0.0))
 
 

@@ -312,10 +312,15 @@ def _checked_gram_statistics(
     # real and imaginary components directly to avoid magnitude overflow.
     bounds: list[torch.Tensor] = []
     for value in factors:
-        components = (
-            torch.view_as_real(value.resolve_conj()) if value.is_complex() else value
-        )
-        bounds.extend(torch.aminmax(components))
+        # Thin SVD outputs are usually column-major. The extrema used
+        # here test only finiteness, independent of order and conjugation.
+        if value.is_complex():
+            if value.is_conj():
+                value = value.conj()
+            if value.stride(-2) == 1:
+                value = value.transpose(-2, -1)
+            value = torch.view_as_real(value)
+        bounds.extend(torch.aminmax(value))
     gap_value, error_value, *limits = torch.stack((gap, error, *bounds)).tolist()
     if not all(math.isfinite(limit) for limit in limits):
         return False
@@ -435,6 +440,34 @@ def _gram_eigh_projected_svd(
     if not isinstance(error_type, type) or not issubclass(error_type, RuntimeError):
         raise TypeError("torch.linalg.LinAlgError must be a RuntimeError subclass")
     raise error_type("MPS Gram-eigh factorization returned non-finite factors")
+
+
+def _single_split_validator(
+    matrix: torch.Tensor,
+    config: MPSConfig,
+    statistics: list[tuple[int, float | None, float]],
+) -> Callable[[torch.Tensor, torch.Tensor, torch.Tensor], bool] | None:
+    """Read factor validity, the gap and discarded weight in one transfer."""
+    custom = _svd_validator(matrix, config, statistics)
+    if custom is not None:
+        return custom
+    if (
+        matrix.ndim != 3
+        or matrix.shape[0] != 1
+        or matrix.device.type not in ("cpu", "cuda")
+        or matrix.dtype
+        not in (torch.complex64, torch.complex128, torch.float32, torch.float64)
+        or config.cutoff != 0
+    ):
+        return None
+    rank = _projected_rank_limit(min(matrix.shape[-2:]), config=config)
+    if rank is None:
+        return None
+
+    def validate(u: torch.Tensor, singular: torch.Tensor, vh: torch.Tensor) -> bool:
+        return _checked_gram_statistics((u, singular, vh), rank, statistics)
+
+    return validate
 
 
 def _projected_rank_limit(full_rank: int, *, config: MPSConfig) -> int | None:
@@ -638,10 +671,12 @@ def _split_pair_matrix(
                 resolved_driver = "gesvd"
                 use_gram = False
         if not use_gram:
+            # Gradients flow through the projection below, never through
+            # this choice of singular vectors.
             batched_u, batched_s, batched_vh = _cuda_svd(
-                matrix,
+                matrix.detach() if matrix.requires_grad else matrix,
                 driver=resolved_driver,
-                validate=_svd_validator(matrix, config, statistics),
+                validate=_single_split_validator(matrix, config, statistics),
             )
     original_rank = int(batched_s.shape[-1])
     if statistics:

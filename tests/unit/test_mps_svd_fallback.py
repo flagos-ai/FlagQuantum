@@ -104,3 +104,42 @@ def test_isolated_cuda_failure_fails_closed_without_cpu_retry(monkeypatch):
         "isolated_gesvd_matrices": 0,
         "nonfinite_svd_outputs": 0,
     }
+
+
+@pytest.mark.parametrize(
+    "dtype", [torch.complex64, torch.complex128, torch.float32, torch.float64]
+)
+@pytest.mark.parametrize("shape", [(8, 12), (16, 8), (34, 34)])
+def test_capped_statistics_match_separate_reductions(
+    dtype: torch.dtype, shape: tuple[int, int]
+) -> None:
+    matrix = torch.randn(1, *shape, dtype=dtype)
+    config = mps_factorization.MPSConfig(max_bond=5)
+    stats: list[tuple[int, float | None, float]] = []
+    validator = mps_factorization._single_split_validator(matrix, config, stats)
+    assert validator is not None
+    u, s, vh = torch.linalg.svd(matrix, full_matrices=False)
+    assert validator(u, s, vh.conj())
+    ranks, gaps, errors = mps_factorization._bucket_truncation(s.unsqueeze(0), config)
+    assert stats == list(zip(ranks, gaps, errors, strict=True))
+    stats.clear()
+    for value in (u, s, vh):
+        original = value.clone()
+        value[(0,) * value.ndim] = (
+            complex(0, float("nan")) if value.is_complex() else float("inf")
+        )
+        assert not validator(u, s, vh.conj())
+        assert not stats
+        value.copy_(original)
+
+
+def test_capped_statistics_exclude_adaptive_or_batched_rank() -> None:
+    x = torch.randn(1, 8, 8)
+    for batch, cap, cutoff in [(1, 8, 0.0), (2, 4, 0.0), (1, 4, 0.1)]:
+        config = mps_factorization.MPSConfig(max_bond=cap, cutoff=cutoff)
+        assert (
+            mps_factorization._single_split_validator(
+                x.expand(batch, -1, -1), config, []
+            )
+            is None
+        )
