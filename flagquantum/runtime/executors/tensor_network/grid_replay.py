@@ -219,7 +219,7 @@ class _GridReplay:
                 results = self.stages.run(
                     payload.real.contiguous() if real else payload
                 )
-            width = 1
+            width = self.stages.cuts.local_rows
         else:
             replay = _run_packed(
                 sch.dag,

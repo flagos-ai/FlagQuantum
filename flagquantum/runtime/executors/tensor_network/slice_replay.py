@@ -134,15 +134,18 @@ class _Snapshot:
     ) -> torch.Tensor:
         # Carry the leading slice axis through all contractions. Same-shape
         # operation buckets stack on a separate axis before the slice axis.
-        if self.sums is not None and (self.schedule is None or packed.ndim != 1):
-            raise ValueError("stage sums require one compiled slice per rank")
+        if self.sums is not None and (
+            self.schedule is None
+            or (packed.ndim != 1 and not (packed.ndim == 2 and len(packed) == 2))
+        ):
+            raise ValueError("stage sums require one or two compiled slices per rank")
         batched = packed.ndim == 2
         prefix = packed.shape[:-1]
         # Keep the forward matrix layouts for the two adjoint products
         # when reordering large real or complex operands would require copies.
         matrix_tape = (
             self.schedule is not None
-            and not batched
+            and (not batched or self.sums is not None)
             and packed.dtype in (torch.complex128, torch.float64)
         )
         stacks: _OperandStacks = {}
@@ -283,7 +286,7 @@ def _capture_width(
         and wide
         and isolate_warmup
         and packed.ndim == 2
-        and len(packed) == 1
+        and len(packed) in (1, 2)
         and packed.dtype in (torch.float64, torch.complex128)
         and tape_bytes <= _STAGED_REAL_TAPE_LIMIT
     ):
@@ -291,8 +294,14 @@ def _capture_width(
         # plus 4 GiB for stage copies, solver workspaces and fragmentation.
         # Keep the original margin when it already permits a small tape.
         physical = tape_bytes if packed.is_complex() else (tape_bytes + 1) // 2
+        physical *= len(packed)
         required = min(12 * physical, 2 * physical + 4 * 1024**3)
-        return int(cuda_free_bytes(packed.device) >= required)
+        if len(packed) == 2:
+            required = max(required, 72 * 1024**3)
+        return len(packed) if cuda_free_bytes(packed.device) >= required else 0
+    # Two rows require an isolated warmup and a bounded wide grid.
+    if staged and packed.ndim == 2 and len(packed) == 2:
+        return 0
     if staged and packed.dtype == torch.complex128:
         if packed.ndim != 2 or len(packed) != 1:
             return 0

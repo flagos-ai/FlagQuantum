@@ -25,6 +25,12 @@ class _StagedCuts:
     reductions: tuple[int, ...]
     path: _Path
     projection: _Projection | None = None
+    local_rows: int = 1
+
+    def assignments(self, rank: int) -> tuple[tuple[tuple[int, int], ...], ...]:
+        return tuple(
+            self.assignment(rank * self.local_rows + i) for i in range(self.local_rows)
+        )
 
     def assignment(self, rank: int) -> tuple[tuple[int, int], ...]:
         return tuple(
@@ -278,12 +284,12 @@ def staged_training_cuts(
     slicing: TensorNetworkSlicingPlan,
     world_size: int,
 ) -> _StagedCuts | None:
-    """Close independent binary cuts with one staged assignment per rank."""
+    """Close independent binary cuts with one or two assignments per rank."""
     # The grid planner selects at least two cuts. On two ranks each
     # worker would otherwise replay two of the four assignments.
     rows = 2 if world_size == 2 else 1
     wide = (
-        world_size in (4, 8)
+        world_size in (2, 4, 8)
         and slicing.n_slices == 1 << _WIDE_GRID_BITS
         and slicing.slice_shape == (2,) * _WIDE_GRID_BITS
         and len(plan.nodes) > _PACKED_REPLAY_LIMIT
@@ -291,9 +297,7 @@ def staged_training_cuts(
         and not slicing.canonicalize_unit_extent_labels
     )
     if wide:
-        # Three seed edges locate the heavy regions for either world.
-        # Only the rank width determines how many bonds are sliced per
-        # region. Keep the independent fallback if any rank declines.
+        # Three seed edges locate the heavy regions before rank assignment.
         seed = _grid_cuts(plan, slicing.sliced_labels[:3], stage_seed=True)
         if seed is None:
             return None
@@ -308,11 +312,20 @@ def staged_training_cuts(
     ):
         return None
     operands = tuple((n.name, n.labels, tuple(n.tensor.shape)) for n in plan.nodes)
-    return _partition(
+    # Keep the four-way tree on two devices. The low bit selects a
+    # local row and the high bit selects its owner. Both bits are free
+    # for reuse once the local sum and rank sum complete.
+    paired = wide and world_size == 2
+    cuts = _partition(
         operands,
         plan.output_labels,
         slicing.contraction_path,
         slicing.sliced_labels,
-        world_size.bit_length() - 1,
-        rows,
+        2 if paired else world_size.bit_length() - 1,
+        1 if paired else rows,
     )
+    if not paired or cuts is None:
+        return cuts
+    if cuts.projection is not None or len(cuts.groups) > 4:
+        return None
+    return _StagedCuts(cuts.groups, cuts.reductions, cuts.path, local_rows=2)

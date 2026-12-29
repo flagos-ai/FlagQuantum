@@ -1364,7 +1364,12 @@ def test_wide_grid_checks_fallback_and_staged_tapes_separately(
     assert 12 * 1024**3 < sch.layout.tape_bytes <= 16 * 1024**3
     assert sch.compact is not None
     assert max(len(v.shape) for v in sch.compact.dag.values) <= 25
-    assert staged_training_cuts(plan, fallback, 2) is None
+    paired = staged_training_cuts(plan, fallback, 2)
+    assert paired is not None and paired.local_rows == 2
+    assert paired.groups == four.groups and paired.path == four.path
+    assert paired.reductions == four.reductions
+    assert paired.assignments(0) == (four.assignment(0), four.assignment(1))
+    assert paired.assignments(1) == (four.assignment(2), four.assignment(3))
     assert (
         staged_training_cuts(
             plan, replace(fallback, canonicalize_unit_extent_labels=True), 8

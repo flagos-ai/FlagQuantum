@@ -117,6 +117,13 @@ def _agree(token: str, device: torch.device, world: int, group: Any) -> bool:
     return bool(token) and bool((result.view(world, -1) == data).all())
 
 
+def _sum_stage_rows(
+    value: torch.Tensor, exchange: Callable[[torch.Tensor], torch.Tensor]
+) -> torch.Tensor:
+    """Reduce both local rows before the rank sum in either direction."""
+    return exchange(value.sum(0)).expand_as(value)
+
+
 def _stage_candidate(nodes: int, per_slice_cost: int) -> bool:
     # On two hosts the small repeated peaks do not consistently repay
     # eight additional cross-host sums. Keep those slices independent.
@@ -226,20 +233,22 @@ def prepare_staged_grid(
         if cuts is None:
             _agree("", device, world, group)
             return None
-        assignment = cuts.assignment(rank)
+        assignments = cuts.assignments(rank)
         extra: tuple[TensorNetworkNode, ...] = ()
         selectors = None
         if cuts.projection is not None:
             nodes, extra, selectors = cuts.projection.bind(plan.nodes, rank)
             plan = replace(plan, nodes=nodes)
         local = replace(
-            plan, nodes=_slice_nodes(plan.nodes, dict(assignment)) + extra, path=()
+            plan, nodes=_slice_nodes(plan.nodes, dict(assignments[0])) + extra, path=()
         )
         schedule = _slice_schedule(local, cuts.path, 1, "quality_multistart")
-        packing = _GridPacking.build(batch.grid, plan, (assignment,))
+        packing = _GridPacking.build(batch.grid, plan, assignments)
         packing = replace(packing, selectors=selectors)
         dag = (schedule.compact or schedule).dag
-        identity = (dag.identity, cuts.groups, cuts.reductions)
+        identity: tuple[object, ...] = (dag.identity, cuts.groups, cuts.reductions)
+        if cuts.local_rows > 1:
+            identity = (*identity, cuts.local_rows)
         token = sha256(
             repr(identity if real else (*identity, "complex128")).encode()
         ).hexdigest()
@@ -264,7 +273,12 @@ def prepare_staged_grid(
     def execute(
         buffer: torch.Tensor, split: Callable[[torch.Tensor], torch.Tensor]
     ) -> torch.Tensor:
-        stage = replace(snapshot, sums=_StageSums(ids, split))
+        def reduce_rows(value: torch.Tensor) -> torch.Tensor:
+            return _sum_stage_rows(value, split)
+
+        stage = replace(
+            snapshot, sums=_StageSums(ids, reduce_rows if len(buffer) == 2 else split)
+        )
         return stage.execute_rows(sch.dag, sch.reverse, buffer)
 
     with cuda_graph_device(device, "cannot nest TN stage replay"), torch.no_grad():
@@ -278,7 +292,7 @@ def prepare_staged_grid(
         ready = (
             packed.dtype == (torch.float64 if real else torch.complex128)
             and (real or bool(torch.isfinite(packed).all()))
-            and packed.numel() == layout.elements
+            and packed.shape == (cuts.local_rows, layout.elements)
             and (
                 graphs is not None
                 or _capture_width(
@@ -288,7 +302,7 @@ def prepare_staged_grid(
                     wide=wide,
                     isolate_warmup=isolate,
                 )
-                == 1
+                == cuts.local_rows
             )
         )
         if not _agree(token if ready else "", device, world, group):

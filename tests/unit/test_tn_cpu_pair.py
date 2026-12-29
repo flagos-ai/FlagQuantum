@@ -178,3 +178,35 @@ def test_split_k_pullback_preserves_complex_views_and_gradients(
         torch.autograd.grad(actual, (lhs, rhs), seed),
         torch.autograd.grad(expected, (lhs, rhs), seed),
     )
+
+
+def test_paired_grid_preserves_the_extra_leading_row_axis() -> None:
+    from flagquantum.runtime.executors.tensor_network.cpu_pair import (
+        _layout,
+        matrix_pair_with_tape,
+    )
+
+    # Model a compact 25-axis operand with the two local rows prepended.
+    # Unit extents keep the test small without changing the label mapping.
+    axes = "abcdefghijklmnopqrstuvw"
+    equation = f"Z{axes}xy,ZyA->Z{axes}xA"
+    a = torch.randn(
+        (2,) + (1,) * len(axes) + (3, 4), dtype=torch.complex128, requires_grad=True
+    )
+    b = torch.randn(2, 4, 5, dtype=torch.complex128, requires_grad=True)
+    assert _layout(equation, a.shape, b.shape) is not None
+    assert (
+        _layout(equation, torch.Size((3, *a.shape[1:])), torch.Size((3, 4, 5))) is None
+    )
+    value, x, y = matrix_pair_with_tape(equation, a, b)
+    expected = torch.bmm(a.reshape(2, 3, 4), b).view_as(value)
+    torch.testing.assert_close(value, expected)
+    seed = torch.randn_like(value)
+    gradients = cpu_pullback(
+        f"Z{axes}xA,ZyA->Z{axes}xy",
+        f"Z{axes}xy,Z{axes}xA->ZyA",
+        seed,
+        x,
+        y,
+    )
+    torch.testing.assert_close(gradients, torch.autograd.grad(expected, (a, b), seed))

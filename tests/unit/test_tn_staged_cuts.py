@@ -286,3 +286,91 @@ def test_cached_stage_slicing_requires_same_grid_and_placement() -> None:
         assert sr.cached_stage_slicing(grid, 1, 4, torch.device("cuda", 1)) is None
     finally:
         sr._last_segments.reset(token)
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
+def test_two_local_rows_exchange_only_their_sum(dtype: torch.dtype) -> None:
+    from flagquantum.runtime.executors.tensor_network.staged_replay import (
+        _sum_stage_rows,
+    )
+
+    labels = [(1, 2), (1, 2, 3), (3, 4, 5), (4, 5, 6), (6, 7, 8), (7, 8)]
+    generator = torch.Generator().manual_seed(402)
+    nodes = tuple(
+        TensorNetworkNode(
+            torch.randn(
+                (2,) * len(keys), generator=generator, dtype=dtype, requires_grad=True
+            ),
+            keys,
+            str(i),
+        )
+        for i, keys in enumerate(labels)
+    )
+    inputs = tuple(n.tensor for n in nodes)
+    expected = torch.einsum("ab,abc,cde,def,fgh,gh->", *inputs)
+    expected.real.backward()
+    groups = ((1, 2), (4, 5), (7, 8))
+    sliced = _slice_nodes(nodes, {k: 0 for group in groups for k in group})
+    path = _pair_steps_from_dynamic_path(
+        sliced, (), [(0, 1), (0, 4), (0, 3), (0, 2), (0, 1)]
+    )
+    cuts = _StagedCuts(groups, (0, 2), path, local_rows=2)
+    plan = TensorNetworkExpectationPlan(1, 1, sliced, (), (), ())
+    sch = _slice_schedule(plan, path, 1, "quality_multistart")
+    schedule = compile_tn_reverse_schedule(sch.dag, sch.reverse)
+    ids = frozenset(sch.dag.operations[i].output_value_id for i in cuts.reductions)
+    barrier = Barrier(2, timeout=10)
+    parts = [torch.empty(0), torch.empty(0)]
+
+    def run(rank: int) -> tuple[torch.Tensor, tuple[torch.Tensor, ...]]:
+        def exchange(x: torch.Tensor) -> torch.Tensor:
+            assert x.shape == (2,)
+            parts[rank] = x
+            barrier.wait()
+            total = parts[0] + parts[1]
+            barrier.wait()
+            return total
+
+        rows = [_slice_nodes(nodes, dict(row)) for row in cuts.assignments(rank)]
+        packed = torch.stack(
+            [torch.cat([n.tensor.flatten() for n in row]) for row in rows]
+        )
+        snapshot = _Snapshot(
+            sch.layout.keys,
+            sch.layout.shapes,
+            torch.Size([]),
+            schedule,
+            sums=_StageSums(ids, lambda x: _sum_stage_rows(x, exchange)),
+        )
+        result = snapshot.execute_rows(sch.dag, sch.reverse, packed.detach())
+        return result[:, 0].sum(), torch.autograd.grad(packed, inputs, result[:, 1:])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        (left, a), (right, b) = pool.map(run, (0, 1))
+    torch.testing.assert_close(left + right, expected)
+    for x, y, n in zip(a, b, nodes, strict=True):
+        torch.testing.assert_close(x + y, n.tensor.grad)
+
+
+@pytest.mark.parametrize("dtype", [torch.float64, torch.complex128])
+def test_paired_grid_requires_isolated_warmup_and_headroom(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import slice_replay as replay
+
+    packed = torch.empty(2, 8, dtype=dtype)
+    gib = 1024**3
+    free = 72 * gib
+    monkeypatch.setattr(replay, "cuda_free_bytes", lambda device: free)
+
+    def width(size: int, wide: bool = True, isolate: bool = True) -> int:
+        return replay._capture_width(
+            packed, size, staged=True, wide=wide, isolate_warmup=isolate
+        )
+
+    assert width(16 * gib) == 2
+    assert width(16 * gib + 1) == 0
+    assert width(16 * gib, isolate=False) == 0
+    assert width(16 * gib, wide=False) == 0
+    free -= 1
+    assert width(16 * gib) == 0

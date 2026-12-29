@@ -34,7 +34,14 @@ def _layout(equation: str, left: torch.Size, right: torch.Size) -> _Layout | Non
     if (
         0 in left
         or 0 in right
-        or max(len(a), len(b), len(output)) > 25
+        or (
+            max(len(a), len(b), len(output)) > 25
+            and not (
+                max(len(a), len(b), len(output)) == 26
+                and a[:1] == b[:1] == output[:1]
+                and left[0] == right[0] == 2
+            )
+        )
         or len(set(output)) != len(output)
         or not set(output).issubset(a + b)
     ):
@@ -79,6 +86,29 @@ def _inverse(axes: tuple[int, ...] | None) -> tuple[int, ...] | None:
     return None if axes is None else tuple(axes.index(i) for i in range(len(axes)))
 
 
+def _wide_row_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Use independent SM80 matrix products for two very wide replay rows."""
+    if (
+        a.is_cuda
+        and a.dtype == torch.complex128
+        and a.shape == (2, 256, 256)
+        and b.shape == (2, 256, 131072)
+        and b.is_contiguous()
+        and not b.is_conj()
+        and (a.mT.is_contiguous() if a.is_conj() else a.is_contiguous())
+        and not torch.is_grad_enabled()
+        and not torch.are_deterministic_algorithms_enabled()
+        and cuda_device_capability(a.device) == (8, 0)
+    ):
+        # Each mm writes into its own final slot. Stacking the two results
+        # would allocate and copy another GiB during graph capture.
+        out = torch.empty_like(b)
+        for i in range(2):
+            torch.mm(a[i], b[i], out=out[i])
+        return out
+    return torch.bmm(a, b)
+
+
 def _tape_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     """Avoid the slow SM80 FP64 GEMM selection for wide, shallow products.
 
@@ -98,7 +128,7 @@ def _tape_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
         and cuda_device_capability(a.device) == (8, 0)
     ):
         return _row_batched_product(a, b)
-    return torch.bmm(a, b)
+    return _wide_row_product(a, b)
 
 
 def _row_batched_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -205,6 +235,23 @@ _RIGHT_SPLITS = {
 
 def _adjoint_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     """Use split K only for measured SM80 complex128 adjoint layouts."""
+    if (
+        a.is_cuda
+        and a.dtype == torch.complex128
+        and a.shape == (2, 256, 131072)
+        and b.shape == (2, 131072, 256)
+        and a.is_contiguous()
+        and not a.is_conj()
+        and b.is_conj()
+        and b.mT.is_contiguous()
+        and not torch.are_deterministic_algorithms_enabled()
+        and cuda_device_capability(a.device) == (8, 0)
+    ):
+        # Keep split-K views strided within one row at a time. Flattening
+        # rows and tiles together would copy the entire operand.
+        return torch.cat(
+            [_split_k_pullback(a[i : i + 1], b[i : i + 1]) for i in range(2)]
+        )
     if a.is_cuda and a.dtype == torch.complex128 and a.shape[0] == 1:
         _, m, k = a.shape
         n = b.shape[2]
@@ -231,7 +278,7 @@ def _adjoint_product(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
             and cuda_device_capability(a.device) == (8, 0)
         ):
             return _split_k_pullback(a, b, parts)
-    return torch.bmm(a, b)
+    return _wide_row_product(a, b)
 
 
 def cpu_pullback(

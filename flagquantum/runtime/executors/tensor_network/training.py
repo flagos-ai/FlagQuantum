@@ -55,6 +55,7 @@ from .staged_replay import _stage_candidate, cached_stage_slicing, prepare_stage
 from .state import _claim_evidence_type, _communication_tiers
 from .training_cone import training_cone
 from .training_cuts import (
+    _WIDE_GRID_BITS,
     _training_layout,
     automatic_training_cuts,
     training_batch_width,
@@ -448,6 +449,7 @@ def train_distributed_tensor_network(
     x, y, z = _observable_axes(observable)
     # Persisted checkpoints identify their original task plan. Preserve
     # that identity and all explicit slicing and memory controls.
+    auto_batch = slice_batch_size is None
     automatic = (
         sliced_labels is None
         and checkpoint_directory is None
@@ -623,7 +625,14 @@ def train_distributed_tensor_network(
         and factor
         and (
             world_size in (4, 8)
-            or (world_size == 2 and node_count == 1 and slicing.n_slices == 4)
+            or (
+                world_size == 2
+                and node_count == 1
+                and (
+                    slicing.n_slices == 4
+                    or (auto_batch and slicing.n_slices == 1 << _WIDE_GRID_BITS)
+                )
+            )
         )
         and step_count >= 4
         and slice_batch_size == 1
@@ -665,6 +674,8 @@ def train_distributed_tensor_network(
             tuple(t.assignments for t in tasks.tasks if t.owner_rank == rank),
         )
     stages = replay.stages if replay is not None else None
+    if stages is not None:
+        tasks_by_rank = dict.fromkeys(range(world_size), stages.cuts.local_rows)
     if updates is not None and (chain is not None or stages is not None):
         updates.replay_parameters = parameters
     try:
@@ -778,17 +789,21 @@ def train_distributed_tensor_network(
                     boundary_collective_seconds=chain.seconds(),
                 )
             if stages is not None:
-                step_records[-1]["reverse"][
-                    "stage_collective_seconds"
-                ] = stages.seconds()
+                step_records[-1]["reverse"]["stage_collective_seconds"] = (
+                    stages.seconds()
+                )
                 step_records[-1]["reverse"]["stage_payload_bytes"] = sum(
                     t.nbytes for t in stages.graphs.boundaries
                 )
                 step_records[-1]["reverse"]["stage_reductions"] = stages.cuts.reductions
                 step_records[-1]["reverse"]["stage_groups"] = stages.cuts.groups
                 step_records[-1]["reverse"]["stage_assignment"] = (
-                    stages.cuts.assignment(rank)
+                    stages.cuts.assignments(rank)[0]
                 )
+                if stages.cuts.local_rows > 1:
+                    step_records[-1]["reverse"]["stage_assignments"] = (
+                        stages.cuts.assignments(rank)
+                    )
             if directory is not None and (step + 1) % checkpoint_interval == 0:
                 checkpoint_files.append(
                     _write_checkpoint(
@@ -866,17 +881,19 @@ def train_distributed_tensor_network(
         task_plan_identity=(
             chain.interval.identity
             if chain
-            else stages.identity if stages else tasks.identity
+            else stages.identity
+            if stages
+            else tasks.identity
         ),
-        slice_tasks=world_size if stages or chain else len(tasks.tasks),
+        slice_tasks=sum(tasks_by_rank.values()),
         slice_labels=(
             ()
             if chain
-            else stages.cuts.groups[-1] if stages else tuple(slicing.sliced_labels)
+            else stages.cuts.groups[-1]
+            if stages
+            else tuple(slicing.sliced_labels)
         ),
-        tasks_by_rank=(
-            dict.fromkeys(range(world_size), 1) if stages or chain else tasks_by_rank
-        ),
+        tasks_by_rank=tasks_by_rank,
         local_memory_bytes_by_rank=local_memory_bytes_by_rank,
         owned_parameter_bytes_by_rank=owned_parameter_bytes_by_rank,
         parameter_owner_ranks=owners,
