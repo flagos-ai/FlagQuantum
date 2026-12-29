@@ -78,6 +78,22 @@ def check_pauli_product_boundaries(device: torch.device) -> None:
         sum(r["method"] == "pauli_product" for r in result.truncation_records) >= n - 1
     )
     assert all(r["discarded_weight"] == 0 for r in result.truncation_records)
+    # The cap fits the entire thin sweep, so the exact route is available.
+    capped = execute_torch_distributed_mps_forward(
+        circuit, device=device, dtype=torch.complex64, max_bond=8
+    )
+    assert capped.shard_state.config.max_bond == 8
+    assert max(capped.bond_dimensions) <= 8
+    assert capped.truncation_records == result.truncation_records
+    assert capped.boundary_messages == capped.boundary_bytes == 0
+    for site, value in result.shard_state.local_tensors.items():
+        torch.testing.assert_close(capped.shard_state.local_tensors[site], value)
+    # A late truncation must keep even the first split on the original path.
+    limited = execute_torch_distributed_mps_forward(
+        circuit, device=device, dtype=torch.complex64, max_bond=2 if world == 2 else 4
+    )
+    assert max(limited.bond_dimensions) <= (2 if world == 2 else 4)
+    assert all(r["method"] != "pauli_product" for r in limited.truncation_records)
     gathered = gather_mps_for_validation(result)
     if dist.get_rank() == 0:
         torch.testing.assert_close(
@@ -176,7 +192,7 @@ def check_ordered_prefetch(device: torch.device) -> None:
     rank = dist.get_rank()
     circuit = Circuit(3 * world, device=device)
     for right in range(3, 3 * world, 3):
-        circuit.rxx(right - 2, right - 1, 0.27)
+        circuit.cx(right - 2, right - 1)
         circuit.ryy(right - 1, right, -0.39)
     for dtype in (torch.complex64, torch.complex128):
         reset_mps_p2p_stats()

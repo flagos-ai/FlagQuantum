@@ -578,3 +578,12 @@ def test_degenerate_and_unproved_inputs_remain_in_input_order(reason: str) -> No
     schedule = plan_mps_forward_schedule(instructions)
 
     assert schedule.instruction_order == tuple(range(len(instructions)))
+
+
+def test_exact_cap_proof_uses_original_order_and_full_thin_ranks() -> None:
+    # Successive sweeps raise the middle bond from two to four.
+    bonds = [(i, left) for i, left in enumerate((0, 1, 2, 0, 1))]
+    assert forward._fits_exact_sweep(bonds[:-1], 4, 2)
+    assert not forward._fits_exact_sweep(bonds, 4, 3)
+    assert forward._fits_exact_sweep(bonds, 4, 4)
+    assert not forward._fits_exact_sweep([(0, 0)], 2, 1)

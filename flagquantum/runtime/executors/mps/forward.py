@@ -105,6 +105,17 @@ _ROTATION_PLANS: OrderedDict[_PlanKey, _Plan] = OrderedDict()
 _PLAN_LOCK = threading.Lock()
 
 
+def _fits_exact_sweep(bonds: list[tuple[int, int]], sites: int, cap: int) -> bool:
+    """Prove every original thin split fits before changing any factorization."""
+    dimensions = [1] * (sites + 1)
+    for _, left in bonds:
+        rank = 2 * min(dimensions[left], dimensions[left + 2])
+        if rank > cap:
+            return False
+        dimensions[left + 1] = rank
+    return True
+
+
 def _ordered_plan(
     instructions: tuple[Any, ...],
     *,
@@ -278,9 +289,7 @@ def execute_torch_distributed_mps_forward(
         resolved_dtype = dtype or getattr(torch, ir.dtype)
         bsz = int(ir.metadata.get("batch_size", 1))
         plan_rebalances = cutoff == 0 and rebalance_threshold != float("inf")
-        rotation_bonds: list[tuple[int, int]] | None = (
-            [] if plan_rebalances and max_bond is None else None
-        )
+        rotation_bonds: list[tuple[int, int]] | None = [] if plan_rebalances else None
         names: set[str] = set()
         two_site_count = 0
         for index, instruction in enumerate(ir.instructions):
@@ -320,6 +329,16 @@ def execute_torch_distributed_mps_forward(
             for name in names
         ):
             rotation_bonds = None
+        # For built-in rotations the product split never exceeds the thin
+        # rank. Induction over the cuts therefore bounds both plans. Even
+        # one later truncation would be sensitive to a change of gauge.
+        exact_plan = max_bond is None or (
+            type(max_bond) is int
+            and max_bond > 0
+            and rotation_bonds is not None
+            and bool(rotation_bonds)
+            and _fits_exact_sweep(rotation_bonds, ir.n_wires, max_bond)
+        )
         if compile_site_kernels:
             # Compiled layers own instruction-indexed caches and must execute in
             # their prepared order. The ordinary executor can reorder gates only
@@ -356,7 +375,7 @@ def execute_torch_distributed_mps_forward(
                 world_size=world_size,
                 batch_size=bsz,
                 element_size=resolved_dtype.itemsize,
-                max_bond=max_bond,
+                max_bond=None if exact_plan else max_bond,
                 threshold=rebalance_threshold,
                 rotation_bonds=rotation_bonds,
             )
@@ -499,6 +518,7 @@ def execute_torch_distributed_mps_forward(
             )
             if world_size > 1
             and plan_rebalances
+            and not exact_plan
             and type(max_bond) is int
             and max_bond > 0
             and type(p2p_transport) is TorchDistributedMPSTensorTransport
@@ -1026,7 +1046,7 @@ def execute_torch_distributed_mps_forward(
         # General nonunitary input may have arbitrarily large intermediate scales.
         independent = (
             pack_rotations
-            and max_bond is None
+            and exact_plan
             and len(product_splits) == two_site_count
             and len(state.local_tensors) >= 5
             and rotation_bonds is not None
@@ -1046,7 +1066,7 @@ def execute_torch_distributed_mps_forward(
         if (
             world_size > 1
             and plan_rebalances
-            and (max_bond is None or capped_transport is not None)
+            and (exact_plan or capped_transport is not None)
             and type(p2p_transport) is TorchDistributedMPSTensorTransport
         ):
             sweep_transport = _SquareTransferTransport(
