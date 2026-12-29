@@ -358,3 +358,50 @@ def test_representation_and_integrator_are_independent(representation):
     else:
         with pytest.raises(CapabilityError, match=representation):
             prepare()
+
+
+def test_search_workspace_invalidates_changed_ownership_and_depth():
+    from flagquantum.simulation.dynamics.dqme.generator import (
+        SearchWorkspace,
+        _dense_links,
+    )
+
+    workspace = SearchWorkspace(device_cache=False)
+    for counts, tier in [((1, 2), 2), ((1, 2), 5), ((2, 1), 5), ((2, 1), 1)]:
+
+        def links(cache, counts=counts, tier=tier):
+            return list(_dense_links(counts, tier, torch.device("cpu"), cache))
+
+        actual = links(workspace)
+        torch.testing.assert_close(actual, links(None))
+        assert all(a is b for a, b in zip(actual, links(workspace), strict=True))
+    workspace.select((2, 1), 1, 0, 2)
+    assert workspace.dense is None
+
+
+def test_csr_replay_reweights_without_resorting(monkeypatch):
+    from flagquantum.simulation.dynamics.dqme import generator
+
+    monkeypatch.setattr(generator, "can_fuse", lambda *args: True)
+    workspace = generator.SearchWorkspace(device_cache=True)
+    domain = generator.Domain(3, 3, [torch.tensor([[0, 1, 0, 1], [1, 2, 0, 2]])])
+    workspace.domain = domain
+    h = torch.eye(2, dtype=C)
+
+    def build(eta, cache):
+        gen = generator.Generator(
+            h, (h,), (1,), (eta, eta.conj(), torch.ones_like(eta)), 2, domain=domain
+        )
+        gen.prepare_local(h, workspace=cache)
+        return gen.fused[0]
+
+    with torch.no_grad():
+        first = build(torch.ones(1, dtype=C), workspace)
+    assert workspace.csr
+    eta = torch.tensor([0.1 + 0.2j], dtype=C, requires_grad=True)
+    replay = build(eta, workspace)
+    assert not workspace.csr
+    assert replay[0] is first[0] and replay[1] is first[1]
+    assert not torch.equal(first[2], replay[2])
+    torch.testing.assert_close(replay, build(eta, None))
+    assert torch.autograd.grad(replay[2].abs().sum(), eta)[0].abs().item() > 0

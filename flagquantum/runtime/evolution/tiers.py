@@ -128,6 +128,14 @@ def _cuda_capacity(trial: DQMEPlan) -> int | None:
     device = trial.problem.initial.device
     if device.type != "cuda":
         return None
+    # Release stale device indices before estimating available memory.
+    workspace = trial.problem.workspace
+    if (
+        workspace
+        and workspace.key
+        and workspace.key[:2] != (trial.problem.mode_counts, trial.problem.max_tier)
+    ):
+        workspace.clear_topology()
     from flagquantum.compute.local import get_platform_runtime
 
     memory = get_platform_runtime(device.type).memory_snapshot(device)

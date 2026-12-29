@@ -199,7 +199,11 @@ def evolve_local(
         p.collapse,
         part.domain,
     )
-    gen.prepare_local(p.initial)
+    if p.workspace:
+        if p.workspace.domain is not part.domain:
+            p.workspace.csr.clear()
+            p.workspace.domain = part.domain
+    gen.prepare_local(p.initial, workspace=p.workspace)
     indices = torch.tensor(part.indices, device=p.initial.device, dtype=torch.long)
     state = p.initial.new_zeros(part.size, *p.initial.shape)
     if part.start == 0:

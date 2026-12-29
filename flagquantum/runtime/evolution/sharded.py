@@ -218,7 +218,13 @@ def prepare(
     start = (ctx.rank * n + ctx.world_size - 1) // ctx.world_size
     stop = ((ctx.rank + 1) * n + ctx.world_size - 1) // ctx.world_size
     check_memory(ctx, (stop - start) * block_bytes, budget)
-    local = partition(p, ctx.rank, ctx.world_size)
+    if p.workspace:
+        p.workspace.select(p.mode_counts, p.max_tier, ctx.rank, ctx.world_size)
+        if p.workspace.partition is None:
+            p.workspace.partition = partition(p, ctx.rank, ctx.world_size)
+        local = p.workspace.partition
+    else:
+        local = partition(p, ctx.rank, ctx.world_size)
     live = has_live_inputs(p)
     intervals = len(p.times) - 1
     boundary = local.size * block_bytes

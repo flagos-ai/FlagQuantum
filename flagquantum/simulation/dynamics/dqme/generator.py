@@ -8,11 +8,14 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from importlib.util import find_spec
 from itertools import combinations_with_replacement
-from typing import TypeAlias
+from typing import TYPE_CHECKING, TypeAlias
 
 import torch
 
 from flagquantum.simulation.numerics.matrix_free.hamiltonian import PauliSum
+
+if TYPE_CHECKING:
+    from .shard import Partition
 
 Operator: TypeAlias = torch.Tensor | PauliSum
 
@@ -51,14 +54,55 @@ class LocalEdges:
     right: torch.Tensor
 
 
+class SearchWorkspace:
+    """One search, one topology. Never retain weighted edges or autograd graphs."""
+
+    def __init__(self, *, device_cache: bool) -> None:
+        self.device_cache = device_cache
+        self.physical: (
+            tuple[Operator, tuple[torch.Tensor, ...], torch.Tensor] | None
+        ) = None
+        self.key: tuple[tuple[int, ...], int, int, int] | None = None
+        self.domain: Domain | None = None
+        self.partition: Partition | None = None
+        self.dense: list[torch.Tensor] | None = None
+        self.csr: list[tuple[torch.Tensor, ...]] = []
+
+    def select(
+        self, counts: tuple[int, ...], tier: int, rank: int = 0, world: int = 1
+    ) -> None:
+        key = counts, tier, rank, world
+        if self.key != key:
+            self.clear_topology()
+            self.key = key
+
+    def clear_topology(self) -> None:
+        self.key = None
+        self.domain = None
+        self.partition = None
+        self.dense = None
+        self.csr.clear()
+
+
 def hierarchy_links(
-    mode_counts: tuple[int, ...], max_tier: int
+    mode_counts: tuple[int, ...], max_tier: int, *, after: int = 0
 ) -> Iterator[tuple[int, int, int, int, int]]:
     """Enumerate links in tier-major checkpoint order."""
     owners = [i for i, n in enumerate(mode_counts) for _ in range(n)]
     previous: dict[tuple[int, ...], int] = {(): 0}
     child = 0
-    for tier in range(1, max_tier + 1):
+    if after:
+        # Reconstruct only the frontier needed to number the next tier.
+        modes = len(owners)
+        first = math.comb(modes + after - 1, after - 1)
+        previous = {
+            node: i
+            for i, node in enumerate(
+                combinations_with_replacement(range(modes), after), first
+            )
+        }
+        child = first + len(previous) - 1
+    for tier in range(after + 1, max_tier + 1):
         current = {}
         for node in combinations_with_replacement(range(len(owners)), tier):
             child += 1
@@ -69,6 +113,38 @@ def hierarchy_links(
                 parent = previous[node[:i] + node[i + 1 :]]
                 yield owners[mode], parent, child, mode, count
         previous = current
+
+
+def _dense_links(
+    counts: tuple[int, ...],
+    tier: int,
+    device: torch.device,
+    workspace: SearchWorkspace | None,
+) -> Iterator[torch.Tensor]:
+    prefix = None
+    after = 0
+    if workspace is not None:
+        key = workspace.key
+        if key and key[0] == counts and key[1] <= tier and workspace.dense is not None:
+            if key[1] == tier:
+                return iter(workspace.dense)
+            prefix, after = workspace.dense, key[1]
+        workspace.select(counts, tier)
+    groups: list[list[tuple[int, int, int, int]]] = [[] for _ in counts]
+    for owner, i, j, k, occupation in hierarchy_links(counts, tier, after=after):
+        groups[owner].append((i, j, k, occupation))
+    if workspace is None:
+        return (
+            torch.tensor(group, device=device, dtype=torch.long) for group in groups
+        )
+    links = [
+        torch.tensor(group, device="cpu", dtype=torch.long).reshape(-1, 4)
+        for group in groups
+    ]
+    if prefix is not None:
+        links = [torch.cat(pair) for pair in zip(prefix, links, strict=True)]
+    workspace.dense = links
+    return iter(links)
 
 
 def can_fuse(initial: torch.Tensor, domain: Domain, differentiable: bool) -> bool:
@@ -107,8 +183,10 @@ class Generator:
         max_tier: int,
         collapse: tuple[torch.Tensor, ...] = (),
         domain: Domain | None = None,
+        workspace: SearchWorkspace | None = None,
     ) -> None:
         self.h = h
+        self.collapse = collapse
         self.liouvillian = None
         if collapse:
             from ..lindblad.generator import Liouvillian
@@ -119,13 +197,7 @@ class Generator:
         eta, right, gamma = coefficients
         if domain is None:
             count_nodes = math.comb(len(gamma) + max_tier, max_tier)
-            dense: list[list[tuple[int, int, int, int]]] = [[] for _ in couplings]
-            for owner, i, j, k, occupation in hierarchy_links(mode_counts, max_tier):
-                dense[owner].append((i, j, k, occupation))
-            edges: Iterator[torch.Tensor] = (
-                torch.tensor(group, device=gamma.device, dtype=torch.long)
-                for group in dense
-            )
+            edges = _dense_links(mode_counts, max_tier, gamma.device, workspace)
         else:
             count_nodes, edges = domain.total, iter(domain.edges)
 
@@ -175,15 +247,34 @@ class Generator:
         self.fused: list[tuple[torch.Tensor, ...]] | None = None
 
     def prepare_local(
-        self, initial: torch.Tensor, *, allow_fusion: bool = True
+        self,
+        initial: torch.Tensor,
+        *,
+        allow_fusion: bool = True,
+        workspace: SearchWorkspace | None = None,
     ) -> None:
         """Tabulate only the small physical map, never the hierarchy generator."""
         d = initial.size(-1)
         if d <= 4 and initial.device.type == "cuda":
-            basis = torch.eye(d * d, device=initial.device, dtype=initial.dtype)
-            self.physical_matrix = (
-                self._free(basis.reshape(-1, d, d)).reshape(d * d, d * d).contiguous()
-            )
+            cached = workspace.physical if workspace else None
+            if cached and cached[0] is self.h and cached[1] is self.collapse:
+                self.physical_matrix = cached[2]
+            else:
+                basis = torch.eye(d * d, device=initial.device, dtype=initial.dtype)
+                self.physical_matrix = (
+                    self._free(basis.reshape(-1, d, d))
+                    .reshape(d * d, d * d)
+                    .contiguous()
+                )
+                if (
+                    workspace
+                    and workspace.device_cache
+                    and not any(
+                        isinstance(x, torch.Tensor) and x.requires_grad
+                        for x in (self.h, *self.collapse)
+                    )
+                ):
+                    workspace.physical = self.h, self.collapse, self.physical_matrix
 
         if (
             allow_fusion
@@ -193,13 +284,30 @@ class Generator:
             )
         ):
             self.fused = []
-            ends = torch.arange(self.domain.owned + 1, device=initial.device)
-            for edge in self.local:
-                rows = torch.cat((edge.parent, edge.child))
-                order = rows.argsort(stable=True)
-                destinations = rows[order]
-                offsets = torch.searchsorted(destinations, ends)
-                sources = torch.cat((edge.from_child, edge.from_parent))[order]
+            # Only probes need to hand a permutation to a subsequent replay.
+            # Consume it here so backward never keeps this extra index array.
+            csr: list[tuple[torch.Tensor, ...]] = []
+            save = None
+            if workspace and workspace.device_cache and workspace.domain is self.domain:
+                csr, workspace.csr = workspace.csr, []
+                if not torch.is_grad_enabled():
+                    save = workspace.csr
+            ends = None
+            for index, edge in enumerate(self.local):
+                if index < len(csr):
+                    offsets, sources, order, destinations = csr[index]
+                else:
+                    if ends is None:
+                        ends = torch.arange(
+                            self.domain.owned + 1, device=initial.device
+                        )
+                    rows = torch.cat((edge.parent, edge.child))
+                    order = rows.argsort(stable=True)
+                    destinations = rows[order]
+                    offsets = torch.searchsorted(destinations, ends)
+                    sources = torch.cat((edge.from_child, edge.from_parent))[order]
+                if save is not None:
+                    save.append((offsets, sources, order, destinations))
                 weights = torch.stack(
                     (
                         torch.cat((edge.up, edge.left)),

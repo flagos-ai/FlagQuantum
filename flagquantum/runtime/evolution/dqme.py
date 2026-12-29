@@ -35,7 +35,11 @@ from flagquantum.simulation.dynamics.dqme.evolution import (
     observe,
     propagate,
 )
-from flagquantum.simulation.dynamics.dqme.generator import Operator, supports_csr
+from flagquantum.simulation.dynamics.dqme.generator import (
+    Operator,
+    SearchWorkspace,
+    supports_csr,
+)
 from flagquantum.simulation.dynamics.dqme.packing import HermitianPacking
 from flagquantum.simulation.dynamics.integrators import (
     DEFAULT_INTEGRATOR,
@@ -1085,6 +1089,26 @@ def run(plan: DQMEPlan) -> DQMEResult:
     """Execute a prepared hierarchy on the requested device."""
     if not isinstance(plan, DQMEPlan):
         raise TypeError("expected a DQMEPlan")
+    if (plan.accuracy_policy or plan.tier_search) and plan.problem.workspace is None:
+        workspace = SearchWorkspace(
+            device_cache=plan.memory_limit_bytes is None and not plan.problem.drives
+        )
+        try:
+            result = _execute(
+                replace(plan, problem=replace(plan.problem, workspace=workspace))
+            )
+            fixed = replace(
+                result.plan, problem=replace(result.plan.problem, workspace=None)
+            )
+            return replace(result, plan=fixed)
+        finally:
+            # Checkpoint closures may outlive the search.
+            workspace.clear_topology()
+            workspace.physical = None
+    return _execute(plan)
+
+
+def _execute(plan: DQMEPlan) -> DQMEResult:
     if plan.adaptive_group is not None and plan.tier_search is not None:
         from .sharded import verify_search
 

@@ -185,20 +185,57 @@ def test_cuda_preflight_counts_cached_storage_and_handles_unknown_free(monkeypat
     from flagquantum.compute import local
     from flagquantum.compute.local.contracts import MemorySnapshot
     from flagquantum.runtime.evolution.tiers import _cuda_capacity
+    from flagquantum.simulation.dynamics.dqme.generator import SearchWorkspace
 
+    workspace = SearchWorkspace(device_cache=True)
+    workspace.select((3,), 2)
+    workspace.csr.append((torch.zeros(1),))
     memory = MemorySnapshot(free_bytes=100, allocated_bytes=40, reserved_bytes=60)
     platform = SimpleNamespace(memory_snapshot=lambda device: memory)
     monkeypatch.setattr(local, "get_platform_runtime", lambda kind: platform)
     trial = SimpleNamespace(
         problem=SimpleNamespace(
-            initial=SimpleNamespace(device=torch.device("cuda")), max_tier=4
+            initial=SimpleNamespace(device=torch.device("cuda")),
+            max_tier=4,
+            mode_counts=(3,),
+            workspace=workspace,
         ),
         minimum_bytes=120,
         comparison_group=None,
     )
     assert _cuda_capacity(trial) == 120
+    assert not workspace.csr
     trial.minimum_bytes += 1
     with pytest.raises(PlanningError, match="tier 4"):
         _cuda_capacity(trial)
     memory = MemorySnapshot()
     assert _cuda_capacity(trial) is None
+
+
+def test_replay_reuses_only_current_search_topology(monkeypatch):
+    from flagquantum.simulation.dynamics.dqme import generator
+
+    calls = []
+    links = generator.hierarchy_links
+
+    def record(counts, tier, *, after=0):
+        calls.append((after, tier))
+        return links(counts, tier, after=after)
+
+    monkeypatch.setattr(generator, "hierarchy_links", record)
+    h = torch.tensor([[0.0, 1.0], [1.0, 0.0]], dtype=torch.float64, requires_grad=True)
+    for _ in range(2):
+        adaptive = plan(h=h, tolerance=1.0)
+        result = fq.run(adaptive)
+        assert adaptive.problem.workspace is result.plan.problem.workspace is None
+        assert calls == [(0, 2), (2, 4)]
+        fixed = fq.run(plan(4, h=h))
+        torch.testing.assert_close(
+            result.checkpoint().blocks, fixed.checkpoint().blocks
+        )
+
+        def gradient(r):
+            return torch.autograd.grad(r.density_matrices[-1, 0, 0].real, h)[0]
+
+        torch.testing.assert_close(gradient(result), gradient(fixed))
+        calls.clear()

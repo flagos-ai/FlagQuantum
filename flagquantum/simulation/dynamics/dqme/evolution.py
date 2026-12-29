@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 
@@ -12,7 +12,7 @@ from ..drives import Drive, advance, stage_derivative
 from ..integrators import advance_interval
 from ..integrators.adaptive import RK4Interval, adaptive_interval
 from ..problem import _error, _solve_max_iterations
-from .generator import Generator, Operator
+from .generator import Generator, Operator, SearchWorkspace
 from .packing import HermitianPacking
 
 
@@ -36,12 +36,20 @@ class Problem:
     compression: str | None = None
     rk_tolerance: float | None = None
 
+    workspace: SearchWorkspace | None = field(default=None, compare=False, repr=False)
+
     def generator(self, *, local_kernel: str | None = None) -> Generator:
         domain = None
         if local_kernel is not None:
             from .shard import direct_domain
 
-            domain = direct_domain(self)
+            if self.workspace:
+                self.workspace.select(self.mode_counts, self.max_tier)
+                if self.workspace.domain is None:
+                    self.workspace.domain = direct_domain(self)
+                domain = self.workspace.domain
+            else:
+                domain = direct_domain(self)
         generator = Generator(
             self.hamiltonian,
             self.couplings,
@@ -50,10 +58,13 @@ class Problem:
             self.max_tier,
             self.collapse,
             domain,
+            self.workspace,
         )
         if domain is not None:
             generator.prepare_local(
-                self.initial, allow_fusion=local_kernel == "triton_csr"
+                self.initial,
+                workspace=self.workspace,
+                allow_fusion=local_kernel == "triton_csr",
             )
         return generator
 
