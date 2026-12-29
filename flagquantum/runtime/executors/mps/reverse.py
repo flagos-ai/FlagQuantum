@@ -152,6 +152,7 @@ def _evaluate_reverse_objective(
             coefficients,
             fields_only=fields_only,
             adjoint_qubits={q for record in tape.records for q in record.wires},
+            _shared_requests=shared_tape,
         )
         execution = (
             "z_field_two_channel_scan"
@@ -525,6 +526,12 @@ def execute_torch_distributed_mps_reverse(
         len(ops) == 1 and str(next(iter(ops.values()))).lower() == "z"
         for ops, _ in hamiltonian_terms or ()
     )
+    # The internal field tag still validates the full tape. Explicit
+    # overrides must agree on using the conservative return schedule,
+    # even when an override happens to match the actual tape digest.
+    shared_tape = tape_identity_override is None
+    if hamiltonian_terms is not None and not shared_tape:
+        tape_identity_override = f"override:{tape_identity_override or tape.identity}"
     if fields_only:
         tape_identity_override = f"z-field:{tape_identity_override or tape.identity}"
     # Append one byte to the existing agreement. Decide the row width
@@ -578,7 +585,7 @@ def execute_torch_distributed_mps_reverse(
         hamiltonian_terms=hamiltonian_terms,
         compile_observables=compile_observables,
         fields_only=fields_only,
-        shared_tape=tape_identity_override is None,
+        shared_tape=shared_tape,
         active_ranks=active_ranks,
         batch_parts=batch_parts,
         initial_zero_product=initial_mps_tensors is None

@@ -431,6 +431,7 @@ def mps_heisenberg_energy_and_adjoints(
     *,
     fields_only: bool = False,
     adjoint_qubits: set[int] | None = None,
+    _shared_requests: bool = False,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Sweep inward from both ends and propagate adjoints back outward."""
     rank, world = state.rank, state.world_size
@@ -442,8 +443,14 @@ def mps_heisenberg_energy_and_adjoints(
     step = -1 if mirrored else 1
     outer, inner = rank - step, rank + step
     wires = state.ownership[rank]
-    # All sites propagate the channel gradients, including on a shard
-    # without replay targets. Only recorded sites need a local adjoint.
+    # Only validated global requests allow both peers to omit an exchange.
+    # Each half still computes its full inward environment for the energy.
+    low, high = 0, state.n_qubits - 1
+    if _shared_requests and adjoint_qubits is not None:
+        low = min(adjoint_qubits, default=state.n_qubits)
+        high = max(adjoint_qubits, default=-1)
+    relay = high > wires[-1] if mirrored else low < wires[0]
+    needs_seed = high >= wires[0] if mirrored else low <= wires[-1]
     if adjoint_qubits is None or adjoint_qubits.issuperset(wires):
         adjoint_qubits = None
         targets = wires
@@ -467,13 +474,12 @@ def mps_heisenberg_energy_and_adjoints(
                 sequence=2_700_000 + min(rank, outer),
                 shape=(channels, state.bsz, dim, dim),
             )
-            inputs = tuple(item.requires_grad_(True) for item in carry.unbind(0))
+            inputs = tuple(item.requires_grad_(relay) for item in carry.unbind(0))
         else:
             identity = reference.new_ones((state.bsz, 1, 1))
             inputs = (identity,) + tuple(
                 torch.zeros_like(identity) for _ in range(channels - 1)
             )
-            inputs = tuple(item.requires_grad_(True) for item in inputs)
         outputs: tuple[torch.Tensor, ...]
         direct = fields_only and _use_direct_field_pullback(reference.device)
         transfers: list[ZFieldTransfer] = []
@@ -533,13 +539,14 @@ def mps_heisenberg_energy_and_adjoints(
     with record_function("flagquantum::mps::heisenberg_mpo_reverse"):
         if world > 1:
             if rank == center:
-                send_static_reverse_tensor(
-                    other_seed.detach(),
-                    destination=rank + 1,
-                    sequence=2_800_000 + rank,
-                    shape=other_seed.shape,
-                )
-            else:
+                if high > wires[-1]:
+                    send_static_reverse_tensor(
+                        other_seed.detach(),
+                        destination=rank + 1,
+                        sequence=2_800_000 + rank,
+                        shape=other_seed.shape,
+                    )
+            elif needs_seed:
                 seed = receive_static_reverse_tensor(
                     reference,
                     source=inner,
@@ -555,37 +562,46 @@ def mps_heisenberg_energy_and_adjoints(
                 shape=gradients.shape,
             )
 
-        derivatives: tuple[torch.Tensor | None, ...]
-        if direct:
+        site_gradients: tuple[torch.Tensor | None, ...]
+        if not relay and not selected:
+            site_gradients = ()
+        elif direct:
             if world == 1:
                 seed = reference.new_zeros((2, state.bsz, 1, 1))
                 seed[1].fill_(1 / state.bsz)
-            gradients_in_order = mps_z_field_pullback(
-                transfers,
-                seed,
-                on_channels=return_channels if 0 <= outer < world else None,
-            )
-            derivatives = gradients_in_order
-            if mirrored:
-                derivatives = gradients_in_order[:2] + tuple(
-                    t.transpose(1, 3) for t in reversed(gradients_in_order[2:])
+            if not relay and adjoint_qubits is not None:
+                # Earlier transfers feed no requested derivative.
+                first = next(
+                    i for i, t in enumerate(transfers) if t.channels is not None
                 )
-        elif world == 1:
-            derivatives = mps_vjp(
-                (objective,), inputs, selected, (torch.ones_like(objective),)
+                transfers = transfers[first:]
+            gradients = mps_z_field_pullback(
+                transfers, seed, on_channels=return_channels if relay else None
+            )[2:]
+            site_gradients = (
+                tuple(t.transpose(1, 3) for t in reversed(gradients))
+                if mirrored
+                else gradients
             )
+        elif world == 1:
+            site_gradients = mps_vjp(
+                (objective,), (), selected, (torch.ones_like(objective),)
+            )
+        elif not relay:
+            site_gradients = mps_vjp(outputs, (), selected, seed.unbind(0))
         else:
             derivatives = mps_vjp(outputs, inputs, selected, seed.unbind(0))
-        if not direct and 0 <= outer < world:
-            gradients = torch.stack(
-                [
-                    torch.zeros_like(item) if gradient is None else gradient
-                    for item, gradient in zip(
-                        inputs, derivatives[:channels], strict=True
-                    )
-                ]
+            site_gradients = derivatives[channels:]
+            return_channels(
+                torch.stack(
+                    [
+                        torch.zeros_like(item) if gradient is None else gradient
+                        for item, gradient in zip(
+                            inputs, derivatives[:channels], strict=True
+                        )
+                    ]
+                )
             )
-            return_channels(gradients)
 
     dist.broadcast(
         value,
@@ -595,7 +611,7 @@ def mps_heisenberg_energy_and_adjoints(
     adjoints = {
         wire: torch.zeros_like(tensor) if gradient is None else gradient.detach()
         for wire, tensor, gradient in zip(
-            targets, selected, derivatives[channels:], strict=True
+            targets, selected, site_gradients, strict=True
         )
     }
     return value, adjoints
