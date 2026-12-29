@@ -237,3 +237,27 @@ Use `method="density_matrix"` for a local reference or explicitly request
 `compression="hermitian"` or `shard_hierarchy=True` on the solver.
 Sharded adaptive RK4 reports communication per attempt and synchronizes
 the error, tier and bath comparisons within its active process group.
+
+### Automatic sharding width
+
+With `method="auto"`, static fixed-step RK4 on a single-node NCCL world
+can assign the hierarchy to a prefix of the scope. The planner estimates
+work from the number and size of density blocks, compares the halo traffic
+bound with saved work and allows for reverse exchange when gradients are
+needed. It tries smaller widths by halving the rank count down to two.
+This is a heuristic. An explicit memory limit, adaptive time steps,
+a proper caller subgroup or multiple nodes retain the full group when
+sharding. Explicit `shard_hierarchy=True` always uses the full scope.
+
+Every rank must still call planning, execution and backward together.
+Ranks outside the selected prefix skip hierarchy storage and RK stages,
+then participate in readout and gradient reductions. These processes
+remain allocated to the job. The scope reuses worker groups across trials
+and releases them on exit. Run backward before leaving the scope.
+
+Inspect `result.plan.to_dict()["active_ranks"]` for the number of ranks
+per trajectory (one for replicated trials). On sharded plans,
+`world_size` reports the enclosing group size and `owns_hierarchy` tells
+whether the current rank owns blocks. `selection_reason` is
+`"limited_shard_width"` when the planner narrows the group. Tier searches
+record the width of each trial in `result.convergence.history[i].active_ranks`.

@@ -69,6 +69,7 @@ class TierTrial:
     gradient_free_probe: bool
     sharded: bool = False
     selection_reason: str | None = None
+    active_ranks: int = 1
 
 
 @dataclass(frozen=True)
@@ -228,6 +229,7 @@ def search(plan: DQMEPlan, policy: TierSearch) -> DQMEResult:
                 probe,
                 trial.shard is not None,
                 trial.selection_reason,
+                trial.shard.workers if trial.shard else 1,
             )
         )
         converged = change is not None and change <= policy.tolerance

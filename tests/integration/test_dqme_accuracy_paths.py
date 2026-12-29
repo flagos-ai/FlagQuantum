@@ -176,3 +176,33 @@ def test_fixed_tier_auto_respects_budget_and_explicit_choices():
     with pytest.raises(PlanningError):
         prepare("density_matrix", limit)
     assert prepare("auto", compression="hermitian").selection_reason is None
+
+
+def test_auto_width_uses_gradient_cost_traffic_and_scope(monkeypatch):
+    from dataclasses import replace
+    from math import comb
+    from types import SimpleNamespace
+
+    from flagquantum.runtime.evolution import sharded
+
+    ctx = SimpleNamespace(world_size=8, node_count=1, backend="nccl")
+    monkeypatch.setattr(sharded, "_new_group_admissible", lambda: True)
+    p = replace(plan().problem, max_tier=7, require_gradients=False)
+
+    def choose(problem, budget=None):
+        stats = dict(modes=13, blocks=comb(20, 7), edges=13 * comb(19, 6))
+        return sharded.choose_workers(ctx, problem, budget, stats)
+
+    assert choose(p) == 4
+    assert choose(replace(p, require_gradients=True)) == 2
+    assert choose(replace(p, initial=p.initial.repeat(4, 1, 1))) == 8
+    # The same amount of work still needs the reverse halo in training.
+    wide = replace(p, initial=p.initial.repeat(4, 1, 1), require_gradients=True)
+    assert choose(wide) == 4
+    assert choose(p, 10**9) == 8
+    assert choose(replace(p, rk_tolerance=1e-5)) == 8
+    ctx.node_count = 2
+    assert choose(p) == 8
+    ctx.node_count = 1
+    monkeypatch.setattr(sharded, "_new_group_admissible", lambda: False)
+    assert choose(p) == 8

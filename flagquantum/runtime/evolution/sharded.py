@@ -12,7 +12,7 @@ import torch.distributed as dist
 
 from flagquantum.errors import CapabilityError, PlanningError
 from flagquantum.simulation.dynamics.dqme.evolution import Problem
-from flagquantum.simulation.dynamics.dqme.generator import can_fuse
+from flagquantum.simulation.dynamics.dqme.generator import Domain, can_fuse
 from flagquantum.simulation.dynamics.dqme.shard import (
     Partition,
     evolve_local,
@@ -21,8 +21,8 @@ from flagquantum.simulation.dynamics.dqme.shard import (
 from flagquantum.simulation.dynamics.integrators import SUBSTEPS_PER_INTERVAL
 from flagquantum.simulation.dynamics.integrators.adaptive import RK4Interval
 
-from ..distributed.context import TorchDistributedContext
-from ..distributed.scope_state import active_distributed_context
+from ..distributed.context import TorchDistributedContext, _prefix_group
+from ..distributed.scope_state import _new_group_admissible, active_distributed_context
 from .tiers import TierSearch, has_live_inputs
 
 
@@ -55,6 +55,20 @@ def group_budget(
     return min(limits, default=None)
 
 
+def _traffic(
+    modes: int, tier: int, blocks: int, edges: int, block_bytes: int, ranks: int
+) -> tuple[int, int]:
+    # Each directed edge can send at most one block. Peer deduplication
+    # also limits every source block to one copy per other rank.
+    # In prefix order the largest child offset for a mode with k modes
+    # left is C(k+tier-1,tier). Sum over k by the hockey-stick identity.
+    # At each rank boundary at most that many edges per mode can cross.
+    offsets = blocks * modes // (tier + 1)
+    halo = min(2 * edges, blocks * (ranks - 1), 2 * offsets * (ranks - 1)) * block_bytes
+    saved = 2 * edges * block_bytes * (ranks - 1) // ranks
+    return halo, saved
+
+
 def select_distribution(
     *,
     modes: int,
@@ -68,14 +82,7 @@ def select_distribution(
     budget: int | None,
 ) -> tuple[bool, str, dict[str, int]]:
     """Compare per-stage work and halo bounds without constructing a partition."""
-    # Each directed edge can send at most one block. Peer deduplication
-    # also limits every source block to one copy per other rank.
-    # In prefix order the largest child offset for a mode with k modes
-    # left is C(k+tier-1,tier). Sum over k by the hockey-stick identity.
-    # At each rank boundary at most that many edges per mode can cross.
-    offsets = blocks * modes // (tier + 1)
-    halo = min(2 * edges, blocks * (ranks - 1), 2 * offsets * (ranks - 1)) * block_bytes
-    saved = 2 * edges * block_bytes * (ranks - 1) // ranks
+    halo, saved = _traffic(modes, tier, blocks, edges, block_bytes, ranks)
     # H800 fixed RK4 crossover was marginal at 27,132 blocks and clear
     # at 77,520. Avoid splitting below one CSR tile per CUDA rank.
     floor = max(32768, 1024 * ranks) if cuda else 1024
@@ -100,10 +107,59 @@ def select_distribution(
     return True, "large_hierarchy", info
 
 
+def _can_narrow(ctx: TorchDistributedContext) -> bool:
+    return (
+        ctx.backend == "nccl"
+        and ctx.world_size > 2
+        and ctx.node_count == 1
+        and _new_group_admissible()
+    )
+
+
+def choose_workers(
+    ctx: TorchDistributedContext,
+    p: Problem,
+    budget: int | None,
+    estimate: dict[str, int],
+) -> int:
+    """Bound the useful width of an already admitted automatic shard."""
+    ranks = ctx.world_size
+    # Explicit memory limits retain the original per-rank storage guarantee.
+    # Adaptive time stepping needs every rank in its retry/error reductions.
+    if budget is not None or p.rk_tolerance is not None or not _can_narrow(ctx):
+        return ranks
+    blocks = estimate["blocks"]
+    edges = estimate["edges"]
+    size = p.initial.numel() * p.initial.element_size()
+    # Heuristic for narrow CUDA matrices. Reverse halo exchange and the
+    # gradient reductions require more work per rank to amortize launch cost.
+    training = p.require_gradients or has_live_inputs(p)
+    target = 24576 if training else 16384
+    work = blocks * min(4, max(1, size // 64))
+    estimate.update(target_work_per_worker=target, gradient_exchange=int(training))
+    width = ranks
+    while True:
+        halo, saved = _traffic(
+            estimate["modes"], p.max_tier, blocks, edges, size, width
+        )
+        # Reserve headroom for the reverse exchange in training. Compare
+        # against forward savings only, a conservative communication bound.
+        if width == 2 or (
+            work >= width * target and halo * (1 + int(training)) < saved
+        ):
+            estimate.update(
+                halo_upper_bytes_per_stage=halo, ideal_saved_edge_bytes_per_rank=saved
+            )
+            break
+        width = max(2, width // 2)
+    return width
+
+
 @dataclass(frozen=True, eq=False)
 class Shard:
     context: TorchDistributedContext
     part: Partition
+    workers: int
     block_bytes: int
     samples: int
     differentiable: bool
@@ -134,8 +190,12 @@ class Shard:
         saved = int(not cuda_graph and self.samples > 1)
         calls = (self.samples - 1) * stages + warmup - saved
         replay = max(0, self.checkpoint_intervals * stages - saved)
+        if c.rank >= self.workers:
+            calls = saved = replay = warmup = 0
         info: dict[str, Any] = dict(
             world_size=c.world_size,
+            active_ranks=self.workers,
+            owns_hierarchy=c.rank < self.workers,
             local_world_size=c.local_world_size,
             node_count=c.node_count,
             rank=c.rank,
@@ -145,7 +205,11 @@ class Shard:
             local_state_bytes=self.local_bytes,
             halo_bytes=sum(p.incoming) * self.block_bytes,
             halo_exchange="async_overlap_local_generator",
-            coupling_kernel="triton_csr" if self.fused_bytes else "torch_index_add",
+            coupling_kernel=(
+                ("triton_csr" if self.fused_bytes else "torch_index_add")
+                if p.size
+                else None
+            ),
             coupling_csr_bytes=self.fused_bytes,
             gradient_mode="first_order" if self.differentiable else "disabled",
             gradient_checkpointing=self.checkpoint_intervals > 0,
@@ -210,21 +274,27 @@ def prepare(
     budget: int | None,
     checkpointing: bool | Literal["auto"],
     policy: TierSearch | None = None,
+    *,
+    workers: int | None = None,
 ) -> Shard:
     ctx = scope()
     block_bytes = p.initial.numel() * p.initial.element_size()
     # Reject impossible allocations before enumerating the hierarchy graph.
     n = p.auxiliary_count
-    start = (ctx.rank * n + ctx.world_size - 1) // ctx.world_size
-    stop = ((ctx.rank + 1) * n + ctx.world_size - 1) // ctx.world_size
+    width = ctx.world_size if workers is None else workers
+    start = min(n, (ctx.rank * n + width - 1) // width)
+    stop = min(n, ((ctx.rank + 1) * n + width - 1) // width)
     check_memory(ctx, (stop - start) * block_bytes, budget)
     if p.workspace:
-        p.workspace.select(p.mode_counts, p.max_tier, ctx.rank, ctx.world_size)
+        p.workspace.select(p.mode_counts, p.max_tier, ctx.rank, width)
+    if ctx.rank >= width:
+        local = Partition(n, n, (), (), (), Domain(0, 0, []), False)
+    elif p.workspace:
         if p.workspace.partition is None:
-            p.workspace.partition = partition(p, ctx.rank, ctx.world_size)
+            p.workspace.partition = partition(p, ctx.rank, width)
         local = p.workspace.partition
     else:
-        local = partition(p, ctx.rank, ctx.world_size)
+        local = partition(p, ctx.rank, width)
     live = has_live_inputs(p)
     intervals = len(p.times) - 1
     boundary = local.size * block_bytes
@@ -265,9 +335,13 @@ def prepare(
     # Reject incompatible modes together before the first variable exchange.
     mode = 2 if checkpointing == "auto" else int(checkpointing)
     mode += 3 * int(policy is not None)
-    request = torch.tensor([count, mode, -mode], device=ctx.device, dtype=torch.int64)
+    request = torch.tensor(
+        [count, mode, -mode, width, -width], device=ctx.device, dtype=torch.int64
+    )
     dist.all_reduce(request, op=dist.ReduceOp.MAX, group=ctx.process_group)
-    count, high, negative_low = request.tolist()
+    count, high, negative_low, largest, negative_smallest = request.tolist()
+    if largest != -negative_smallest:
+        raise ValueError("all ranks must use identical DQME worker counts")
     if high != -negative_low:
         raise ValueError(
             "all ranks must use identical gradient_checkpointing and tier selection"
@@ -275,6 +349,7 @@ def prepare(
     return Shard(
         ctx,
         local,
+        width,
         block_bytes,
         len(p.times),
         live,
@@ -310,6 +385,7 @@ def _verify(
     policy: TierSearch | None,
     training: bool,
     probing: bool,
+    workers: int | None = None,
 ) -> None:
     """Check identical physical inputs before variable-size collectives."""
     digest = hashlib.sha256(
@@ -318,6 +394,7 @@ def _verify(
                 policy,
                 training,
                 probing,
+                workers,
                 p.rk_tolerance,
                 p.mode_counts,
                 p.max_tier,
@@ -390,6 +467,7 @@ def run_shard(
         shard.policy,
         shard.differentiable,
         shard.probing,
+        shard.workers,
     )
     differentiable = has_live_inputs(p)
     if differentiable:
@@ -402,6 +480,10 @@ def run_shard(
         p = shard_grad.bind_inputs(p, ctx)
     part = shard.part
     group = ctx.process_group
+    worker = ctx
+    if shard.workers < ctx.world_size:
+        transport = _prefix_group(ctx, shard.workers)
+        worker = replace(ctx, world_size=shard.workers, process_group=transport)
 
     def exchange(payload: torch.Tensor) -> Callable[[], torch.Tensor]:
         received = payload.new_empty(sum(part.incoming), *payload.shape[1:])
@@ -410,7 +492,7 @@ def run_shard(
             torch.view_as_real(payload.detach()),
             list(part.incoming),
             list(part.outgoing),
-            group=group,
+            group=worker.process_group,
             async_op=True,
         )
 
@@ -422,7 +504,7 @@ def run_shard(
             # Gloo waits on the host before exposing received data.
             work.wait()
             if differentiable:
-                return shard_grad.receive(ctx, part, payload, received)
+                return shard_grad.receive(worker, part, payload, received)
             return received
 
         return finish
@@ -430,15 +512,21 @@ def run_shard(
     def global_error(delta: torch.Tensor) -> torch.Tensor:
         return global_max(delta.abs().amax(), ctx)
 
-    result, finite = evolve_local(
-        p,
-        part,
-        exchange,
-        capture=capture_interval if cuda_graph else None,
-        checkpoint_intervals=shard.checkpoint_intervals if differentiable else 0,
-        error_norm=global_error,
-        rk_steps=rk_steps,
-    )
+    if ctx.rank < shard.workers:
+        result, finite = evolve_local(
+            p,
+            part,
+            exchange,
+            capture=capture_interval if cuda_graph else None,
+            checkpoint_intervals=shard.checkpoint_intervals if differentiable else 0,
+            error_norm=global_error,
+            rk_steps=rk_steps,
+        )
+    else:
+        # Readout broadcasts the owner's trajectory. A zero dependency keeps
+        # non-workers in the parent input-gradient reduction during backward.
+        result = (p.initial * 0).expand(len(p.times), *p.initial.shape).contiguous()
+        finite = torch.ones((), dtype=torch.bool, device=p.initial.device)
     valid = finite.to(torch.int32)
     dist.all_reduce(valid, op=dist.ReduceOp.MIN, group=group)
     if not valid.item():

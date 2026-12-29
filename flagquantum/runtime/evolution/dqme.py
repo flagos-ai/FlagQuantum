@@ -251,6 +251,7 @@ class DQMEPlan:
             selection["distribution_estimate"] = dict(self.distribution_estimate)
             if not self.shard:
                 selection["distribution_semantics"] = "replicated_per_rank"
+                selection["active_ranks"] = 1
         return dict(
             **selection,
             **(
@@ -1001,7 +1002,7 @@ def place_candidate(
     plan: DQMEPlan, problem: Problem, ctx: TorchDistributedContext
 ) -> DQMEPlan:
     """Plan a fresh factorized solve at this candidate's actual mode count and tier."""
-    from .sharded import prepare, scope, select_distribution
+    from .sharded import choose_workers, prepare, scope, select_distribution
 
     if scope() is not ctx:
         raise CapabilityError(
@@ -1031,7 +1032,11 @@ def place_candidate(
     shard = None
     if use_shard:
         problem = replace(problem, store_hierarchy="none")
-        shard = prepare(problem, budget, False, plan.tier_search)
+        workers = choose_workers(ctx, problem, budget, estimate)
+        estimate["active_ranks"] = workers
+        if workers < ctx.world_size:
+            reason = "limited_shard_width"
+        shard = prepare(problem, budget, False, plan.tier_search, workers=workers)
     elif (
         budget is not None
         and dense > budget
