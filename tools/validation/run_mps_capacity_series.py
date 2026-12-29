@@ -23,9 +23,11 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -86,6 +88,7 @@ def point_command(
     *,
     transport_check: bool = False,
     training_series: bool = False,
+    forward_series: bool = False,
     training_profile: str = "recovery",
 ) -> list[str]:
     """Keep circuit geometry fixed while varying only deployment topology."""
@@ -113,6 +116,13 @@ def point_command(
             str(staging / "tests/distributed/mps_training_runtime.py"),
             "--backend",
             "nccl",
+        ]
+    if forward_series:
+        return [
+            *launch,
+            str(staging / "benchmarks/mps_forward_strong_scaling.py"),
+            "--output",
+            str(output / f"world-{world}.json"),
         ]
     if training_series:
         manifest = _TRAINING_PROFILES[training_profile]
@@ -160,6 +170,7 @@ def worker(args: argparse.Namespace) -> int:
         args.port,
         transport_check=args.transport_check,
         training_series=args.training_series,
+        forward_series=args.forward_series,
         training_profile=args.training_profile,
     )
     env = dict(
@@ -294,6 +305,75 @@ def _paired_identity(path: Path, commit: str, world: int) -> tuple[str, ...]:
     )
 
 
+@contextmanager
+def _comparison_python() -> Iterator[str]:
+    """Keep optional cuQuantum wheels out of the shared training interpreter."""
+    with tempfile.TemporaryDirectory(prefix="fq-forward-") as tmp:
+        subprocess.run(
+            [sys.executable, "-m", "venv", "--system-site-packages", tmp],
+            check=True,
+            timeout=90,
+        )
+        python = str(Path(tmp) / "bin" / "python")
+        wheel_dir = os.getenv("FORWARD_WHEELS")
+        source = ["--no-index", "--find-links", wheel_dir] if wheel_dir else []
+        subprocess.run(
+            [
+                python,
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                "--only-binary=:all:",
+                *source,
+                "cuquantum-python-cu13==26.12.0",
+            ],
+            check=True,
+            timeout=600,
+        )
+        yield python
+
+
+def _idle_pair(peer: str, *, wait_seconds: int) -> list[list[dict[str, str]]]:
+    """Wait only for transient use, never for a malformed reservation."""
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        inventory = [_inventory(), _inventory(peer)]
+        if any(len(node) != 8 for node in inventory):
+            raise SystemExit("the reserved pair must contain eight GPUs per host")
+        busy = [
+            [
+                i
+                for i, gpu in enumerate(node)
+                if int(gpu["memory_mib"]) > 256 or int(gpu["utilization"])
+            ]
+            for node in inventory
+        ]
+        if not any(busy):
+            return inventory
+        print(f"Busy GPU indices by host: {busy}", flush=True)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SystemExit("the reserved pair must contain sixteen idle GPUs")
+        time.sleep(min(30, remaining))
+
+
+@contextmanager
+def _record_digests(output: Path, revision: str) -> Iterator[None]:
+    """Keep completed scaling evidence even if a later comparison raises."""
+    try:
+        yield
+    finally:
+        digests = {
+            str(p.relative_to(output)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in output.rglob("*")
+            if p.is_file() and p != output / "raw-digests.json"
+        }
+        (output / "raw-digests.json").write_text(
+            json.dumps({"commit": revision, "sha256": digests}, indent=2) + "\n"
+        )
+
+
 def campaign(args: argparse.Namespace) -> int:
     if not args.staging.name.startswith("fq-mps-capacity-") or args.staging.exists():
         raise SystemExit(
@@ -302,13 +382,7 @@ def campaign(args: argparse.Namespace) -> int:
     if _run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT):
         raise SystemExit("capacity measurements require committed, clean source")
     revision = _run(["git", "rev-parse", "HEAD"], cwd=ROOT)
-    inventory = [_inventory(), _inventory(args.peer)]
-    if any(len(node) != 8 for node in inventory) or any(
-        int(gpu["memory_mib"]) > 256 or int(gpu["utilization"])
-        for node in inventory
-        for gpu in node
-    ):
-        raise SystemExit("the reserved pair must contain sixteen idle GPUs")
+    inventory = _idle_pair(args.peer, wait_seconds=300 if args.forward_series else 0)
     args.output.mkdir(parents=True, exist_ok=False)
     paired = args.training_profile == "exact-paired"
     _stage_revision(args.staging, revision, args.peer)
@@ -339,13 +413,13 @@ def campaign(args: argparse.Namespace) -> int:
                 "p2p_timeout_seconds": args.timeout,
                 "capacity_site_kernels": (
                     None
-                    if args.training_series
+                    if args.training_series or args.forward_series
                     else "explicit_compiled_from_frozen_workload_body"
                 ),
                 "campaign": (
                     f"training_{args.training_profile}"
                     if args.training_series
-                    else "capacity"
+                    else "forward" if args.forward_series else "capacity"
                 ),
                 "topology": [
                     _run(["nvidia-smi", "topo", "-m"]),
@@ -423,6 +497,7 @@ def campaign(args: argparse.Namespace) -> int:
                 "--infiniband-hcas",
                 args.infiniband_hcas,
                 *(["--transport-check"] if transport_check else []),
+                *(["--forward-series"] if args.forward_series else []),
                 *(
                     ["--training-series", "--training-profile", profile]
                     if args.training_series
@@ -501,14 +576,46 @@ def campaign(args: argparse.Namespace) -> int:
             raise SystemExit(
                 f"{point} failed; retain all logs and diagnose before retry"
             )
-    digests = {
-        str(p.relative_to(args.output)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in args.output.rglob("*")
-        if p.is_file()
-    }
-    (args.output / "raw-digests.json").write_text(
-        json.dumps({"commit": revision, "sha256": digests}, indent=2) + "\n"
-    )
+    with _record_digests(args.output, revision):
+        if args.forward_series:
+            # Run the single-device comparators on the same GPU as world one.
+            # Keep the fixed scaling suite and the small dense suite separate.
+            with _comparison_python() as python:
+                for driver, extra in (
+                    ("mps_forward_comparison", []),
+                    ("mps_cuquantum_forward", ["--profile", "default"]),
+                ):
+                    with (args.output / f"{driver}.log").open("w") as log_file:
+                        result = subprocess.run(
+                            [
+                                python,
+                                "-m",
+                                f"benchmarks.{driver}",
+                                "--source-revision",
+                                revision,
+                                "--output",
+                                str(args.output / f"{driver}.json"),
+                                *extra,
+                            ],
+                            cwd=args.staging,
+                            stdout=log_file,
+                            stderr=subprocess.STDOUT,
+                            env=dict(
+                                os.environ,
+                                CUDA_VISIBLE_DEVICES="0",
+                                PYTHONDONTWRITEBYTECODE="1",
+                                PYTHONPATH=_worker_pythonpath(args.staging),
+                                OMP_NUM_THREADS="1",
+                                OPENBLAS_NUM_THREADS="1",
+                                MKL_NUM_THREADS="1",
+                                PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
+                            ),
+                            timeout=args.timeout,
+                            check=False,
+                        )
+                    if result.returncode:
+                        print(f"{driver} failed, inspect its log", flush=True)
+                        failed_points.append(1)
     return 1 if failed_points else 0
 
 
@@ -529,7 +636,9 @@ def main() -> int:
         default="mlx5_101,mlx5_102,mlx5_103,mlx5_104,mlx5_105,mlx5_106,mlx5_107,mlx5_108",
     )
     parser.add_argument("--transport-check", action="store_true")
-    parser.add_argument("--training-series", action="store_true")
+    campaign_kind = parser.add_mutually_exclusive_group()
+    campaign_kind.add_argument("--training-series", action="store_true")
+    campaign_kind.add_argument("--forward-series", action="store_true")
     parser.add_argument(
         "--training-profile",
         choices=(*_TRAINING_PROFILES, "exact-paired"),

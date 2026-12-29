@@ -5,6 +5,10 @@ on:
     - cron: "17 3 * * 1"
   workflow_dispatch:
     inputs:
+      run_mps_forward_series:
+        description: Compare fixed forward MPS workloads with cuQuantum and measure sharded scaling on the reserved A800 pair
+        type: boolean
+        default: false
       run_mps_training_series:
         description: Measure fixed-workload multi-step MPS training and recovery on the reserved pair
         type: boolean
@@ -29,7 +33,7 @@ on:
 
 jobs:
   prepare-mps-source:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series)
+    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series || inputs.run_mps_forward_series)
     runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'flagquantum-a100-cpu' || 'ubuntu-latest' }}
     timeout-minutes: 10
     concurrency:
@@ -75,9 +79,38 @@ jobs:
           retention-days: 1
           compression-level: 0
 
+  prepare-forward-wheels:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_mps_forward_series
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 15
+    concurrency:
+      group: flagquantum-gh-3
+      queue: max
+    outputs:
+      artifact-key: ${{ steps.wheels.outputs.artifact-key }}
+    steps:
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - id: wheels
+        run: |
+          echo "artifact-key=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          python -m pip download --only-binary=:all: --dest "$RUNNER_TEMP/wheels" cuquantum-python-cu13==26.12.0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: forward-wheels-${{ steps.wheels.outputs.artifact-key }}
+          path: ${{ runner.temp }}/wheels/*.whl
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
   mps-capacity-series:
-    if: github.event_name == 'workflow_dispatch' && (inputs.run_capacity_series || inputs.run_mps_training_series)
-    needs: prepare-mps-source
+    if: >-
+      github.event_name == 'workflow_dispatch' && !cancelled() && needs.prepare-mps-source.result == 'success' &&
+      ((inputs.run_mps_forward_series && needs.prepare-forward-wheels.result == 'success') ||
+       (!inputs.run_mps_forward_series && needs.prepare-forward-wheels.result == 'skipped'))
+    needs: [prepare-mps-source, prepare-forward-wheels]
     runs-on: [self-hosted, linux, gpu, flagquantum-local, multinode]
     concurrency:
       group: flagquantum-accelerator
@@ -101,6 +134,12 @@ jobs:
           digest-mismatch: error
           name: mps-source-${{ needs.prepare-mps-source.outputs.artifact-key }}
           path: ${{ runner.temp }}/mps-source/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.run_mps_forward_series
+        with:
+          digest-mismatch: error
+          name: forward-wheels-${{ needs.prepare-forward-wheels.outputs.artifact-key }}
+          path: ${{ runner.temp }}/forward-wheels-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Restore and verify this run's exact source commit
         run: |
           sha="$(cat "$RUNNER_TEMP/mps-source/source.sha")"
@@ -131,13 +170,20 @@ jobs:
           TRAINING_PROFILE: ${{ inputs.mps_training_profile }}
           PAIRED_CONTROL: ${{ inputs.mps_paired_control }}
           TRAINING_SERIES: ${{ inputs.run_mps_training_series }}
+          FORWARD_SERIES: ${{ inputs.run_mps_forward_series }}
+          FORWARD_WHEELS: ${{ runner.temp }}/forward-wheels-${{ github.run_id }}-${{ github.run_attempt }}
           CAPACITY_SERIES: ${{ inputs.run_capacity_series }}
         run: |
-          if [ "$TRAINING_SERIES" = true ] && [ "$CAPACITY_SERIES" = true ]; then
+          selected=0
+          for enabled in "$TRAINING_SERIES" "$CAPACITY_SERIES" "$FORWARD_SERIES"; do
+            if [ "$enabled" = true ]; then selected=$((selected+1)); fi
+          done
+          if [ "$selected" -ne 1 ]; then
             echo "Select only one fixed-workload campaign" >&2
             exit 1
           fi
           extra=()
+          if [ "$FORWARD_SERIES" = true ]; then extra+=(--forward-series); fi
           if [ "$TRAINING_SERIES" = true ]; then
             extra+=(--training-series --training-profile "$TRAINING_PROFILE")
             if [ "$TRAINING_PROFILE" = exact-paired ]; then
@@ -163,7 +209,7 @@ jobs:
           retention-days: 30
 
   gpu-scheduled:
-    if: ${{ !inputs.run_capacity_series && !inputs.run_mps_training_series }}
+    if: ${{ !inputs.run_capacity_series && !inputs.run_mps_training_series && !inputs.run_mps_forward_series }}
     runs-on: [self-hosted, linux, gpu, flagquantum-local, a800-172]
     # Every accelerator job here measures a device that the others also measure,
     # and the repository registers its runners onto shared hosts. Nothing
@@ -237,7 +283,7 @@ jobs:
           path: hardware-run/
 
   local-scale-scheduled:
-    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && !inputs.run_capacity_series && !inputs.run_mps_training_series
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && !inputs.run_capacity_series && !inputs.run_mps_training_series && !inputs.run_mps_forward_series
     runs-on: [self-hosted, linux, gpu, flagquantum-local, a800-172]
     concurrency:
       group: flagquantum-accelerator
@@ -342,7 +388,7 @@ jobs:
 
   multinode:
     # The weekly run reserves both shared hosts for the cross-node checks.
-    if: (github.event_name == 'schedule' || inputs.run_multinode) && !inputs.run_capacity_series && !inputs.run_mps_training_series
+    if: (github.event_name == 'schedule' || inputs.run_multinode) && !inputs.run_capacity_series && !inputs.run_mps_training_series && !inputs.run_mps_forward_series
     # Only the launch host carries `multinode`. SSH reaches the peer from there
     # and not the other way round, so a job that lands on the peer cannot start
     # the pair at all; `--preflight` is what notices if that label ever moves.
