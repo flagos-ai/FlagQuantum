@@ -84,6 +84,30 @@ def mpo_expectation(
     return env[:, 0, 0, 0].real
 
 
+def local_energy_and_norm(
+    sites: Sequence[torch.Tensor], cores: Sequence[torch.Tensor]
+) -> tuple[float, float]:
+    """Measure the Rayleigh quotient and squared norm for a local_mpo chain.
+
+    Channel zero carries only the identity until the last site. Closing it
+    separately gives the norm without another sweep or a copy of the MPS.
+    The scalar offset is external to the MPO.
+    """
+    if not sites or len(sites) != len(cores):
+        raise ValueError("Expected one MPO core per MPS site.")
+    env = _boundary(cores[0])
+    for i in range(len(sites) - 1):
+        env = _advance(env, sites[i].to(dtype=cores[i].dtype), cores[i])
+    last = sites[-1].to(dtype=cores[-1].dtype)
+    identity = torch.eye(2, dtype=last.dtype, device=last.device).view(1, 1, 2, 2)
+    norm = _advance(env[:, :, :1, :], last, identity)
+    env = _advance(env, last, cores[-1])
+    numerator, norm_squared = torch.stack((env.real, norm.real)).flatten().tolist()
+    if not 0 < norm_squared < float("inf"):
+        raise RuntimeError("Invalid DMRG state norm.")
+    return numerator / norm_squared, norm_squared
+
+
 class MPOEnvironment:
     """Lazy prefix/suffix contractions. Invalidate each edited interval before reuse."""
 
@@ -94,8 +118,15 @@ class MPOEnvironment:
             raise ValueError("Expected one MPO core per MPS site.")
         self.sites = sites
         self.cores = cores
-        self._left = [_boundary(sites[0])]
-        self._right = [_boundary(sites[-1])]
+        self._left = [_boundary(self._site(0))]
+        self._right = [_boundary(self._site(-1))]
+
+    def _site(self, i: int) -> torch.Tensor:
+        # Cast on demand so edits during a sweep remain visible to the cache.
+        site = self.sites[i]
+        if site.dtype == torch.complex64 and self.cores[i].dtype == torch.complex128:
+            return site.to(torch.complex128)
+        return site
 
     def invalidate(self, start: int, stop: int) -> None:
         """Discard exactly the environments intersecting [start, stop)."""
@@ -110,13 +141,19 @@ class MPOEnvironment:
             raise ValueError("Window outside the chain.")
         while len(self._left) <= start:
             i = len(self._left) - 1
-            self._left.append(_advance(self._left[-1], self.sites[i], self.cores[i]))
+            self._left.append(
+                _advance(
+                    self._left[-1],
+                    self._site(i),
+                    self.cores[i],
+                )
+            )
         while len(self._right) <= len(self.sites) - stop:
             i = len(self.sites) - len(self._right)
             self._right.append(
                 _advance(
                     self._right[-1],
-                    self.sites[i].transpose(1, 3),
+                    self._site(i).transpose(1, 3),
                     self.cores[i].transpose(0, 1),
                 )
             )
