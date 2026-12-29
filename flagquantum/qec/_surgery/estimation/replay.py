@@ -171,7 +171,8 @@ class _Layout(_LanePlan):
             vm.result()
             if vm.cursor != len(self.models) or vm.offset != bits.shape[1]:
                 raise RuntimeError("incomplete decoder lane replay")
-            return vm.frame[checked].T >> 1
+            result = np.asarray(vm.frame[checked].T >> 1, dtype=np.uint8)
+            return result
 
         return finish
 
