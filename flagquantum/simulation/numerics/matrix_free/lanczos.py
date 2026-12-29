@@ -92,7 +92,7 @@ def _reorthogonalize(
         coeff = (active @ w.conj()).conj() if large else active.conj() @ w
         if reduce_sum is not None:
             coeff = reduce_sum(coeff)
-            w = torch.addmv(w, active.T, coeff, alpha=-1)
+            w.addmv_(active.T, coeff, alpha=-1)
         else:
             w = w - coeff @ active
     return w
@@ -240,19 +240,22 @@ def _cycle(
                 alpha = reduce_sum(alpha)
 
         tri[j, j] = alpha.real
-        w = y - alpha.real * q
+        # The action may return a view of the basis. Only overwrite our
+        # private recurrence buffer and release the action before projection.
+        scale = torch.linalg.vector_norm(y)
+        w = alpha.real * q
+        torch.sub(y, w, out=w)
+        del y
         if j:
-            w = w - tri[j, j - 1] * basis[j - 1]
+            w.sub_(tri[j, j - 1] * basis[j - 1])
         active = basis[: j + 1]
         w = _reorthogonalize(active, w, reduce_sum)
         if reduce_sum is None:
             beta = length(w)
-            scale = length(y)
         else:
             # Both squared norms are ready after reorthogonalization.
-            local = torch.stack((w.norm(), y.norm()))
+            local = torch.stack((w.norm(), scale))
             beta, scale = reduce_sum(local.square()).sqrt().unbind()
-        del y
         skip = False
         if beta.is_cuda:
             breakdown, coupling, entry = _cuda_step(alpha, beta, scale, eps)

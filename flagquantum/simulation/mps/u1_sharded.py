@@ -145,11 +145,11 @@ class Shard:
     ) -> tuple[float, float, list[int]]:
         packed = self.mesh.like.real.new_zeros(self.full_rank)
         source = iter(spectra)
-        for m, part in zip(self.charges, packed.split(self.widths), strict=True):
+        for m, part in zip(self.charges, torch.split(packed, self.widths), strict=True):
             if self.owner[m] == self.mesh.rank:
                 part.copy_(next(source))
         norm, loss, ranks = select_ranks(
-            list(self.mesh.sum(packed).split(self.widths)), cap, cutoff
+            list(torch.split(self.mesh.sum(packed), self.widths)), cap, cutoff
         )
         self.bond = {m: k for m, k in zip(self.charges, ranks, strict=True) if k}
         return (
