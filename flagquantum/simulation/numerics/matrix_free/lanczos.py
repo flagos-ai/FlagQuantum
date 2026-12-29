@@ -18,6 +18,23 @@ class RitzPair:
     converged: bool
 
 
+def _cuda_breakdown(
+    alpha: torch.Tensor, beta: torch.Tensor, scale: torch.Tensor, eps: float
+) -> bool:
+    """Validate the action and detect breakdown before diagonalizing."""
+    # Keep threshold rounding in the recurrence dtype. Read the diagnostics
+    # together instead of synchronizing separately for each predicate.
+    fields = [beta, scale, eps * scale]
+    if alpha.is_complex():
+        fields.extend((alpha.imag, (64 * eps) * scale))
+    norm, magnitude, threshold, *hermitian = torch.stack(fields).tolist()
+    if not math.isfinite(norm) or not math.isfinite(magnitude):
+        raise ValueError("Non-finite Lanczos action.")
+    if hermitian and abs(hermitian[0]) > hermitian[1]:
+        raise ValueError("Expected a Hermitian action.")
+    return bool(norm <= threshold)
+
+
 @torch.no_grad()
 def lowest_ritz_pair(
     apply: Callable[[torch.Tensor], torch.Tensor],
@@ -76,13 +93,21 @@ def lowest_ritz_pair(
             w = w - (active.conj() @ w) @ active
         beta = torch.linalg.vector_norm(w)
         scale = torch.linalg.vector_norm(y)
-        if not bool(torch.isfinite(beta) & torch.isfinite(scale)):
-            raise ValueError("Non-finite Lanczos action.")
-        if alpha.is_complex() and bool(alpha.imag.abs() > 64 * eps * scale):
-            raise ValueError("Expected a Hermitian action.")
-        values, vectors = torch.linalg.eigh(tri[: j + 1, : j + 1])
-        coeff = vectors[:, 0]
-        stop = j + 1 == count or bool(beta <= eps * scale)
+        if beta.is_cuda:
+            stop = _cuda_breakdown(alpha, beta, scale, eps) or j + 1 == count
+        else:
+            if not bool(torch.isfinite(beta) & torch.isfinite(scale)):
+                raise ValueError("Non-finite Lanczos action.")
+            if alpha.is_complex() and bool(alpha.imag.abs() > 64 * eps * scale):
+                raise ValueError("Expected a Hermitian action.")
+            stop = j + 1 == count or bool(beta <= eps * scale)
+        if j == 0 and tri.is_cuda:
+            # The one-dimensional projected eigenproblem is already diagonal.
+            values = tri[0, :1]
+            coeff = tri.new_ones(1)
+        else:
+            values, vectors = torch.linalg.eigh(tri[: j + 1, : j + 1])
+            coeff = vectors[:, 0]
         if stop or bool(beta * coeff[-1].abs() <= tolerance):
             x = coeff.to(initial.dtype) @ active
             x = x / torch.linalg.vector_norm(x)

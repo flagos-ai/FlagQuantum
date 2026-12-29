@@ -13,7 +13,10 @@ from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_ter
 from flagquantum.simulation.mps.effective import effective_hamiltonian
 from flagquantum.simulation.mps.mpo import MPOEnvironment, local_mpo
 from flagquantum.simulation.mps.state import MPSState
-from flagquantum.simulation.numerics.matrix_free.lanczos import lowest_ritz_pair
+from flagquantum.simulation.numerics.matrix_free.lanczos import (
+    _cuda_breakdown,
+    lowest_ritz_pair,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -67,6 +70,46 @@ def test_local_projection(start: int, width: int, device: str) -> None:
     assert (
         action(pair.vector) - pair.value * pair.vector
     ).norm().item() == pytest.approx(pair.residual)
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_packed_lanczos_checks_preserve_thresholds(dtype: torch.dtype) -> None:
+    # Exercise the same packing and scalar comparisons on CPU-only CI.
+    scale = torch.tensor(0.75, dtype=dtype)
+    eps = torch.finfo(dtype).eps
+    threshold = eps * scale
+    above = torch.nextafter(threshold, torch.ones_like(scale))
+    alpha = torch.complex(scale, 64 * threshold)
+    assert _cuda_breakdown(alpha, threshold, scale, eps)
+    assert not _cuda_breakdown(alpha, above, scale, eps)
+    assert not _cuda_breakdown(scale, above, scale, eps)
+    invalid = torch.complex(scale, 64 * above)
+    with pytest.raises(ValueError, match="Hermitian"):
+        _cuda_breakdown(invalid, threshold, scale, eps)
+    for beta, norm in [(threshold * torch.nan, scale), (threshold, scale * torch.inf)]:
+        with pytest.raises(ValueError, match="Non-finite"):
+            _cuda_breakdown(invalid, beta, norm, eps)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_cuda_single_iteration_checks_residual_without_eigh(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_eigh(matrix: torch.Tensor) -> None:
+        pytest.fail("A scalar projection does not require eigendecomposition.")
+
+    monkeypatch.setattr(torch.linalg, "eigh", unexpected_eigh)
+    diagonal = torch.tensor([1.0, 3.0], dtype=torch.complex128, device="cuda")
+    pair = lowest_ritz_pair(
+        diagonal.mul, torch.ones_like(diagonal), max_iterations=1, tolerance=1e-10
+    )
+    assert not pair.converged and pair.iterations == 1
+    assert pair.value == pytest.approx(2.0)
+    assert pair.residual == pytest.approx(1.0)
+    invariant = lowest_ritz_pair(
+        diagonal.mul, diagonal.new_tensor([0, 1]), max_iterations=2, tolerance=1e-10
+    )
+    assert invariant.converged and invariant.value == 3.0
 
 
 @pytest.mark.parametrize(
