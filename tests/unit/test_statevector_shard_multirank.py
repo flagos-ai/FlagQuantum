@@ -105,7 +105,10 @@ def test_two_node_layout_uses_all_rank_bits(world, bits):
 
 
 @pytest.mark.parametrize("size", [4, 8])
-def test_alternating_rank_controls(size):
+@pytest.mark.parametrize("mode", ["auto", "0"])
+def test_alternating_rank_controls(size, mode, monkeypatch):
+    monkeypatch.setenv("FQ_STATEVECTOR_JOINT_EXCHANGE", mode)
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     c = fq.Circuit(24)
     for j in range(4):
         for w in range(24):
@@ -117,7 +120,15 @@ def test_alternating_rank_controls(size):
     assert {s.sharded_physical_qubit for s in plan.swaps} == set(
         range(24 - plan.rank_bits, 24)
     )
-    assert all(s.local_physical_qubit == 0 for s in plan.swaps)
+    if size == 4 and mode == "auto":
+        # Two distinct local axes move together once per layer.
+        assert len({s.before_instruction for s in plan.swaps}) == 4
+        for a, b in zip(plan.swaps[::2], plan.swaps[1::2], strict=True):
+            assert a.before_instruction == b.before_instruction
+            assert {a.local_physical_qubit, b.local_physical_qubit} == {0, 1}
+            assert {a.sharded_physical_qubit, b.sharded_physical_qubit} == {22, 23}
+    else:
+        assert all(s.local_physical_qubit == 0 for s in plan.swaps)
 
 
 def test_cached_rotated_layout_replays_current_parameters(monkeypatch):
@@ -767,12 +778,35 @@ def test_rank_control_dependency_keeps_control_order_without_blocking_target(nam
         local_gate_axes(ir.instructions[1], (0, 7, 2, 3, 4, 5, 6, 1), 4)
 
 
+def test_local_slot_tie_keeps_next_host_replacement(monkeypatch):
+    """Using the first tied local slot would require four host exchanges."""
+    import torch
+
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        place,
+    )
+
+    rng = Random(86)
+    circuit = fq.Circuit(8, dtype=torch.complex64)
+    for wire in range(8):
+        circuit.ry(wire, rng.uniform(-2, 2))
+    for _ in range(32):
+        wires = list(range(8))
+        rng.shuffle(wires)
+        for target, control in zip(wires[::2], wires[1::2], strict=True):
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+
+    route = _replay_two_hosts(monkeypatch, circuit, 8, 4, torch.complex64, 2e-6)
+    model = ShardCost.for_topology(6, world_size=4, local_world_size=2)
+    key, _ = place(route, model, link_times(model, 2))
+    assert key[0] == 3 * (model.shard_bytes // 2)
+
+
 @pytest.mark.parametrize("name", ["cry", "cy"])
 def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
     """Replay all 16 rank-local intervals with exact CPU permutations between them."""
     import torch
-
-    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
 
     n = 8
     world = 16
@@ -788,9 +822,54 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
             circuit.gate(name, ((i + layer) % 4, target), **kwargs).rx(
                 target, rng.random()
             )
+    _replay_two_hosts(monkeypatch, circuit, n, world, torch.complex128, 1e-12)
+
+
+@pytest.mark.parametrize(
+    "world,seed,depth,exchanges",
+    [(4, 1, 12, 1), (8, 1, 12, 1), (4, 100, 22, 2), (8, 6, 22, 2)],
+)
+def test_commuting_controls_reduce_host_exchanges(
+    monkeypatch, world, seed, depth, exchanges
+):
+    """Compare every amplitude after reordering controls separated by CZ gates."""
+    import torch
+
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        place,
+    )
+
+    n = 8
+    rng = Random(seed)
+    circuit = fq.Circuit(n, dtype=torch.complex64)
+    for q in range(n):
+        circuit.ry(q, rng.uniform(-2, 2))
+    for _ in range(depth):
+        qubits = list(range(n))
+        rng.shuffle(qubits)
+        for i in range(0, n, 2):
+            target, control = qubits[i : i + 2]
+            circuit.gate("cry", (control, target), theta=rng.random())
+            circuit.cz(control, target).rx(target, rng.random())
+
+    candidate = _replay_two_hosts(monkeypatch, circuit, n, world, torch.complex64, 2e-6)
+    bits = world.bit_length() - 1
+    model = ShardCost.for_topology(
+        n - bits, world_size=world, local_world_size=world // 2
+    )
+    key, _ = place(candidate, model, link_times(model, bits))
+    # The deeper cases needed three half-shard transfers before the retry.
+    assert key[0] == exchanges * (model.shard_bytes // 2)
+
+
+def _replay_two_hosts(monkeypatch, circuit, n, world, dtype, tol):
+    import torch
+
+    from flagquantum.runtime.executors.statevector import forward_sweep as sweep
+
     ir = circuit.to_ir()
     scheduled, order, plan = select_forward_layout(
-        ir, merge=True, world_size=world, local_world_size=8
+        ir, merge=True, world_size=world, local_world_size=world // 2
     )
     assert plan is not None and plan.swaps
     monkeypatch.setattr(sweep, "_collective_world_size", lambda group: world)
@@ -801,8 +880,8 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
             sweep._ShardedForwardSweep(
                 scheduled,
                 device="cpu",
-                dtype=torch.complex128,
-                local_world_size=8,
+                dtype=dtype,
+                local_world_size=world // 2,
                 fuse_cross_shard_gates=False,
             )
         )
@@ -822,7 +901,7 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
                 index = worker.after_swap(index)
             assert index == segment.stop_instruction and worker.communication_bytes == 0
         free += sum(
-            local_gate_axes(g, mapping, n - 4) is None
+            local_gate_axes(g, mapping, n - plan.rank_bits) is None
             for g in scheduled.instructions[
                 segment.start_instruction : segment.stop_instruction
             ]
@@ -834,4 +913,68 @@ def test_two_host_control_schedule_matches_dense_state(monkeypatch, name):
         .permute([mapping[order[q]] for q in range(n)])
         .reshape(1, -1)
     )
-    torch.testing.assert_close(actual, circuit.state(), rtol=1e-12, atol=1e-12)
+    torch.testing.assert_close(actual, circuit.state(), rtol=tol, atol=tol)
+    return scheduled, order, plan
+
+
+@pytest.mark.parametrize("unused,expected", [(0, 1), (3, 2)])
+def test_rank_slot_cost_reuse_preserves_local_axis_changes(unused, expected):
+    from unittest.mock import patch
+
+    from flagquantum.runtime.executors.statevector.sharding.communication import (
+        topology,
+    )
+
+    circuit = fq.Circuit(12)
+    active = [wire for wire in range(9) if wire != unused]
+    for wire in [*active, 9, *active]:
+        circuit.h(wire)
+    ir = circuit.to_ir()
+    plan = plan_persistent_statevector_layout(ir, world_size=8)
+    assert plan.swaps[0].local_physical_qubit == unused
+    model = ShardCost(9)
+    identity = tuple(range(12))
+    links = (1.0, 2.0, 3.0)
+    expected_placement = topology.contiguous(ir, identity, plan, rank_order=(11, 9, 10))
+    with (
+        patch.object(
+            topology, "_local_tile_cost", wraps=topology._local_tile_cost
+        ) as price,
+        patch.object(topology, "contiguous", wraps=topology.contiguous) as materialize,
+    ):
+        key, placement = topology.place((ir, identity, plan), model, links)
+    assert price.call_count == expected
+    assert materialize.call_count <= expected
+    assert placement == expected_placement
+    program, _, layout = placement
+    transport = topology.boundary_transport(model, 3, layout.swaps, links=links)
+    assert key[1] == transport.cost + topology._local_tile_cost(program, layout, model)
+
+
+@pytest.mark.parametrize("unused", [0, 3])
+def test_logical_route_pricing_matches_remapped_prefix_and_tiles(unused):
+    from flagquantum.runtime.executors.statevector.sharding.communication import (
+        topology,
+    )
+
+    # Logical wire 9 starts local. Looking at its unplaced index would
+    # incorrectly disqualify the prefix from local projection.
+    physical = fq.Circuit(12)
+    logical = fq.Circuit(12)
+    order = (0, 9, 2, 3, 4, 5, 6, 7, 8, 1, 10, 11)
+    active = [wire for wire in range(9) if wire != unused]
+    for wire in [*active, 9, *active]:
+        physical.ry(wire, 0.25)
+        logical.ry(order[wire], 0.25)
+    program = physical.to_ir()
+    plan = plan_persistent_statevector_layout(program, world_size=8)
+    model = ShardCost.for_topology(9, world_size=8, local_world_size=4)
+    links = link_times(model, 3)
+    expected = topology.rank_placement(
+        (program, order, plan), model, links, logical=False
+    )
+    actual = topology.rank_placement(
+        (logical.to_ir(), order, plan), model, links, logical=True
+    )
+    assert actual == expected
+    assert actual[0][3] == 0

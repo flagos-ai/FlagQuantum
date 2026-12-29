@@ -804,6 +804,61 @@ def parameter_shift_hessian(
     )
 
 
+def parameter_shift_hvp(
+    circuit_builder: CircuitBuilder,
+    parameters: torch.Tensor,
+    loss_fn: LossFunction,
+    direction: torch.Tensor,
+) -> torch.Tensor:
+    """Apply the parameter-shift Hessian without storing its dense matrix.
+
+    Supply a scalar linear expectation and a direction shaped like parameters.
+    Each input must directly control a single gate angle, as required by
+    parameter_shift_hessian. Only nonzero direction columns need circuit
+    evaluations. The first and second derivatives do not require a simulator
+    graph. The returned product is detached.
+
+    Examples:
+        >>> import flagquantum as fq
+        >>> build = lambda p: fq.Circuit(1).ry(0, p[0])
+        >>> def loss(c):
+        ...     return fq.run(c, outputs=fq.expectation(fq.Z(0))).expectation()
+        >>> hv = parameter_shift_hvp(build, torch.zeros(1), loss, torch.tensor([2.]))
+        >>> round(hv.item(), 5)
+        -2.0
+    """
+    base = _validated_parameter_tensor(parameters)
+    vector = _validated_direction(direction, name="direction")
+    _require_shape(vector, base.shape, name="direction", reference="parameters")
+    flat = base.reshape(-1)
+    vector = vector.to(base).reshape(-1)
+    width = flat.numel()
+    profile = _circuit_profile_of(circuit_builder(base))
+    rules = [
+        _occurrence_shift_rule(profile, circuit_builder, base, flat, index)
+        for index in range(width)
+    ]
+    active = vector.nonzero().flatten().tolist()
+    product = torch.zeros_like(flat)
+    for row, rule in enumerate(rules):
+        for column in active:
+            for coefficient, shift in _composed_shift_terms(
+                rule,
+                rules[column],
+                parameters=(row, column),
+                width=width,
+                dtype=base.dtype,
+            ):
+                point = (flat + shift.to(flat.device)).reshape_as(base)
+                measured = _scalar_loss(
+                    loss_fn(circuit_builder(point)), source="loss_fn"
+                )
+                product[row] += (
+                    coefficient * vector[column] * measured.detach().to(base)
+                )
+    return product.reshape_as(base)
+
+
 def metric_tensor(
     circuit_builder: CircuitBuilder,
     parameters: torch.Tensor,
@@ -1157,5 +1212,6 @@ __all__ = [
     "metric_tensor",
     "parameter_shift_gradient",
     "parameter_shift_hessian",
+    "parameter_shift_hvp",
     "vjp",
 ]

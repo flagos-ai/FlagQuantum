@@ -331,8 +331,11 @@ def _path_group(
             (rest[0] if rest else None, rest[1] if len(rest) == 2 else None, None)
         )
 
-    # Prefer aligned spectator axes and leave the split bit free for replay.
-    free = (b for b in (*range(3, local - 1), 0, 1, 2, local - 1) if b not in occupied)
+    # Leave five low address bits available for contiguous warp accesses
+    # when possible. The high bit must remain the last choice for half replay.
+    free = (
+        b for b in (*range(5, local - 1), 3, 4, 0, 1, 2, local - 1) if b not in occupied
+    )
 
     def pad(pair: tuple[int, int]) -> int:
         pads.append(pair)

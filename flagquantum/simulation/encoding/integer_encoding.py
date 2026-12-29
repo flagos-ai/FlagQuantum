@@ -132,4 +132,5 @@ def integer_array_from_bits(
     if width > 64:
         return vectorized_integer_array_from_bits(bits, width)
     basis = 2 ** np.arange(width - 1, -1, -1, dtype=np.uint64)
-    return np.asarray(np.sum(basis * bitstrings, axis=1, dtype=np.uint64))
+    decoded: NDArray[np.uint64] = np.sum(basis * bitstrings, axis=1, dtype=np.uint64)
+    return decoded

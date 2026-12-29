@@ -131,7 +131,7 @@ def launch(
         tensors,
         scalars,
         grid,
-        catalog.THREADS,
+        catalog._ARTIFACTS[kind][2],
         shared_bytes=catalog._FACTOR_SHARED[kind],
     )
     return True

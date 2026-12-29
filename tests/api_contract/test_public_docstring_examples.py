@@ -104,6 +104,8 @@ from flagquantum.experimental.qec import (
     run_stim_matching_experiment,
     run_surgery,
 )
+from flagquantum.experimental.simulation import run_dmrg
+from flagquantum.gradients import parameter_shift_hvp
 from flagquantum.qec import (
     BeliefPropagationOsdDecoder,
     CssCode,
@@ -253,6 +255,8 @@ REFERENCE_DOCTEST_MODULES = (
 # figures a caller takes from one run rather than a second execution.
 
 ENTRIES = (
+    run_dmrg,
+    parameter_shift_hvp,
     synth.qdrift,
     synth.Program.numeric_probabilities,
     read_shot_data_file,

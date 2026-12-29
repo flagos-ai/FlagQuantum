@@ -55,6 +55,10 @@ FAMILIES = (
     "fixed",
     "chain",
     "random",
+    "random-h",
+    "random-x-ry",
+    "random-xx-yy",
+    "random-zz-ring",
     "diagonal",
     "mixed",
     "product-idle",
@@ -142,6 +146,7 @@ def build_workload(
     *,
     family: str = "fixed",
     dtype: torch.dtype = torch.complex64,
+    seed: int = 618,
 ) -> fq.Circuit:
     """Build a deterministic fixed circuit whose IR is world-size independent."""
 
@@ -151,7 +156,7 @@ def build_workload(
         raise ValueError(f"unknown workload {family}")
     circuit = fq.Circuit(n_wires, device=device, dtype=dtype)
     if family != "fixed":
-        rng = random.Random(618)
+        rng = random.Random(seed)
         if family.startswith("product-"):
             for q in range(n_wires):
                 circuit.ry(q, rng.uniform(-2, 2))
@@ -170,17 +175,35 @@ def build_workload(
                             circuit.rx(q, rng.random())
             return circuit
         for wire in range(n_wires):
-            circuit.ry(wire, rng.uniform(-2, 2))
+            # Consume the same draws so changing the preparation alone
+            # preserves the exact random pairings and rotation angles.
+            angle = rng.uniform(-2, 2)
+            if family in ("random-h", "random-xx-yy", "random-zz-ring"):
+                circuit.h(wire)
+            else:
+                if family == "random-x-ry":
+                    circuit.x(wire)
+                circuit.ry(wire, angle)
         for _ in range(depth):
             if family == "chain":
                 for wire in range(n_wires - 1):
                     circuit.cx(wire, wire + 1).rx(wire, rng.random())
-            elif family == "random":
+            elif family.startswith("random"):
                 order = list(range(n_wires))
                 rng.shuffle(order)
+                if family == "random-zz-ring":
+                    for i, wire in enumerate(order):
+                        circuit.rzz(wire, order[(i + 1) % n_wires], 0.33)
+                    for wire in range(n_wires):
+                        circuit.rx(wire, 0.74)
+                    continue
                 for i in range(0, n_wires - 1, 2):
                     target, control = order[i : i + 2]
-                    circuit.gate("cry", (control, target), theta=rng.random())
+                    if family == "random-xx-yy":
+                        circuit.rxx(control, target, rng.random())
+                        circuit.ryy(control, target, rng.random())
+                    else:
+                        circuit.gate("cry", (control, target), theta=rng.random())
                     circuit.cz(control, target).rx(target, rng.random())
             elif family == "diagonal":
                 for wire in range(n_wires):
@@ -504,7 +527,12 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
         _check_worker_build(build, device)
         dtype = getattr(torch, args.dtype)
         circuit = build_workload(
-            args.n_wires, args.depth, device, family=args.family, dtype=dtype
+            args.n_wires,
+            args.depth,
+            device,
+            family=args.family,
+            dtype=dtype,
+            seed=args.seed,
         )
         workload_sha256 = _workload_id(circuit)
         options = dict(PROFILES[args.profile])
@@ -607,6 +635,7 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
                 torch.device("cpu"),
                 family=args.family,
                 dtype=dtype,
+                seed=args.seed,
             ).state()
             rank_row["reference_error"] = _dense_error(last_result, dense)
             del dense, last_result
@@ -700,6 +729,7 @@ def run(args: argparse.Namespace) -> dict[str, Any] | None:
                     else args.family
                 ),
                 "family": args.family,
+                "seed": args.seed if args.family != "fixed" else None,
                 "n_wires": args.n_wires,
                 "depth": args.depth,
                 "gate_count": len(circuit.to_ir().instructions),
@@ -782,6 +812,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--n-wires", type=int, default=24)
     parser.add_argument("--depth", type=int, default=8)
     parser.add_argument("--family", choices=FAMILIES, default="fixed")
+    parser.add_argument(
+        "--seed", type=int, default=618, help="Circuit seed for non-fixed families"
+    )
     parser.add_argument("--profile", choices=tuple(PROFILES), default="default")
     parser.add_argument(
         "--dtype", choices=("complex64", "complex128"), default="complex64"

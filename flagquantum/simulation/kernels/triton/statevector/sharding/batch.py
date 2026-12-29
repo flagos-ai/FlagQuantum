@@ -26,7 +26,9 @@ class Batch:
         self.zero_start = zero_start
         self.source = ct.c_uint64()
         self.destination = ct.c_uint64()
-        self.commands: list[tuple[ct.c_void_p, int, int, ct.Array[ct.c_void_p]]] = []
+        self.commands: list[
+            tuple[ct.c_void_p, int, int, int, ct.Array[ct.c_void_p]]
+        ] = []
         self.constants: list[torch.Tensor] = []
         self.arguments: list[ct.c_uint64 | ct.c_int32] = []
         self.out_of_place = False
@@ -92,15 +94,12 @@ class Batch:
                 or kind == "factor-bridge"
             )
         ):
-            width = (
-                8
-                if kind == "factor-bridge" or kind.startswith("shard-bridge")
-                else int(kind.removeprefix("shard-tile"))
-            )
+            width = catalog._ARTIFACTS[kind][3]
             high = (scalars[2 + (width - 1) // 4] >> (5 * ((width - 1) % 4))) & 31
             if high < tensors[0].numel().bit_length() - 2:
                 self.half_prefix += 1
-        self.commands.append((fn, grid, catalog._FACTOR_SHARED[kind], params))
+        threads = catalog._ARTIFACTS[kind][2]
+        self.commands.append((fn, grid, threads, catalog._FACTOR_SHARED[kind], params))
 
     def submit_half(
         self,
@@ -115,8 +114,8 @@ class Batch:
                 if destination is None:
                     raise ValueError("missing shard half destination")
                 self.destination.value = destination.data_ptr()
-            for fn, grid, shared, params in self.commands[: self.half_prefix]:
-                launch._submit(fn, grid // 2, catalog.THREADS, shared, stream, params)
+            for fn, grid, threads, shared, params in self.commands[: self.half_prefix]:
+                launch._submit(fn, grid // 2, threads, shared, stream, params)
         finally:
             self.source.value = self.destination.value = 0
 
@@ -137,7 +136,7 @@ class Batch:
             commands = (
                 self.commands[self.half_prefix :] if skip_prefix else self.commands
             )
-            for fn, grid, shared, params in commands:
-                launch._submit(fn, grid, catalog.THREADS, shared, stream, params)
+            for fn, grid, threads, shared, params in commands:
+                launch._submit(fn, grid, threads, shared, stream, params)
         finally:
             self.source.value = self.destination.value = 0

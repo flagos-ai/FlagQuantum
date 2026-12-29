@@ -44,6 +44,38 @@ def test_workload_is_deterministic_and_world_size_independent():
     assert len(first["instructions"]) == 24
 
 
+def test_random_workload_seed_is_reproducible(monkeypatch: pytest.MonkeyPatch) -> None:
+    device = torch.device("cpu")
+    monkeypatch.setattr("sys.argv", [str(SCRIPT), "--family", "random", "--seed", "29"])
+    args = MODULE.parse_args()
+    default = MODULE.build_workload(8, 3, device, family="random")
+    seeded = MODULE.build_workload(8, 3, device, family=args.family, seed=args.seed)
+    assert MODULE._workload_id(default) == MODULE._workload_id(
+        MODULE.build_workload(8, 3, device, family="random", seed=618)
+    )
+    assert MODULE._workload_id(seeded) == MODULE._workload_id(
+        MODULE.build_workload(8, 3, device, family="random", seed=29)
+    )
+    assert MODULE._workload_id(seeded) != MODULE._workload_id(default)
+
+
+@pytest.mark.parametrize(
+    "family, gates", [("random-h", ["h"]), ("random-x-ry", ["x", "ry"])]
+)
+def test_preparation_preserves_random_suffix(family, gates):
+    def instructions(name):
+        return (
+            MODULE.build_workload(9, 3, torch.device("cpu"), family=name, seed=29)
+            .to_ir()
+            .instructions
+        )
+
+    program = instructions(family)
+    stop = 9 * len(gates)
+    assert [g.name for g in program[:stop]] == gates * 9
+    assert program[stop:] == instructions("random")[9:]
+
+
 def test_contract_accepts_complete_development_payload():
     assert MODULE.validate_payload(_payload()) == ()
 

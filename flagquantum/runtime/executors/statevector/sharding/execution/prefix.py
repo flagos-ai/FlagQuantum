@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 import torch
 
+from flagquantum.core.operators.schema import get_operator_schema
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -78,11 +80,16 @@ class LocalProjection:
         return False
 
 
-def _boundary(sweep: _ShardedForwardSweep) -> tuple[int, LocalProjection] | None:
+def _boundary(
+    sweep: _ShardedForwardSweep, *, single_host: bool = False
+) -> tuple[int, LocalProjection] | None:
     from ...forward import _ket_checkpoint_mode
 
     if (
-        (sweep.world_size, sweep.local_world_size) not in ((4, 2), (8, 4))
+        (
+            not single_host
+            and (sweep.world_size, sweep.local_world_size) not in ((4, 2), (8, 4))
+        )
         or not sweep.forward_only
         or sweep.dtype != torch.complex64
         or not sweep.swaps_before
@@ -106,12 +113,13 @@ def projection_boundary(
     only_boundary: bool,
     *,
     rank_width: int,
+    max_stop: int = 512,
 ) -> tuple[int, LocalProjection] | None:
     """Check the same layout constraints during placement and execution."""
     swaps = sorted(group, key=lambda s: s.sharded_physical_qubit)
     n = ir.n_wires
     if (
-        not 0 < stop <= 256
+        not 0 < stop <= max_stop
         or stop >= len(ir.instructions)
         or not 1 <= len(swaps) <= rank_width
     ):
@@ -138,39 +146,50 @@ def projection_boundary(
 
 def local_projection(sweep: _ShardedForwardSweep) -> LocalProjection | None:
     """All processes can evolve the same local prefix in their existing shards."""
-    entry = _boundary(sweep)
+    single_host = sweep.world_size == sweep.local_world_size
+    if single_host and (
+        sweep.world_size not in (2, 4, 8)
+        or sweep.ir.n_wires - (sweep.world_size.bit_length() - 1) < 23
+        or sweep.backend != "nccl"
+    ):
+        return None
+    entry = _boundary(sweep, single_host=single_host)
     if entry is None:
         return None
     stop, projection = entry
+    # On fast local links only a full leading exchange has a single
+    # contiguous selection and can avoid all peer traffic at this boundary.
+    if single_host and not projection.leading:
+        return None
     local = sweep.ir.n_wires - projection.rank_width
     if not all(projection_gate(g, local) for g in sweep.ir.instructions[:stop]):
         return None
     return projection
 
 
-def projection_gate(g: Instruction, local: int) -> bool:
+def projection_gate(
+    g: Instruction, local: int, order: tuple[int, ...] | None = None
+) -> bool:
     """Whether a literal gate can run on the common local state."""
     if (
         g.matrix is not None
         or g.metadata
         or not g.wires
-        or any(w < 0 or w >= local for w in g.wires)
+        or any(not 0 <= (order[w] if order is not None else w) < local for w in g.wires)
         or len(set(g.wires)) != len(g.wires)
     ):
         return False
-    if g.name in ("cx", "cz") and len(g.wires) == 2 and not g.params:
-        return True
-    if not (
-        (g.name in ("rx", "ry", "rz") and len(g.wires) == 1)
-        or (g.name in ("crx", "cry", "crz") and len(g.wires) == 2)
-    ):
-        return False
-    if set(g.params) != {"theta"}:
-        return False
-    theta = g.params["theta"]
-    if type(theta) not in (float, int) or not abs(theta) <= 8:
-        return False
-    return True
+    # The prefix runs through the ordinary local executor. Its state is
+    # identical on every rank for any built-in local unitary with literal
+    # parameters. Never read a device tensor to decide on a collective.
+    schema = get_operator_schema(g.name)
+    return (
+        schema is not None
+        and schema.unitary
+        and schema.arity == len(g.wires) <= 2
+        and g.params.keys() == set(schema.parameters)
+        and all(type(v) in (float, int) and abs(v) <= 8 for v in g.params.values())
+    )
 
 
 def initial_sectors(sweep: _ShardedForwardSweep) -> InitialSectors | None:
@@ -179,7 +198,8 @@ def initial_sectors(sweep: _ShardedForwardSweep) -> InitialSectors | None:
     if entry is None:
         return None
     stop, projection = entry
-    if not projection.leading or not projection.only_boundary:
+    # Keep the small dense initializer bounded independently of projection.
+    if stop > 256 or not projection.leading or not projection.only_boundary:
         return None
     n = sweep.ir.n_wires
     gates = sweep.ir.instructions[:stop]

@@ -137,7 +137,7 @@ def _shard_kernel(
     if symbol == "_apply_factor_bridge":
         from ..factors.bridge import _apply_factor_bridge
 
-        mask = int(kind.removeprefix("shard-bridge"))
+        mask = int(kind.removeprefix("shard-bridge").removesuffix("-low"))
         return _apply_factor_bridge, (
             torch.uint64,
             *([torch.float32] * 6),
@@ -164,10 +164,11 @@ def _shard_kernel(
         if symbol == "_parity":
             return _parity, (torch.uint64, 3, 3)
         return _involution, (torch.uint64, torch.int32, torch.int32, 3)
-    if symbol == "_x_basis":
+    if symbol in ("_x_basis", "_x_shared"):
         from ..sharding.x_basis import _x_basis
+        from ..sharding.x_shared import _x_shared
 
-        return _x_basis, (
+        return (_x_shared if symbol == "_x_shared" else _x_basis), (
             torch.float32,
             torch.float32,
             torch.float32,
