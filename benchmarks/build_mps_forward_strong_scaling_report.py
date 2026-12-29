@@ -13,8 +13,8 @@ import argparse
 import hashlib
 import json
 import math
-from pathlib import Path
 import statistics
+from pathlib import Path
 from typing import Any
 
 from benchmarks.mps_forward_scaling_core import (
@@ -23,6 +23,7 @@ from benchmarks.mps_forward_scaling_core import (
 )
 from benchmarks.mps_forward_strong_scaling import (
     DEFAULT_MANIFEST,
+    add_switch_argument,
     validate_payload,
 )
 
@@ -63,6 +64,9 @@ def _hardware_summary(
         label="accelerator hardware",
     )
     runtime = {
+        "primary_svd_driver": _uniform(
+            [row["runtime"]["svd_driver"] for row in rows], label="primary SVD driver"
+        ),
         "torch_version": _uniform(
             [str(row["runtime"]["torch_version"]) for row in rows],
             label="torch version",
@@ -230,14 +234,11 @@ def _single_card_cuquantum_report(
                     f"cuQuantum artifact case {name} has invalid {engine} samples"
                 )
             recorded = medians.get(engine)
-            if (
-                type(recorded) not in (int, float)
-                or not math.isclose(
-                    statistics.median(values),
-                    float(recorded),
-                    rel_tol=1e-12,
-                    abs_tol=1e-12,
-                )
+            if type(recorded) not in (int, float) or not math.isclose(
+                statistics.median(values),
+                float(recorded),
+                rel_tol=1e-12,
+                abs_tol=1e-12,
             ):
                 raise ValueError(
                     f"cuQuantum artifact case {name} has an inconsistent "
@@ -285,18 +286,12 @@ def _single_card_cuquantum_report(
             raise ValueError(f"cuQuantum artifact {key} must be false")
     summary_geomean = summary.get("cuquantum_geomean_speedup")
     summary_minimum = summary.get("cuquantum_minimum_speedup")
-    if (
-        type(summary_geomean) not in (int, float)
-        or not math.isclose(
-            geomean, float(summary_geomean), rel_tol=1e-12, abs_tol=1e-12
-        )
+    if type(summary_geomean) not in (int, float) or not math.isclose(
+        geomean, float(summary_geomean), rel_tol=1e-12, abs_tol=1e-12
     ):
         raise ValueError("cuQuantum artifact geomean speedup is inconsistent")
-    if (
-        type(summary_minimum) not in (int, float)
-        or not math.isclose(
-            minimum, float(summary_minimum), rel_tol=1e-12, abs_tol=1e-12
-        )
+    if type(summary_minimum) not in (int, float) or not math.isclose(
+        minimum, float(summary_minimum), rel_tol=1e-12, abs_tol=1e-12
     ):
         raise ValueError("cuQuantum artifact minimum speedup is inconsistent")
     if summary.get("single_node_target") != target_geomean_speedup:
@@ -332,6 +327,7 @@ def build_report(
     artifact_paths: list[Path],
     source_commit: str,
     cuquantum_artifact_path: Path | None = None,
+    switch_profile: str = "pinned",
 ) -> dict[str, Any]:
     """Load, validate, and aggregate one non-release strong-scaling report."""
 
@@ -352,7 +348,7 @@ def build_report(
         raw, artifact_digest = _read_json_strict(path)
         if not isinstance(raw, dict):
             raise ValueError(f"artifact {raw_path} must be a JSON object")
-        blockers = list(validate_payload(raw, manifest))
+        blockers = list(validate_payload(raw, manifest, switch_profile=switch_profile))
         if raw.get("validation_blockers") not in (None, []):
             for blocker in raw["validation_blockers"]:
                 if blocker not in blockers:
@@ -505,6 +501,11 @@ def build_report(
     primary = primary_case(manifest)
     payload: dict[str, Any] = {
         "schema_version": SCHEMA,
+        "switch_profile": switch_profile,
+        "mps_switches": _uniform(
+            [a["environment"]["mps_switches"] for a in ordered_artifacts],
+            label="MPS switches",
+        ),
         "benchmark": "mps_forward_strong_scaling",
         "artifact_class": "derived_development_report",
         "benchmark_evidence_class": "non_release_smoke",
@@ -585,6 +586,7 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    add_switch_argument(parser)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--input", type=Path, action="append", required=True)
     parser.add_argument("--cuquantum-input", type=Path, default=None)
@@ -599,6 +601,7 @@ def main(argv: list[str] | None = None) -> int:
         manifest_path=args.manifest,
         artifact_paths=list(args.input),
         source_commit=args.source_commit,
+        switch_profile=args.mps_switches,
         cuquantum_artifact_path=args.cuquantum_input,
     )
     _atomic_write_json(args.output, report)

@@ -7,6 +7,10 @@ accuracy checks for every manifest case, memory and ownership evidence, and a
 partitioned account of boundary, rebalance, canonicalization, and CUDA IPC or
 NCCL point-to-point traffic.
 
+Pass ``--mps-switches clean`` to both the runner and report builder to measure
+dispatch without MPS environment overrides. This keeps the frozen workload,
+including disabled rebalancing. It does not measure all executor defaults.
+
 Only one complete forward call, including automatic transport drain and CUDA
 synchronization, is timed. Reference evolution, validation gathers, statistics,
 and JSON serialization happen outside the timed region.
@@ -70,12 +74,12 @@ from flagquantum.runtime.executors.mps.cuda_ipc_bootstrap import (  # noqa: E402
     bootstrap_cuda_ipc_local_exchange,
     discover_local_cuda_devices,
 )
+from flagquantum.runtime.executors.mps.cuda_ipc_p2p import (  # noqa: E402
+    CUDA_IPC_TENSOR_PRIMITIVE,
+)
 from flagquantum.runtime.executors.mps.deferred_nccl_p2p import (  # noqa: E402
     DEFERRED_NCCL_TENSOR_PRIMITIVE,
     DeferredNcclMPSTensorTransport,
-)
-from flagquantum.runtime.executors.mps.cuda_ipc_p2p import (  # noqa: E402
-    CUDA_IPC_TENSOR_PRIMITIVE,
 )
 from flagquantum.runtime.executors.mps.forward import (  # noqa: E402
     gather_mps_for_validation,
@@ -97,9 +101,6 @@ from flagquantum.simulation.mps.factorization import (  # noqa: E402
 from flagquantum.simulation.mps.models import (  # noqa: E402
     MPS_SVD_DRIVERS,
 )
-from flagquantum.simulation.mps.training_policy import (  # noqa: E402
-    mps_svd_driver,
-)
 
 SCHEMA = "flagquantum.mps_forward_strong_scaling.artifact.v1"
 DEFAULT_MANIFEST = (
@@ -108,9 +109,7 @@ DEFAULT_MANIFEST = (
 TRANSPORT_MODES = ("nccl", "cuda-ipc", "cuda-ipc-deferred-nccl")
 TRANSPORT_COMMUNICATION_SCOPES = {
     "nccl": "torch_distributed_nccl_point_to_point",
-    "cuda-ipc": (
-        "same_host_cuda_ipc_with_cross_host_torch_distributed_nccl_fallback"
-    ),
+    "cuda-ipc": ("same_host_cuda_ipc_with_cross_host_torch_distributed_nccl_fallback"),
     "cuda-ipc-deferred-nccl": (
         "same_host_cuda_ipc_with_cross_host_deferred_nccl_fallback"
     ),
@@ -174,12 +173,37 @@ def _mps_environment_snapshot() -> dict[str, str]:
     }
 
 
-def configure_measured_environment() -> dict[str, str]:
+def _valid_switches(value: Any, *, clean: bool) -> bool:
+    if not isinstance(value, dict):
+        return False
+    if clean:
+        return not value
+    return bool(value) and all(
+        isinstance(key, str)
+        and key.startswith(MPS_ENVIRONMENT_PREFIXES)
+        and isinstance(item, str)
+        for key, item in value.items()
+    )
+
+
+def add_switch_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--mps-switches",
+        choices=("pinned", "clean"),
+        default="pinned",
+        help="Use the historical pinned switches or clear all MPS overrides.",
+    )
+
+
+def configure_measured_environment(profile: str = "pinned") -> dict[str, str]:
     """Pin the measured MPS switches instead of inheriting shell state."""
+    if profile not in ("pinned", "clean"):
+        raise ValueError("unknown MPS switch profile")
     for key in list(os.environ):
         if key.startswith(MPS_ENVIRONMENT_PREFIXES):
             del os.environ[key]
-    os.environ.update(MEASURED_MPS_ENVIRONMENT)
+    if profile == "pinned":
+        os.environ.update(MEASURED_MPS_ENVIRONMENT)
     return _mps_environment_snapshot()
 
 
@@ -243,6 +267,7 @@ def _finite_nonnegative_number(value: Any, *, label: str) -> float:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
+    add_switch_argument(parser)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--transport", choices=TRANSPORT_MODES, default="nccl")
     parser.add_argument("--slot-count", type=_positive_int, default=2)
@@ -729,6 +754,7 @@ def _build_payload(
     worst_rank_imbalance = max(rank_host_medians) / min(rank_host_medians)
     if not math.isfinite(worst_rank_imbalance):
         raise ValueError("rank imbalance must be finite")
+    profile = getattr(args, "mps_switches", "pinned")
     mps_environments = [
         row.get("runtime", {}).get("mps_environment") for row in ordered
     ]
@@ -886,6 +912,7 @@ def _build_payload(
             "communication_fraction": communication_fraction,
         },
         "environment": {
+            "switch_profile": profile,
             "mps_switches": (
                 dict(mps_environments[0]) if uniform_mps_environment else {}
             ),
@@ -930,13 +957,17 @@ def _build_payload(
         "validation_blockers": [],
     }
     canonical = json.loads(json.dumps(payload, allow_nan=False))
-    canonical["validation_blockers"] = list(validate_payload(canonical, manifest))
+    canonical["validation_blockers"] = list(
+        validate_payload(canonical, manifest, switch_profile=profile)
+    )
     return canonical
 
 
 def validate_payload(
     payload: dict[str, Any],
     manifest: dict[str, Any],
+    *,
+    switch_profile: str = "pinned",
 ) -> tuple[str, ...]:
     """Return fail-closed structural and evidence blockers for one artifact."""
 
@@ -974,23 +1005,19 @@ def validate_payload(
         add("automatic_transport_drain_not_enabled")
     if payload.get("distribution_semantics") != "sharded_across_ranks":
         add("artifact_not_sharded_across_ranks")
+    clean = switch_profile == "clean"
+    if switch_profile not in ("pinned", "clean"):
+        add("invalid_switch_profile")
     environment = payload.get("environment")
     if not isinstance(environment, dict):
         add("missing_environment_record")
     else:
+        if environment.get("switch_profile", "pinned") != switch_profile:
+            add("switch_profile_mismatch")
         mps_switches = environment.get("mps_switches")
-        if (
-            not isinstance(mps_switches, dict)
-            or not mps_switches
-            or any(
-                not isinstance(key, str)
-                or not isinstance(value, str)
-                or not key.startswith(MPS_ENVIRONMENT_PREFIXES)
-                for key, value in mps_switches.items()
-            )
-        ):
+        if not _valid_switches(mps_switches, clean=clean):
             add("invalid_mps_environment_switches")
-        elif mps_switches.get("FQ_MPS_AUTO") != "1":
+        elif not clean and mps_switches.get("FQ_MPS_AUTO") != "1":
             add("mps_auto_route_not_pinned")
         svd_drivers = environment.get("svd_drivers")
         if (
@@ -1358,17 +1385,10 @@ def validate_payload(
             ):
                 if not isinstance(runtime.get(key), str) or not runtime[key]:
                     add("invalid_rank_runtime_inventory")
+            if runtime.get("switch_profile", "pinned") != switch_profile:
+                add("rank_switch_profile_mismatch")
             rank_mps_environment = runtime.get("mps_environment")
-            if (
-                not isinstance(rank_mps_environment, dict)
-                or not rank_mps_environment
-                or any(
-                    not isinstance(key, str)
-                    or not isinstance(value, str)
-                    or not key.startswith(MPS_ENVIRONMENT_PREFIXES)
-                    for key, value in rank_mps_environment.items()
-                )
-            ):
+            if not _valid_switches(rank_mps_environment, clean=clean):
                 add("invalid_rank_mps_environment")
             rank_svd_driver = runtime.get("svd_driver")
             if (
@@ -2397,7 +2417,7 @@ def _transport_session(
 
 
 def run(args: argparse.Namespace) -> int:
-    mps_environment = configure_measured_environment()
+    mps_environment = configure_measured_environment(args.mps_switches)
     manifest_path = Path(args.manifest)
     manifest, manifest_digest = load_manifest(manifest_path)
     primary = primary_case(manifest)
@@ -2450,7 +2470,7 @@ def run(args: argparse.Namespace) -> int:
         print(
             "[rank 0] phase=measured_environment "
             f"mps_switches={mps_environment} "
-            f"svd_driver={mps_svd_driver(device)}",
+            f"switch_profile={args.mps_switches}",
             flush=True,
         )
 
@@ -2539,6 +2559,8 @@ def run(args: argparse.Namespace) -> int:
             }
             reset_mps_gram_eigh_stats()
             reset_mps_svd_fallback_stats()
+            if _mps_environment_snapshot() != mps_environment:
+                raise RuntimeError("MPS switches changed during setup")
             last_primary_result, measurements = _measure_primary(
                 ir=irs[primary.name],
                 case=primary,
@@ -2557,7 +2579,10 @@ def run(args: argparse.Namespace) -> int:
                 "gram_eigh": mps_gram_eigh_stats(),
                 "svd_fallback": mps_svd_fallback_stats(),
             }
+            if _mps_environment_snapshot() != mps_environment:
+                raise RuntimeError("MPS switches changed during measurement")
             primary_candidate = _cpu_candidate(last_primary_result, rank=rank)
+            primary_driver = last_primary_result.shard_state.config.svd_driver
             del last_primary_result
             torch.cuda.synchronize(device)
             primary_tensors, primary_execution = primary_candidate
@@ -2612,8 +2637,9 @@ def run(args: argparse.Namespace) -> int:
                 "torch_cuda_version": str(torch.version.cuda),
                 "python_version": platform.python_version(),
                 "platform": platform.platform(),
-                "mps_environment": dict(mps_environment),
-                "svd_driver": mps_svd_driver(device),
+                "switch_profile": args.mps_switches,
+                "mps_environment": _mps_environment_snapshot(),
+                "svd_driver": primary_driver,
             },
             "factorization_stats": factorization_stats,
             "gate_digests_sha256": gate_digests,
