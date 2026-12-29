@@ -5,7 +5,8 @@ from __future__ import annotations
 import datetime
 import math
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any, TypedDict
 
 import torch
@@ -217,27 +218,50 @@ def _run_batched_p2p_with_overlap(
         overlap_work()
         _MPS_P2P_STATS["overlap_work_seconds"] += time.perf_counter() - started
         return
+    with _overlapping_p2p(
+        operations, device, diagnostic=diagnostic, process_group=process_group
+    ):
+        overlap_work()
+
+
+@contextmanager
+def _overlapping_p2p(
+    operations: list[dist.P2POp],
+    device: torch.device,
+    *,
+    diagnostic: str,
+    process_group: object | None,
+    known_shape: bool = False,
+) -> Iterator[None]:
+    """Always join the posted transfers, including on local compute failure."""
     timeout = _p2p_timeout()
-    key = (device.type, device.index)
-    stream = _MPS_P2P_STREAMS.get(key)
-    if stream is None:
-        stream = get_platform_runtime(device.type).stream(device)
-        _MPS_P2P_STREAMS[key] = stream
-    current = torch.cuda.current_stream(device)
-    stream.wait_stream(current)
-    with torch.cuda.stream(stream):
-        _MPS_P2P_STATS["physical_message_count"] += len(operations)
+    stream = current = None
+    _MPS_P2P_STATS["physical_message_count"] += len(operations)
+    if device.type == "cuda":
+        key = (device.type, device.index)
+        stream = _MPS_P2P_STREAMS.get(key)
+        if stream is None:
+            stream = get_platform_runtime(device.type).stream(device)
+            _MPS_P2P_STREAMS[key] = stream
+        current = torch.cuda.current_stream(device)
+        stream.wait_stream(current)
+        with torch.cuda.stream(stream):
+            requests = dist.batch_isend_irecv(operations)
+    else:
         requests = dist.batch_isend_irecv(operations)
     work_started = time.perf_counter()
     try:
-        overlap_work()
+        yield
     finally:
         _MPS_P2P_STATS["overlap_work_seconds"] += time.perf_counter() - work_started
         wait_started = time.perf_counter()
         try:
             for request in requests:
                 try:
-                    _probe_short_nccl_transfer(request, timeout, process_group)
+                    if current is not None:
+                        _probe_short_nccl_transfer(
+                            request, timeout, process_group, known_shape=known_shape
+                        )
                     completed = request.wait(timeout=timeout)
                 except Exception as exc:
                     raise RuntimeError(
@@ -249,7 +273,8 @@ def _run_batched_p2p_with_overlap(
                         f"MPS P2P timeout: {diagnostic}; {_p2p_state(process_group)}"
                     )
         finally:
-            current.wait_stream(stream)
+            if current is not None and stream is not None:
+                current.wait_stream(stream)
             _MPS_P2P_STATS["host_wait_seconds"] += time.perf_counter() - wait_started
 
 
@@ -300,6 +325,22 @@ def warmup_mps_neighbor_communicators(
         get_platform_runtime(device.type).synchronize(device)
     _WARMED_MPS_NEIGHBORS.add(key)
     return time.perf_counter() - started
+
+
+def _overlap_known_receive(
+    tensor: torch.Tensor, src: int, process_group: object | None
+) -> AbstractContextManager[None]:
+    group = _resolve_process_group(process_group)
+    peer = _peer_global_rank(group, src)
+    op = dist.P2POp(dist.irecv, tensor.view(-1), peer, group)
+    _MPS_P2P_STATS["static_payload_message_count"] += 1
+    return _overlapping_p2p(
+        [op],
+        tensor.device,
+        process_group=group,
+        known_shape=True,
+        diagnostic=f"direction=prefetch,peer={src},shape={tuple(tensor.shape)}",
+    )
 
 
 def _known_shape_p2p(

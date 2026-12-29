@@ -7,6 +7,7 @@ import os
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from types import MappingProxyType
 from typing import Any
 
@@ -508,6 +509,17 @@ def execute_torch_distributed_mps_forward(
             if capped_transport is not None and 0 < two_site_count <= 8192 // 6
             else None
         )
+        # Bound the extra live site even when the caller has no workspace cap.
+        prefetch_transport = (
+            capped_transport
+            if capped_transport is not None
+            and (backend, resolved_device.type) in {("nccl", "cuda"), ("gloo", "cpu")}
+            and factorization_workspace_policy.memory_budget_bytes is None
+            and bsz * capped_transport.cap**2 * 2 * resolved_dtype.itemsize
+            <= 8 * 1024 * 1024
+            else None
+        )
+        no_prefetch = nullcontext()
         two_site_gate_index = 0
         # The ordered schedule keeps migration checkpoints in input order.
         # A local rotation run never crosses a two-site gate, so ownership
@@ -848,17 +860,43 @@ def execute_torch_distributed_mps_forward(
                             )
                         updated_left, updated_right, split_info = cached_output
                     else:
-                        outputs, split_info = _apply_rank_local_instruction(
-                            instruction,
-                            (
-                                state.local_tensors[left_wire],
-                                state.local_tensors[left_wire + 1],
-                            ),
-                            state.config,
-                            bsz=bsz,
-                            device=resolved_device,
-                            dtype=resolved_dtype,
-                        )
+                        # A local split ending at the partition cut cannot change
+                        # the next owner's input. Post only the immediately following
+                        # receive, without crossing a migration or another P2P call.
+                        site = left_wire + 2
+                        if (
+                            prefetch_transport is not None
+                            and site < ir.n_wires
+                            and owner_by_wire[site] != rank
+                            and instruction_index + 1 < len(ir.instructions)
+                            and ir.instructions[instruction_index + 1].wires
+                            == (site - 1, site)
+                            and (
+                                planned_rebalance is None
+                                or planned_rebalance[0] != two_site_gate_index + 1
+                            )
+                        ):
+                            overlap: AbstractContextManager[None] = (
+                                prefetch_transport.prefetch(
+                                    owner_by_wire[site],
+                                    site,
+                                    state.local_tensors[left_wire],
+                                )
+                            )
+                        else:
+                            overlap = no_prefetch
+                        with overlap:
+                            outputs, split_info = _apply_rank_local_instruction(
+                                instruction,
+                                (
+                                    state.local_tensors[left_wire],
+                                    state.local_tensors[left_wire + 1],
+                                ),
+                                state.config,
+                                bsz=bsz,
+                                device=resolved_device,
+                                dtype=resolved_dtype,
+                            )
                         updated_left, updated_right = outputs
                         assert split_info is not None
                     state.local_tensors[left_wire] = updated_left
@@ -872,11 +910,15 @@ def execute_torch_distributed_mps_forward(
                     )
                     local_count += 1
             else:
-                matrix = instruction_matrix_for_mps(
-                    instruction,
-                    bsz=bsz,
-                    device=resolved_device,
-                    dtype=resolved_dtype,
+                matrix = (
+                    instruction_matrix_for_mps(
+                        instruction,
+                        bsz=bsz,
+                        device=resolved_device,
+                        dtype=resolved_dtype,
+                    )
+                    if capped_transport is None or rank == owner_by_wire[min(wires)]
+                    else None
                 )
                 event_messages, event_bytes, record = apply_rank_boundary_gate(
                     state,

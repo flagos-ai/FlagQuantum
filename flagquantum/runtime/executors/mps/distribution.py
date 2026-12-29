@@ -39,7 +39,7 @@ class _BoundaryGateWork:
 def apply_rank_boundary_gate(
     state: RankOwnedMPSState,
     instruction: Instruction,
-    matrix: torch.Tensor,
+    matrix: torch.Tensor | None,
     *,
     transport: MPSTensorTransport = TORCH_DISTRIBUTED_P2P,
 ) -> tuple[int, int, dict[str, Any] | None]:
@@ -59,6 +59,8 @@ def apply_rank_boundary_gate(
         state.local_tensors[right_wire] = updated
         sent_bytes += _tensor_nbytes(updated)
     elif state.rank == left_rank:
+        if matrix is None:
+            raise ValueError("left owner requires a boundary gate matrix")
         left = state.local_tensors[left_wire]
         right = transport.receive(src=right_rank, reference=reference)
         received_bytes = _tensor_nbytes(right)

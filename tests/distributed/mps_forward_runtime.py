@@ -162,6 +162,65 @@ def check_scalar_report(device: torch.device) -> None:
             )
 
 
+def check_ordered_prefetch(device: torch.device) -> None:
+    """The local split may overlap the next receive without extra traffic."""
+    from contextlib import nullcontext
+    from unittest.mock import patch
+
+    from flagquantum.runtime.executors.mps.transport import (
+        mps_p2p_stats,
+        reset_mps_p2p_stats,
+    )
+
+    world = dist.get_world_size()
+    rank = dist.get_rank()
+    circuit = Circuit(3 * world, device=device)
+    for right in range(3, 3 * world, 3):
+        circuit.rxx(right - 2, right - 1, 0.27)
+        circuit.ryy(right - 1, right, -0.39)
+    for dtype in (torch.complex64, torch.complex128):
+        reset_mps_p2p_stats()
+        with patch.object(
+            mps_forward._CappedGateTransport, "prefetch", return_value=nullcontext()
+        ) as skipped:
+            reference = execute_torch_distributed_mps_forward(
+                circuit,
+                device=device,
+                dtype=dtype,
+                max_bond=4,
+                rebalance_threshold=100.0,
+            )
+        expected = int(rank < world - 1)
+        assert skipped.call_count == expected
+        control = mps_p2p_stats()
+        reset_mps_p2p_stats()
+        with patch.object(
+            mps_forward,
+            "instruction_matrix_for_mps",
+            wraps=mps_forward.instruction_matrix_for_mps,
+        ) as build:
+            candidate = execute_torch_distributed_mps_forward(
+                circuit,
+                device=device,
+                dtype=dtype,
+                max_bond=4,
+                rebalance_threshold=100.0,
+            )
+        assert build.call_count == expected
+        measured = mps_p2p_stats()
+        assert (measured["overlap_work_seconds"] > 0) == bool(expected)
+        for field in (
+            "physical_message_count",
+            "static_payload_message_count",
+            "logical_payload_bytes",
+        ):
+            assert control[field] == measured[field]
+        assert candidate.partition_history == reference.partition_history
+        assert candidate.truncation_records == reference.truncation_records
+        for site, value in reference.shard_state.local_tensors.items():
+            torch.testing.assert_close(candidate.shard_state.local_tensors[site], value)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -184,6 +243,7 @@ def main() -> None:
     dist.all_gather_object = forbidden_object_collective
     dist.gather_object = forbidden_object_collective
     try:
+        check_ordered_prefetch(device)
         check_scalar_report(device)
         check_pauli_product_boundaries(device)
         check_forward_report_fallback(device)

@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Protocol
 
 import torch
 
-from .transport import _known_shape_p2p, _recv_tensor_p2p, _send_tensor_p2p
+from .transport import (
+    _known_shape_p2p,
+    _overlap_known_receive,
+    _recv_tensor_p2p,
+    _send_tensor_p2p,
+)
 
 TORCH_DISTRIBUTED_P2P_PRIMITIVE = "torch.distributed_point_to_point"
 
@@ -82,6 +89,18 @@ class _CappedGateTransport(TorchDistributedMPSTensorTransport):
         self.cap = cap
         self.dimensions = [1] * (sites + 1)
         self.before = self.after = (batch, 1, 2, 1)
+        self._pending: tuple[int, torch.Tensor] | None = None
+
+    @contextmanager
+    def prefetch(self, src: int, site: int, reference: torch.Tensor) -> Iterator[None]:
+        """Receive the next right site during the preceding local split."""
+        if self._pending is not None:
+            raise RuntimeError("previous MPS boundary receive was not consumed")
+        shape = (self.batch, self.dimensions[site], 2, self.dimensions[site + 1])
+        buffer = reference.new_empty(shape)
+        with _overlap_known_receive(buffer, src, self.process_group):
+            yield
+        self._pending = (src, buffer)
 
     def advance(self, left: int, *, boundary: bool) -> None:
         # All ranks replay the cuts, even for local gates elsewhere. Migration
@@ -109,6 +128,12 @@ class _CappedGateTransport(TorchDistributedMPSTensorTransport):
         )
 
     def receive(self, *, src: int, reference: torch.Tensor) -> torch.Tensor:
+        if self._pending is not None:
+            peer, buffer = self._pending
+            if peer != src or tuple(buffer.shape) != self.before:
+                raise RuntimeError("unexpected prefetched MPS boundary")
+            self._pending = None
+            return buffer
         site = reference.new_empty(self.before if src > self.rank else self.after)
         _known_shape_p2p(
             site, peer=src, sending=False, process_group=self.process_group
