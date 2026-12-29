@@ -367,6 +367,7 @@ def execute_torch_distributed_mps_forward(
                 global_error_budget=global_error_budget,
                 canonical_sweeps=full_sweeps or share_splits,
                 parity_sectors=sectors,
+                dense_center=square_gauges and not sectors,
                 truncation_gradient_policy=truncation_gradient_policy,
             )
             factorization_workspace_policy = FactorizationWorkspacePolicy(
@@ -516,6 +517,9 @@ def execute_torch_distributed_mps_forward(
                 _SquareTransferTransport(rank, p2p_transport.process_group),
             )
             sweep.square_gauges = square_gauges
+            if square_gauges and not sectors and backend == "nccl":
+                assert capped_transport is not None
+                capped_transport.prefetch_update = True
             if sectors:
                 assert capped_transport is not None
                 capped_transport.parity_order = parity_order(

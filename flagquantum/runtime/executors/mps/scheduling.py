@@ -101,7 +101,7 @@ def _center_projection_policy(
     parity = names <= {"rz", "rxx", "ryy", "rzz"}
     # Small NCCL exchanges can cost more than the saved solver work.
     sectors = parity and (cap >= 256 or backend == "gloo")
-    return cap <= 512 or sectors, sectors
+    return cap <= 512 or sectors or backend == "nccl", sectors
 
 
 def _fits_exact_sweep(bonds: list[tuple[int, int]], sites: int, cap: int) -> bool:

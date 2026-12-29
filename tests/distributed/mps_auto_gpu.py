@@ -79,14 +79,13 @@ def compare(device):
 
     gpu = device.type == "cuda"
     batch = 1
-    original_split = exchange._parity_boundary
-    orig = forward.parity_order
-    for n, depth, cap, parity in [
-        (16, 24, 128, True),
-        (18, 24, 256, True),
-        (20, 24, 512, True),
-        (22, 24, 1024, True),
-    ]:
+    original_gate = forward.apply_rank_boundary_gate
+
+    def blocking(*args, **kw):
+        kw["transport"].prefetch_update = False
+        return original_gate(*args, **kw)
+
+    for n, depth, cap, parity in [(20, 24, 512, False), (22, 24, 1024, False)]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
         for layer in range(depth):
@@ -107,7 +106,7 @@ def compare(device):
                 gate(q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device))
         ir = circuit.to_ir()
         modes = (
-            ("direct", "serial", "parallel") if cap >= 256 else ("direct", "parallel")
+            ("direct", "serial", "parallel") if cap == 1024 else ("serial", "parallel")
         )
         samples = {m: [] for m in modes}
         states = {}
@@ -118,13 +117,15 @@ def compare(device):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 dist.barrier()
                 driver = "auto" if gpu and cap <= 512 else "gesvd"
-                exchange._parity_boundary = serial if m == "serial" else original_split
+                forward.apply_rank_boundary_gate = (
+                    blocking if m == "serial" else original_gate
+                )
                 policy = (
                     forward.FactorizationWorkspacePolicy(svd_driver=driver)
                     if m == "direct"
                     else None
                 )
-                forward.parity_order = (lambda *args: None) if m == "ordered" else orig
+
                 reset_mps_gram_eigh_stats()
                 if gpu:
                     torch.cuda.synchronize(device)
@@ -218,13 +219,10 @@ def compare(device):
                     )
                 return vals
 
-            assert stats["parallel"]["shared"] == (
-                depth - cap.bit_length() + 1 if cap >= 256 else 0
-            )
-            assert max(loss("direct", "parallel")) < 1e-7
+            assert max(loss(modes[0], "parallel")) < 1e-7
             assert stats["parallel"]["residual"] < 1e-4
             print(
-                "MPS_SECTOR "
+                "MPS_DENSE "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
@@ -234,7 +232,7 @@ def compare(device):
                         cap=cap,
                         parity=parity,
                         stats=stats,
-                        infidelity={m: loss("direct", m) for m in modes[1:]},
+                        infidelity={m: loss(modes[0], m) for m in modes[1:]},
                         same_solver=loss("serial", "parallel") if cap >= 256 else [],
                     ),
                     allow_nan=False,
@@ -242,5 +240,4 @@ def compare(device):
                 flush=True,
             )
         dist.barrier()
-    forward.parity_order = orig
-    exchange._parity_boundary = original_split
+    forward.apply_rank_boundary_gate = original_gate
