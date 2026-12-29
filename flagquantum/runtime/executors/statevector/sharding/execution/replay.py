@@ -290,6 +290,8 @@ def _key(sweep: _ShardedForwardSweep) -> tuple[object, ...] | None:
             two_by_two=sweep.world_size == 4 and sweep.local_world_size == 2,
             dtype=state_dtype,
         ),
+        # Forced pipelining can change peer order even when auto enables it.
+        "FQ_STATEVECTOR_JOINT_PIPELINE" in os.environ,
         get_bool("FQ_STATEVECTOR_SECTOR_COPY", True),
         group,
         get_bool("FQ_STATEVECTOR_TRITON_TRANSPOSE_1Q", True),

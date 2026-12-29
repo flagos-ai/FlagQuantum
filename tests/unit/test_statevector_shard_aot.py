@@ -57,6 +57,26 @@ def test_manifest_and_binary_must_match(tmp_path, kind):
     assert validation._source_binary(tmp_path, kind, 80) is None
 
 
+@pytest.mark.parametrize("mask", [44, 45, 46])
+@pytest.mark.parametrize("arch", [80, 90])
+def test_single_path_bridge_rejects_zero_shared_memory(tmp_path, mask, arch):
+    kind = catalog.artifact_kind(f"shard-bridge{mask}")
+    name = validation._artifact_name(kind, arch)
+    digest = validation._source_digest(kind)
+    assert digest
+    manifest = validation._identity(digest, arch=arch, kind=kind, source_file=True)
+    assert manifest["shared_bytes"] == 8192
+    manifest["sha256"] = hashlib.sha256(b"binary").hexdigest()
+    for shared in (0, 8192):
+        directory = tmp_path / str(shared)
+        directory.mkdir()
+        manifest["shared_bytes"] = shared
+        (directory / f"{name}.json").write_text(json.dumps(manifest))
+        (directory / f"{name}.cubin").write_bytes(b"binary")
+        expected = b"binary" if shared else None
+        assert validation._source_binary(directory, kind, arch) == expected
+
+
 def test_next_sweep_rechecks_policy(monkeypatch):
     device = torch.device("cuda:0")
     monkeypatch.setenv("FQ_STATEVECTOR_SHARD_AOT", "off")
@@ -490,6 +510,38 @@ def test_wide_factor_order_skips_split_or_absent_low_bits(bits):
     assert _order_wide_factors(bits, matrices) == (bits, matrices)
 
 
+@pytest.mark.parametrize(
+    "local,bits,rotate",
+    [
+        (22, (1, 0, 3, 2, 5, 4), False),
+        (23, (1, 0, 3, 2, 5, 4), True),
+        (27, (0, 26, 2, 1, 4, 3), True),
+        (25, (0, 24, 2, 3, 1, 5), False),
+        (25, (3, 4, 2, 1, 6, 5), False),
+    ],
+)
+def test_six_bit_tile_keeps_each_matrix_with_its_ordered_pair(
+    monkeypatch, local, bits, rotate
+):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
+        launch_tile,
+    )
+
+    state = torch.empty((1, 1 << local), dtype=torch.complex64, device="meta")
+    matrices = tuple(
+        torch.empty((4, 4), dtype=state.dtype, device=state.device) for _ in range(3)
+    )
+    calls = []
+    monkeypatch.setattr(shard_aot, "launch", lambda *args: calls.append(args) is None)
+    launch_tile(state, bits, matrices)
+    (call,) = calls
+    pairs = list(zip(zip(bits[::2], bits[1::2], strict=True), matrices, strict=True))
+    if rotate:
+        pairs = pairs[-1:] + pairs[:-1]
+    assert call[2] == pack_quad_bits(tuple(i for pair, _ in pairs for i in pair))
+    assert all(actual is m for actual, (_, m) in zip(call[1][1:], pairs, strict=True))
+
+
 @pytest.mark.parametrize("width,omitted", [(22, 0), (23, 32)])
 def test_small_or_partial_bridge_retains_argument_order(monkeypatch, width, omitted):
     from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
@@ -630,3 +682,102 @@ def test_control_sector_roundtrip(monkeypatch):
                 expected = torch.zeros_like(state)
                 expected[:, selected] = packed
                 assert torch.equal(out, expected)
+
+
+@pytest.mark.parametrize("factors", [4, 6])
+def test_tile_reuses_only_ordered_bits_across_launches(monkeypatch, factors):
+    import sys
+    from types import SimpleNamespace
+
+    from flagquantum.simulation.kernels.triton.statevector.sharding import tile
+
+    state = torch.zeros((1, 4096), dtype=torch.complex64)
+    bits = tuple(range(8))
+    attempts = []
+    fallback = []
+
+    def launch(kind, args, scalars, grid, cache):
+        attempts.append((args[1], scalars, grid))
+        return len(attempts) == 1
+
+    def jit(*args, **kwargs):
+        start = 8 if factors == 6 else 2
+        first = args[1] if factors == 6 else args[1][0]
+        fallback.append((first.data_ptr(), args[start : start + 4]))
+
+    monkeypatch.setattr(shard_aot, "launch", launch)
+    if factors == 6:
+        module = tile.__package__.rsplit(".", 1)[0] + ".factors.bridge"
+        kernel = SimpleNamespace(_apply_factor_bridge={(2,): jit})
+    else:
+        module = tile.__package__ + ".jit"
+        kernel = SimpleNamespace(_tile={(2,): jit})
+    monkeypatch.setitem(sys.modules, module, kernel)
+    for order in (bits, bits, bits[::-1]):
+        matrices = tuple(torch.eye(4, dtype=state.dtype) for _ in range(factors))
+        tile.launch_tile(state, order, matrices)
+        first, words, grid = attempts[-1]
+        assert first is matrices[0]
+        assert words == pack_quad_bits(order)
+        assert grid == 2
+    assert attempts[0][1] is attempts[1][1]
+    assert fallback == [(m.data_ptr(), words) for m, words, _ in attempts[1:]]
+
+
+@pytest.mark.parametrize("count,grid", [(256, 1), (512, 1), (2048, 4), (8192, 16)])
+def test_pair_grid_matches_compiled_block(monkeypatch, count, grid):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
+        launch_tile,
+    )
+
+    state = torch.empty((1, count), dtype=torch.complex64)
+    matrix = torch.eye(4, dtype=state.dtype)
+    launches = []
+    monkeypatch.setattr(
+        shard_aot, "launch", lambda *args: launches.append(args) is None
+    )
+    launch_tile(state, (2, 0), (matrix,))
+    (call,) = launches
+    assert call[0] == "shard-tile2"
+    assert call[3] == grid
+    assert catalog.SHARD_ABI["shard-tile2"][2:4] == (128, 0)
+
+
+@pytest.mark.parametrize("arch", [80, 90])
+def test_pair_rejects_previous_launch_geometry(tmp_path, arch):
+    kind = "shard-tile2"
+    name = validation._artifact_name(kind, arch)
+    digest = validation._source_digest(kind)
+    assert digest
+    manifest = validation._identity(digest, arch=arch, kind=kind, source_file=True)
+    manifest.update(
+        block=64, shared_bytes=1024, sha256=hashlib.sha256(b"old").hexdigest()
+    )
+    (tmp_path / f"{name}.json").write_text(json.dumps(manifest))
+    (tmp_path / f"{name}.cubin").write_bytes(b"old")
+    assert validation._source_binary(tmp_path, kind, arch) is None
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+@pytest.mark.parametrize("width", [8, 9, 10, 11, 14])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_pair_tile_covers_every_amplitude(width, reverse):
+    from flagquantum.simulation.kernels.triton.statevector.sharding.tile import (
+        launch_tile,
+    )
+
+    device = torch.device("cuda:0")
+    gen = torch.Generator(device=device).manual_seed(85)
+    state = torch.randn(
+        (1, 1 << width), device=device, dtype=torch.complex64, generator=gen
+    )
+    matrix = torch.randn((4, 4), device=device, dtype=state.dtype, generator=gen)
+    bits = (0, width - 1) if reverse else (width - 1, 0)
+    axes = tuple(width - 1 - bit for bit in bits)
+    groups = state.view([2] * width).movedim(axes, (0, 1))
+    expected = (matrix[:, :, None] * groups.reshape(1, 4, -1)).sum(1)
+    expected = expected.reshape_as(groups).movedim((0, 1), axes)
+    launch_tile(state, bits, (matrix,))
+    torch.testing.assert_close(state, expected.reshape_as(state), atol=2e-6, rtol=2e-6)

@@ -69,6 +69,16 @@ def _autograd_reference(args: tuple[torch.Tensor, ...]) -> torch.Tensor:
     return torch.autograd.grad(torch.sum(weights * values), variable)[0].detach()
 
 
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_hermitian_cpu_adjoint_rectangular_bonds(dtype: torch.dtype) -> None:
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(115)
+        *inputs, weights = _inputs(3, 7, 4, device="cpu")
+    args = (*(x.to(dtype) for x in inputs), weights.to(inputs[0].to(dtype).real.dtype))
+    actual = mps_local_observable_adjoint(*args, hermitian=True)
+    torch.testing.assert_close(actual, _autograd_reference(args))
+
+
 def test_mps_observable_adjoint_dispatch_binds_exact_catalog_implementation() -> None:
     implementation = _require_mps_observable_adjoint_kernel(
         device_type="cuda",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 import torch
@@ -13,16 +14,18 @@ from flagquantum.runtime.distributed.scope_state import _group_global_rank
 
 from ....simulation.matrices import gate_entry
 from ....simulation.mps.observables import (
+    ZFieldTransfer,
+    join_heisenberg_environments,
     mps_heisenberg_local_scan,
     mps_local_observable_adjoint,
+    mps_z_field_local_scan,
+    mps_z_field_pullback,
     transfer_mps_operator_environment,
     transfer_mps_operator_right_environment,
 )
 from ....simulation.mps.reverse import mps_vjp
 from .reverse_transport import (
-    receive_reverse_tensor,
     receive_static_reverse_tensor,
-    send_reverse_tensor,
     send_static_reverse_tensor,
 )
 from .state import RankOwnedMPSState
@@ -39,6 +42,46 @@ class SiteShardedZZScanResult:
     reverse_scans: int
     forward_messages: int
     reverse_messages: int
+
+
+def _center_rank(state: RankOwnedMPSState) -> int:
+    """Left owner of the cut nearest the middle of the chain."""
+    return min(
+        range(state.world_size - 1),
+        key=lambda rank: abs(2 * state.ownership[rank + 1][0] - state.n_qubits),
+        default=0,
+    )
+
+
+def _scan_pauli_sites(
+    state: RankOwnedMPSState,
+    operators: Mapping[int, torch.Tensor],
+    requested: set[int],
+    environment: torch.Tensor,
+    *,
+    from_right: bool,
+) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
+    """Store only the incoming environments needed for local adjoints."""
+    saved = {}
+    sites = state.ownership[state.rank]
+    if from_right:
+        sites = sites[::-1]
+    direction = "right" if from_right else "left"
+    with record_function(f"flagquantum::mps::{direction}_environment_scan"):
+        for wire in sites:
+            if wire in requested:
+                saved[wire] = environment
+            site = state.local_tensors[wire]
+            operator = operators[wire]
+            if from_right:
+                environment = transfer_mps_operator_right_environment(
+                    site, operator, environment
+                )
+            else:
+                environment = transfer_mps_operator_environment(
+                    environment, site, operator
+                )
+    return environment, saved
 
 
 def mps_expectation_and_adjoints(
@@ -58,61 +101,88 @@ def mps_expectation_and_adjoints(
     )
     local_adjoint_qubits = requested_adjoint_qubits.intersection(state.local_tensors)
     operators = {}
-    for qubit, tensor in state.local_tensors.items():
+    cache: dict[str, torch.Tensor] = {}
+    for qubit in state.local_tensors:
         name = str(observable.get(qubit, "i")).lower()
-        matrix = gate_entry(name)
-        if not isinstance(matrix, torch.Tensor):
-            raise ValueError(f"observable {name!r} requires a fixed gate matrix")
-        operators[qubit] = matrix.to(device=tensor.device, dtype=tensor.dtype)
-    left_envs: dict[int, torch.Tensor] = {}
-    env: torch.Tensor | None = None
-    with record_function("flagquantum::mps::left_environment_scan"):
-        for owner in range(state.world_size):
-            if state.rank == owner:
-                if owner == 0:
-                    env = torch.ones(
-                        state.bsz,
-                        1,
-                        1,
-                        dtype=reference.dtype,
-                        device=reference.device,
-                    )
-                assert env is not None
-                for qubit in state.ownership[owner]:
-                    if qubit in local_adjoint_qubits:
-                        left_envs[qubit] = env
-                    tensor = state.local_tensors[qubit]
-                    operator = operators[qubit]
-                    env = transfer_mps_operator_environment(
-                        env,
-                        tensor,
-                        operator,
-                    )
-            if owner < state.world_size - 1:
-                sequence = 2_000_000 + owner
-                if state.rank == owner:
-                    assert env is not None
-                    send_reverse_tensor(
-                        env.unsqueeze(-1),
-                        destination=owner + 1,
-                        sequence=sequence,
-                    )
-                elif state.rank == owner + 1:
-                    env = receive_reverse_tensor(
-                        reference, source=owner, sequence=sequence
-                    ).squeeze(-1)
-    if state.rank == state.world_size - 1:
-        assert env is not None
-        expectation = torch.real(env[:, 0, 0]).detach().contiguous()
-    else:
-        expectation = torch.zeros(
-            state.bsz, dtype=reference.real.dtype, device=reference.device
-        )
-    dist.broadcast(
-        expectation,
-        src=_group_global_rank(state.process_group, state.world_size - 1),
-        group=state.process_group,
+        if name not in cache:
+            matrix = gate_entry(name)
+            if not isinstance(matrix, torch.Tensor):
+                raise ValueError(f"observable {name!r} requires a fixed gate matrix")
+            cache[name] = matrix.to(device=reference.device, dtype=reference.dtype)
+        operators[qubit] = cache[name]
+    hermitian = all(
+        str(name).lower() in {"i", "x", "y", "z"} for name in observable.values()
     )
+
+    rank, world = state.rank, state.world_size
+    center = _center_rank(state)
+    mirrored = rank > center
+    step = -1 if mirrored else 1
+    outer, inner = rank - step, rank + step
+    unit = reference.new_ones((state.bsz, 1, 1))
+    incoming = unit
+    if 0 <= outer < world:
+        sites = state.ownership[rank]
+        edge = state.local_tensors[sites[-1] if mirrored else sites[0]]
+        dim = edge.shape[3] if mirrored else edge.shape[1]
+        incoming = receive_static_reverse_tensor(
+            reference,
+            source=outer,
+            sequence=2_000_000 + min(rank, outer),
+            shape=(state.bsz, dim, dim, 1),
+        ).squeeze(-1)
+    inward, first = _scan_pauli_sites(
+        state, operators, local_adjoint_qubits, incoming, from_right=mirrored
+    )
+    # The two half chains meet at one cut. Both environments already carry
+    # the conjugated bra, so their contraction uses no further conjugation.
+    if world == 1:
+        returning = unit
+        expectation = inward[:, 0, 0].real.detach().contiguous()
+    elif rank == center:
+        returning = receive_static_reverse_tensor(
+            reference,
+            source=rank + 1,
+            sequence=2_000_000 + rank,
+            shape=(*inward.shape, 1),
+        ).squeeze(-1)
+        send_static_reverse_tensor(
+            inward.unsqueeze(-1),
+            destination=rank + 1,
+            sequence=2_100_000 + rank,
+            shape=(*inward.shape, 1),
+        )
+        expectation = (inward * returning).real.sum((1, 2)).detach()
+    else:
+        cut = min(rank, inner)
+        send_static_reverse_tensor(
+            inward.unsqueeze(-1),
+            destination=inner,
+            sequence=2_000_000 + cut,
+            shape=(*inward.shape, 1),
+        )
+        returning = receive_static_reverse_tensor(
+            reference, source=inner, sequence=2_100_000 + cut, shape=(*inward.shape, 1)
+        ).squeeze(-1)
+        expectation = reference.real.new_empty(state.bsz)
+
+    outward, second = _scan_pauli_sites(
+        state, operators, local_adjoint_qubits, returning, from_right=not mirrored
+    )
+    if 0 <= outer < world:
+        send_static_reverse_tensor(
+            outward.unsqueeze(-1),
+            destination=outer,
+            sequence=2_100_000 + min(rank, outer),
+            shape=(*outward.shape, 1),
+        )
+    left_envs, right_envs = (second, first) if mirrored else (first, second)
+    if world > 1:
+        dist.broadcast(
+            expectation,
+            src=_group_global_rank(state.process_group, center),
+            group=state.process_group,
+        )
     if target is None:
         value = expectation.mean()
         weights = torch.full_like(expectation, 1.0 / state.bsz)
@@ -130,44 +200,6 @@ def mps_expectation_and_adjoints(
         value = residual.square().mean()
         weights = 2.0 * residual / state.bsz
 
-    right_envs: dict[int, torch.Tensor] = {}
-    right: torch.Tensor | None = None
-    with record_function("flagquantum::mps::right_environment_scan"):
-        for owner in range(state.world_size - 1, -1, -1):
-            if state.rank == owner:
-                if owner == state.world_size - 1:
-                    right = torch.ones(
-                        state.bsz,
-                        1,
-                        1,
-                        dtype=reference.dtype,
-                        device=reference.device,
-                    )
-                assert right is not None
-                for qubit in reversed(state.ownership[owner]):
-                    if qubit in local_adjoint_qubits:
-                        right_envs[qubit] = right
-                    tensor = state.local_tensors[qubit]
-                    operator = operators[qubit]
-                    right = transfer_mps_operator_right_environment(
-                        tensor,
-                        operator,
-                        right,
-                    )
-            if owner > 0:
-                sequence = 2_100_000 + owner
-                if state.rank == owner:
-                    assert right is not None
-                    send_reverse_tensor(
-                        right.unsqueeze(-1),
-                        destination=owner - 1,
-                        sequence=sequence,
-                    )
-                elif state.rank == owner - 1:
-                    right = receive_reverse_tensor(
-                        reference, source=owner, sequence=sequence
-                    ).squeeze(-1)
-
     adjoints = {}
     with record_function("flagquantum::mps::objective_adjoint"):
         for qubit in sorted(local_adjoint_qubits):
@@ -179,141 +211,174 @@ def mps_expectation_and_adjoints(
                 right_envs[qubit],
                 operator,
                 weights,
-                hermitian=True,
+                hermitian=hermitian,
             )
     return value, adjoints
+
+
+def _use_direct_field_pullback(device: torch.device) -> bool:
+    # The direct scan reduces CUDA launches. CPU training with several
+    # ranks can be slower overall even when the isolated scan is faster.
+    return device.type == "cuda"
 
 
 def mps_heisenberg_energy_and_adjoints(
     state: RankOwnedMPSState,
     coefficients: tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
+    *,
+    fields_only: bool = False,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
-    """Contract a nearest-neighbor Heisenberg MPO with five live channels."""
-
-    field_z, coupling_x, coupling_y, coupling_z = coefficients
-    reference = next(iter(state.local_tensors.values()))
-    carry = None
-    local_inputs = local_outputs = local_variables = None
-    with record_function("flagquantum::mps::heisenberg_mpo_forward"):
-        for owner in range(state.world_size):
-            if state.rank == owner:
-                if owner == 0:
-                    identity = torch.ones(
-                        state.bsz,
-                        1,
-                        1,
-                        dtype=reference.dtype,
-                        device=reference.device,
-                    )
-                    inputs = (identity,) + tuple(
-                        torch.zeros_like(identity) for _ in range(4)
-                    )
-                else:
-                    assert carry is not None
-                    inputs = tuple(item.detach() for item in carry.unbind(0))
-                inputs = tuple(item.requires_grad_(True) for item in inputs)
-                variables = tuple(
-                    state.local_tensors[qubit].detach().requires_grad_(True)
-                    for qubit in state.ownership[owner]
-                )
-                outputs = mps_heisenberg_local_scan(
-                    inputs,
-                    variables,
-                    state.ownership[owner],
-                    coefficients,
-                )
-                local_inputs, local_outputs, local_variables = (
-                    inputs,
-                    outputs,
-                    variables,
-                )
-            if owner < state.world_size - 1:
-                sequence = 2_700_000 + owner
-                if state.rank == owner:
-                    stacked_outputs = torch.stack([item.detach() for item in outputs])
-                    send_static_reverse_tensor(
-                        stacked_outputs,
-                        destination=owner + 1,
-                        sequence=sequence,
-                        shape=stacked_outputs.shape,
-                    )
-                elif state.rank == owner + 1:
-                    first_qubit = state.ownership[state.rank][0]
-                    left_dim = int(state.local_tensors[first_qubit].shape[1])
-                    carry = receive_static_reverse_tensor(
-                        reference,
-                        source=owner,
-                        sequence=sequence,
-                        shape=(5, state.bsz, left_dim, left_dim),
-                    )
-
-    assert (
-        local_inputs is not None
-        and local_outputs is not None
-        and local_variables is not None
+    """Sweep inward from both ends and propagate adjoints back outward."""
+    rank, world = state.rank, state.world_size
+    # Meet across the partition boundary nearest the middle site. Each edge
+    # still carries one environment and one adjoint.
+    channels = 2 if fields_only else 5
+    center = _center_rank(state)
+    mirrored = rank > center
+    step = -1 if mirrored else 1
+    outer, inner = rank - step, rank + step
+    wires = state.ownership[rank]
+    variables = tuple(
+        state.local_tensors[wire].detach().requires_grad_(True) for wire in wires
     )
-    output_grads = None
+    reference = variables[0]
+    with record_function("flagquantum::mps::heisenberg_mpo_forward"):
+        if 0 <= outer < world:
+            dim = variables[-1].shape[3] if mirrored else reference.shape[1]
+            carry = receive_static_reverse_tensor(
+                reference,
+                source=outer,
+                sequence=2_700_000 + min(rank, outer),
+                shape=(channels, state.bsz, dim, dim),
+            )
+            inputs = tuple(item.requires_grad_(True) for item in carry.unbind(0))
+        else:
+            identity = reference.new_ones((state.bsz, 1, 1))
+            inputs = (identity,) + tuple(
+                torch.zeros_like(identity) for _ in range(channels - 1)
+            )
+            inputs = tuple(item.requires_grad_(True) for item in inputs)
+        outputs: tuple[torch.Tensor, ...]
+        direct = fields_only and _use_direct_field_pullback(reference.device)
+        transfers: list[ZFieldTransfer] = []
+        if fields_only:
+            with torch.no_grad() if direct else nullcontext():
+                outputs = mps_z_field_local_scan(
+                    inputs,
+                    (
+                        tuple(t.transpose(1, 3) for t in reversed(variables))
+                        if mirrored
+                        else variables
+                    ),
+                    wires[::-1] if mirrored else wires,
+                    coefficients[0],
+                    transfers=transfers if direct else None,
+                )
+        elif mirrored:
+            # Reflect the bond axes only. The physical basis, including Y,
+            # is unchanged. Keep the original variables as the VJP targets.
+            outputs = mps_heisenberg_local_scan(
+                inputs,
+                tuple(t.transpose(1, 3) for t in reversed(variables)),
+                tuple(state.n_qubits - 1 - wire for wire in reversed(wires)),
+                (
+                    coefficients[0].flip(0),
+                    coefficients[1].flip(0),
+                    coefficients[2].flip(0),
+                    coefficients[3].flip(0),
+                ),
+            )
+        else:
+            outputs = mps_heisenberg_local_scan(inputs, variables, wires, coefficients)
+
+        value = reference.real.new_zeros(())
+        if world == 1:
+            objective = outputs[-1][:, 0, 0].real.mean()
+            value = objective.detach()
+        elif rank == center:
+            left = torch.stack([item.detach() for item in outputs])
+            right = receive_static_reverse_tensor(
+                reference, source=rank + 1, sequence=2_700_000 + rank, shape=left.shape
+            )
+            value, seed, other_seed = join_heisenberg_environments(
+                left, right, coefficients[1:], wires[-1]
+            )
+            value = value.detach()
+        else:
+            payload = torch.stack([item.detach() for item in outputs])
+            send_static_reverse_tensor(
+                payload,
+                destination=inner,
+                sequence=2_700_000 + min(rank, inner),
+                shape=payload.shape,
+            )
+
     with record_function("flagquantum::mps::heisenberg_mpo_reverse"):
-        for owner in range(state.world_size - 1, -1, -1):
-            if state.rank == owner:
-                if owner == state.world_size - 1:
-                    objective = torch.real(local_outputs[-1][:, 0, 0]).mean()
-                    derivatives = mps_vjp(
-                        (objective,),
-                        local_inputs,
-                        local_variables,
-                        (torch.ones_like(objective),),
-                    )
-                    value = objective.detach()
-                else:
-                    assert output_grads is not None
-                    derivatives = mps_vjp(
-                        local_outputs,
-                        local_inputs,
-                        local_variables,
-                        output_grads,
-                    )
-                input_grads = tuple(
+        if world > 1:
+            if rank == center:
+                send_static_reverse_tensor(
+                    other_seed.detach(),
+                    destination=rank + 1,
+                    sequence=2_800_000 + rank,
+                    shape=other_seed.shape,
+                )
+            else:
+                seed = receive_static_reverse_tensor(
+                    reference,
+                    source=inner,
+                    sequence=2_800_000 + min(rank, inner),
+                    shape=payload.shape,
+                )
+
+        def return_channels(gradients: torch.Tensor) -> None:
+            send_static_reverse_tensor(
+                gradients,
+                destination=outer,
+                sequence=2_800_000 + min(rank, outer),
+                shape=gradients.shape,
+            )
+
+        derivatives: tuple[torch.Tensor | None, ...]
+        if direct:
+            if world == 1:
+                seed = reference.new_zeros((2, state.bsz, 1, 1))
+                seed[1].fill_(1 / state.bsz)
+            gradients_in_order = mps_z_field_pullback(
+                transfers,
+                seed,
+                on_channels=return_channels if 0 <= outer < world else None,
+            )
+            derivatives = gradients_in_order
+            if mirrored:
+                derivatives = gradients_in_order[:2] + tuple(
+                    t.transpose(1, 3) for t in reversed(gradients_in_order[2:])
+                )
+        elif world == 1:
+            derivatives = mps_vjp(
+                (objective,), inputs, variables, (torch.ones_like(objective),)
+            )
+        else:
+            derivatives = mps_vjp(outputs, inputs, variables, seed.unbind(0))
+        if not direct and 0 <= outer < world:
+            gradients = torch.stack(
+                [
                     torch.zeros_like(item) if gradient is None else gradient
                     for item, gradient in zip(
-                        local_inputs, derivatives[: len(local_inputs)], strict=True
+                        inputs, derivatives[:channels], strict=True
                     )
-                )
-                variable_grads = derivatives[len(local_inputs) :]
-            if owner > 0:
-                sequence = 2_800_000 + owner
-                if state.rank == owner:
-                    stacked_grads = torch.stack(input_grads)
-                    send_static_reverse_tensor(
-                        stacked_grads,
-                        destination=owner - 1,
-                        sequence=sequence,
-                        shape=stacked_grads.shape,
-                    )
-                elif state.rank == owner - 1:
-                    output_shape = (len(local_outputs), *local_outputs[0].shape)
-                    received = receive_static_reverse_tensor(
-                        reference,
-                        source=owner,
-                        sequence=sequence,
-                        shape=output_shape,
-                    )
-                    output_grads = tuple(received.unbind(0))
+                ]
+            )
+            return_channels(gradients)
 
-    if state.rank != state.world_size - 1:
-        value = torch.zeros((), dtype=reference.real.dtype, device=reference.device)
     dist.broadcast(
         value,
-        src=_group_global_rank(state.process_group, state.world_size - 1),
+        src=_group_global_rank(state.process_group, center),
         group=state.process_group,
     )
     adjoints = {
-        qubit: torch.zeros_like(tensor) if gradient is None else gradient.detach()
-        for qubit, tensor, gradient in zip(
-            state.ownership[state.rank],
-            state.local_tensors.values(),
-            variable_grads,
-            strict=True,
+        wire: torch.zeros_like(tensor) if gradient is None else gradient.detach()
+        for wire, tensor, gradient in zip(
+            wires, variables, derivatives[channels:], strict=True
         )
     }
     return value, adjoints
@@ -365,17 +430,10 @@ def parse_mps_heisenberg_terms(
     if not terms:
         raise ValueError("hamiltonian_terms must contain at least one term")
     reference = next(iter(state.local_tensors.values())).real
-    field_z = torch.zeros(
-        state.n_qubits, dtype=reference.dtype, device=reference.device
-    )
-    couplings = {
-        axis: torch.zeros(
-            max(0, state.n_qubits - 1),
-            dtype=reference.dtype,
-            device=reference.device,
-        )
-        for axis in ("x", "y", "z")
-    }
+    n = state.n_qubits
+    sizes = (n, n - 1, n - 1, n - 1)
+    axes = {"x": 1, "y": 2, "z": 3}
+    locations = []
     for observable, coefficient in terms:
         ops = tuple(
             sorted(
@@ -384,28 +442,47 @@ def parse_mps_heisenberg_terms(
                 if str(name).lower() != "i"
             )
         )
+        if len(ops) == 1 and ops[0][1] == "z" and 0 <= ops[0][0] < n:
+            channel = 0
+        elif (
+            len(ops) == 2
+            and ops[1][0] == ops[0][0] + 1
+            and ops[0][1] == ops[1][1]
+            and ops[0][1] in axes
+            and 0 <= ops[0][0] < n - 1
+        ):
+            channel = axes[ops[0][1]]
+        else:
+            return None
+        locations.append((channel, ops[0][0], coefficient))
+
+    # Build distinct Python scalars on the host and transfer all four channels
+    # together. Repeated terms must accumulate in the destination precision.
+    offsets = (0, n, 2 * n - 1, 3 * n - 2)
+    packed = [0.0] * sum(sizes)
+    seen = set()
+    for channel, wire, coefficient in locations:
+        index = offsets[channel] + wire
+        if (
+            type(coefficient) is not int and type(coefficient) is not float
+        ) or index in seen:
+            break
+        seen.add(index)
+        packed[index] = coefficient
+    else:
+        field, x, y, z = torch.split(reference.new_tensor(packed), list(sizes))
+        return field, x, y, z
+
+    # Keep tensor coefficients connected to autograd, including mixed terms.
+    channels = tuple(reference.new_zeros(size) for size in sizes)
+    for channel, wire, coefficient in locations:
         value = torch.as_tensor(
             coefficient, dtype=reference.dtype, device=reference.device
         )
         if value.numel() != 1:
             return None
-        if len(ops) == 1 and ops[0][1] == "z":
-            qubit = ops[0][0]
-            if qubit < 0 or qubit >= state.n_qubits:
-                return None
-            field_z[qubit] += value.reshape(())
-            continue
-        if (
-            len(ops) == 2
-            and ops[1][0] == ops[0][0] + 1
-            and ops[0][1] == ops[1][1]
-            and ops[0][1] in couplings
-            and 0 <= ops[0][0] < state.n_qubits - 1
-        ):
-            couplings[ops[0][1]][ops[0][0]] += value.reshape(())
-            continue
-        return None
-    return field_z, couplings["x"], couplings["y"], couplings["z"]
+        channels[channel][wire] += value.reshape(())
+    return channels[0], channels[1], channels[2], channels[3]
 
 
 __all__ = (

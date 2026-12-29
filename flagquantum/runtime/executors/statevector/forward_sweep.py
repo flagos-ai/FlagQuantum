@@ -363,19 +363,7 @@ class _ShardedForwardSweep:
             self._prepare()
             self.layers = LayerCache()
             if key is not None:
-                recent.entry = (
-                    key,
-                    PreparedForward(
-                        self.ir,
-                        self.logical_to_physical,
-                        self.persistent_plan,
-                        self.plan,
-                        self.validation,
-                        self.matrices,
-                        self.layers,
-                        self.product_prefix,
-                    ),
-                )
+                recent.entry = key, PreparedForward.capture(self, source_ir)
         if (
             fast_cut
             and self.product_plan

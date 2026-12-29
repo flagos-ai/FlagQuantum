@@ -47,6 +47,14 @@ ArtifactKind = Literal[
     "shard-bridge44",
     "shard-bridge45",
     "shard-bridge46",
+    "shard-bridge0-low",
+    "shard-bridge2-low",
+    "shard-bridge4-low",
+    "shard-bridge8-low",
+    "shard-bridge9-low",
+    "shard-bridge10-low",
+    "shard-bridge32-low",
+    "shard-bridge44-low",
     "shard-tile2",
     "shard-tile3",
     "shard-tile4",
@@ -54,6 +62,7 @@ ArtifactKind = Literal[
     "shard-tile6",
     "shard-tile7",
     "shard-tile8",
+    "shard-tile8-low",
     "shard-single",
     "shard-transpose",
     "shard-receive-cx",
@@ -186,6 +195,8 @@ _ARTIFACTS: dict[ArtifactKind, tuple[str, str, int, int]] = {
 # path can also omit its connector and either or both outer slots.
 BRIDGE_MASKS = (1, 2, 4, 5, 6, 8, 9, 10, 32, 33, 34, 40, 41, 42, 44, 45, 46)
 
+LOW_BRIDGE_MASKS = (0, 2, 4, 8, 9, 10, 32, 44)
+
 _KINDS: dict[str, ArtifactKind] = {name: name for name in get_args(ArtifactKind)}
 
 
@@ -199,13 +210,14 @@ SHARD_ABI: dict[ArtifactKind, tuple[str, int, int, int, int, int]] = {
         artifact_kind(f"shard-tile{w}"): (
             "_tile",
             w,
-            64 if w == 2 else 1 << max(3, 10 - w),
+            128 if w == 2 else 1 << max(3, 10 - w),
             shared,
             1 + (w + 1) // 2,
             4,
         )
-        for w, shared in enumerate((1024, 0, 4096, 4096, 4096, 4096, 8192), 2)
+        for w, shared in enumerate((0, 0, 4096, 4096, 4096, 4096, 8192), 2)
     },
+    "shard-tile8-low": ("_tile", 8, 2, 2048, 5, 4),
     "shard-single": ("_single", 1, 256, 0, 2, 2),
     "shard-cx": ("_cx", 2, 256, 0, 1, 3),
     "shard-transpose": ("_transpose", 1, 256, 0, 3, 3),
@@ -310,16 +322,27 @@ SHARD_ABI: dict[ArtifactKind, tuple[str, int, int, int, int, int]] = {
     "shard-x-shared": ("_x_shared", 0, 1024, 0, 6, 3),
     "shard-x-basis": ("_x_basis", 0, 256, 0, 6, 3),
     **{
-        # With the second path empty, Triton removes both lane swaps.
+        # Every bridge mixes the low four lane bits, including one-path tiles.
         artifact_kind(f"shard-bridge{mask}"): (
             "_apply_factor_bridge",
             8,
             8,
-            0 if mask & 44 == 44 else 8192,
+            8192,
             8,
             4,
         )
         for mask in BRIDGE_MASKS
+    },
+    **{
+        artifact_kind(f"shard-bridge{mask}-low"): (
+            "_apply_factor_bridge",
+            8,
+            2,
+            2048,
+            8,
+            4,
+        )
+        for mask in LOW_BRIDGE_MASKS
     },
     "shard-word": ("_dense_word", 4, 64, 10240, 2, 2),
     **{
@@ -329,7 +352,8 @@ SHARD_ABI: dict[ArtifactKind, tuple[str, int, int, int, int, int]] = {
     },
 }
 for _kind, (_symbol, _width, _block, _shared, _, _) in SHARD_ABI.items():
-    _ARTIFACTS[_kind] = (_kind.replace("-", "_") + "_sm80", _symbol, THREADS, _width)
+    _threads = 32 if _kind.endswith("-low") else THREADS
+    _ARTIFACTS[_kind] = (_kind.replace("-", "_") + "_sm80", _symbol, _threads, _width)
     _FACTOR_SHARED[_kind] = _shared
 
 # Include local JIT helpers as well as the entry points. A missing file
@@ -351,12 +375,13 @@ _SOURCE_FILES: dict[str, tuple[str, ...]] = {
         for k in SHARD_ABI
     },
     **{
-        artifact_kind(f"shard-bridge{mask}"): (
+        k: (
             "factors/bridge",
             "factors/quad",
             "tiles/inplace",
         )
-        for mask in BRIDGE_MASKS
+        for k in SHARD_ABI
+        if k.startswith("shard-bridge")
     },
     "shard-parity": ("sharding/involution",),
     "shard-x-basis": ("sharding/x_basis",),

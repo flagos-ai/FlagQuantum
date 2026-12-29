@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
+
 import torch
 
-from ..aot.catalog import artifact_kind
+from ..aot.catalog import BRIDGE_MASKS, LOW_BRIDGE_MASKS, SHARD_ABI, artifact_kind
 from ..aot.launch import pack_quad_bits
 from .aot import Functions
+
+# The four ABI words depend only on the ordered address bits. Never retain
+# matrices, shard storage or device-specific launch state across sweeps.
+_packed_tile_bits = lru_cache(maxsize=1024)(pack_quad_bits)
 
 
 def _order_wide_factors(
@@ -40,7 +46,12 @@ def launch_tile(
     count = state.numel()
     if not 2 <= width <= 8:
         raise ValueError("shard tiles require two to eight bits")
-    block = 64 if width == 2 else 1 << max(3, 10 - width)
+    # One two-qubit group per thread avoids cross-warp exchanges. Keep
+    # the smaller JIT-only launch for a single 256-amplitude shard.
+    if width == 2:
+        block = 64 if count == 256 else SHARD_ABI["shard-tile2"][2]
+    else:
+        block = 1 << max(3, 10 - width)
     bridge = width == 8 and len(matrices) == 6
     if (
         len(set(bits)) != width
@@ -60,17 +71,36 @@ def launch_tile(
         )
     ):
         raise ValueError("invalid shard factors")
-    from .aot import launch
+    from .. import runtime_tile_aot
+    from .aot import function, launch
 
     # Partial bridges have a positional omission mask. Keep their ABI intact.
     if width == 8 and not omitted and count >= 1 << 23:
         bits, matrices = _order_wide_factors(bits, matrices)
+    if width == 6 and count >= 1 << 23 and min(bits[:2]) < 2 and min(bits[4:]) >= 2:
+        # Keep the first two pairs in order when low bits span both.
+        bits = bits[4:] + bits[:4]
+        matrices = matrices[2:] + matrices[:2]
     kind = artifact_kind("factor-bridge" if bridge else f"shard-tile{width}")
     args = (state, *matrices, state) if bridge else (state, *matrices)
-    if bridge and omitted:
-        from ..aot.catalog import BRIDGE_MASKS
-        from .aot import function
-
+    grid = count // (block << width)
+    aot_grid = grid
+    # Resolve the optional geometry before consuming the zero-start grid.
+    # Keep the four-warp grid for older bundles and rejected AOT launches.
+    if (
+        width == 8
+        and (not bridge or omitted in LOW_BRIDGE_MASKS)
+        and 1 << 23 <= count <= 1 << 27
+        and sum(bit < 4 for bit in bits) >= 3
+        and runtime_tile_aot._device_arch(state.device) == 80
+    ):
+        low = artifact_kind(
+            f"shard-bridge{omitted}-low" if bridge else "shard-tile8-low"
+        )
+        if function(state.device, low, cache) is not None:
+            kind = low
+            aot_grid = count // (SHARD_ABI[kind][2] << width)
+    if kind == "factor-bridge" and omitted:
         # Resolve before launch so the zero-state grid is consumed once.
         # The dense identity operands remain valid for older bundles.
         variant = (
@@ -78,26 +108,27 @@ def launch_tile(
         )
         if variant is not None and function(state.device, variant, cache) is not None:
             kind = variant
-    if launch(kind, args, pack_quad_bits(bits), count // (block << width), cache):
+    scalars = _packed_tile_bits(bits)
+    if launch(kind, args, scalars, aot_grid, cache):
         return None
     if bridge:
         from ..factors.bridge import _apply_factor_bridge
 
         packed = state.view(torch.uint64)
-        return _apply_factor_bridge[(count // (block << width),)](
+        return _apply_factor_bridge[(grid,)](
             packed,
             *(torch.view_as_real(m) for m in matrices),
             packed,
-            *pack_quad_bits(bits),
+            *scalars,
             block,
             num_warps=4,
         )
     from .jit import _tile
 
-    return _tile[(count // (block << width),)](
+    return _tile[(grid,)](
         state.view(torch.uint64),
         tuple(torch.view_as_real(m) for m in matrices),
-        *pack_quad_bits(bits),
+        *scalars,
         width,
         block,
         num_warps=4,
