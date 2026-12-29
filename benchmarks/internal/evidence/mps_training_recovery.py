@@ -429,6 +429,10 @@ def run(protocol_path: Path, output: Path) -> None:
                 ),
                 flush=True,
             )
+        # Rank zero still computes the reference and writes the report
+        # after the gather. Keep peers alive until it finishes, outside
+        # the measured training steps, before tearing down the group.
+        dist.barrier()
     except BaseException as exc:
         rank_path.write_text(
             json.dumps(

@@ -753,6 +753,29 @@ def check_parity_projection(device: torch.device) -> None:
             )
 
 
+@torch.no_grad()
+def check_cuda_multisample_gram(device: torch.device, batch: int) -> None:
+    """Check every projected basis on the device assigned to this rank."""
+    from flagquantum.simulation.mps.factorization import _gram_eigh_projected_svd
+
+    generator = torch.Generator(device=device).manual_seed(407)
+    matrix = torch.randn(
+        batch, 256, 256, device=device, generator=generator, dtype=torch.complex64
+    )
+    matrix /= matrix.norm(dim=(-1, -2), keepdim=True)
+    basis, spectrum, projected = _gram_eigh_projected_svd(
+        matrix, use_fp64=True, rank_limit=128
+    )
+    eye = torch.eye(128, device=device, dtype=matrix.dtype)
+    torch.testing.assert_close(
+        basis.mH @ basis, eye.expand(batch, -1, -1), atol=3e-6, rtol=3e-6
+    )
+    error = (matrix - basis @ projected).abs().square().sum((-1, -2))
+    torch.testing.assert_close(
+        error, spectrum[:, 128:].square().sum(-1), atol=1e-6, rtol=1e-5
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -779,6 +802,9 @@ def main() -> None:
         check_initial_sweep_placement(device)
         check_exact_tail_gauges(device)
         check_boundary_gauges(device)
+        if device.type == "cuda":
+            for batch in (2, 4):
+                check_cuda_multisample_gram(device, batch)
         check_shared_projection(device)
         check_parity_projection(device)
         check_independent_sweeps(device)

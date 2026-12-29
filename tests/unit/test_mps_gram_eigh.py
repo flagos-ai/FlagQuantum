@@ -795,29 +795,6 @@ def test_small_sweep_projection_matches_direct_svd(
     )
 
 
-@pytest.mark.gpu
-@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
-@pytest.mark.parametrize("batch", (2, 4))
-@torch.no_grad()
-def test_cuda_multisample_gram_keeps_every_basis_orthonormal(batch: int) -> None:
-    generator = torch.Generator(device="cuda").manual_seed(407)
-    matrix = torch.randn(
-        batch, 256, 256, device="cuda", generator=generator, dtype=torch.complex64
-    )
-    matrix /= matrix.norm(dim=(-1, -2), keepdim=True)
-    basis, spectrum, projected = _gram_eigh_projected_svd(
-        matrix, use_fp64=True, rank_limit=128
-    )
-    eye = torch.eye(128, device="cuda", dtype=matrix.dtype)
-    torch.testing.assert_close(
-        basis.mH @ basis, eye.expand(batch, -1, -1), atol=3e-6, rtol=3e-6
-    )
-    error = (matrix - basis @ projected).abs().square().sum((-1, -2))
-    torch.testing.assert_close(
-        error, spectrum[:, 128:].square().sum(-1), atol=1e-6, rtol=1e-5
-    )
-
-
 @torch.no_grad()
 def test_wide_complex_gram_isolates_samples_and_keeps_bucket_shape(
     monkeypatch: pytest.MonkeyPatch,
