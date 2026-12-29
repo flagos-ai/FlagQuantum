@@ -187,7 +187,7 @@ def _cycle(
     if not 0 < float(norm) < math.inf:
         raise ValueError("Expected a finite nonzero seed.")
     basis = initial.new_empty((count, initial.numel()))
-    basis[0] = initial.reshape(-1) / norm
+    torch.div(initial.reshape(-1), norm, out=basis[0])
     single = initial.dtype in (
         torch.float32,
         torch.complex64,
@@ -277,7 +277,7 @@ def _cycle(
                 coeff = vectors[:, 0]
             if stop or bool(beta * coeff[-1].abs() <= tolerance):
                 x = coeff.to(initial.dtype) @ active
-                x = x / length(x)
+                x.div_(length(x))
                 if stop:
                     # Verification can need a second, wider two-site workspace.
                     del q, active, basis, w
@@ -290,6 +290,9 @@ def _cycle(
                         j + 1,
                         residual <= tolerance,
                     )
+                del x
         tri[j + 1, j] = tri[j, j + 1] = beta
-        basis[j + 1] = w / beta
+        # Avoid carrying a full window through the next operator exchange.
+        torch.div(w, beta, out=basis[j + 1])
+        del w
     raise RuntimeError("Lanczos iteration did not return a Ritz pair.")
