@@ -172,13 +172,25 @@ finally:
     dist.destroy_process_group()
 ```
 
-Each window assigns the largest middle-charge blocks first to the ranks
-holding the fewest elements. The action exchanges only source blocks needed
-for remote outputs. Lanczos reduces inner products, projections and norms.
-All ranks use one global singular-value budget. Each retained pair of
-site factors stays on the rank that performed its split. For the next
-join, ranks send each factor directly to the owner of the new middle
-charge. A missing physical transition contributes zero.
+Each window assigns whole middle charges to factorization ranks, placing
+the largest first on the least loaded rank. The Krylov basis normally uses
+the same layout. For windows with at least 2²⁴ elements and a maximum
+rank load above 125% of the mean, the solver also tries grouping each
+charge by the first or second physical bit. This cuts the charge matrix
+into block rows or block columns. It adopts a layout only if it lowers
+the largest vector length. A single physical block stays intact.
+
+Each rank requests the site factors and exterior matrices needed for its
+local outputs. A missing physical transition contributes zero. The action
+exchanges remote source blocks on each application. Lanczos reduces inner
+products, projections and norms. After the solve, only the optimized
+vector moves back to the factorization layout. All ranks use one global
+singular-value budget. Each retained pair of site factors stays on the
+rank that performed its split.
+
+Splitting a charge can increase communication and change the assignment
+of random perturbations. Compare variance and energy across runs since
+identical seeds need not produce identical trajectories.
 
 For each new environment layer the ranks first enumerate allowed MPO
 transitions using charge labels and matrix shapes. Each output matrix
@@ -210,9 +222,18 @@ done
 
 Compare the slowest rank and maximum `peak_allocated_bytes` across rank
 files. The CUDA allocator measures live PyTorch allocations and excludes
-external NCCL allocations. For sharded results, `rank_ownership` and
-`peak_window_elements_by_rank` describe the largest global window.
-`memory.peak_local_vector_bytes` covers one vector at the local maximum.
+external NCCL allocations. For the largest global window, `rank_ownership`
+maps each middle charge to its factorization rank. Each row of
+`krylov_ownership` lists incoming charge, first bit, second bit and Krylov
+rank, in that order. The middle charge equals incoming charge plus first
+bit. The entries of `peak_window_elements_by_rank` count Krylov elements
+at that window. The field `tiled_windows` counts updates that changed the
+layout across all sweeps.
+
+The independent maxima `memory.peak_local_vector_bytes` and
+`memory.peak_local_factor_input_bytes` cover one local Krylov vector and
+the local input to factorization respectively. They may occur at different
+windows and exclude communication and decomposition workspaces.
 For each of `mps` and `environment`, compare three byte counts under
 `memory` during the sweeps. For example, `peak_global_mps_bytes` measures
 the largest logical MPS. Summing `local_mps_bytes_at_global_peak` across
@@ -272,6 +293,7 @@ overhead and any internal copies made by the transport.
 | `advance_env`, `advance_site` | Boundary matrices and MPS factors needed to extend a stack |
 | `action` | Exterior matrices used by the local operator |
 | `halo` | Remote Krylov blocks exchanged on each operator application |
+| `regroup` | Optimized Krylov blocks sent back to the factorization ranks |
 | `measure` | Reconstructed boundaries for energy measurements |
 | `residual` | Residual propagation and charge-resolved QR |
 | `restore` | Complete sites for measurements and the returned state |
@@ -289,6 +311,15 @@ and inspect the measured bond dimensions, convergence and variance.
 ```bash
 torchrun --standalone --nproc-per-node=4 -m benchmarks.runners.tn.dmrg_u1_sharded \
   --bond 32768 --krylov-dim 4 --iterations 24 --sweeps 5 --output /tmp/dmrg-four
+```
+
+To inspect large-window placement, run the following on eight GPUs and
+compare the two local byte counts, the halo traffic and the regroup traffic.
+
+```bash
+torchrun --standalone --nproc-per-node=8 -m benchmarks.runners.tn.dmrg_u1_sharded \
+  --bond 8192 --krylov-dim 4 --precision float64 --svd-driver gram_eigh_fp64 \
+  --output /tmp/dmrg-eight
 ```
 
 A narrow sector can leave ranks empty. Warm-start validation and the final

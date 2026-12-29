@@ -74,17 +74,14 @@ class SweepStorage(Environments):
             i, {k: set(range(self.mesh.size)) for k in self.sites[i]}, "restore"
         )
 
-    def join(self, i: int, local: Window, owner: dict[int, int]) -> torch.Tensor:
-        first = self._read(
-            i,
-            {(q, p): {owner[q + p]} for q, p in self.sites[i] if q + p in owner},
-            "join",
-        )
-        second = self._read(
-            i + 1,
-            {(m, p): {owner[m]} for m, p in self.sites[i + 1] if m in owner},
-            "join",
-        )
+    def join(self, i: int, local: Window, owner: dict[Pair, int]) -> torch.Tensor:
+        lhs: dict[Bit, set[int]] = defaultdict(set)
+        rhs: dict[Bit, set[int]] = defaultdict(set)
+        for (q, p, r), rank in owner.items():
+            lhs[q, p].add(rank)
+            rhs[q + p, r].add(rank)
+        first = self._read(i, lhs, "join")
+        second = self._read(i + 1, rhs, "join")
         return (
             local.join(first, second) if first else self.mesh.like.new_zeros(local.size)
         )
@@ -154,7 +151,7 @@ class SweepStorage(Environments):
         )
 
     def bind(
-        self, i: int, window: Window, owner: dict[int, int]
+        self, i: int, window: Window, owner: dict[Pair, int]
     ) -> tuple[Environment, Environment, list[Path], Routes]:
         left, a, right, b = self._layers(i)
         lhs: dict[Channel, set[int]] = defaultdict(set)
@@ -162,8 +159,8 @@ class SweepStorage(Environments):
         routes: Routes = defaultdict(set)
         targets = []
         for src, dst, lkey, rkey, weight in transitions(window, self, i, a, b):
-            sender = owner[src[0] + src[1]]
-            rank = owner[dst[0] + dst[1]]
+            sender = owner[src]
+            rank = owner[dst]
             if sender != rank:
                 routes[sender, rank].add(src)
             lhs[lkey].add(rank)

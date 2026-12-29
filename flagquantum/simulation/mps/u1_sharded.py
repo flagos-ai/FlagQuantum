@@ -14,6 +14,7 @@ from ..numerics.matrix_free.lanczos import RitzPair, lowest_ritz_pair
 
 if TYPE_CHECKING:
     from .u1_storage import SweepStorage
+from . import u1_tiles
 from .u1 import Bond, Pair, Site, Window
 from .u1_batch import FactoredAction
 from .u1_factorization import select_ranks
@@ -33,6 +34,9 @@ class Mesh:
         self.peak = 0
         self.ownership: dict[int, int] = {}
         self.loads: list[int] = []
+        self.tiles: list[list[int]] = []
+        self.tiled_windows = 0
+        self.factor_peak = 0
         self.local_size = int(os.getenv("LOCAL_WORLD_SIZE", str(self.size)))
         if self.size < 2 or self.local_size != self.size:
             raise ValueError("Expected a single node with at least two ranks.")
@@ -65,8 +69,12 @@ class Mesh:
             node_count=1,
             rank=self.rank,
             rank_ownership=self.ownership,
+            krylov_ownership=self.tiles,
+            tiled_windows=self.tiled_windows,
             peak_window_elements_by_rank=self.loads,
             memory={
+                "peak_local_factor_input_bytes": self.factor_peak
+                * self.like.element_size(),
                 "peak_local_vector_bytes": self.peak * self.like.element_size(),
                 **self.storage,
             },
@@ -79,6 +87,7 @@ class Mesh:
             },
             blockers=[
                 "Replicated input and returned MPS",
+                "Each charge factorization stays on one rank",
                 "Single-node double-precision Lanczos only",
             ],
         )
@@ -101,7 +110,7 @@ def _pack(full: Window, keys: list[Pair]) -> Window:
 
 
 class Shard:
-    """Place each middle charge on one rank, including its full SVD."""
+    """Use separate layouts for repeated matvecs and whole-charge splits."""
 
     def __init__(self, mesh: Mesh, full: Window):
         self.mesh = mesh
@@ -115,12 +124,23 @@ class Shard:
             rank = loads.index(min(loads))
             self.owner[m] = rank
             loads[rank] += costs[m]
+        mesh.factor_peak = max(mesh.factor_peak, loads[mesh.rank])
+        self.placement, vector_loads = u1_tiles.plan(full, self.owner, loads)
+        self.tiled = vector_loads != loads
+        mesh.tiled_windows += int(self.tiled)
+        loads = vector_loads
         mesh.peak = max(mesh.peak, loads[mesh.rank])
         if full.size > sum(mesh.loads):
             mesh.loads = loads
             mesh.ownership = self.owner
+            mesh.tiles = [[*k, self.placement[k]] for k in full.parts]
         self.local = _pack(
             full, [k for k in full.parts if self.owner[_middle(k)] == mesh.rank]
+        )
+        self.vector = (
+            _pack(full, [k for k in full.parts if self.placement[k] == mesh.rank])
+            if self.tiled
+            else self.local
         )
         self.charges = sorted(costs)
         self.widths = [
@@ -186,14 +206,14 @@ class Shard:
         dim: int | None,
         tolerance: float,
     ) -> RitzPair:
-        theta = env.join(i, self.local, self.owner)
+        theta = env.join(i, self.vector, self.placement)
         if perturb is not None:
             noise = torch.empty_like(theta).normal_(generator=perturb)
             noise.div_(self.mesh.sum(noise.norm().square()).sqrt())
             theta.add_(noise, alpha=0.01)
             del noise
         action = Exchange(self, env, i)
-        return lowest_ritz_pair(
+        pair = lowest_ritz_pair(
             action,
             theta,
             max_iterations=iterations,
@@ -202,6 +222,21 @@ class Shard:
             global_size=self.full.size,
             reduce_sum=self.mesh.sum,
         )
+        if not self.tiled:
+            return pair
+        del action, theta
+        vector = u1_tiles.regroup(
+            self.mesh,
+            self.full,
+            self.vector,
+            self.local,
+            self.placement,
+            self.owner,
+            pair.vector,
+        )
+        return RitzPair(
+            pair.value, vector, pair.residual, pair.iterations, pair.converged
+        )
 
 
 class Exchange:
@@ -209,7 +244,7 @@ class Exchange:
 
     def __init__(self, shard: Shard, env: SweepStorage, i: int):
         self.mesh = mesh = shard.mesh
-        left, right, targets, routes = env.bind(i, shard.full, shard.owner)
+        left, right, targets, routes = env.bind(i, shard.full, shard.placement)
         self.exchange = bool(routes)
         self.units = 2 if mesh.like.is_complex() else 1
         self.send: list[slice] = []
@@ -217,7 +252,7 @@ class Exchange:
         self.inputs: list[int] = []
         self.outputs: list[int] = []
         for peer in range(mesh.size):
-            outgoing = [shard.local.parts[k] for k in sorted(routes[mesh.rank, peer])]
+            outgoing = [shard.vector.parts[k] for k in sorted(routes[mesh.rank, peer])]
             self.send.extend(outgoing)
             self.inputs.append(sum(self.units * (s.stop - s.start) for s in outgoing))
             incoming = sorted(routes[peer, mesh.rank])
@@ -230,7 +265,7 @@ class Exchange:
             )
         self.ghosts = _pack(shard.full, ghosts)
         self.apply = FactoredAction(
-            shard.local,
+            shard.vector,
             targets,
             [x for (ch, _), x in left.items() if ch == "start"],
             [x for (ch, _), x in right.items() if ch == "done"],
