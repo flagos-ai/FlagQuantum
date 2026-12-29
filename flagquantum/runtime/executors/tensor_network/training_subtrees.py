@@ -29,11 +29,13 @@ def _solve_frontier(frontier: tuple[int, ...], peak: int) -> tuple[int, int, byt
     """
     full = (1 << len(frontier)) - 1
     boundary = [0] * (full + 1)
+    ranks = [0] * (full + 1)
     cost = [-1] * (full + 1)
     work = [0] * (full + 1)
     split = [0] * (full + 1)
     for i, mask in enumerate(frontier):
         boundary[1 << i] = mask
+        ranks[1 << i] = mask.bit_count()
         cost[1 << i] = 0
 
     # A binary bond crossing the subset occurs once, an internal bond
@@ -43,14 +45,17 @@ def _solve_frontier(frontier: tuple[int, ...], peak: int) -> tuple[int, int, byt
         if not rest:
             continue
         boundary[group] = boundary[rest] ^ boundary[group ^ rest]
-        size = 1 << boundary[group].bit_count()
+        rank = ranks[group] = boundary[group].bit_count()
+        size = 1 << rank
         if size > peak:
             continue
+        penalty = DEFAULT_WRITE_WEIGHT * size
         for a, b in _splits(group):
             if cost[a] < 0 or cost[b] < 0:
                 continue
-            products = 1 << (boundary[a] | boundary[b]).bit_count()
-            total = cost[a] + cost[b] + products + DEFAULT_WRITE_WEIGHT * size
+            # Twice the union rank equals both child ranks plus their XOR rank.
+            products = 1 << ((ranks[a] + ranks[b] + rank) // 2)
+            total = cost[a] + cost[b] + products + penalty
             if cost[group] < 0 or total < cost[group]:
                 cost[group] = total
                 work[group] = work[a] + work[b] + products
@@ -161,6 +166,7 @@ def anneal_tree(links: _Links, masks: list[int], n: int, seed: int) -> _Links:
 
     best = links.copy()
     lowest = sum(score(*links[i], ranks[i]) for i in order)
+    total = lowest
     passes = 80
     for step in range(passes):
         temperature = 0.8 * (1 - step / passes) ** 2
@@ -187,7 +193,8 @@ def anneal_tree(links: _Links, masks: list[int], n: int, seed: int) -> _Links:
                 continue
             links[root], links[x] = (x, b), (a, y)
             masks[x], ranks[x] = mask, mid
-        total = sum(score(*links[i], ranks[i]) for i in order)
+            # Only these two nodes changed. Keep the exact integer sum.
+            total += new - old
         if total < lowest:
             best, lowest = links.copy(), total
     return best

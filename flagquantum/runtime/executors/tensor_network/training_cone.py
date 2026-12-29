@@ -487,7 +487,7 @@ def _bounded_grid(ir: CircuitIR) -> bool:
     layers before scoring the actual open bonds of the folded graph.
     """
     side = isqrt(ir.n_wires)
-    if side * side != ir.n_wires or side not in (6, 8, 10):
+    if side * side != ir.n_wires or side not in (6, 8, 10, 12):
         return False
     ops = ir.instructions
     pos = 0
@@ -513,11 +513,10 @@ def _bounded_grid(ir: CircuitIR) -> bool:
                     complete = False
         if pos == len(ops):
             depth = layer + 1
-            return (
-                complete
-                and depth >= 7
-                and (depth <= 4 + 36 // side or (side == 8 and depth == 9) or sparse)
-            )
+            # The largest grid has only been bounded for a full seven-layer sweep.
+            if side == 12:
+                return complete and not sparse and depth == 7
+            return complete and depth >= 7 and (depth <= 13 - side // 2 or sparse)
         if not complete:
             if layer == 0:
                 return False

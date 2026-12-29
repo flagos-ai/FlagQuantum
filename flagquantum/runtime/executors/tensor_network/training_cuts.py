@@ -1039,6 +1039,7 @@ def _grid_cuts(
                 )
             )
             limit = _STREAMED_COMPLEX_LIMIT
+            orders = []
             for seed in range(4):
                 order = _rotate_binary_path(
                     initial,
@@ -1049,6 +1050,7 @@ def _grid_cuts(
                     0,
                     anneal_seed=seed,
                 )
+                orders.append(order)
                 for bits in (3, 4):
                     trial, candidate = _project_cuts(
                         order, specs, plan.output_labels, eligible, bits, True
@@ -1067,6 +1069,25 @@ def _grid_cuts(
                         cuts, path = trial, candidate
                         peak, cost, writes = high, work, volume
                     break
+            # One more bond fits eight streamed rows per rank on four
+            # devices. Only try it after every smaller projection failed.
+            # Use the unsliced input size as a conservative leaf bound.
+            if (
+                (peak > peak_limit or (writes + inputs) * size > limit)
+                and len(eligible) >= 5
+                and inputs * 8 <= 262144
+            ):
+                for order in orders:
+                    trial, candidate = _project_cuts(
+                        order, specs, plan.output_labels, eligible, 5, True
+                    )
+                    if not candidate:
+                        continue
+                    high, work, volume = _path_score(candidate)
+                    if high <= peak_limit and (volume + inputs) * size <= limit:
+                        cuts, path = trial, candidate
+                        peak, cost, writes = high, work, volume
+                        break
             # If only one local bit remains, try to eliminate it. Use
             # the cell boundary tree and favor writes during projection
             # to fit the larger row. Compare total work across all slices.

@@ -90,7 +90,8 @@ def test_grid_default_keeps_the_sliced_order(monkeypatch: pytest.MonkeyPatch) ->
     assert len(materialized.contraction_path) == 194
     assert automatic_training_cuts(plan, labels, materialize=True) is materialized
     assert not automatic_training_cuts(plan, labels).contraction_path
-    assert training_cone(c, ((), (), tuple(range(100))), 8) is None
+    global_cone = training_cone(c, ((), (), tuple(range(100))), 8)
+    assert global_cone is not None and global_cone.cell_sweep
     assert training_cone(c, ((), (), (100,)), 8) is None
     monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: True)
     assert training_cone(c, axes, 8) is None
@@ -433,7 +434,7 @@ def test_cell_sweep_bounds_and_tape(
         )
     c.cx(0, side + 1)
     assert not _bounded_grid(ensure_circuit_ir(c))
-    if side == 8:
+    if side in (8, 10):
         # The next depth requires streamed one-row capture.
         depth += 1
         extended, _ = _square_grid(side, depth, side)
@@ -524,3 +525,38 @@ def test_deep_grid_recovers_streamed_schedule(monkeypatch: pytest.MonkeyPatch) -
     writes = sum(x.intermediate_size for x in cuts.contraction_path)
     assert (writes + inputs) * 16 <= _STREAMED_COMPLEX_LIMIT
     assert cuts.total_estimated_cost < 250_000_000_000
+
+
+@pytest.mark.parametrize("side,depth", [(10, 8), (12, 7)])
+def test_grid_uses_bounded_streaming_after_four_cuts_fail(
+    side: int, depth: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _STREAMED_COMPLEX_LIMIT,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    circuit, _ = _square_grid(side, depth, side)
+    axes = ((), (), tuple(range(side**2)))
+    for world in (4, 8):
+        cone = training_cone(circuit, axes, world)
+        assert cone is not None and cone.cell_sweep
+        plan, _ = cone.bind_expectation()
+        labels = _default_sliced_labels(plan, slice_count=2, world_size=world)
+        cuts = automatic_training_cuts(plan, labels)
+        assert cuts.n_slices == 32
+        assert len(cuts.contraction_path) == len(plan.nodes) - 1
+        assert cuts.peak_size <= 1 << 24
+        inputs = sum(x.tensor.numel() for x in plan.nodes)
+        assert inputs * (cuts.n_slices // world) <= 262144
+        writes = sum(x.intermediate_size for x in cuts.contraction_path)
+        assert (inputs + writes) * 16 <= _STREAMED_COMPLEX_LIMIT
+    if side == 12:
+        from flagquantum.core.ir.circuit import ensure_circuit_ir
+        from flagquantum.runtime.executors.tensor_network.training_cone import (
+            _bounded_grid,
+        )
+
+        for layers, gaps in ((7, True), (8, False)):
+            other, _ = _square_grid(side, layers, side, gaps=gaps)
+            assert not _bounded_grid(ensure_circuit_ir(other))
