@@ -885,6 +885,11 @@ must cover at least as many qubits as there are rank bits and at most 12.
 Each process retains at most 4096 complex
 amplitudes and writes only its own sector into the zeroed shard.
 
+After projection, a literal CX with a rank control and a local target
+can reuse the prepared matrix block and the local single-qubit kernel
+selected for the shard. This requires CX packing. A rank with control
+zero can skip the local pass when updating in place.
+
 Subsequent layout changes use the ordinary exchange path with its
 transport buffers and graph checks. When the first change is also the
 last, no exchange buffers are needed. Unsupported prefixes and requests
