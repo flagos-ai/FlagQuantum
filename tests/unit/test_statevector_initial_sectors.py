@@ -532,6 +532,29 @@ def test_four_rank_projection_matches_dense_state(order):
     assert initial_sectors(sweep) is None
 
 
+@pytest.mark.parametrize("bits", [2, 3])
+@pytest.mark.parametrize("stop", [256, 257, 512, 513])
+def test_two_host_projection_cost_and_dense_initialization_limits(bits, stop):
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        _projection_cost,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
+        local_projection,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning.cost import (
+        ShardCost,
+    )
+
+    sweep = _sweep(3, range(bits), n=9 + bits, bits=bits, prefix_length=stop)
+    swaps = sweep.swaps_before[stop]
+    model = ShardCost.for_topology(
+        9, world_size=sweep.world_size, local_world_size=sweep.local_world_size
+    )
+    assert (_projection_cost(sweep.ir, swaps, model) is not None) == (stop <= 512)
+    assert (local_projection(sweep) is not None) == (stop <= 512)
+    assert (initial_sectors(sweep) is not None) == (stop <= 256)
+
+
 @pytest.mark.parametrize("bits", [1, 2, 3])
 @pytest.mark.parametrize("stop", [1, 256, 257, 512, 513])
 def test_single_host_projection_requires_full_leading_boundary(bits, stop, monkeypatch):
@@ -875,26 +898,3 @@ def test_search_remaps_follow_source_index_and_destination():
     restored = emit(tuple(range(6)))
     assert restored == (original[1], original[0], *original[2:])
     assert first == _emit(ir, path, (order, None))[0].instructions
-
-
-@pytest.mark.parametrize("bits", [2, 3])
-@pytest.mark.parametrize("stop", [256, 257, 512, 513])
-def test_two_host_projection_cost_and_dense_initialization_limits(bits, stop):
-    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
-        _projection_cost,
-    )
-    from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
-        local_projection,
-    )
-    from flagquantum.runtime.executors.statevector.sharding.planning.cost import (
-        ShardCost,
-    )
-
-    sweep = _sweep(3, range(bits), n=9 + bits, bits=bits, prefix_length=stop)
-    swaps = sweep.swaps_before[stop]
-    model = ShardCost.for_topology(
-        9, world_size=sweep.world_size, local_world_size=sweep.local_world_size
-    )
-    assert (_projection_cost(sweep.ir, swaps, model) is not None) == (stop <= 512)
-    assert (local_projection(sweep) is not None) == (stop <= 512)
-    assert (initial_sectors(sweep) is not None) == (stop <= 256)
