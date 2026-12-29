@@ -694,6 +694,65 @@ def check_shared_projection(device: torch.device) -> None:
             )
 
 
+@torch.no_grad()
+def check_parity_projection(device: torch.device) -> None:
+    """Compare global truncation, an exact two-sector split and a declined split."""
+    import random
+    from unittest.mock import patch
+
+    from flagquantum.runtime.executors.mps import distribution
+
+    if dist.get_world_size() != 2:
+        return
+    rng = random.Random(407)
+    circuit = Circuit(18, device=device, dtype=torch.complex128)
+    for layer in range(17):
+        for site in range(18):
+            circuit.rz(site, rng.uniform(-3, 3))
+        for cut in range(17):
+            gate = circuit.rxx if layer % 2 == 0 else circuit.ryy
+            if layer > 1 and (layer + cut) % 5 == 0:
+                gate = circuit.rzz
+            gate(cut + 1, cut, rng.uniform(1.1, 2))
+    opts = dict(
+        device=device,
+        dtype=torch.complex128,
+        max_bond=256,
+        canonical_center=5,
+        canonical_truncation=True,
+    )
+    actual = execute_torch_distributed_mps_forward(circuit, **opts)
+    assert actual.summary()["parity_boundary_splits"] == 9
+    assert actual.canonicalization.residual < 1e-9
+    assert sum(r["discarded_weight"] for r in actual.truncation_records) > 1e-9
+    reference = execute_torch_distributed_mps_forward(
+        circuit,
+        factorization_workspace_policy=mps_forward.FactorizationWorkspacePolicy(),
+        **opts,
+    )
+    with patch.object(distribution, "parity_blocks", return_value=None):
+        fallback = execute_torch_distributed_mps_forward(circuit, **opts)
+    assert reference.parity_boundary_splits == fallback.parity_boundary_splits == 0
+    assert actual.boundary_messages == reference.boundary_messages + 36
+    assert fallback.boundary_messages == reference.boundary_messages + 9
+    expected = gather_mps_for_validation(reference)
+    for result in (actual, fallback):
+        assert result.partition_history == reference.partition_history
+        state = gather_mps_for_validation(result)
+        for a, b in zip(
+            result.truncation_records, reference.truncation_records, strict=True
+        ):
+            assert (a["bond"], a["rank"]) == (b["bond"], b["rank"])
+            for key in ("discarded_weight", "singular_value_gap"):
+                if key in b:
+                    assert abs(a[key] - b[key]) < 1e-9
+        if dist.get_rank() == 0:
+            assert state is not None and expected is not None
+            torch.testing.assert_close(
+                state.to_statevector(), expected.to_statevector(), atol=1e-9, rtol=1e-9
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -721,6 +780,7 @@ def main() -> None:
         check_exact_tail_gauges(device)
         check_boundary_gauges(device)
         check_shared_projection(device)
+        check_parity_projection(device)
         check_independent_sweeps(device)
         check_tiled_boundary_statistics(device)
         check_ordered_prefetch(device)

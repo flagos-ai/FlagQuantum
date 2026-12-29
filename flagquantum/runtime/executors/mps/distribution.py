@@ -16,7 +16,12 @@ import torch.distributed as dist
 from flagquantum.core.ir.circuit import Instruction
 
 from ....simulation import matrices
-from ....simulation.mps.parity import factor_sector, merge_sectors, parity_blocks
+from ....simulation.mps.parity import (
+    factor_sector,
+    merge_sectors,
+    parity_blocks,
+    sector_diagnostics,
+)
 from ....simulation.mps.rank_local import (
     apply_rank_local_mps_instruction,
     identity_gauge_site,
@@ -327,9 +332,7 @@ def _parity_boundary(
         )
         return 6, size, None
     local[left], merged = merge_sectors(u, received, values, spectrum, order, left=True)
-    weight, gap = torch.stack(
-        (merged[k:].square().sum(), merged[k - 1] - merged[k])
-    ).tolist()
+    weight, gap = sector_diagnostics(merged, k)
     record: dict[str, Any] = dict(
         bond=left,
         source="rank_boundary_gate",

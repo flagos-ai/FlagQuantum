@@ -83,3 +83,11 @@ def merge_sectors(
     selected = factors.index_select(1 if left else 0, indices[:k])
     site = torch.empty_like(selected).index_copy_(0 if left else 1, order, selected)
     return site.reshape(1, k, 2, k), spectrum
+
+
+def sector_diagnostics(spectrum: torch.Tensor, rank: int) -> tuple[float, float]:
+    """Use the global cutoff for both discarded weight and boundary gap."""
+    weight, gap = torch.stack(
+        (spectrum[rank:].square().sum(), spectrum[rank - 1] - spectrum[rank])
+    ).tolist()
+    return float(weight), float(gap)

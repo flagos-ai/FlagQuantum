@@ -76,18 +76,32 @@ def _full_rotation_sweeps(cuts: list[tuple[int, int]] | None, sites: int) -> boo
     return True
 
 
-def _square_center_sweep(
+def _center_projection_policy(
     cuts: list[tuple[int, int]] | None,
     ownership: tuple[tuple[int, ...], ...],
-    cap: int,
-) -> bool:
-    """Only the central bond can truncate, with saturated square flanks."""
+    cap: int | None,
+    names: set[str],
+    backend: str,
+) -> tuple[bool, bool]:
+    """Select square gauges and parity splitting from rank-shared inputs."""
+    if (
+        not cuts
+        or cap is None
+        or cap not in (128, 256, 512, 1024)
+        or backend not in ("gloo", "nccl")
+    ):
+        return False, False
+    # Only the center can truncate. At that point each outer site
+    # presents its complete physical basis toward the central pair.
     half = cap.bit_length()
-    return (
-        cuts is not None
-        and tuple(map(len, ownership)) == (half, half)
-        and all(left == i % (2 * half - 1) for i, (_, left) in enumerate(cuts))
-    )
+    if tuple(map(len, ownership)) != (half, half) or any(
+        left != i % (2 * half - 1) for i, (_, left) in enumerate(cuts)
+    ):
+        return False, False
+    parity = names <= {"rz", "rxx", "ryy", "rzz"}
+    # Small NCCL exchanges can cost more than the saved solver work.
+    sectors = parity and (cap >= 256 or backend == "gloo")
+    return cap <= 512 or sectors, sectors
 
 
 def _fits_exact_sweep(bonds: list[tuple[int, int]], sites: int, cap: int) -> bool:

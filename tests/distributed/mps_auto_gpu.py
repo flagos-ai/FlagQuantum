@@ -82,13 +82,10 @@ def compare(device):
     original_split = exchange._parity_boundary
     orig = forward.parity_order
     for n, depth, cap, parity in [
-        (16, 11, 128, True),
-        (18, 12, 256, True),
-        (20, 13, 512, True),
-        (16, 11, 128, False),
-        (18, 12, 256, False),
-        (20, 13, 512, False),
-        (22, 12, 1024, True),
+        (16, 24, 128, True),
+        (18, 24, 256, True),
+        (20, 24, 512, True),
+        (22, 24, 1024, True),
     ]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
         rng = random.Random(407)
@@ -110,16 +107,14 @@ def compare(device):
                 gate(q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device))
         ir = circuit.to_ir()
         modes = (
-            ("direct", "ordered", "serial", "parallel")
-            if parity
-            else ("direct", "parallel")
+            ("direct", "serial", "parallel") if cap >= 256 else ("direct", "parallel")
         )
         samples = {m: [] for m in modes}
         states = {}
         stats = {}
         w = world
         group = None
-        for i in range(6 if gpu else 2):
+        for i in range(5):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 dist.barrier()
                 driver = "auto" if gpu and cap <= 512 else "gesvd"
@@ -150,9 +145,9 @@ def compare(device):
                 peak = torch.cuda.max_memory_allocated(device) if gpu else 0
                 latency = torch.tensor(ms, device=device, dtype=torch.float64)
                 dist.all_reduce(latency, op=dist.ReduceOp.MAX, group=group)
-                if i >= (2 if gpu else 0):
+                if i >= 1:
                     samples[m].append(latency.item())
-                if i == (5 if gpu else 1):
+                if i == 4:
                     s = r.summary()
                     counts = mps_gram_eigh_stats()
                     row = torch.tensor(
@@ -223,6 +218,9 @@ def compare(device):
                     )
                 return vals
 
+            assert stats["parallel"]["shared"] == (
+                depth - cap.bit_length() + 1 if cap >= 256 else 0
+            )
             assert max(loss("direct", "parallel")) < 1e-7
             assert stats["parallel"]["residual"] < 1e-4
             print(
@@ -237,7 +235,7 @@ def compare(device):
                         parity=parity,
                         stats=stats,
                         infidelity={m: loss("direct", m) for m in modes[1:]},
-                        same_solver=loss("ordered", "parallel") if parity else [],
+                        same_solver=loss("serial", "parallel") if cap >= 256 else [],
                     ),
                     allow_nan=False,
                 ),
