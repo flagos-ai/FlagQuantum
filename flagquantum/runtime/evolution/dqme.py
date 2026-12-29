@@ -35,7 +35,7 @@ from flagquantum.simulation.dynamics.dqme.evolution import (
     observe,
     propagate,
 )
-from flagquantum.simulation.dynamics.dqme.generator import Operator
+from flagquantum.simulation.dynamics.dqme.generator import Operator, supports_csr
 from flagquantum.simulation.dynamics.dqme.packing import HermitianPacking
 from flagquantum.simulation.dynamics.integrators import (
     DEFAULT_INTEGRATOR,
@@ -111,7 +111,51 @@ class DQMEPlan:
         return _edge_count(len(self.problem.coefficients[0]), self.problem.max_tier)
 
     @property
+    def local_kernel(self) -> str | None:
+        """Use the vectorized full domain only for large direct RK4 solves."""
+        p = self.problem
+        if (
+            self.shard
+            or self.max_bond is not None
+            or self.solver != "direct"
+            or p.method != "runge-kutta"
+            or self.auxiliary_count < 1024
+            or p.initial.device.type != "cuda"
+            or p.drives
+        ):
+            return None
+        # Preserve higher derivatives for local training. Fall back to index_add
+        # if the optional CSR arrays would exceed a caller's storage budget.
+        from .tiers import has_live_inputs
+
+        if (
+            p.require_gradients
+            or has_live_inputs(p)
+            or p.times.requires_grad
+            or (p.initial_blocks is not None and p.initial_blocks.requires_grad)
+            or not supports_csr(p.initial, self.auxiliary_count, False)
+            or (
+                self.memory_limit_bytes is not None
+                and self._base_bytes + self._csr_bytes > self.memory_limit_bytes
+            )
+        ):
+            return "torch_index_add"
+        return "triton_csr"
+
+    @property
+    def _csr_bytes(self) -> int:
+        return 8 * (self.auxiliary_count + 1) * len(
+            self.problem.couplings
+        ) + 2 * self.edge_count * (16 + 2 * self.problem.initial.element_size())
+
+    @property
     def minimum_bytes(self) -> int:
+        return self._base_bytes + (
+            self._csr_bytes if self.local_kernel == "triton_csr" else 0
+        )
+
+    @property
+    def _base_bytes(self) -> int:
         """Lower bound for the working state and solver-specific operator storage."""
         if self.max_bond is not None:
             from flagquantum.simulation.dynamics.dqme.tensor_train import mpo_bytes
@@ -182,7 +226,17 @@ class DQMEPlan:
     def to_dict(self) -> dict[str, object]:
         """Report execution properties without serializing the live graph."""
         p = self.problem
+        kernel = self.local_kernel
         return dict(
+            **(
+                dict(
+                    coupling_kernel=kernel,
+                    coupling_csr_bytes=self._csr_bytes if kernel == "triton_csr" else 0,
+                    block_order="tier_then_mode",
+                )
+                if kernel
+                else {}
+            ),
             execution_path="distributed" if self.shard else "single_device_fast_path",
             distributed=self.shard is not None,
             **(
@@ -995,6 +1049,7 @@ def run(plan: DQMEPlan) -> DQMEResult:
     states, defect, snapshots = propagate(
         plan.problem,
         capture=capture_interval if plan.cuda_graph else None,
+        local_kernel=plan.local_kernel,
         rk_steps=steps,
     )
     return DQMEResult(

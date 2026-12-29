@@ -357,3 +357,97 @@ def test_fused_batched_mixed_gradient(dtype, batch, dimension):
     torch.testing.assert_close(
         evaluate(True), evaluate(False), atol=tolerance, rtol=tolerance
     )
+
+
+@pytest.mark.parametrize("counts", [(1,), (2, 1), (3, 2, 3), (1, 2, 1, 2)])
+def test_direct_domain_preserves_checkpoint_indices(counts):
+    from dataclasses import replace
+
+    from flagquantum.simulation.dynamics.dqme.generator import hierarchy_links
+    from flagquantum.simulation.dynamics.dqme.shard import direct_domain
+
+    base = plan().problem
+    for tier in range(8):
+        p = replace(
+            base,
+            mode_counts=counts,
+            coefficients=tuple(torch.ones(sum(counts)) for _ in range(3)),
+            couplings=(base.couplings[0],) * len(counts),
+            max_tier=tier,
+        )
+        domain = direct_domain(p)
+        assert domain.owned == domain.total == p.auxiliary_count
+        actual = sorted(
+            (owner, *link)
+            for owner, group in enumerate(domain.edges)
+            for link in group.tolist()
+        )
+        assert actual == sorted(hierarchy_links(counts, tier))
+
+
+def test_direct_domain_matches_all_rows_and_gradients():
+    from dataclasses import replace
+
+    p = replace(plan().problem, max_tier=5)
+    state = torch.randn(
+        p.auxiliary_count, 2, 2, 2, dtype=torch.complex128, requires_grad=True
+    )
+    eta = p.coefficients[0].detach().requires_grad_()
+    p = replace(p, coefficients=(eta, *p.coefficients[1:]))
+    expected = p.generator()(state)
+    actual = p.generator(local_kernel="torch_index_add")(state)
+    torch.testing.assert_close(actual, expected)
+
+    def derivatives(y):
+        grad = torch.autograd.grad(
+            y.abs().square().sum(), (state, eta), create_graph=True
+        )
+        return grad, torch.autograd.grad(grad[0].abs().square().sum(), eta)
+
+    torch.testing.assert_close(derivatives(actual), derivatives(expected))
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.version.cuda is None,
+    reason="requires NVIDIA CUDA",
+)
+def test_cuda_direct_csr_and_storage_fallback():
+    from flagquantum.simulation.dynamics.dqme.evolution import propagate
+
+    pytest.importorskip("triton")
+    model = d.OpenQuantumSystem(
+        hamiltonian=fq.X(0) + 0.3 * fq.Z(0),
+        coupling=fq.Z(0),
+        bath=d.BosonicBath([0.1 - 0.01j] * 8, list(range(1, 9))),
+    )
+
+    def prepare(**options):
+        return fq.plan(
+            model,
+            solver=d.DQME(max_tier=5, store_hierarchy="all"),
+            initial_state="0",
+            times=[0.0, 0.01, 0.02],
+            options=fq.ExecutionOptions(device="cuda", **options),
+        )
+
+    fast = prepare()
+    info = fast.to_dict()
+    assert info["coupling_kernel"] == "triton_csr"
+    assert info["coupling_csr_bytes"] > 0
+    base = fast.minimum_bytes - info["coupling_csr_bytes"]
+    limited = prepare(memory_limit_bytes=base)
+    assert limited.to_dict()["coupling_kernel"] == "torch_index_add"
+    assert limited.minimum_bytes == base
+    assert (
+        prepare(require_gradients=True).to_dict()["coupling_kernel"]
+        == "torch_index_add"
+    )
+    _, _, expected = propagate(fast.problem)
+    for path in (fast, limited):
+        result = fq.run(path)
+        for t, ref in zip(result.times, expected, strict=True):
+            torch.testing.assert_close(
+                result.checkpoint(float(t)).blocks, ref, atol=1e-11, rtol=0
+            )

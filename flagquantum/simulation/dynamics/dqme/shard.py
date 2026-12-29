@@ -29,6 +29,54 @@ class Partition:
         return self.stop - self.start
 
 
+def _remainders(rows: torch.Tensor, modes: int, tier: int) -> Iterator[torch.Tensor]:
+    """Decode remaining occupation budgets, largest suffix first."""
+    residual = math.comb(modes + tier, tier) - 1 - rows
+    for k in range(modes, 0, -1):
+        table = rows.new_tensor([math.comb(k + r - 1, k) for r in range(tier + 1)])
+        digit = torch.searchsorted(table, residual, right=True) - 1
+        residual = residual - table[digit]
+        yield digit
+
+
+def direct_domain(p: Problem) -> Domain:
+    """Build all edges in the public tier / combinations-with-replacement order."""
+    n = p.auxiliary_count
+    rows = torch.arange(n, device="cpu")
+    owners = [i for i, size in enumerate(p.mode_counts) for _ in range(size)]
+    modes = len(owners)
+    # Put unoccupied capacity first, then the physical modes. Reversing
+    # lexicographic order now visits lower tiers and earlier mode IDs first.
+    remaining = _remainders(n - 1 - rows, modes, p.max_tier)
+    groups: list[list[torch.Tensor]] = [[] for _ in p.couplings]
+    r = next(remaining)
+    shift = torch.zeros_like(rows)
+    for mode, owner in enumerate(owners):
+        k = modes - mode
+        suffix = next(remaining) if k > 1 else torch.zeros_like(r)
+        count = r - suffix
+        # Lowering this mode decrements every enclosing suffix rank term
+        # C(k+r-1,k). Pascal's identity gives its change for r >= 1.
+        delta = rows.new_tensor(
+            [0] + [math.comb(k + i - 2, k - 1) for i in range(1, p.max_tier + 1)]
+        )
+        shift += delta[r]
+        r = suffix
+        child = rows[count > 0]
+        groups[owner].append(
+            torch.stack(
+                (
+                    child - shift[child],
+                    child,
+                    torch.full_like(child, mode),
+                    count[child],
+                ),
+                1,
+            )
+        )
+    return Domain(n, n, [torch.cat(group) for group in groups])
+
+
 def _neighbors(
     rows: torch.Tensor, modes: int, tier: int
 ) -> Iterator[tuple[int, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]:
@@ -40,13 +88,7 @@ def _neighbors(
     one occupation shifts all subsequent remainders by one, so two running
     suffix sums give the parent and child offsets without a global map.
     """
-    residual = math.comb(modes + tier, tier) - 1 - rows
-    remaining = []
-    for k in range(modes, 0, -1):
-        table = rows.new_tensor([math.comb(k + r - 1, k) for r in range(tier + 1)])
-        digit = torch.searchsorted(table, residual, right=True) - 1
-        residual = residual - table[digit]
-        remaining.append(digit)
+    remaining = list(_remainders(rows, modes, tier))
     remaining.append(torch.full_like(rows, tier))
     can_raise = remaining[modes - 1] > 0
     down = torch.zeros_like(rows)

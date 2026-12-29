@@ -578,6 +578,25 @@ ratio cannot measure time lost to communication. For GPU peaks add
 `--cuda` and inspect `single_peak_bytes`, `packed_peak_bytes` and
 `max_rank_peak_bytes`. The reference must fit on one device.
 
+### Single-device CUDA coupling dispatch
+
+For a static direct RK4 solve with at least 1024 hierarchy blocks on CUDA,
+the runtime decodes the hierarchy in batches and prepares the local
+generator without a process group. Dense and Hermitian storage use the
+same operators. The decoder puts unused tier capacity first and reverses
+lexicographic enumeration to preserve the existing checkpoint order.
+Saved hierarchies can be continued across this dispatch boundary.
+
+Inspect `result.plan.to_dict()` for `block_order="tier_then_mode"`,
+`coupling_kernel` and `coupling_csr_bytes`. Eligible NVIDIA inference
+uses `triton_csr` when Triton is installed and each block contains at most
+1024 complex values across the batch. The plan includes the two directed
+entries for each edge and a row-offset table per interaction. When these
+arrays would exceed the planning budget, the runtime retains the
+vectorized hierarchy and uses `torch_index_add`. This also preserves
+higher derivatives for gradient-enabled single-device solves.
+The budget is a storage lower bound and excludes temporary workspace.
+
 ### Sharded coupling dispatch
 
 For NVIDIA CUDA with at least 1024 owned blocks and at most 1024 complex

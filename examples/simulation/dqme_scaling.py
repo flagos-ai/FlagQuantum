@@ -151,6 +151,9 @@ def main() -> None:
             barrier()
             if not ctx.rank:
                 ref, single, one_peak = measure(lambda: execute(False), False)
+                single_kernel = ref.plan.to_dict().get(
+                    "coupling_kernel", "torch_index_add"
+                )
                 target = ref.density_matrices.cpu()
                 del ref
                 if not torch.isfinite(target).all():
@@ -231,6 +234,8 @@ def main() -> None:
                             cuda_graph=info["cuda_graph"],
                             halo_exchange=info["halo_exchange"],
                             blocks=info["auxiliary_count"],
+                            single_kernel=single_kernel,
+                            sharded_kernel=info["coupling_kernel"],
                             single_s=single,
                             sharded_s=multi,
                             speedup=single / multi,

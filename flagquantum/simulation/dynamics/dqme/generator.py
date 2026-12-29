@@ -73,9 +73,14 @@ def hierarchy_links(
 
 def can_fuse(initial: torch.Tensor, domain: Domain, differentiable: bool) -> bool:
     """Keep one flattened batch of physical matrices within one Triton tile."""
+    return any(len(group) for group in domain.edges) and supports_csr(
+        initial, domain.owned, differentiable
+    )
+
+
+def supports_csr(initial: torch.Tensor, owned: int, differentiable: bool) -> bool:
     return (
-        domain.owned >= 1024
-        and any(len(group) for group in domain.edges)
+        owned >= 1024
         and 0 < initial.numel() <= 1024
         and initial.is_cuda
         and torch.version.cuda is not None
@@ -169,7 +174,9 @@ class Generator:
         self.physical_matrix: torch.Tensor | None = None
         self.fused: list[tuple[torch.Tensor, ...]] | None = None
 
-    def prepare_local(self, initial: torch.Tensor) -> None:
+    def prepare_local(
+        self, initial: torch.Tensor, *, allow_fusion: bool = True
+    ) -> None:
         """Tabulate only the small physical map, never the hierarchy generator."""
         d = initial.size(-1)
         if d <= 4 and initial.device.type == "cuda":
@@ -178,8 +185,12 @@ class Generator:
                 self._free(basis.reshape(-1, d, d)).reshape(d * d, d * d).contiguous()
             )
 
-        if self.domain is not None and can_fuse(
-            initial, self.domain, torch.is_grad_enabled() and initial.requires_grad
+        if (
+            allow_fusion
+            and self.domain is not None
+            and can_fuse(
+                initial, self.domain, torch.is_grad_enabled() and initial.requires_grad
+            )
         ):
             self.fused = []
             ends = torch.arange(self.domain.owned + 1, device=initial.device)
@@ -212,7 +223,7 @@ class Generator:
         return free
 
     def local_derivative(
-        self, owned: torch.Tensor, finish: Callable[[], torch.Tensor]
+        self, owned: torch.Tensor, finish: Callable[[], torch.Tensor] | None = None
     ) -> torch.Tensor:
         """Compute local terms while boundary rows are in flight."""
         d = owned.size(-1)
@@ -222,8 +233,8 @@ class Generator:
         else:
             free = self._free(owned.reshape(-1, d, d)).reshape_as(local)
         out = torch.addcmul(free, self.decay[: len(owned), None, None], local, value=-1)
-        halo = finish()
-        flat = torch.cat((owned, halo)).reshape(-1, d, d)
+        inputs = owned if finish is None else torch.cat((owned, finish()))
+        flat = inputs.reshape(-1, d, d)
         blocks = flat.reshape(len(self.decay), -1, d * d)
         for i, (group, edge) in enumerate(zip(self.groups, self.local, strict=True)):
             left = (group.operator @ flat).reshape_as(blocks)
@@ -254,6 +265,8 @@ class Generator:
         blocks = state.reshape(len(self.decay), -1, d * d)
         if self.domain is not None:
             n = self.domain.owned
+            if n == self.domain.total:
+                return self.local_derivative(state)
             return self.local_derivative(state[:n], lambda: state[n:])
         free = self._free(flat)
         out = free.reshape_as(blocks) - self.decay[:, None, None] * blocks

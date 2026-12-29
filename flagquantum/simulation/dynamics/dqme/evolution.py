@@ -36,15 +36,26 @@ class Problem:
     compression: str | None = None
     rk_tolerance: float | None = None
 
-    def generator(self) -> Generator:
-        return Generator(
+    def generator(self, *, local_kernel: str | None = None) -> Generator:
+        domain = None
+        if local_kernel is not None:
+            from .shard import direct_domain
+
+            domain = direct_domain(self)
+        generator = Generator(
             self.hamiltonian,
             self.couplings,
             self.mode_counts,
             self.coefficients,
             self.max_tier,
             self.collapse,
+            domain,
         )
+        if domain is not None:
+            generator.prepare_local(
+                self.initial, allow_fusion=local_kernel == "triton_csr"
+            )
+        return generator
 
     @property
     def auxiliary_count(self) -> int:
@@ -72,11 +83,12 @@ def propagate(
     problem: Problem,
     *,
     capture: Capture | None = None,
+    local_kernel: str | None = None,
     rk_steps: list[RK4Interval] | None = None,
 ) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...]]:
     """Advance physical or operator-inserted blocks without normalization."""
     physical, defect, snapshots, finite = propagate_tensors(
-        problem, capture=capture, rk_steps=rk_steps
+        problem, capture=capture, rk_steps=rk_steps, local_kernel=local_kernel
     )
     check_finite(finite)
     return physical, defect, snapshots
@@ -93,6 +105,7 @@ def propagate_tensors(
     problem: Problem,
     *,
     capture: Capture | None = None,
+    local_kernel: str | None = None,
     rk_steps: list[RK4Interval] | None = None,
 ) -> tuple[torch.Tensor, float, tuple[torch.Tensor, ...], torch.Tensor]:
     """Keep finite checks on device until the mapped parameter chunk is complete."""
@@ -107,7 +120,7 @@ def propagate_tensors(
         ).derivative
         state = blocks[0]
     else:
-        generator = problem.generator()
+        generator = problem.generator(local_kernel=local_kernel)
         state = blocks
     packing = None
     if problem.compression:
