@@ -160,6 +160,43 @@ axis as the waiting rotation. A change of axis, another owner or a
 possible truncation stops the run. Reports retain logical gate order.
 The number and order of truncated projections stay unchanged.
 
+### Single-sample parity sectors
+
+For ascending full canonical sweeps on two equal contiguous shards, the
+center may be the only cut that can exceed the cap. The executor uses
+identity gauges on square flanks, transferring their weights toward the
+center without a QR rotation. This requires the default rebalance threshold,
+no explicit workspace policy and no global error budget.
+
+| Qubits | Cap | Gloo | NCCL |
+|---:|---:|---|---|
+| 16 | 128 | Square gauges and eligible sectors | Square gauges only |
+| 18 | 256 | Square gauges and eligible sectors | Square gauges and eligible sectors |
+| 20 | 512 | Square gauges and eligible sectors | Square gauges and eligible sectors |
+| 22 | 1024 | Parity-preserving sweeps only | Parity-preserving sweeps only |
+
+A circuit made entirely of built-in RZ, RXX, RYY and RZZ rotations
+preserves computational parity from the zero state. For a candidate
+projection the left owner groups the pair matrix by Hamming parity and
+checks **both** off-diagonal blocks for exact zeros. A nonzero entry
+selects the ordinary full-matrix split on both ranks. No tolerance is
+used to discard matrix entries.
+
+The left owner factors the even block and sends the odd block to the
+right owner. Both exchange spectra and complementary factors. A stable
+descending sort selects the globally largest singular values across both
+blocks, with even values first on exact ties. The discarded weight and
+gap refer to this same global cutoff. Degenerate cutoffs may select a
+different optimal subspace from a full solve. This path uses six messages
+per shared projection, including two small control transfers. It can
+increase traffic even when peak solver memory and latency fall.
+
+Inspect `parity_boundary_splits` in the forward summary. An explicit
+`FactorizationWorkspacePolicy` retains the earlier unpartitioned solver.
+On the measured A100, the cap-1024 sector path can use FP64 Gram for
+each 1024 × 1024 block. The ordinary 2048 × 2048 matrix stays above
+the automatic Gram size limit.
+
 ### Batched boundary truncation
 
 With two Gloo or NCCL ranks, a complete canonical sweep can share
@@ -168,7 +205,7 @@ of 2 or 4 at caps 128, 256 and 512 with the default rebalance threshold,
 no global error budget and no explicit factorization policy. Each owner
 sends half its samples, performs full decompositions for the other half
 and returns the peer's updated sites. The site partition and sample order
-stay unchanged. A single sample's decomposition runs on one device.
+stay unchanged. Within this batched path, each sample stays on one device during its solve.
 
 The left owner records the largest discarded weight and the smallest
 singular-value gap across the batch. If a solver fallback makes the two

@@ -557,6 +557,7 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
         budget: float | None = None,
         policy: str = "unsupported",
         sweeps: bool = False,
+        sectors: bool = False,
     ) -> str:
         return runtime_factorization._forward_svd_policy(
             device,
@@ -567,6 +568,7 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
             global_error_budget=budget,
             truncation_gradient_policy=policy,
             canonical_sweeps=sweeps,
+            parity_sectors=sectors,
         )[0]
 
     with torch.enable_grad():
@@ -614,6 +616,9 @@ def test_capped_forward_driver_guards(monkeypatch: pytest.MonkeyPatch) -> None:
                 assert resolve(cap=cap, sweeps=True, batch=batch, budget=0.0) == "gesvd"
             assert resolve(cap=cap, sweeps=True, batch=3) == "gesvd"
             assert resolve(cap=cap, sweeps=True, cutoff=1e-6) == "gesvd"
+        assert resolve(cap=1024, sweeps=True, sectors=True) == "auto"
+        assert resolve(cap=1024, sweeps=False, sectors=True) == "gesvd"
+        assert resolve(cap=1024, sweeps=True, sectors=True, batch=2) == "gesvd"
         for cap in (4, 12, 24, 48, 96, 192, 1024):
             assert resolve(cap=cap, sweeps=True) == "gesvd"
         monkeypatch.setenv("FQ_MPS_SVD_DRIVER", "gesvd")

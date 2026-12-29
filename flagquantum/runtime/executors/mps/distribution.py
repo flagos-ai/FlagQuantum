@@ -16,6 +16,12 @@ import torch.distributed as dist
 from flagquantum.core.ir.circuit import Instruction
 
 from ....simulation import matrices
+from ....simulation.mps.parity import (
+    factor_sector,
+    merge_sectors,
+    parity_blocks,
+    sector_diagnostics,
+)
 from ....simulation.mps.rank_local import (
     apply_rank_local_mps_instruction,
     identity_gauge_site,
@@ -254,6 +260,94 @@ def _shared_boundary_split(
     return 5, size, record
 
 
+def _parity_boundary(
+    state: RankOwnedMPSState,
+    instruction: Instruction,
+    matrix: torch.Tensor | None,
+    transport: _CappedGateTransport,
+    right_work: Callable[[], None] | None,
+) -> tuple[int, int, dict[str, Any] | None]:
+    """Solve one exact parity block per owner with a global truncation."""
+    left, right = sorted(instruction.wires)
+    first = state.rank == 0
+    peer = 1 - state.rank
+    order = transport.parity_order
+    assert order is not None
+    local = state.local_tensors
+    group = state.process_group
+    k = transport.cap
+    reverse = instruction.wires[0] > instruction.wires[1]
+    if first:
+        assert matrix is not None
+        other = transport.receive(src=peer, reference=local[left])
+        blocks = parity_blocks(local[left], other, matrix, order, reverse=reverse)
+        flag = order.new_tensor([int(blocks is not None)])
+        _known_shape_p2p(flag, peer=peer, sending=True, process_group=group)
+        size = other.nbytes + flag.nbytes
+        if blocks is None:
+            a, b, info = _apply_two_mps_tensors_with_info(
+                local[left], other, matrix, state.config, reverse=reverse
+            )
+            local[left] = a
+            transport.send(b, dst=peer)
+            return (
+                3,
+                size + b.nbytes,
+                {**info, "bond": left, "source": "rank_boundary_gate"},
+            )
+        block, remote = blocks
+        _known_shape_p2p(remote, peer=peer, sending=True, process_group=group)
+    else:
+        transport.send(local[right], dst=peer)
+        flag = order.new_empty(1)
+        _known_shape_p2p(flag, peer=peer, sending=False, process_group=group)
+        size = local[right].nbytes + flag.nbytes
+        if not flag.item():
+            b = transport.receive(src=peer, reference=local[right])
+            local[right] = b
+            return 3, size + b.nbytes, None
+        block = local[right].new_empty((k, k))
+        _known_shape_p2p(block, peer=peer, sending=False, process_group=group)
+    u, values, v, driver = factor_sector(block, state.config.svd_driver)
+    outgoing = torch.cat(((v if first else u).reshape(-1), values))
+    incoming = torch.empty_like(outgoing)
+    code = order.new_tensor([_DRIVERS.index(driver)])
+    _exchange_split_batch(
+        outgoing,
+        incoming,
+        peer=peer,
+        first=first,
+        process_group=group,
+        diagnostics=code,
+    )
+    size += block.nbytes + outgoing.nbytes + incoming.nbytes + code.nbytes
+    received = incoming[:-k].reshape(k, k)
+    spectrum = incoming[-k:].real
+    transport.parity_count += 1
+    if not first:
+        if right_work is not None:
+            right_work()
+        local[right], _ = merge_sectors(
+            received, v, spectrum, values, order, left=False
+        )
+        return 6, size, None
+    local[left], merged = merge_sectors(u, received, values, spectrum, order, left=True)
+    weight, gap = sector_diagnostics(merged, k)
+    record: dict[str, Any] = dict(
+        bond=left,
+        source="rank_boundary_gate",
+        method="svd",
+        rank=k,
+        original_rank=2 * k,
+        gradient_method="none",
+        discarded_weight=weight,
+        singular_value_gap=gap,
+    )
+    if driver is not None and _DRIVERS[int(code.item())] == driver:
+        record["svd_driver"] = driver
+    return 6, size, record
+
+
 def apply_rank_boundary_gate(
     state: RankOwnedMPSState,
     instruction: Instruction,
@@ -264,6 +358,12 @@ def apply_rank_boundary_gate(
     right_work: Callable[[], None] | None = None,
 ) -> tuple[int, int, dict[str, Any] | None]:
     """Execute one adjacent two-site gate whose tensors have different owners."""
+    if (
+        isinstance(transport, _CappedGateTransport)
+        and transport.parity_order is not None
+        and 2 * min(transport.left_before[1], transport.before[3]) > transport.cap
+    ):
+        return _parity_boundary(state, instruction, matrix, transport, right_work)
     if isinstance(transport, _CappedGateTransport) and transport.shared_projection:
         assert matrix is not None
         return _shared_boundary_split(state, instruction, matrix, transport)

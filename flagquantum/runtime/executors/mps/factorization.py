@@ -30,9 +30,11 @@ def _forward_svd_policy(
     global_error_budget: float | None,
     truncation_gradient_policy: str,
     canonical_sweeps: bool = False,
+    parity_sectors: bool = False,
 ) -> tuple[str, bool]:
     """Limit automatic FP64 Gram routing to measured no-grad forwards."""
     measured = canonical_sweeps and max_bond in (8, 16, 32, 64, 128, 256, 512)
+    measured |= canonical_sweeps and parity_sectors and max_bond == 1024
     batch_projection = batch_size in (2, 4) and max_bond in (128, 256, 512)
     if (
         device.type == "cuda"

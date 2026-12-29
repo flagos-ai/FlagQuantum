@@ -352,7 +352,7 @@ def _exchange_split_batch(
     process_group: object | None,
     diagnostics: torch.Tensor | None = None,
 ) -> None:
-    """Exchange complementary samples and optionally the right owner's report."""
+    """Exchange complementary factors or samples and an optional peer report."""
     group = _resolve_process_group(process_group)
     target = _peer_global_rank(group, peer)
     send = dist.P2POp(dist.isend, outgoing.view(-1), target, group)

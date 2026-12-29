@@ -26,6 +26,7 @@ from ....simulation.mps.compiled_layers import (
     pack_owned_pair_rotations,
 )
 from ....simulation.mps.models import MPSConfig
+from ....simulation.mps.parity import parity_order
 from ....simulation.mps.rank_local import (
     apply_pauli_product_site,
     instruction_matrix_for_mps,
@@ -88,6 +89,7 @@ from .p2p_transport import (
 from .records import TorchDistributedMPSForwardResult
 from .scheduling import (
     _can_pipeline_boundary_batches,
+    _center_projection_policy,
     _fits_exact_sweep,
     _forward_schedule,
     _full_rotation_sweeps,
@@ -333,6 +335,15 @@ def execute_torch_distributed_mps_forward(
         local_tensors = _zero_product_sites(
             ownership[rank], bsz, resolved_dtype, resolved_device
         )
+        square_gauges = sectors = False
+        if (
+            full_sweeps
+            and global_error_budget is None
+            and factorization_workspace_policy is None
+        ):
+            square_gauges, sectors = _center_projection_policy(
+                rotation_bonds, ownership, max_bond, names, backend
+            )
         share_splits = (
             world_size == 2
             and bsz in (2, 4)
@@ -355,6 +366,7 @@ def execute_torch_distributed_mps_forward(
                 cutoff=cutoff,
                 global_error_budget=global_error_budget,
                 canonical_sweeps=full_sweeps or share_splits,
+                parity_sectors=sectors,
                 truncation_gradient_policy=truncation_gradient_policy,
             )
             factorization_workspace_policy = FactorizationWorkspacePolicy(
@@ -503,6 +515,12 @@ def execute_torch_distributed_mps_forward(
                 max_bond,
                 _SquareTransferTransport(rank, p2p_transport.process_group),
             )
+            sweep.square_gauges = square_gauges
+            if sectors:
+                assert capped_transport is not None
+                capped_transport.parity_order = parity_order(
+                    2 * max_bond, resolved_device
+                )
             if factorization_workspace_policy.memory_budget_bytes is None:
                 assert rotation_bonds is not None
                 product_splits = sweep.product_prefix(rotation_bonds)
@@ -1155,6 +1173,9 @@ def execute_torch_distributed_mps_forward(
             alignment_bytes=sweep.bytes if sweep else 0,
             local_gate_count=local_count,
             boundary_gate_count=boundary_count,
+            parity_boundary_splits=(
+                capped_transport.parity_count if capped_transport else 0
+            ),
             shared_boundary_splits=(
                 capped_transport.shared_count if capped_transport else 0
             ),

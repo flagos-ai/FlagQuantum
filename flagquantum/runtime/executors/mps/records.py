@@ -486,6 +486,7 @@ class TorchDistributedMPSForwardResult:
     alignment_messages: int = 0
     alignment_bytes: int = 0
     shared_boundary_splits: int = 0
+    parity_boundary_splits: int = 0
 
     def full_state(self) -> torch.Tensor:
         return self.shard_state.full_state()
@@ -528,6 +529,7 @@ class TorchDistributedMPSForwardResult:
             "local_gate_count": self.local_gate_count,
             "boundary_gate_count": self.boundary_gate_count,
             "shared_boundary_splits": self.shared_boundary_splits,
+            "parity_boundary_splits": self.parity_boundary_splits,
             "canonical_truncation": self.canonical_truncation,
             "alignment_steps": self.alignment_steps,
             "alignment_messages": self.alignment_messages,

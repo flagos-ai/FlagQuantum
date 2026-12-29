@@ -24,6 +24,18 @@ def deterministic_mps_qr(matrix: torch.Tensor) -> tuple[torch.Tensor, torch.Tens
     return q * phase.unsqueeze(-2), phase.conj().unsqueeze(-1) * r
 
 
+def square_site_gauge(
+    tensor: torch.Tensor, *, left: bool
+) -> tuple[torch.Tensor, torch.Tensor] | None:
+    """Transfer the complete square matrix and leave a site identity."""
+    batch, ldim, physical, rdim = tensor.shape
+    rows, cols = (ldim * physical, rdim) if left else (ldim, physical * rdim)
+    if batch != 1 or rows != cols:
+        return None
+    eye = torch.eye(rows, dtype=tensor.dtype, device=tensor.device)
+    return eye.reshape_as(tensor), tensor.reshape(1, rows, cols)
+
+
 def factor_left_canonical_site(
     tensor: torch.Tensor,
     *,
@@ -128,6 +140,7 @@ def scale_independent_records(
 
 
 __all__ = (
+    "square_site_gauge",
     "scale_independent_records",
     "absorb_left_canonical_transfer",
     "absorb_right_canonical_transfer",

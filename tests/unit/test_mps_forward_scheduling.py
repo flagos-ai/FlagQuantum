@@ -628,3 +628,26 @@ def test_independent_sweeps_require_isolated_truncating_shards() -> None:
     assert order(cuts[:1], shards, 1) is None
     assert order(cuts, shards, None) is None
     assert order(cuts, shards, 8) is None
+
+
+@pytest.mark.parametrize("cap", [128, 256, 512, 1024])
+def test_center_projection_requires_saturated_balanced_ascending_sweeps(
+    cap: int,
+) -> None:
+    half = cap.bit_length()
+    left = tuple(range(half))
+    right = tuple(range(half, 2 * half))
+    cuts = list(enumerate(list(range(2 * half - 1)) * 2))
+    rotations = {"rz", "rxx", "ryy", "rzz"}
+    policy = scheduling._center_projection_policy
+    assert policy(cuts, (left, right), cap, rotations, "gloo") == (True, True)
+    assert policy(cuts, (left, right), cap, rotations, "nccl") == (True, cap >= 256)
+    for axis in ("rx", "ry"):
+        assert policy(cuts, (left, right), cap, rotations | {axis}, "nccl") == (
+            cap <= 512,
+            False,
+        )
+    uneven = (left[:-1], (left[-1],) + right)
+    assert policy(cuts, uneven, cap, rotations, "nccl") == (False, False)
+    assert policy(cuts[::-1], (left, right), cap, rotations, "nccl") == (False, False)
+    assert policy(cuts, (left, right), cap, rotations, "other") == (False, False)
