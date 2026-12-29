@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import torch
@@ -171,7 +171,8 @@ class _Layout(_LanePlan):
             vm.result()
             if vm.cursor != len(self.models) or vm.offset != bits.shape[1]:
                 raise RuntimeError("incomplete decoder lane replay")
-            return cast(_Bits, vm.frame[checked].T >> 1)
+            result = np.asarray(vm.frame[checked].T >> 1, dtype=np.uint8)
+            return result
 
         return finish
 

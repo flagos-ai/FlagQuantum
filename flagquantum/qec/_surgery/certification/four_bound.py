@@ -179,7 +179,7 @@ class _Support:
         key = self.first[projected] * len(self.first) + projected
         ordered = np.take_along_axis(projected, np.argsort(key, axis=1), axis=1)
         repeated = self.first[ordered[:, 0]] == self.first[ordered[:, 1]]
-        return cast(
-            _Mask,
-            repeated | self.pairs[ordered[:, :-1], ordered[:, 1:]].all(axis=1),
+        result: _Mask = repeated | self.pairs[ordered[:, :-1], ordered[:, 1:]].all(
+            axis=1
         )
+        return result
