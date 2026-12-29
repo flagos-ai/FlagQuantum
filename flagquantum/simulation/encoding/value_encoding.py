@@ -29,4 +29,4 @@ def decode_value_array(
     bits: NDArray[Any], decode: Callable[[NDArray[Any]], object]
 ) -> NDArray[Any]:
     """Keep source vectorized scalar result inference and core-dimension errors."""
-    return cast("NDArray[Any]", np.vectorize(decode, signature="(n)->()")(bits))
+    return np.vectorize(decode, signature="(n)->()")(bits)
