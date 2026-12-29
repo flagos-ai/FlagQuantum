@@ -49,6 +49,9 @@ def main() -> None:
     parser.add_argument("--sites", type=int, default=8)
     parser.add_argument("--bond", type=int, default=16)
     parser.add_argument("--initial-bond", type=int)
+    parser.add_argument(
+        "--particles", type=int, help="Fix the number of computational-basis ones."
+    )
     parser.add_argument("--initial-seed", type=int, default=143)
     parser.add_argument("--cutoff", type=float)
     parser.add_argument("--sweeps", type=int, default=6)
@@ -71,6 +74,11 @@ def main() -> None:
     )
     parser.add_argument("--output", required=True)
     args = parser.parse_args()
+    if args.particles is not None:
+        if args.model != "heisenberg":
+            parser.error("Use --model heisenberg for a number-conserving benchmark.")
+        if args.initial_bond is not None:
+            parser.error("--initial-bond prepares a dense MPS without charge labels.")
     if args.exact and args.sites > 10:
         parser.error("--exact is limited to ten sites")
     h = (
@@ -95,6 +103,7 @@ def main() -> None:
         h,
         n_qubits=args.sites,
         max_bond=args.bond,
+        n_particles=args.particles,
         max_sweeps=args.sweeps,
         max_iterations=args.iterations,
         krylov_dim=args.krylov_dim,
@@ -131,7 +140,15 @@ def main() -> None:
         **result.to_dict(),
     )
     if args.exact:
-        reference = h.ground_energy().item()
+        if args.particles is None:
+            reference = h.ground_energy().item()
+        else:
+            indices = [
+                i for i in range(1 << args.sites) if i.bit_count() == args.particles
+            ]
+            sector = h.matrix()[indices][:, indices]
+            reference = torch.linalg.eigvalsh(sector)[0].item()
+            payload.update(reference_dimension=len(indices))
         payload.update(
             reference_energy=reference, absolute_error=abs(result.energy - reference)
         )

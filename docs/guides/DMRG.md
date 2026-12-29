@@ -24,7 +24,7 @@ statevector or Hamiltonian.
 
 The requested `dtype` controls MPS storage, truncation and the Lanczos basis.
 It is reported in `result.precision`. With `torch.complex64`, the solver
-accumulates the left and right environments in complex128. It removes a
+accumulates the left and right environments in complex128. The unrestricted solver removes a
 scalar identity shift from the local operator before casting to complex64
 for repeated contractions. This reduces cancellation on long chains.
 The shift leaves eigenvectors and residual norms unchanged.
@@ -48,7 +48,7 @@ Use `initial_state=result.state` to continue from a private copy with the
 same device and precision. The new cap must accommodate its bonds. By default
 a seeded random product state is used. The first forward pass perturbs the
 local solver seeds to explore directions outside an invariant starting
-subspace. This solver does not preserve a chosen symmetry sector.
+subspace. Set `n_particles` to preserve a chosen U(1) sector.
 
 Supported inputs are real, static Pauli sums with identity, one-site and
 adjacent two-site terms on an open chain. Use CPU or one CUDA device,
@@ -56,6 +56,75 @@ adjacent two-site terms on an open chain. Use CPU or one CUDA device,
 `tolerance=1e-5` and `local_tolerance=1e-5` and check residuals against the
 energy scale. Gradients, batching, arbitrary long-range interactions and
 distributed execution are unsupported. The experimental API may change.
+
+## Fix particle number with U(1) blocks
+
+Use `n_particles=k` to search only computational basis states with exactly
+`k` ones. A zero is spin up and a one is spin down, so total spin along Z
+is `n_qubits / 2 - k` in units of ℏ. Extreme sectors 0 and `n_qubits` are
+valid. Omit the argument for the usual unrestricted MPS.
+
+```python
+import flagquantum as fq
+from flagquantum.algorithms.many_body.spin import heisenberg_chain_hamiltonian
+
+h = heisenberg_chain_hamiltonian(8)
+r = fq.experimental.simulation.run_dmrg(
+    h, n_qubits=8, n_particles=3, max_bond=16, solver="thick_restart",
+)
+print(r.converged, round(r.energy, 8))
+print(r.state.stored_elements, r.state.dense_elements)
+```
+
+This gives energy about −11.92896195 in the three-particle sector. The
+unrestricted minimum is lower. Always compare to a reference in the same
+sector. The benchmark below diagonalizes the corresponding submatrix of
+dimension 56 on CPU after solver timing. Dense reference checks are limited
+to ten sites.
+
+```sh
+python -m benchmarks.runners.tn.benchmark_dmrg --model heisenberg --sites 8 --particles 3 --bond 16 --solver thick_restart --exact --output /tmp/sector.json
+```
+
+The block path accepts identity shifts, on-site Z, adjacent ZZ, XX + YY
+and XY − YX terms with real, site-dependent coefficients. It sums repeated
+strings and checks each bond for equal XX and YY coefficients and opposite
+XY and YX coefficients. A transverse X field or an isolated XX term raises
+an error. The solver never projects away a symmetry-breaking term.
+
+Each site stores matrices keyed by incoming charge and physical bit. An
+outgoing charge equals their sum. Initialization uses seeded paths with
+one vector per retained feasible charge. A two-site update includes all
+compatible intermediate charges, even ones absent from the previous bond.
+It solves only for the allowed blocks. On CUDA, bounded batches of small
+complex128 contractions can use padded matrix products. Larger cases and
+complex64 use individual block products. Environments, verification and
+the final QR variance contraction use complex128. The block iteration
+omits the additional local centering used by the unrestricted solver.
+
+Each middle charge has its own SVD. All singular values then compete for
+one global `max_bond` limit and cutoff. At least one value survives. A
+zero cutoff preserves zero singular values within the limit. The
+`gesvd` and `auto` settings both use standard block SVD. Explicit Gram
+splits are unsupported. The `u1_svd` count tracks two-site updates.
+Small caps can remove physically important sectors from a virtual bond.
+Check the final energy variance even when the particle count is exact and
+the stopping test passes.
+
+For a restart, pass `initial_state=r.state` with the same `n_particles`,
+precision, device and a sufficient cap. The solver validates and copies
+the right-canonical blocks. Unlabelled MPS inputs are rejected. To use
+existing MPS observables, explicitly expand the virtual bonds with
+`r.state.to_mps()`. This creates an independent MPS and costs additional
+memory. It does not construct a statevector.
+
+The result dictionary reports the final stored element count and the
+equivalent dense count at exactly the same bond dimensions. The
+`peak_window_elements` and `peak_dense_window_elements` fields give the
+separate maxima over visited two-site windows. These counts exclude
+workspace and metadata. Compare benchmark `peak_allocated_bytes` and
+elapsed time separately. Many small blocks can cost more time than a
+single dense matrix product.
 
 ## Reproduce a reference check
 
