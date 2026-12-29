@@ -582,3 +582,15 @@ def test_dense_grid_recovers_large_single_row(monkeypatch: pytest.MonkeyPatch) -
         writes = sum(step.intermediate_size for step in cuts.contraction_path)
         assert _STREAMED_COMPLEX_LIMIT < (writes + inputs) * 16 <= _LARGE_ROW_LIMIT
         assert cuts.total_estimated_cost < 3500000000000
+
+        # Consecutive groups of four local rows vary only in the two
+        # bits immediately preceding the round-robin rank suffix.
+        end = len(cuts.sliced_labels) - len(labels)
+        varying = set(cuts.sliced_labels[end - 2 : end])
+        fixed = {node.name for node in plan.nodes if varying.isdisjoint(node.labels)}
+        saved = 0
+        for step in cuts.contraction_path:
+            if step.left in fixed and step.right in fixed:
+                fixed.add(f"({step.left},{step.right})")
+                saved += step.estimated_cost
+        assert 5 * saved >= cuts.per_slice_cost

@@ -5,6 +5,7 @@ from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from itertools import combinations
 from types import MappingProxyType
 
 import torch
@@ -902,6 +903,32 @@ def training_batch_width(
     return 1
 
 
+def _group_local_cuts(
+    nodes: Sequence[TensorNetworkNode],
+    path: tuple[PairContractionStep, ...],
+    cuts: tuple[int, ...],
+    rank_bits: int,
+) -> tuple[int, ...]:
+    """Place the two cheapest varying bits just before the rank-owned suffix."""
+    bits = {label: 1 << i for i, label in enumerate(cuts)}
+    deps = {node.name: sum(bits.get(k, 0) for k in node.labels) for node in nodes}
+    costs: Counter[int] = Counter()
+    for step in path:
+        mask = deps[step.left] | deps[step.right]
+        deps[f"({step.left},{step.right})"] = mask
+        costs[mask] += (
+            step.estimated_cost + DEFAULT_WRITE_WEIGHT * step.intermediate_size
+        )
+
+    def repeated(pair: tuple[int, int]) -> int:
+        variable = bits[pair[0]] | bits[pair[1]]
+        return sum(cost for mask, cost in costs.items() if mask & variable)
+
+    pair = min(combinations(cuts, 2), key=repeated)
+    fixed = tuple(k for k in cuts if k not in pair)
+    return fixed[:-rank_bits] + pair + fixed[-rank_bits:]
+
+
 def _grid_cuts(
     plan: TensorNetworkExpectationPlan,
     labels: tuple[int, ...],
@@ -1173,6 +1200,13 @@ def _grid_cuts(
             break
     else:
         return None
+    if (
+        not stage_seed
+        and small_grid
+        and len(cuts) == 5
+        and (writes + inputs) * size > _STREAMED_COMPLEX_LIMIT
+    ):
+        cuts = _group_local_cuts(plan.nodes, path, cuts, len(labels))
     count = 1 << len(cuts)
     baseline = _path_score(sweep)[1]
     return TensorNetworkSlicingPlan(

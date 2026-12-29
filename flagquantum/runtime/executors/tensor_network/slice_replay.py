@@ -22,7 +22,7 @@ from flagquantum.compute.local.pytorch import (
 )
 from flagquantum.simulation.tensor_network.contraction import _slice_nodes
 from flagquantum.simulation.tensor_network.models import TensorNetworkNode
-from flagquantum.simulation.tensor_network.stages import kahan_add
+from flagquantum.simulation.tensor_network.stages import kahan_add, pair_equation
 
 from .compiled_execution import (
     CompiledTNReverseSchedule,
@@ -33,10 +33,12 @@ from .compiled_execution import (
     _propagate_compiled_cotangents,
     _StageSums,
 )
+from .cpu_pair import cpu_pullback, matrix_pair_with_tape
 from .distributed_dag import DistributedTNContractionDAG
 from .finite_checks import _count_nonfinite_tensors
 from .reverse_dag import (
     DistributedTNReverseDAG,
+    DistributedTNReverseRecord,
     DistributedTNReverseResult,
     _propagate_cotangents,
 )
@@ -192,6 +194,91 @@ class _Snapshot:
         return _pack_cotangents(
             [output, *(gradients[key] for key in self.keys)], prefix
         )
+
+    def execute_shared(
+        self,
+        dag: DistributedTNContractionDAG,
+        reverse: DistributedTNReverseDAG,
+        rows: torch.Tensor,
+    ) -> torch.Tensor:
+        """Stream row-dependent branches and pull back each common branch once."""
+        shared = self.inputs(rows[0])
+        shared = {k: v for k, v in shared.items() if k in self.shared_inputs}
+        fixed: list[DistributedTNReverseRecord] = []
+        varying: list[DistributedTNReverseRecord] = []
+
+        def forward(
+            record: DistributedTNReverseRecord, tape: dict[str, torch.Tensor]
+        ) -> None:
+            a, b = record.input_value_ids
+            eq = pair_equation(
+                record.left_labels, record.right_labels, record.output_labels
+            )
+            tape[record.output_value_id], tape[a], tape[b] = matrix_pair_with_tape(
+                eq, tape[a], tape[b]
+            )
+
+        def backward(
+            records: list[DistributedTNReverseRecord],
+            tape: dict[str, torch.Tensor],
+            grads: dict[str, torch.Tensor],
+        ) -> None:
+            for record in reversed(records):
+                a, b = record.input_value_ids
+                left, right, out = (
+                    record.left_labels,
+                    record.right_labels,
+                    record.output_labels,
+                )
+                grads[a], grads[b] = cpu_pullback(
+                    pair_equation(out, right, left),
+                    pair_equation(left, out, right),
+                    grads.pop(record.output_value_id),
+                    tape.pop(a),
+                    tape.pop(b),
+                )
+
+        for record in reversed(reverse.records):
+            if all(k in shared for k in record.input_value_ids):
+                fixed.append(record)
+                forward(record, shared)
+            else:
+                varying.append(record)
+        # The contraction tree has a single consumer per edge. Only the
+        # roots crossing into a varying branch need a summed cotangent.
+        boundary = tuple(k for op in varying for k in op.input_value_ids if k in shared)
+        if not varying:
+            boundary = (dag.output_value_id,)
+        seeds: dict[str, torch.Tensor] = {}
+        results: list[tuple[torch.Tensor, dict[str, torch.Tensor]]] = []
+        for row in rows.unbind():
+            tape = self.inputs(row)
+            tape.update((k, shared[k]) for k in boundary)
+            for record in varying:
+                forward(record, tape)
+            # Retain the matrix layout selected by the first consumer so
+            # subsequent rows need no repeated permutation of a large root.
+            if not results:
+                shared.update((k, tape[k]) for k in boundary)
+            value = tape[dag.output_value_id]
+            grads = {dag.output_value_id: torch.ones_like(value)}
+            backward(varying, tape, grads)
+            for key in boundary:
+                seed = grads.pop(key)
+                seeds[key] = seeds[key] + seed if key in seeds else seed
+            results.append((value, grads))
+        backward(fixed, shared, seeds)
+        # Identical slices of a leaf refer to the same source tensor. Route
+        # the sum through its first view and zero the duplicate VJP slots.
+        zero_row = self.inputs(torch.zeros_like(rows[0]))
+        zeros = {key: zero_row[key] for key in seeds}
+        packed = []
+        for i, (value, grads) in enumerate(results):
+            grads.update(zeros if i else seeds)
+            packed.append(
+                _pack_cotangents([value, *(grads[k] for k in self.keys)], torch.Size())
+            )
+        return torch.stack(packed)
 
     def execute_rows(
         self,
@@ -501,9 +588,20 @@ def _capture_slice(
         )
         if _four_rows_fit(device, row_bytes, shared):
             width = 4
+    stream_shared = (
+        large_row
+        and _STREAMED_COMPLEX_LIMIT < tape_bytes <= _LARGE_ROW_LIMIT
+        and bool(shared_inputs)
+        and packed.dtype == torch.complex128
+    )
+    if stream_shared:
+        width = 4
+        capture_rows = packed
     buffer = capture_rows[:width].clone()
 
     def execute() -> torch.Tensor:
+        if stream_shared:
+            return snapshot.execute_shared(dag, reverse, buffer)
         return snapshot.execute_rows(dag, reverse, buffer)
 
     warm = _warmup.for_device(device)
@@ -880,15 +978,22 @@ def _shared_slice_inputs(
     assignments: Sequence[Sequence[tuple[int, int]]],
 ) -> frozenset[str]:
     # A one-row graph has no slice axis on which to share inputs.
-    # Large tapes also always stream through a one-row graph.
+    # Large grouped captures share only within each four-row upload.
     shared: frozenset[str] = frozenset()
-    if len(assignments) > 1 and layout.tape_bytes <= _PACKED_TAPE_LIMIT:
+    grouped = (
+        len(assignments) in (4, 8)
+        and _STREAMED_COMPLEX_LIMIT < layout.tape_bytes <= _LARGE_ROW_LIMIT
+    )
+    if len(assignments) > 1 and (layout.tape_bytes <= _PACKED_TAPE_LIMIT or grouped):
         # Both callers validate the label order. Rank ownership can
         # fix some sliced bonds for every row of this capture.
         cuts = {
             label
             for i, (label, value) in enumerate(assignments[0])
-            if any(row[i][1] != value for row in assignments[1:])
+            if any(
+                row[i][1] != (assignments[j - j % 4][i][1] if grouped else value)
+                for j, row in enumerate(assignments)
+            )
         }
         shared = frozenset(
             key

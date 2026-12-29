@@ -852,6 +852,15 @@ def test_replay_sharing_is_scoped_to_batchable_rows(
     assert replay._shared_slice_inputs(plan.nodes, layout, local) == expected
     changed = (*local, ((4, 0), (fixed, 0)))
     assert replay._shared_slice_inputs(plan.nodes, layout, changed) < expected
+    large = replace(layout, tape_bytes=replay._LARGE_ROW_LIMIT)
+    second = tuple((*row, (fixed, 0)) for row in rows)
+    groups = local * 2 + second * 2
+    assert replay._shared_slice_inputs(plan.nodes, large, groups) == expected
+    assert (
+        replay._shared_slice_inputs(plan.nodes, large, groups[:-1] + local[:1])
+        < expected
+    )
+    assert not replay._shared_slice_inputs(plan.nodes, large, groups[:2])
     streamed = replace(layout, tape_bytes=replay._PACKED_TAPE_LIMIT + 1)
     for current, count in ((layout, 1), (layout, 2), (streamed, 2)):
         run.reset_mock()
@@ -1042,3 +1051,45 @@ def test_large_row_needs_single_buffer_and_free_memory(
     assert replay._capture_width(rows[:1], limit + 1, large_row=True) == 0
     free -= 1
     assert replay._capture_width(rows[:1], limit, large_row=True) == 0
+
+
+def test_stream_shared_tree_matches_summed_leaf_pullback() -> None:
+    circuit = fq.Circuit(5, device="cpu", dtype=torch.complex128)
+    for _ in range(3):
+        for i in range(5):
+            circuit.rx(i, theta=0.31 + i * 0.1)
+            circuit.cx(i, (i + 1) % 5)
+    plan = build_tensor_network_expectation(circuit, z=[0])
+    dag = _sliced_tn_dag(plan, plan.slicing_plan(sliced_labels=(6, 7)), None)
+    reverse = plan_explicit_tn_reverse_dag(dag)
+    rows = []
+    for i in range(4):
+        nodes = _slice_nodes(plan.nodes, {6: i // 2, 7: i % 2})
+        rows.append(torch.cat([node.tensor.flatten() for node in nodes]))
+    keys = tuple(f"input:{i}" for i in range(len(nodes)))
+    shared = frozenset(
+        k for k, n in zip(keys, plan.nodes, strict=True) if {6, 7}.isdisjoint(n.labels)
+    )
+    snapshot = _Snapshot(
+        keys,
+        tuple(n.tensor.shape for n in nodes),
+        torch.Size(dag.values[-1].shape),
+        shared_inputs=shared,
+    )
+    assert 0 < len(shared) < len(keys)
+    for scale in (1.0, 0.98):
+        packed = torch.stack(rows) * scale
+        expected = torch.stack([snapshot.execute(dag, reverse, row) for row in packed])
+        actual = snapshot.execute_shared(dag, reverse, packed)
+        torch.testing.assert_close(actual[:, 0], expected[:, 0])
+        for k, a, b in zip(
+            keys,
+            snapshot.inputs(actual[:, 1:]).values(),
+            snapshot.inputs(expected[:, 1:]).values(),
+            strict=True,
+        ):
+            if k in shared:
+                torch.testing.assert_close(a[0], b.sum(0))
+                assert not a[1:].count_nonzero()
+            else:
+                torch.testing.assert_close(a, b)
