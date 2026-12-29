@@ -43,10 +43,10 @@ def compare(device):
                 angle = rng.uniform(1.1, 2.0) if strong else rng.uniform(-1.5, 1.5)
                 circuit.rzz(q, q + 1, torch.tensor(angle, device=device))
         ir = circuit.to_ir()
-        modes = ["gesvd", "gram_eigh_fp64"]
+        modes = ["gesvd", "automatic"]
         timings = {m: [] for m in modes}
         stats = {}
-        for i in range(6):
+        for i in range(10):
             for m in modes if i % 2 == 0 else modes[::-1]:
                 reset_mps_gram_eigh_stats()
                 if gpu:
@@ -60,8 +60,10 @@ def compare(device):
                     dtype=torch.complex64,
                     max_bond=cap,
                     canonical_truncation=True,
-                    factorization_workspace_policy=FactorizationWorkspacePolicy(
-                        svd_driver=m
+                    factorization_workspace_policy=(
+                        None
+                        if m == "automatic"
+                        else FactorizationWorkspacePolicy(svd_driver=m)
                     ),
                 )
                 if gpu:
@@ -72,7 +74,7 @@ def compare(device):
                 dist.all_reduce(ms, op=dist.ReduceOp.MAX)
                 if i >= 2:
                     timings[m].append(ms.item())
-                if i == 5:
+                if i == 9:
                     summary = r.summary()
                     payload = torch.tensor(
                         [
@@ -91,7 +93,7 @@ def compare(device):
                         v = state.to_statevector().flatten().cpu().to(torch.complex128)
                         norm = v.norm().item()
                         v /= norm
-                        if m == "gram_eigh_fp64":
+                        if m == "automatic":
                             dense = v
                         fidelity = torch.vdot(v, dense).abs().square().item()
                         splits = [
@@ -124,7 +126,7 @@ def compare(device):
                 del r
         if dist.get_rank() == 0:
             print(
-                "MPS_WIDE_PAIR "
+                "MPS_WIDE_DEFAULT "
                 + json.dumps(
                     dict(
                         device=torch.cuda.get_device_name(device) if gpu else "cpu",
