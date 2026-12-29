@@ -303,6 +303,76 @@ def export_distributed_mps(
     )
 
 
+def _gather_for_validation(
+    result: TorchDistributedMPSForwardResult, *, destination_rank: int = 0
+) -> MPSState | None:
+    """Explicit test-only rank gather; never called by the production executor.
+
+    The sites are exchanged in one all-gather rather than in a chain of
+    point-to-point transfers. A rank that had finished sending its own sites
+    would otherwise be free to join the next collective while the destination
+    was still receiving, and two phases would then drive one communicator at
+    once; an all-gather posts every rank's contribution before any of them
+    returns, so there is no such window. Every rank materializes the whole
+    state, which is acceptable here and nowhere else: this is validation, the
+    production executor never calls it, and that executor reports
+    `full_mps_reconstruction_count` so a real reconstruction cannot pass
+    unnoticed.
+    """
+
+    state = result.shard_state
+    owned = tuple(sorted(state.local_tensors))
+    if not owned:
+        raise RuntimeError(f"rank {state.rank} owns no MPS site to gather")
+    group = state.process_group
+    table_records = [
+        (site, tuple(int(dim) for dim in state.local_tensors[site].shape))
+        for site in owned
+    ]
+    tables = (
+        all_gather_json(table_records)
+        if group is None
+        else all_gather_json(table_records, process_group=group)
+    )
+    width = max(
+        (sum(int(math.prod(shape)) for _, shape in table) for table in tables),
+        default=0,
+    )
+    reference = state.local_tensors[owned[0]]
+    flat = torch.cat([state.local_tensors[site].reshape(-1) for site in owned])
+    if flat.dtype != reference.dtype:
+        raise RuntimeError(
+            "the owned MPS sites do not share one dtype: "
+            f"{[str(state.local_tensors[site].dtype) for site in owned]}"
+        )
+    padded = flat.new_zeros(width)
+    padded[: flat.numel()] = flat
+    world_size = dist.get_world_size() if group is None else dist.get_world_size(group)
+    buffers = [torch.empty_like(padded) for _ in range(world_size)]
+    if group is None:
+        dist.all_gather(buffers, padded)
+    else:
+        dist.all_gather(buffers, padded, group=group)
+    if state.rank != destination_rank:
+        return None
+    tensors: dict[int, torch.Tensor] = {}
+    for table, buffer in zip(tables, buffers, strict=True):
+        offset = 0
+        for site, shape in table:
+            count = int(math.prod(shape))
+            tensors[site] = buffer[offset : offset + count].reshape(shape)
+            offset += count
+    if sorted(tensors) != list(range(state.n_qubits)):
+        raise RuntimeError(
+            "the gathered MPS is missing sites: "
+            f"present={sorted(tensors)} expected={list(range(state.n_qubits))}"
+        )
+    return MPSState(
+        [tensors[site] for site in range(state.n_qubits)],
+        config=state.config,
+    )
+
+
 __all__ = (
     "BLOCKER_FULL_MPS_GATHER_IS_NOT_A_SCALING_RESULT",
     "SITE_ORDER_CANONICAL_LOGICAL",
