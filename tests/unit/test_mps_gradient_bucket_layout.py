@@ -202,20 +202,45 @@ def test_owner_scatter_padding_and_accumulation(
     assert parameters[3].grad.item() == 14.0
 
 
-def test_zero_buckets_require_every_piece_and_respect_fused_scatter() -> None:
+def test_local_buckets_require_every_piece_and_respect_fused_scatter() -> None:
     from flagquantum.runtime.executors.mps.reverse_planning import (
-        _zero_gradient_buckets,
+        _local_gradient_buckets,
     )
 
     params = tuple(torch.empty(()) for _ in range(4))
     buckets = plan_mps_gradient_buckets(params, (1, 0, 1, 0), max_bucket_bytes=64)
-    assert _zero_gradient_buckets(buckets, frozenset(), 0) == set()
+    assert _local_gradient_buckets(buckets, frozenset(), 0) == set()
     partial = frozenset({0, 1, 2})
-    assert _zero_gradient_buckets(buckets, partial, 0) == {0}
-    assert _zero_gradient_buckets(buckets, partial, 2) == set()
-    assert _zero_gradient_buckets(buckets, frozenset(range(4)), 2) == {0, 1}
+    assert _local_gradient_buckets(buckets, partial, 0) == {0}
+    assert _local_gradient_buckets(buckets, partial, 2) == set()
+    assert _local_gradient_buckets(buckets, frozenset(range(4)), 2) == {0, 1}
 
     split = plan_mps_gradient_buckets(
         (torch.empty(5), torch.empty(2)), (0, 0), max_bucket_bytes=12
     )
-    assert _zero_gradient_buckets(split, frozenset({0}), 0) == {0, 1}
+    assert _local_gradient_buckets(split, frozenset({0}), 0) == {0, 1}
+
+
+def test_local_reduction_requires_exclusive_production_or_proven_zero() -> None:
+    from flagquantum.runtime.executors.mps.records import MPSParameterGradientOwnership
+    from flagquantum.runtime.executors.mps.reverse_planning import (
+        _local_gradient_buckets,
+    )
+
+    params = (torch.empty(5), torch.empty(2), torch.empty(2))
+    owners = (0, 0, 1)
+    layout = plan_mps_gradient_buckets(params, owners, max_bucket_bytes=12)
+    ownership = tuple(
+        MPSParameterGradientOwnership(i, ranks, 2, "reduce_sum_to_optimizer_owner")
+        for i, ranks in enumerate(((0,), (0, 1), (0,)))
+    )
+    # Two pieces from parameter zero, a shared parameter and a remote parameter.
+    assert _local_gradient_buckets(layout, frozenset(), 0, ownership) == {0, 1}
+    assert _local_gradient_buckets(layout, frozenset({1}), 0, ownership) == {0, 1, 2}
+    replicated = plan_mps_gradient_buckets(params, None, max_bucket_bytes=12)
+    assert not _local_gradient_buckets(replicated, frozenset(), 0, ownership)
+    mixed = plan_mps_gradient_buckets(params, owners, max_bucket_bytes=64)
+    assert not _local_gradient_buckets(mixed, frozenset(), 0, ownership)
+    assert _local_gradient_buckets(mixed, frozenset({1}), 0, ownership) == {0}
+    assert not _local_gradient_buckets(mixed, frozenset({1}), 2, ownership)
+    assert _local_gradient_buckets(mixed, frozenset({1, 2}), 2, ownership) == {0, 1}

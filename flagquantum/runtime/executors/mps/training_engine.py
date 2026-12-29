@@ -893,6 +893,7 @@ def train_distributed_mps(
                 canonicalization_policy=canonicalization_policy,
                 svd_driver=svd_driver,
                 _tape_cache=tape_cache,
+                _owner_local_gradients=True,
             )
         forward_seconds, forward_peak_memory = _finish_training_phase(
             forward_started,

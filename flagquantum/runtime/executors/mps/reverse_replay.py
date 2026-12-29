@@ -236,7 +236,7 @@ def build_mps_reverse_backward(
     reverse_segments: Sequence[Sequence[MPSReverseTapeRecord]],
     gradient_buckets: Sequence[Any],
     zero_gradients: frozenset[int] = frozenset(),
-    zero_buckets: frozenset[int] = frozenset(),
+    local_buckets: frozenset[int] = frozenset(),
     scatter_width: int = 0,
     rank: int,
     batch_size: int,
@@ -668,8 +668,8 @@ def build_mps_reverse_backward(
                         for index, start, end in pieces
                     ]
                 )
-            # Keep normal zero writeback for optimizer state and accumulation.
-            if position not in zero_buckets:
+            # Keep normal owner writeback for optimizer state and accumulation.
+            if position not in local_buckets:
                 with record_function("flagquantum::mps::gradient_collective"):
                     if owner is None:
                         dist.all_reduce(
