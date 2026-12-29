@@ -49,6 +49,7 @@ from .compiled_layers import (
     require_layer_cache_drained,
 )
 from .distribution import (
+    _balance_sweep_storage,
     _ForwardReport,
     _global_mps_layout,
     _migrate_exact_batches,
@@ -333,7 +334,6 @@ def execute_torch_distributed_mps_forward(
                 policy="compiled_layer_order",
             )
         elif plan_rebalances or rebalance_threshold != float("inf"):
-            # Migration checkpoints use the original two-site gate ordinals.
             instruction_schedule = MPSForwardInstructionSchedule(
                 tuple(range(len(ir.instructions))),
                 len(ir.instructions),
@@ -372,11 +372,12 @@ def execute_torch_distributed_mps_forward(
                 rotation_bonds=rotation_bonds,
             )
             if full_sweeps and planned_rebalance is not None:
-                # Allocate the zero state on its eventual owners so rotation
-                # batches stay valid across every sweep.
+                # Allocate directly on the planned owners.
                 ownership = planned_rebalance[1]
                 planned_rebalance = None
                 stationary = True
+        if stationary and max_bond is not None:
+            ownership = _balance_sweep_storage(ownership, max_bond)
         local_tensors = _zero_product_sites(
             ownership[rank], bsz, resolved_dtype, resolved_device
         )

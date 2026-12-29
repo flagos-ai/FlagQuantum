@@ -419,7 +419,17 @@ def check_initial_sweep_placement(device: torch.device) -> None:
     )
     assert migrated.rebalance_count == 1
     assert placed.instruction_schedule_policy == "stationary_canonical_sweeps"
-    assert placed.partition_history == (migrated.partition_history[-1],)
+    # The explicit threshold keeps the migration plan. Default placement
+    # also balances the saturated interior before allocating local sites.
+    if dist.get_world_size() == 3:
+        old_sizes, new_sizes = (6, 1, 9), (6, 3, 7)
+    else:
+        old_sizes, new_sizes = (5, 2, 1, 8), (5, 3, 1, 7)
+    assert tuple(map(len, migrated.partition_history[-1])) == old_sizes
+    assert len(placed.partition_history) == 1
+    assert tuple(map(len, placed.partition_history[0])) == new_sizes
+    assert max(placed.rank_tensor_bytes) < max(migrated.rank_tensor_bytes)
+    assert sum(placed.rank_tensor_bytes) == sum(migrated.rank_tensor_bytes)
     assert placed.rebalance_count == placed.rebalance_bytes == 0
     assert placed.canonicalization.residual < 1e-9
     actual = gather_mps_for_validation(placed)
@@ -429,6 +439,27 @@ def check_initial_sweep_placement(device: torch.device) -> None:
         torch.testing.assert_close(
             actual.to_statevector(), reference.to_statevector(), atol=1e-9, rtol=1e-9
         )
+
+    if dist.get_world_size() == 4:
+        opts["max_bond"] = 4
+        balanced = execute_torch_distributed_mps_forward(circuit, **opts)
+        uniform = execute_torch_distributed_mps_forward(
+            circuit, rebalance_threshold=1e9, **opts
+        )
+        assert balanced.rebalance_count == uniform.rebalance_count == 0
+        assert max(balanced.rank_tensor_bytes) < max(uniform.rank_tensor_bytes)
+        assert sum(balanced.rank_tensor_bytes) == sum(uniform.rank_tensor_bytes)
+        assert balanced.boundary_bytes == uniform.boundary_bytes
+        actual = gather_mps_for_validation(balanced)
+        reference = gather_mps_for_validation(uniform)
+        if dist.get_rank() == 0:
+            assert actual is not None and reference is not None
+            torch.testing.assert_close(
+                actual.to_statevector(),
+                reference.to_statevector(),
+                atol=1e-9,
+                rtol=1e-9,
+            )
 
 
 def main() -> None:
