@@ -262,3 +262,27 @@ def test_staged_link_requires_unanimous_fast_ranks(
         ms <= budget and peer
     )
     assert sizes == [8 << 20, 8 << 20, 8]
+
+
+def test_cached_stage_slicing_requires_same_grid_and_placement() -> None:
+    from unittest.mock import Mock
+
+    from flagquantum.runtime.executors.tensor_network import staged_replay as sr
+
+    captured = Mock()
+    device = torch.device("cuda", 0)
+    captured.graphs.buffer.device = device
+    captured.rank = 1
+    captured.world = 4
+    grid = captured.grid
+    token = sr._last_segments.set(None)
+    try:
+        assert sr.cached_stage_slicing(grid, 1, 4, device) is None
+        sr._last_segments.set(captured)
+        assert sr.cached_stage_slicing(grid, 1, 4, device) is captured.slicing
+        assert sr.cached_stage_slicing(Mock(), 1, 4, device) is None
+        assert sr.cached_stage_slicing(grid, 0, 4, device) is None
+        assert sr.cached_stage_slicing(grid, 1, 8, device) is None
+        assert sr.cached_stage_slicing(grid, 1, 4, torch.device("cuda", 1)) is None
+    finally:
+        sr._last_segments.reset(token)

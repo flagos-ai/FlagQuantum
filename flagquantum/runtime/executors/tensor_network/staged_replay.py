@@ -48,8 +48,7 @@ class _CapturedGrid:
     world: int
     cuts: _StagedCuts
     schedule: _SliceSchedule
-    indices: tuple[torch.Tensor, ...]
-    selectors: torch.Tensor | None
+    packing: _GridPacking
     token: str
     graphs: _GraphSegments
 
@@ -89,6 +88,22 @@ class _StageReplay:
             elapsed: Callable[[CUDAEvent], float] = start.elapsed_time
             milliseconds += elapsed(end)
         return milliseconds / 1000.0
+
+
+def cached_stage_slicing(
+    grid: _GridLayout, rank: int, world: int, device: torch.device
+) -> TensorNetworkSlicingPlan | None:
+    """Reuse the automatic slice plan only for the exact captured grid."""
+    cached = _last_segments.get()
+    if (
+        cached is not None
+        and cached.grid is grid
+        and cached.world == world
+        and cached.rank == rank
+        and cached.graphs.buffer.device == device
+    ):
+        return cached.slicing
+    return None
 
 
 def _agree(token: str, device: torch.device, world: int, group: Any) -> bool:
@@ -173,7 +188,12 @@ def prepare_staged_grid(
     *,
     node_count: int,
 ) -> _GridReplay | None:
-    device = plan.nodes[0].tensor.device
+    if not plan.nodes:
+        if batch is None or plan is not batch.grid.template:
+            raise ValueError("empty stage plan requires a captured grid")
+        device = batch.indices.device
+    else:
+        device = plan.nodes[0].tensor.device
     if (
         cone is None
         or batch is None
@@ -187,26 +207,21 @@ def prepare_staged_grid(
         _agree("", device, world, group)
         return None
     real = batch.grid.real_rotations
-    # automatic_training_cuts validates all leaf metadata and output labels
-    # before returning the same slicing object. The grid fixes the producer
-    # permutation. Only gather offsets depend on the local rank.
+    # The grid fixes the initial zero states, observables and gather offsets.
+    # Only the packed rotations depend on this call's parameters.
     cached = _last_segments.get()
     cuts: _StagedCuts | None
     if (
         cached is not None
-        and cached.grid is batch.grid
-        and cached.slicing is slicing
-        and cached.world == world
-        and cached.rank == rank
-        and cached.graphs.buffer.device == device
+        and cached_stage_slicing(batch.grid, rank, world, device) is slicing
     ):
         cuts, schedule, token = cached.cuts, cached.schedule, cached.token
         graphs = cached.graphs
-        packing = replace(
-            _GridPacking.build(batch.grid, plan, (), cached.indices),
-            selectors=cached.selectors,
-        )
+        packing = cached.packing
     else:
+        if not plan.nodes:
+            _agree("", device, world, group)
+            return None
         cuts = staged_training_cuts(plan, slicing, world)
         if cuts is None:
             _agree("", device, world, group)
@@ -299,8 +314,7 @@ def prepare_staged_grid(
                     world,
                     cuts,
                     schedule,
-                    packing.indices,
-                    packing.selectors,
+                    packing,
                     token,
                     graphs,
                 )

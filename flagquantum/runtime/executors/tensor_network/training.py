@@ -51,7 +51,7 @@ from .distributed_optimizer import (
 from .distributed_sliced_reverse import _execute_validated_sliced_reverse
 from .grid_replay import _GridReplay
 from .sliced_tasks import plan_distributed_tn_slice_tasks
-from .staged_replay import _stage_candidate, prepare_staged_grid
+from .staged_replay import _stage_candidate, cached_stage_slicing, prepare_staged_grid
 from .state import _claim_evidence_type, _communication_tiers
 from .training_cone import training_cone
 from .training_cuts import (
@@ -486,11 +486,10 @@ def train_distributed_tensor_network(
         and _collective_backend(process_group) == "nccl"
     )
 
-    # A cached chain layout already fixes the packed rotation order.
-    # Bind on a miss to compile that layout, or when ordinary slicing
-    # needs actual tensors. Never keep a previous call's parameters.
+    # A known grid already fixes the rotation order. Defer gate binding
+    # until ordinary slicing or a fresh capture actually needs the nodes.
     bound = None
-    if not can_transfer or cone is None or cone._grid() is None:
+    if cone is None or cone._grid() is None:
         bound = bind_training()
     batch = (
         cone.angle_batch(parameters)
@@ -520,6 +519,14 @@ def train_distributed_tensor_network(
             world_size,
             process_group,
         )
+    cached_slicing = (
+        cached_stage_slicing(batch.grid, rank, world_size, batch.indices.device)
+        if batch is not None
+        and updates is not None
+        and cone is not None
+        and not cone.chain
+        else None
+    )
     if chain is not None:
         # The interval plan owns placement. Avoid searching for cuts
         # and constructing a slice DAG that will never be executed.
@@ -528,30 +535,37 @@ def train_distributed_tensor_network(
         automatic_cpu = False
         ket_count = 0
     else:
-        if bound is None:
-            bound = bind_training()
-        expectation, ket_count = bound
-        labels = (
-            tuple(int(label) for label in sliced_labels)
-            if sliced_labels is not None
-            else _default_sliced_labels(
-                expectation, slice_count=slice_count, world_size=world_size
-            )
-        )
-        if automatic:
-            # A deep open chain exposes at least four CX gates per site
-            # on average after folding. Keep shallow plans on the usual path.
-            deep_chain = (
-                cone is not None
-                and cone.chain
-                and sum(op.name == "cx" for op in cone.program.instructions)
-                >= 4 * expectation.n_qubits
-            )
-            slicing = automatic_training_cuts(
-                expectation, labels, materialize=cone is not None, chain=deep_chain
-            )
+        if cached_slicing is not None and batch is not None and cone is not None:
+            cone._check_omitted()
+            expectation = batch.grid.template
+            ket_count = len(batch.grid.permutation)
+            slicing = cached_slicing
+            slice_batch_size = 1
         else:
-            slicing = expectation.slicing_plan(sliced_labels=labels)
+            if bound is None:
+                bound = bind_training()
+            expectation, ket_count = bound
+            labels = (
+                tuple(int(label) for label in sliced_labels)
+                if sliced_labels is not None
+                else _default_sliced_labels(
+                    expectation, slice_count=slice_count, world_size=world_size
+                )
+            )
+            if automatic:
+                # A deep open chain exposes at least four CX gates per site
+                # on average after folding. Keep shallow plans on the usual path.
+                deep_chain = (
+                    cone is not None
+                    and cone.chain
+                    and sum(op.name == "cx" for op in cone.program.instructions)
+                    >= 4 * expectation.n_qubits
+                )
+                slicing = automatic_training_cuts(
+                    expectation, labels, materialize=cone is not None, chain=deep_chain
+                )
+            else:
+                slicing = expectation.slicing_plan(sliced_labels=labels)
         # The planner validates the frozen tasks and their identity once. Keep
         # them local to this call so each step can reuse that validation.
         tasks = plan_distributed_tn_slice_tasks(
@@ -627,6 +641,9 @@ def train_distributed_tensor_network(
             process_group,
             node_count=node_count,
         )
+    if cached_slicing is not None and replay is None:
+        # Collective rejection must restore real gate values on every rank.
+        expectation, ket_count = bind_training()
     # Repeated calls can already have a validated slice schedule. Rebuild
     # packing for this rank and these angles, never reuse prior gate values.
     if (
