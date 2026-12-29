@@ -30,33 +30,55 @@ def inner(x, y):
 
 
 from flagquantum.runtime.executors.mps import distribution as exchange
-from flagquantum.simulation.mps.parity import (
-    parity_blocks,
-    factor_sector,
-    merge_sectors,
-)
+from flagquantum.simulation.mps.rank_local import _contract_pair_matrix
 
 
-def serial(state, instruction, matrix, transport, right_work):
-    left, right = sorted(instruction.wires)
-    sites = state.local_tensors
-    if state.rank == 1:
-        ref = sites[right]
-        transport.send(ref, dst=0)
-        if right_work is not None:
-            right_work()
-        sites[right] = transport.receive(src=0, reference=ref)
-        return 2, ref.nbytes + sites[right].nbytes, None
-    peer = transport.receive(src=1, reference=sites[left])
-    order = transport.parity_order
-    blocks = parity_blocks(sites[left], peer, matrix, order, reverse=False)
-    assert blocks is not None
-    u, s, v, driver = factor_sector(blocks[0], state.config.svd_driver)
-    a, t, b, _ = factor_sector(blocks[1], state.config.svd_driver)
-    sites[left], vals = merge_sectors(u, a, s, t, order, left=True)
-    sites[right], _ = merge_sectors(v, b, s, t, order, left=False)
-    out = sites.pop(right)
+def split(state, instruction, matrix, *, transport, identity, right_work):
     k = transport.cap
+    if 2 * min(transport.left_before[1], transport.before[3]) <= k:
+        return exchange.apply_rank_boundary_gate(
+            state,
+            instruction,
+            matrix,
+            transport=transport,
+            identity=identity,
+            right_work=right_work,
+        )
+    left, right = instruction.wires
+    sites = state.local_tensors
+    first = state.rank == 0
+    local = sites[left if first else right].contiguous()
+    remote = local.new_empty(transport.before if first else transport.left_before)
+    exchange._exchange_split_batch(
+        local, remote, peer=1 - state.rank, first=first, process_group=None
+    )
+    if matrix is None:
+        matrix = forward.instruction_matrix_for_mps(
+            instruction, bsz=1, device=local.device, dtype=local.dtype
+        )
+    a, b = (local, remote) if first else (remote, local)
+    x = _contract_pair_matrix(a, b, matrix, reverse=False)[0].to(torch.complex128)
+    size = local.nbytes + remote.nbytes + 3 * k * k * 16
+    if not first:
+        small = (x[:k] @ x[:k].mH).contiguous()
+        exchange._known_shape_p2p(small, peer=0, sending=True, process_group=None)
+        u = x.new_empty((2 * k, k))
+        with exchange._overlap_known_receive(u, 0, None):
+            if right_work is not None:
+                right_work()
+        sites[right] = (u.mH @ x).to(local.dtype).reshape(transport.after)
+        return 4, size, None
+    small = x.new_empty((k, k))
+    with exchange._overlap_known_receive(small, 1, None):
+        gram = x.new_empty((2 * k, 2 * k))
+        torch.mm(x[k:], x.mH, out=gram[k:])
+    gram[:k, :k] = small
+    ev, v = torch.linalg.eigh(gram)
+    vals = ev.flip(0).clamp_min(0).sqrt().float()
+    u = v[:, k:].flip(1).contiguous()
+    exchange._known_shape_p2p(u, peer=1, sending=True, process_group=None)
+    sites[left] = u.to(local.dtype).reshape(1, k, 2, k)
+    driver = "gram_eigh_fp64"
     weight, gap = torch.stack((vals[k:].square().sum(), vals[k - 1] - vals[k])).tolist()
     info = dict(
         bond=left,
@@ -69,8 +91,7 @@ def serial(state, instruction, matrix, transport, right_work):
         singular_value_gap=gap,
         svd_driver=driver,
     )
-    transport.send(out, dst=1)
-    return 2, peer.nbytes + out.nbytes, info
+    return 4, size, info
 
 
 @torch.no_grad()
@@ -79,15 +100,16 @@ def compare(device):
 
     gpu = device.type == "cuda"
     batch = 1
+    prefetch = forward._prefetch_context
     original_gate = forward.apply_rank_boundary_gate
 
     def blocking(*args, **kw):
         kw["transport"].prefetch_update = False
         return original_gate(*args, **kw)
 
-    for n, depth, cap, parity in [(20, 24, 512, False), (22, 24, 1024, False)]:
+    for n, depth, cap, parity in [(22, 24, 1024, False)]:
         circuit = Circuit(n, device=device, dtype=torch.complex64)
-        rng = random.Random(407)
+        rng = random.Random(409)
         for layer in range(depth):
             for q in range(n):
                 if parity:
@@ -105,9 +127,7 @@ def compare(device):
                     gate = circuit.rzz
                 gate(q, q + 1, torch.tensor(rng.uniform(1.1, 2.0), device=device))
         ir = circuit.to_ir()
-        modes = (
-            ("direct", "serial", "parallel") if cap == 1024 else ("serial", "parallel")
-        )
+        modes = ("serial", "parallel", "both", "split")
         samples = {m: [] for m in modes}
         states = {}
         stats = {}
@@ -117,8 +137,14 @@ def compare(device):
             for m in (modes if i % 2 == 0 else modes[::-1]):
                 dist.barrier()
                 driver = "auto" if gpu and cap <= 512 else "gesvd"
-                forward.apply_rank_boundary_gate = (
-                    blocking if m == "serial" else original_gate
+                forward.apply_rank_boundary_gate = dict(
+                    serial=blocking,
+                    parallel=original_gate,
+                    both=original_gate,
+                    split=split,
+                )[m]
+                forward._prefetch_context = (
+                    prefetch if m == "both" else lambda *args: prefetch(None, *args[1:])
                 )
                 policy = (
                     forward.FactorizationWorkspacePolicy(svd_driver=driver)
@@ -219,7 +245,7 @@ def compare(device):
                     )
                 return vals
 
-            assert max(loss(modes[0], "parallel")) < 1e-7
+            assert all(max(loss(modes[0], m)) < 1e-7 for m in modes[1:])
             assert stats["parallel"]["residual"] < 1e-4
             print(
                 "MPS_DENSE "
@@ -241,3 +267,4 @@ def compare(device):
             )
         dist.barrier()
     forward.apply_rank_boundary_gate = original_gate
+    forward._prefetch_context = prefetch

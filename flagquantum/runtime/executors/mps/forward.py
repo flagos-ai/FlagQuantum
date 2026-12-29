@@ -551,7 +551,7 @@ def execute_torch_distributed_mps_forward(
             and (backend, resolved_device.type) in {("nccl", "cuda"), ("gloo", "cpu")}
             and factorization_workspace_policy.memory_budget_bytes is None
             and bsz * capped_transport.cap**2 * 2 * resolved_dtype.itemsize
-            <= 8 * 1024 * 1024
+            <= 16 * 1024 * 1024
             else None
         )
         two_site_gate_index = 0
