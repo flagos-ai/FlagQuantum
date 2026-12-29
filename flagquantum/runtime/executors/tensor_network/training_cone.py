@@ -513,7 +513,11 @@ def _bounded_grid(ir: CircuitIR) -> bool:
                     complete = False
         if pos == len(ops):
             depth = layer + 1
-            return complete and depth >= 7 and (depth <= 4 + 36 // side or sparse)
+            return (
+                complete
+                and depth >= 7
+                and (depth <= 4 + 36 // side or (side == 8 and depth == 9) or sparse)
+            )
         if not complete:
             if layer == 0:
                 return False

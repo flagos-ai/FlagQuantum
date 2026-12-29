@@ -244,3 +244,33 @@ def test_live_operands_reject_reused_or_unavailable_slots() -> None:
             live.merge(left, right)
     assert live.merge(3, 1) == 4
     assert live.pairs == [(2, 0), (1, 0)]
+
+
+def test_seeded_rotations_preserve_leaves_and_global_rng() -> None:
+    import random
+
+    from flagquantum.runtime.executors.tensor_network.training_subtrees import (
+        anneal_tree,
+    )
+
+    # The starting order builds two outer products even though both
+    # pairs of equal bond sets can close independently.
+    leaves = [255, 255 << 8, 255, 255 << 8]
+    links = [(-1, -1)] * 4 + [(0, 1), (2, 3), (4, 5)]
+    masks = leaves + [65535, 65535, 0]
+    state = random.getstate()
+    result = anneal_tree(links.copy(), masks.copy(), 4, 0)
+    assert result == anneal_tree(links.copy(), masks.copy(), 4, 0)
+    assert random.getstate() == state
+    assert sorted(x for pair in result[4:] for x in pair) == list(range(6))
+
+    def evaluate(tree: list[tuple[int, int]], root: int) -> tuple[int, int]:
+        if root < 4:
+            return leaves[root], 0
+        x, y = tree[root]
+        a, left = evaluate(tree, x)
+        b, right = evaluate(tree, y)
+        return a ^ b, left + right + (1 << (a | b).bit_count())
+
+    mask, cost = evaluate(result, 6)
+    assert mask == 0 and cost < evaluate(links, 6)[1]

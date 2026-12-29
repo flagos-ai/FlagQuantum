@@ -433,6 +433,11 @@ def test_cell_sweep_bounds_and_tape(
         )
     c.cx(0, side + 1)
     assert not _bounded_grid(ensure_circuit_ir(c))
+    if side == 8:
+        # The next depth requires streamed one-row capture.
+        depth += 1
+        extended, _ = _square_grid(side, depth, side)
+        assert _bounded_grid(ensure_circuit_ir(extended))
     deeper, _ = _square_grid(side, depth + 1, side)
     assert not _bounded_grid(ensure_circuit_ir(deeper))
 
@@ -498,3 +503,24 @@ def test_idle_first_target_stays_in_prepared_matching(
     for a, b in zip(plan.nodes, rebound.nodes, strict=True):
         assert a.labels == b.labels
         torch.testing.assert_close(a.tensor, b.tensor)
+
+
+def test_deep_grid_recovers_streamed_schedule(monkeypatch: pytest.MonkeyPatch) -> None:
+    from flagquantum.runtime.executors.tensor_network.slice_replay import (
+        _STREAMED_COMPLEX_LIMIT,
+    )
+
+    monkeypatch.setattr(torch, "are_deterministic_algorithms_enabled", lambda: False)
+    c, _ = _square_grid(8, 9, 8)
+    cone = training_cone(c, ((), (), tuple(range(64))), 4)
+    assert cone is not None and cone.cell_sweep
+    plan, _ = cone.bind_expectation()
+    labels = _default_sliced_labels(plan, slice_count=2, world_size=4)
+    cuts = automatic_training_cuts(plan, labels)
+    assert 4 <= cuts.n_slices <= 16
+    assert len(cuts.contraction_path) == len(plan.nodes) - 1
+    assert cuts.peak_size <= 1 << 24
+    inputs = sum(x.tensor.numel() for x in plan.nodes)
+    writes = sum(x.intermediate_size for x in cuts.contraction_path)
+    assert (writes + inputs) * 16 <= _STREAMED_COMPLEX_LIMIT
+    assert cuts.total_estimated_cost < 250_000_000_000

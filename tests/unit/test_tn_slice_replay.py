@@ -1001,3 +1001,21 @@ def test_reverse_batches_charge_each_split_and_keep_record_order() -> None:
     groups: _ReverseGroups = {0: {("ij,jk->ik", "ij,jk->ik", (2,), (2,), (2,)): ids}}
     assert _reverse_cost(groups, sizes) == (5, 28)
     assert _reverse_cost(groups, sizes, 8) == (14, 8)
+
+
+def test_streamed_complex_row_preserves_memory_floor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from flagquantum.runtime.executors.tensor_network import slice_replay as replay
+
+    rows = torch.empty(2, 10, dtype=torch.complex128)
+    limit = replay._STREAMED_COMPLEX_LIMIT
+    free = 32 * limit
+    monkeypatch.setattr(replay, "cuda_free_bytes", lambda device: free)
+    assert replay._capture_width(rows[:1], limit) == 1
+    assert replay._capture_width(rows, limit) == 0
+    assert replay._capture_width(rows[:1], limit + 1) == 0
+    free -= 1
+    assert replay._capture_width(rows[:1], limit) == 0
+    free = 64 * replay._PACKED_TAPE_LIMIT - 1
+    assert replay._capture_width(rows[:1], replay._PACKED_TAPE_LIMIT + 1) == 0

@@ -1,6 +1,8 @@
 """Bounded subtree search on binary contraction trees."""
 
+import random
 from functools import lru_cache
+from math import exp
 
 from flagquantum.simulation.tensor_network.models import DEFAULT_WRITE_WEIGHT
 
@@ -141,3 +143,51 @@ def refine_subtrees(links: _Links, masks: list[int], n: int, peak: int) -> bool:
             break
         improved = True
     return improved
+
+
+def anneal_tree(links: _Links, masks: list[int], n: int, seed: int) -> _Links:
+    """Explore rotations beyond a local minimum on a private binary tree.
+
+    Rotating ((a, b), y) to ((a, y), b) changes only two products.
+    The root boundary and all ancestor scores stay unchanged. The caller
+    projects the best unsliced tree and checks its actual replay budget.
+    """
+    rng = random.Random(seed)
+    ranks = [mask.bit_count() for mask in masks]
+    order = list(range(n, len(links)))
+
+    def score(a: int, b: int, out: int) -> int:
+        return (1 << ((ranks[a] + ranks[b] + out) // 2)) + (DEFAULT_WRITE_WEIGHT << out)
+
+    best = links.copy()
+    lowest = sum(score(*links[i], ranks[i]) for i in order)
+    passes = 80
+    for step in range(passes):
+        temperature = 0.8 * (1 - step / passes) ** 2
+        rng.shuffle(order)
+        for root in order:
+            x, y = links[root]
+            if x < n or (y >= n and rng.random() < 0.5):
+                x, y = y, x
+            if x < n or max(ranks[root], ranks[x], ranks[y]) < 8:
+                continue
+            a, b = links[x]
+            if rng.random() < 0.5:
+                a, b = b, a
+            old = score(a, b, ranks[x]) + score(x, y, ranks[root])
+            mask = masks[a] ^ masks[y]
+            mid = mask.bit_count()
+            new = (
+                score(a, y, mid)
+                + (1 << ((mid + ranks[b] + ranks[root]) // 2))
+                + (DEFAULT_WRITE_WEIGHT << ranks[root])
+            )
+            # Use relative cost so large and small subtrees can both move.
+            if new > old and rng.random() >= exp((1 - new / old) / temperature):
+                continue
+            links[root], links[x] = (x, b), (a, y)
+            masks[x], ranks[x] = mask, mid
+        total = sum(score(*links[i], ranks[i]) for i in order)
+        if total < lowest:
+            best, lowest = links.copy(), total
+    return best

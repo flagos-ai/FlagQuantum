@@ -262,6 +262,7 @@ _EIGHT_RANK_LIMIT = 5120
 _EIGHT_RANK_TAPE_LIMIT = 38 * 1024**3
 _SMALL_TAPE_LIMIT = 64 * 1024**2
 _PACKED_TAPE_LIMIT = 768 * 1024**2
+_STREAMED_COMPLEX_LIMIT = 2 * 1024**3
 # This limit counts the complex128 DAG before conversion to real storage.
 _SINGLE_REAL_TAPE_LIMIT = 12 * 1024**3
 _STAGED_REAL_TAPE_LIMIT = 16 * 1024**3
@@ -371,6 +372,16 @@ def _capture_width(
     # extra rows. Its FP64 forward tape is half the complex128 estimate.
     # Leave at least eleven more tapes free for backward and capture.
     if tape_bytes > _PACKED_TAPE_LIMIT:
+        # A complex row occupies the full logical tape. Stream through
+        # one graph only and leave space for capture and reverse scratch.
+        if packed.dtype == torch.complex128:
+            return int(
+                packed.ndim == 2
+                and len(packed) == 1
+                and tape_bytes <= _STREAMED_COMPLEX_LIMIT
+                and cuda_free_bytes(packed.device)
+                >= max(64 * _PACKED_TAPE_LIMIT, 32 * tape_bytes)
+            )
         return int(
             len(packed) == 1
             and packed.dtype == torch.float64
@@ -429,7 +440,7 @@ def _capture_slice(
     device = packed.device
     # Query driver memory on a cache miss only. Replays reuse the pool.
     tape_bytes = sum(value.nbytes for value in dag.values)
-    # Large real contractions stream assignments through the same one-row
+    # Large contractions stream assignments through the same one-row
     # graph. Only the flat leaf seeds survive between replays. Keep the
     # full row count on the entry so the width check remains stable.
     capture_rows = packed[:1] if tape_bytes > _PACKED_TAPE_LIMIT else packed

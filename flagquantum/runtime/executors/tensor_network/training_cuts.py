@@ -34,8 +34,9 @@ from .slice_replay import (
     _PACKED_TAPE_LIMIT,
     _PREPARED_GRID_LIMIT,
     _SINGLE_REAL_TAPE_LIMIT,
+    _STREAMED_COMPLEX_LIMIT,
 )
-from .training_subtrees import refine_subtrees
+from .training_subtrees import anneal_tree, refine_subtrees
 from .training_sweep import (
     _GENERAL_NODE_LIMIT,
     _SWEEP_NODE_LIMIT,
@@ -105,6 +106,8 @@ def _rotate_binary_path(
     cut: frozenset[int],
     refine: bool,
     write_weight: int = DEFAULT_WRITE_WEIGHT,
+    *,
+    anneal_seed: int | None = None,
 ) -> tuple[PairContractionStep, ...]:
     """Regroup adjacent pairs on an already sliced binary network.
 
@@ -222,7 +225,9 @@ def _rotate_binary_path(
             best = links
             best_masks = masks
             break
-    if refine:
+    if anneal_seed is not None:
+        best = anneal_tree(best.copy(), best_masks.copy(), n, anneal_seed)
+    elif refine:
         proposal = best.copy()
         if refine_subtrees(proposal, best_masks.copy(), n, peak):
             best = proposal
@@ -1010,6 +1015,42 @@ def _grid_cuts(
                 ):
                     peak, cost, writes = high, work, volume
                     cuts, path = trial, candidate
+        if small_grid and not stage_seed and count == 4:
+            # Only pay for wider exploration after both ordinary sweeps
+            # failed the packed tape check. Try to recover a cut as well.
+            initial = _rotate_binary_path(
+                sweep, specs, plan.output_labels, frozenset(), True, 0
+            )
+            limit = _STREAMED_COMPLEX_LIMIT
+            for seed in range(4):
+                order = _rotate_binary_path(
+                    initial,
+                    specs,
+                    plan.output_labels,
+                    frozenset(),
+                    False,
+                    0,
+                    anneal_seed=seed,
+                )
+                for bits in (3, 4):
+                    trial, candidate = _project_cuts(
+                        order, specs, plan.output_labels, eligible, bits, True
+                    )
+                    if not candidate:
+                        continue
+                    high, work, volume = _path_score(candidate)
+                    if high > peak_limit or (volume + inputs) * size > limit:
+                        continue
+                    if (
+                        (writes + inputs) * size > limit
+                        or peak > peak_limit
+                        or ((work + DEFAULT_WRITE_WEIGHT * volume) << bits)
+                        < ((cost + DEFAULT_WRITE_WEIGHT * writes) << len(cuts))
+                    ):
+                        cuts, path = trial, candidate
+                        peak, cost, writes = high, work, volume
+                    break
+            tape_limit = limit
         if stage_seed or (
             peak <= peak_limit and (writes + inputs) * size <= tape_limit
         ):
