@@ -45,11 +45,11 @@ from .training_records import (
     MPSOptimizerOwnership,
     MPSStepMetrics,
     ShardedMPSTrainingResult,
-    _compact_descriptors,
-    _contract_shapes,
-    _descriptor_digest,
+    _outside_rotation_cone,
     _ParameterAllGatherBucket,
     _tensor_digest,
+    _training_descriptor_digest,
+    _training_descriptor_payload,
     summarize_boundary_reverse_work,
     summarize_owned_reverse_work,
 )
@@ -115,27 +115,14 @@ def _initial_state_contract(
             }
             for wire, tensor in initial_mps_tensors.items()
         }
-    # Share the reuse decision in the same exchange. Custom mappings
-    # can supply different tensors on each read, even on just one rank.
-    payload: Any = _compact_descriptors(local_descriptors)
-    if (
-        tape_cache is not None
-        and len(site_ownership) > 1
-        and type(initial_mps_tensors) is dict
-        and all(type(t) is torch.Tensor for t in initial_mps_tensors.values())
-    ):
-        payload = {"static": payload}
+    payload = _training_descriptor_payload(
+        local_descriptors, initial_mps_tensors, len(site_ownership), tape_cache
+    )
     gathered = all_gather_json(payload, process_group=_resolve_process_group())
-    if any(isinstance(row, dict) and "static" in row for row in gathered):
-        descriptors = tuple(
-            row.get("static", row) if isinstance(row, dict) else row for row in gathered
-        )
-        if tape_cache is not None and all(
-            isinstance(row, dict) and "static" in row for row in gathered
-        ):
-            tape_cache.initial_shapes = _contract_shapes(descriptors, site_ownership)
-        gathered = descriptors
-    return _descriptor_digest(gathered), local_shapes
+    return (
+        _training_descriptor_digest(gathered, site_ownership, tape_cache),
+        local_shapes,
+    )
 
 
 def _contract(
@@ -758,7 +745,7 @@ def train_distributed_mps(
         )
     )
 
-    parameters, _ = build_mps_parameter_layout(ir)
+    parameters, indices = build_mps_parameter_layout(ir)
     owners = tuple(index % world_size for index in range(len(parameters)))
     owned_indices = tuple(index for index, owner in enumerate(owners) if owner == rank)
     owned = [parameters[index] for index in owned_indices]
@@ -771,6 +758,17 @@ def train_distributed_mps(
     )
     optimizer_obj = _create_owned_optimizer(owned, optimizer=optimizer, lr=lr)
     tape_cache = _StaticTapeCache() if circuit_factory is None else None
+    if (
+        tape_cache is not None
+        and gradient_policy == "exact"
+        and max_bond is None
+        and cutoff == 0
+        and hamiltonian_terms is None
+        and observable_terms is None
+    ):
+        tape_cache.zero_gradients = _outside_rotation_cone(
+            ir.instructions, indices, observable
+        )
     initial_state_fingerprint, local_bond_layout = _initial_state_contract(
         ir,
         initial_mps_tensors,

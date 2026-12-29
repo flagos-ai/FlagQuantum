@@ -695,6 +695,40 @@ def check_batch_pipeline(device: torch.device) -> None:
         torch.testing.assert_close(angle.grad, -(2 * angle).sin())
 
 
+def check_causal_adam(device: torch.device) -> None:
+    """An unrelated rotation must not acquire an Adam step from roundoff."""
+    from flagquantum.runtime.executors.mps.training_engine import train_distributed_mps
+
+    for pairs in (False, True):
+        circuit = Circuit(16, bsz=2, device=device)
+        angles = [
+            torch.tensor(v, device=device, requires_grad=True)
+            for v in (0.13, 0.16, 0.19)
+        ]
+        original = [v.detach().clone() for v in angles]
+        for q, theta in zip((1, 8, 14), angles, strict=True):
+            circuit.ry(q, theta)
+        if pairs:
+            for q, theta in zip((3, 7, 11), angles, strict=True):
+                circuit.rxx(q, q + 1, theta)
+        trained = train_distributed_mps(
+            circuit,
+            steps=3,
+            device=device,
+            optimizer="adam",
+            lr=0.01,
+            observable={8: "z"},
+            record_parameter_gradients=True,
+        )
+        for step in trained.steps:
+            for index, grad in step.parameter_gradients:
+                if index != 1:
+                    assert grad == 0.0
+        for index in (0, 2):
+            torch.testing.assert_close(angles[index], original[index], rtol=0, atol=0)
+        assert angles[1].item() > original[1].item()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -708,6 +742,7 @@ def main() -> None:
     dist.init_process_group(args.backend)
     rank, world = dist.get_rank(), dist.get_world_size()
     try:
+        check_causal_adam(device)
         check_compiled_product_scan(device)
         check_initial_shape_exchange(device)
         check_untouched_sites(device)

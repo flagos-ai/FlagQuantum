@@ -15,8 +15,11 @@ import torch
 
 from flagquantum.runtime.distributed import placement as _placement
 
+from ....core.ir.circuit import Instruction
+from ....simulation import matrices
 from .errors import MPSReverseContractError
-from .records import MPSReverseTapeRecord
+from .records import MPSReverseTapeRecord, _StaticTapeCache
+from .reverse_observables import _standard_identity
 from .state import _expand_shape_runs
 
 
@@ -31,6 +34,93 @@ class _ParameterAllGatherBucket:
     unpack_sources: tuple[torch.Tensor, ...]
     payload_bytes: int
     broadcast_owner: int | None
+
+
+def _outside_rotation_cone(
+    instructions: Sequence[Instruction],
+    indices: Sequence[tuple[int, ...]],
+    observable: Mapping[int, str] | None,
+) -> frozenset[int]:
+    """Identify leaves whose every use cancels in a single Pauli expectation."""
+    if observable is not None and type(observable) is not dict:
+        return frozenset()
+    support = set(observable or {0: "z"})
+    if not _standard_identity(matrices.gate_entry("i")):
+        return frozenset()
+    outside: set[int] = set()
+    active: set[int] = set()
+    for gate, leaves in zip(reversed(instructions), reversed(indices), strict=True):
+        if (
+            gate.name not in {"rx", "ry", "rz", "rxx", "ryy", "rzz"}
+            or gate.matrix is not None
+            or matrices.gate_entry(gate.name)
+            is not getattr(matrices, gate.name + "_mat")
+        ):
+            return frozenset()
+        # A disjoint unitary cancels against its adjoint for any input,
+        # including an entangled MPS. Keep every use of a shared leaf if
+        # even one of its operations can influence the observable.
+        if support.isdisjoint(gate.wires):
+            outside.update(leaves)
+        else:
+            active.update(leaves)
+            support.update(gate.wires)
+    return frozenset(outside - active)
+
+
+def _training_descriptor_payload(
+    local_descriptors: Mapping[int, Mapping[str, Any]],
+    initial_mps_tensors: Mapping[int, torch.Tensor] | None,
+    world: int,
+    tape_cache: _StaticTapeCache | None,
+) -> Any:
+    # Share the reuse decision in the same exchange. Custom mappings
+    # can supply different tensors on each read, even on just one rank.
+    payload: Any = _compact_descriptors(local_descriptors)
+    if (
+        tape_cache is not None
+        and world > 1
+        and type(initial_mps_tensors) is dict
+        and all(type(t) is torch.Tensor for t in initial_mps_tensors.values())
+    ):
+        payload = {"static": payload}
+    if tape_cache is not None and tape_cache.zero_gradients:
+        payload = {"zeros": _zero_signature(tape_cache), "data": payload}
+    return payload
+
+
+def _zero_signature(cache: _StaticTapeCache) -> str:
+    # Bound the vote even when the circuit has many independent leaves.
+    return hashlib.sha256(json.dumps(sorted(cache.zero_gradients)).encode()).hexdigest()
+
+
+def _training_descriptor_digest(
+    gathered: tuple[Any, ...],
+    ownership: tuple[tuple[int, ...], ...],
+    cache: _StaticTapeCache | None,
+) -> str:
+    if any(isinstance(row, dict) and "zeros" in row for row in gathered):
+        # Local observable dictionaries may differ. Only use a proof
+        # shared by every participant, without an extra collective.
+        signature = _zero_signature(cache) if cache is not None else None
+        if cache is not None and not all(
+            isinstance(row, dict) and row.get("zeros") == signature for row in gathered
+        ):
+            cache.zero_gradients = frozenset()
+        gathered = tuple(
+            row["data"] if isinstance(row, dict) and "zeros" in row else row
+            for row in gathered
+        )
+    if any(isinstance(row, dict) and "static" in row for row in gathered):
+        descriptors = tuple(
+            row.get("static", row) if isinstance(row, dict) else row for row in gathered
+        )
+        if cache is not None and all(
+            isinstance(row, dict) and "static" in row for row in gathered
+        ):
+            cache.initial_shapes = _contract_shapes(descriptors, ownership)
+        gathered = descriptors
+    return _descriptor_digest(gathered)
 
 
 def _tensor_digest(

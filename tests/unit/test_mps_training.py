@@ -757,3 +757,41 @@ def test_training_layout_is_private_and_checked_on_every_step() -> None:
     assert load(value)[11] == (2, 1, 2, 1)
     with pytest.raises(MPSReverseContractError, match="shape changed"):
         load(value[:1])
+
+
+def test_rotation_cone_tracks_gate_order_and_shared_leaves() -> None:
+    from flagquantum.core.ir.circuit import Instruction
+    from flagquantum.runtime.executors.mps.training_records import (
+        _outside_rotation_cone,
+    )
+
+    ops = [
+        Instruction("ry", (0,), {"theta": 0.3}),
+        Instruction("rxx", (0, 1), {"theta": 0.2}),
+        Instruction("ry", (0,), {"theta": 0.2}),
+        Instruction("ry", (2,), {"theta": 0.3}),
+    ]
+    indices = [(0,), (1,), (2,), (0,)]
+    assert _outside_rotation_cone(ops, indices, {1: "z"}) == {2}
+    assert _outside_rotation_cone(ops, indices, {0: "z"}) == set()
+    assert _outside_rotation_cone(ops, indices, {2: "z"}) == {1, 2}
+    ops[-1] = Instruction("ry", (2,), {"theta": 0.3}, matrix=torch.eye(2))
+    assert not _outside_rotation_cone(ops, indices, {1: "z"})
+
+
+def test_disagreeing_zero_proofs_keep_gradients_and_checkpoint_identity() -> None:
+    from flagquantum.runtime.executors.mps.records import _StaticTapeCache
+    from flagquantum.runtime.executors.mps.training_records import (
+        _training_descriptor_digest,
+        _training_descriptor_payload,
+    )
+
+    cache = _StaticTapeCache()
+    cache.zero_gradients = frozenset({1})
+    first = {0: {"shape": [1, 1, 2, 1]}}
+    second = {1: {"shape": [1, 1, 2, 1]}}
+    payload = _training_descriptor_payload(first, None, 2, cache)
+    assert _training_descriptor_digest(
+        (payload, second), ((0,), (1,)), cache
+    ) == _descriptor_digest((first, second))
+    assert not cache.zero_gradients

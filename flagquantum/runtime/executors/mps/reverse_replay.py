@@ -235,6 +235,7 @@ def build_mps_reverse_backward(
     local_tensors: Mapping[int, torch.Tensor],
     reverse_segments: Sequence[Sequence[MPSReverseTapeRecord]],
     gradient_buckets: Sequence[Any],
+    zero_gradients: frozenset[int] = frozenset(),
     scatter_width: int = 0,
     rank: int,
     batch_size: int,
@@ -273,6 +274,10 @@ def build_mps_reverse_backward(
         local_gradients: list[torch.Tensor | None] = [None] * len(parameters)
 
         def accumulate(parameter_index: int, value: torch.Tensor) -> None:
+            # Preserve VJP finite checks above this boundary. Existing
+            # gradient buckets encode missing contributions as exact zeros.
+            if parameter_index in zero_gradients:
+                return
             previous = local_gradients[parameter_index]
             local_gradients[parameter_index] = (
                 value if previous is None else previous + value

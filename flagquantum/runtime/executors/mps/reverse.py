@@ -664,6 +664,9 @@ def execute_torch_distributed_mps_reverse(
             end = low if low == 0 or low - 1 in starts else min(indices)
             cut_windows[begin] = (end, tuple(tape.records[i] for i in indices))
     backward = build_mps_reverse_backward(
+        zero_gradients=(
+            _tape_cache.zero_gradients if _tape_cache is not None else frozenset()
+        ),
         state=state,
         payloads=payloads,
         payload_factory=_ReversePayload,
