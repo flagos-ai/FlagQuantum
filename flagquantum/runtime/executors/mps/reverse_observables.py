@@ -226,6 +226,52 @@ def _sweep_pauli(
     }
 
 
+def _packed_pauli_adjoints(
+    requested: list[int],
+    tensors: dict[int, torch.Tensor],
+    left_envs: dict[int, torch.Tensor],
+    right_envs: dict[int, torch.Tensor],
+    operators: dict[int, torch.Tensor],
+    identity: torch.Tensor | None,
+    weights: torch.Tensor,
+) -> dict[int, torch.Tensor]:
+    """Batch independent Hermitian pullbacks with the same operator and bonds."""
+    result: dict[int, torch.Tensor] = {}
+    batch = weights.numel()
+    for offset in range(0, len(requested), BLOCK):
+        groups: dict[tuple[int, torch.Size], list[int]] = {}
+        for q in requested[offset : offset + BLOCK]:
+            # Packing a strided matrix can change the CPU contraction
+            # kernel and its rounding. Leave those sites on the scalar path.
+            if (
+                tensors[q].is_contiguous()
+                and left_envs[q].is_contiguous()
+                and right_envs[q].is_contiguous()
+            ):
+                groups.setdefault((id(operators[q]), tensors[q].shape), []).append(q)
+        for sites in groups.values():
+            if len(sites) < 4:
+                continue
+            first = sites[0]
+            _, left, _, right = tensors[first].shape
+            # Bound the three concatenated inputs together, including
+            # rectangular environments: L² + 2LR + R² = (L + R)².
+            elements = len(sites) * batch * (left + right) ** 2
+            if elements * tensors[first].element_size() > 1024 * 1024:
+                continue
+            packed = mps_local_observable_adjoint(
+                torch.cat([tensors[q] for q in sites]),
+                torch.cat([left_envs[q] for q in sites]),
+                torch.cat([right_envs[q] for q in sites]),
+                operators[first],
+                weights.repeat(len(sites)),
+                hermitian=True,
+                _verified_identity=operators[first] is identity,
+            )
+            result.update(zip(sites, torch.split(packed, batch), strict=True))
+    return result
+
+
 def mps_expectation_and_adjoints(
     state: RankOwnedMPSState,
     observable: Mapping[int, str],
@@ -419,7 +465,25 @@ def mps_expectation_and_adjoints(
 
     adjoints = {}
     with record_function("flagquantum::mps::objective_adjoint"):
-        for qubit in sorted(local_adjoint_qubits):
+        requested = sorted(local_adjoint_qubits)
+        if (
+            _shared_requests
+            and hermitian
+            and reference.device.type == "cpu"
+            and len(requested) >= 4
+        ):
+            adjoints = _packed_pauli_adjoints(
+                requested,
+                state.local_tensors,
+                left_envs,
+                right_envs,
+                operators,
+                identity,
+                weights,
+            )
+        for qubit in requested:
+            if qubit in adjoints:
+                continue
             tensor = state.local_tensors[qubit]
             operator = operators[qubit]
             adjoints[qubit] = mps_local_observable_adjoint(
