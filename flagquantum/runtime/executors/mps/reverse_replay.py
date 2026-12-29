@@ -183,8 +183,20 @@ def _scatter_scalar_gradients(
     packed = torch.stack([zero if value is None else value for value in slots])
     reduced = packed.new_empty(scatter_width)
     with record_function("flagquantum::mps::gradient_collective"):
-        scatter = getattr(dist, "reduce_scatter_single", dist.reduce_scatter_tensor)
-        scatter(reduced, packed, op=dist.ReduceOp.SUM, group=process_group)
+        if (
+            device.type == "cpu"
+            and 2 <= len(rows) <= 8
+            and packed.nbytes <= 512 * 1024
+            and dist.get_backend(process_group) == "gloo"
+        ):
+            # Send one equal row directly to each owner. The scatter planner
+            # guarantees at most one nonzero producer per scalar column.
+            received = torch.empty_like(packed)
+            dist.all_to_all_single(received, packed, group=process_group)
+            torch.sum(received.view(len(rows), scatter_width), dim=0, out=reduced)
+        else:
+            scatter = getattr(dist, "reduce_scatter_single", dist.reduce_scatter_tensor)
+            scatter(reduced, packed, op=dist.ReduceOp.SUM, group=process_group)
     for _, owner, pieces in rows:
         if rank == owner:
             _write_scalar_gradients(parameters, pieces, reduced[: len(pieces)])

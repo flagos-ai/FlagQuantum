@@ -807,6 +807,35 @@ def check_owner_only_gradients(device: torch.device) -> None:
         assert abs(gradient + (loss * derivative).item()) < 1e-12
 
 
+def check_remote_scalar_rows(device: torch.device) -> None:
+    """Route unequal owner rows from remote producers and check each column."""
+    from flagquantum.runtime.executors.mps.training_engine import train_distributed_mps
+
+    rank, world = dist.get_rank(), dist.get_world_size()
+    circuit = Circuit(2 * world, device=device, dtype=torch.complex128)
+    values = torch.arange(1, 2 * world, device=device, dtype=torch.float64) / 20
+    for i, value in enumerate(values):
+        # The final owner has one scalar. All other owners have two.
+        site = (2 * ((i + 1) % world)) + i // world
+        circuit.ry(site, value.clone().requires_grad_())
+    result = train_distributed_mps(
+        circuit,
+        steps=1,
+        device=device,
+        observable=dict.fromkeys(range(2 * world), "z"),
+        record_parameter_gradients=True,
+    )
+    step = result.steps[0]
+    assert step.gradient_collective_count == 1
+    assert step.gradient_collective_bytes == 2 * world * values.element_size()
+    assert tuple(i for i, _ in step.parameter_gradients) == tuple(
+        range(rank, len(values), world)
+    )
+    expected = -values.cos().prod() * values.tan()
+    for i, gradient in step.parameter_gradients:
+        assert abs(gradient - expected[i].item()) < 1e-12
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -822,6 +851,7 @@ def main() -> None:
     try:
         check_causal_adam(device)
         check_owner_only_gradients(device)
+        check_remote_scalar_rows(device)
         check_compiled_product_scan(device)
         check_initial_shape_exchange(device)
         check_untouched_sites(device)
