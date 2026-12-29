@@ -727,6 +727,19 @@ def test_two_host_four_rank_default_admits_literal_layout(monkeypatch):
     assert not automatic()
 
 
+# CZ operands and CRY controls may move within a run.
+# Each target still separates its preceding and following runs.
+def _ordered_runs(gates, qubit):
+    runs = [[]]
+    for name, qubits, params in gates:
+        entry = (name, qubits, tuple(sorted(params.items())))
+        if name == "cz" or (name == "cry" and qubits[0] == qubit):
+            runs[-1].append(entry)
+        else:
+            runs.extend([[entry], []])
+    return [sorted(run) for run in runs]
+
+
 @pytest.mark.parametrize(
     "n, depth, seed, crossings, bits",
     [
@@ -746,8 +759,9 @@ def test_two_host_four_rank_default_admits_literal_layout(monkeypatch):
         (30, 46, 29, 4, 3),
     ],
 )
+@pytest.mark.parametrize("strict", [True, False])
 def test_host_residency_reduces_crossings_and_preserves_dependencies(
-    monkeypatch, n, depth, seed, crossings, bits
+    monkeypatch, n, depth, seed, crossings, bits, strict
 ):
     from flagquantum.runtime.executors.statevector.sharding.execution.prefix import (
         local_projection,
@@ -760,6 +774,15 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
 
     monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
     monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    # Exercise the strict search independently of the commuting fallback.
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    if strict:
+        monkeypatch.setattr(multirank._Dependencies, "commuting", None)
+    tightened = not strict and (n, depth, seed, bits) == (30, 46, 29, 3)
+    if tightened:
+        crossings = 3
+    monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
     original = _random_program(n, depth, seed)
     world = 1 << bits
     graph = _dependencies(original, bits, cross_node=True)
@@ -804,7 +827,12 @@ def test_host_residency_reduces_crossings_and_preserves_dependencies(
                 for g in program.instructions
                 if order[q] in g.wires
             ]
-            assert actual == expected
+            if tightened:
+                assert _ordered_runs(actual, order[q]) == _ordered_runs(
+                    expected, order[q]
+                )
+            else:
+                assert actual == expected
 
 
 @pytest.mark.parametrize("bits", [2, 3])
@@ -858,14 +886,16 @@ def test_host_lookahead_is_a_fallback(monkeypatch, depth, expected):
     calls = []
 
     def track(*args, **kwargs):
-        calls.append(kwargs.get("lookahead", False))
+        calls.append((kwargs.get("lookahead", False), kwargs["crossings"]))
         yield from original(*args, **kwargs)
 
     monkeypatch.setattr(multirank, "_host_routes", track)
     multirank.multi_layout(
         _random_program(28, depth, 618), 8, merge=True, local_world_size=4
     )
-    assert calls == ([False, True] if expected else [False])
+    assert calls == (
+        [(False, 4), (True, 4), (True, 3)] if expected else [(False, 4), (True, 3)]
+    )
 
 
 def test_search_remaps_follow_source_index_and_destination():
