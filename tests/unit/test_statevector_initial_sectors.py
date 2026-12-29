@@ -826,6 +826,27 @@ def test_host_seed_mask_matches_per_wire_blockers() -> None:
     assert _last_blockers([0b101, 0, 0b010]) == 0
 
 
+@pytest.mark.parametrize("depth", [0, 32])
+def test_host_crossing_masks_match_unpruned_suffixes(depth) -> None:
+    from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
+        _can_reduce_crossings,
+        _dependencies,
+    )
+
+    # At depth zero all 18 independent rotations block the first step.
+    # Their cones are incomparable, beyond the old 16-entry frontier.
+    graph = _dependencies(_random_program(18, depth), 2, cross_node=True)
+    full = (1 << len(graph.cones)) - 1
+    roots = [graph.blocked(w, full) for w in range(18)]
+    for initial in ({full}, {roots[0] | roots[1]}, set(roots)):
+        tails = initial
+        for steps in range(1, 7):
+            tails = {graph.blocked(w, tail) for tail in tails for w in range(18)}
+            assert _can_reduce_crossings(graph, initial, steps) == (0 in tails)
+    assert not _can_reduce_crossings(graph, set(), 2)
+    assert not _can_reduce_crossings(graph, {full}, 0)
+
+
 def test_host_search_rejects_unreachable_crossing_budget() -> None:
     from flagquantum.runtime.executors.statevector.sharding.planning.multirank import (
         _dependencies,

@@ -45,6 +45,7 @@ class _State:
 
 
 _WIDTH = 8
+_MAX_HOST_STEPS = 12
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,34 @@ class _Dependencies:
     def blocked(self, w: int, remaining: int) -> int:
         pending = remaining & self.blocking_uses[w]
         return self.cones[(pending & -pending).bit_length() - 1] if pending else 0
+
+    @cached_property
+    def crossing_masks(self) -> tuple[int, ...]:
+        """Mark the last blocker per wire that defeats each relaxed budget."""
+        last = _last_blockers(self.blocking_uses)
+        if not last:
+            return ()
+        masks = [last]
+        pending = self.blocking_uses.copy()
+        # A suffix cannot finish in one step if it blocks every wire.
+        # For another step, a blocker still fails if its cone contains
+        # every marker of the previous budget. Blockers on one wire have
+        # nested cones, so scan backwards and never revisit a success.
+        for _ in range(1, _MAX_HOST_STEPS):
+            mask = 0
+            for wire, uses in enumerate(pending):
+                while uses:
+                    index = uses.bit_length() - 1
+                    if self.cones[index] & masks[-1] == masks[-1]:
+                        mask |= 1 << index
+                        break
+                    uses ^= 1 << index
+                if not uses:
+                    # This wire can now finish every suffix.
+                    return tuple(masks)
+                pending[wire] = uses
+            masks.append(mask)
+        return tuple(masks)
 
 
 def _dependencies(
@@ -299,26 +328,17 @@ def _host_routes(
 
 
 def _can_reduce_crossings(graph: _Dependencies, frontier: set[int], steps: int) -> bool:
-    # Relax all local-rank constraints. After projection and each host
-    # exchange we may choose any qubit and execute its entire free prefix.
-    # A larger remaining suffix cannot finish sooner than its subset.
-    # Each step consumes one boundary, including the initial projection
-    # if the caller has not already applied it.
-    for _ in range(min(steps, 12)):
-        tails = {
-            graph.blocked(w, mask) for mask in frontier for w in range(graph.ir.n_wires)
-        }
-        if 0 in tails:
-            return True
-        frontier = set()
-        for tail in sorted(tails, key=int.bit_count):
-            if not any(head & tail == head for head in frontier):
-                frontier.add(tail)
-                # Give up pruning on a wide frontier. Exact placement
-                # still checks the payload before adopting any route.
-                if len(frontier) > 16:
-                    return True
-    return False
+    # Relax local rank constraints, allowing any host wire at each step.
+    # Every suffix here is a union of cones. A missing marker means the
+    # corresponding wire has passed all blockers that exceed this budget.
+    if steps <= 0 or not frontier:
+        return False
+    steps = min(steps, _MAX_HOST_STEPS)
+    masks = graph.crossing_masks
+    if steps > len(masks):
+        return True
+    required = masks[steps - 1]
+    return any(tail & required != required for tail in frontier)
 
 
 def _extend_host_route(
@@ -331,7 +351,7 @@ def _extend_host_route(
     transfers_left: int | None = None,
 ) -> list[_State] | None:
     n = graph.ir.n_wires
-    for step in range(12):
+    for step in range(_MAX_HOST_STEPS):
         todo = state.remaining
         heads = [graph.blocked(w, todo) for w in range(n)]
         available = [w for w in range(n) if w not in state.ranks]
