@@ -81,7 +81,7 @@ def factor_blocks(
     keep[0] = True
     mask = torch.zeros_like(spectrum, dtype=torch.bool)
     mask[order] = keep
-    counts = [part.sum() for part in mask.split([s.numel() for s in spectra])]
+    counts = [part.sum() for part in torch.split(mask, [s.numel() for s in spectra])]
     weights = spectrum.double().square()
     # Read all ranks and both weights in one synchronization.
     norm, loss, *ranks = torch.stack(
