@@ -1648,7 +1648,7 @@ jobs:
           - {shard: 53, hosted-bucket: 7, runner: fq-bw1100-16-cpu03-validation}
           - {shard: 54, hosted-bucket: 0, runner: flagquantum-core-qualified}
           - {shard: 55, hosted-bucket: 1, runner: fq-bw1100-2-cpu03-validation}
-          - {shard: 56, hosted-bucket: 2, runner: fq-bw1100-10-cpu13-validation}
+          - {shard: 56, hosted-bucket: 2, runner: flagquantum-core-qualified}
           - {shard: 57, hosted-bucket: 3, runner: fq-bw1100-11-cpu04-validation}
           - {shard: 58, hosted-bucket: 6, runner: fq-bw1100-12-cpu04-validation}
           - {shard: 59, hosted-bucket: 7, runner: fq-bw1100-14-cpu04-validation}
@@ -1659,7 +1659,7 @@ jobs:
           - {shard: 64, hosted-bucket: 6, runner: fq-bw1100-10-cpu15-validation}
           - {shard: 65, hosted-bucket: 7, runner: fq-bw1100-11-cpu05-validation}
           - {shard: 66, hosted-bucket: 0, runner: fq-bw1100-12-cpu05-validation}
-          - {shard: 67, hosted-bucket: 1, runner: fq-bw1100-14-cpu05-validation}
+          - {shard: 67, hosted-bucket: 1, runner: flagquantum-core-qualified}
           - {shard: 68, hosted-bucket: 2, runner: flagquantum-core-qualified}
           - {shard: 69, hosted-bucket: 3, runner: flagquantum-core-qualified}
           - {shard: 70, hosted-bucket: 6, runner: flagquantum-core-qualified}
@@ -1668,7 +1668,7 @@ jobs:
           - {shard: 73, hosted-bucket: 1, runner: fq-bw1100-11-cpu06-validation}
           - {shard: 74, hosted-bucket: 2, runner: fq-bw1100-12-cpu06-validation}
           - {shard: 75, hosted-bucket: 3, runner: fq-bw1100-14-cpu06-validation}
-          - {shard: 76, hosted-bucket: 6, runner: fq-bw1100-15-cpu06-validation}
+          - {shard: 76, hosted-bucket: 6, runner: flagquantum-core-qualified}
           - {shard: 77, hosted-bucket: 7, runner: fq-bw1100-16-cpu06-validation}
           - {shard: 78, hosted-bucket: 0, runner: flagquantum-core-qualified}
           - {shard: 79, hosted-bucket: 1, runner: flagquantum-core-qualified}
