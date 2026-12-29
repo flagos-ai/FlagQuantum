@@ -371,13 +371,12 @@ def execute_torch_distributed_mps_reverse(
             batch_parts = 8
         elif smallest_midpoint >= 16:
             batch_parts = min(4, bsz // 2, world // 2)
-            # For two ranks per half, extra messages only pay off on
-            # long shards with sufficiently large boundary environments.
+            # For two ranks per half, require long shards and enough
+            # samples to retain batched products on every slice.
             check_reuse = (
                 world == 4
                 and bsz >= 16
                 and bsz % 8 == 0
-                and bsz * smallest_midpoint**2 >= 6144
                 and all(len(shard) >= 256 for shard in state.ownership)
             )
     records: list[MPSReverseTapeRecord] = []

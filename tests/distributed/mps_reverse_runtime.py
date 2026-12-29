@@ -648,7 +648,9 @@ def check_batch_pipeline(device: torch.device) -> None:
         # everywhere, even if the numerical values are identical.
         cases.extend(
             [
-                (256, 16, 4, standard, False),
+                (256, 16, 4, 4, False),
+                (256, 16, 4, standard, True),
+                (256, 8, 4, standard, False),
                 (256, 24, 4, 4, False),
                 (256, 24, 4, standard, True),
             ]
