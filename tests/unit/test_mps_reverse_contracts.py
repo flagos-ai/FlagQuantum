@@ -847,7 +847,10 @@ def test_capped_forward_bound_charges_input_shapes_before_shrinking(save: bool) 
     assert shapes == initial
 
 
-def test_tape_digest_mismatch_keeps_rank_order(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("with_activity", [False, True])
+def test_tape_digest_mismatch_keeps_rank_order(
+    monkeypatch: pytest.MonkeyPatch, with_activity: bool
+) -> None:
     from flagquantum.runtime.executors.mps import records
 
     tape = MPSReverseTape.build(
@@ -860,14 +863,21 @@ def test_tape_digest_mismatch_keeps_rank_order(monkeypatch: pytest.MonkeyPatch) 
     peer = hashlib.sha256(b"other").digest()
 
     def gather(output: torch.Tensor, value: torch.Tensor, **kwargs: object) -> None:
-        assert bytes(value.tolist()) == digest
+        assert bytes(value.tolist()) == digest + (bytes([1]) if with_activity else b"")
         outputs = output.view(3, -1)
         outputs[0].copy_(value)
-        outputs[1].copy_(torch.frombuffer(bytearray(peer), dtype=torch.uint8))
+        outputs[1].copy_(
+            torch.frombuffer(
+                bytearray(peer) + bytearray(int(with_activity)), dtype=torch.uint8
+            )
+        )
         outputs[2].copy_(value)
 
     monkeypatch.setattr(records.dist, "all_gather_single", gather, raising=False)
     with pytest.raises(MPSReverseContractError) as exc:
-        tape.validate_distributed()
+        if with_activity:
+            tape._validate_with_activity(None, True)
+        else:
+            tape.validate_distributed()
     expected = (digest.hex(), peer.hex(), digest.hex())
     assert str(exc.value) == f"distributed MPS reverse tape mismatch: {expected}"

@@ -484,6 +484,61 @@ def check_untouched_sites(device: torch.device) -> None:
         torch.testing.assert_close(angle.grad, -factor * angle.sin())
 
 
+def check_sparse_relays(device: torch.device) -> None:
+    """Compare the same product circuit with and without empty shards."""
+    from flagquantum.runtime.executors.mps import reverse_observables as scan
+
+    world, rank = dist.get_world_size(), dist.get_rank()
+    if world < 4:
+        return
+    n = 4 * world
+    center = world // 2 - 1
+    left, right = 4 * center, 4 * (center + 1)
+    for sites, measured in (
+        ((left, right), {right: "z"}),
+        ((0, n - 1), {0: "z", n - 1: "z"}),
+        ((left,), {left: "z", n - 1: "x"}),
+        ((left, right), {right: "z"}),
+    ):
+        angle = torch.tensor(0.37, device=device, requires_grad=True)
+        circuit = Circuit(n, device=device)
+        for site in sites:
+            circuit.ry(site, angle)
+        with patch.object(
+            scan, "send_static_reverse_tensor", wraps=scan.send_static_reverse_tensor
+        ) as sends:
+            result = execute_torch_distributed_mps_reverse(
+                circuit, device=device, observable=measured
+            )
+        result.backward()
+        assert angle.grad is not None
+        gradient = angle.grad.clone()
+        angle.grad = None
+        # A supplied product state retains every relay.
+        seed = torch.tensor([1, 0], device=device, dtype=torch.complex64).reshape(
+            1, 1, 2, 1
+        )
+        full = execute_torch_distributed_mps_reverse(
+            circuit,
+            device=device,
+            observable=measured,
+            initial_mps_tensors=dict.fromkeys(
+                initial_mps_ownership(n, world)[rank], seed
+            ),
+            initial_mps_left_canonical=True,
+        )
+        full.backward()
+        torch.testing.assert_close(result.value, full.value, rtol=0, atol=0)
+        torch.testing.assert_close(gradient, angle.grad, rtol=0, atol=0)
+        active = {center, center + 1} | {q // 4 for q in (*sites, *measured)}
+        if rank not in active:
+            sends.assert_not_called()
+        for call in sends.call_args_list:
+            assert call.kwargs["destination"] in active
+        if sites == (left, right):
+            assert sends.call_count == int(rank in active)
+
+
 def check_return_span(device: torch.device) -> None:
     """Match a full exchange with uneven shards and different local requests."""
     from flagquantum.runtime.executors.mps import reverse_observables as scan
@@ -561,6 +616,7 @@ def main() -> None:
         check_initial_shape_exchange(device)
         check_untouched_sites(device)
         check_return_span(device)
+        check_sparse_relays(device)
         for driver in ("gesvd", "gesvda"):
             check_mixed_split_layer(device, driver)
         check_adjacent_cuts(device)

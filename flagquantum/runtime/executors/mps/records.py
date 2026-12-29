@@ -196,6 +196,12 @@ class MPSReverseTape:
         )
 
     def validate_distributed(self, *, identity_override: str | None = None) -> None:
+        self._validate_with_activity(identity_override, None)
+
+    def _validate_with_activity(
+        self, identity_override: str | None, active: bool | None
+    ) -> bytearray | None:
+        """Keep the complete tape digest and optionally gather a scan flag."""
         local = identity_override or self.identity
         sequences = tuple(record.reverse_sequence for record in reversed(self.records))
         if sequences != tuple(range(len(self.records))):
@@ -204,14 +210,21 @@ class MPSReverseTape:
             group = _resolve_process_group()
             world = dist.get_world_size(group)
             if world == 1:
-                return
+                return None
             digest = hashlib.sha256(str(local).encode()).digest()
+            row = bytearray(digest)
+            if active is not None:
+                row.append(active)
             gathered = _gather_byte_rows(
-                bytearray(digest),
+                row,
                 device=_collective_device(group),
                 group=group,
                 world_size=world,
             )
+            flags = None
+            if active is not None:
+                flags = gathered[len(digest) :: len(row)]
+                del gathered[len(digest) :: len(row)]
             if gathered != digest * world:
                 width = len(digest)
                 identities = tuple(
@@ -221,6 +234,8 @@ class MPSReverseTape:
                 raise MPSReverseContractError(
                     f"distributed MPS reverse tape mismatch: {identities}"
                 )
+            return flags
+        return None
 
 
 class _StaticTapeCache:

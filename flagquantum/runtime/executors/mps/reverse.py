@@ -28,6 +28,7 @@ from .records import (
 )
 from .reverse_observables import (
     SiteShardedZZScanResult,
+    _standard_identity,
     mps_expectation_and_adjoints,
     mps_heisenberg_energy_and_adjoints,
     parse_mps_heisenberg_terms,
@@ -122,6 +123,7 @@ def _evaluate_reverse_objective(
     fields_only: bool,
     initial_zero_product: bool,
     shared_tape: bool,
+    active_ranks: bytearray | None,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor], str]:
     if hamiltonian_terms is not None:
         coefficients = parse_mps_heisenberg_terms(state, hamiltonian_terms)
@@ -149,6 +151,7 @@ def _evaluate_reverse_objective(
             # Only sites absent from every record retain their initial state.
             _untouched_zero=initial_zero_product,
             _shared_requests=shared_tape,
+            _active_ranks=active_ranks,
         )
         return value, adjoints, "single_observable_scan"
     fused = parse_mps_z_zz_terms(state, observable_terms) is not None
@@ -477,7 +480,26 @@ def execute_torch_distributed_mps_reverse(
     )
     if fields_only:
         tape_identity_override = f"z-field:{tape_identity_override or tape.identity}"
-    tape.validate_distributed(identity_override=tape_identity_override)
+    # Append one byte to the existing agreement. Decide the row width
+    # from group size alone, even if a peer has a mismatched tape.
+    active_ranks = None
+    if world >= 4:
+        local_ops = observable or {0: "z"}
+        idle = (
+            initial_mps_tensors is None
+            and initial_bond_dimension == 1
+            and tape_identity_override is None
+            and hamiltonian_terms is None
+            and observable_terms is None
+            and len(tape.records) < world
+            and type(local_ops) is dict
+            and not any(q in local_tensors for q in local_ops)
+            and not any(q in local_tensors for r in tape.records for q in r.wires)
+            and _standard_identity(matrices.gate_entry("i"))
+        )
+        active_ranks = tape._validate_with_activity(tape_identity_override, not idle)
+    else:
+        tape.validate_distributed(identity_override=tape_identity_override)
     discarded = sum(record.discarded_weight for record in tape.records)
     if gradient_policy == "exact" and discarded > 0:
         raise MPSReverseContractError(
@@ -502,6 +524,7 @@ def execute_torch_distributed_mps_reverse(
         compile_observables=compile_observables,
         fields_only=fields_only,
         shared_tape=tape_identity_override is None,
+        active_ranks=active_ranks,
         initial_zero_product=initial_mps_tensors is None
         and initial_bond_dimension == 1,
     )

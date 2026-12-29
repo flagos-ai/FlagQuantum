@@ -57,6 +57,26 @@ def _center_rank(state: RankOwnedMPSState) -> int:
     )
 
 
+def _standard_identity(matrix: object) -> bool:
+    return (
+        type(matrix) is torch.Tensor
+        and matrix.device.type == "cpu"
+        and matrix.dtype == torch.complex128
+        and not matrix.requires_grad
+        and torch.equal(matrix, torch.eye(2, dtype=matrix.dtype, device="cpu"))
+    )
+
+
+def _scan_neighbors(rank: int, center: int, active: bytearray) -> tuple[int, int]:
+    """Keep the meeting cut and bypass scalar identity relays on each side."""
+    active[center] = active[center + 1] = 1
+    if not active[rank]:
+        return -1, -1
+    left = active.rfind(b"\x01", 0, rank)
+    right = active.find(b"\x01", rank + 1)
+    return (right, left) if rank > center else (left, right)
+
+
 def _scan_pauli_sites(
     state: RankOwnedMPSState,
     operators: Mapping[int, torch.Tensor],
@@ -133,6 +153,7 @@ def mps_expectation_and_adjoints(
     adjoint_qubits: Sequence[int] | None = None,
     _untouched_zero: bool = False,
     _shared_requests: bool = False,
+    _active_ranks: bytearray | None = None,
 ) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
     """Evaluate one Pauli observable and its rank-local tensor adjoints."""
 
@@ -155,14 +176,7 @@ def mps_expectation_and_adjoints(
             cache[name] = matrix.to(device=reference.device, dtype=reference.dtype)
             # The gate registry is mutable. Verify the CPU master once,
             # before casting, without synchronizing the accelerator.
-            if (
-                name == "i"
-                and type(matrix) is torch.Tensor
-                and matrix.device.type == "cpu"
-                and matrix.dtype == torch.complex128
-                and not matrix.requires_grad
-                and torch.equal(matrix, torch.eye(2, dtype=matrix.dtype, device="cpu"))
-            ):
+            if name == "i" and _standard_identity(matrix):
                 identity = cache[name]
         operators[qubit] = cache[name]
     hermitian = all(
@@ -184,6 +198,8 @@ def mps_expectation_and_adjoints(
     mirrored = rank > center
     step = -1 if mirrored else 1
     outer, inner = rank - step, rank + step
+    if _active_ranks is not None:
+        outer, inner = _scan_neighbors(rank, center, _active_ranks)
     unit = reference.new_ones((state.bsz, 1, 1))
     incoming = unit
     if 0 <= outer < world:
@@ -219,6 +235,9 @@ def mps_expectation_and_adjoints(
     # the conjugated bra, so their contraction uses no further conjugation.
     if world == 1:
         expectation = inward[:, 0, 0].real.detach().contiguous()
+    elif inner < 0:
+        needs_return = False
+        expectation = reference.real.new_empty(state.bsz)
     elif rank == center:
         returning = receive_static_reverse_tensor(
             reference,
