@@ -415,6 +415,7 @@ def test_graphviz_sources_are_limited_to_the_frozen_inventory_and_assets(
         for path in environment._profile_source_paths(source, "graphviz")
     }
 
+    assert Path("qualtran/_infra/Bloqs-Tutorial.ipynb") in selected
     assert Path("qualtran/bloqs/arithmetic/controlled_addition.ipynb") in selected
     assert Path("qualtran/bloqs/phase_estimation/text_book_qpe.ipynb") in selected
     assert Path("d3-7.9.0.min.js") in selected

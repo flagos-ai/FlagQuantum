@@ -73,6 +73,7 @@ _GRAPHVIZ_SOURCE_PATHS = (
     "qualtran/drawing/graphviz.ipynb",
     "qualtran/drawing/musical_score.ipynb",
     "qualtran/third_party/flamegraph/flamegraph.pl",
+    "qualtran/_infra/Bloqs-Tutorial.ipynb",
     "qualtran/_infra/composite_bloq.ipynb",
     "qualtran/Adjoint.ipynb",
     "qualtran/bloqs/arithmetic/controlled_addition.ipynb",
