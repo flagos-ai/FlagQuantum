@@ -90,8 +90,7 @@ class Constraint:
 
     def evaluate(self, x: NDArray[np.int64]) -> int:
         assert isinstance(self.S, tuple)
-        result: int = np.prod(x[np.array(self.S)])
-        return result
+        return int(np.prod(x[np.array(self.S)]))
 
 
 @frozen

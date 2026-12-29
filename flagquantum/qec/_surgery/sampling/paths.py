@@ -280,9 +280,11 @@ class _Directed:
                 errors[rows] = group
 
     def component_logs(self, errors: _Bits, active: _Floats) -> tuple[_Floats, _Floats]:
-        walk = np.logaddexp.reduce(
-            [path.log_ratio(errors) for path in self.paths], axis=0
-        ) - math.log(len(self.paths))
+        walk = np.asarray(
+            np.logaddexp.reduce([path.log_ratio(errors) for path in self.paths], axis=0)
+            - math.log(len(self.paths)),
+            dtype=np.float64,
+        )
         if self.count_law is None:
             return walk, walk
         broad = np.where(active == self.count_law.k, -self.count_law.log_mass, -np.inf)

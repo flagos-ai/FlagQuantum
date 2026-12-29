@@ -679,12 +679,12 @@ def test_expensive_cpu_runtime_proofs_run_once_on_the_newest_python() -> None:
     assert {row["hosted-bucket"] for row in rows} == set(HOSTED_BULK_BUCKETS)
     assert all(row["runner"] == "flagquantum-core-qualified" for row in rows[:30])
     assert rows[30]["runner"] == "fq-bw1100-16-cpu15-validation"
-    for shard in (31, 79, 87, 103, 111, 127):
+    for shard in (31, 56, 67, 76, 79, 87, 103, 111, 127):
         assert rows[shard]["runner"] == "flagquantum-core-qualified"
     recipients = [
         row["runner"] for row in rows if row["runner"] != "flagquantum-core-qualified"
     ]
-    assert len(recipients) == len(set(recipients)) == 61
+    assert len(recipients) == len(set(recipients)) == 58
     record = json.loads(
         (
             ROOT / "docs/development/migration/ci-cpu-cache-qualification.json"
