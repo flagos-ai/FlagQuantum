@@ -231,11 +231,13 @@ class Window:
             u, vh = (center.T, basis.T) if move_left else (basis, center)
             # Copy slices so discarded singular vectors do not pin SVD buffers.
             for p, t in zip(
-                rows, u.split([self.left[m - p] for p in rows]), strict=True
+                rows, torch.split(u, [self.left[m - p] for p in rows]), strict=True
             ):
                 first[m - p, p] = t.clone(memory_format=torch.contiguous_format)
             for r, t in zip(
-                cols, vh.split([self.right[m + r] for r in cols], dim=1), strict=True
+                cols,
+                torch.split(vh, [self.right[m + r] for r in cols], dim=1),
+                strict=True,
             ):
                 second[m, r] = t.clone(memory_format=torch.contiguous_format)
         return first, second, bond, loss

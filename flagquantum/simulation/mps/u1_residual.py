@@ -31,10 +31,12 @@ class _Group:
         matrix = next(iter(previous.values())).new_zeros(self.shape)
         views = {}
         for p, row in zip(
-            self.rows, matrix.split(list(self.rows.values())), strict=True
+            self.rows, torch.split(matrix, list(self.rows.values())), strict=True
         ):
             for key, block in zip(
-                self.cols, row.split(list(self.cols.values()), dim=1), strict=True
+                self.cols,
+                torch.split(row, list(self.cols.values()), dim=1),
+                strict=True,
             ):
                 views[p, key] = block
         for src, bit, p, dst, weight in self.terms:
@@ -46,7 +48,11 @@ class _Group:
             else torch.linalg.qr(matrix, mode="r").R
         )
         return dict(
-            zip(self.cols, upper.split(list(self.cols.values()), dim=1), strict=True)
+            zip(
+                self.cols,
+                torch.split(upper, list(self.cols.values()), dim=1),
+                strict=True,
+            )
         )
 
 
