@@ -852,3 +852,72 @@ def test_owner_rows_fall_back_for_other_types_and_large_byte_counts(
     monkeypatch.setattr(transport.dist, "all_gather_single", gather, raising=False)
     transport._gather_equal_rows(rows, value, group, 4)
     assert calls == [group]
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_distinct_tensor_runs_preserve_checkpoint_and_shapes(mixed: bool) -> None:
+    from flagquantum.runtime.executors.mps.records import _StaticTapeCache
+    from flagquantum.runtime.executors.mps.training_records import (
+        _training_descriptor_digest,
+        _training_descriptor_payload,
+    )
+
+    # Exercise numeric site ordering, a run over the digest chunk boundary,
+    # and an independently encoded neighbor with the same interior bond.
+    owners = (tuple(range(1030)), tuple(range(1030, 1062)))
+    initial = {
+        q: torch.full(
+            (1, 1 if q == 0 else 2, 2, 1 if q == 1061 else 2),
+            float(q),
+            dtype=torch.complex64 if q < 1028 else torch.complex128,
+        )
+        for q in reversed(range(1062))
+    }
+    descriptors = {
+        q: {
+            "shape": tuple(t.shape),
+            "dtype": str(t.dtype),
+            "sha256": hashlib.sha256(t.numpy().tobytes()).hexdigest(),
+        }
+        for q, t in initial.items()
+    }
+    cache = _StaticTapeCache()
+    messages = []
+    for rank, sites in enumerate(owners):
+        local = {q: descriptors[q] for q in reversed(sites)}
+        payload = _training_descriptor_payload(
+            local,
+            {q: initial[q] for q in sites},
+            2,
+            None if mixed and rank else cache,
+        )
+        if rank == 0:
+            assert len(json.dumps(payload)) < 0.6 * len(json.dumps(local))
+        messages.append(json.loads(json.dumps(payload, sort_keys=True)))
+    expected = hashlib.sha256(
+        json.dumps(descriptors, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    assert _training_descriptor_digest(tuple(messages), owners, cache) == expected
+    if mixed:
+        assert cache.initial_shapes is None
+    else:
+        assert cache.initial_shapes == {q: tuple(t.shape) for q, t in initial.items()}
+
+
+def test_shape_run_fallback_keeps_irregular_layout_and_overwrite_order() -> None:
+    from flagquantum.runtime.executors.mps.training_records import _group_tensor_digests
+
+    descriptors = {
+        q: {"dtype": "torch.complex64", "shape": [1, 2, 2, 2], "sha256": f"{q:064x}"}
+        for q in range(64)
+    }
+    runs = _group_tensor_digests(descriptors)
+    assert isinstance(runs, list) and len(runs) == 1
+    overwritten = {**descriptors, 10: descriptors[0]}
+    assert _descriptor_digest((runs, [[10, 11, descriptors[0]]])) == _descriptor_digest(
+        (overwritten,)
+    )
+    irregular = {
+        q: {**desc, "shape": [1, q + 1, 2, q + 2]} for q, desc in descriptors.items()
+    }
+    assert _group_tensor_digests(irregular) is irregular

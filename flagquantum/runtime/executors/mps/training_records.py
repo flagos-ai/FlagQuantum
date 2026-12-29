@@ -83,6 +83,8 @@ def _training_descriptor_payload(
         and type(initial_mps_tensors) is dict
         and all(type(t) is torch.Tensor for t in initial_mps_tensors.values())
     ):
+        if isinstance(payload, dict) and len(payload) >= 32:
+            payload = _group_tensor_digests(local_descriptors)
         payload = {"static": payload}
     if tape_cache is not None and tape_cache.zero_gradients:
         payload = {"zeros": _zero_signature(tape_cache), "data": payload}
@@ -200,6 +202,29 @@ def _compact_descriptors(
     return runs
 
 
+def _group_tensor_digests(
+    descriptors: Mapping[int, Mapping[str, Any]],
+) -> Mapping[int, Mapping[str, Any]] | list[tuple[int, int, dict[str, Any]]]:
+    """Send one shape and dtype for adjacent sites with distinct tensor bytes."""
+    runs: list[tuple[int, int, dict[str, Any]]] = []
+    for site in sorted(descriptors):
+        item = descriptors[site]
+        if runs:
+            start, stop, previous = runs[-1]
+            if (
+                stop == site
+                and previous["shape"] == item["shape"]
+                and previous["dtype"] == item["dtype"]
+            ):
+                previous["sha256"].append(item["sha256"])
+                runs[-1] = (start, site + 1, previous)
+                continue
+        if len(runs) >= len(descriptors) // 6:
+            return descriptors
+        runs.append((site, site + 1, {**item, "sha256": [item["sha256"]]}))
+    return runs
+
+
 def _descriptor_digest(gathered: Sequence[Any]) -> str:
     """Hash the original numeric-key JSON without expanding repeated descriptors."""
     if all(isinstance(payload, list) for payload in gathered):
@@ -214,21 +239,46 @@ def _descriptor_digest(gathered: Sequence[Any]) -> str:
             digest = hashlib.sha256(b"{")
             separator = b""
             for start, stop, descriptor in runs:
-                suffix = (
-                    b'":'
-                    + json.dumps(
-                        descriptor, sort_keys=True, separators=(",", ":")
-                    ).encode()
-                )
+                hashes = descriptor.get("sha256")
+                if isinstance(hashes, list):
+                    # Recreate the same sorted JSON as individual descriptors.
+                    # Each SHA-256 hex string is already safe inside JSON quotes.
+                    prefix, suffix = (
+                        json.dumps(
+                            {**descriptor, "sha256": ""},
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        )
+                        .encode()
+                        .split(b'"sha256":""')
+                    )
+                    prefix = b'":' + prefix + b'"sha256":"'
+                    suffix = b'"' + suffix
+                else:
+                    suffix = (
+                        b'":'
+                        + json.dumps(
+                            descriptor, sort_keys=True, separators=(",", ":")
+                        ).encode()
+                    )
                 # Bound scratch storage even for a single very long run.
                 for first in range(start, stop, 1024):
+                    sites_in_chunk = range(first, min(first + 1024, stop))
                     digest.update(separator)
-                    digest.update(
-                        b",".join(
-                            b'"%d' % site + suffix
-                            for site in range(first, min(first + 1024, stop))
+                    if isinstance(hashes, list):
+                        digest.update(
+                            b",".join(
+                                b'"%d' % site
+                                + prefix
+                                + hashes[site - start].encode()
+                                + suffix
+                                for site in sites_in_chunk
+                            )
                         )
-                    )
+                    else:
+                        digest.update(
+                            b",".join(b'"%d' % site + suffix for site in sites_in_chunk)
+                        )
                     separator = b","
             digest.update(b"}")
             return digest.hexdigest()
@@ -242,7 +292,14 @@ def _descriptor_digest(gathered: Sequence[Any]) -> str:
             )
         else:
             for start, stop, descriptor in payload:
-                global_descriptors.update(dict.fromkeys(range(start, stop), descriptor))
+                hashes = descriptor.get("sha256")
+                if isinstance(hashes, list):
+                    for site, value in zip(range(start, stop), hashes, strict=True):
+                        global_descriptors[site] = {**descriptor, "sha256": value}
+                else:
+                    global_descriptors.update(
+                        dict.fromkeys(range(start, stop), descriptor)
+                    )
     content = json.dumps(global_descriptors, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(content.encode()).hexdigest()
 
