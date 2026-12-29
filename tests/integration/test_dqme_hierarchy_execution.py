@@ -497,3 +497,54 @@ def test_csr_ragged_rows_and_partial_warp(width, dtype):
         atol=tol,
         rtol=tol,
     )
+
+
+@pytest.mark.gpu
+@pytest.mark.triton
+@pytest.mark.skipif(
+    not torch.cuda.is_available() or torch.version.cuda is None,
+    reason="requires NVIDIA CUDA",
+)
+@pytest.mark.parametrize("active", ["out", "left", "right", "weights", "both", "all"])
+def test_csr_selective_adjoint(active):
+    pytest.importorskip("triton")
+    from flagquantum.simulation.kernels.triton.numerics.dqme import accumulate
+
+    rng = torch.Generator(device="cuda").manual_seed(31)
+
+    def sample(name, n, width):
+        train = (
+            name == active
+            or active == "all"
+            or (active == "both" and name in ("left", "right"))
+        )
+        return torch.randn(
+            n,
+            width,
+            generator=rng,
+            device="cuda",
+            dtype=torch.complex128,
+            requires_grad=train,
+        )
+
+    offsets = torch.tensor([0, 2, 2, 5], device="cuda")
+    rows = torch.tensor([0, 0, 2, 2, 2], device="cuda")
+    sources = torch.tensor([3, 1, 1, 1, 3], device="cuda")
+    out = sample("out", 3, 4)
+    left, right = sample("left", 4, 4), sample("right", 4, 4)
+    weights = sample("weights", 5, 2)
+    expected = out.index_add(
+        0, rows, left[sources] * weights[:, :1] + right[sources] * weights[:, 1:]
+    )
+    actual = accumulate(out, left, right, offsets, sources, weights, rows)
+    if not weights.requires_grad:
+        assert all(
+            v is not left and v is not right for v in actual.grad_fn.saved_tensors
+        )
+    args = tuple(t for t in (out, left, right, weights) if t.requires_grad)
+    seed = sample("seed", 3, 4).detach()
+    torch.testing.assert_close(actual, expected)
+    torch.testing.assert_close(
+        torch.autograd.grad(actual, args, seed),
+        torch.autograd.grad(expected, args, seed),
+    )

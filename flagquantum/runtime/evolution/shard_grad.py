@@ -129,8 +129,7 @@ def bind_inputs(p: Problem, c: TorchDistributedContext) -> Problem:
     operators = (p.hamiltonian, *p.couplings)
     inputs = (
         p.initial,
-        *p.coefficients,
-        *p.collapse,
+        *(v for v in (*p.coefficients, *p.collapse) if v.requires_grad),
         *(v for v in operators if isinstance(v, torch.Tensor) and v.requires_grad),
     )
     packed = torch.cat([v.reshape(-1) for v in inputs])
@@ -146,14 +145,19 @@ def bind_inputs(p: Problem, c: TorchDistributedContext) -> Problem:
         )
     )
 
+    def tensor(v: torch.Tensor) -> torch.Tensor:
+        return next(pieces) if v.requires_grad else v
+
     def restore(op: Operator) -> Operator:
-        return next(pieces) if isinstance(op, torch.Tensor) and op.requires_grad else op
+        return tensor(op) if isinstance(op, torch.Tensor) else op
+
+    eta, right, gamma = p.coefficients
 
     return replace(
         p,
         initial=next(pieces),
-        coefficients=(next(pieces), next(pieces), next(pieces)),
-        collapse=tuple(next(pieces) for _ in p.collapse),
+        coefficients=(tensor(eta), tensor(right), tensor(gamma)),
+        collapse=tuple(tensor(v) for v in p.collapse),
         hamiltonian=restore(p.hamiltonian),
         couplings=tuple(restore(op) for op in p.couplings),
     )

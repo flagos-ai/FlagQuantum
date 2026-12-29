@@ -126,14 +126,18 @@ def _adjoint(
         data = left if side == 0 else right
         result = dl if side == 0 else dr
         j = 4 * i + 2 * side
-        a = tl.load(weights + j, valid, 0.0)[:, None]
-        b = tl.load(weights + j + 1, valid, 0.0)[:, None]
-        x = tl.load(data + src, mask, 0.0)
-        y = tl.load(data + src + 1, mask, 0.0)
-        tl.atomic_add(result + src, a * gr + b * gi, mask=mask)
-        tl.atomic_add(result + src + 1, a * gi - b * gr, mask=mask)
-        tl.store(dw + j, tl.sum(x * gr + y * gi, axis=1), valid)
-        tl.store(dw + j + 1, tl.sum(x * gi - y * gr, axis=1), valid)
+        if result is not None:
+            a = tl.load(weights + j, valid, 0.0)[:, None]
+            b = tl.load(weights + j + 1, valid, 0.0)[:, None]
+            # The buffers are private to this launch. No consumer reads a
+            # partial sum, so the atomic updates need no inter-thread fence.
+            tl.atomic_add(result + src, a * gr + b * gi, mask=mask, sem="relaxed")
+            tl.atomic_add(result + src + 1, a * gi - b * gr, mask=mask, sem="relaxed")
+        if dw is not None:
+            x = tl.load(data + src, mask, 0.0)
+            y = tl.load(data + src + 1, mask, 0.0)
+            tl.store(dw + j, tl.sum(x * gr + y * gi, axis=1), valid)
+            tl.store(dw + j + 1, tl.sum(x * gi - y * gr, axis=1), valid)
 
 
 def _launch(
@@ -192,28 +196,41 @@ class _Coupling(torch.autograd.Function):
         weights: torch.Tensor,
         rows: torch.Tensor,
     ) -> torch.Tensor:
-        ctx.save_for_backward(left, right, sources, weights, rows)
+        # Only the weight gradient needs the stage products themselves.
+        ctx.product_shape = left.shape
+        need_weights = ctx.needs_input_grad[5]
+        ctx.save_for_backward(
+            left if need_weights else None,
+            right if need_weights else None,
+            sources,
+            weights,
+            rows,
+        )
         return _launch(out.clone(), left, right, offsets, sources, weights)
 
     @staticmethod
     @once_differentiable
     def backward(ctx: Any, grad: torch.Tensor) -> tuple[torch.Tensor | None, ...]:
         left, right, sources, weights, rows = ctx.saved_tensors
-        dl, dr = torch.zeros_like(left), torch.zeros_like(right)
-        dw = torch.empty_like(weights)
+        needs = ctx.needs_input_grad
+        dl = grad.new_zeros(ctx.product_shape) if needs[1] else None
+        dr = grad.new_zeros(ctx.product_shape) if needs[2] else None
+        dw = torch.empty_like(weights) if needs[5] else None
+        if dl is None and dr is None and dw is None:
+            return grad, None, None, None, None, None, None
         width = grad.numel() // len(grad)
         tile = triton.next_power_of_2(width)
         batch = max(1, 32 // tile)
         _adjoint[(triton.cdiv(len(sources), batch),)](
             torch.view_as_real(grad.resolve_conj().resolve_neg().contiguous()),
-            torch.view_as_real(left),
-            torch.view_as_real(right),
+            torch.view_as_real(left) if left is not None else None,
+            torch.view_as_real(right) if right is not None else None,
             rows,
             sources,
             torch.view_as_real(weights),
-            torch.view_as_real(dl),
-            torch.view_as_real(dr),
-            torch.view_as_real(dw),
+            torch.view_as_real(dl) if dl is not None else None,
+            torch.view_as_real(dr) if dr is not None else None,
+            torch.view_as_real(dw) if dw is not None else None,
             len(sources),
             width,
             tile,

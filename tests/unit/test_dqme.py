@@ -456,3 +456,41 @@ def test_shard_binding_preserves_fixed_operators():
     assert bound.initial.requires_grad
     assert bound.hamiltonian is p.hamiltonian
     assert bound.couplings[0] is p.couplings[0]
+
+
+def test_shard_binding_only_marks_live_bath_terms():
+    from dataclasses import replace
+
+    from flagquantum.runtime.evolution.shard_grad import bind_inputs
+
+    h = torch.eye(2, dtype=C, requires_grad=True)
+    p = dqme.plan(
+        h,
+        [1.0, 0.0],
+        [0.0, 0.1],
+        coupling=torch.eye(2),
+        bath=dqme.BosonicBath([0.1], [1.0]),
+        max_tier=2,
+        options=fq.ExecutionOptions(require_gradients=True),
+    ).problem
+    eta, right, gamma = p.coefficients
+    fixed = torch.eye(2, dtype=C)
+    live = fixed.clone().requires_grad_()
+    bound = bind_inputs(
+        replace(
+            p,
+            coefficients=(eta, right, gamma.clone().requires_grad_()),
+            collapse=(fixed, live),
+        ),
+        None,
+    )
+    assert bound.initial.requires_grad
+    assert bound.coefficients[0] is eta and bound.coefficients[1] is right
+    assert bound.collapse[0] is fixed
+    for a, b in [
+        (bound.coefficients[2], gamma),
+        (bound.collapse[1], live),
+        (bound.hamiltonian, h),
+    ]:
+        assert a.requires_grad
+        torch.testing.assert_close(a, b)
