@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -16,9 +17,9 @@ from .records import (
 )
 
 _REVERSE_SEGMENT_CACHE_MAX_ENTRIES = 128
-_REVERSE_SEGMENT_CACHE: OrderedDict[tuple[str, bool], tuple[tuple[int, ...], ...]] = (
-    OrderedDict()
-)
+_REVERSE_SEGMENT_CACHE: OrderedDict[
+    tuple[str, bool, int, int], tuple[tuple[int, ...], ...]
+] = OrderedDict()
 _REVERSE_SEGMENT_CACHE_HITS = 0
 _REVERSE_SEGMENT_CACHE_MISSES = 0
 _GRADIENT_BUCKET_CACHE_MAX_ENTRIES = 128
@@ -44,9 +45,13 @@ def validate_mps_svd_gaps(
 
 
 def plan_mps_reverse_segments(
-    tape: MPSReverseTape, *, fuse_owner_local: bool
+    tape: MPSReverseTape,
+    *,
+    fuse_owner_local: bool,
+    pair_element_limit: int = 0,
+    site_element_limit: int = 0,
 ) -> tuple[tuple[MPSReverseTapeRecord, ...], ...]:
-    """Partition reverse order into safe owner-local one-site VJP segments."""
+    """Partition reverse order into safe owner-local VJP segments."""
     ordered = tuple(reversed(tape.records))
     if not fuse_owner_local:
         return tuple((record,) for record in ordered)
@@ -67,13 +72,50 @@ def plan_mps_reverse_segments(
             and record.communication_peer is None
             and len(record.input_shapes) == 1
         )
+        full = False
+        if (
+            pair_element_limit > 0
+            and record.kind == "two_site"
+            and record.communication_peer is None
+            and len(record.input_shapes) == 2
+            and record.wires[0] < record.wires[1]
+            and record.factorization_method == "qr"
+        ):
+            left, right = record.input_shapes
+            # Account for both packed operands, gate, pair and its cotangent.
+            elements = (
+                math.prod(left)
+                + math.prod(right)
+                + left[0] * (16 + 8 * left[1] * right[-1])
+            )
+            candidate = elements <= pair_element_limit
+            full = (len(pending) + 1) * elements > pair_element_limit
         current = (record.compute_owner, record.input_shapes, record.output_shapes)
-        qubit = record.wires[0]
-        if not candidate or (pending and (current != signature or qubit in qubits)):
+        if (
+            candidate
+            and site_element_limit
+            and record.kind == "one_site"
+            and record.output_shapes == record.input_shapes
+            and len(record.input_shapes[0]) == 4
+        ):
+            shape = record.input_shapes[0]
+            batch, left_dim, physical, right_dim = shape
+            if left_dim != right_dim:
+                # A local gate acts on the physical axis alone. Bound the
+                # enlarged bucket by the packed site and cotangent size.
+                canonical = min(shape, (batch, right_dim, physical, left_dim))
+                elements = 2 * math.prod(shape)
+                if elements <= site_element_limit:
+                    current = (record.compute_owner, (canonical,), (canonical,))
+                    full = (len(pending) + 1) * elements > site_element_limit
+        if not candidate or (
+            pending
+            and (current != signature or full or not qubits.isdisjoint(record.wires))
+        ):
             flush()
         if candidate:
             pending.append(record)
-            qubits.add(qubit)
+            qubits.update(record.wires)
             signature = current
         else:
             segments.append((record,))
@@ -82,7 +124,11 @@ def plan_mps_reverse_segments(
 
 
 def cached_mps_reverse_segments(
-    tape: MPSReverseTape, *, fuse_owner_local: bool
+    tape: MPSReverseTape,
+    *,
+    fuse_owner_local: bool,
+    pair_element_limit: int = 0,
+    site_element_limit: int = 0,
 ) -> tuple[tuple[tuple[MPSReverseTapeRecord, ...], ...], bool]:
     """Resolve a bounded identity-keyed plan without retaining old tensors.
 
@@ -91,7 +137,12 @@ def cached_mps_reverse_segments(
     tensor storage.
     """
     global _REVERSE_SEGMENT_CACHE_HITS, _REVERSE_SEGMENT_CACHE_MISSES
-    key = (tape.identity, bool(fuse_owner_local))
+    key = (
+        tape.identity,
+        bool(fuse_owner_local),
+        pair_element_limit,
+        site_element_limit,
+    )
     indices = _REVERSE_SEGMENT_CACHE.get(key)
     hit = indices is not None
     if indices is not None:
@@ -99,7 +150,12 @@ def cached_mps_reverse_segments(
         _REVERSE_SEGMENT_CACHE.move_to_end(key)
     else:
         _REVERSE_SEGMENT_CACHE_MISSES += 1
-        planned = plan_mps_reverse_segments(tape, fuse_owner_local=fuse_owner_local)
+        planned = plan_mps_reverse_segments(
+            tape,
+            fuse_owner_local=fuse_owner_local,
+            pair_element_limit=pair_element_limit,
+            site_element_limit=site_element_limit,
+        )
         by_identity = {id(record): index for index, record in enumerate(tape.records)}
         indices = tuple(
             tuple(by_identity[id(record)] for record in segment) for segment in planned

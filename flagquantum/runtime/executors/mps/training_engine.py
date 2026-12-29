@@ -33,7 +33,7 @@ from . import checkpointing as _checkpointing
 from .device_resolution import resolve_distributed_mps_device
 from .errors import MPSTrainingError
 from .metadata_transport import all_gather_json
-from .records import MPSReverseCheckpointPolicy
+from .records import MPSReverseCheckpointPolicy, _StaticTapeCache
 from .reverse import execute_torch_distributed_mps_reverse
 from .reverse_planning import build_mps_parameter_layout
 from .state import (
@@ -691,7 +691,8 @@ def train_distributed_mps(
 
     ``hamiltonian_terms`` is a linear energy objective.  Its optimized path
     currently accepts on-site Z fields and adjacent XX, YY, or ZZ couplings and
-    contracts them as one five-channel Heisenberg MPO.  ``observable_terms``
+    uses a two-channel MPO for Z fields alone or a five-channel Heisenberg
+    MPO for couplings.  ``observable_terms``
     retains its existing multi-target MSE semantics.
 
     The caller owns process-group initialization and cleanup. This keeps the
@@ -847,6 +848,7 @@ def train_distributed_mps(
     memories: list[int] = []
     lbfgs_history: list[tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = []
     previous_lbfgs_state: tuple[torch.Tensor, torch.Tensor] | None = None
+    tape_cache = _StaticTapeCache() if circuit_factory is None else None
     for step in range(start_step, steps):
         if root is not None:
             heartbeat_started = time.perf_counter()
@@ -892,6 +894,7 @@ def train_distributed_mps(
                 fuse_local_reverse=fuse_local_reverse,
                 canonicalization_policy=canonicalization_policy,
                 svd_driver=svd_driver,
+                _tape_cache=tape_cache,
             )
         forward_seconds, forward_peak_memory = _finish_training_phase(
             forward_started,

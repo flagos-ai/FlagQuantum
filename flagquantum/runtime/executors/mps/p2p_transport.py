@@ -6,7 +6,7 @@ from typing import Protocol
 
 import torch
 
-from .transport import _recv_tensor_p2p, _send_tensor_p2p
+from .transport import _known_shape_p2p, _recv_tensor_p2p, _send_tensor_p2p
 
 TORCH_DISTRIBUTED_P2P_PRIMITIVE = "torch.distributed_point_to_point"
 
@@ -68,6 +68,38 @@ class TorchDistributedMPSTensorTransport:
             reference=reference,
             process_group=self.process_group,
         )
+
+
+class _SquareTransferTransport(TorchDistributedMPSTensorTransport):
+    """Payload-only transport scoped to an exact canonicalization sweep."""
+
+    def __init__(self, rank: int, process_group: object | None):
+        super().__init__(process_group)
+        self.rank = rank
+
+    def send(self, tensor: torch.Tensor, *, dst: int) -> None:
+        if (
+            tensor.ndim != 4
+            or tensor.shape[1] != tensor.shape[2]
+            or tensor.shape[3] != 1
+        ):
+            raise RuntimeError(
+                f"expected a square MPS transfer, got {tuple(tensor.shape)}"
+            )
+        _known_shape_p2p(
+            tensor.contiguous(),
+            peer=dst,
+            sending=True,
+            process_group=self.process_group,
+        )
+
+    def receive(self, *, src: int, reference: torch.Tensor) -> torch.Tensor:
+        bond = reference.shape[1 if src < self.rank else 3]
+        transfer = reference.new_empty((reference.shape[0], bond, bond, 1))
+        _known_shape_p2p(
+            transfer, peer=src, sending=False, process_group=self.process_group
+        )
+        return transfer
 
 
 TORCH_DISTRIBUTED_P2P = TorchDistributedMPSTensorTransport()

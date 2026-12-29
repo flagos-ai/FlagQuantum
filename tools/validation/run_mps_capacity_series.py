@@ -19,11 +19,15 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +71,13 @@ def stop_worker(pid_file: Path) -> None:
     pid_file.unlink(missing_ok=True)
 
 
+_TRAINING_PROFILES = {
+    "recovery": "mps_training_recovery_v1.json",
+    "defaults": "mps_training_defaults_v1.json",
+    "exact": "mps_training_exact_v1.json",
+}
+
+
 def point_command(
     world: int,
     node: int,
@@ -77,6 +88,8 @@ def point_command(
     *,
     transport_check: bool = False,
     training_series: bool = False,
+    forward_series: bool = False,
+    training_profile: str = "recovery",
 ) -> list[str]:
     """Keep circuit geometry fixed while varying only deployment topology."""
     if world not in (1, 2, 4, 8, 16) or node not in range(2 if world == 16 else 1):
@@ -104,12 +117,20 @@ def point_command(
             "--backend",
             "nccl",
         ]
+    if forward_series:
+        return [
+            *launch,
+            str(staging / "benchmarks/mps_forward_strong_scaling.py"),
+            "--output",
+            str(output / f"world-{world}.json"),
+        ]
     if training_series:
+        manifest = _TRAINING_PROFILES[training_profile]
         return [
             *launch,
             str(staging / "benchmarks/internal/evidence/mps_training_acceptance.py"),
             "--recovery-protocol",
-            str(staging / "benchmarks/manifests/mps_training_recovery_v1.json"),
+            str(staging / "benchmarks/manifests" / manifest),
             "--output",
             str(output / f"world-{world}.json"),
         ]
@@ -134,6 +155,11 @@ def point_command(
     ]
 
 
+def _worker_pythonpath(staging: Path) -> str:
+    """Resolve both the package and benchmark contract from this revision."""
+    return os.pathsep.join((str(staging), str(staging / "benchmarks" / "src")))
+
+
 def worker(args: argparse.Namespace) -> int:
     command = point_command(
         args.world,
@@ -144,10 +170,12 @@ def worker(args: argparse.Namespace) -> int:
         args.port,
         transport_check=args.transport_check,
         training_series=args.training_series,
+        forward_series=args.forward_series,
+        training_profile=args.training_profile,
     )
     env = dict(
         os.environ,
-        PYTHONPATH=str(args.staging),
+        PYTHONPATH=_worker_pythonpath(args.staging),
         PYTHONDONTWRITEBYTECODE="1",
         OMP_NUM_THREADS="1",
         OPENBLAS_NUM_THREADS="1",
@@ -199,6 +227,153 @@ def _inventory(peer: str | None = None) -> list[dict[str, str]]:
     ]
 
 
+def _checkout_staged_source(staging: Path, revision: str) -> None:
+    # Creating the full tree on shared storage can take longer than a probe.
+    # Keep the longer deadline local to setup, before any workers are started.
+    _run(
+        ["git", "-c", "checkout.workers=4", "checkout", "--detach", revision],
+        cwd=staging,
+        timeout=600,
+    )
+    if _run(["git", "rev-parse", "HEAD"], cwd=staging) != revision:
+        raise RuntimeError("staged MPS source revision mismatch")
+    _run([sys.executable, "-m", "compileall", "-q", str(staging)], timeout=600)
+
+
+_PAIRED_ORDER = ("control-1", "candidate-1", "candidate-2", "control-2")
+
+
+def _stage_revision(staging: Path, revision: str, peer_host: str) -> None:
+    staging.mkdir(parents=True)
+    _run(["git", "init", str(staging)])
+    objects = subprocess.check_output(
+        ["git", "rev-list", "--objects", "--no-walk", revision], cwd=ROOT, timeout=30
+    )
+    pack = subprocess.check_output(
+        ["git", "pack-objects", "--stdout"], input=objects, cwd=ROOT, timeout=90
+    )
+    subprocess.run(
+        ["git", "index-pack", "--stdin"],
+        input=pack,
+        cwd=staging,
+        check=True,
+        timeout=60,
+    )
+    (staging / ".git/shallow").write_text(revision + "\n")
+    _checkout_staged_source(staging, revision)
+    for peer in (None, peer_host):
+        check = import_check(
+            node=peer or "launch",
+            staging=str(staging),
+            python=sys.executable,
+            peer_host=peer,
+        )
+        if not check.ok:
+            raise SystemExit(str(check))
+
+
+def _campaign_points(
+    paired: bool,
+) -> Iterator[tuple[int, bool, str]]:
+    """Keep both orderings adjacent at each world size under one reservation."""
+    yield 16, True, ""
+    for world in (1, 2, 4, 8, 16):
+        for label in _PAIRED_ORDER if paired else ("",):
+            yield world, False, label
+
+
+def _paired_identity(path: Path, commit: str, world: int) -> tuple[str, ...]:
+    """Reject incomplete recovery, stale sources or a changed device ordering."""
+    point = json.loads(path.read_text())
+    devices = tuple(str(rank["device_uuid"]) for rank in point["ranks"])
+    if (
+        point["source"]["code_version"] != commit
+        or point["source"]["dirty"]
+        or point["status"] != "completed"
+        or not point["recovery_passed"]
+        or point["world_size"] != world
+        or len(devices) != world
+        or len(set(devices)) != world
+        or any(device in ("", "None") for device in devices)
+    ):
+        raise ValueError(f"invalid paired MPS measurement at {path}")
+    return (
+        point["protocol_canonical_sha256"],
+        point["torch"],
+        point["cuda_runtime"],
+        *devices,
+    )
+
+
+@contextmanager
+def _comparison_python() -> Iterator[str]:
+    """Keep optional cuQuantum wheels out of the shared training interpreter."""
+    with tempfile.TemporaryDirectory(prefix="fq-forward-") as tmp:
+        subprocess.run(
+            [sys.executable, "-m", "venv", "--system-site-packages", tmp],
+            check=True,
+            timeout=90,
+        )
+        python = str(Path(tmp) / "bin" / "python")
+        wheel_dir = os.getenv("FORWARD_WHEELS")
+        source = ["--no-index", "--find-links", wheel_dir] if wheel_dir else []
+        subprocess.run(
+            [
+                python,
+                "-m",
+                "pip",
+                "install",
+                "--disable-pip-version-check",
+                "--only-binary=:all:",
+                *source,
+                "cuquantum-python-cu13==26.12.0",
+            ],
+            check=True,
+            timeout=600,
+        )
+        yield python
+
+
+def _idle_pair(peer: str, *, wait_seconds: int) -> list[list[dict[str, str]]]:
+    """Wait only for transient use, never for a malformed reservation."""
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        inventory = [_inventory(), _inventory(peer)]
+        if any(len(node) != 8 for node in inventory):
+            raise SystemExit("the reserved pair must contain eight GPUs per host")
+        busy = [
+            [
+                i
+                for i, gpu in enumerate(node)
+                if int(gpu["memory_mib"]) > 256 or int(gpu["utilization"])
+            ]
+            for node in inventory
+        ]
+        if not any(busy):
+            return inventory
+        print(f"Busy GPU indices by host: {busy}", flush=True)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SystemExit("the reserved pair must contain sixteen idle GPUs")
+        time.sleep(min(30, remaining))
+
+
+@contextmanager
+def _record_digests(output: Path, revision: str) -> Iterator[None]:
+    """Keep completed scaling evidence even if a later comparison raises."""
+    try:
+        yield
+    finally:
+        digests = {
+            str(p.relative_to(output)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in output.rglob("*")
+            if p.is_file() and p != output / "raw-digests.json"
+        }
+        (output / "raw-digests.json").write_text(
+            json.dumps({"commit": revision, "sha256": digests}, indent=2) + "\n"
+        )
+
+
 def campaign(args: argparse.Namespace) -> int:
     if not args.staging.name.startswith("fq-mps-capacity-") or args.staging.exists():
         raise SystemExit(
@@ -207,46 +382,30 @@ def campaign(args: argparse.Namespace) -> int:
     if _run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=ROOT):
         raise SystemExit("capacity measurements require committed, clean source")
     revision = _run(["git", "rev-parse", "HEAD"], cwd=ROOT)
-    inventory = [_inventory(), _inventory(args.peer)]
-    if any(len(node) != 8 for node in inventory) or any(
-        int(gpu["memory_mib"]) > 256 or int(gpu["utilization"])
-        for node in inventory
-        for gpu in node
-    ):
-        raise SystemExit("the reserved pair must contain sixteen idle GPUs")
-    args.staging.mkdir(parents=True)
+    inventory = _idle_pair(args.peer, wait_seconds=300 if args.forward_series else 0)
     args.output.mkdir(parents=True, exist_ok=False)
-    _run(["git", "init", str(args.staging)])
-    objects = subprocess.check_output(
-        ["git", "rev-list", "--objects", "--no-walk", "HEAD"], cwd=ROOT, timeout=30
-    )
-    pack = subprocess.check_output(
-        ["git", "pack-objects", "--stdout"], input=objects, cwd=ROOT, timeout=90
-    )
-    subprocess.run(
-        ["git", "index-pack", "--stdin"],
-        input=pack,
-        cwd=args.staging,
-        check=True,
-        timeout=60,
-    )
-    (args.staging / ".git/shallow").write_text(revision + "\n")
-    _run(["git", "checkout", "--detach", revision], cwd=args.staging)
-    _run([sys.executable, "-m", "compileall", "-q", str(args.staging)], timeout=180)
-    for peer in (None, args.peer):
-        check = import_check(
-            node=peer or "launch",
-            staging=str(args.staging),
-            python=sys.executable,
-            peer_host=peer,
-        )
-        if not check.ok:
-            raise SystemExit(str(check))
+    paired = args.training_profile == "exact-paired"
+    _stage_revision(args.staging, revision, args.peer)
+    control = args.staging.with_name(args.staging.name + "-control")
+    if paired:
+        _stage_revision(control, args.paired_control, args.peer)
+        for path in (
+            "benchmarks/manifests/mps_training_exact_v1.json",
+            "benchmarks/internal/evidence/mps_training_acceptance.py",
+            "benchmarks/internal/evidence/mps_training_recovery.py",
+        ):
+            if (args.staging / path).read_bytes() != (control / path).read_bytes():
+                raise RuntimeError(f"paired MPS workload differs at {path}")
     (args.output / "inventory.json").write_text(
         json.dumps(
             {
                 "commit": revision,
                 "hosts": inventory,
+                **(
+                    {"control_commit": args.paired_control, "order": _PAIRED_ORDER}
+                    if paired
+                    else {}
+                ),
                 "launch_address": args.address,
                 "peer": args.peer,
                 "cuda_allocator_policy": "expandable_segments:True",
@@ -254,10 +413,14 @@ def campaign(args: argparse.Namespace) -> int:
                 "p2p_timeout_seconds": args.timeout,
                 "capacity_site_kernels": (
                     None
-                    if args.training_series
+                    if args.training_series or args.forward_series
                     else "explicit_compiled_from_frozen_workload_body"
                 ),
-                "campaign": "training_recovery" if args.training_series else "capacity",
+                "campaign": (
+                    f"training_{args.training_profile}"
+                    if args.training_series
+                    else "forward" if args.forward_series else "capacity"
+                ),
                 "topology": [
                     _run(["nvidia-smi", "topo", "-m"]),
                     _run(ssh_argv(args.peer, ["nvidia-smi", "topo", "-m"])),
@@ -268,17 +431,17 @@ def campaign(args: argparse.Namespace) -> int:
         + "\n"
     )
     failed_points = []
-    for world, transport_check in (
-        (16, True),
-        (1, False),
-        (2, False),
-        (4, False),
-        (8, False),
-        (16, False),
-    ):
+    identities: dict[int, tuple[str, ...]] = {}
+    for world, transport_check, label in _campaign_points(paired):
+        baseline = label.startswith("control-")
+        staging = control if baseline else args.staging
+        commit = args.paired_control if baseline else revision
+        output = args.output / label
+        output.mkdir(exist_ok=True)
+        profile = "exact" if paired else args.training_profile
         point = "transport-check" if transport_check else f"world-{world}"
         stop = threading.Event()
-        log = args.output / f"{point}-telemetry.jsonl"
+        log = output / f"{point}-telemetry.jsonl"
 
         def monitor(
             stop: threading.Event = stop,
@@ -305,18 +468,18 @@ def campaign(args: argparse.Namespace) -> int:
         watcher.start()
         jobs: list[dict[str, Any]] = []
         for node in range(2 if world == 16 else 1):
-            pid_file = args.output / f"{point}-node-{node}.pid"
+            pid_file = output / f"{point}-node-{node}.pid"
             base = [
                 sys.executable,
-                str(args.staging / "tools/validation/run_mps_capacity_series.py"),
+                str(staging / "tools/validation/run_mps_capacity_series.py"),
             ]
             command = [
                 *base,
                 "--worker",
                 "--staging",
-                str(args.staging),
+                str(staging),
                 "--output",
-                str(args.output),
+                str(output),
                 "--world",
                 str(world),
                 "--node",
@@ -334,7 +497,12 @@ def campaign(args: argparse.Namespace) -> int:
                 "--infiniband-hcas",
                 args.infiniband_hcas,
                 *(["--transport-check"] if transport_check else []),
-                *(["--training-series"] if args.training_series else []),
+                *(["--forward-series"] if args.forward_series else []),
+                *(
+                    ["--training-series", "--training-profile", profile]
+                    if args.training_series
+                    else []
+                ),
             ]
             cleanup = [*base, "--stop-worker", "--pid-file", str(pid_file)]
             if node:
@@ -345,22 +513,20 @@ def campaign(args: argparse.Namespace) -> int:
                 {
                     "name": f"node-{node}",
                     "command": command,
-                    "cwd": str(args.staging),
+                    "cwd": str(staging),
                     "cleanup_command": cleanup,
                 }
             )
-        (args.output / f"{point}-launch.json").write_text(
-            json.dumps(
-                {"commit": revision, "world_size": world, "jobs": jobs}, indent=2
-            )
+        (output / f"{point}-launch.json").write_text(
+            json.dumps({"commit": commit, "world_size": world, "jobs": jobs}, indent=2)
             + "\n"
         )
         try:
             if len(jobs) == 1:
-                with (args.output / f"{point}.log").open("w") as stream:
+                with (output / f"{point}.log").open("w") as stream:
                     result = subprocess.run(
                         jobs[0]["command"],
-                        cwd=args.staging,
+                        cwd=staging,
                         stdout=stream,
                         stderr=subprocess.STDOUT,
                         timeout=args.timeout + 30,
@@ -370,10 +536,10 @@ def campaign(args: argparse.Namespace) -> int:
             else:
                 report = run_jobs(
                     jobs,
-                    output_dir=args.output / f"{point}-logs",
+                    output_dir=output / f"{point}-logs",
                     timeout_seconds=args.timeout + 30,
                 )
-                (args.output / f"{point}-watchdog.json").write_text(
+                (output / f"{point}-watchdog.json").write_text(
                     json.dumps(report, indent=2) + "\n"
                 )
                 passed = report["reason"] == "completed"
@@ -382,8 +548,17 @@ def campaign(args: argparse.Namespace) -> int:
             for job in jobs:
                 subprocess.run(job["cleanup_command"], timeout=30, check=True)
             watcher.join(timeout=45)
+        if paired and passed and not transport_check:
+            path = output / f"world-{world}.json"
+            try:
+                identity = _paired_identity(path, commit, world)
+                if identities.setdefault(world, identity) != identity:
+                    raise ValueError(f"paired workload or devices changed at {path}")
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                print(f"paired validation failed: {exc}", flush=True)
+                passed = False
         if args.training_series and not transport_check:
-            (args.output / f"world-{world}-outcome.json").write_text(
+            (output / f"world-{world}-outcome.json").write_text(
                 json.dumps(
                     {
                         "world_size": world,
@@ -401,14 +576,46 @@ def campaign(args: argparse.Namespace) -> int:
             raise SystemExit(
                 f"{point} failed; retain all logs and diagnose before retry"
             )
-    digests = {
-        str(p.relative_to(args.output)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in args.output.rglob("*")
-        if p.is_file()
-    }
-    (args.output / "raw-digests.json").write_text(
-        json.dumps({"commit": revision, "sha256": digests}, indent=2) + "\n"
-    )
+    with _record_digests(args.output, revision):
+        if args.forward_series:
+            # Run the single-device comparators on the same GPU as world one.
+            # Keep the fixed scaling suite and the small dense suite separate.
+            with _comparison_python() as python:
+                for driver, extra in (
+                    ("mps_forward_comparison", []),
+                    ("mps_cuquantum_forward", ["--profile", "default"]),
+                ):
+                    with (args.output / f"{driver}.log").open("w") as log_file:
+                        result = subprocess.run(
+                            [
+                                python,
+                                "-m",
+                                f"benchmarks.{driver}",
+                                "--source-revision",
+                                revision,
+                                "--output",
+                                str(args.output / f"{driver}.json"),
+                                *extra,
+                            ],
+                            cwd=args.staging,
+                            stdout=log_file,
+                            stderr=subprocess.STDOUT,
+                            env=dict(
+                                os.environ,
+                                CUDA_VISIBLE_DEVICES="0",
+                                PYTHONDONTWRITEBYTECODE="1",
+                                PYTHONPATH=_worker_pythonpath(args.staging),
+                                OMP_NUM_THREADS="1",
+                                OPENBLAS_NUM_THREADS="1",
+                                MKL_NUM_THREADS="1",
+                                PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
+                            ),
+                            timeout=args.timeout,
+                            check=False,
+                        )
+                    if result.returncode:
+                        print(f"{driver} failed, inspect its log", flush=True)
+                        failed_points.append(1)
     return 1 if failed_points else 0
 
 
@@ -429,7 +636,15 @@ def main() -> int:
         default="mlx5_101,mlx5_102,mlx5_103,mlx5_104,mlx5_105,mlx5_106,mlx5_107,mlx5_108",
     )
     parser.add_argument("--transport-check", action="store_true")
-    parser.add_argument("--training-series", action="store_true")
+    campaign_kind = parser.add_mutually_exclusive_group()
+    campaign_kind.add_argument("--training-series", action="store_true")
+    campaign_kind.add_argument("--forward-series", action="store_true")
+    parser.add_argument(
+        "--training-profile",
+        choices=(*_TRAINING_PROFILES, "exact-paired"),
+        default="recovery",
+    )
+    parser.add_argument("--paired-control")
     parser.add_argument("--timeout", type=int, default=1200)
     parser.add_argument("--worker", action="store_true")
     parser.add_argument("--stop-worker", action="store_true")
@@ -437,10 +652,19 @@ def main() -> int:
     parser.add_argument("--world", type=int)
     parser.add_argument("--node", type=int)
     args = parser.parse_args()
+    if args.training_profile != "recovery" and not args.training_series:
+        parser.error("--training-profile requires --training-series")
     if (args.worker or args.stop_worker) and args.pid_file is None:
         parser.error("workers require --pid-file")
     if not args.stop_worker and (args.staging is None or args.output is None):
         parser.error("--staging and --output are required")
+    if args.training_profile == "exact-paired":
+        if not re.fullmatch("[0-9a-f]{40}", args.paired_control or ""):
+            parser.error("exact-paired requires --paired-control with a full SHA")
+    elif args.paired_control is not None:
+        parser.error("--paired-control requires the exact-paired profile")
+    if args.worker and args.training_profile == "exact-paired":
+        parser.error("paired measurements must be scheduled by the campaign")
     if args.worker and (args.world is None or args.node is None):
         parser.error("workers require --world and --node")
     if args.stop_worker:

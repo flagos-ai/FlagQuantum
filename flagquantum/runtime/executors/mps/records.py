@@ -6,7 +6,7 @@ import hashlib
 import json
 import sys
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 import torch
@@ -52,6 +52,29 @@ class ReverseCheckpointBudget:
     device: torch.device
     saved_bytes: int = 0
     saved_factorization_bytes: int = 0
+    _forward_limit: int | None = field(default=None, init=False, repr=False)
+
+    def preflight_forward(self, upper_bound: int | None) -> None:
+        """Skip per-layer votes only if every rank fits its own exact bound."""
+        eligible = (
+            upper_bound is not None
+            and self.policy.max_saved_factorization_bytes is None
+            and upper_bound <= self.policy.max_saved_bytes
+        )
+        self._forward_limit = (
+            upper_bound if self._collective_max(int(not eligible)) == 0 else None
+        )
+
+    def finish_forward(self) -> None:
+        # A subsequent canonicalization sweep reserves its own operands.
+        self._forward_limit = None
+
+    def _reservation_max(self, candidate: int) -> int:
+        if self._forward_limit is None:
+            return self._collective_max(candidate)
+        if candidate > self._forward_limit:
+            raise MPSReverseContractError("MPS forward checkpoint bound exceeded")
+        return candidate
 
     def _collective_max(self, candidate: int) -> int:
         maximum = torch.tensor([candidate], dtype=torch.int64, device=self.device)
@@ -64,13 +87,27 @@ class ReverseCheckpointBudget:
 
     def reserve(self, byte_count: int) -> None:
         candidate = self.saved_bytes + int(byte_count)
-        collective_maximum = self._collective_max(candidate)
+        collective_maximum = self._reservation_max(candidate)
         if collective_maximum > self.policy.max_saved_bytes:
             raise MPSReverseContractError(
                 f"MPS reverse checkpoint would require {collective_maximum} bytes, "
                 f"limit is {self.policy.max_saved_bytes}"
             )
         self.saved_bytes = candidate
+
+    def reserve_run(self, counts: Sequence[int]) -> None:
+        """Check a run of nonnegative checkpoint sizes in one collective."""
+        if len(counts) == 1:
+            self.reserve(counts[0])
+            return
+        candidate = self.saved_bytes + sum(counts)
+        if self._reservation_max(candidate) <= self.policy.max_saved_bytes:
+            self.saved_bytes = candidate
+            return
+        # Recheck in instruction order only on failure. This preserves the
+        # first over-budget request and its exact cross-rank diagnostic.
+        for size in counts:
+            self.reserve(size)
 
     def reserve_factorization(self, byte_count: int) -> bool:
         """Reserve an optional factorization without exceeding its pool."""
@@ -140,17 +177,14 @@ class MPSReverseTape:
         saved_tensor_bytes: int,
         checkpoint_policy: MPSReverseCheckpointPolicy,
     ) -> "MPSReverseTape":
+        # Records contain only scalars and immutable tuples. Share their shapes
+        # and serialize the fields directly to avoid two recursive asdict copies.
         normalized = tuple(
-            MPSReverseTapeRecord(
-                **{
-                    **record.summary(),
-                    "reverse_sequence": len(records) - index - 1,
-                }
-            )
+            replace(record, reverse_sequence=len(records) - index - 1)
             for index, record in enumerate(records)
         )
         content = json.dumps(
-            [record.summary() for record in normalized],
+            [vars(record) for record in normalized],
             sort_keys=True,
             separators=(",", ":"),
         ).encode()
@@ -180,6 +214,47 @@ class MPSReverseTape:
                 raise MPSReverseContractError(
                     f"distributed MPS reverse tape mismatch: {identities}"
                 )
+
+
+class _StaticTapeCache:
+    """Keep one immutable record sequence within a fixed training call."""
+
+    def __init__(self) -> None:
+        self._tape: MPSReverseTape | None = None
+
+    @property
+    def records(self) -> tuple[MPSReverseTapeRecord, ...]:
+        return self._tape.records if self._tape is not None else ()
+
+    def build(
+        self,
+        records: list[MPSReverseTapeRecord],
+        *,
+        saved_tensor_bytes: int,
+        checkpoint_policy: MPSReverseCheckpointPolicy,
+    ) -> MPSReverseTape:
+        previous = self._tape
+        if (
+            previous is not None
+            and len(records) == len(previous.records)
+            and all(
+                current is prior
+                for current, prior in zip(records, previous.records, strict=True)
+            )
+        ):
+            # The digest covers only normalized records. Always refresh
+            # accounting and policy, even when the entire sequence matches.
+            return replace(
+                previous,
+                saved_tensor_bytes=saved_tensor_bytes,
+                checkpoint_policy=checkpoint_policy,
+            )
+        self._tape = MPSReverseTape.build(
+            records,
+            saved_tensor_bytes=saved_tensor_bytes,
+            checkpoint_policy=checkpoint_policy,
+        )
+        return self._tape
 
 
 @dataclass(frozen=True)
@@ -519,8 +594,33 @@ def build_mps_reverse_tape_record(
     output_shapes: Sequence[Sequence[int]],
     parameter_indices: tuple[int, ...] = (),
     split_info: Mapping[str, Any] | None = None,
+    previous_records: tuple[MPSReverseTapeRecord, ...] = (),
 ) -> MPSReverseTapeRecord:
     """Build one deterministic reverse-tape record and operation identity."""
+    # Only uncapped exact training supplies a prior tape. A static QR split
+    # has no numerical diagnostics, and the operation ID and communication
+    # fields are deterministic functions of the index, sites and owners.
+    if 0 <= index < len(previous_records):
+        prior = previous_records[index]
+        split = split_info or {}
+        if (
+            prior.forward_sequence == index
+            and prior.kind == kind
+            and prior.wires == qubits
+            and prior.compute_owner == compute_owner
+            and prior.owner_ranks == owner_ranks
+            and prior.parameter_indices == parameter_indices
+            and prior.input_shapes == input_shapes
+            and prior.output_shapes == output_shapes
+            and prior.factorization_method == split.get("method")
+            and prior.factorization_method in (None, "qr")
+            and prior.kept_rank == split.get("rank")
+            and prior.original_rank == split.get("original_rank")
+            and prior.singular_value_gap is None
+            and "singular_value_gap" not in split
+            and prior.discarded_weight == split.get("discarded_weight", 0.0) == 0.0
+        ):
+            return prior
     content = f"{index}:{kind}:{qubits}:{compute_owner}".encode()
     peer = next((rank for rank in owner_ranks if rank != compute_owner), None)
     info = dict(split_info or {})

@@ -34,3 +34,84 @@ def test_bucket_layout_splits_large_parameters_and_separates_dtype():
         plan_mps_gradient_buckets(parameters, (0,), max_bucket_bytes=16)
     with pytest.raises(ValueError, match="positive"):
         plan_mps_gradient_buckets(parameters, (0, 0), max_bucket_bytes=0)
+
+
+@pytest.mark.parametrize(
+    "dtype",
+    [
+        torch.float16,
+        torch.bfloat16,
+        torch.float32,
+        torch.float64,
+        torch.complex64,
+        torch.complex128,
+    ],
+)
+@pytest.mark.parametrize("missing", [0, 2, 4])
+def test_scalar_bucket_round_trip_and_accumulation(dtype, missing):
+    from flagquantum.runtime.executors.mps.reverse_replay import (
+        _pack_scalar_gradients,
+        _write_scalar_gradients,
+    )
+
+    device = torch.device("cpu")
+    parameters = [torch.zeros((), dtype=dtype, requires_grad=True) for _ in range(4)]
+    pieces = [(index, 0, 1) for index in (3, 1, 0, 2)]
+    gradients = [
+        (
+            None
+            if i < missing
+            else torch.tensor(
+                complex(i + 0.25, -i) if dtype.is_complex else i + 0.25, dtype=dtype
+            )
+        )
+        for i in range(4)
+    ]
+    expected = [
+        torch.zeros_like(p) if g is None else g.clone()
+        for p, g in zip(parameters, gradients, strict=True)
+    ]
+    flat = _pack_scalar_gradients(gradients, pieces, dtype, device)
+    assert flat.is_contiguous() and flat.shape == (4,)
+    assert torch.equal(flat, torch.stack([expected[i] for i, _, _ in pieces]))
+    _write_scalar_gradients(parameters, pieces, flat)
+    grads = [p.grad for p in parameters]
+    assert len({v.data_ptr() for v in (*grads, flat)}) == 5
+    flat.fill_(1)
+    for g, e in zip(grads, expected, strict=True):
+        assert g.shape == () and g.dtype == dtype and torch.equal(g, e)
+        g.detach_()
+    parameters[1].grad = None
+    _write_scalar_gradients(parameters, pieces, flat)
+    for i, p in enumerate(parameters):
+        if i == 1:
+            assert p.grad.item() == 1
+        else:
+            assert p.grad is grads[i]
+            assert torch.equal(p.grad, expected[i] + 1)
+    assert all(
+        g is None or torch.equal(g, e) for g, e in zip(gradients, expected, strict=True)
+    )
+
+
+def test_scalar_bucket_allocates_one_zero_for_sparse_values(monkeypatch):
+    from flagquantum.runtime.executors.mps.reverse_replay import _pack_scalar_gradients
+
+    calls = []
+    original = torch.zeros
+
+    def track(size, **kwargs):
+        calls.append(size)
+        return original(size, **kwargs)
+
+    monkeypatch.setattr(torch, "zeros", track)
+    pieces = [(i, 0, 1) for i in range(1024)]
+    grads = [None] * len(pieces)
+    for index in (None, 711):
+        if index is not None:
+            grads[index] = torch.tensor(2.0)
+        result = _pack_scalar_gradients(
+            grads, pieces, torch.float32, torch.device("cpu")
+        )
+        assert result.sum().item() == (0 if index is None else 2)
+    assert calls == [1024, ()]

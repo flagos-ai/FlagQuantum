@@ -51,7 +51,8 @@ def _inject(
     state[:] = np.where(one[:, None], state * resources[:, 1 - bit], zero)
     state /= np.linalg.norm(state, axis=1, keepdims=True)
     _fault(state, mask, errors)
-    return one ^ ((errors & 8) != 0)
+    result: NDArray[np.bool_] = one ^ ((errors & 8) != 0)
+    return result
 
 
 def _distill(
