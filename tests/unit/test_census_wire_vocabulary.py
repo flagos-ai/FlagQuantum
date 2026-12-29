@@ -189,12 +189,17 @@ def test_the_replacement_rule_substitutes_the_root(
 def test_the_repository_scan_separates_the_three_populations() -> None:
     scanned = _CENSUS.census(_ROOT / "flagquantum")
     # The scan is live, not frozen: the eight slices renamed all 341 baseline
-    # sites, and the 11 names still on screen are aliases rather than unfinished
+    # sites, and the 12 names still on screen are aliases rather than unfinished
     # work -- each is a forwarding keyword that only the 0.4.0 removal deletes.
     # The frozen numbers live in the contract's `[ledger]` and `[aliases]`, and
     # the two agree through `[retirement]`.
     assert len(scanned.canonical) == 0
-    assert len(scanned.aliases) == 11
+    # The dynamic constructor preserves its inherited qubit-only signature
+    # independently of the register-aware Circuit constructor.
+    dynamic = "flagquantum/runtime/dynamic/circuit.py::DynamicCircuit.__init__::n_wires"
+    assert dynamic in _identifiers(scanned.aliases)
+    assert len(_identifiers(scanned.aliases) - {dynamic}) == 11
+    assert len(scanned.aliases) == 12
     # The private bucket moves only as a side effect: `WQ-5` renamed the 41,
     # `WQ-6` the 23, `WQ-7` the 18 and `WQ-8` the 49 `wire`-named parameters of
     # their own private helpers, which no ledger counts. No ledger covers this

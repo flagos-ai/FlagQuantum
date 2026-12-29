@@ -29,6 +29,7 @@ from flagquantum.errors import (
 from ...circuit import Circuit
 from .._env import env_int
 from ..builder_compilation import BuilderBindings, _builder_tensor_inputs
+from ..results import ExecutionResult
 from .selection import (
     AutoBackendSelection,
     ModuleAutoBackendRequest,
@@ -134,6 +135,28 @@ class _ModuleRuntimeSupport:
         self._auto_call_count = 0
         self._auto_method_signature = None
         self._auto_method_selection = None
+
+    def _execute_spin(
+        self: Any, inputs: torch.Tensor | None, parameters: Any
+    ) -> ExecutionResult:
+        """Rebuild the differentiable product-space circuit for every training step."""
+        from ...core.measurement import expectation
+
+        if self.policy.observable != "hamiltonian" or not callable(
+            self.circuit_builder
+        ):
+            raise ValidationError(
+                "Local spin training needs a builder and observable='hamiltonian'"
+            )
+        selected = self._owned_parameters() if parameters is None else parameters
+        self._require_policy_device(selected, inputs)
+        circuit = self._invoke_circuit_builder(selected, inputs)
+        if not isinstance(circuit, Circuit) or circuit.is_qubit:
+            raise ValidationError("Spin training requires a mixed-dimensional Circuit")
+        self._require_program_precision(circuit)
+        return circuit.run(
+            options=self.policy.options, outputs=expectation(self.hamiltonian)
+        )
 
     def _require_policy_device(
         self: Any,

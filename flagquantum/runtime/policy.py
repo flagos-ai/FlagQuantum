@@ -9,6 +9,7 @@ from typing import Any, Literal
 from ..core._qubit_aliases import OMITTED, Omitted, warn_qubit_alias
 from ..errors import ValidationError
 from .options import ExecutionOptions
+from .qudit_options import read_options
 
 ObservableKind = Literal["z", "z_sum", "hamiltonian"]
 
@@ -120,7 +121,7 @@ class RuntimePolicy:
                 "unknown runtime policy field(s): " + ", ".join(sorted(unknown))
             )
         return cls(
-            options=ExecutionOptions.from_dict(values["options"]),
+            options=read_options(values["options"]),
             observable=values.get("observable", "z"),
             observable_qubits=tuple(values.get("observable_qubits", (0,))),
             correctness_debug=values.get("correctness_debug", False),

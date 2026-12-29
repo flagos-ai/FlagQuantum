@@ -1,0 +1,29 @@
+{
+  "status": "implementation_authorized",
+  "approval_record": "docs/api-changes/FQ-MIXED-CIRCUITS-20261228.md",
+  "root_additions": ["Register"],
+  "scope": "Additive local Circuit construction and register addressing. CircuitIR v1 is unchanged.",
+  "circuit_prefix": [
+    {"name":"n_qubits","kind":"POSITIONAL_OR_KEYWORD","annotation":"int | Register | None","default":{"kind":"literal","value":null}},
+    {"name":"registers","kind":"VAR_POSITIONAL","annotation":"Register","default":{"kind":"missing"}},
+    {"name":"dimensions","kind":"KEYWORD_ONLY","annotation":"Sequence[int] | None","default":{"kind":"literal","value":null}}
+  ],
+  "Register": {
+    "kind": "class",
+    "qualified_name": "flagquantum.core._register.Register",
+    "constructor": {
+      "parameters": [
+        {"name":"size","kind":"POSITIONAL_OR_KEYWORD","annotation":"int","default":{"kind":"missing"}},
+        {"name":"dim","kind":"POSITIONAL_OR_KEYWORD","annotation":"int","default":{"kind":"literal","value":2}},
+        {"name":"name","kind":"POSITIONAL_OR_KEYWORD","annotation":"str | None","default":{"kind":"literal","value":null}}
+      ],
+      "return": "None"
+    },
+    "dataclass": [
+      {"class_frozen":true,"class_order":false},
+      {"name":"size","type":"int","default":{"kind":"missing"},"default_factory":{"kind":"missing"},"init":true,"keyword_only":false},
+      {"name":"dim","type":"int","default":{"kind":"literal","value":2},"default_factory":{"kind":"missing"},"init":true,"keyword_only":false},
+      {"name":"name","type":"str | None","default":{"kind":"literal","value":null},"default_factory":{"kind":"missing"},"init":true,"keyword_only":false}
+    ]
+  }
+}

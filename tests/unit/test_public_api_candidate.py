@@ -109,6 +109,16 @@ def test_candidate_classifies_every_historical_stable_export_exactly_once() -> N
     distributed_scope = _load(DISTRIBUTED_SCOPE)
     if distributed_scope["implementation_authorized"] is True:
         authorized_additions.update(distributed_scope["root_additions"])
+    register_contract = json.loads(
+        (ROOT / "contracts/register-circuit-v1-candidate.json").read_text()
+    )
+    assert register_contract["root_additions"] == ["Register"]
+    authorized_additions.update(register_contract["root_additions"])
+    spins = json.loads(
+        (ROOT / "contracts/qudit-observables-v1-candidate.json").read_text()
+    )
+    assert spins["root_additions"] == ["Sx", "Sy", "Sz"]
+    authorized_additions.update(spins["root_additions"])
     assert set(classified) == set(exports) | authorized_additions
 
 
@@ -222,9 +232,9 @@ def test_candidate_stable_core_stays_within_reviewed_root_budget() -> None:
     assert distributed_scope["implementation_authorized"] is True
     assert set(distributed_scope["root_additions"]) == {"distributed"}
     assert set(distributed_scope["root_additions"]) <= final_core
-    # The distributed-scope proposal authorizes one addition to the previous
-    # 43-export budget. Keep this literal as an API-review tripwire.
-    assert len(final_core) == 44
+    assert {"Sx", "Sy", "Sz"} <= set(final_core)
+    assert "Register" in final_core
+    assert len(final_core) == 48
     assert len(final_core) <= rules["root_export_budget"]
     assert {"Circuit", "Module", "ExecutionOptions", "ExecutionPlan"} <= final_core
     assert {"plan", "run", "train", "ExecutionResult", "TrainingResult"} <= final_core

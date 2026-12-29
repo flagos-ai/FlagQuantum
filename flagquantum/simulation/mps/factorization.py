@@ -890,6 +890,8 @@ def _split_pair_matrix_exact_autograd(
     left_dim: int,
     right_dim: int,
     full_rank: int,
+    left_physical: int = 2,
+    right_physical: int = 2,
 ) -> tuple[torch.Tensor, torch.Tensor, MpsSplitInfo]:
     bsz = int(matrix.shape[0])
     rows = int(matrix.shape[-2])
@@ -898,15 +900,15 @@ def _split_pair_matrix_exact_autograd(
         eye = torch.eye(rows, dtype=matrix.dtype, device=matrix.device).expand(
             bsz, rows, rows
         )
-        left_tensor = eye.reshape(bsz, left_dim, 2, rows)
-        right_tensor = matrix.reshape(bsz, rows, 2, right_dim)
+        left_tensor = eye.reshape(bsz, left_dim, left_physical, rows)
+        right_tensor = matrix.reshape(bsz, rows, right_physical, right_dim)
         rank = rows
     else:
-        left_tensor = matrix.reshape(bsz, left_dim, 2, cols)
+        left_tensor = matrix.reshape(bsz, left_dim, left_physical, cols)
         eye = torch.eye(cols, dtype=matrix.dtype, device=matrix.device).expand(
             bsz, cols, cols
         )
-        right_tensor = eye.reshape(bsz, cols, 2, right_dim)
+        right_tensor = eye.reshape(bsz, cols, right_physical, right_dim)
         rank = cols
     return (
         left_tensor,

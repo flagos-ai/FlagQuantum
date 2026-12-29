@@ -682,6 +682,10 @@ class CircuitIR:
 
     @classmethod
     def from_dict(cls, payload: Mapping[str, Any]) -> "CircuitIR":
+        if payload.get("version") == "2.0" and "dimensions" in payload:
+            from ..mixed import read_mixed
+
+            return read_mixed(payload)
         unknown = sorted(set(payload) - _CIRCUIT_IR_PAYLOAD_FIELDS)
         if unknown:
             raise IRSerializationError(
@@ -1118,6 +1122,10 @@ def ensure_circuit_ir(program: Any) -> CircuitIR:
         raise TypeError(
             "FlagQuantum executors require CircuitIR or an object exposing to_ir()"
         )
+    if candidate.version != IR_VERSION:
+        from flagquantum.errors import CapabilityError
+
+        raise CapabilityError("This qubit-only route does not support mixed CircuitIR")
     return candidate.validate()
 
 

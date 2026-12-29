@@ -237,6 +237,37 @@ def validate() -> tuple[str, ...]:
     assert isinstance(names, list)
     historical_exports = baseline["exports"]
     assert isinstance(historical_exports, dict)
+    # Compare the additive register signature and every retained keyword
+    # against their own contracts. Keep the historical release file immutable.
+    registers = json.loads(
+        (ROOT / "contracts/register-circuit-v1-candidate.json").read_text()
+    )
+    if registers["root_additions"] != ["Register"] or "Register" not in names:
+        return ("The register circuit contract requires fq.Register",)
+    historical_exports["Register"] = registers["Register"]
+    spins = json.loads(
+        (ROOT / "contracts/qudit-observables-v1-candidate.json").read_text()
+    )
+    if spins["root_additions"] != ["Sx", "Sy", "Sz"]:
+        return ("Unexpected spin observable exports",)
+    for amendment in (registers, spins):
+        if (
+            amendment.get("status") != "implementation_authorized"
+            or amendment.get("approval_record")
+            != "docs/api-changes/FQ-MIXED-CIRCUITS-20261228.md"
+            or not (ROOT / amendment["approval_record"]).is_file()
+        ):
+            return ("Missing register or spin observable approval",)
+    for name in spins["root_additions"]:
+        historical_exports[name] = {
+            "kind": "callable",
+            "qualified_name": spins["module"] + "." + name,
+            "signature": spins["signature"],
+        }
+    parameters = historical_exports["Circuit"]["constructor"]["parameters"]
+    if parameters[0]["name"] != "n_qubits":
+        return ("Unexpected historical Circuit constructor",)
+    parameters[:1] = registers["circuit_prefix"]
     authorized_changes: set[str] = set()
     if (
         options_contract.get("implementation_authorized") is True

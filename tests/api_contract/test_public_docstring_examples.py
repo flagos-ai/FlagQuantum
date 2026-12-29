@@ -171,6 +171,7 @@ REFERENCE_DOCTEST_MODULES = (
     "flagquantum.simulation.mps.dmrg",
     "flagquantum.simulation.numerics.qsp_fft_complement",
     "flagquantum.simulation.numerics.qsp_optimization",
+    "flagquantum.simulation.qudit",
 )
 
 # Every entry whose docstrings carry examples. `fq.plan` and `planner.plan` are

@@ -27,6 +27,7 @@ from ..core.contracts import (
 )
 from ..errors import PlanningError
 from ..version import __version__
+from ._plan_json import canonical_hash, canonical_json
 from ._triton_plan_snapshot import (
     _IMMUTABLE_GATE_PARAMETERS,
     _encode_triton_snapshot,
@@ -103,22 +104,6 @@ class _LocalStatevectorExecution:
     binding: _BindingTemplate | None = None
 
 
-def canonical_json(payload: object, *, indent: int | None = None) -> str:
-    """Serialize a contract payload deterministically."""
-
-    return json.dumps(
-        payload,
-        ensure_ascii=True,
-        indent=indent,
-        separators=(",", ":") if indent is None else None,
-        sort_keys=True,
-    )
-
-
-def canonical_hash(payload: object) -> str:
-    return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
-
-
 def build_layer_plans(
     ir: CircuitIR, *, copy_instructions: bool = False
 ) -> tuple[LayerPlan, ...]:
@@ -155,9 +140,7 @@ def execution_plan_contract(plan: ExecutionPlan) -> RuntimePlanContract:
         world_size=plan.world_size,
     )
     if plan.analysis is None:
-        from ._ising_plan import braid_depth
-
-        depth = braid_depth(plan)
+        depth = plan._native_depth()
         plan_id = plan.identity
     else:
         depth = plan.analysis.depth
@@ -290,6 +273,10 @@ def plan_from_dict(payload: Mapping[str, Any]) -> ExecutionPlan:
     normalized, program = _inspect_plan_payload(
         payload, compiler_identity=_compiler_identity()
     )
+    if normalized["version"] == "2.0":
+        from ._qudit_plan import restore_qudit_plan
+
+        return restore_qudit_plan(normalized)
     if normalized["version"] in ("1.1", "1.2", "1.3"):
         from ._ising_plan import restore_ising_plan
 
@@ -558,7 +545,7 @@ def plan_from_json(text: str) -> ExecutionPlan:
 
 def _validate_plan_schema(values: Mapping[str, Any]) -> None:
     expected = _TOP_LEVEL_FIELDS | (
-        {"outputs"} if values.get("version") in ("1.1", "1.2", "1.3") else set()
+        {"outputs"} if values.get("version") in ("1.1", "1.2", "1.3", "2.0") else set()
     )
     unknown = set(values) - expected
     missing = expected - set(values)
@@ -573,7 +560,7 @@ def _validate_plan_schema(values: Mapping[str, Any]) -> None:
         raise ExecutionPlanContractError(
             "unsupported_schema", "invalid ExecutionPlan schema"
         )
-    if values["version"] not in (EXECUTION_PLAN_VERSION, "1.1", "1.2", "1.3"):
+    if values["version"] not in (EXECUTION_PLAN_VERSION, "1.1", "1.2", "1.3", "2.0"):
         raise ExecutionPlanContractError(
             "unsupported_schema",
             f"unsupported ExecutionPlan version {values['version']!r}",
@@ -691,6 +678,10 @@ def _inspect_plan_payload(
         raise TypeError("execution plan payload must be a mapping")
     values = dict(payload)
     _validate_plan_schema(values)
+    if values["version"] == "2.0":
+        from ._qudit_plan import validate_qudit_payload
+
+        return validate_qudit_payload(values), None
     if values["version"] in ("1.1", "1.2", "1.3"):
         from ._ising_plan import validate_ising_payload
 
@@ -699,6 +690,8 @@ def _inspect_plan_payload(
     program_payload = _require_mapping("program", values["program"])
     try:
         program = CircuitIR.from_dict(program_payload)
+        if program.version != IR_VERSION:
+            raise IRSerializationError("A v1 plan requires CircuitIR v1")
     except (IRSerializationError, KeyError, TypeError, ValueError) as exc:
         raise ExecutionPlanContractError(
             "program_fingerprint_mismatch", str(exc)
@@ -1142,7 +1135,7 @@ def _compiler_identity() -> dict[str, str]:
 
 
 def _identity(payload: Mapping[str, object], *, compiler: Mapping[str, str]) -> str:
-    if payload.get("version") in ("1.1", "1.2", "1.3"):
+    if payload.get("version") in ("1.1", "1.2", "1.3", "2.0"):
         return canonical_hash(
             {key: value for key, value in payload.items() if key != "identity"}
         )
