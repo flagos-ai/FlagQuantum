@@ -564,3 +564,24 @@ def test_capped_gram_projection_keeps_tail_diagnostics(
     assert info["discarded_weight"] == pytest.approx(lost)
     projected = left.reshape(rows, rank) @ right.reshape(rank, cols)
     assert float((matrix[0] - projected).norm().square()) == pytest.approx(lost)
+
+
+@pytest.mark.parametrize(
+    "shape,eligible",
+    [((1, 8192, 8192), True), ((1, 8193, 4096), False), ((2, 4096, 4096), False)],
+)
+def test_large_gram_requires_explicit_singleton_fp64(
+    monkeypatch: pytest.MonkeyPatch, shape: tuple[int, ...], eligible: bool
+) -> None:
+    _enable_simulated_cuda(monkeypatch)
+    matrix = torch.empty(shape, dtype=torch.complex64, device="meta")
+    with torch.no_grad():
+        for driver in ("auto", "gram_eigh", "gram_eigh_fp64"):
+            actual = _resolve_mps_factorization_driver(
+                matrix, driver=driver, balanced=False
+            )
+            assert actual == (
+                (driver, True)
+                if eligible and driver == "gram_eigh_fp64"
+                else ("gesvd", False)
+            )

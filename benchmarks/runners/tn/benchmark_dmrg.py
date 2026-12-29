@@ -14,6 +14,30 @@ from flagquantum.algorithms.many_body.spin import (
     heisenberg_chain_hamiltonian,
     transverse_field_ising,
 )
+from flagquantum.simulation.mps.state import MPSState
+
+
+def _initial_state(
+    n: int, bond: int, device: str, dtype: torch.dtype, seed: int
+) -> MPSState:
+    """Build independent isometries with the requested middle bond."""
+    if n < 2 or n % 2 or bond < 1 or (bond - 1).bit_length() > n // 2:
+        raise ValueError("Use an even chain supporting the requested initial bond.")
+    generator = torch.Generator(device=device).manual_seed(seed)
+    sites = []
+    for i in range(n):
+        a = min(2 ** min(i, n - i), bond)
+        d = min(2 ** min(i + 1, n - i - 1), bond)
+        shape = (2 * a, d) if i < n // 2 else (2 * d, a)
+        matrix = torch.randn(shape, device=device, dtype=dtype, generator=generator)
+        q = torch.linalg.qr(matrix, mode="reduced").Q
+        sites.append(
+            q.reshape(1, a, 2, d)
+            if i < n // 2
+            else q.reshape(1, d, 2, a).transpose(1, 3)
+        )
+    sites[n // 2] = sites[n // 2] / bond**0.5
+    return MPSState(sites)
 
 
 def main() -> None:
@@ -24,7 +48,11 @@ def main() -> None:
     )
     parser.add_argument("--sites", type=int, default=8)
     parser.add_argument("--bond", type=int, default=16)
+    parser.add_argument("--initial-bond", type=int)
+    parser.add_argument("--initial-seed", type=int, default=143)
+    parser.add_argument("--cutoff", type=float)
     parser.add_argument("--sweeps", type=int, default=6)
+    parser.add_argument("--krylov-dim", type=int)
     parser.add_argument("--iterations", type=int, default=64)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cpu")
@@ -46,6 +74,17 @@ def main() -> None:
         else heisenberg_chain_hamiltonian(args.sites)
     )
     single = args.precision == "complex64"
+    dtype = torch.complex64 if single else torch.complex128
+    initial: str | MPSState = "random"
+    if args.initial_bond is not None:
+        if args.initial_bond > args.bond:
+            parser.error("--initial-bond exceeds --bond")
+        initial = _initial_state(
+            args.sites, args.initial_bond, args.device, dtype, args.initial_seed
+        )
+    if args.device == "cuda":
+        torch.cuda.synchronize()
+        torch.cuda.reset_peak_memory_stats()
     start = time.perf_counter()
     result = fq.experimental.simulation.run_dmrg(
         h,
@@ -53,14 +92,18 @@ def main() -> None:
         max_bond=args.bond,
         max_sweeps=args.sweeps,
         max_iterations=args.iterations,
+        krylov_dim=args.krylov_dim,
         seed=args.seed,
         svd_driver=args.svd_driver,
         device=args.device,
-        dtype=torch.complex64 if single else torch.complex128,
-        cutoff=1e-6 if single else 1e-12,
+        initial_state=initial,
+        dtype=dtype,
+        cutoff=args.cutoff if args.cutoff is not None else (1e-6 if single else 1e-12),
         tolerance=1e-5 if single else 1e-8,
         local_tolerance=1e-5 if single else 1e-10,
     )
+    if args.device == "cuda":
+        torch.cuda.synchronize()
     seconds = time.perf_counter() - start
     payload = dict(
         runner="benchmark_dmrg",
@@ -69,6 +112,11 @@ def main() -> None:
         torch_version=str(torch.__version__),
         hardware=torch.cuda.get_device_name() if args.device == "cuda" else "cpu",
         elapsed_seconds=seconds,
+        initial_bond=args.initial_bond,
+        initial_seed=args.initial_seed if args.initial_bond is not None else None,
+        peak_allocated_bytes=(
+            torch.cuda.max_memory_allocated() if args.device == "cuda" else None
+        ),
         **result.to_dict(),
     )
     if args.exact:

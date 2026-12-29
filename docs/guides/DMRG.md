@@ -110,3 +110,73 @@ solver diagnostics and a small dense reference.
 ```sh
 python -m benchmarks.runners.tn.benchmark_dmrg --device cuda --model heisenberg --sites 8 --bond 16 --precision complex64 --svd-driver gram_eigh_fp64 --exact --output /tmp/dmrg-gram.json
 ```
+
+## Bound Lanczos memory
+
+The default `krylov_dim=None` keeps one fully reorthogonalized basis. For a
+two-site window with external bond dimensions L and R, each complex64
+vector uses `4 * L * R * 8` bytes. At L = R = 4096 this is 512 MiB per
+vector, or 32 GiB for a 64-vector basis. The operator, environments, SVD,
+verification and other live tensors need additional memory.
+
+Set `krylov_dim` to an integer of at least two to cap the number of vectors
+per cycle. The total `max_iterations` budget still applies to each local
+solve. At the end of a cycle the solver checks the rounded Ritz vector,
+releases the old basis and restarts from that vector if needed. A single
+remaining iteration cannot expand the subspace and is left unused. A
+smaller basis may require more iterations and more double-precision checks.
+Compare residuals and variance at the same tolerance. A short restart
+can slow down the solve even if it saves memory.
+
+For example, this small CPU check uses an eight-vector basis.
+
+```python
+import flagquantum as fq
+from flagquantum.algorithms import transverse_field_ising
+
+r = fq.experimental.simulation.run_dmrg(
+    transverse_field_ising(6, field=0.7), n_qubits=6,
+    max_bond=8, krylov_dim=8, max_iterations=64,
+)
+print(r.converged, r.residual_history[-1], r.energy_variance)
+```
+
+Large single-state complex128 CUDA environment updates stream blocks of
+the outgoing ket leg without reducing precision. Explicit
+`gram_eigh_fp64` can use a single matrix up to 8192 by 8192, including
+the square split at bond 4096. Automatic selection and batched limits
+are unchanged. Inspect `split_counts` and compare with `gesvd` on the
+target device. The Gram route may need more workspace.
+
+## Reproduce large-bond measurements
+
+Run the following commands in a source checkout on one CUDA device with
+sufficient free memory. Start with a smaller bond when estimating memory.
+The window benchmark uses a synthetic open Ising chain with mirrored
+isometries and a central tensor of shape `[bond, 2, 2, bond]`. It reports
+synchronized seconds and peak PyTorch allocations by stage. Extra bytes
+exclude allocations live at the start of that stage. Setup and the final
+reconstruction check are outside those timings. The squared reconstruction
+error can be compared with the reported discarded weight. The orthogonality
+error is the Frobenius norm of the retained basis Gram matrix minus identity,
+divided by the square root of its rank.
+
+```sh
+python -m benchmarks.runners.tn.dmrg_window --device cuda --bond 2048 --iterations 64 --krylov-dim 16 --svd-driver gram_eigh_fp64 --output /tmp/window.json
+```
+
+To time an entire sweep, initialize independent random isometries with
+`--initial-bond` and an even site count. Use zero cutoff to retain the
+specified dimensions where the chain permits. This deliberately retains
+very small singular values. The peak includes the initial MPS, while timing
+starts after preparing that state. For bond 4096 use 26 sites and change
+both bond arguments to 4096. A single sweep tests capacity and cannot
+satisfy the consecutive-energy stopping rule.
+
+```sh
+python -m benchmarks.runners.tn.benchmark_dmrg --device cuda --model tfim --sites 24 --bond 2048 --initial-bond 2048 --precision complex64 --cutoff 0 --iterations 8 --krylov-dim 4 --sweeps 1 --svd-driver gram_eigh_fp64 --output /tmp/sweep.json
+```
+
+To compare with an unrestarted solve, omit `--krylov-dim` while keeping
+the same seed, precision and iteration budget. For accuracy studies,
+increase the sweep and iteration budgets and check convergence explicitly.

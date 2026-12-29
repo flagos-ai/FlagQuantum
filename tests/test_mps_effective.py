@@ -91,10 +91,14 @@ def test_packed_two_site_action_reuses_asymmetric_operands(dtype: torch.dtype) -
     second = rand(5, 4, 2, 2)
     apply = _bind_two_site(left, first, second, right)
     for theta in (rand(3, 2, 2, 7), rand(7, 2, 2, 3).transpose(0, 3)):
+        # Round the reference only once. Different contraction orders can
+        # otherwise accumulate complex64 rounding errors in opposite directions.
+        operands = (left, first, second, right, theta)
         expected = torch.einsum(
-            "alc,lmpq,mrij,srd,cqjd->apis", left, first, second, right, theta
+            "alc,lmpq,mrij,srd,cqjd->apis",
+            *(t.to(torch.complex128) for t in operands),
         )
-        torch.testing.assert_close(apply(theta), expected)
+        torch.testing.assert_close(apply(theta), expected.to(dtype))
 
 
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
@@ -370,3 +374,92 @@ def test_rounded_operator_cannot_certify_a_ritz_pair() -> None:
     assert pair.vector.dtype == torch.float32
     assert pair.value == pytest.approx(1.0 + 1e-8, abs=1e-14)
     assert pair.residual == pytest.approx(1e-8, abs=1e-14)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("tile", [1, 3, 9])
+def test_tiled_update_matches_strided_environment(reverse: bool, tile: int) -> None:
+    from flagquantum.simulation.mps.mpo import _advance, _advance_tiled
+
+    generator = torch.Generator().manual_seed(172)
+
+    def sample(*shape: int) -> torch.Tensor:
+        return torch.randn(shape, dtype=torch.complex128, generator=generator)
+
+    site = sample(1, 5, 2, 7)
+    core = sample(3, 4, 2, 2)
+    if reverse:
+        site = site.transpose(1, 3)
+        core = core.transpose(0, 1)
+    env = sample(1, site.shape[1], core.shape[0], site.shape[1]).transpose(1, 3)
+    torch.testing.assert_close(
+        _advance_tiled(env, site, core, tile), _advance(env, site, core)
+    )
+
+
+def test_restarted_lanczos_shares_budget_and_verifies_candidates() -> None:
+    diagonal = torch.tensor([-3.0, 1.0, 2.0, 3.0, 4.0, 5.0], dtype=torch.float64)
+    seed = torch.ones(6)
+    checks = []
+
+    def verify(x: torch.Tensor) -> torch.Tensor:
+        checks.append(x.dtype)
+        return diagonal * x
+
+    pair = lowest_ritz_pair(
+        diagonal.float().mul,
+        seed,
+        max_iterations=32,
+        krylov_dim=3,
+        tolerance=1e-5,
+        verify=verify,
+    )
+    assert pair.converged and 6 < pair.iterations <= 32
+    assert pair.value == pytest.approx(-3.0, abs=1e-6)
+    assert len(checks) > 1 and set(checks) == {torch.float64}
+    expected = (diagonal - pair.value) * pair.vector.double()
+    assert pair.residual == pytest.approx(float(expected.norm()), abs=1e-12)
+    limited = lowest_ritz_pair(
+        diagonal.mul, seed.double(), max_iterations=5, krylov_dim=3, tolerance=1e-12
+    )
+    assert limited.iterations == 5 and not limited.converged
+    invariant = lowest_ritz_pair(
+        diagonal.mul,
+        torch.eye(6, dtype=diagonal.dtype)[0],
+        max_iterations=20,
+        krylov_dim=3,
+        tolerance=1e-12,
+    )
+    assert invariant.iterations == 1 and invariant.converged
+
+
+def test_window_benchmark_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from benchmarks.runners.tn import dmrg_window
+
+    output = tmp_path / "window.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "dmrg_window",
+            "--bond",
+            "5",
+            "--iterations",
+            "6",
+            "--krylov-dim",
+            "3",
+            "--output",
+            str(output),
+        ],
+    )
+    dmrg_window.main()
+    row = json.loads(output.read_text())
+    assert row["shape"] == [5, 2, 2, 5]
+    assert row["krylov_dim"] == 3 and row["iterations"] <= 6
+    assert row["split"]["rank"] == 5
+    assert row["reconstruction_weight"] == pytest.approx(
+        row["split"]["discarded_weight"], abs=1e-6
+    )
+    assert row["distribution_semantics"] == "single_device_fast_path"
+    assert row["scalability_claim_allowed"] is False
+    assert all(stage["extra_bytes"] is None for stage in row["stages"].values())
