@@ -116,7 +116,13 @@ def test_shape_frame_boundary_and_collective_fallback(
     # Only the second shard may overflow. The first must reach the same
     # decision even though its own shape fits a single row.
     first = dict.fromkeys(range(181), (3, 1, 2, 1))
-    last = {q: (3, min(q - 180, runs), 2, min(q - 180, runs)) for q in range(181, 256)}
+
+    # Increase each bond once, return to one at the final run.
+    def bond(q: int) -> int:
+        return q - 180 if q < 180 + runs else 1
+
+    last = {q: (3, bond(q), 2, bond(q + 1)) for q in range(181, 256)}
+    assert len(set(last.values())) == runs
     frames = state._shape_frame(first) + state._shape_frame(last)
     group = object()
     device = torch.device("cpu")
@@ -183,3 +189,33 @@ def test_shape_frames_preserve_remote_validation(
             device=torch.device("cpu"),
             dtype=torch.complex64,
         )
+
+
+@pytest.mark.parametrize(
+    ("start", "stop", "message"),
+    [
+        (1, 127, "bond 1 differs"),
+        (126, 128, "bond 126 differs"),
+        (128, 255, "bond 128 differs"),
+    ],
+)
+def test_constant_rectangular_run_reports_first_interior_mismatch(
+    start: int, stop: int, message: str
+) -> None:
+    from flagquantum.runtime.executors.mps import state
+
+    shapes = dict.fromkeys(range(start), (2, 1, 2, 1))
+    shapes.update(dict.fromkeys(range(start, stop), (2, 1, 2, 3)))
+    shapes[stop] = (2, 3, 2, 1)
+    shapes.update(dict.fromkeys(range(stop + 1, 256), (2, 1, 2, 1)))
+    frames = state._shape_frame(shapes)
+    with pytest.raises(MPSReverseContractError, match=message):
+        state._expand_shape_frames(frames, 256)
+
+
+def test_shape_frames_reject_missing_tail() -> None:
+    from flagquantum.runtime.executors.mps import state
+
+    frames = state._shape_frame(dict.fromkeys(range(255), (2, 1, 2, 1)))
+    with pytest.raises(MPSReverseContractError, match="cover every qubit"):
+        state._expand_shape_frames(frames, 256)

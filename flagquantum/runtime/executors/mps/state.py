@@ -179,6 +179,8 @@ def _expand_shape_frames(
     ):
         return None
     result: dict[int, tuple[int, int, int, int]] = {}
+    bonds: list[int] = []
+    batches: set[int] = set()
     for start, stop, batch, left, right in _SHAPE_RUN.iter_unpack(frames):
         if stop == 0:
             continue
@@ -187,6 +189,18 @@ def _expand_shape_frames(
                 "initial MPS does not cover every qubit exactly once"
             )
         result.update(dict.fromkeys(range(start, stop), (batch, left, 2, right)))
+        batches.add(batch)
+        # All interior bonds in a constant run compare the same dimensions.
+        # Check the first for the exact error index, then the outgoing bond.
+        if stop > start + 1:
+            bonds.append(start)
+        if stop < n_qubits:
+            bonds.append(stop - 1)
+    if len(result) != n_qubits:
+        raise MPSReverseContractError(
+            "initial MPS does not cover every qubit exactly once"
+        )
+    _validate_initial_bonds(result, batches, bonds)
     return result
 
 
@@ -200,7 +214,9 @@ def _reconcile_initial_mps_shapes(
 ) -> dict[int, tuple[int, int, int, int]]:
     group = _resolve_process_group(process_group)
     if world == 1:
-        return dict(shapes)
+        result = dict(shapes)
+        _validate_initial_mps_shapes(result, n_qubits)
+        return result
     # Only use the bounded exchange when the gathered frames occupy less
     # than a quarter of the dense table, regardless of the local partition.
     if _SHAPE_FRAME * world < n_qubits * 8:
@@ -220,7 +236,12 @@ def _reconcile_initial_mps_shapes(
     dist.all_reduce(shape_table, op=dist.ReduceOp.SUM, group=group)
     if shape_table is not host:
         host.copy_(shape_table)
-    return dict(enumerate(_DENSE_SHAPE.iter_unpack(data)))
+    result = dict(enumerate(_DENSE_SHAPE.iter_unpack(data)))
+    # enumerate supplies the complete index range by construction.
+    _validate_initial_bonds(
+        result, {shape[0] for shape in result.values()}, range(n_qubits - 1)
+    )
+    return result
 
 
 def _validate_initial_mps_shapes(
@@ -231,15 +252,23 @@ def _validate_initial_mps_shapes(
             "initial MPS does not cover every qubit exactly once"
         )
     batches = {shape[0] for shape in global_shapes.values()}
+    return _validate_initial_bonds(global_shapes, batches, range(n_qubits - 1))
+
+
+def _validate_initial_bonds(
+    global_shapes: Mapping[int, tuple[int, int, int, int]],
+    batches: set[int],
+    bonds: Sequence[int],
+) -> int:
     if len(batches) != 1:
         raise MPSReverseContractError(
             "initial MPS batch dimensions differ across ranks"
         )
-    if global_shapes[0][1] != 1 or global_shapes[n_qubits - 1][3] != 1:
+    if global_shapes[0][1] != 1 or global_shapes[len(global_shapes) - 1][3] != 1:
         raise MPSReverseContractError(
             "open-boundary MPS edge bond dimensions must be one"
         )
-    for qubit in range(n_qubits - 1):
+    for qubit in bonds:
         if global_shapes[qubit][3] != global_shapes[qubit + 1][1]:
             raise MPSReverseContractError(
                 f"initial MPS bond {qubit} differs: "
@@ -276,8 +305,7 @@ def normalize_rank_owned_initial_tensors(
         device=device,
         process_group=process_group,
     )
-    batch_size = _validate_initial_mps_shapes(global_shapes, n_qubits)
-    return local, batch_size, global_shapes
+    return local, global_shapes[0][0], global_shapes
 
 
 def mps_factorization_site_costs(
