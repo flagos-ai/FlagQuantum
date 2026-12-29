@@ -10,7 +10,7 @@ import torch
 from benchmarks.runners.tn import mps_effective
 from flagquantum.algorithms.many_body.spin import transverse_field_ising
 from flagquantum.algorithms.primitives.hamiltonian import Hamiltonian, pauli_term
-from flagquantum.simulation.mps.effective import effective_hamiltonian
+from flagquantum.simulation.mps.effective import _bind_two_site, effective_hamiltonian
 from flagquantum.simulation.mps.mpo import MPOEnvironment, local_mpo
 from flagquantum.simulation.mps.state import MPSState
 from flagquantum.simulation.numerics.matrix_free.lanczos import (
@@ -72,6 +72,47 @@ def test_local_projection(start: int, width: int, device: str) -> None:
     assert (
         action(pair.vector) - pair.value * pair.vector
     ).norm().item() == pytest.approx(pair.residual)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+def test_packed_two_site_action_reuses_asymmetric_operands(dtype: torch.dtype) -> None:
+    gen = torch.Generator().manual_seed(1727)
+
+    def rand(*shape: int) -> torch.Tensor:
+        return torch.randn(shape, dtype=dtype, generator=gen)
+
+    left = rand(3, 2, 3).transpose(0, 2)
+    right = rand(7, 4, 7).transpose(0, 2)
+    first = rand(2, 5, 2, 2)
+    second = rand(5, 4, 2, 2)
+    apply = _bind_two_site(left, first, second, right)
+    for theta in (rand(3, 2, 2, 7), rand(7, 2, 2, 3).transpose(0, 3)):
+        expected = torch.einsum(
+            "alc,lmpq,mrij,srd,cqjd->apis", left, first, second, right, theta
+        )
+        torch.testing.assert_close(apply(theta), expected)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="requires CUDA")
+def test_cuda_bound_action_respects_grad_mode_and_offset() -> None:
+    gen = torch.Generator().manual_seed(1727)
+    psi = torch.randn(16, dtype=torch.complex128, generator=gen).cuda()
+    state = MPSState.from_statevector(psi / psi.norm(), 4)
+    state.move_orthogonality_center(1)
+    cores, _ = local_mpo([(0.75, ((1, "y"), (2, "x")))], 4, psi)
+    cores[1].requires_grad_()
+    env = MPOEnvironment(state.tensors, cores)
+    theta = (
+        torch.randn(2, 2, 2, 2, dtype=psi.dtype, generator=gen).cuda().transpose(1, 2)
+    )
+    ref = effective_hamiltonian(env, 1, 2)
+    with torch.no_grad():
+        apply = effective_hamiltonian(env, 1, 2, offset=0.5)
+        for x in (theta, theta.conj()):
+            torch.testing.assert_close(apply(x), ref(x) + 0.5 * x)
+    expected = torch.autograd.grad(ref(theta).real.sum(), cores[1])[0]
+    actual = torch.autograd.grad(apply(theta).real.sum(), cores[1])[0]
+    torch.testing.assert_close(actual, expected)
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
