@@ -188,10 +188,12 @@ A block used by several paths on a remote rank travels once per exchange.
 Local reads reuse storage. The two scalar identity boundaries remain local.
 
 After the last sweep, the solver releases the environment caches. It
-applies the shifted Hamiltonian to the sharded MPS, groups residual terms
-by output charge, and assigns each QR to a single rank. The squared norm
-of the final residual is reduced across ranks. The solver then restores the
-complete MPS on each rank for the return value.
+contracts the shifted Hamiltonian and MPS inward from both ends. Each
+output charge uses its own orthonormal basis on each side. The two halves
+meet on the same rank for a given charge. This avoids transferring the
+largest residual matrices past the cut. The solver sums matching channels
+in tiles of at most 1024 rows before squaring, reduces the squared norm,
+and restores the complete MPS on each rank for the return value.
 
 Rank zero supplies warm-start values. First-pass perturbations use
 rank-specific streams, so changing the group size can change the trajectory.

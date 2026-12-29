@@ -51,14 +51,21 @@ def route(
                 continue
             active = True
             if src == mesh.rank:
-                send[dst].append(local[key].reshape(-1))
+                send[dst].append(local[key])
                 inputs[dst] += 2 * a * b
             if dst == mesh.rank:
                 receive[src].append(key)
                 outputs[src] += 2 * a * b
     if active:
-        parts = [x for group in send for x in group]
-        outgoing = torch.cat(parts) if parts else mesh.like.new_empty(0)
+        # QR columns can be strided views. Pack them directly instead of
+        # materializing a contiguous copy of every message before concatenation.
+        outgoing = mesh.like.new_empty(sum(inputs) // 2)
+        offset = 0
+        for pieces in send:
+            for piece in pieces:
+                end = offset + piece.numel()
+                outgoing[offset:end].view_as(piece).copy_(piece)
+                offset = end
         incoming = mesh.like.new_empty(sum(outputs) // 2)
         dist.all_to_all_single(
             torch.view_as_real(incoming).flatten(),

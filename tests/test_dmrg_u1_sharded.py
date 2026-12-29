@@ -131,6 +131,33 @@ def _check_storage(group: dist.ProcessGroup) -> None:
     torch.testing.assert_close(state.blocks, original.blocks)
 
 
+def _check_odd_cut(group: dist.ProcessGroup) -> None:
+    # Odd lengths have different row counts on the two sides of the cut.
+    # A complex state and an imaginary hopping term distinguish T from mH.
+    n = 7
+    h = Hamiltonian(
+        [
+            pauli_term(0.75, "Z", 1),
+            pauli_term(-0.2, "Z", 6),
+            pauli_term(0.6, "XY", (2, 3)),
+            pauli_term(-0.6, "YX", (2, 3)),
+            pauli_term(0.4, "ZZ", (5, 6)),
+        ]
+    )
+    like = torch.empty((), dtype=torch.complex128)
+    state = u1.random_state(
+        n, 3, like, MPSConfig(max_bond=16), torch.Generator().manual_seed(25)
+    )
+    vector = state.to_mps().to_statevector()[0]
+    expected = (h.matrix() @ vector - 0.13 * vector).norm().square()
+    cores, _ = u1_mpo.compile_mpo(
+        [(_coefficient(t.coefficient), t.ops) for t in h.terms], n
+    )
+    storage = SweepStorage(state, cores, Mesh(group, like, "odd"))
+    observed = residual_norm_squared(storage, 0.13)
+    assert observed == pytest.approx(float(expected), rel=1e-12)
+
+
 def _worker(rank: int, url: str) -> None:
     torch.set_num_threads(1)
     dist.init_process_group(
@@ -142,6 +169,7 @@ def _worker(rank: int, url: str) -> None:
         _check_routing(group)
         _check_split(group)
         _check_storage(group)
+        _check_odd_cut(group)
         h = heisenberg_chain_hamiltonian(6)
         for k in (0, 3, 6):
             r = run_dmrg(
