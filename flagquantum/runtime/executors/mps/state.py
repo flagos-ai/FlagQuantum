@@ -36,10 +36,10 @@ class RankOwnedMPSState:
     process_group: Any | None = None
 
     def owner(self, qubit: int) -> int:
-        for rank, qubits in enumerate(self.ownership):
-            if int(qubit) in qubits:
-                return rank
-        raise KeyError(f"qubit {qubit} has no MPS owner")
+        try:
+            return _owner(self.ownership, qubit)
+        except KeyError:
+            raise KeyError(f"qubit {qubit} has no MPS owner") from None
 
     def full_state(self) -> torch.Tensor:
         raise MPSFullMaterializationError(
@@ -134,9 +134,14 @@ def _reconcile_initial_mps_shapes(
     process_group: Any | None = None,
 ) -> dict[int, tuple[int, int, int, int]]:
     group = _resolve_process_group(process_group)
-    shape_table = torch.zeros((n_qubits, 4), dtype=torch.int64, device=device)
+    # Shapes already live on the host. Stage all owned rows together instead
+    # of launching a device copy for each individual site.
+    rows = [(0, 0, 0, 0)] * n_qubits
     for qubit, shape in shapes.items():
-        shape_table[qubit] = torch.tensor(shape, dtype=torch.int64, device=device)
+        rows[qubit] = shape
+    shape_table = torch.tensor(rows, dtype=torch.int64, device="cpu").to(
+        device, non_blocking=True
+    )
     dist.all_reduce(shape_table, op=dist.ReduceOp.SUM, group=group)
     return {
         qubit: (int(batch), int(left), int(physical), int(right))
@@ -410,8 +415,11 @@ def topology_aware_mps_ownership(
 
 
 def _owner(ownership: Sequence[Sequence[int]], qubit: int) -> int:
+    # Validated MPS partitions are ordered and contiguous. Looking through
+    # every site for each gate would make a chain sweep quadratic.
+    wire = int(qubit)
     for rank, qubits in enumerate(ownership):
-        if int(qubit) in qubits:
+        if qubits and qubits[0] <= wire <= qubits[-1]:
             return rank
     raise KeyError(qubit)
 

@@ -7,6 +7,7 @@ import weakref
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 import torch
 
@@ -366,4 +367,310 @@ def plan_mps_forward_schedule(
     )
 
 
+def _rank_local_one_site_batches(
+    instructions: tuple[Any, ...],
+    ownership: tuple[tuple[int, ...], ...],
+    schedule: MPSForwardInstructionSchedule,
+    rank: int,
+) -> dict[int, tuple[int, ...]]:
+    """Pack disjoint, same-wave, same-rank one-site gates into batches.
+
+    Metadata-bearing operations and channels are execution barriers. Within a
+    barrier-delimited dependency-wave segment, greedy qubit-disjoint packing
+    keeps every site's gate order intact while exposing independent sites to
+    one batched contraction.
+    """
+
+    if len(schedule.instruction_waves) != len(instructions):
+        return {}
+    owner_by_wire = {
+        int(wire): owner
+        for owner, owned_wires in enumerate(ownership)
+        for wire in owned_wires
+    }
+    by_segment_wave: dict[tuple[int, int], list[int]] = {}
+    segment = 0
+    for index in schedule.instruction_order:
+        instruction = instructions[index]
+        if instruction.metadata:
+            # Channels and metadata-bearing custom operations keep their
+            # scheduling role and are never reordered across by this packing.
+            segment += 1
+            continue
+        wires = tuple(int(wire) for wire in instruction.wires)
+        if len(wires) != 1 or owner_by_wire.get(wires[0]) != rank:
+            continue
+        wave = int(schedule.instruction_waves[index])
+        by_segment_wave.setdefault((segment, wave), []).append(index)
+
+    batches: dict[int, tuple[int, ...]] = {}
+    for key in sorted(by_segment_wave):
+        packed: list[list[int]] = []
+        used_wires: list[set[int]] = []
+        for index in by_segment_wave[key]:
+            wire_set = {int(instructions[index].wires[0])}
+            for position, occupied in enumerate(used_wires):
+                if occupied.isdisjoint(wire_set):
+                    packed[position].append(index)
+                    occupied.update(wire_set)
+                    break
+            else:
+                packed.append([index])
+                used_wires.append(wire_set)
+        for group in packed:
+            if len(group) > 1:
+                batches[group[0]] = tuple(group)
+    return batches
+
+
+def _rank_local_two_site_batches(
+    instructions: tuple[Any, ...],
+    ownership: tuple[tuple[int, ...], ...],
+    schedule: MPSForwardInstructionSchedule,
+    rank: int,
+) -> dict[int, tuple[int, ...]]:
+    """Pack disjoint, same-wave, same-rank adjacent gates into batches."""
+
+    if len(schedule.instruction_waves) != len(instructions):
+        return {}
+    owner_by_wire = {
+        int(wire): owner
+        for owner, owned_wires in enumerate(ownership)
+        for wire in owned_wires
+    }
+    by_wave: dict[int, list[int]] = {}
+    for index in schedule.instruction_order:
+        instruction = instructions[index]
+        wires = tuple(int(wire) for wire in instruction.wires)
+        if (
+            len(wires) != 2
+            or wires[0] + 1 != wires[1]
+            or instruction.metadata.get("is_channel")
+            or owner_by_wire.get(wires[0]) != rank
+            or owner_by_wire.get(wires[1]) != rank
+        ):
+            continue
+        by_wave.setdefault(schedule.instruction_waves[index], []).append(index)
+
+    batches: dict[int, tuple[int, ...]] = {}
+    for wave in sorted(by_wave):
+        packed: list[list[int]] = []
+        used_wires: list[set[int]] = []
+        for index in by_wave[wave]:
+            wire_set = {int(wire) for wire in instructions[index].wires}
+            for position, occupied in enumerate(used_wires):
+                if occupied.isdisjoint(wire_set):
+                    packed[position].append(index)
+                    occupied.update(wire_set)
+                    break
+            else:
+                packed.append([index])
+                used_wires.append(wire_set)
+        for group in packed:
+            if len(group) > 1:
+                batches[group[0]] = tuple(group)
+    return batches
+
+
+def _rank_boundary_gate_batches(
+    instructions: tuple[Any, ...],
+    ownership: tuple[tuple[int, ...], ...],
+    schedule: MPSForwardInstructionSchedule,
+) -> dict[int, tuple[int, ...]]:
+    """Pack consecutive, same-wave boundaries on disjoint sites.
+
+    Unlike the scheduler's matching rounds, a batch may reuse a rank on
+    different sites. That lets an interior rank exchange both boundaries of
+    its block in one pipelined phase while keeping every factorization on a
+    disjoint tensor pair. Any non-boundary instruction, dependency-wave
+    boundary, overlapping site, or repeated directed rank pair flushes the
+    current batch, so overlapping factorization order is never changed.
+    """
+
+    if len(schedule.instruction_waves) != len(instructions):
+        return {}
+    owner_by_wire = {
+        int(wire): owner
+        for owner, owned_wires in enumerate(ownership)
+        for wire in owned_wires
+    }
+    batches: dict[int, tuple[int, ...]] = {}
+    group: list[int] = []
+    used_wires: set[int] = set()
+    used_pairs: set[tuple[int, int]] = set()
+    group_wave: int | None = None
+
+    def flush() -> None:
+        nonlocal group_wave
+        if len(group) > 1:
+            batches[group[0]] = tuple(group)
+        group.clear()
+        used_wires.clear()
+        used_pairs.clear()
+        group_wave = None
+
+    for index in schedule.instruction_order:
+        instruction = instructions[index]
+        wires = tuple(int(wire) for wire in instruction.wires)
+        left_wire, right_wire = sorted(wires) if len(wires) == 2 else (None, None)
+        left_rank = owner_by_wire.get(left_wire) if left_wire is not None else None
+        right_rank = owner_by_wire.get(right_wire) if right_wire is not None else None
+        eligible = (
+            len(wires) == 2
+            and left_wire is not None
+            and right_wire is not None
+            and left_wire + 1 == right_wire
+            and not instruction.metadata.get("is_channel")
+            and left_rank is not None
+            and right_rank is not None
+            and left_rank != right_rank
+        )
+        if not eligible:
+            flush()
+            continue
+        assert (
+            left_wire is not None
+            and right_wire is not None
+            and left_rank is not None
+            and right_rank is not None
+        )
+        wave = int(schedule.instruction_waves[index])
+        wire_set: set[int] = {left_wire, right_wire}
+        pair = (left_rank, right_rank)
+        if group_wave is not None and (
+            wave != group_wave
+            or not used_wires.isdisjoint(wire_set)
+            or pair in used_pairs
+        ):
+            flush()
+        group_wave = wave
+        group.append(index)
+        used_wires.update(wire_set)
+        used_pairs.add(pair)
+    flush()
+    return batches
+
+
+def _same_host_pipeline_boundary_gate_batches(
+    instructions: tuple[Any, ...],
+    ownership: tuple[tuple[int, ...], ...],
+    schedule: MPSForwardInstructionSchedule,
+    *,
+    local_world_size: int,
+) -> dict[int, tuple[int, ...]]:
+    """Drop cross-host gates from otherwise pipeline-eligible boundary groups.
+
+    Boundary batches contain pairwise-disjoint gates from one dependency
+    wave. Splitting a group preserves both properties. Same-host members keep
+    their nonblocking CUDA IPC pipeline while a cross-host member remains on
+    the explicit blocking distributed fallback. Every rank uses the same
+    contiguous local-rank partition and therefore makes the same split.
+    """
+
+    if (
+        isinstance(local_world_size, bool)
+        or not isinstance(local_world_size, int)
+        or local_world_size <= 0
+    ):
+        return {}
+    owner_by_wire = {
+        int(wire): owner
+        for owner, owned_wires in enumerate(ownership)
+        for wire in owned_wires
+    }
+    eligible: dict[int, tuple[int, ...]] = {}
+    for group in _rank_boundary_gate_batches(
+        instructions,
+        ownership,
+        schedule,
+    ).values():
+        same_host: list[int] = []
+        for member in group:
+            wires = tuple(int(wire) for wire in instructions[member].wires)
+            left_rank = owner_by_wire[wires[0]]
+            right_rank = owner_by_wire[wires[1]]
+            if left_rank // local_world_size == right_rank // local_world_size:
+                same_host.append(member)
+        if len(same_host) > 1:
+            eligible[same_host[0]] = tuple(same_host)
+    return eligible
+
+
 __all__ = ["MPSForwardInstructionSchedule", "plan_mps_forward_schedule"]
+
+
+def _can_pipeline_boundary_batches(
+    transport: object,
+    *,
+    batch_size: int,
+    max_bond: int | None,
+    element_size: int,
+    world_size: int,
+    rank: int,
+    local_world_size: int | None = None,
+    include_cross_host: bool = False,
+) -> bool:
+    """Check the global tensor bound against every transport route."""
+
+    resolved_local_world_size = (
+        world_size if local_world_size is None else local_world_size
+    )
+    if (
+        not bool(
+            getattr(
+                transport,
+                "supports_pipelined_boundary_batches",
+                False,
+            )
+        )
+        or isinstance(batch_size, bool)
+        or not isinstance(batch_size, int)
+        or batch_size <= 0
+        or isinstance(max_bond, bool)
+        or not isinstance(max_bond, int)
+        or max_bond <= 0
+        or isinstance(element_size, bool)
+        or not isinstance(element_size, int)
+        or element_size <= 0
+        or isinstance(world_size, bool)
+        or not isinstance(world_size, int)
+        or world_size <= 1
+        or isinstance(resolved_local_world_size, bool)
+        or not isinstance(resolved_local_world_size, int)
+        or resolved_local_world_size <= 0
+        or resolved_local_world_size > world_size
+        or world_size % resolved_local_world_size != 0
+        or isinstance(rank, bool)
+        or not isinstance(rank, int)
+        or not 0 <= rank < world_size
+    ):
+        return False
+    tensor_bytes = batch_size * 2 * max_bond * max_bond * element_size
+    eligibility = getattr(
+        transport,
+        "can_pipeline_boundary_batch",
+        None,
+    )
+    if not callable(eligibility):
+        return False
+    try:
+        if include_cross_host:
+            return bool(
+                eligibility(
+                    tensor_bytes=tensor_bytes,
+                    world_size=world_size,
+                    rank=rank,
+                    local_world_size=resolved_local_world_size,
+                    include_cross_host=True,
+                )
+            )
+        return bool(
+            eligibility(
+                tensor_bytes=tensor_bytes,
+                world_size=world_size,
+                rank=rank,
+                local_world_size=resolved_local_world_size,
+            )
+        )
+    except TypeError:
+        return False

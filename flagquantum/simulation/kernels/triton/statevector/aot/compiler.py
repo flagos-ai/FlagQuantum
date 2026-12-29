@@ -137,7 +137,7 @@ def _shard_kernel(
     if symbol == "_apply_factor_bridge":
         from ..factors.bridge import _apply_factor_bridge
 
-        mask = int(kind.removeprefix("shard-bridge"))
+        mask = int(kind.removeprefix("shard-bridge").removesuffix("-low"))
         return _apply_factor_bridge, (
             torch.uint64,
             *([torch.float32] * 6),

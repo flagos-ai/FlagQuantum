@@ -103,7 +103,6 @@ def _boundary(
         sweep.swaps_before[stop],
         len(sweep.swaps_before) == 1,
         rank_width=sweep.world_size.bit_length() - 1,
-        max_stop=512 if single_host else 256,
     )
 
 
@@ -114,7 +113,7 @@ def projection_boundary(
     only_boundary: bool,
     *,
     rank_width: int,
-    max_stop: int = 256,
+    max_stop: int = 512,
 ) -> tuple[int, LocalProjection] | None:
     """Check the same layout constraints during placement and execution."""
     swaps = sorted(group, key=lambda s: s.sharded_physical_qubit)
@@ -197,7 +196,8 @@ def initial_sectors(sweep: _ShardedForwardSweep) -> InitialSectors | None:
     if entry is None:
         return None
     stop, projection = entry
-    if not projection.leading or not projection.only_boundary:
+    # Keep the small dense initializer bounded independently of projection.
+    if stop > 256 or not projection.leading or not projection.only_boundary:
         return None
     n = sweep.ir.n_wires
     gates = sweep.ir.instructions[:stop]

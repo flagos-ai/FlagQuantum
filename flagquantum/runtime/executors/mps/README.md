@@ -52,3 +52,17 @@ live in `simulation/mps/canonicalization.py`.
 Run the focused MPS unit tests first, then the CPU vertical slice and
 architecture checks. An ordinary numerical change should not require edits in
 this directory.
+
+## Capped A800 forward execution
+
+On NVIDIA A800 under `torch.no_grad()`, the distributed executor selects
+the existing automatic SVD driver for one complex64 sample with a bond
+cap of 64, zero cutoff, no global error budget and the default truncation
+gradient policy. Eligible truncated splits use FP64 Gram eigendecomposition.
+The projection can change rounding and the selected basis at a degenerate
+cut. Exact splits still use QR. Inference mode and CUDA graph capture keep
+their previous behavior.
+
+An explicit workspace policy or `FQ_MPS_SVD_DRIVER` takes precedence.
+Set `FQ_MPS_AUTO=0` to retain the previous default solver, or choose
+`FQ_MPS_SVD_DRIVER=gesvd` explicitly. No training switches are enabled.
