@@ -1,4 +1,4 @@
-"""Charge-owned two-site solves with replicated sweep boundaries."""
+"""Charge-owned two-site solves with distributed sweep storage."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ class Mesh:
         self.size = dist.get_world_size(group)
         self.like = like
         self.calls = self.reduced = self.sent = self.received = 0
+        self.storage: dict[str, int] = {}
         self.peak = 0
         self.ownership: dict[int, int] = {}
         self.loads: list[int] = []
@@ -75,7 +76,10 @@ class Mesh:
             rank=self.rank,
             rank_ownership=self.ownership,
             peak_window_elements_by_rank=self.loads,
-            memory={"peak_local_vector_bytes": self.peak * self.like.element_size()},
+            memory={
+                "peak_local_vector_bytes": self.peak * self.like.element_size(),
+                **self.storage,
+            },
             communication={
                 "collectives": self.calls,
                 "all_reduce_input_bytes": self.reduced,
@@ -83,7 +87,7 @@ class Mesh:
                 "halo_received_bytes": self.received,
             },
             blockers=[
-                "Replicated MPS, MPO environments and final variance",
+                "Replicated input, active boundaries, returned MPS and final variance",
                 "Single-node complex128 Lanczos only",
             ],
         )
@@ -178,31 +182,7 @@ class Shard:
         first, second, _, loss = self.local.split(
             x, cap, cutoff, move_left, counts=counts, group=self
         )
-        shapes: dict[tuple[int, int, int], tuple[int, int]] = {}
-        for m, k in self.bond.items():
-            for p in (0, 1):
-                if m - p in self.full.left:
-                    shapes[0, m - p, p] = (self.full.left[m - p], k)
-                if m + p in self.full.right:
-                    shapes[1, m, p] = (k, self.full.right[m + p])
-        # Replicate retained site factors only. Discarded vectors stay local.
-        data = self.mesh.like.new_zeros(sum(a * b for a, b in shapes.values()))
-        offset = 0
-        for (side, q, p), (a, b) in shapes.items():
-            site = (first, second)[side]
-            part = data[offset : offset + a * b].view(a, b)
-            if (q, p) in site:
-                part.copy_(site[q, p])
-            site[q, p] = part
-            offset += a * b
-        self.mesh.sum(data)
-        # Every rank needs identical iteration order in subsequent contractions.
-        return (
-            dict(sorted(first.items())),
-            dict(sorted(second.items())),
-            self.bond,
-            loss,
-        )
+        return first, second, self.bond, loss
 
     def solve(
         self,
@@ -213,7 +193,7 @@ class Shard:
         dim: int | None,
         tolerance: float,
     ) -> RitzPair:
-        theta = self.local.join(env.state.blocks[i], env.state.blocks[i + 1])
+        theta = self.local.join(env.site(i), env.site(i + 1))
         if perturb is not None:
             noise = torch.empty_like(theta).normal_(generator=perturb)
             theta.add_(0.01 * noise / self.mesh.sum(noise.norm().square()).sqrt())

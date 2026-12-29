@@ -145,7 +145,7 @@ the single-device path, even under `torchrun`.
 | Precision | complex64 or complex128 | complex128 |
 | Local solver | Lanczos, thick restart or Davidson | Lanczos with optional restart |
 | Split driver | gesvd, auto or CUDA Gram | gesvd |
-| Storage | Local | Charge-owned Krylov basis and split, replicated MPS and environments |
+| Storage | Local | Sharded Krylov basis, split factors, MPS sites and cached environments |
 
 Save the following as `solve.py` and run
 `torchrun --standalone --nproc-per-node=2 solve.py` on two GPUs.
@@ -174,8 +174,16 @@ finally:
 Each window assigns the largest middle-charge blocks first to the ranks
 holding the fewest elements. The action exchanges only source blocks needed
 for remote outputs. Lanczos reduces inner products, projections and norms.
-All ranks use one global singular-value budget and share retained site
-factors. Rank zero supplies warm-start values. First-pass perturbations use
+All ranks use one global singular-value budget. Each retained pair of
+site factors stays on the rank that performed its split. The two environment
+stacks distribute cached matrices by MPO channel and charge. To move the
+window, ranks reconstruct only the required sites and active boundaries by
+summing disjoint contributions. Each rank computes the active boundary
+contraction and retains only its own cache blocks. The two scalar identity
+boundaries remain local. This trades extra communication for reduced
+persistent storage.
+
+Rank zero supplies warm-start values. First-pass perturbations use
 rank-specific streams, so changing the group size can change the trajectory.
 
 For a matched full-sweep comparison, run the following once per group size.
@@ -192,11 +200,22 @@ files. The CUDA allocator measures live PyTorch allocations and excludes
 external NCCL allocations. For sharded results, `rank_ownership` and
 `peak_window_elements_by_rank` describe the largest global window.
 `memory.peak_local_vector_bytes` covers one vector at the local maximum.
+For each of `mps` and `environment`, compare three byte counts under
+`memory` during the sweeps. For example, `peak_global_mps_bytes` measures
+the largest logical MPS. Summing `local_mps_bytes_at_global_peak` across
+ranks recovers that total. The independent `peak_local_mps_bytes` maxima
+can occur at different windows. These counts exclude staging buffers,
+scalar boundaries, caller inputs and the final result.
+
 Communication counts solver collective inputs and explicit halo sends and
 receives in bytes. They exclude launcher barriers and transport overhead.
-A narrow sector can leave ranks empty. Replicated boundaries and final
-variance contractions limit capacity. These diagnostics do not certify a
-speedup or a larger maximum solvable chain.
+Inspect `all_reduce_input_bytes` alongside peak allocations when comparing
+group sizes. A narrow sector can leave ranks empty. Warm-start validation
+still needs a complete input on each rank. After the last sweep, the solver
+releases both environment stacks and reconstructs the complete MPS on each
+rank for the variance calculation and return value. An active boundary or
+this final contraction can limit capacity. These diagnostics do not certify
+a speedup or a larger maximum solvable chain.
 
 ### Measure a full U(1) window
 

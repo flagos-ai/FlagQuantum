@@ -412,7 +412,7 @@ def run_dmrg(
 
     Pass a caller-owned single-node process_group on all ranks with identical
     inputs to shard U(1) Lanczos vectors and charge factorizations. This mode
-    requires complex128 and gesvd. MPS and environments remain replicated.
+    requires complex128 and gesvd. The returned MPS is complete on each rank.
 
     Each sweep includes both directions. Convergence requires an absolute energy
     change within tolerance and every local residual within local_tolerance.
@@ -557,7 +557,11 @@ def run_dmrg(
             raise ValueError("Expected 'random' or a matching U(1) state.")
         if mesh is not None:
             generator.manual_seed((seed + mesh.rank + 1) % (1 << 63))
-        env = u1_mpo.Environments(state, block_cores)
+            from .u1_storage import SweepStorage
+
+            env = SweepStorage(state, block_cores, mesh)
+        else:
+            env = u1_mpo.Environments(state, block_cores)
     energies: list[float] = []
     residuals = []
     weights = []
@@ -636,6 +640,7 @@ def run_dmrg(
     state.config = config
     if isinstance(state, u1.U1State):
         assert isinstance(env, u1_mpo.Environments)
+        env.finish()
         variance = u1_mpo.variance(state, env.cores, energies[-1]) / norm_squared
     else:
         assert isinstance(env, MPOEnvironment)
