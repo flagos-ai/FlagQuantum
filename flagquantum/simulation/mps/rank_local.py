@@ -195,6 +195,7 @@ def apply_rank_local_mps_instruction(
     device: torch.device | str,
     dtype: torch.dtype,
     matrix: torch.Tensor | None = None,
+    identity: bool = False,
 ) -> tuple[tuple[torch.Tensor, ...], MpsSplitInfo | None]:
     """Apply one already-routed instruction to its rank-local site tensors."""
 
@@ -211,6 +212,32 @@ def apply_rank_local_mps_instruction(
         )
     if len(tensors) == 1:
         return (apply_one_mps_tensor(tensors[0], matrix),), None
+    if identity and len(tensors) == 2:
+        pair = _contract_pair_matrix(
+            tensors[0],
+            tensors[1],
+            matrix,
+            reverse=instruction.wires[0] > instruction.wires[1],
+        )
+        batch, rows, cols = pair.shape
+        rank = min(rows, cols)
+        if (
+            batch != 1
+            or pair.requires_grad
+            or config.cutoff
+            or (config.max_bond is not None and rank > config.max_bond)
+        ):
+            raise ValueError("identity gauges require a single exact inference split")
+        # The smaller axis spans the whole thin bond. Its identity and
+        # the contracted pair give an exact split without a basis change.
+        eye = torch.eye(rank, dtype=pair.dtype, device=pair.device)
+        a, b = (eye, pair) if rows <= cols else (pair, eye)
+        return (a.reshape(1, rows // 2, 2, rank), b.reshape(1, rank, 2, cols // 2)), {
+            "method": "identity_left_gauge" if rows <= cols else "identity_right_gauge",
+            "rank": rank,
+            "original_rank": rank,
+            "discarded_weight": 0.0,
+        }
     if len(tensors) == 2:
         left, right, split_info = apply_two_mps_tensors_with_info(
             tensors[0],

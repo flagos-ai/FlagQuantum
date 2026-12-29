@@ -466,6 +466,9 @@ def test_stationary_canonical_sweeps_respect_overrides(monkeypatch):
     result = forward.execute_torch_distributed_mps_forward(circuit, **opts)
     assert result.instruction_schedule_policy == "stationary_canonical_sweeps"
     assert result.gate_matrix_materialization == "bounded_pair_rotations"
+    assert not any(
+        record["method"].startswith("identity") for record in result.truncation_records
+    )
     assert result.rebalance_count == 0
     override = forward.execute_torch_distributed_mps_forward(
         circuit, rebalance_threshold=1.01, **opts

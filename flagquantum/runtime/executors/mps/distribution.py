@@ -251,7 +251,7 @@ def global_mps_bond_dimensions(state: RankOwnedMPSState) -> tuple[int, ...]:
     return _reduce_accounting(state, _local_bond_dimensions(state))
 
 
-_EXACT_METHODS = ("qr", "exact_autograd")
+_EXACT_METHODS = ("qr", "exact_autograd", "identity_left_gauge", "identity_right_gauge")
 _EXACT_SOURCES = ("rank_local_gate", "rank_boundary_gate")
 _EXACT_KEYS = {"rank", "original_rank", "bond", "source", "method", "discarded_weight"}
 

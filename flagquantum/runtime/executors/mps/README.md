@@ -60,8 +60,8 @@ the existing automatic SVD driver for one complex64 sample with a bond
 cap of 64, zero cutoff, no global error budget and the default truncation
 gradient policy. Eligible truncated splits use FP64 Gram eigendecomposition.
 The projection can change rounding and the selected basis at a degenerate
-cut. Exact splits still use QR. Inference mode and CUDA graph capture keep
-their previous behavior.
+cut. The solver selection applies only to truncated splits. Inference
+mode and CUDA graph capture retain their previous solver selection.
 
 An explicit workspace policy or `FQ_MPS_SVD_DRIVER` takes precedence.
 Set `FQ_MPS_AUTO=0` to retain the previous default solver, or choose
@@ -126,6 +126,16 @@ final-center sweep retains its usual QR convention. Compare physical
 observables or overlaps when evaluating this path. Individual tensor entries
 depend on the gauge, and ties at a truncation boundary can affect the selected
 subspace.
+
+For complete single-sample canonical sweeps at caps of at least 64, the
+executor can split exact local pairs with an identity on the smaller axis.
+A left identity carries the weights to the right. A right identity keeps
+them on the left when the pair starts at or beyond the right edge of the
+unresolved interval. This preserves the right-isometric suffix and avoids
+realigning it before the next projection. Records identify these splits as
+`identity_left_gauge` or `identity_right_gauge`. Boundary exchanges and
+the order of truncated projections stay unchanged. Nondefault rebalance
+thresholds and explicit workspace budgets disable this optimization.
 
 On NVIDIA A100-SXM4-40GB, complete canonical sweeps with a cap of 128,
 256 or 512 can automatically use the FP64 Gram eigensolver for truncated

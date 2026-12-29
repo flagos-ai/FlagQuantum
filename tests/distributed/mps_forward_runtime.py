@@ -462,6 +462,51 @@ def check_initial_sweep_placement(device: torch.device) -> None:
             )
 
 
+@torch.no_grad()
+def check_exact_tail_gauges(device: torch.device) -> None:
+    """Compare both sweep directions with QR under identical ownership."""
+    import random
+
+    if dist.get_world_size() != 2:
+        return
+    rng = random.Random(53)
+    circuit = Circuit(16, device=device, dtype=torch.complex128)
+    for layer in range(9):
+        for q in range(16):
+            circuit.rx(q, rng.uniform(-2, 2))
+        for i in range(15):
+            left = 14 - i if layer == 7 else i
+            gate = circuit.ryy if layer % 2 else circuit.rzz
+            gate(left + 1, left, rng.uniform(-2, 2))
+    for center in (None, 3):
+        opts = dict(
+            device=device,
+            dtype=torch.complex128,
+            max_bond=64,
+            canonical_center=center,
+            canonical_truncation=True,
+        )
+        actual = execute_torch_distributed_mps_forward(circuit, **opts)
+        baseline = execute_torch_distributed_mps_forward(
+            circuit, rebalance_threshold=1e9, **opts
+        )
+        assert actual.partition_history == baseline.partition_history
+        assert actual.canonicalization.residual < 1e-9
+        assert actual.alignment_steps < baseline.alignment_steps
+        methods = {r["method"] for r in actual.truncation_records}
+        assert {"identity_left_gauge", "identity_right_gauge", "svd"} <= methods
+        assert not any(
+            r["method"].startswith("identity") for r in baseline.truncation_records
+        )
+        a = gather_mps_for_validation(actual)
+        b = gather_mps_for_validation(baseline)
+        if dist.get_rank() == 0:
+            assert a is not None and b is not None
+            torch.testing.assert_close(
+                a.to_statevector(), b.to_statevector(), atol=1e-9, rtol=1e-9
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--backend", choices=("gloo", "nccl"), default="gloo")
@@ -486,6 +531,7 @@ def main() -> None:
     try:
         check_canonical_truncation(device)
         check_initial_sweep_placement(device)
+        check_exact_tail_gauges(device)
         check_tiled_boundary_statistics(device)
         check_ordered_prefetch(device)
         check_scalar_report(device)

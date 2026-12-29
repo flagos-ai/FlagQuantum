@@ -315,9 +315,8 @@ def execute_torch_distributed_mps_forward(
                 compile_site_kernels,
                 p2p_transport,
             )
-        # For built-in rotations the product split never exceeds the thin
-        # rank. Induction over the cuts therefore bounds both plans. Even
-        # one later truncation would be sensitive to a change of gauge.
+        # Product splits fit the thin rank, but changing gauge before any
+        # later truncation can change its retained subspace.
         exact_plan = max_bond is None or (
             type(max_bond) is int
             and max_bond > 0
@@ -325,20 +324,17 @@ def execute_torch_distributed_mps_forward(
             and bool(rotation_bonds)
             and _fits_exact_sweep(rotation_bonds, ir.n_wires, max_bond)
         )
-        if compile_site_kernels:
-            # Compiled caches are indexed by the original instruction order.
-            instruction_schedule = MPSForwardInstructionSchedule(
-                tuple(range(len(ir.instructions))),
-                int(bool(ir.instructions)),
-                0,
-                policy="compiled_layer_order",
+        # Compiled caches and migration checkpoints both use input order.
+        if compile_site_kernels or rebalance_threshold != float("inf"):
+            size = len(ir.instructions)
+            policy = (
+                "compiled_layer_order" if compile_site_kernels else "rebalance_ordered"
             )
-        elif plan_rebalances or rebalance_threshold != float("inf"):
             instruction_schedule = MPSForwardInstructionSchedule(
-                tuple(range(len(ir.instructions))),
-                len(ir.instructions),
+                tuple(range(size)),
+                int(bool(size)) if compile_site_kernels else size,
                 0,
-                policy="rebalance_ordered",
+                policy=policy,
             )
         else:
             instruction_schedule = plan_mps_forward_schedule(
@@ -812,14 +808,17 @@ def execute_torch_distributed_mps_forward(
                 layer_sequence += 1
             wires = instruction.wires
             owners = {owner_by_wire[wire] for wire in wires}
+            product = instruction_index in product_splits
             if sweep is not None and len(wires) == 2:
-                sweep.prepare(state, min(wires), instruction_index in product_splits)
+                sweep.prepare(
+                    state,
+                    min(wires),
+                    product,
+                    local_exact=full_sweeps and len(owners) == 1,
+                )
             if capped_transport is not None and len(wires) == 2:
                 left_site = min(wires)
-                if (
-                    capped_counts is not None
-                    and instruction_index not in product_splits
-                ):
+                if capped_counts is not None and not product:
                     capped_counts[owner_by_wire[left_site]] += 1
                 capped_transport.advance(left_site, boundary=len(owners) == 2)
             if len(wires) == 1:
@@ -842,7 +841,7 @@ def execute_torch_distributed_mps_forward(
                         )
                     state.local_tensors[wires[0]] = outputs[0]
                     local_count += 1
-            elif instruction_index in product_splits:
+            elif product:
                 # A shared two-term index across the cut lets both owners
                 # construct their factors without exchanging either site.
                 if pack_rotations and instruction_index >= product_stop:
@@ -951,6 +950,7 @@ def execute_torch_distributed_mps_forward(
                                 device=resolved_device,
                                 dtype=resolved_dtype,
                                 matrix=pair_rotations.pop(instruction_index, None),
+                                identity=sweep is not None and sweep.identity,
                             )
                         updated_left, updated_right = outputs
                         assert split_info is not None
@@ -992,7 +992,7 @@ def execute_torch_distributed_mps_forward(
                 if record is not None:
                     local_truncation_records.append(record)
             if len(wires) == 2:
-                if product_splits and instruction_index not in product_splits:
+                if product_splits and not product:
                     reporter = owner_by_wire[min(wires)]
                     measured_slots[reporter].append(len(planned_records[reporter]))
                     planned_records[reporter].append({})
