@@ -484,9 +484,9 @@ def _execute_validated_sliced_reverse(
         local_cuda_graph_replays=local.cuda_graph_replays,
         local_real_batches=local.real_batches,
         local_packed_gate_pullbacks=local.packed_gate_pullbacks,
-        local_slice_batch_size=stages.cuts.local_rows
-        if stages
-        else int(slice_batch_size),
+        local_slice_batch_size=(
+            stages.cuts.local_rows if stages else int(slice_batch_size)
+        ),
         local_forward_operation_count=local.forward_operation_count,
         local_reverse_operation_count=local.reverse_operation_count,
         local_execution_seconds=local_seconds,

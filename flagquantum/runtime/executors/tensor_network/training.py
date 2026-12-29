@@ -789,9 +789,9 @@ def train_distributed_tensor_network(
                     boundary_collective_seconds=chain.seconds(),
                 )
             if stages is not None:
-                step_records[-1]["reverse"]["stage_collective_seconds"] = (
-                    stages.seconds()
-                )
+                step_records[-1]["reverse"][
+                    "stage_collective_seconds"
+                ] = stages.seconds()
                 step_records[-1]["reverse"]["stage_payload_bytes"] = sum(
                     t.nbytes for t in stages.graphs.boundaries
                 )
@@ -881,17 +881,13 @@ def train_distributed_tensor_network(
         task_plan_identity=(
             chain.interval.identity
             if chain
-            else stages.identity
-            if stages
-            else tasks.identity
+            else stages.identity if stages else tasks.identity
         ),
         slice_tasks=sum(tasks_by_rank.values()),
         slice_labels=(
             ()
             if chain
-            else stages.cuts.groups[-1]
-            if stages
-            else tuple(slicing.sliced_labels)
+            else stages.cuts.groups[-1] if stages else tuple(slicing.sliced_labels)
         ),
         tasks_by_rank=tasks_by_rank,
         local_memory_bytes_by_rank=local_memory_bytes_by_rank,

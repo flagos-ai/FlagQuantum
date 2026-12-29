@@ -631,9 +631,11 @@ def training_cone(source: Any, axes: _Axes, world_size: int) -> TrainingCone | N
         tuple(omitted),
         fuse,
         chain,
-        _EIGHT_RANK_LIMIT
-        if world_size == 8 and not chain and width > 576 and global_z
-        else _PREPARED_GRID_LIMIT,
+        (
+            _EIGHT_RANK_LIMIT
+            if world_size == 8 and not chain and width > 576 and global_z
+            else _PREPARED_GRID_LIMIT
+        ),
     )
 
 
