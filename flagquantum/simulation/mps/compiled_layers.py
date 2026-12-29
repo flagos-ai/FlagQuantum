@@ -162,6 +162,63 @@ def _rotation_column(
     )
 
 
+def _apply_mixed_rotation_shapes(
+    groups: dict[tuple[tuple[int, ...], tuple[str, ...]], list[int]],
+    sequences: dict[int, list[Instruction]],
+    sites: dict[int, torch.Tensor],
+    max_bytes: int,
+) -> bool:
+    """Build one column across equal gate sequences with unequal bonds."""
+    sample = sites[next(iter(sequences))]
+    signature = next(iter(groups))[1]
+    size = 0
+    for (_, names), indices in groups.items():
+        first = sites[indices[0]]
+        if (
+            names != signature
+            or first.shape[0] != sample.shape[0]
+            or first.dtype != sample.dtype
+            or first.device != sample.device
+        ):
+            return False
+        size += (
+            len(indices) * (first.numel() + 4 * first.shape[0]) * first.element_size()
+        )
+        if size > max_bytes:
+            return False
+    ordered = [q for indices in groups.values() for q in indices]
+    # A singleton uses the same (batch, physical, left * right) contraction
+    # as the one-site einsum. Keep that layout between successive columns.
+    blocks = [
+        (
+            torch.stack([sites[q] for q in indices])
+            if len(indices) > 1
+            else sites[indices[0]].transpose(1, 2).flatten(2)
+        )
+        for indices in groups.values()
+    ]
+    for column in zip(*(sequences[q] for q in ordered), strict=True):
+        matrices = _rotation_column(column, sample)
+        offset = 0
+        for i, block in enumerate(blocks):
+            if block.ndim == 3:
+                blocks[i] = torch.bmm(matrices[offset], block)
+                offset += 1
+            else:
+                end = offset + block.shape[0]
+                blocks[i] = torch.matmul(matrices[offset:end].unsqueeze(2), block)
+                offset = end
+        del matrices, block
+    for indices, result in zip(groups.values(), blocks, strict=True):
+        if len(indices) == 1:
+            q = indices[0]
+            batch, left, physical, right = sites[q].shape
+            sites[q] = result.reshape(batch, physical, left, right).transpose(1, 2)
+        else:
+            sites.update(zip(indices, result.unbind(0), strict=True))
+    return True
+
+
 def apply_local_rotation_run(
     instructions: Sequence[Instruction],
     local_tensors: dict[int, torch.Tensor],
@@ -180,6 +237,10 @@ def apply_local_rotation_run(
     for wire, gates in by_wire.items():
         signature = (tuple(local_tensors[wire].shape), tuple(g.name for g in gates))
         groups.setdefault(signature, []).append(wire)
+    if len(groups) > 1 and _apply_mixed_rotation_shapes(
+        groups, by_wire, local_tensors, max_bytes
+    ):
+        return count, True
     batched = False
     for wires in groups.values():
         sample = local_tensors[wires[0]]

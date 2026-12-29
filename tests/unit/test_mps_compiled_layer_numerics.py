@@ -618,3 +618,62 @@ def test_shared_scalar_rotation_pullback(
     tol = 2e-5 if dtype == torch.complex64 else 1e-12
     for value, ref in zip(actual, expected, strict=True):
         torch.testing.assert_close(value, ref, rtol=tol, atol=tol)
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("batch", [1, 3])
+@pytest.mark.parametrize("fits", [True, False])
+def test_mixed_rotation_shapes_share_columns_within_budget(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, batch: int, fits: bool
+) -> None:
+    from flagquantum.simulation.mps import compiled_layers as layers
+    from flagquantum.simulation.mps.rank_local import instruction_matrix_for_mps
+
+    gen = torch.Generator().manual_seed(163)
+    angles = torch.randn(4, generator=gen, dtype=torch.float64, requires_grad=True)
+    vector = torch.randn(batch, generator=gen, dtype=torch.float64, requires_grad=True)
+    shapes = ((1, 2), (2, 4), (4, 1), (2, 4))
+    initial = {
+        q: torch.randn(batch, right, 2, left, dtype=dtype, generator=gen)
+        .transpose(1, 3)
+        .requires_grad_()
+        for q, (left, right) in enumerate(shapes)
+    }
+    gates = [
+        Instruction(name, (q,), params={"theta": theta})
+        for q in initial
+        for name, theta in (("ry", angles[q]), ("rz", vector), ("rx", angles[0]))
+    ]
+    expected = dict(initial)
+    for gate in gates:
+        q = gate.wires[0]
+        matrix = instruction_matrix_for_mps(gate, bsz=batch, device="cpu", dtype=dtype)
+        expected[q] = apply_one_mps_tensor(expected[q], matrix)
+
+    widths: list[int] = []
+    column = layers._rotation_column
+
+    def record(gates: tuple[Instruction, ...], sample: torch.Tensor) -> torch.Tensor:
+        widths.append(len(gates))
+        return column(gates, sample)
+
+    monkeypatch.setattr(layers, "_rotation_column", record)
+    budget = sum(t.nbytes + 4 * batch * t.element_size() for t in initial.values())
+    actual = dict(initial)
+    assert layers.apply_local_rotation_run(
+        gates, actual, max_bytes=budget - int(not fits)
+    ) == (12, True)
+    assert widths == ([4] * 3 if fits else [2] * 3)
+    torch.testing.assert_close(actual, expected)
+    seeds = tuple(
+        torch.randn(x.shape, dtype=dtype, generator=gen) for x in initial.values()
+    )
+    inputs = (angles, vector, *initial.values())
+    # Parameter gradients accumulate in the real precision of the site operations.
+    tol = 2e-6 if dtype == torch.complex64 else 1e-12
+    torch.testing.assert_close(
+        torch.autograd.grad(tuple(actual.values()), inputs, seeds),
+        torch.autograd.grad(tuple(expected.values()), inputs, seeds),
+        atol=tol,
+        rtol=tol,
+    )
