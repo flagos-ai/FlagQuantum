@@ -248,11 +248,29 @@ def test_invalid_measurement_norm_fails_closed(value: float) -> None:
         local_energy_and_norm(state.tensors, cores)
 
 
-def test_single_precision_measurements_match_normalized_dense_state() -> None:
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=[
+                pytest.mark.gpu,
+                pytest.mark.skipif(
+                    not torch.cuda.is_available(), reason="requires CUDA"
+                ),
+            ],
+        ),
+    ],
+)
+def test_single_precision_measurements_match_normalized_dense_state(
+    device: str,
+) -> None:
     h = heisenberg_chain_hamiltonian(6, anisotropy=0.72914329, field=0.18431574)
     result = fq.experimental.simulation.run_dmrg(
         h,
         n_qubits=6,
+        device=device,
         dtype=torch.complex64,
         max_bond=2,
         max_sweeps=2,
@@ -262,9 +280,9 @@ def test_single_precision_measurements_match_normalized_dense_state() -> None:
     psi = torch.ones((1, 1), dtype=torch.complex128)
     for site in result.state.tensors:
         assert site.dtype == torch.complex64
-        psi = (psi @ site[0].to(torch.complex128).flatten(1)).reshape(
-            -1, site.shape[-1]
-        )
+        psi = (
+            psi @ site[0].to(device="cpu", dtype=torch.complex128).flatten(1)
+        ).reshape(-1, site.shape[-1])
     psi = psi.flatten() / psi.norm()
     applied = h.matrix() @ psi
     energy = torch.vdot(psi, applied).real.item()

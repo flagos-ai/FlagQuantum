@@ -181,7 +181,8 @@ def _variance(state: MPSState, cores: tuple[torch.Tensor, ...], energy: float) -
         matrix = block.reshape(block.shape[0] * 2, -1)
         if i + 1 == state.n_qubits:
             return float(matrix.abs().square().sum())
-        _, r = torch.linalg.qr(matrix, mode="reduced")
+        # Q preserves the residual norm and is never used in the next site.
+        r = torch.linalg.qr(matrix, mode="r").R
         carry = r.reshape(r.shape[0], core.shape[1], site.shape[-1])
     raise ValueError("An empty chain has no energy variance.")
 
