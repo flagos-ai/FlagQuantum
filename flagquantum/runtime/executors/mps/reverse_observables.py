@@ -183,14 +183,18 @@ def _sweep_pauli(
         dim = edge.shape[3] if from_right else edge.shape[1]
     outputs: list[torch.Tensor] = []
     saved: list[dict[int, torch.Tensor]] = []
+    width = state.bsz // parts
     for i in range(parts):
         start = i * state.bsz // parts
         stop = (i + 1) * state.bsz // parts
+        # Uneven slices alternate between two widths. Give the wider
+        # slices their own descriptor slot on each edge in both sweeps.
+        slot = sequence if stop - start == width else sequence + state.world_size
         if source >= 0:
             incoming = receive_static_reverse_tensor(
                 boundary,
                 source=source,
-                sequence=sequence + min(rank, source),
+                sequence=slot + min(rank, source),
                 shape=(stop - start, dim, dim, 1),
             ).squeeze(-1)
         else:
@@ -209,7 +213,7 @@ def _sweep_pauli(
             send_static_reverse_tensor(
                 result.unsqueeze(-1),
                 destination=destination,
-                sequence=sequence + min(rank, destination),
+                sequence=slot + min(rank, destination),
                 shape=(*result.shape, 1),
             )
         if parts == 1:

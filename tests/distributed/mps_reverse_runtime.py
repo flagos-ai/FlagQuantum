@@ -543,6 +543,7 @@ def check_return_span(device: torch.device, parts: int = 1) -> None:
     """Match a full exchange with uneven shards and different local requests."""
     from flagquantum.runtime.executors.mps import reverse_observables as scan
     from flagquantum.runtime.executors.mps.state import RankOwnedMPSState
+    from flagquantum.runtime.executors.mps.transport import mps_p2p_stats
     from flagquantum.simulation.mps.models import MPSConfig
 
     rank, world = dist.get_rank(), dist.get_world_size()
@@ -588,6 +589,27 @@ def check_return_span(device: torch.device, parts: int = 1) -> None:
                 _batch_parts=parts,
             )
         torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        if parts > 1:
+            # Both slice widths should be warm after one scan, including
+            # when the preceding unsliced reference changed the shape.
+            before = mps_p2p_stats()
+            warm = scan.mps_expectation_and_adjoints(
+                state,
+                observable,
+                target,
+                adjoint_qubits=requested,
+                _shared_requests=True,
+                _batch_parts=parts,
+            )
+            after = mps_p2p_stats()
+            torch.testing.assert_close(warm, expected, rtol=0, atol=0)
+            assert after["descriptor_cache_hits"] > before["descriptor_cache_hits"]
+            for key in (
+                "descriptor_message_count",
+                "descriptor_cache_invalidations",
+                "descriptor_cache_misses",
+            ):
+                assert after[key] == before[key]
         destinations = sorted(
             call.kwargs["destination"]
             for call in sends.call_args_list
