@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import torch
 
 from flagquantum.core.ir.circuit import ensure_circuit_ir
-from flagquantum.core.operators.schema import OPERATOR_SCHEMAS, OperatorSchema
+from flagquantum.core.operators.schema import OPERATOR_SCHEMAS
 
 from .core._parameter_occurrence import (
     _batch_occurrence_coefficient,
@@ -18,6 +18,10 @@ from .core._parameter_occurrence import (
     _occurrence_shift_rule,
 )
 from .errors import CapabilityError, ValidationError
+from .simulation.numerics._shift_rules import (
+    _profile_rejection,
+    _single_pair_shift_opcodes,
+)
 from .simulation.numerics.finite_differences import (
     central_difference_gradient,
     default_difference_step,
@@ -36,35 +40,6 @@ BatchLossFunction = Callable[[tuple[Any, ...]], Sequence[torch.Tensor] | torch.T
 # carries no parameter, so it states a protocol scope rather than a derivative
 # rule; the parameterized half is derived below.
 _BATCH_PROFILE_CONSTANT_GATES = frozenset({"h", "x", "cx"})
-
-
-def _single_pair_shift_opcodes(
-    schemas: Mapping[str, OperatorSchema],
-) -> frozenset[str]:
-    """Opcodes that differentiate with one positive and one negative evaluation.
-
-    A gate whose generator has one frequency has a two-term shift rule, which is
-    what the batched protocol sends for each input parameter. This answers that
-    question from the declaration rather than from a gate list, so registering a
-    frequency set with more terms removes an opcode from the profile without
-    editing this module.
-
-    Args:
-        schemas: Opcode-to-schema mapping, normally
-            ``flagquantum.core.OPERATOR_SCHEMAS``.
-
-    Returns:
-        Every opcode that declares a frequency set and whose every declared
-        parameter has a two-term shift rule.
-    """
-
-    admitted = set()
-    for opcode, schema in schemas.items():
-        if not schema.differentiable:
-            continue
-        if all(len(schema.shift_rule(name)) == 2 for name in schema.parameters):
-            admitted.add(opcode)
-    return frozenset(admitted)
 
 
 _BATCH_PROFILE_GATES = _BATCH_PROFILE_CONSTANT_GATES | _single_pair_shift_opcodes(
@@ -885,6 +860,61 @@ def parameter_shift_hessian(
     )
 
 
+def parameter_shift_hvp(
+    circuit_builder: CircuitBuilder,
+    parameters: torch.Tensor,
+    loss_fn: LossFunction,
+    direction: torch.Tensor,
+) -> torch.Tensor:
+    """Apply the parameter-shift Hessian without storing its dense matrix.
+
+    Supply a scalar linear expectation and a direction shaped like parameters.
+    Each input must directly control a single gate angle, as required by
+    parameter_shift_hessian. Only nonzero direction columns need circuit
+    evaluations. The first and second derivatives do not require a simulator
+    graph. The returned product is detached.
+
+    Examples:
+        >>> import flagquantum as fq
+        >>> build = lambda p: fq.Circuit(1).ry(0, p[0])
+        >>> def loss(c):
+        ...     return fq.run(c, outputs=fq.expectation(fq.Z(0))).expectation()
+        >>> hv = parameter_shift_hvp(build, torch.zeros(1), loss, torch.tensor([2.]))
+        >>> round(hv.item(), 5)
+        -2.0
+    """
+    base = _validated_parameter_tensor(parameters)
+    vector = _validated_direction(direction, name="direction")
+    _require_shape(vector, base.shape, name="direction", reference="parameters")
+    flat = base.reshape(-1)
+    vector = vector.to(base).reshape(-1)
+    width = flat.numel()
+    profile = _circuit_profile_of(circuit_builder(base))
+    rules = [
+        _occurrence_shift_rule(profile, circuit_builder, base, flat, index)
+        for index in range(width)
+    ]
+    active = vector.nonzero().flatten().tolist()
+    product = torch.zeros_like(flat)
+    for row, rule in enumerate(rules):
+        for column in active:
+            for coefficient, shift in _composed_shift_terms(
+                rule,
+                rules[column],
+                parameters=(row, column),
+                width=width,
+                dtype=base.dtype,
+            ):
+                point = (flat + shift.to(flat.device)).reshape_as(base)
+                measured = _scalar_loss(
+                    loss_fn(circuit_builder(point)), source="loss_fn"
+                )
+                product[row] += (
+                    coefficient * vector[column] * measured.detach().to(base)
+                )
+    return product.reshape_as(base)
+
+
 def metric_tensor(
     circuit_builder: CircuitBuilder,
     parameters: torch.Tensor,
@@ -1178,33 +1208,6 @@ def _circuit_profile(program: Any) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
     return _circuit_profile_of(ir)
 
 
-def _profile_rejection(opcodes: Sequence[str]) -> str:
-    """Why the batched profile cannot evaluate each rejected gate."""
-
-    reasons = []
-    for opcode in opcodes:
-        schema = OPERATOR_SCHEMAS.get(opcode)
-        if schema is None:
-            reasons.append(f"{opcode} declares no shift rule")
-        elif schema.channel:
-            reasons.append(f"{opcode} is a channel")
-        elif not schema.parameters:
-            reasons.append(
-                f"{opcode} carries no declared parameter and is not one of the "
-                "profile's constant gates H, X, and CX"
-            )
-        else:
-            declared = ", ".join(
-                str(frequencies) for frequencies in schema.parameter_frequencies
-            )
-            pairs = max(len(schema.shift_rule(name)) for name in schema.parameters) // 2
-            reasons.append(
-                f"{opcode} declares frequencies {declared} and needs {pairs} "
-                "evaluation pairs"
-            )
-    return "; ".join(reasons)
-
-
 def _batch_losses(
     values: Sequence[torch.Tensor] | torch.Tensor,
     *,
@@ -1238,5 +1241,6 @@ __all__ = [
     "metric_tensor",
     "parameter_shift_gradient",
     "parameter_shift_hessian",
+    "parameter_shift_hvp",
     "vjp",
 ]

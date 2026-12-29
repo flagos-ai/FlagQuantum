@@ -310,12 +310,12 @@ SHARD_ABI: dict[ArtifactKind, tuple[str, int, int, int, int, int]] = {
     "shard-x-shared": ("_x_shared", 0, 1024, 0, 6, 3),
     "shard-x-basis": ("_x_basis", 0, 256, 0, 6, 3),
     **{
-        # With the second path empty, Triton removes both lane swaps.
+        # Every bridge mixes the low four lane bits, including one-path tiles.
         artifact_kind(f"shard-bridge{mask}"): (
             "_apply_factor_bridge",
             8,
             8,
-            0 if mask & 44 == 44 else 8192,
+            8192,
             8,
             4,
         )

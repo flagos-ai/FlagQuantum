@@ -915,6 +915,14 @@ qubit that blocks the fewest remaining gates. It keeps the new route
 only when the placed schedule sends fewer bytes across hosts. This can
 increase local traffic.
 
+For two-host plans with initial projection enabled, the planner
+counts changes to each rank slot after the first boundary. Even
+the least frequently exchanged slot sends half a shard per change
+if assigned to the host bit. When this lower bound exceeds the
+current cross-host volume, the planner skips rebuilding the gate
+list and pricing local tiles for that candidate. Equal bounds still
+require a full comparison because local costs may break the tie.
+
 When the current plan still needs at least four cross-host boundaries,
 the planner can extend a search from eight to twelve boundaries, with
 at most ten swaps per rank bit and no more swaps than the original
