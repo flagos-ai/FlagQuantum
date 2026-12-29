@@ -66,6 +66,7 @@ ArtifactKind = Literal[
     "shard-cx",
     "shard-network",
     "shard-x-basis",
+    "shard-x-shared",
     "shard-parity",
     "shard-involution",
     "shard-word",
@@ -198,12 +199,12 @@ SHARD_ABI: dict[ArtifactKind, tuple[str, int, int, int, int, int]] = {
         artifact_kind(f"shard-tile{w}"): (
             "_tile",
             w,
-            64 if w == 2 else 1 << max(3, 10 - w),
+            128 if w == 2 else 1 << max(3, 10 - w),
             shared,
             1 + (w + 1) // 2,
             4,
         )
-        for w, shared in enumerate((1024, 0, 4096, 4096, 4096, 4096, 8192), 2)
+        for w, shared in enumerate((0, 0, 4096, 4096, 4096, 4096, 8192), 2)
     },
     "shard-single": ("_single", 1, 256, 0, 2, 2),
     "shard-cx": ("_cx", 2, 256, 0, 1, 3),
@@ -306,14 +307,15 @@ SHARD_ABI: dict[ArtifactKind, tuple[str, int, int, int, int, int]] = {
     "shard-parity": ("_parity", 0, 256, 0, 1, 2),
     "shard-involution": ("_involution", 0, 256, 2048, 3, 1),
     "shard-network": ("_network", 0, 256, 2048, 4, 1),
+    "shard-x-shared": ("_x_shared", 0, 1024, 0, 6, 3),
     "shard-x-basis": ("_x_basis", 0, 256, 0, 6, 3),
     **{
-        # With the second path empty, Triton removes both lane swaps.
+        # Every bridge mixes the low four lane bits, including one-path tiles.
         artifact_kind(f"shard-bridge{mask}"): (
             "_apply_factor_bridge",
             8,
             8,
-            0 if mask & 44 == 44 else 8192,
+            8192,
             8,
             4,
         )
@@ -358,6 +360,7 @@ _SOURCE_FILES: dict[str, tuple[str, ...]] = {
     },
     "shard-parity": ("sharding/involution",),
     "shard-x-basis": ("sharding/x_basis",),
+    "shard-x-shared": ("sharding/x_shared", "sharding/x_basis"),
     "shard-involution": ("sharding/involution",),
     "shard-receive-cx": ("sharding/receive", "program", "tiles/inplace"),
     "shard-joint2": ("sharding/joint_receive", "program", "tiles/inplace"),

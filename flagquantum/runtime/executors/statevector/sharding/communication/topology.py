@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 from ...environment import get_bool
 from ..planning.cost import ShardCost
-from ..planning.residency import contiguous
+from ..planning.residency import contiguous, place_slots
 
 
 def link_times(model: ShardCost, bits: int) -> tuple[float, ...]:
@@ -359,10 +359,11 @@ def place(
 
     project = projection_enabled(model, len(links))
 
+    local_costs: dict[tuple[int, ...], float] = {}
+
     def evaluate(
-        item: Candidate,
-    ) -> tuple[tuple[int, float, int, int, int], float, Candidate]:
-        current_ir, current_order, current_plan = item
+        current_plan: PersistentStatevectorLayoutPlan, local_cost: float
+    ) -> tuple[int, float, int, int, int]:
         inter = 0
         cross_boundaries = 0
         cross_messages = 0
@@ -374,7 +375,9 @@ def place(
             # Rank-slot permutations can put an inexpensive initial change
             # on the inter-host bit and keep subsequent exchanges local.
             if project and index == 0:
-                cost = _projection_cost(current_ir, swaps, model)
+                # Slot permutations preserve gate locality. The physical
+                # swap order still determines projection and copy costs.
+                cost = _projection_cost(ir, swaps, model)
                 if cost is not None:
                     transport_cost += cost
                     continue
@@ -385,29 +388,43 @@ def place(
             if measured.inter_node_bytes:
                 cross_boundaries += 1
                 cross_messages += measured.messages
-        local_cost = _local_tile_cost(current_ir, current_plan, model)
-        total = transport_cost + local_cost
-        key = (
+        return (
             inter,
-            total,
+            transport_cost + local_cost,
             cross_boundaries,
             sent,
             cross_messages,
         )
-        return key, total, item
 
     orders = (slots,) if not plan.swaps else permutations(slots)
-    best = None
+    best_key = None
+    best_order = slots
     for rank_order in orders:
         if rank_order == slots:
-            placed = candidate
+            current_order, current_plan = order, plan
         else:
-            placed = contiguous(ir, order, plan, rank_order=rank_order)
-        result = evaluate(placed)
-        if best is None or result[0] < best[0]:
-            best = result
-    assert best is not None
-    return best[0], best[2]
+            _, current_order, current_plan = place_slots(
+                order, plan, rank_order=rank_order
+            )
+
+        # Rank labels affect transport, but only local axes affect tile costs.
+        # Materialize one circuit per local placement and the winning order.
+        axes = tuple(min(bit, model.local_bits) for bit in current_order)
+        if axes not in local_costs:
+            program = (
+                ir
+                if rank_order == slots
+                else contiguous(ir, order, plan, rank_order=rank_order)[0]
+            )
+            local_costs[axes] = _local_tile_cost(program, current_plan, model)
+        key = evaluate(current_plan, local_costs[axes])
+        if best_key is None or key < best_key:
+            best_key = key
+            best_order = rank_order
+    assert best_key is not None
+    if best_order == slots:
+        return best_key, candidate
+    return best_key, contiguous(ir, order, plan, rank_order=best_order)
 
 
 def _projection_cost(
