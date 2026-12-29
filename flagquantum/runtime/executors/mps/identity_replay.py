@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import platform
+import sys
 from functools import lru_cache
 
 import torch
@@ -11,6 +13,7 @@ from flagquantum.simulation.mps.observables import transfer_identity_environment
 
 BLOCK = 32
 _STRIDE = 8
+_PACK_RIGHT = sys.platform == "darwin" and platform.machine() == "arm64"
 
 
 def _transfer_prefixes(data: torch.Tensor, from_right: bool) -> torch.Tensor:
@@ -61,8 +64,14 @@ def _repeat_cpu(
     current = environment.squeeze(0) if single else environment
     result = site.new_empty(current.shape)
     if from_right:
-        bra = rows.conj().resolve_conj()
-        ket = columns.mT
+        # Reuse the preferred operand strides for both matrix products on
+        # Apple silicon. Small matrices can select a different reduction.
+        if _PACK_RIGHT and single and 16 <= left <= 128:
+            bra = rows.mH.contiguous().mT
+            ket = columns.mT.contiguous()
+        else:
+            bra = rows.conj().resolve_conj()
+            ket = columns.mT
         carried = torch.empty_like(rows)
         view = carried.view_as(columns)
         for _ in range(count):

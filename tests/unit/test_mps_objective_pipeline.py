@@ -540,3 +540,40 @@ def test_zero_scan_uses_only_local_insertions_and_requested_sites(custom: bool) 
     for call in calls.call_args_list:
         assert len(call.args[1]) == (64 if custom else 4)
         assert call.kwargs["sites"] == ((1, 3, 4, 6) if custom else (1, 3, 6))
+
+
+@pytest.mark.parametrize("dtype", [torch.complex64, torch.complex128])
+@pytest.mark.parametrize("bond", [15, 16, 33, 64, 128, 129])
+def test_repeated_right_operand_layout(
+    monkeypatch: pytest.MonkeyPatch, dtype: torch.dtype, bond: int
+) -> None:
+    from flagquantum.runtime.executors.mps import identity_replay as replay
+
+    generator = torch.Generator().manual_seed(123)
+    site = (
+        torch.randn(1, bond, 2, bond, generator=generator, dtype=dtype)
+        / (2 * bond) ** 0.5
+    )
+    seed = torch.randn(1, bond, bond, generator=generator, dtype=dtype).mT
+    inputs = seed.clone(), site.clone()
+    monkeypatch.setattr(replay, "_PACK_RIGHT", False)
+    expected = replay.transfer_identity_run(seed, [site] * 8, from_right=True)
+    monkeypatch.setattr(replay, "_PACK_RIGHT", True)
+    operands: list[torch.Tensor] = []
+    product = torch.mm
+
+    def record(
+        left: torch.Tensor, right: torch.Tensor, *, out: torch.Tensor
+    ) -> torch.Tensor:
+        operands.append(left if len(operands) % 2 == 0 else right)
+        return product(left, right, out=out)
+
+    monkeypatch.setattr(torch, "mm", record)
+    actual = replay.transfer_identity_run(seed, [site] * 8, from_right=True)
+    assert len(operands) == 16
+    assert all(t is operands[i % 2] for i, t in enumerate(operands))
+    packed = 16 <= bond <= 128
+    assert operands[0].mT.is_contiguous() == packed
+    assert operands[1].is_contiguous() == packed
+    torch.testing.assert_close((seed, site), inputs, rtol=0, atol=0)
+    torch.testing.assert_close(actual, expected)
