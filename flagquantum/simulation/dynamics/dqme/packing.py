@@ -16,6 +16,10 @@ class HermitianPacking:
     def pack(self, x: torch.Tensor) -> torch.Tensor:
         return torch.where(self.upper, x.real, x.imag)
 
+    def max_abs(self, x: torch.Tensor) -> torch.Tensor:
+        """Measure complex entries, including both packed off-diagonal components."""
+        return self.unpack(x).abs().amax()
+
     def unpack(self, x: torch.Tensor) -> torch.Tensor:
         real = torch.where(self.upper, x, x.mT)
         imag = torch.where(self.upper, -x.mT, x).masked_fill(self.diagonal, 0)

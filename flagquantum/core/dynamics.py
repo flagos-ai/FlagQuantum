@@ -149,7 +149,8 @@ class DQME:
 
     DQME(tolerance=...) coordinates thermal expansion, hierarchy depth and
     integration accuracy. Static Hamiltonians default to Krylov exponential
-    propagation and drives select adaptive RK4. Set integrator="runge-kutta"
+    propagation. Drives, Hermitian packing and hierarchy sharding select
+    adaptive RK4. Set integrator="runge-kutta"
     to request adaptive RK4 explicitly. order_limit bounds the adaptive
     Padé expansion of unprepared Drude-Lorentz baths.
 

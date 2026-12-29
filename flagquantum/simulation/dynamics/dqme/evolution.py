@@ -155,6 +155,7 @@ def propagate_tensors(
                 problem.times[index] if problem.drives else None,
                 duration,
                 problem.rk_tolerance / len(intervals),
+                error_norm=packing.max_abs if packing is not None else None,
             )
             if rk_steps is not None:
                 rk_steps.append(stats)

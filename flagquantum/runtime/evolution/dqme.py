@@ -63,6 +63,19 @@ if TYPE_CHECKING:
 __all__ = ("BosonicBath", "plan", "run", "DQMEPlan", "DQMEResult")
 
 
+def _edge_count(modes: int, tier: int) -> int:
+    return modes * math.comb(modes + tier - 1, tier - 1) if modes else 0
+
+
+def _direct_storage(
+    blocks: int, edges: int, scalar_bytes: int, block_bytes: int, copies: int
+) -> int:
+    """Lower bound shared by the runtime selector and each direct candidate."""
+    return blocks * (block_bytes * copies + scalar_bytes) + edges * (
+        16 + 3 * scalar_bytes
+    )
+
+
 @dataclass(frozen=True)
 class DQMEPlan:
     """In-process tensor plan. Rebuild after updating trainable parameters."""
@@ -80,6 +93,8 @@ class DQMEPlan:
     shard: Shard | None = None
     tier_search: TierSearch | None = None
     accuracy_policy: AccuracyPolicy | None = None
+    selection_reason: str | None = None
+    dense_cap_bytes: int | None = None
 
     @property
     def circuit_qubits(self) -> int:
@@ -93,11 +108,7 @@ class DQMEPlan:
     @property
     def edge_count(self) -> int:
         """Each mode has one incoming edge for each block below the top tier."""
-        k = len(self.problem.coefficients[0])
-        tier = self.problem.max_tier
-        if not k:
-            return 0
-        return k * math.comb(k + tier - 1, tier - 1)
+        return _edge_count(len(self.problem.coefficients[0]), self.problem.max_tier)
 
     @property
     def minimum_bytes(self) -> int:
@@ -116,11 +127,12 @@ class DQMEPlan:
                 self.state_bytes
                 + 3 * size * (1 << (self.auxiliary_count - 1).bit_length()) ** 2
             )
-        return (
-            self.state_bytes
-            + self.history_bytes
-            + size * self.auxiliary_count
-            + self.edge_count * (16 + 3 * size)
+        return _direct_storage(
+            self.auxiliary_count,
+            self.edge_count,
+            size,
+            self.state_bytes // self.auxiliary_count,
+            len(self.problem.times) if self.problem.store_hierarchy == "all" else 1,
         )
 
     @property
@@ -173,7 +185,21 @@ class DQMEPlan:
         return dict(
             execution_path="distributed" if self.shard else "single_device_fast_path",
             distributed=self.shard is not None,
-            **(self.shard.summary(cuda_graph=self.cuda_graph) if self.shard else {}),
+            **(
+                {
+                    "selection_reason": self.selection_reason,
+                    "dense_cap_bytes": self.dense_cap_bytes,
+                }
+                if self.selection_reason
+                else {}
+            ),
+            **(
+                self.shard.summary(
+                    cuda_graph=self.cuda_graph, adaptive=p.rk_tolerance is not None
+                )
+                if self.shard
+                else {}
+            ),
             dense_hierarchy_bytes=self.auxiliary_count
             * p.initial.numel()
             * p.initial.element_size(),
@@ -520,21 +546,49 @@ def plan_model(
         method = "trotter"
         representation = "statevector"
     accuracy = None
+    selection_reason = None
+    auto_pack = False
+    dense_bytes = None
     if isinstance(config, DQME) and config.max_tier is None:
+        if (
+            isinstance(options, ExecutionOptions)
+            and options.method == "auto"
+            and not config.shard_hierarchy
+            and config.compression is None
+            and not isinstance(model.hamiltonian, (DrivenHamiltonian, TimeDependent))
+            and method in (None, "runge-kutta")
+            and solve_tolerance is None
+            and not config.cuda_graph
+        ):
+            from ..distributed.scope_state import active_distributed_context
+
+            context = active_distributed_context()
+            if (
+                context
+                and context.initialized
+                and context.world_size > 1
+                and config.store_hierarchy in (None, "none")
+            ):
+                config = replace(config, shard_hierarchy=True)
+                selection_reason = "active_distributed_scope"
+            else:
+                auto_pack = options.memory_limit_bytes is not None
+                selection_reason = "single_device_default"
         if (
             solver != "direct"
             or method not in (None, "krylov-exponential", "runge-kutta")
-            or config.shard_hierarchy
-            or config.compression
+            or config.compression == "mps"
             or config.cuda_graph
         ):
             raise CapabilityError(
-                "DQME(tolerance=...) requires uncompressed single-device direct krylov-exponential or runge-kutta evolution. Set max_tier='auto' for tier-only selection"
+                "DQME(tolerance=...) requires direct krylov-exponential or runge-kutta without MPS or CUDA graphs. Set max_tier='auto' for tier-only selection"
             )
         if method is None:
             method = (
                 "runge-kutta"
-                if isinstance(model.hamiltonian, (DrivenHamiltonian, TimeDependent))
+                if config.shard_hierarchy
+                or config.compression == "hermitian"
+                or isinstance(model.hamiltonian, (DrivenHamiltonian, TimeDependent))
                 else "krylov-exponential"
             )
         automatic = tuple(
@@ -677,6 +731,30 @@ def plan_model(
     if cuda_graph and drive_terms:
         raise CapabilityError("cuda_graph requires a static Hamiltonian")
     compression = config.compression if isinstance(config, DQME) else None
+    if (
+        auto_pack
+        and budget is not None
+        and accuracy is not None
+        and isinstance(config, DQME)
+        and not (modes[2].imag != 0).any()
+    ):
+        # Project the dense hierarchy at the requested caps without allocating it.
+        cap = config.tier_limit or 16
+        mode_cap = sum(counts) + len(accuracy.automatic_baths) * (
+            (accuracy.order_limit or 2) - 2
+        )
+        blocks = math.comb(mode_cap + cap, cap)
+        dense_bytes = _direct_storage(
+            blocks,
+            _edge_count(mode_cap, cap),
+            rho.element_size(),
+            rho.numel() * rho.element_size(),
+            len(grid) if config.store_hierarchy == "all" else 1,
+        )
+        if dense_bytes > budget:
+            compression = "hermitian"
+            method = "runge-kutta"
+            selection_reason = "dense_cap_exceeds_budget"
     if compression == "hermitian":
         if method != "runge-kutta" or drive_terms:
             raise CapabilityError(
@@ -704,7 +782,16 @@ def plan_model(
                 config.gradient_checkpointing,
             )
             if sharded:
-                policy = policy.for_shards(len(modes[0]), ctx.world_size)
+                # The lower-order comparison must also have a block on every rank.
+                minimum_modes = len(modes[0]) - (
+                    len(accuracy.automatic_baths) if accuracy else 0
+                )
+                policy = policy.for_shards(minimum_modes, ctx.world_size)
+                if accuracy:
+                    policy = replace(
+                        policy,
+                        thermal_policy=(accuracy.order_limit, accuracy.automatic_baths),
+                    )
             if accuracy is not None:
                 if method == "krylov-exponential":
                     defect_target = min(
@@ -790,6 +877,8 @@ def plan_model(
         cuda_graph,
         tier_search=policy,
         accuracy_policy=accuracy,
+        selection_reason=selection_reason,
+        dense_cap_bytes=dense_bytes,
     )
     if sharded:
         from .sharded import prepare
@@ -851,12 +940,15 @@ def run(plan: DQMEPlan) -> DQMEResult:
         return refine(plan, plan.accuracy_policy)
     if plan.tier_search is not None:
         return search(plan, plan.tier_search)
+    steps: list[RK4Interval] = []
     if plan.max_bond is not None or plan.shard:
         stats = None
         if plan.shard:
             from .sharded import run_shard
 
-            states = run_shard(plan.problem, plan.shard, cuda_graph=plan.cuda_graph)
+            states = run_shard(
+                plan.problem, plan.shard, cuda_graph=plan.cuda_graph, rk_steps=steps
+            )
         else:
             from flagquantum.simulation.dynamics.dqme.tensor_train import evolve_mps
 
@@ -869,6 +961,11 @@ def run(plan: DQMEPlan) -> DQMEResult:
             observe(plan.problem, states),
             None,
             compression_stats=stats,
+            rk4=(
+                RK4Report(plan.problem.rk_tolerance, tuple(steps))
+                if plan.problem.rk_tolerance is not None
+                else None
+            ),
         )
     if plan.solver == "circuit":
         from functools import partial
@@ -895,7 +992,6 @@ def run(plan: DQMEPlan) -> DQMEResult:
         )
     from .graph import capture_interval
 
-    steps: list[RK4Interval] = []
     states, defect, snapshots = propagate(
         plan.problem,
         capture=capture_interval if plan.cuda_graph else None,

@@ -19,6 +19,7 @@ from flagquantum.simulation.dynamics.dqme.shard import (
     partition,
 )
 from flagquantum.simulation.dynamics.integrators import SUBSTEPS_PER_INTERVAL
+from flagquantum.simulation.dynamics.integrators.adaptive import RK4Interval
 
 from ..distributed.context import TorchDistributedContext
 from ..distributed.scope_state import active_distributed_context
@@ -60,7 +61,7 @@ class Shard:
             + max(0, self.checkpoint_intervals - 1) * self.local_bytes
         )
 
-    def summary(self, *, cuda_graph: bool) -> dict[str, Any]:
+    def summary(self, *, cuda_graph: bool, adaptive: bool = False) -> dict[str, Any]:
         c = self.context
         p = self.part
         stages = 4 * SUBSTEPS_PER_INTERVAL
@@ -68,7 +69,7 @@ class Shard:
         saved = int(not cuda_graph and self.samples > 1)
         calls = (self.samples - 1) * stages + warmup - saved
         replay = max(0, self.checkpoint_intervals * stages - saved)
-        return dict(
+        info: dict[str, Any] = dict(
             world_size=c.world_size,
             local_world_size=c.local_world_size,
             node_count=c.node_count,
@@ -114,6 +115,18 @@ class Shard:
             blockers=["scaling_not_established"]
             + (["graph_forward_only"] if cuda_graph else []),
         )
+
+        if adaptive:
+            info["communication"] = dict(
+                adaptive=True,
+                exchanges_per_attempt=12,
+                error_reductions_per_attempt=1,
+                backward_exchanges_per_accepted_pair=8 if self.differentiable else 0,
+                physical_broadcast_bytes=self.samples * self.block_bytes,
+            )
+            info["estimated_saved_bytes_per_interval"] = None
+            info["estimated_saved_bytes_per_accepted_pair"] = self.interval_bytes
+        return info
 
 
 def _checkpoint_count(intervals: int, available: int, boundary: int, saved: int) -> int:
@@ -168,7 +181,13 @@ def prepare(
     count = intervals if live and checkpointing is True else 0
     if live and checkpointing == "auto" and budget is not None:
         fixed = _storage(local, block_bytes, p.initial.element_size()) + fused_bytes
-        count = _checkpoint_count(intervals, budget - fixed, boundary, saved)
+        # Adaptive intervals may retain more than one accepted pair. Their
+        # stage count is unknown at planning time, so checkpoint all of them.
+        count = (
+            intervals
+            if p.rk_tolerance is not None
+            else _checkpoint_count(intervals, budget - fixed, boundary, saved)
+        )
     # All ranks participate even when budgets, flags or gradient inputs differ.
     # Reject incompatible modes together before the first variable exchange.
     mode = 2 if checkpointing == "auto" else int(checkpointing)
@@ -226,6 +245,7 @@ def _verify(
                 policy,
                 training,
                 probing,
+                p.rk_tolerance,
                 p.mode_counts,
                 p.max_tier,
                 len(p.collapse),
@@ -263,7 +283,13 @@ def _verify(
         raise ValueError("all ranks must supply identical DQME inputs")
 
 
-def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
+def run_shard(
+    p: Problem,
+    shard: Shard,
+    *,
+    cuda_graph: bool,
+    rk_steps: list[RK4Interval] | None = None,
+) -> torch.Tensor:
     ctx = scope()
     if ctx is not shard.context:
         raise CapabilityError(
@@ -316,12 +342,17 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
 
         return finish
 
+    def global_error(delta: torch.Tensor) -> torch.Tensor:
+        return global_max(delta.abs().amax(), shard)
+
     result, finite = evolve_local(
         p,
         part,
         exchange,
         capture=capture_interval if cuda_graph else None,
         checkpoint_intervals=shard.checkpoint_intervals if differentiable else 0,
+        error_norm=global_error,
+        rk_steps=rk_steps,
     )
     valid = finite.to(torch.int32)
     dist.all_reduce(valid, op=dist.ReduceOp.MIN, group=group)
@@ -332,3 +363,10 @@ def run_shard(p: Problem, shard: Shard, *, cuda_graph: bool) -> torch.Tensor:
     src = 0 if group is None else dist.get_global_rank(group, 0)
     dist.broadcast(torch.view_as_real(result), src=src, group=group)
     return result
+
+
+def global_max(value: torch.Tensor, shard: Shard) -> torch.Tensor:
+    """Make every rank take the same branch, including nonfinite retries."""
+    maximum = torch.nan_to_num(value, nan=float("inf"), posinf=float("inf"))
+    dist.all_reduce(maximum, op=dist.ReduceOp.MAX, group=shard.context.process_group)
+    return maximum

@@ -43,6 +43,8 @@ def adaptive_interval(
     start: torch.Tensor | None,
     duration: torch.Tensor,
     tolerance: float,
+    *,
+    error_norm: Callable[[torch.Tensor], torch.Tensor] | None = None,
 ) -> tuple[torch.Tensor, RK4Interval]:
     """Integrate exactly one output interval with a shared mesh for all blocks."""
     # Integer dyadic positions avoid drift and clipping at the right endpoint.
@@ -60,7 +62,11 @@ def adaptive_interval(
             coarse = timed_step(rhs, t, state, step)
         fine = timed_step(rhs, mid, timed_step(rhs, t, state, half), half)
         # The fine solution's leading local error is the difference / (2^4 - 1).
-        error = float((fine.detach() - coarse).abs().amax()) / 15
+        delta = fine.detach() - coarse
+        error = (
+            float(delta.abs().amax() if error_norm is None else error_norm(delta)) / 15
+        )
+        del delta
         target = tolerance * fraction
         if not math.isfinite(error) or error > target:
             rejected += 1

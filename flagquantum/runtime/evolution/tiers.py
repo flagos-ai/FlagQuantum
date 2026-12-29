@@ -32,6 +32,7 @@ class TierSearch:
     limit: int
     checkpointing: bool | Literal["auto"]
     start: int = 2
+    thermal_policy: tuple[int | None, tuple[int, ...]] | None = None
     step: ClassVar[int] = 2
 
     def for_shards(self, modes: int, world_size: int) -> TierSearch:
@@ -199,13 +200,9 @@ def search(plan: DQMEPlan, policy: TierSearch) -> DQMEResult:
                 [(v - u).abs().amax() for v, u in zip(current, previous, strict=True)]
             ).amax()
             if trial.shard:
-                import torch.distributed as dist
+                from .sharded import global_max
 
-                # All ranks must take the same branch, even for different readouts.
-                delta = torch.nan_to_num(delta, nan=math.inf, posinf=math.inf)
-                dist.all_reduce(
-                    delta, op=dist.ReduceOp.MAX, group=trial.shard.context.process_group
-                )
+                delta = global_max(delta, trial.shard)
             change = float(delta)
             if not math.isfinite(change):
                 raise FloatingPointError(f"non-finite trajectory change at tier {tier}")

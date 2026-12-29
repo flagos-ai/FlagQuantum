@@ -1,0 +1,116 @@
+"""Selection and numerical agreement for full and Hermitian hierarchies."""
+
+import pytest
+import torch
+
+import flagquantum as fq
+from flagquantum.errors import CapabilityError, PlanningError
+from flagquantum.simulation.dynamics.integrators.adaptive import adaptive_interval
+
+pytestmark = pytest.mark.integration
+d = fq.dynamics
+
+
+def plan(*, compression=None, budget=None, method="auto", bath=None, integrator=None):
+    model = d.OpenQuantumSystem(
+        hamiltonian=fq.X(0) + 0.3 * fq.Z(0),
+        coupling=fq.Z(0),
+        bath=bath if bath is not None else d.BosonicBath([0.12 - 0.04j], [1.2]),
+    )
+    return fq.plan(
+        model,
+        initial_state="0",
+        times=[0.0, 0.1, 0.2],
+        solver=d.DQME(
+            tolerance=1e-5,
+            tier_limit=4,
+            compression=compression,
+            integrator=integrator,
+            store_hierarchy="all",
+        ),
+        options=fq.ExecutionOptions(method=method, memory_limit_bytes=budget),
+    )
+
+
+def test_budget_selects_packing_only_when_needed():
+    dense = fq.run(plan())
+    full = dense.plan.minimum_bytes
+    default = plan(budget=full)
+    assert default.to_dict()["dense_cap_bytes"] == full
+    assert default.problem.compression is None
+    assert default.problem.method == "krylov-exponential"
+    packed = plan(budget=full - 1)
+    assert packed.to_dict()["selection_reason"] == "dense_cap_exceeds_budget"
+    assert packed.problem.compression == "hermitian"
+    assert packed.problem.method == "runge-kutta"
+    result = fq.run(packed)
+    assert result.convergence.converged
+    assert result.plan.state_bytes * 2 == dense.plan.state_bytes
+    assert result.plan.minimum_bytes <= full - 1
+    torch.testing.assert_close(
+        result.density_matrices, dense.density_matrices, atol=1e-6, rtol=0
+    )
+    with pytest.raises(PlanningError, match="memory_limit_bytes"):
+        fq.run(plan(method="density_matrix", budget=full - 1))
+    with pytest.raises(PlanningError, match="memory_limit_bytes"):
+        fq.run(plan(budget=result.plan.minimum_bytes - 1))
+
+
+def test_hermitian_matches_complex_norm_snapshots_and_gradient():
+    energy = torch.tensor(0.1, dtype=torch.float64, requires_grad=True)
+    bath = d.DrudeLorentzBath(reorganization_energy=energy, cutoff=1.0, temperature=0.5)
+    dense = fq.run(plan(bath=bath, integrator="runge-kutta"))
+    packed = fq.run(plan(bath=bath, compression="hermitian"))
+    assert dense.convergence.converged and packed.convergence.converged
+    assert (
+        dense.convergence.accuracy.bath_order == packed.convergence.accuracy.bath_order
+    )
+    assert (
+        dense.rk4.accepted == packed.rk4.accepted
+        and dense.rk4.rejected == packed.rk4.rejected
+    )
+    assert dense.rk4.estimated_error == pytest.approx(
+        packed.rk4.estimated_error, abs=1e-14
+    )
+    for t in dense.times:
+        torch.testing.assert_close(
+            packed.checkpoint(t=t).blocks,
+            dense.checkpoint(t=t).blocks,
+            rtol=0,
+            atol=1e-12,
+        )
+
+    def gradient(r):
+        return torch.autograd.grad(r.probabilities[-1, 0], energy)[0]
+
+    torch.testing.assert_close(gradient(dense), gradient(packed), rtol=0, atol=1e-11)
+
+
+def test_complex_rates_and_explicit_methods():
+    bath = d.BosonicBath([0.1, 0.1], [1 + 0.25j, 1 - 0.25j])
+    assert plan(bath=bath, budget=10000).problem.compression is None
+    with pytest.raises(CapabilityError, match="real bath"):
+        plan(bath=bath, compression="hermitian")
+    with pytest.raises(CapabilityError, match="runge-kutta"):
+        plan(compression="hermitian", integrator="krylov-exponential")
+    assert (
+        plan(integrator="krylov-exponential", budget=1000).problem.compression is None
+    )
+
+
+def test_adaptive_retry_uses_group_decision_even_when_local_error_is_zero():
+    calls = []
+
+    def norm(delta):
+        calls.append(delta)
+        return delta.new_tensor(1.0) if len(calls) == 1 else delta.abs().amax()
+
+    _, stats = adaptive_interval(
+        lambda _, x: x * 0,
+        torch.ones(2),
+        None,
+        torch.tensor(0.1),
+        1e-6,
+        error_norm=norm,
+    )
+    assert stats.rejected == 1 and stats.accepted == 2 and len(calls) == 3

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import torch
 
 from ..integrators import advance_interval
+from ..integrators.adaptive import RK4Interval, adaptive_interval
 from .evolution import Capture, Problem
 from .generator import Domain, Generator
 
@@ -143,6 +144,8 @@ def evolve_local(
     *,
     capture: Capture | None = None,
     checkpoint_intervals: int = 0,
+    error_norm: Callable[[torch.Tensor], torch.Tensor] | None = None,
+    rk_steps: list[RK4Interval] | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Integrate owned rows only. Boundary data are refreshed at every RK stage."""
     gen = Generator(
@@ -177,6 +180,23 @@ def evolve_local(
             finish = exchange(current.index_select(0, indices))
             return gen.local_derivative(current, finish)
 
+        if p.rk_tolerance is not None:
+            if error_norm is None:
+                raise ValueError("adaptive sharding requires a collective error norm")
+            # Checkpoint recomputation must repeat the same reductions. Record
+            # statistics only for the first pass through the output grid.
+            value, stats = adaptive_interval(
+                lambda _, y: derivative(y),
+                x,
+                None,
+                dt,
+                p.rk_tolerance / len(intervals),
+                error_norm=error_norm,
+            )
+            if rk_steps is not None and len(rk_steps) < len(intervals):
+                rk_steps.append(stats)
+            return value
+
         return advance_interval(
             derivative,
             x,
@@ -198,7 +218,12 @@ def evolve_local(
     )
     physical = [state[0].clone()]
     for index, dt in enumerate(intervals):
-        use_vacuum = index == 0 and capture is None and len(part.incoming) > 1
+        use_vacuum = (
+            p.rk_tolerance is None
+            and index == 0
+            and capture is None
+            and len(part.incoming) > 1
+        )
         execute = initial_step if use_vacuum else advance
         if index < checkpoint_intervals:
             from torch.utils.checkpoint import checkpoint, set_checkpoint_early_stop

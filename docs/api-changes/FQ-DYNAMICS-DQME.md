@@ -199,9 +199,9 @@ inputs this also selects a common Padé order. The default `order_limit` is
 its poles fixed. Fixed tiers and explicit `max_tier="auto"` retain their
 existing behavior and require prepared coefficients.
 
-The policy supports uncompressed single-device direct evolution with a
-factorized initial state. Static Hamiltonians default to Krylov exponential
-integration and drives select adaptive RK4. Use `integrator="runge-kutta"`
+The policy supports direct evolution with a factorized initial state.
+Local static models default to Krylov exponential integration. Drives,
+Hermitian packing and sharded execution select adaptive RK4. Use `integrator="runge-kutta"`
 to select adaptive RK4 explicitly. `plan.to_dict()["accuracy"]` reports the settings for the
 first candidate. `result.convergence.converged` covers all enabled checks.
 Inspect `result.convergence.accuracy` for `automatic_baths` (zero-based),
@@ -217,3 +217,17 @@ the tolerance and per-output-interval statistics. Both the relative Krylov
 defect and its solve tolerance are None in the accuracy report. The plan
 dictionary reports `rk4_tolerance`. Fixed tiers and explicit tier-only
 selection retain the existing RK4 step count.
+
+
+## Resource selection for coordinated accuracy
+
+Pass `fq.ExecutionOptions(method="auto")` with `DQME(tolerance=...)`
+to select a representation for an eligible static model. An initialized
+multi-rank scope selects collective sharding when full hierarchy retention
+is unnecessary. Otherwise real rates and a dense cap projection larger
+than the memory budget select Hermitian packing. The plan dictionary
+reports `selection_reason` and, when evaluated, `dense_cap_bytes`.
+Use `method="density_matrix"` for a local reference or explicitly request
+`compression="hermitian"` or `shard_hierarchy=True` on the solver.
+Sharded adaptive RK4 reports communication per attempt and synchronizes
+the error, tier and bath comparisons within its active process group.

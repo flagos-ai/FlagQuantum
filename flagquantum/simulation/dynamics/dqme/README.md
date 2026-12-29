@@ -67,11 +67,11 @@ result = fq.run(
 print(result.convergence)
 ```
 
-This policy uses uncompressed, single-device direct evolution from a
-factorized initial state. Static Hamiltonians default to Krylov exponential
-propagation. Driven Hamiltonians select adaptive RK4. For sharded or
-compressed RK4, prepare the bath explicitly and use `max_tier="auto"`
-for hierarchy selection alone.
+This policy uses direct evolution from a factorized initial state.
+Single-device static models default to Krylov exponential propagation.
+Drives, Hermitian packing and sharding select adaptive RK4. MPS and
+CUDA graph execution still require a prepared bath and a fixed tier or
+explicit `max_tier="auto"`.
 
 1. All raw Drude baths start at Padé order 2. Each has one Drude pole
    plus the chosen number of thermal poles. Each candidate uses automatic
@@ -97,6 +97,59 @@ and compare with a tighter reference. Gradients follow the selected
 finite solve. The discrete decisions and gradient accuracy are unchecked.
 Planning estimates the first candidate. Every larger candidate is checked
 again against the memory budget before propagation.
+
+### Runtime selection for coordinated accuracy
+
+```python
+plan = fq.plan(
+    system, solver=d.DQME(tolerance=1e-6), initial_state="0",
+    times=[0, 0.05, 0.1, 0.15, 0.2],
+    options=fq.ExecutionOptions(method="auto", memory_limit_bytes=2**20),
+)
+print(plan.to_dict())
+result = fq.run(plan)
+```
+
+Use `method="auto"` to opt into resource selection. Without this option,
+ordinary calls remain local. Explicit integrator, compression, checkpoint
+retention and solver choices constrain the available paths. For static
+models that allow RK4 the planner uses the following order.
+
+1. Inside an initialized multi-rank `fq.distributed` scope, if full hierarchy
+   retention was not requested, shard the hierarchy across the active group.
+   Every rank must call planning, evolution and backward in the same order.
+   Use `method="density_matrix"` to keep a local reference solve.
+2. Otherwise, if the caller set a memory limit and all bath rates are real,
+   estimate dense storage at both search caps, including retained history
+   and edges. Select Hermitian packing if this projection exceeds the limit.
+   A projection can exceed the actual requirement if refinement stops early.
+   `dense_cap_bytes` reports the projection. Each attempted candidate is
+   checked independently. Workspace, temporary complex tensors and gradient
+   storage can increase actual memory use.
+3. Keep ordinary local evolution otherwise. Inspect `selection_reason` in
+   the plan dictionary for the automatic decision. This policy uses scope
+   and memory, with no prediction of speedup.
+
+To pin either representation, set `compression="hermitian"` or
+`shard_hierarchy=True` on DQME. They are separate static RK4 paths.
+Packed error control reconstructs complex magnitudes. Distributed runs
+reduce the largest local error across ranks on each attempt and rebuild
+the partition for each thermal order and tier. A step pair uses twelve
+forward exchanges including the coarse comparison. Only eight fine stages
+of each accepted pair participate in the reverse pass. Adaptive plans
+report communication per attempt. With a budget, adaptive
+`gradient_checkpointing="auto"` checkpoints all output intervals because
+their internal step counts are unknown at planning time.
+
+Run these comparisons against dense CPU propagation. Append `--cuda`
+for GPU execution and `--checkpoint` for explicit sharded gradient replay
+on a multi-process run.
+
+```bash
+python -m examples.simulation.dqme_accuracy_parallel
+torchrun --standalone --nproc-per-node=2 -m examples.simulation.dqme_accuracy_parallel
+torchrun --standalone --nproc-per-node=4 -m examples.simulation.dqme_accuracy_parallel
+```
 
 ### Adaptive RK4
 
@@ -478,7 +531,7 @@ This does not create a restart file. Try the training example with
 
 Use `gradient_checkpointing="auto"` with
 `fq.ExecutionOptions(require_gradients=True, memory_limit_bytes=512 * 2**20)`
-to let each shard estimate how many intervals need replay. The group takes
+with fixed-step RK4 to estimate how many intervals need replay. The group takes
 the largest request. It checkpoints a prefix and keeps the suffix eager so
 backward frees the suffix before replay starts. Without a budget, auto
 keeps all intervals eager. Inspect `checkpoint_intervals` and

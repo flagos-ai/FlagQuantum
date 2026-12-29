@@ -118,9 +118,19 @@ def _order(plan: DQMEPlan, policy: AccuracyPolicy, order: int) -> DQMEPlan:
     counts, modes = independent_modes(
         policy.interactions, p.initial.dtype, p.initial.device, order=order
     )
-    return _check_budget(
-        replace(plan, problem=replace(p, mode_counts=counts, coefficients=modes))
-    )
+    updated = replace(p, mode_counts=counts, coefficients=modes)
+    shard = None
+    if plan.shard:
+        from .sharded import prepare
+
+        search = plan.tier_search
+        shard = prepare(
+            updated,
+            plan.memory_limit_bytes,
+            search.checkpointing if search else False,
+            search,
+        )
+    return _check_budget(replace(plan, problem=updated, shard=shard))
 
 
 def _values(result: DQMEResult) -> tuple[torch.Tensor, ...]:
@@ -148,6 +158,7 @@ def refine(plan: DQMEPlan, policy: AccuracyPolicy) -> DQMEResult:
             policy.order_limit is not None
             and order < policy.order_limit
             and (not history or history[-1].change > 10 * policy.output_tolerance)
+            and not trial.shard
             and not trial.problem.drives
             and has_live_inputs(trial.problem)
         )
@@ -184,14 +195,14 @@ def refine(plan: DQMEPlan, policy: AccuracyPolicy) -> DQMEResult:
                 _cuda_capacity(lower)
                 previous = _values(run(lower))
             current = _values(result)
-            change = float(
-                torch.stack(
-                    [
-                        (a - b).abs().amax()
-                        for a, b in zip(current, previous, strict=True)
-                    ]
-                ).amax()
-            )
+            delta = torch.stack(
+                [(a - b).abs().amax() for a, b in zip(current, previous, strict=True)]
+            ).amax()
+            if trial.shard:
+                from .sharded import global_max
+
+                delta = global_max(delta, trial.shard)
+            change = float(delta)
             history.append(
                 BathTrial(order, tier, sum(trial.problem.mode_counts), change)
             )
