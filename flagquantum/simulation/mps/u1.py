@@ -232,7 +232,9 @@ class Window:
             ):
                 first[m - p, p] = t.clone(memory_format=torch.contiguous_format)
             for r, t in zip(
-                cols, torch.split(vh, [self.right[m + r] for r in cols], dim=1), strict=True
+                cols,
+                torch.split(vh, [self.right[m + r] for r in cols], dim=1),
+                strict=True,
             ):
                 second[m, r] = t.clone(memory_format=torch.contiguous_format)
         return first, second, bond, loss
