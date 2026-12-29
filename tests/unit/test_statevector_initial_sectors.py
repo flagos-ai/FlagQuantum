@@ -840,6 +840,45 @@ def _check_wire_order(original, program, order, *, commuting):
 
 
 @pytest.mark.parametrize("bits", [2, 3])
+@pytest.mark.parametrize("n,depth,expected", [(26, 96, 8), (28, 80, 6)])
+def test_long_host_residency_preserves_local_progress(
+    monkeypatch, bits, n, depth, expected
+):
+    from flagquantum.runtime.executors.statevector.sharding.communication.topology import (
+        link_times,
+        place,
+    )
+    from flagquantum.runtime.executors.statevector.sharding.planning import multirank
+
+    monkeypatch.delenv("FQ_STATEVECTOR_RANK_COSTS", raising=False)
+    monkeypatch.delenv("FQ_STATEVECTOR_INTER_NODE_KET_CHECKPOINTS", raising=False)
+    monkeypatch.setattr(multirank, "_placements", SimpleNamespace())
+    ir = _random_program(n, depth)
+    world = 1 << bits
+    model = multirank.ShardCost.for_topology(
+        n - bits, world_size=world, local_world_size=world // 2
+    )
+
+    def plan():
+        return multirank.multi_layout(
+            ir, world, merge=True, local_world_size=world // 2
+        )
+
+    candidate = plan()
+    key, (program, order, layout) = place(candidate, model, link_times(model, bits))
+    assert key[0] == expected * (model.shard_bytes // 2)
+    changes = {s.before_instruction for s in layout.swaps}
+    # Several local changes can share a single host placement. The
+    # previous twelve-boundary cap discarded these complete schedules.
+    assert 12 < len(changes) <= multirank._MAX_HOST_STEPS
+    assert len(layout.swaps) <= len(
+        multirank.plan_persistent_statevector_layout(ir, world_size=world).swaps
+    )
+    assert plan() == candidate
+    _check_wire_order(ir, program, order, commuting=True)
+
+
+@pytest.mark.parametrize("bits", [2, 3])
 def test_projected_ring_removes_last_host_exchange(monkeypatch, bits):
     import random
 

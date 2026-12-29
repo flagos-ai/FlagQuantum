@@ -45,6 +45,7 @@ class _State:
 
 
 _WIDTH = 8
+_MAX_HOST_STEPS = 24
 
 
 @dataclass(frozen=True)
@@ -296,7 +297,7 @@ def _can_reduce_crossings(graph: _Dependencies, frontier: set[int], steps: int) 
     # if the caller has not already applied it.
     if steps == 0:
         return 0 in frontier
-    for _ in range(min(steps, 12)):
+    for _ in range(min(steps, _MAX_HOST_STEPS)):
         tails = {
             graph.blocked(w, mask) for mask in frontier for w in range(graph.ir.n_wires)
         }
@@ -323,7 +324,7 @@ def _extend_host_route(
     transfers_left: int | None = None,
 ) -> list[_State] | None:
     n = graph.ir.n_wires
-    for step in range(12):
+    for step in range(min(budget, _MAX_HOST_STEPS)):
         todo = state.remaining
         heads = [graph.blocked(w, todo) for w in range(n)]
         available = [w for w in range(n) if w not in state.ranks]
@@ -1016,7 +1017,11 @@ def multi_layout(
     # prefix finishes a qubit that can stay on the host slot thereafter.
     if prefer_local and best_key[0] > 0:
         crossings = best_key[2]
-        budget = min(len(original.swaps), (10 if crossings >= 4 else 8) * bits)
+        # A host wire can remain resident across several local changes.
+        # Allow one local boundary per crossing plus the projected prefix
+        # and final drain. Keep short searches and total swaps bounded.
+        stages = min(_MAX_HOST_STEPS, max(8, 2 * crossings + 2))
+        budget = min(len(original.swaps), stages * bits)
         paths = _host_candidates(graph, budget, crossings)
         for attempt in range(2):
             prior_bytes = best_key[0]
@@ -1035,7 +1040,7 @@ def multi_layout(
                     best_placement = host_placement
                     best_key = host_key
                     break
-            if attempt or best_key[0] == prior_bytes or best_key[2] < 2:
+            if attempt or best_key[0] == prior_bytes or best_key[2] == 0:
                 break
             # Tightening the limit can expose a different anchor even if
             # the first improvement already used commuting controls.
